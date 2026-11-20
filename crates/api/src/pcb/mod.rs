@@ -6,6 +6,7 @@ mod flip;
 mod geometry;
 mod info;
 mod items;
+mod session;
 mod stackup;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,10 +30,6 @@ pub use items::{drawing_type, resolve_item, ItemRef};
 
 const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.RunAction",
-    "kiapi.common.commands.GetSelection",
-    "kiapi.common.commands.ClearSelection",
-    "kiapi.common.commands.AddToSelection",
-    "kiapi.common.commands.RemoveFromSelection",
     "kiapi.board.commands.SetBoardEnabledLayers",
     "kiapi.board.commands.GetEmbeddedFiles",
     "kiapi.board.commands.AddEmbeddedFiles",
@@ -40,12 +37,6 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.board.commands.InteractiveMoveItems",
     "kiapi.board.commands.GetNetClassForNets",
     "kiapi.common.commands.SaveSelectionToString",
-    "kiapi.board.commands.GetVisibleLayers",
-    "kiapi.board.commands.SetVisibleLayers",
-    "kiapi.board.commands.GetActiveLayer",
-    "kiapi.board.commands.SetActiveLayer",
-    "kiapi.board.commands.GetBoardEditorAppearanceSettings",
-    "kiapi.board.commands.SetBoardEditorAppearanceSettings",
     "kiapi.board.commands.InjectDrcError",
     "kiapi.common.commands.AddVariant",
     "kiapi.common.commands.DeleteVariant",
@@ -58,6 +49,7 @@ const NOT_PORTED: &[&str] = &[
 pub struct PcbHandler {
     pub board_uuid: Kiid,
     commits: Commits,
+    session: session::Session,
 }
 
 fn board(engine: &Engine) -> (&Path, &Board) {
@@ -71,7 +63,7 @@ fn file_name(path: &Path) -> String {
 
 impl PcbHandler {
     pub fn new() -> PcbHandler {
-        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default() }
+        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default(), session: session::Session::default() }
     }
 
     pub fn handle(&mut self, type_name: &str, request: &ApiRequest, engine: &mut Engine) -> Option<ApiResult> {
@@ -95,6 +87,20 @@ impl PcbHandler {
             "kiapi.common.commands.SaveDocumentToString" => run(request, |_, request| self.handle_save_document_to_string(engine, &request)),
             "kiapi.common.commands.ParseAndCreateItemsFromString" => {
                 run(request, |_, request| self.handle_parse_and_create_items_from_string(engine, &request))
+            }
+            "kiapi.common.commands.GetSelection" => run(request, |_, request| self.handle_get_selection(engine, &request)),
+            "kiapi.common.commands.ClearSelection" => run(request, |_, request| self.handle_clear_selection(engine, &request)),
+            "kiapi.common.commands.AddToSelection" => run(request, |_, request| self.handle_add_to_selection(engine, &request)),
+            "kiapi.common.commands.RemoveFromSelection" => run(request, |_, request| self.handle_remove_from_selection(engine, &request)),
+            "kiapi.board.commands.GetVisibleLayers" => run(request, |_, request: bc::GetVisibleLayers| self.handle_get_visible_layers(engine, &request)),
+            "kiapi.board.commands.SetVisibleLayers" => run(request, |_, request: bc::SetVisibleLayers| self.handle_set_visible_layers(engine, &request)),
+            "kiapi.board.commands.GetActiveLayer" => run(request, |_, request: bc::GetActiveLayer| self.handle_get_active_layer(engine, &request)),
+            "kiapi.board.commands.SetActiveLayer" => run(request, |_, request: bc::SetActiveLayer| self.handle_set_active_layer(engine, &request)),
+            "kiapi.board.commands.GetBoardEditorAppearanceSettings" => {
+                run(request, |_, _: bc::GetBoardEditorAppearanceSettings| Ok(self.handle_get_appearance(engine)))
+            }
+            "kiapi.board.commands.SetBoardEditorAppearanceSettings" => {
+                run(request, |_, request: bc::SetBoardEditorAppearanceSettings| Ok(self.handle_set_appearance(&request)))
             }
             "kiapi.common.commands.SaveDocument" => run(request, |_, request| self.handle_save_document(engine, &request)),
             "kiapi.common.commands.GetVariants" => run(request, |_, request| self.handle_get_variants(engine, &request)),

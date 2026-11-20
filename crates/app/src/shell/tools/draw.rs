@@ -971,7 +971,10 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.end = at(-6.0, 10.0);
         }
         (_, Kind::Text | Kind::Barcode | Kind::ReferenceImage) => {}
-        (_, Kind::Characteristics | Kind::StackupTable) => d.end = at(-20.0, -12.0),
+        (_, Kind::Characteristics | Kind::StackupTable) => {
+            d.end = at(-20.0, -12.0);
+            d.cursor = Some((d.end, None));
+        }
         (_, Kind::Via | Kind::Point) => {
             d.cursor = Some((at(8.0, -3.0), None));
             d.end = at(8.0, -3.0);

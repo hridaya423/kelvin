@@ -124,6 +124,9 @@ impl State {
     }
 
     fn finish_simulation(&mut self, received: Outcome) {
+        if let Ok((reply, _)) = &received {
+            self.simulator_show_operating_points(Run::from_json(reply).values);
+        }
         let simulator = sim(self);
         simulator.running = None;
         match received {

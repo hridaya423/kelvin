@@ -4,6 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::settings::common_settings::new_common_settings;
+use crate::project::user_settings_dir;
+
 use super::resolver::normalize;
 
 const STEP_SUFFIXES: [&str; 7] = [".step", ".stp", ".stpz", ".step.gz", ".stp.gz", ".iges", ".igs"];
@@ -61,7 +64,10 @@ fn scan_directories(project_path: &str, search_directories: &[String]) -> Vec<Pa
     let mut seen = HashSet::new();
     let mut result = Vec::new();
     let project_models = if project_path.is_empty() { None } else { Some(Path::new(project_path).join("3dshapes").to_string_lossy().into_owned()) };
-    for directory in search_directories.iter().cloned().chain(project_models) {
+    let mut common = new_common_settings();
+    let _ = common.load_from_file(user_settings_dir().as_deref());
+    let extra_directories = common.values.system_extra_3d_search_dirs;
+    for directory in search_directories.iter().cloned().chain(project_models).chain(extra_directories) {
         if directory.is_empty() {
             continue;
         }
@@ -126,6 +132,24 @@ mod tests {
         assert_eq!(normalize_stem("part.stpz"), "part");
         assert!(is_wrl_extension("a/b.WRZ") && !is_wrl_extension("a/b.step"));
         assert!(has_step_extension("a.STEP") && !has_step_extension(".step"));
+    }
+
+    #[test]
+    fn a_catalog_built_from_folders_matches_a_missing_wrl_by_its_normalized_stem() {
+        let root = std::env::temp_dir().join(format!("kelvin-views-step-catalog-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for relative in ["a/Package_SO.3dshapes/SOIC-8 Wide.step", "b/Other.3dshapes/SOIC_8_wide.stp", "b/Other.3dshapes/Part.wrl", "b/Other.3dshapes/readme.txt"] {
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"").unwrap();
+        }
+        let catalog = StepCatalog::build("", &[root.to_string_lossy().into_owned()]);
+        let preferred = catalog.find_match_for("${KICAD10_3DMODEL_DIR}/Other.3dshapes/SOIC_8_Wide.wrl").unwrap();
+        assert_eq!(preferred.file_name().unwrap(), "SOIC_8_wide.stp");
+        let first = catalog.find_match_for("x/Elsewhere.3dshapes/soic-8-wide.WRZ").unwrap();
+        assert_eq!(first.file_name().unwrap(), "SOIC-8 Wide.step");
+        assert_eq!(catalog.find_match_for("x/Part.wrl"), None);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -378,12 +378,12 @@ impl LocalHistory {
             return Err("Failed to create pre-restore backup".to_string());
         }
         let temp = self.project.join("_restore_temp");
-        let _ = std::fs::remove_dir_all(&temp);
+        let _ = remove_dir_retrying(&temp);
         if std::fs::create_dir_all(&temp).is_err() {
             return Err(format!("Failed to create temp directory {}", temp.display()));
         }
         if !self.extract_commit(hash, &temp) {
-            let _ = std::fs::remove_dir_all(&temp);
+            let _ = remove_dir_retrying(&temp);
             return Err("Extraction failed".to_string());
         }
         let now = unix_now();
@@ -393,15 +393,13 @@ impl LocalHistory {
             if backup.is_dir() {
                 let discard = self.project.join("_restore_discard");
                 let _ = overlay(&backup, &self.project, &discard);
-                let _ = std::fs::remove_dir_all(&discard);
-                let _ = std::fs::remove_dir_all(&backup);
+                let _ = remove_dir_retrying(&discard);
+                let _ = remove_dir_retrying(&backup);
             }
-            let _ = std::fs::remove_dir_all(&temp);
+            let _ = remove_dir_retrying(&temp);
             return Err("Overlay failed, rolled back from backup".to_string());
         }
-        if std::fs::remove_dir_all(&temp).is_err() {
-            remove_dir_retrying(&temp);
-        }
+        let _ = remove_dir_retrying(&temp);
         let result_files = collect_project_files(&self.project);
         self.commit_snapshot_locked(&result_files, &format!("Restored from {hash}"));
         self.tag_save_at_head("project");

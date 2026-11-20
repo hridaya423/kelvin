@@ -5,7 +5,10 @@ pub mod scenes;
 mod view;
 
 use kelvin_engine::core::Call;
-use kelvin_engine::core::sch_cvpcb::{auto_associate, filter_status, footprint_list, footprint_reader, read_components};
+use kelvin_engine::core::sch_cvpcb::{auto_associate, filter_status, footprint_list_counting, footprint_reader, read_components};
+use kelvin_engine::library::LibraryKind;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -58,10 +61,21 @@ pub struct Assign {
     pub ask: Option<Ask>,
     pub reveal: bool,
     pub loading: Option<Receiver<FootprintList>>,
+    pub progress: Arc<(AtomicUsize, AtomicUsize)>,
     pub kit: Kit,
 }
 
 impl Assign {
+    pub fn loading_line(&self) -> String {
+        let (done, total) = (self.progress.0.load(Ordering::Relaxed), self.progress.1.load(Ordering::Relaxed));
+        if total == 0 { "Loading footprints\u{2026}".to_owned() } else { format!("Loading footprints\u{2026} {done} of {total} libraries") }
+    }
+
+    pub fn loading_fraction(&self) -> f32 {
+        let (done, total) = (self.progress.0.load(Ordering::Relaxed), self.progress.1.load(Ordering::Relaxed));
+        if total == 0 { 0.0 } else { (done as f32 / total as f32).clamp(0.0, 1.0) }
+    }
+
     pub fn changes(&self) -> usize {
         self.model.netlist.components.iter().zip(&self.original).filter(|(component, original)| component.fpid.format() != **original).count()
     }
@@ -88,17 +102,26 @@ impl State {
         if !self.start_footprint_assignment(Some(receive)) {
             return;
         }
+        let progress = tool(self).progress.clone();
         std::thread::Builder::new()
             .name("kelvin-footprint-list".into())
             .spawn(move || {
-                let _ = send.send(footprint_list(&reader));
+                progress.1.store(reader.load_count(LibraryKind::Footprint), Ordering::Relaxed);
+                let _ = send.send(footprint_list_counting(&reader, &progress.0));
                 if let Some(waker) = waker {
                     waker();
                 }
             })
             .expect("the footprint list thread starts");
-        if rune::is_headless() || cfg!(test) {
-            self.fp_wait();
+    }
+
+    pub fn open_footprint_assignment_pending(&mut self, done: usize, total: usize) {
+        let (send, receive) = channel();
+        std::mem::forget(send);
+        if self.start_footprint_assignment(Some(receive)) {
+            let progress = &tool(self).progress;
+            progress.0.store(done, Ordering::Relaxed);
+            progress.1.store(total, Ordering::Relaxed);
         }
     }
 
@@ -142,6 +165,7 @@ impl State {
             ask: None,
             reveal: true,
             loading,
+            progress: Arc::new((AtomicUsize::new(0), AtomicUsize::new(0))),
             kit,
         }));
         self.fp_select(0);
@@ -209,7 +233,7 @@ impl State {
         let text = assign.search.text.trim().to_owned();
         let found = assign.model.candidates(component, &assign.library, &text, assign.filters);
         assign.total = found.len();
-        assign.status = if assign.loading.is_some() { "Reading the footprint libraries\u{2026}".to_owned() } else { filter_status(assign.filters, component, &assign.library, &text, found.len()) };
+        assign.status = if assign.loading.is_some() { assign.loading_line() } else { filter_status(assign.filters, component, &assign.library, &text, found.len()) };
         assign.candidates = found
             .iter()
             .take(LIMIT)

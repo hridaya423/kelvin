@@ -50,6 +50,7 @@ pub enum Bottom {
     Console,
     Netlist,
     Points,
+    Cursors,
 }
 
 impl Bottom {
@@ -58,6 +59,7 @@ impl Bottom {
             Bottom::Console => "Console",
             Bottom::Netlist => "Netlist",
             Bottom::Points => "Operating point",
+            Bottom::Cursors => "Cursors",
         }
     }
 }
@@ -191,6 +193,8 @@ pub struct Simulator {
     pub path_input: TextEdit,
     pub missing: Option<String>,
     pub bottom: Bottom,
+    pub cursors: [Option<f64>; 2],
+    pub cursor: usize,
     pub look: Look,
     pub legend_docked: bool,
     pub side: bool,
@@ -215,7 +219,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, cursors: [None; 2], cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -339,6 +343,24 @@ impl State {
 
     pub fn simulator_bottom(&mut self, bottom: Bottom) {
         sim(self).bottom = bottom;
+    }
+
+    pub fn simulator_cursor_pick(&mut self, cursor: usize) {
+        sim(self).cursor = cursor;
+    }
+
+    pub fn simulator_cursor_set(&mut self, x: f64) {
+        let simulator = sim(self);
+        simulator.cursors[simulator.cursor] = Some(x);
+        simulator.bottom = Bottom::Cursors;
+    }
+
+    pub fn simulator_cursors_clear(&mut self) {
+        let simulator = sim(self);
+        simulator.cursors = [None; 2];
+        if simulator.bottom == Bottom::Cursors {
+            simulator.bottom = Bottom::Console;
+        }
     }
 }
 

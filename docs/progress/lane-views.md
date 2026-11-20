@@ -118,6 +118,21 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 21:50, "Ray tracer port, sub-slice 3: scene, render loop, gate", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane`, tag `ok/views` at the commit "docs: ray tracer gate report" (`dev` `544cf9f1` merged). Debug loop:
+  `cargo te` 1,693 passed, 3 ignored; `cargo ti` 100 passed; `cargo to` 284 passed; `cargo xtask comments` 0; the KiCad
+  reference folder is clean. Gate `render3d-compare-models` (the job path now calls the ray tracer): 54 pictures, 54 within 2 %
+  coverage (0.00 % on every picture), largest colour difference 3.4, 0 failed (before: 132.9). Per board, largest colour
+  difference: kit-dev-coldfire 3.4, machining 1.2, ecc83-pp 0.9, ecc83-pp_v2 0.8, video 0.8, backdrill 0.8, pic_programmer 0.6,
+  items 0.3, idf 0.1. Stated tolerance: coverage within 2 %, colour difference at most 5; no picture is above it, so no cause
+  list. `cargo xtask cli-jobs-compare "pcb render"`: 13 of 13 equal; the "Simplify holes contours" line of lane output's finding is
+  fixed (the job path does not set `render_opengl_copper_thickness`). kicad-cli has no renderer choice by quality: the source
+  of `JobExportRender` builds `RENDER_3D_RAYTRACE_RAM` for every quality, so there is no OpenGL path in `pcb render`. Pictures
+  judged by eye: pic_programmer 616x448, ours and kicad-cli's side by side and as a difference image (mean 0.12 of 255, 0.05 % of
+  pixels above 40: model edges only). Deviation: a zero-length ray segment hits no circle (see `docs/progress/3d-viewer.md`,
+  entry 3). Next: the open rows of the ray tracer (post-machining backfill, counterbore and countersink plating, truncated cone,
+  nested CSG, zoom range), then the ray tracer in the app.
+
 - 2026-11-20 22:20, "Ray tracer port, sub-slices 1 and 2", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag
   `ok/views` at the commit "docs: report of 22:20" (`dev` `de37a5b1` merged). Debug loop: `cargo te` 1,661 passed, 3 ignored;
   `cargo ti` ok (12 programs); `cargo to` 262 passed; `cargo xtask comments` 0. Gate `render3d-compare-models`: 54 pictures, 54
@@ -287,6 +302,10 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
   `17ac44e7`.
 
 ## For the orchestrator
+
+2026-11-20 20:40: ray tracer sub-slice 3 is written and committed (`502da31a`, and the `pcb render` wiring), but never compiled: your order of 20:22 forbids builds. Drive C shows 27 GB free at 20:27. I wait for your all-clear. First build steps after it: `cargo to raytracing` (fix compile errors), `cargo build --bin kelvin-app` is not needed for the CLI path, `cargo xtask render3d-compare-models` with a tolerance, then the full set and the tag. `pcb render` now calls the ray tracer; if it does not pass the gate I will keep the OpenGL path as the fallback in the same commit.
+
+2026-11-20 20:25: order of 20:22 done. No cargo process of mine ran (the one running was `cargo xtask cli-jobs-compare` of another lane). I deleted `debug/incremental/kelvin_engine-349nqaitjdd0m` and `debug/deps/libkelvin_engine-cba3ae2b7d7b764a.*` (both written 19:32). Probable cause: one `cargo test -p kelvin-render` run before the compaction of my session; I cannot confirm the command, because the shell history is gone. Since then I run only `cargo to <filter>`. The build directory is 6.65 GB; drive C shows 25.1 GB free. I start no build until you give the all-clear; I write code and docs meanwhile.
 
 2026-11-20 22:10: steps of the order of 19:40 done. (1) `dev` `de37a5b1` merged; the five files are the side of `dev`; my disk test of the STEP catalog moved to `substitution.rs`. (2) `cargo xtask render3d-compare-models` with the port of lane output: 54 pictures (9 boards), 54 within 2 % coverage, largest colour difference 132.9, 0 failed; the numbers equal the run with my port, no difference. (3) `scan_directories` now also reads `system.extra_3d_search_dirs` of the common settings (the user's `kicad_common.json`), after the resolver paths and `<project>/3dshapes` as in `gatherScanDirs`. (4) and (5) noted: `git log dev` before a port, `cargo to <filter>` for render tests. One `cargo to` run failed once with LNK1104 on `mcp-*.exe` (no process of mine held it); the rerun passed.
 

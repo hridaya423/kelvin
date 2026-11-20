@@ -65,6 +65,9 @@ mod pcb_table_create;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_cleanup_graphics;
+mod pcb_cleanup_tracks;
+mod pcb_position_relative;
+pub use pcb_position_relative::selection_anchor;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
 mod pcb_zone_tools;
@@ -109,6 +112,7 @@ pub mod sch_point_editor;
 pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;
+mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
 pub mod sch_symbol;
@@ -138,6 +142,10 @@ mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
+mod pcb_cleanup_tracks_tests;
+#[cfg(test)]
+mod pcb_position_relative_tests;
+#[cfg(test)]
 mod pcb_select_point_tests;
 #[cfg(test)]
 mod pcb_corner_tests;
@@ -155,6 +163,8 @@ mod pcb_inspect_tests;
 mod route_tests;
 #[cfg(test)]
 mod sch_clipboard_tests;
+#[cfg(test)]
+mod sch_page_tests;
 #[cfg(test)]
 mod sch_import_tests;
 #[cfg(test)]

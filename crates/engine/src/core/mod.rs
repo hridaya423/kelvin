@@ -638,6 +638,10 @@ impl Engine {
         }
     }
 
+    pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {
+        pcb_dimension::dimension_preview(&self.design, self.project.as_ref(), command, args)
+    }
+
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {
         self.route.tool.as_ref().map(|tool| tool.preview())
     }

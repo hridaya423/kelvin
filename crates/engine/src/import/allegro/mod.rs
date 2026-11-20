@@ -2,6 +2,7 @@
 
 mod block_types;
 mod blocks;
+mod blocks_wide;
 mod builder;
 mod db;
 mod footprints;

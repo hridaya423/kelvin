@@ -3,13 +3,19 @@
 use std::collections::BTreeMap;
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::fmt::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use crate::geom::eda_angle::EdaAngle;
+use crate::geom::trigo::rotate_point_d;
+use crate::geom::vector2d::V2D;
+use crate::libeval::units::format_g;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::board_edges_bbox;
 use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::item::Drawing;
-use crate::pcb::layer::EDGE_CUTS;
+use crate::pcb::layer::{B_CU, EDGE_CUTS};
+use crate::pcb::model3d::idf_outlines::{read_component_outline, CompOutline, CompType};
+use crate::pcb::model3d::resolver::FilenameResolver;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::padstack::DrillShape;
 use crate::pcb::shape::ShapeType;
@@ -42,12 +48,51 @@ pub fn board_reference_point(board: &Board) -> (f64, f64) {
     (f64::from(centre.x) * MM_PER_IU, f64::from(centre.y) * MM_PER_IU)
 }
 
+pub struct IdfModels<'a> {
+    pub resolver: &'a FilenameResolver,
+    pub footprint_libraries: &'a [(String, PathBuf)],
+}
+
+struct Position {
+    x: f64,
+    y: f64,
+    angle: f64,
+    bottom: bool,
+}
+
+struct OutlineData {
+    uid: String,
+    x: f64,
+    y: f64,
+    z: f64,
+    angle: f64,
+}
+
+#[derive(Default)]
+struct Component {
+    drills: Vec<IdfDrillData>,
+    position: Option<Position>,
+    outline_data: Vec<OutlineData>,
+}
+
 struct Idf3Board {
     user_x_off: f64,
     user_y_off: f64,
     outlines: Vec<IdfOutline>,
     drills: Vec<IdfDrillData>,
-    components: BTreeMap<String, Vec<IdfDrillData>>,
+    components: BTreeMap<String, Component>,
+    component_outlines: BTreeMap<String, CompOutline>,
+    uid_files: BTreeMap<String, String>,
+    ref_des_counter: u32,
+}
+
+fn match_comp_outline(a: &CompOutline, b: &CompOutline) -> bool {
+    if a.comp_type != b.comp_type || a.outlines.len() != b.outlines.len() {
+        return false;
+    }
+    let (Some(outline_a), Some(outline_b)) = (a.outlines.first(), b.outlines.first()) else { return true };
+    outline_a.outline.len() == outline_b.outline.len()
+        && outline_a.outline.iter().zip(&outline_b.outline).all(|(seg_a, seg_b)| seg_a.matches_start(&seg_b.start_point) && seg_a.matches_end(&seg_b.end_point))
 }
 
 impl Idf3Board {
@@ -56,8 +101,40 @@ impl Idf3Board {
         if compare_token("BOARD", ref_des) || compare_token("PANEL", ref_des) {
             self.drills.push(drill);
         } else {
-            self.components.entry(ref_des.to_string()).or_default().push(drill);
+            self.components.entry(ref_des.to_string()).or_default().drills.push(drill);
         }
+    }
+
+    fn get_new_ref_des(&mut self) -> String {
+        let ref_des = format!("NOREFDESn{}", self.ref_des_counter);
+        self.ref_des_counter += 1;
+        ref_des
+    }
+
+    fn get_component_outline(&mut self, path: &Path) -> Result<String, ExportError> {
+        let file_name = path.to_string_lossy().into_owned();
+        if let Some(uid) = self.uid_files.get(&file_name) {
+            return Ok(uid.clone());
+        }
+        let bytes = std::fs::read(path).map_err(|_| ExportError { message: format!("\n* could not open file: '{file_name}'") })?;
+        let outline = read_component_outline(&String::from_utf8_lossy(&bytes)).map_err(|error| ExportError { message: error.0 })?;
+        let uid = outline.uid();
+        match self.component_outlines.get(&uid) {
+            None => {
+                self.uid_files.insert(file_name, uid.clone());
+                self.component_outlines.insert(uid.clone(), outline);
+            }
+            Some(old) if match_comp_outline(&outline, old) => {
+                self.uid_files.entry(file_name).or_insert_with(|| uid.clone());
+            }
+            Some(_) => {
+                let old_file_name = self.uid_files.iter().find(|(_, other)| **other == uid).map(|(name, _)| name.as_str()).unwrap_or_default();
+                return Err(ExportError {
+                    message: format!("* idf_parser.cpp:4095:GetComponentOutline():\n* duplicate UID for different Component Outlines: '{uid}'\n* original file: '{old_file_name}'\n* this file: '{file_name}'"),
+                });
+            }
+        }
+        Ok(uid)
     }
 
     fn add_slot(&mut self, width: f64, length: f64, orientation: f64, x: f64, y: f64) {
@@ -128,6 +205,51 @@ fn write_outline(out: &mut String, outline: &mut IdfOutline, index: usize, unit:
         }
     }
     Ok(())
+}
+
+fn write_component_outline(out: &mut String, outline: &mut CompOutline) -> Result<(), ExportError> {
+    for comment in &outline.comments {
+        let _ = writeln!(out, "# {comment}");
+    }
+    out.push_str(if outline.comp_type == CompType::Elec { ".ELECTRICAL\n" } else { ".MECHANICAL\n" });
+    let _ = write!(out, "\"{}\" \"{}\" ", outline.geometry, outline.part);
+    let _ = match outline.unit {
+        IdfUnit::Thou => writeln!(out, "THOU {:.1}", outline.thickness / IDF_THOU_TO_MM),
+        IdfUnit::Mm => writeln!(out, "MM {:.5}", outline.thickness),
+    };
+    let unit = outline.unit;
+    for (index, shape) in outline.outlines.iter_mut().enumerate() {
+        write_outline(out, shape, index, unit)?;
+    }
+    if outline.comp_type == CompType::Elec {
+        for (name, value) in &outline.props {
+            let _ = writeln!(out, "PROP \"{name}\" \"{value}\"");
+        }
+        out.push_str(".END_ELECTRICAL\n\n");
+    } else {
+        out.push_str(".END_MECHANICAL\n\n");
+    }
+    Ok(())
+}
+
+fn write_place_data(out: &mut String, ref_des: &str, component: &Component, library: &BTreeMap<String, CompOutline>, unit: IdfUnit) {
+    let Some(position) = &component.position else { return };
+    for data in &component.outline_data {
+        let outline = &library[&data.uid];
+        let (x, y, angle) = if position.bottom {
+            (position.x - data.x, position.y + data.y, position.angle - data.angle)
+        } else {
+            (position.x + data.x, position.y + data.y, position.angle + data.angle)
+        };
+        let shown = if ref_des.is_empty() || ref_des == "~" || ref_des.get(..8).is_some_and(|start| compare_token("NOREFDES", start)) { "NOREFDES" } else { ref_des };
+        let _ = writeln!(out, "\"{}\" \"{}\" {shown}", outline.geometry, outline.part);
+        let _ = match unit {
+            IdfUnit::Mm => write!(out, "{x:.5} {y:.5} {:.3} {angle:.3} ", data.z),
+            IdfUnit::Thou => write!(out, "{:.1} {:.1} {:.1} {angle:.3} ", x / IDF_THOU_TO_MM, y / IDF_THOU_TO_MM, data.z / IDF_THOU_TO_MM),
+        };
+        out.push_str(if position.bottom { "BOTTOM" } else { "TOP" });
+        out.push_str(" ECAD\n");
+    }
 }
 
 fn idf_point(x: i32, y: i32, x_off: f64, y_off: f64) -> IdfPoint {
@@ -204,7 +326,7 @@ fn shown_field(board: &Board, footprint: &Footprint, id: FieldId) -> String {
     field_shown_text(board, footprint, field, 0)
 }
 
-fn idf_export_footprint(board: &Board, footprint: &Footprint, idf: &mut Idf3Board, options: &IdfOptions) -> Result<(), ExportError> {
+fn idf_export_footprint(board: &Board, footprint: &Footprint, idf: &mut Idf3Board, options: &IdfOptions, models: &IdfModels) -> Result<(), ExportError> {
     let mut crefdes = shown_field(board, footprint, FieldId::Reference);
     if crefdes.is_empty() || crefdes == "~" {
         let cvalue = shown_field(board, footprint, FieldId::Value);
@@ -242,13 +364,78 @@ fn idf_export_footprint(board: &Board, footprint: &Footprint, idf: &mut Idf3Boar
     if footprint.dnp_for_variant(&board.current_variant) && !options.include_dnp {
         return Ok(());
     }
+    idf_export_models(board, footprint, idf, models)
+}
+
+fn idf_export_models(board: &Board, footprint: &Footprint, idf: &mut Idf3Board, models: &IdfModels) -> Result<(), ExportError> {
+    let base_path = models
+        .footprint_libraries
+        .iter()
+        .find(|(nickname, _)| *nickname == footprint.fpid.library)
+        .map(|(_, path)| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (dx, dy) = (idf.user_x_off, idf.user_y_off);
+    let mut ref_des = String::new();
     for model in footprint.models.iter().filter(|model| model.show) {
-        let extension = Path::new(&model.filename).extension().and_then(|e| e.to_str()).unwrap_or("");
-        if extension == "idf" || extension == "IDF" {
-            return Err(ExportError {
-                message: format!("{}: the 3D model {} is an IDF component outline; Kelvin does not read .idf files yet", footprint.reference(), model.filename),
-            });
+        let Some(idf_file) = models.resolver.resolve_path(&model.filename, &base_path) else { continue };
+        let extension = idf_file.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if extension != "idf" && extension != "IDF" {
+            continue;
         }
+        if ref_des.is_empty() {
+            ref_des = shown_field(board, footprint, FieldId::Reference);
+            if ref_des.is_empty() || ref_des == "~" {
+                ref_des = idf.get_new_ref_des();
+            }
+        }
+        let uid = idf.get_component_outline(&idf_file)?;
+        let orientation = EdaAngle::degrees(footprint.orient.degrees());
+        let mut rotz = footprint.orient.degrees();
+        let mut loc = V2D::new(model.offset[0], model.offset[1]);
+        let locz = model.offset[2];
+        let mut lrot = model.rotation[2];
+        let top = footprint.layer != B_CU;
+        if top {
+            loc.y = -loc.y;
+            rotate_point_d(&mut loc, orientation);
+            loc.y = -loc.y;
+        } else {
+            lrot = -lrot;
+            rotate_point_d(&mut loc, orientation);
+            loc.y = -loc.y;
+            rotz = 180.0 - rotz;
+            while rotz >= 360.0 {
+                rotz -= 360.0;
+            }
+            while rotz <= -360.0 {
+                rotz += 360.0;
+            }
+        }
+        let x = f64::from(footprint.pos.x) * MM_PER_IU + dx;
+        let y = -f64::from(footprint.pos.y) * MM_PER_IU + dy;
+        let component = idf.components.entry(ref_des.clone()).or_default();
+        match &component.position {
+            None => component.position = Some(Position { x, y, angle: rotz, bottom: !top }),
+            Some(placed) => {
+                let (ref_x, ref_y, ref_a) = ((placed.x - x).powi(2), (placed.y - y).powi(2), (placed.angle - rotz).powi(2));
+                if (top && placed.bottom) || (!top && !placed.bottom) || ref_a > 0.0001 || ref_x + ref_y > 0.0001 {
+                    return Err(ExportError {
+                        message: format!(
+                            "* export_idf.cpp:566:idf_export_footprint():\n* conflicting Reference Designator '{ref_des}'\n* X loc: {} vs. {}\n* Y loc: {} vs. {}\n* angle: {} vs. {}\n{} vs. {}",
+                            format_g(x, 6),
+                            format_g(placed.x, 6),
+                            format_g(y, 6),
+                            format_g(placed.y, 6),
+                            format_g(rotz, 6),
+                            format_g(placed.angle, 6),
+                            if top { "* TOP" } else { "* BOTTOM" },
+                            if placed.bottom { "BOTTOM" } else { "TOP" },
+                        ),
+                    });
+                }
+            }
+        }
+        component.outline_data.push(OutlineData { uid, x: loc.x, y: loc.y, z: locz, angle: lrot });
     }
     Ok(())
 }
@@ -257,18 +444,30 @@ fn idf_date(date: &DateTime) -> String {
     format!("{:04}/{:02}/{}.{}:{}:{}", date.year, date.month - 1, date.day, date.hour, date.minute, date.second)
 }
 
-pub fn export_idf3(board: &Board, file_name: &Path, options: &IdfOptions, date: &DateTime) -> Result<IdfFiles, ExportError> {
-    let mut idf = Idf3Board { user_x_off: -options.x_ref, user_y_off: options.y_ref, outlines: Vec::new(), drills: Vec::new(), components: BTreeMap::new() };
+pub fn export_idf3(board: &Board, file_name: &Path, options: &IdfOptions, models: &IdfModels, date: &DateTime) -> Result<IdfFiles, ExportError> {
+    let mut idf = Idf3Board {
+        user_x_off: -options.x_ref,
+        user_y_off: options.y_ref,
+        outlines: Vec::new(),
+        drills: Vec::new(),
+        components: BTreeMap::new(),
+        component_outlines: BTreeMap::new(),
+        uid_files: BTreeMap::new(),
+        ref_des_counter: 0,
+    };
     let thickness = f64::from(board.design.board_thickness) * MM_PER_IU;
     let thickness = if thickness > 0.0 { thickness } else { 1.6 };
     let board_name = file_name.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let source = format!("KiCad {BUILD_VERSION}");
     idf_export_outline(board, &mut idf);
     for footprint in &board.footprints {
-        idf_export_footprint(board, footprint, &mut idf, options)?;
+        idf_export_footprint(board, footprint, &mut idf, options, models)?;
     }
     let date = idf_date(date);
-    let library = format!(".HEADER\nLIBRARY_FILE 3.0 \"Created by {source}\" {date} 1\n.END_HEADER\n\n");
+    let mut library = format!(".HEADER\nLIBRARY_FILE 3.0 \"Created by {source}\" {date} 1\n.END_HEADER\n\n");
+    for outline in idf.component_outlines.values_mut() {
+        write_component_outline(&mut library, outline)?;
+    }
     let mut out = format!(".HEADER\nBOARD_FILE 3.0 \"Created by {source}\" {date} 1\n");
     let name = if board_name.is_empty() { "BOARD WITH NO NAME" } else { &board_name };
     let _ = writeln!(out, "\"{name}\" {}", if options.unit == IdfUnit::Mm { "MM" } else { "THOU" });
@@ -281,10 +480,17 @@ pub fn export_idf3(board: &Board, file_name: &Path, options: &IdfOptions, date: 
         write_outline(&mut out, outline, index, options.unit)?;
     }
     out.push_str(".END_BOARD_OUTLINE\n\n.DRILLED_HOLES\n");
-    for drill in idf.drills.iter().chain(idf.components.values().flatten()) {
+    for drill in idf.drills.iter().chain(idf.components.values().flat_map(|component| &component.drills)) {
         drill.write(&mut out, options.unit);
     }
     out.push_str(".END_DRILLED_HOLES\n\n");
+    if idf.components.values().any(|component| !component.outline_data.is_empty()) {
+        out.push_str(".PLACEMENT\n");
+        for (ref_des, component) in &idf.components {
+            write_place_data(&mut out, ref_des, component, &idf.component_outlines, options.unit);
+        }
+        out.push_str(".END_PLACEMENT\n");
+    }
     Ok(IdfFiles { board: out, library })
 }
 

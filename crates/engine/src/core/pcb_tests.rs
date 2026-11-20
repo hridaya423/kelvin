@@ -516,6 +516,9 @@ fn add_via_takes_nets_and_splits_tracks() {
     assert_eq!(last(&engine), ("N2".to_string(), false));
     place(&mut engine, json!({ "at": [mm(22), mm(25)] })).unwrap();
     assert_eq!(last(&engine), ("N3".to_string(), true));
+    assert_eq!(engine.via_zone_nets(V2::new(mm(27) as i32, mm(25) as i32)), ["N3", "N4"]);
+    assert!(engine.via_zone_nets(V2::new(mm(22) as i32, mm(25) as i32)).is_empty(), "one zone net: no question");
+    assert!(engine.via_zone_nets(V2::new(mm(5) as i32, 0)).is_empty(), "a track gives the net");
     assert!(place(&mut engine, json!({ "at": [mm(27), mm(25)] })).is_err());
     assert!(place(&mut engine, json!({ "at": [mm(27), mm(25)], "net": "N1" })).is_err());
     place(&mut engine, json!({ "at": [mm(27), mm(25)], "net": "N4" })).unwrap();
@@ -525,6 +528,10 @@ fn add_via_takes_nets_and_splits_tracks() {
     let via = the_vias(&engine).pop().unwrap();
     assert_eq!((via.net, via.is_free, via.width(crate::pcb::layer::F_CU), via.padstack.drill.size.x), (0, false, 800_000, 400_000));
     assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 800_000 })).is_err());
+    let refused = place(&mut engine, json!({ "at": [mm(9), mm(10) + 800_000] })).unwrap_err().error.to_string();
+    assert!(refused.contains("violates DRC"), "{refused}");
+    place(&mut engine, json!({ "at": [mm(9), mm(12)] })).unwrap();
+    engine.undo().unwrap();
     assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 400_000, "drill": 400_000 })).is_err());
     for _ in 0..6 {
         engine.undo().unwrap();
@@ -1284,6 +1291,39 @@ fn edit_zone_sets_the_dialog_values_checks_them_and_is_one_undo_step() {
     ] {
         assert!(edit(&mut engine, bad.clone()).is_err(), "{bad} is refused");
     }
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn board_tables_are_sized_to_their_text_and_start_at_the_point() {
+    let mut engine = board("boardtables", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    let at = [10_000_000, 20_000_000];
+    let last_table = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Table(table) => table.clone(),
+        other => panic!("not a table: {other:?}"),
+    };
+    let args = json!({ "layer": "Cmts.User", "at": at });
+    assert_eq!(engine.board_table_preview("board.add_board_characteristics", &args).unwrap().cells.len(), 28);
+    engine.apply_batch(&[call("board.add_board_characteristics", args.clone())]).unwrap();
+    let characteristics = last_table(&engine);
+    assert_eq!((characteristics.col_count, characteristics.cells.len() % 4), (4, 0));
+    let header = &characteristics.cells[0];
+    assert_eq!((header.textbox.text.text.as_str(), header.col_span, header.textbox.shape.start), ("BOARD CHARACTERISTICS", 4, V2::new(10_000_000, 20_000_000)));
+    assert_eq!(characteristics.cells[4].textbox.text.text, "Copper layer count: ");
+    assert!(characteristics.cells[5].textbox.text.text.parse::<i32>().is_ok());
+    assert!(characteristics.cells[7].textbox.text.text.ends_with(" mm"), "{}", characteristics.cells[7].textbox.text.text);
+    assert!((0..4).all(|column| characteristics.col_width(column) > 0) && !characteristics.stroke_external && !characteristics.stroke_rows);
+    let width: i32 = (0..4).map(|column| characteristics.col_width(column)).sum();
+    assert_eq!(characteristics.cells[0].textbox.shape.end.x - characteristics.cells[0].textbox.shape.start.x, width, "the header spans the four columns");
+    engine.apply_batch(&[call("board.add_stackup_table", json!({ "layer": "Cmts.User", "at": at, "units": "inch" }))]).unwrap();
+    let stackup = last_table(&engine);
+    assert_eq!((stackup.col_count, stackup.cells.len() % 7, stackup.cells[0].textbox.text.text.as_str()), (7, 0, "Layer Name"));
+    assert!(stackup.cells.len() > 7 && stackup.cells.iter().any(|cell| cell.textbox.text.text.starts_with("Dielectric 1")));
+    assert!(stackup.cells.iter().any(|cell| cell.textbox.text.text.ends_with(" in")), "inch units");
+    assert!(engine.apply_batch(&[call("board.add_stackup_table", json!({ "layer": "Nope", "at": at }))]).is_err());
     engine.undo().unwrap();
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);

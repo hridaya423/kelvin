@@ -20,7 +20,7 @@ pub fn primary(s: &mut State, d: &Drag, tune: bool) {
     }
 }
 
-pub fn click(s: &mut State, point: [f32; 2]) {
+fn click(s: &mut State, point: [f32; 2]) {
     let at = world(s, point);
     let threshold = (ACCURACY_PIXELS * per_point(s)).round() as i64;
     let Some(reply) = s.engine.as_ref().and_then(|engine| engine.query("sim.probe", &json!({ "x": at.x, "y": at.y, "threshold": threshold })).ok()) else { return };
@@ -29,7 +29,7 @@ pub fn click(s: &mut State, point: [f32; 2]) {
     }
 }
 
-pub fn tune_click(s: &mut State, point: [f32; 2]) {
+fn tune_click(s: &mut State, point: [f32; 2]) {
     let at = world(s, point);
     let picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), Modifiers::default());
     let found = picked.kept.iter().find_map(|candidate| s.doc.components.iter().find(|component| component.symbols.iter().any(|symbol| symbol.id == candidate.id)).map(|component| (component.reference.clone(), candidate.id)));

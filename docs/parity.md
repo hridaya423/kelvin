@@ -13,24 +13,24 @@ State of the row files on 2026-11-20, computed by `cargo xtask parity 2026-11-20
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1485 | 3178 | 62.4 % | 73.4 % | 71.9 % |
-| app | 818 | 1966 | 26.3 % | 44.2 % | 30.9 % |
-| **both** | 2303 | 5144 | 48.6 % | 62.2 % | 57.3 % |
+| engine | 1485 | 3178 | 63.6 % | 74.4 % | 72.4 % |
+| app | 818 | 1966 | 27.1 % | 45.1 % | 31.3 % |
+| **both** | 2303 | 5144 | 49.6 % | 63.2 % | 57.8 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| kicad-cli commands | 42 | 126 | 57.1 % | 78.6 % | 57.1 % |
-| Actions: PCB editor and footprint editor | 357 | 594 | 29.5 % | 42.2 % | 29.7 % |
-| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 59.5 % | 72.6 % | 61.1 % |
+| kicad-cli commands | 42 | 126 | 59.5 % | 79.8 % | 59.5 % |
+| Actions: PCB editor and footprint editor | 357 | 594 | 30.5 % | 43.2 % | 30.3 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 59.8 % | 72.9 % | 61.5 % |
 | Actions: shared framework | 189 | 218 | 16.5 % | 24.1 % | 15.9 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 75.4 % | 78.4 % | 73.4 % |
 | Design rule checks | 186 | 275 | 86.9 % | 93.5 % | 87.6 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |
-| File formats, importers, exporters, plotters, netlists | 96 | 694 | 51.3 % | 69.1 % | 54.2 % |
+| File formats, importers, exporters, plotters, netlists | 96 | 694 | 55.3 % | 72.6 % | 56.2 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 99.4 % | 99.7 % | 99.4 % |
-| Dialogs and panels | 258 | 763 | 21.0 % | 34.8 % | 21.7 % |
-| Other programs and services | 190 | 637 | 30.1 % | 48.3 % | 45.3 % |
+| Dialogs and panels | 258 | 763 | 22.0 % | 36.4 % | 22.1 % |
+| Other programs and services | 190 | 637 | 30.8 % | 49.0 % | 47.4 % |
 | Core libraries and engines | 137 | 653 | 44.0 % | 67.9 % | 63.5 % |
 <!-- weighted:end -->
 

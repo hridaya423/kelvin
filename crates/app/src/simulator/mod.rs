@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sim/simulator_frame.cpp: the simulator window with its command, Run Simulation, the signals that the run offers, the plot of the chosen signals, the console and the netlist.
 
-pub(crate) mod plot;
+pub(crate) mod job;
+mod plot;
 pub mod scenes;
 mod view;
 
@@ -13,6 +14,7 @@ use rune::TextEdit;
 use rune_kit::Kit;
 use serde_json::{Value, json};
 
+pub use job::Running;
 pub use plot::Look;
 pub use view::{DOCK_W, dock, view};
 
@@ -175,6 +177,9 @@ pub struct Simulator {
     pub chosen: Vec<String>,
     pub tuners: Vec<Tuner>,
     pub run: Option<Run>,
+    pub running: Option<Running>,
+    pub rerun: bool,
+    pub stopped: bool,
     pub error: Option<String>,
     pub path: String,
     pub path_input: TextEdit,
@@ -204,7 +209,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -227,43 +232,8 @@ impl State {
     }
 
     pub fn close_simulator(&mut self) {
+        self.simulator_stop();
         self.simulator = None;
-    }
-
-    pub fn simulator_run(&mut self) {
-        self.simulator_check_ngspice();
-        let Some(simulator) = self.simulator.as_ref().filter(|simulator| simulator.missing.is_none()) else { return };
-        let (command, chosen) = (simulator.command.text.clone(), simulator.chosen.clone());
-        let mut reply = self.simulator_query(&command, &chosen);
-        if let Some(Ok(first)) = reply.as_ref()
-            && chosen.is_empty()
-        {
-            let offered = Run::from_json(first).signals;
-            let defaults: Vec<String> = offered.into_iter().filter(|signal| signal.starts_with("V(")).take(DEFAULT_TRACES).collect();
-            if !defaults.is_empty() {
-                reply = self.simulator_query(&command, &defaults);
-                sim(self).chosen = defaults;
-            }
-        }
-        let Some(reply) = reply else { return };
-        let simulator = sim(self);
-        match reply {
-            Ok(reply) => {
-                let run = Run::from_json(&reply);
-                simulator.bottom = if run.points.is_empty() { simulator.bottom } else { Bottom::Points };
-                simulator.run = Some(run);
-                simulator.error = None;
-            }
-            Err(message) => {
-                simulator.run = None;
-                simulator.error = Some(message);
-            }
-        }
-    }
-
-    fn simulator_query(&self, command: &str, signals: &[String]) -> Option<Result<Value, String>> {
-        let engine = self.engine.as_ref()?;
-        Some(engine.query("sim.run", &json!({ "command": command, "signals": signals, "tuners": self.simulator.as_ref().map(|simulator| simulator.tuners.iter().map(|t| format!("{}={}", t.reference, t.value)).collect::<Vec<_>>()).unwrap_or_default(), "ngspice": self.simulator.as_ref().map(|simulator| simulator.path.as_str()).unwrap_or_default() })).map_err(|error| error.to_string()))
     }
 
     pub fn simulator_toggle(&mut self, signal: &str) {
@@ -300,7 +270,7 @@ impl State {
 
     pub fn simulator_probe(&mut self, signal: &str) {
         if sim(self).run.is_none() {
-            self.simulator_run();
+            self.simulator_run_now();
         }
         let simulator = sim(self);
         let Some(run) = simulator.run.as_ref() else { return };

@@ -220,7 +220,7 @@ Open until the slice that owns them reports; the GUI rows stay open for the app 
 
 ## Simulator window (app)
 
-Done on `t3/schematic-lane-implementation`: the window with the command field, Run Simulation, the signal list, the plot (`plot.rs`: nice ticks, log frequency axis, dB and degrees, two y axes), and the Console, Netlist and Operating point tabs. `sim.run` takes a `signals` list and returns the `traces`. A run without chosen signals plots the first two voltages. The run blocks the UI thread. Open: analysis tabs and the workbook, cursors, measurements, user signals, Probe and Tune tools, exports, legend, dotted secondary, dark mode, side panel and console toggles, the dialogs, the power axis, a worker thread.
+Done on `t3/schematic-lane-implementation`: the window with the command field, Run Simulation, the signal list, the plot (`plot.rs`: nice ticks, log frequency axis, dB and degrees, two y axes), and the Console, Netlist and Operating point tabs. `sim.run` takes a `signals` list and returns the `traces`. A run without chosen signals plots the first two voltages. The run is on a worker thread (`simulator/job.rs`) with Stop Simulation; the first Probe before any run waits for the run. The dock, Probe and Tune are in the sections below. Open: analysis tabs and the workbook, cursors, measurements, user signals, exports, the dialogs, the power axis.
 
 ## How the application finds ngspice
 
@@ -236,5 +236,5 @@ Plan, in this order:
 1. The window becomes a dock. In the schematic view it takes the right column (the place of the Checks panel) at a width of 480 to 640 px, with the same parts in a compact layout: command, plot, signal list, console tabs. The existing full-size layout stays as the "Expand" state, a floating window without the scrim, so that the plot gets room.
 2. Probe is a sheet tool (`Active::Probe`, key Shift+P, `eeschema.Simulation.probe`): the pointer shows the probe cursor; a click on a wire, a pin or a label resolves the net name with the engine (`sim.signals` names the voltages and currents) and calls `simulator_toggle`; a click on a symbol pin adds its current. The tool stays active until Esc, as in KiCad.
 3. Tune is a sheet tool (`eeschema.Simulation.tune`): a click on a resistor, capacitor or inductor opens a tuner row in the dock (slider, min, max, value) that calls `sim.update_tuner_value` and re-runs; the schematic shows the tuned value.
-4. The run moves to a worker thread (`Stop Simulation` needs it): the state keeps a channel; the dock shows the running state and the Stop button.
+4. The run moves to a worker thread (`Stop Simulation` needs it): the state keeps a channel; the dock shows the running state and the Stop button. Done at 17:30.
 Each step is its own slice with snapshots; this note is the plan that the 10:17 relay asked for before the tools.

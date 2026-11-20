@@ -1149,7 +1149,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let connected = s.take_connected();
-    let checked = s.take_check(tx);
+    let checked = s.take_check(tx) | s.take_simulation(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
     let built = s.take_3d_build(now);
@@ -1586,9 +1586,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
+    ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),
+    ("draw-characteristics", |s| tools::draw_scene(s, "characteristics", "started")),
+    ("draw-stackup", |s| tools::draw_scene(s, "stackup", "started")),
+    ("draw-characteristics-idle", |s| tools::draw_scene(s, "characteristics", "idle")),
+    ("draw-stackup-idle", |s| tools::draw_scene(s, "stackup", "idle")),
     ("draw-table", |s| tools::draw_scene(s, "table", "started")),
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
+    ("draw-via-nets", tools::via_nets_scene),
     ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),
     ("draw-dim-aligned", |s| tools::draw_scene(s, "aligned", "started")),
     ("draw-dim-orthogonal", |s| tools::draw_scene(s, "orthogonal", "started")),

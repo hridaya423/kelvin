@@ -207,7 +207,7 @@ fn with_scene<R>(
     let mut scene = create_scene::reload(&adapter, &mut camera);
     let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
     reporter.report("Loading 3D models...", Severity::Info);
-    scene.models = create_scene::load_3d_models(&adapter, &mut ModelCache::new(project.as_ref(), board_dir));
+    scene.models = create_scene::load_3d_models(&adapter, &mut ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl());
     reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
     let cm_to_3d = (adapter.biu_to_3d_units * f64::from(mm_to_iu(10.0))) as f32;
     camera.view_command_t1(view_command(job.side));

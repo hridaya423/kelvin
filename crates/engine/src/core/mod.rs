@@ -44,7 +44,9 @@ mod pcb_expand;
 mod pcb_net_query;
 mod pcb_create;
 mod pcb_dimension;
+mod pcb_table_board;
 mod pcb_via;
+mod pcb_via_drc;
 pub mod pcb_draw;
 mod pcb_barcode;
 mod pcb_global_delete;
@@ -659,7 +661,23 @@ impl Engine {
     }
 
     pub fn via_size(&self) -> (i32, i32) {
-        pcb_via::current_via_size(self.project.as_ref())
+        match self.route_sizes().chosen_via_size() {
+            Some(size) if size.drill > 0 => (size.diameter, size.drill),
+            Some(size) => (size.diameter, -1),
+            None => pcb_via::current_via_size(self.project.as_ref()),
+        }
+    }
+
+    pub fn chosen_via_size(&self) -> Option<(i32, i32)> {
+        self.route_sizes().chosen_via_size().filter(|size| size.drill > 0 && size.diameter > size.drill).map(|size| (size.diameter, size.drill))
+    }
+
+    pub fn via_zone_nets(&self, at: crate::geom::V2) -> Vec<String> {
+        self.design.board.as_ref().map_or_else(Vec::new, |(_, board)| pcb_via::ambiguous_zone_nets(board, self.project.as_ref(), at))
+    }
+
+    pub fn board_table_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::table::Table, CommandError> {
+        pcb_table_board::board_table_preview(&self.design, self.project.as_ref(), command, args)
     }
 
     pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {

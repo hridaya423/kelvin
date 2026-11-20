@@ -122,3 +122,22 @@ fn a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused()
     assert!(s.simulator.as_ref().unwrap().tuners.is_empty());
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_long_run_stops_on_request_and_leaves_the_earlier_plot() {
+    let Some((directory, mut s)) = demo_copy("stop") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let before = s.simulator.as_ref().unwrap().run.clone();
+    assert!(before.is_some());
+    sim(&mut s).command = rune::TextEdit::new(".tran 1n 1000");
+    s.simulator_start();
+    assert!(s.simulator.as_ref().unwrap().running.is_some());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    s.simulator_stop();
+    s.simulator_wait();
+    let simulator = s.simulator.as_ref().unwrap();
+    assert!(simulator.running.is_none() && simulator.stopped && simulator.error.is_none());
+    assert_eq!(simulator.run, before);
+    let _ = std::fs::remove_dir_all(&directory);
+}

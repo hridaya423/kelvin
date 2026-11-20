@@ -1,0 +1,150 @@
+// Port of KiCad 10.0.8 eeschema/sim/simulator_frame.cpp (StartSimulation, StopSimulation: the run does not hold the interface).
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
+
+use kelvin_engine::sim::simulator::ngspice::{CANCELLED, CancelFlag};
+use kelvin_engine::sim::simulator::queries::{RunRequest, run_request, simulation_input};
+use rune::Tx;
+use serde_json::Value;
+
+use super::{Bottom, DEFAULT_TRACES, Run, sim};
+use crate::shell::State;
+
+const OPTIONS: u32 = 2544;
+const TIMEOUT: u64 = 600;
+const REPAINT: Duration = Duration::from_millis(100);
+
+type Outcome = Result<(Value, Vec<String>), String>;
+
+pub struct Running {
+    result: Receiver<Outcome>,
+    cancel: Arc<AtomicBool>,
+}
+
+fn default_signals(reply: &Value) -> Vec<String> {
+    let offered = reply["signals"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    offered.filter(|signal| signal.starts_with("V(")).take(DEFAULT_TRACES).map(str::to_owned).collect()
+}
+
+fn run_all(loaded: &kelvin_engine::sch::eeschema_helpers::LoadedSchematic, request: RunRequest) -> Outcome {
+    let first = run_request(loaded, &request).map_err(|error| error.to_string())?;
+    if request.signals.is_empty() {
+        let defaults = default_signals(&first);
+        if !defaults.is_empty() {
+            let second = RunRequest { signals: defaults.clone(), ..request };
+            return run_request(loaded, &second).map_err(|error| error.to_string()).map(|reply| (reply, defaults));
+        }
+    }
+    Ok((first, request.signals))
+}
+
+impl State {
+    pub fn simulator_run(&mut self) {
+        self.simulator_start();
+        if rune::is_headless() || cfg!(test) {
+            self.simulator_wait();
+        }
+    }
+
+    pub fn simulator_run_now(&mut self) {
+        self.simulator_start();
+        self.simulator_wait();
+    }
+
+    pub(crate) fn simulator_start(&mut self) {
+        if sim(self).running.is_some() {
+            sim(self).rerun = true;
+            return;
+        }
+        self.simulator_check_ngspice();
+        let Some(simulator) = self.simulator.as_ref().filter(|simulator| simulator.missing.is_none()) else { return };
+        let Some(engine) = self.engine.as_ref() else { return };
+        let loaded = match simulation_input(engine) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                let message = error.to_string();
+                let simulator = sim(self);
+                (simulator.run, simulator.error) = (None, Some(message));
+                return;
+            }
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let request = RunRequest {
+            command: simulator.command.text.clone(),
+            options: OPTIONS,
+            timeout: TIMEOUT,
+            signals: simulator.chosen.clone(),
+            tuners: simulator.tuners.iter().map(|tuner| (tuner.reference.clone(), tuner.value)).collect(),
+            ngspice: Some(simulator.path.clone()),
+            cancel: CancelFlag(Some(cancel.clone())),
+        };
+        let (send, result) = channel();
+        let waker = self.waker.clone();
+        std::thread::Builder::new()
+            .name("kelvin-simulator".into())
+            .spawn(move || {
+                let _ = send.send(run_all(&loaded, request));
+                if let Some(waker) = waker {
+                    waker();
+                }
+            })
+            .expect("the simulator thread starts");
+        let simulator = sim(self);
+        simulator.running = Some(Running { result, cancel });
+        simulator.stopped = false;
+    }
+
+    pub fn simulator_wait(&mut self) {
+        let Some(running) = self.simulator.as_ref().and_then(|simulator| simulator.running.as_ref()) else { return };
+        let received = running.result.recv().unwrap_or_else(|_| Err("The simulation stopped before it finished.".into()));
+        self.finish_simulation(received);
+    }
+
+    pub fn take_simulation(&mut self, tx: &mut Tx) -> bool {
+        let Some(running) = self.simulator.as_ref().and_then(|simulator| simulator.running.as_ref()) else { return false };
+        let received = match running.result.try_recv() {
+            Ok(received) => received,
+            Err(TryRecvError::Empty) => {
+                tx.wake_after(REPAINT);
+                return true;
+            }
+            Err(TryRecvError::Disconnected) => Err("The simulation stopped before it finished.".into()),
+        };
+        self.finish_simulation(received);
+        true
+    }
+
+    pub fn simulator_stop(&mut self) {
+        if let Some(running) = self.simulator.as_ref().and_then(|simulator| simulator.running.as_ref()) {
+            running.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn finish_simulation(&mut self, received: Outcome) {
+        let simulator = sim(self);
+        simulator.running = None;
+        match received {
+            Ok((reply, chosen)) => {
+                let run = Run::from_json(&reply);
+                simulator.bottom = if run.points.is_empty() { simulator.bottom } else { Bottom::Points };
+                simulator.chosen = chosen;
+                simulator.run = Some(run);
+                simulator.error = None;
+            }
+            Err(message) if message == CANCELLED => {
+                simulator.stopped = true;
+                simulator.rerun = false;
+            }
+            Err(message) => {
+                simulator.run = None;
+                simulator.error = Some(message);
+            }
+        }
+        if std::mem::take(&mut simulator.rerun) {
+            self.simulator_run();
+        }
+    }
+}

@@ -2,6 +2,7 @@ use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 
+use super::cuts::slab_parts;
 use super::model::Solid;
 
 pub type Point = [f64; 3];
@@ -83,8 +84,11 @@ pub fn solid_faces(solid: &Solid, origin: V2) -> Vec<Face> {
     if solid.thickness == 0.0 {
         return vec![cap(&solid.polygons, origin, solid.z, !solid.thickness.is_sign_negative())];
     }
-    let (low, high) = (solid.z.min(solid.z + solid.thickness), solid.z.max(solid.z + solid.thickness));
-    let mut faces = vec![cap(&solid.polygons, origin, low, false), cap(&solid.polygons, origin, high, true)];
-    faces.extend(walls(&solid.polygons, origin, low, high));
+    let mut faces = Vec::new();
+    for slab in slab_parts(solid) {
+        faces.push(cap(slab.bottom.as_ref().unwrap_or(&slab.polygons), origin, slab.low, false));
+        faces.push(cap(slab.top.as_ref().unwrap_or(&slab.polygons), origin, slab.high, true));
+        faces.extend(walls(&slab.polygons, origin, slab.low, slab.high));
+    }
     faces
 }

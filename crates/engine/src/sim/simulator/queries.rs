@@ -18,7 +18,7 @@ use super::multi_run::new_multi_run_tuner;
 use crate::sim::spice_value::SpiceValue;
 use crate::sim::value;
 use super::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
-use super::ngspice::Ngspice;
+use super::ngspice::{CancelFlag, Ngspice};
 use super::workbook::{TabRun, Workbook, init_workbook};
 use super::{trace, type_to_name};
 
@@ -75,13 +75,32 @@ fn loaded_schematic(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
     load_schematic_with(&root_file, |_, _| Ok(schematic.clone())).map_err(|error| CommandError::Text(error.to_string()))
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct RunRequest {
+    pub command: String,
+    pub options: u32,
+    pub timeout: u64,
+    pub signals: Vec<String>,
+    pub tuners: Vec<(String, f64)>,
+    pub ngspice: Option<String>,
+    pub cancel: CancelFlag,
+}
+
+pub fn simulation_input(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
+    loaded_schematic(engine)
+}
+
+fn run_simulation_of(loaded: &LoadedSchematic, request: &RunRequest) -> Result<Simulation, CommandError> {
+    let ngspice = Ngspice::locate_with(request.ngspice.as_deref()).map_err(|error| CommandError::Refused(error.0))?;
+    let timeout = Some(Duration::from_secs(request.timeout.max(1)));
+    let extras = RunExtras { tuners: request.tuners.clone(), cancel: request.cancel.clone(), ..RunExtras::default() };
+    with_loaded(loaded, |netlist| simulate(netlist, &ngspice, &request.command, request.options, &extras, timeout).map_err(|error| error.0)).map_err(CommandError::Refused)
+}
+
 fn run_simulation(engine: &Engine, args: &Args, named: Option<&str>, tuners: &[(String, f64)]) -> Result<Simulation, CommandError> {
-    let ngspice = Ngspice::locate_with(named).map_err(|error| CommandError::Refused(error.0))?;
-    let loaded = loaded_schematic(engine)?;
     let options = u32::try_from(args.int("options")).map_err(|_| CommandError::argument("options", "must be a positive 32-bit number".to_string()))?;
-    let timeout = Some(Duration::from_secs(args.int("timeout").max(1) as u64));
-    with_loaded(&loaded, |netlist| simulate(netlist, &ngspice, args.text("command"), options, &RunExtras { tuners: tuners.to_vec(), ..RunExtras::default() }, timeout).map_err(|error| error.0))
-        .map_err(CommandError::Refused)
+    let request = RunRequest { command: args.text("command").to_owned(), options, timeout: args.int("timeout").max(1) as u64, tuners: tuners.to_vec(), ngspice: named.map(str::to_owned), ..RunRequest::default() };
+    run_simulation_of(&loaded_schematic(engine)?, &request)
 }
 
 fn op_point_json(point: &OpPoint) -> Value {
@@ -163,17 +182,34 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         let (reference, value) = text.split_once('=').ok_or_else(|| CommandError::argument("tuners", format!("'{text}' is not REF=VALUE")))?;
         tuners.push((reference.trim().to_owned(), SpiceValue::parse(value.trim()).to_double()));
     }
-    let simulation = run_simulation(engine, args, args.opt_text("ngspice"), &tuners)?;
+    let options = u32::try_from(args.int("options")).map_err(|_| CommandError::argument("options", "must be a positive 32-bit number".to_string()))?;
+    let request = RunRequest {
+        command: args.text("command").to_owned(),
+        options,
+        timeout: args.int("timeout").max(1) as u64,
+        signals: args.texts("signals").to_vec(),
+        tuners,
+        ngspice: args.opt_text("ngspice").map(str::to_owned),
+        cancel: CancelFlag::default(),
+    };
+    run_request(&loaded_schematic(engine)?, &request)
+}
+
+pub fn run_request(loaded: &LoadedSchematic, request: &RunRequest) -> Result<Value, CommandError> {
+    let simulation = run_simulation_of(loaded, request)?;
+    Ok(run_reply(&simulation, &request.signals))
+}
+
+fn run_reply(simulation: &Simulation, chosen: &[String]) -> Value {
     let results = &simulation.results;
     let mut signals = simulation.signals.clone();
     sort_signals(&mut signals);
     let operating_points: Vec<Value> = if simulation.sim_type == super::SimType::Op { op_points(results).iter().map(op_point_json).collect() } else { Vec::new() };
     let plot = results.plot(&results.current_plot);
-    let chosen = args.texts("signals");
     let mut problems: Vec<String> = Vec::new();
     let mut traces = Vec::new();
     for signal in chosen {
-        match trace_json(&simulation, signal) {
+        match trace_json(simulation, signal) {
             Ok(trace) => traces.push(trace),
             Err(error) => {
                 let problem = error.to_string();
@@ -183,9 +219,9 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             }
         }
     }
-    Ok(json!({
+    json!({
         "traces": traces,
-        "csv": csv_of(&simulation, chosen),
+        "csv": csv_of(simulation, chosen),
         "problems": problems,
         "tuner_messages": simulation.tuner_messages,
         "command": simulation.command,
@@ -201,7 +237,7 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         "integrated_noise": simulation.integrated_noise.iter().map(|(vector, value)| json!({ "vector": vector, "value": value })).collect::<Vec<_>>(),
         "netlist": simulation.netlist,
         "log": results.log,
-    }))
+    })
 }
 
 pub fn sim_signals(engine: &Engine, args: &Args) -> Result<Value, CommandError> {

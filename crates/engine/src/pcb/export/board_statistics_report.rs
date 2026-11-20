@@ -38,6 +38,7 @@ enum DataType {
     Area,
 }
 
+#[derive(Default)]
 pub struct BoardStatisticsOptions {
     pub exclude_footprints_without_pads: bool,
     pub subtract_holes_from_board_area: bool,
@@ -70,7 +71,7 @@ struct DrillLineItem {
     qty: i32,
 }
 
-struct BoardStatisticsData {
+pub(crate) struct BoardStatisticsData {
     has_outline: bool,
     board_width: i32,
     board_height: i32,
@@ -81,10 +82,10 @@ struct BoardStatisticsData {
     back_footprint_courtyard_area: f64,
     front_footprint_density: f64,
     back_footprint_density: f64,
-    min_clearance_track_to_track: i32,
-    min_track_width: i32,
-    min_drill_size: i32,
-    board_thickness: i32,
+    pub(crate) min_clearance_track_to_track: i32,
+    pub(crate) min_track_width: i32,
+    pub(crate) min_drill_size: i32,
+    pub(crate) board_thickness: i32,
     footprint_entries: Vec<FpEntry>,
     pad_entries: Vec<InfoEntry<PadAttrib>>,
     pad_property_entries: Vec<InfoEntry<PadProp>>,
@@ -288,7 +289,7 @@ fn pad_own_clearance(pad: &Pad, footprint: &Footprint, layer: PcbLayerId, defaul
     pad.padstack.copper_layer(layer).clearance.or(footprint.clearance).unwrap_or(default_clearance)
 }
 
-fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, default_clearance: i32) -> BoardStatisticsData {
+pub(crate) fn compute_board_statistics(board: &Board, options: &BoardStatisticsOptions, default_clearance: i32) -> BoardStatisticsData {
     let mut data = initialize_board_statistics_data();
     for footprint in &board.footprints {
         if options.exclude_footprints_without_pads && footprint.pads.is_empty() {

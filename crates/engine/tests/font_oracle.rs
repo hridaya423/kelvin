@@ -284,7 +284,8 @@ fn report(name: &str, unit: &str, outcome: &Outcome) {
 
 fn run_kicad_cli(args: &[&str], paths: &[&std::path::Path]) -> Option<()> {
     let cli = std::env::var("KICAD_CLI").ok()?;
-    let output = Command::new(cli).args(args).args(paths).output().expect("run kicad-cli");
+    let private = std::env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml");
+    let output = Command::new(cli).args(args).args(paths).env("KICAD_CONFIG_HOME", private).output().expect("run kicad-cli");
     assert!(output.status.success(), "kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr));
     Some(())
 }

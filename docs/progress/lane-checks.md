@@ -6,6 +6,22 @@ Branch `t3/lane-checks-continuation` (continues `t3/port-checks-lane`). Build di
 
 Newest first.
 
+### 2026-11-20 03:50, proof for the jobset DRC order class (reply to the orchestrator of 03:40)
+
+Question: do KiCad and Kelvin hold the same violations in the three DRC reports of `cli-jobs-compare jobset` (`every-job`), or is there a real difference? Answer: the same multiset in all three. Evidence: the report files of the 02:10 run, `D:/kelvin/oracle/cli-jobs/diff/<case>/{kicad,kelvin}/changed/out/drc/<name>.rpt`. Each report is split into blocks (the `[type]: message` line, the rule line, the severity, and every item line with its position), tagged with the number of its `** Found` section, and the two lists are compared as multisets with Python's `Counter`.
+
+| Case | Blocks in KiCad | Blocks in Kelvin | Multiset | Only in KiCad | Only in Kelvin | Block positions that differ |
+| --- | --- | --- | --- | --- | --- | --- |
+| `microwave` | 24 | 24 | equal | 0 | 0 | 8 |
+| `multichannel_mixer` | 103 | 103 | equal | 0 | 0 | 4 |
+| `One-Air-Max` | 477 | 477 | equal | 0 | 0 | 19 |
+
+`multichannel_mixer`: the lines "actual 0.2000 mm" and "actual 0.2250 mm" are not a value that one side has. Both sides hold both: 7 blocks with "actual 0.2000 mm" in KiCad and 7 in Kelvin; 2 blocks with "actual 0.2250 mm" in KiCad and 2 in Kelvin. At line 10 of the report, KiCad lists a 0.2000 block and Kelvin a 0.2250 block; the other block stands at another place in each file.
+
+Why the order may differ: KiCad runs the copper clearance, hole clearance and mask providers on a thread pool, and the `pcb drc` job of the same gate already has this class (55 equal, 17 equal apart from the order). I did not run KiCad several times on these three boards to show that its own order changes between runs; the proof above is about the content, not about the cause. The comparator accepts an order difference only when `same_report_in_other_order` finds equal sorted blocks per section; a value that one side lacks would make the sorted lists differ and the case would fail. Reproduce: `python` over the three file pairs as above, or `cargo xtask cli-jobs-compare jobset` (70 cases, 66 equal, 4 equal apart from the order, 0 different at `6011b65d`).
+
+The fourth case (`One-Air-Max all-destinations`, `out/erc.rpt`) is a different kind: KiCad names `#PWR066` and Kelvin `#PWR091` as the second driver of one `multiple_net_names` marker, because KiCad iterates `std::set<SCH_ITEM*> m_drivers` in address order. The comparator compares the blocks of the types of `POINTER_ORDER_TYPES` by header, severity line and item count only, as the `sch erc` gate does (`multiple_net_names` is proven by `issue22694`). The two blocks differ in one item line; every other block of the file is equal as text.
+
 ### 2026-11-20 02:30, round 10 (model `claude-sonnet-5-5`)
 
 Heads: `ok/checks` at `1dc9e2ab` (`dev-next` 472c7dab merged; check on engine, app, cli and xtask; tests: engine 1,445, app 149, cli and xtask all pass, 0 failed; `cargo xtask comments` 0 forbidden); an xtask commit follows it.

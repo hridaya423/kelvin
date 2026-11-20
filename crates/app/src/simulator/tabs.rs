@@ -14,11 +14,12 @@ pub struct Tab {
     pub chosen: Vec<String>,
     pub tuners: Vec<Tuner>,
     pub run: Option<Run>,
+    pub cursors: [Option<f64>; 2],
 }
 
 impl Tab {
     pub fn new(command: &str) -> Tab {
-        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), run: None }
+        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), run: None, cursors: [None; 2] }
     }
 }
 
@@ -40,7 +41,7 @@ pub fn label(command: &str, run: Option<&Run>, number: usize) -> String {
 impl State {
     fn simulator_park(&mut self) {
         let simulator = sim(self);
-        let current = Tab { command: simulator.command.text.clone(), chosen: std::mem::take(&mut simulator.chosen), tuners: std::mem::take(&mut simulator.tuners), run: simulator.run.take() };
+        let current = Tab { command: simulator.command.text.clone(), chosen: std::mem::take(&mut simulator.chosen), tuners: std::mem::take(&mut simulator.tuners), run: simulator.run.take(), cursors: std::mem::take(&mut simulator.cursors) };
         let at = simulator.active;
         simulator.tabs[at] = current;
     }
@@ -48,8 +49,8 @@ impl State {
     fn simulator_unpark(&mut self, at: usize) {
         let simulator = sim(self);
         simulator.active = at;
-        simulator.cursors = [None; 2];
         let tab = std::mem::replace(&mut simulator.tabs[at], Tab::new(""));
+        simulator.cursors = tab.cursors;
         simulator.command = TextEdit::new(&tab.command);
         (simulator.chosen, simulator.tuners, simulator.run) = (tab.chosen, tab.tuners, tab.run);
         simulator.error = None;
@@ -109,13 +110,13 @@ impl State {
         let simulator = sim(self);
         let tabs: Vec<Value> = (0..simulator.tabs.len())
             .map(|at| {
-                let (command, chosen, run) = if at == simulator.active {
-                    (&simulator.command.text, &simulator.chosen, simulator.run.as_ref())
+                let (command, chosen, run, cursors) = if at == simulator.active {
+                    (&simulator.command.text, &simulator.chosen, simulator.run.as_ref(), simulator.cursors)
                 } else {
                     let tab = &simulator.tabs[at];
-                    (&tab.command, &tab.chosen, tab.run.as_ref())
+                    (&tab.command, &tab.chosen, tab.run.as_ref(), tab.cursors)
                 };
-                json!({ "command": run.map_or(command.as_str(), |run| run.command.as_str()), "signals": chosen })
+                json!({ "command": run.map_or(command.as_str(), |run| run.command.as_str()), "signals": chosen, "cursors": cursors })
             })
             .filter(|tab| !tab["command"].as_str().unwrap_or_default().is_empty())
             .collect();
@@ -147,6 +148,7 @@ impl State {
             .map(|tab| {
                 let mut opened = Tab::new(tab["command"].as_str().unwrap_or_default());
                 opened.chosen = tab["traces"].as_array().into_iter().flatten().filter_map(|trace| trace["signal"].as_str().map(str::to_owned)).collect();
+                opened.cursors = [0, 1].map(|at| tab["saved_cursors"][at].as_f64());
                 opened
             })
             .collect();

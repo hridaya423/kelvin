@@ -140,3 +140,8 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 - Port: `POINT_PLACER` over `DRAWING_TOOL::PlacePoint` with `IPO_REPEAT | IPO_SINGLE_CLICK`. Engine: `board.add_point` (layer and position; the point has the default size of 1 mm and is not locked; test `add_point_places_a_default_size_point_on_the_layer`). The tool snaps as the other drawing tools; the preview is a cross of the point size in the colour of the active layer.
 - Judged: `draw-point-idle` (preview), `draw-point-placed` (history row "Place a point", toast "1 item changed", the strip "Place Point · click to place a point"); script `draw_point.json` runs on the `draw-point` scene because the action has no key.
 - Open: the Place Point action in the footprint editor; the width keys do nothing for a point.
+
+## Registered scenes for these slices (2026-11-20)
+
+- `draw-menu` (the right-click menu of a polygon in work: Cancel, Close Outline, Delete Last Point, Grid), `draw-zone-cutout` (the preview over the selected GND zone), `draw-zone-cutout-commit` (history row "Add a zone cutout", toast, tool ended), `draw-zone-similar` (the preview of a similar zone), `draw-point` (the Place Point cross at the cursor; the commit is the live script `draw_point.json` on this scene). Scene helpers: `palette::scenes::draw_menu`, `tools::draw_scene` kinds `zone-cutout` and `zone-similar` (they select the first zone of the board). Judged with `snap.sh` on pic_programmer: all five pass; no fault found beyond those listed in the sections above.
+- Rule 13 step d from now on: every slice that adds an interface state registers a scene for it and names it in the report.

@@ -362,6 +362,8 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "circle" => draw::Kind::Circle,
         "polygon" => draw::Kind::Polygon,
         "zone" => draw::Kind::Zone,
+        "zone-cutout" => draw::Kind::ZoneCutout,
+        "zone-similar" => draw::Kind::ZoneSimilar,
         "rule-area" => draw::Kind::RuleArea,
         "bezier" => draw::Kind::Bezier,
         "aligned" => draw::Kind::DimAligned,

@@ -63,6 +63,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 15:30, head after the `dev-next` merge that follows `Docs: registered scenes` (`ok/board`):
+
+- Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean except one dead-code warning for `probe_click` in `shell/tools/mod.rs` (the simulator lane's function, not registered by its caller yet); app 191 passed, 0 failed; engine library filtered to `add_point` 1 passed (run before the last merge); `cargo xtask comments` 0 forbidden.
+- Place Point: engine `board.add_point` (one test), draw tool `Kind::Point`, parity row `done`. Registered scene: `draw-point`.
+- Scenes ordered by the orchestrator (lane rule 13 step d), all judged with `snap.sh` on pic_programmer and passing: `draw-menu`, `draw-zone-cutout`, `draw-zone-cutout-commit`, `draw-zone-similar`, `draw-point`. The preview colour of the cutout follows the source zone's layer. Notes in `draw-board.md`.
+- Open in drawing tools: tables, leaders, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the inline text prompt, the via size submenu, the via DRC check, selecting the new zone after a cutout. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup.
+- Disk: drive C 45 GB free; `debug` removed.
+
 Report, 2026-11-20 13:10, head after `2fd5f3e7` (`ok/board`; `dev-next` merged again, no conflict):
 
 - Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean; app 187 passed, 0 failed; engine library filtered to `zone_cutout` 1 passed and to `dimension` 5 passed; `cargo xtask comments` 0 forbidden (it prints a dead-code warning for `xtask/src/u3d_read.rs`, not this lane's file).

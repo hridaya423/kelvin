@@ -219,7 +219,14 @@ fn empty_canvas() -> Canvas {
     Canvas::new(Scene::new([0.0; 3]), [0.0; 2], 1e-5)
 }
 
+fn protect_user_settings() {
+    if rune::is_headless() || cfg!(test) {
+        kelvin_engine::project::protect_user_settings();
+    }
+}
+
 pub fn init() -> State {
+    protect_user_settings();
     let args = rune::tooling::Args::parse();
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
@@ -265,6 +272,7 @@ pub fn init() -> State {
 
 impl State {
     fn blank() -> State {
+        protect_user_settings();
         State {
             theme: Theme::cold(),
             keymap: Keymap::new(Preset::Kelvin),

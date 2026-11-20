@@ -478,7 +478,8 @@ fn project_copy(tag: &str) -> Option<(PathBuf, State)> {
 
 fn import_file(s: &mut State, file: &Path) -> String {
     s.import_non_kicad_schematic();
-    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(file.to_string_lossy().as_ref());
+    let toast = s.ui.toasts.last().map(|t| t.detail.clone());
+    s.palette.form.as_mut().unwrap_or_else(|| panic!("the import form opens for {file:?}; view {:?}, toast {toast:?}", s.ui.view)).export.as_mut().unwrap().path = rune::TextEdit::new(file.to_string_lossy().as_ref());
     form::check(s);
     form::apply(s);
     match s.palette.form.as_ref() {

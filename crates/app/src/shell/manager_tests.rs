@@ -285,3 +285,15 @@ fn run_jobs_runs_the_jobset_of_the_tree_and_names_the_result_or_the_failure() {
     assert!(message.starts_with("0 jobs succeeded, 1 job failed"), "{message}");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_test_run_cannot_resolve_or_write_the_users_kicad_settings() {
+    let _ = State::blank();
+    assert!(kelvin_engine::project::user_settings_protected());
+    if std::env::var_os("KICAD_CONFIG_HOME").is_none_or(|home| home.is_empty()) {
+        assert_eq!(kelvin_engine::project::user_settings_dir(), None);
+        assert!(!kelvin_engine::project::history::ManagerSettings::load().push_project(Path::new(PIC)), "a protected run writes no file history");
+        let history = kelvin_engine::settings::settings_manager::calculate_user_settings_path(kelvin_engine::settings::settings_manager::Platform::current(), &|name| std::env::var(name).ok(), true, true);
+        assert!(history.starts_with(std::env::temp_dir()), "the settings path of a protected run is a scratch folder: {history:?}");
+    }
+}

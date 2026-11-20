@@ -108,7 +108,7 @@ impl Default for Manager {
 }
 
 fn session() -> bool {
-    !rune::is_headless()
+    !rune::is_headless() && !cfg!(test)
 }
 
 fn project_of(path: &Path) -> PathBuf {

@@ -698,6 +698,18 @@ fn add_bezier_keeps_the_control_points() {
 }
 
 #[test]
+fn add_point_places_a_default_size_point_on_the_layer() {
+    let mut engine = board("point", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    engine.apply_batch(&[call("board.add_point", json!({ "layer": "Cmts.User", "at": [3_000_000, 4_000_000] }))]).unwrap();
+    let point = engine.design().pcb().points.last().unwrap().clone();
+    assert_eq!((point.pos, point.size, point.locked), (V2::new(3_000_000, 4_000_000), 1_000_000, false));
+    assert!(engine.apply_batch(&[call("board.add_point", json!({ "layer": "Nope", "at": [0, 0] }))]).is_err());
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn zone_cutout_and_similar_zone_derive_from_a_source_zone() {
     let zone_id = "cccccccc-0000-4000-8000-000000000050";
     let zone = filled_zone("N3", "F.Cu", 20, zone_id).replace("(uuid ", "(name \"GND\") (priority 2) (uuid ");

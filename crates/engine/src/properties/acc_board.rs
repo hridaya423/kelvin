@@ -228,40 +228,30 @@ fn set_locked(item: &mut ItemMut, flag: bool) {
     }
 }
 
-const GROUP_POSITION: &str = "PCB_GROUP::GetPosition, SetPosition and SetLocked act on the member items, which are items of the board and not of the group (pcb-edit)";
+const MEMBER_POSITION: &str = "FOOTPRINT::SetPosition and PCB_TUNING_PATTERN::SetPosition move their children and members, which are items of the board (pcb-edit)";
+
+const MEMBER_LOCK: &str = "PCB_GROUP::SetLocked locks the members, which are items of the board (pcb-edit)";
 
 pub(super) fn board_item(name: &str) -> Option<Accessor> {
     match name {
         "Parent" => read_only(|cx, _| Ok(Value::Str(cx.parent.to_string()))),
         "Position X" => partial(
-            |cx, i| match i {
-                ItemRef::PcbGroup(_) => cx.group_centre.map(|p| Value::Int(p.x)).ok_or(()).or_else(|_| unported(GROUP_POSITION)),
-                _ => position(i).map(|p| Value::Int(p.x)).ok_or(()).or_else(|_| unported("a position for this item kind")),
-            },
+            |_, i| position(i).map(|p| Value::Int(p.x)).ok_or(()).or_else(|_| unported("a position for this item kind")),
             |_, i, v| {
-                if matches!(i, ItemMut::PcbGroup(_)) {
-                    return unported(GROUP_POSITION);
-                }
                 let y = position(&i.as_ref()).map_or(0, |p| p.y);
                 set_position(i, V2 { x: int(v), y });
                 Ok(())
             },
-            GROUP_POSITION,
+            MEMBER_POSITION,
         ),
         "Position Y" => partial(
-            |cx, i| match i {
-                ItemRef::PcbGroup(_) => cx.group_centre.map(|p| Value::Int(p.y)).ok_or(()).or_else(|_| unported(GROUP_POSITION)),
-                _ => position(i).map(|p| Value::Int(p.y)).ok_or(()).or_else(|_| unported("a position for this item kind")),
-            },
+            |_, i| position(i).map(|p| Value::Int(p.y)).ok_or(()).or_else(|_| unported("a position for this item kind")),
             |_, i, v| {
-                if matches!(i, ItemMut::PcbGroup(_)) {
-                    return unported(GROUP_POSITION);
-                }
                 let x = position(&i.as_ref()).map_or(0, |p| p.x);
                 set_position(i, V2 { x, y: int(v) });
                 Ok(())
             },
-            GROUP_POSITION,
+            MEMBER_POSITION,
         ),
         "Layer" => read_write(
             |_, i| layer(i).map(|l| Value::Enum(l.0)).ok_or(()).or_else(|_| unported("a layer for this item kind")),
@@ -273,7 +263,7 @@ pub(super) fn board_item(name: &str) -> Option<Accessor> {
                 set_locked(i, boolean(v));
                 Ok(())
             },
-            GROUP_POSITION,
+            MEMBER_LOCK,
         ),
         _ => None,
     }

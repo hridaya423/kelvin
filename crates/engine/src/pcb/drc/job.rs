@@ -305,9 +305,10 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
 
     let mut check_parity = job.parity;
     if check_parity {
-        let mut schematic = input.with_extension("kicad_sch");
+        let configured = if job.input_was_empty { Path::new("") } else { input };
+        let mut schematic = configured.with_extension("kicad_sch");
         if !schematic.exists() {
-            schematic = input.with_extension("sch");
+            schematic = configured.with_extension("sch");
         }
         if !schematic.exists() {
             reporter.report("Failed to fetch schematic netlist for parity tests.\n", Severity::Error);

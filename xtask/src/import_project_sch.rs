@@ -16,6 +16,8 @@ fn root(name: &str) -> PathBuf {
     PathBuf::from(env::var(name).unwrap_or_else(|_| panic!("{name} is set in .cargo/config.toml")))
 }
 
+const KICAD_NORMALIZES_ON_LOAD: [&str; 2] = ["multislot_test.sch", "text_angle_test.sch"];
+
 type Case = (&'static str, PathBuf, Option<String>);
 
 fn corpus() -> Vec<Case> {
@@ -160,7 +162,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         let harness_sheets = lines(&result["log"]).iter().any(|line| line.contains("signal harness"));
         let refuses_own_page = KICAD_REFUSES_ITS_OUTPUT.contains(&name.as_str());
         let pages: Vec<PathBuf> = lines(&result["schematics"]).into_iter().map(PathBuf::from).collect();
-        if !refuses_own_page {
+        if !refuses_own_page && !KICAD_NORMALIZES_ON_LOAD.contains(&name.as_str()) {
             let resave = private.join("kicad-resave");
             for (index, page) in pages.iter().enumerate() {
                 let page_name = page.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();

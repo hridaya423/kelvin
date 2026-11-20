@@ -1191,6 +1191,9 @@ fn the_teardrops_dialog_loads_the_board_setup_targets_shows_values_for_specified
     choose(&mut s, "action", "specified");
     fill(&mut s, "max_length", "2.5");
     fill(&mut s, "length_percent", "80");
+    let units = s.doc.cursor.units;
+    let unit = |name: &str| s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == name).and_then(|f| f.unit(units));
+    assert_eq!((unit("length_percent"), unit("width_percent"), unit("max_length")), (Some("%"), Some("%"), Some("mm")));
     choose(&mut s, "curved_edges", "yes");
     toggle(&mut s, "selected_only", true);
     let sent = args(&s);
@@ -1235,4 +1238,66 @@ fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_st
         s.engine_call(kelvin_engine::core::Call { command: command.into(), args: args(&s) });
         assert!(!s.engine.as_ref().unwrap().can_undo(), "{command} with the loaded values makes no undo step");
     }
+}
+
+#[test]
+fn the_rule_area_dialog_loads_the_keepouts_and_ok_sets_keepouts_placement_and_layers_in_one_step() {
+    use super::model::ItemAction;
+    use kelvin_engine::pcb::zone::PlacementSource;
+    let Some(mut s) = board() else { return };
+    super::rule_area_scene(&mut s, false);
+    let form = s.palette.form.as_ref().expect("the rule area dialog is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Rule Area Properties"));
+    let labels: Vec<&str> = form.fields.iter().filter_map(|f| f.source.as_ref()).map(|pick| pick.label.as_str()).collect();
+    assert_eq!(labels.len(), s.doc.layers.len(), "every layer of the board has a row, copper and technical");
+    let loaded = args(&s);
+    assert_eq!((loaded["keepout_tracks"].as_bool(), loaded["keepout_zone_fills"].as_bool(), loaded["placement"].as_str(), loaded["name"].as_str()), (Some(true), Some(false), Some("none"), Some("Keepout")));
+    assert_eq!(loaded["layers"].as_array().map(Vec::len), Some(1));
+    assert!(loaded.get("sheet").is_none() && loaded["placement_source"] == json!(""), "the source of a disabled placement is empty");
+    toggle(&mut s, "keepout_tracks", false);
+    toggle(&mut s, "keepout_footprints", true);
+    toggle(&mut s, "area_layer_1", true);
+    choose(&mut s, "placement", "group");
+    fill(&mut s, "group", "Left");
+    choose(&mut s, "outline_style", "full");
+    fill(&mut s, "name", "Keepout 2");
+    let sent = args(&s);
+    assert_eq!(sent["layers"].as_array().map(Vec::len), Some(2));
+    assert_eq!((sent["placement"].as_str(), sent["placement_source"].as_str(), sent["outline_style"].as_str()), (Some("group"), Some("Left"), Some("full")));
+    s.engine_call(kelvin_engine::core::Call { command: "board.edit_zone".into(), args: sent });
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let area = board.zones.iter().find(|zone| zone.name == "Keepout 2").expect("the rule area is renamed");
+    assert_eq!((area.do_not_allow_tracks, area.do_not_allow_footprints, area.layers.count()), (false, true, 2));
+    assert_eq!((area.placement_enabled, area.placement_source_type, area.placement_source.as_str()), (true, PlacementSource::GroupPlacement, "Left"));
+    let selection = s.doc.selection.clone().expect("the rule area stays selected");
+    assert_eq!(selection.actions, [ItemAction::RuleAreaProperties], "the inspector offers the complete form of a rule area");
+}
+
+#[test]
+fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope_and_flags() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::UpdateFootprints);
+    let loaded = args(&s);
+    assert_eq!((loaded["match"].as_str(), loaded["mode"].as_str(), loaded["pattern"].as_str()), (Some("all"), Some("update"), Some("")), "nothing is selected: all footprints");
+    assert_eq!((loaded["reset_text_layers"].as_bool(), loaded["reset_clearance_overrides"].as_bool()), (Some(false), Some(true)));
+    select_footprints(&mut s, &["U1"]);
+    s.run(Action::UpdateFootprints);
+    assert_eq!(args(&s)["match"].as_str(), Some("selected"), "a selected footprint makes the match the selection");
+    choose(&mut s, "match", "reference");
+    fill(&mut s, "reference", "U*");
+    let sent = args(&s);
+    assert_eq!((sent["pattern"].as_str(), sent["selection"].as_array().map(Vec::len)), (Some("U*"), Some(1)));
+    assert!(sent.get("reference").is_none() && sent.get("value").is_none(), "the three match fields become one pattern");
+    s.engine_call(kelvin_engine::core::Call { command: "board.exchange_footprints".into(), args: sent });
+    let rows = s.last_output["report"].as_array().expect("the command reports");
+    assert!(!rows.is_empty() && rows.iter().all(|row| row["message"].as_str().is_some_and(|m| m.contains("Updated footprint U"))), "{rows:?}");
+    s.run(Action::ChangeFootprints);
+    let change = args(&s);
+    assert_eq!((change["mode"].as_str(), change["match"].as_str(), change["reset_text_content"].as_bool()), (Some("change"), Some("selected"), Some(true)));
+    assert!(s.palette.form.as_ref().unwrap().fields.iter().any(|f| f.def.name == "footprint"), "Change asks for the new footprint");
+    (crate::dialogs::pcb::CHANGE_FOOTPRINTS.buttons[1].press)(&mut s);
+    assert_eq!((args(&s)["reset_text_layers"].as_bool(), args(&s)["reset_3d_models"].as_bool()), (Some(false), Some(false)), "Uncheck all clears every option");
+    (crate::dialogs::pcb::CHANGE_FOOTPRINTS.buttons[0].press)(&mut s);
+    assert_eq!(args(&s)["remove_extra_texts"].as_bool(), Some(true), "Check all sets every option");
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the update is one undo step");
 }

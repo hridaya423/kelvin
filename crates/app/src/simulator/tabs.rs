@@ -1,0 +1,161 @@
+// Port of KiCad 10.0.8 eeschema/sim/simulator_frame_ui.cpp (NewPlotPanel, OnSimTabClose, LoadWorkbook, SaveWorkbook): the analysis tabs and the workbook file.
+
+use std::path::PathBuf;
+
+use kelvin_engine::core::DocId;
+use rune::TextEdit;
+use serde_json::{Value, json};
+
+use super::{Run, TITLE, Tuner, sim};
+use crate::shell::State;
+
+pub struct Tab {
+    pub command: String,
+    pub chosen: Vec<String>,
+    pub tuners: Vec<Tuner>,
+    pub run: Option<Run>,
+}
+
+impl Tab {
+    pub fn new(command: &str) -> Tab {
+        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), run: None }
+    }
+}
+
+pub fn label(command: &str, run: Option<&Run>, number: usize) -> String {
+    let command = run.map_or(command, |run| run.command.as_str());
+    let name = match command.split_whitespace().next().unwrap_or_default().to_lowercase().as_str() {
+        ".tran" => "Transient",
+        ".ac" => "AC",
+        ".dc" => "DC sweep",
+        ".op" => "Operating point",
+        ".noise" => "Noise",
+        ".sp" => "S-parameters",
+        "" => "Schematic",
+        _ => "Analysis",
+    };
+    format!("{number} {name}")
+}
+
+impl State {
+    fn simulator_park(&mut self) {
+        let simulator = sim(self);
+        let current = Tab { command: simulator.command.text.clone(), chosen: std::mem::take(&mut simulator.chosen), tuners: std::mem::take(&mut simulator.tuners), run: simulator.run.take() };
+        let at = simulator.active;
+        simulator.tabs[at] = current;
+    }
+
+    fn simulator_unpark(&mut self, at: usize) {
+        let simulator = sim(self);
+        simulator.active = at;
+        let tab = std::mem::replace(&mut simulator.tabs[at], Tab::new(""));
+        simulator.command = TextEdit::new(&tab.command);
+        (simulator.chosen, simulator.tuners, simulator.run) = (tab.chosen, tab.tuners, tab.run);
+        simulator.error = None;
+        simulator.stopped = false;
+    }
+
+    fn simulator_settle(&mut self) {
+        self.simulator_stop();
+        self.simulator_wait();
+        let simulator = sim(self);
+        simulator.stopped = false;
+        simulator.rerun = false;
+    }
+
+    pub fn simulator_select_tab(&mut self, at: usize) {
+        if at == sim(self).active || at >= sim(self).tabs.len() {
+            return;
+        }
+        self.simulator_settle();
+        self.simulator_park();
+        self.simulator_unpark(at);
+    }
+
+    pub fn simulator_new_tab(&mut self) {
+        self.simulator_settle();
+        self.simulator_park();
+        let simulator = sim(self);
+        simulator.tabs.push(Tab::new(""));
+        let at = simulator.tabs.len() - 1;
+        self.simulator_unpark(at);
+    }
+
+    pub fn simulator_close_tab(&mut self, at: usize) {
+        if sim(self).tabs.len() < 2 || at >= sim(self).tabs.len() {
+            return;
+        }
+        self.simulator_settle();
+        self.simulator_park();
+        let simulator = sim(self);
+        simulator.tabs.remove(at);
+        let next = match simulator.active {
+            active if active > at => active - 1,
+            active if active == at => at.min(simulator.tabs.len() - 1),
+            active => active,
+        };
+        self.simulator_unpark(next);
+    }
+
+    fn workbook_file(&self) -> Option<PathBuf> {
+        let engine = self.engine.as_ref()?;
+        engine.design().schematic.as_ref()?;
+        Some(engine.design().file(DocId::Screen(0)).with_extension("wbk"))
+    }
+
+    pub fn simulator_save_workbook(&mut self) {
+        let Some(file) = self.workbook_file() else { return };
+        let simulator = sim(self);
+        let tabs: Vec<Value> = (0..simulator.tabs.len())
+            .map(|at| {
+                let (command, chosen, run) = if at == simulator.active {
+                    (&simulator.command.text, &simulator.chosen, simulator.run.as_ref())
+                } else {
+                    let tab = &simulator.tabs[at];
+                    (&tab.command, &tab.chosen, tab.run.as_ref())
+                };
+                json!({ "command": run.map_or(command.as_str(), |run| run.command.as_str()), "signals": chosen })
+            })
+            .filter(|tab| !tab["command"].as_str().unwrap_or_default().is_empty())
+            .collect();
+        let saved = self.engine.as_ref().ok_or("No project is open.".to_owned()).and_then(|engine| engine.query("sim.workbook_text", &json!({ "tabs": tabs })).map_err(|error| error.to_string())).and_then(|reply| {
+            std::fs::write(&file, reply["workbook"].as_str().unwrap_or_default()).map_err(|error| format!("{}: {error}", file.display()))
+        });
+        match saved {
+            Ok(()) => self.toast(TITLE, format!("Saved the workbook {}", file.display()), false),
+            Err(error) => self.toast(TITLE, error, false),
+        }
+    }
+
+    pub fn simulator_open_workbook(&mut self) {
+        let Some(file) = self.workbook_file() else { return };
+        if !file.is_file() {
+            self.toast(TITLE, format!("There is no workbook {}. Save one first.", file.display()), false);
+            return;
+        }
+        let reply = self.engine.as_ref().map(|engine| engine.query("sim.workbook", &json!({ "file": file.to_string_lossy() })));
+        let reply = match reply {
+            Some(Ok(reply)) => reply,
+            Some(Err(error)) => return self.toast(TITLE, error.to_string(), false),
+            None => return,
+        };
+        let tabs: Vec<Tab> = reply["tabs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|tab| {
+                let mut opened = Tab::new(tab["command"].as_str().unwrap_or_default());
+                opened.chosen = tab["traces"].as_array().into_iter().flatten().filter_map(|trace| trace["signal"].as_str().map(str::to_owned)).collect();
+                opened
+            })
+            .collect();
+        if tabs.is_empty() {
+            return self.toast(TITLE, "The workbook has no analysis tab.", false);
+        }
+        self.simulator_settle();
+        let simulator = sim(self);
+        simulator.tabs = tabs;
+        self.simulator_unpark(0);
+        self.simulator_run();
+    }
+}

@@ -11,6 +11,7 @@ pub mod layer_triangles;
 pub mod model_3d;
 mod post_machining;
 pub mod raytrace_buffer;
+pub mod raytracing;
 pub mod render_3d_opengl;
 pub mod spheres_gizmo;
 

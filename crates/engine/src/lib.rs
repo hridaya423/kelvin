@@ -9,6 +9,7 @@ pub mod geom;
 pub mod gerber;
 pub mod http_lib;
 pub mod import;
+pub mod import_gfx;
 pub mod jobs;
 pub mod kiid;
 pub mod libeval;

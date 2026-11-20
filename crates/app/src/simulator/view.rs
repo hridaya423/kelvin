@@ -25,6 +25,7 @@ const DOCK_BOTTOM_MIN: f32 = 64.0;
 const DOCK_BOTTOM_MAX: f32 = 240.0;
 const DOCK_SIGNALS_MIN: f32 = 152.0;
 const TABS_H: f32 = 28.0;
+const STRIP_H: f32 = 32.0;
 const LINE_H: f32 = ROW_H - 8.0;
 const BOTTOM_H: f32 = 170.0;
 const VIEW_H: f32 = 32.0;
@@ -115,6 +116,43 @@ fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
     };
     let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
     row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(run)
+}
+
+fn analysis_tabs(s: &State, c: &Colors) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let many = simulator.tabs.len() > 1;
+    let tab = |at: usize| {
+        let on = at == simulator.active;
+        let name = if on { super::tabs::label(&simulator.command.text, simulator.run.as_ref(), at + 1) } else { super::tabs::label(&simulator.tabs[at].command, simulator.tabs[at].run.as_ref(), at + 1) };
+        let label = text(name.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink);
+        let close = many.then(|| pill(c, &format!("tab-close-{at}"), "\u{d7}", false, move |s: &mut State| s.simulator_close_tab(at)).w(22.0).px(0.0).justify_center());
+        row().key(format!("sim-tab-{at}"))
+            .h(24.0)
+            .pl(10.0)
+            .pr(if many { 2.0 } else { 10.0 })
+            .gap(2.0)
+            .items_center()
+            .radius(radius::ROW)
+            .cursor(Cursor::Pointer)
+            .hover(c.hover)
+            .motion(motion::FAST)
+            .role("tab")
+            .label(format!("Analysis tab {name}"))
+            .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
+            .on_press(move |s: &mut State| s.simulator_select_tab(at))
+            .child(label)
+            .children(close)
+    };
+    row().h(STRIP_H)
+        .px(12.0)
+        .gap(4.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
+        .children((0..simulator.tabs.len()).map(tab))
+        .child(pill(c, "tab-new", "+", false, |s: &mut State| s.simulator_new_tab()).w(24.0).px(0.0).justify_center())
+        .child(spacer())
+        .child(pill(c, "workbook-open", "Open workbook", false, |s: &mut State| s.simulator_open_workbook()))
+        .child(pill(c, "workbook-save", "Save workbook", false, |s: &mut State| s.simulator_save_workbook()))
 }
 
 fn tabs(s: &State, c: &Colors) -> El {
@@ -329,9 +367,9 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
     let console = simulator.console && room >= DOCK_CONSOLE_FROM;
     let plot_h = (room * 0.3).clamp(DOCK_PLOT_MIN, DOCK_PLOT_MAX);
     let tuner_rows = simulator.tuners.len() as f32 * (ROW_H + 4.0);
-    let spare = room - (HEADER_H - 8.0) - TOOLBAR_H - plot_h - 2.0 * space::EDGE - VIEW_H - tuner_rows - TABS_H - DOCK_SIGNALS_MIN;
+    let spare = room - (HEADER_H - 8.0) - TOOLBAR_H - STRIP_H - plot_h - 2.0 * space::EDGE - VIEW_H - tuner_rows - TABS_H - DOCK_SIGNALS_MIN;
     let console_h = ((spare / LINE_H).floor() * LINE_H).clamp(DOCK_BOTTOM_MIN, DOCK_BOTTOM_MAX);
-    let above = (HEADER_H - 8.0) + TOOLBAR_H + plot_h + 2.0 * space::EDGE + VIEW_H + tuner_rows;
+    let above = (HEADER_H - 8.0) + TOOLBAR_H + STRIP_H + plot_h + 2.0 * space::EDGE + VIEW_H + tuner_rows;
     let below = if console { TABS_H + console_h } else { 0.0 };
     let signal_rows = (((room - above - below - VIEW_H) / ROW_H).floor().max(1.0)) as usize;
     Some(
@@ -344,6 +382,7 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
             .label(TITLE)
             .child(head)
             .child(toolbar(s, c, true))
+            .child(analysis_tabs(s, c))
             .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
             .child(view_strip(s, c, true, room >= DOCK_CONSOLE_FROM))
             .children(tuners(s, c, DOCK_W))
@@ -357,7 +396,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     let c = &s.theme.c;
     let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
     let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
-    let room = h - HEADER_H - FOOTER_H - TOOLBAR_H;
+    let room = h - HEADER_H - FOOTER_H - TOOLBAR_H - STRIP_H;
     let side = s.simulator.as_ref().is_none_or(|simulator| simulator.side);
     let console = s.simulator.as_ref().is_none_or(|simulator| simulator.console);
     let plot_w = w - if side { SIDE_W } else { 0.0 } - 2.0 * space::EDGE;
@@ -384,6 +423,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .label(TITLE)
         .child(title)
         .child(toolbar(s, c, false))
+        .child(analysis_tabs(s, c))
         .child(row().h(room).child(center).children(side.then(|| signals(s, c, SIDE_W, true, None).h(room))))
         .child(footer(s, c));
     el().key("simulator-scrim")

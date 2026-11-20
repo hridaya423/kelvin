@@ -65,6 +65,15 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 19:59, head `Board tables: preview` (`dev` at `de37a5b1` merged, already current):
+
+- Verdict round 36, both defects corrected. (1) `board_overlay` returns nothing until `Draw::cursor` is set, so `draw-characteristics-idle` and `draw-stackup-idle` show no table. (2) The preview now draws what KiCad shows: the table as the board painter draws it, that is the cell text (`kelvin_render::pcb::paint::textbox_polylines`, the glyph strokes of `draw_textbox`) and the borders that the table itself enables (`table_borders`). The characteristics table has no borders in KiCad (`stroke_external`, rows, columns and header separator are false), so its preview and its placed form show text only; the stackup table shows all borders.
+- Scenes registered (rule 13 step d): `draw-characteristics-commit`, `draw-stackup-commit` (the placed table with its text, history row, toast). Judged by eye: `draw-characteristics-idle`, `draw-stackup-idle` (no preview), `draw-characteristics`, `draw-stackup` (text and borders at the cursor), `draw-characteristics-commit`, `draw-stackup-commit` (the same table, placed). Files in `D:/kelvin/snaps/board/`, suffix `-1x.png`.
+- Tests, debug, `TMP` on `C:/kelvin-build/tmp-board`: `cargo te` 1,664 passed, 0 failed, 3 ignored; `cargo ti` pass; `cargo to` 202 app tests passed; `cargo xtask comments` 0 forbidden. The merge of `dev` changed the shared test helper `pcb_tests::board`: it now removes its temp folder after opening, so `a_reference_image_keeps_the_file_and_refuses_what_is_not_a_png` failed with "path not found"; the test now creates the folder itself.
+- Loop times: app edit to `cargo build --bin kelvin-app` 13 to 37 s; `cargo te` 112 s run time (5 min with the build); `cargo to` 132 s. A snapshot runs in under 10 s. `snap.sh` and `shot.sh` use `TMP=C:/kelvin-build/tmp-board` and the debug app since this slice.
+- Import Graphics: step 1 (nanosvg port) is committed; steps 2 to 6 follow.
+- Next: Import Graphics step 2 (SVG plugin and buffer), table properties dialog, router leftovers.
+
 Report, 2026-11-20 21:55, head `Scratch and KiCad settings rules in force` (`dev` at `d833bd62` merged):
 
 - Tests, debug, with `TMP` on `C:/kelvin-build/tmp-board`: `cargo te` 1,656 passed, 0 failed, 3 ignored; `cargo ti` pass; `cargo to` 198 app tests passed; `cargo xtask comments` 0 forbidden. One earlier `cargo te` run (with `TMP` on drive D, before the merge) failed `project::pcm_tests::packages_install_update_keep_files_and_uninstall`; with the new `TMP` it passes alone and in the full set (the old scratch folder was the likely cause, rule 19). The scratch folder holds 24 MB after the full set.

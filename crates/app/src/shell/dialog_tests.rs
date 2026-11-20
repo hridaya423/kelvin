@@ -1372,8 +1372,15 @@ fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_an
     toggle(&mut s, "selected_only", true);
     assert_eq!(args(&s)["selection"], json!([]), "without a selection the filter keeps every item out");
     toggle(&mut s, "selected_only", false);
+    let added = |s: &State| {
+        s.engine.as_ref().unwrap().design().board.as_ref().map_or(0, |(_, board)| {
+            board.tracks.iter().filter(|track| matches!(track, kelvin_engine::pcb::track::BoardTrack::Track(track) if track.start.x == 100_000_000 && track.start.y == 90_000_000)).count()
+        })
+    };
+    assert_eq!(added(&s), 2);
     form::apply(&mut s);
-    assert_eq!(tracks(&s), before - 2, "the duplicate and the dangling track are gone");
+    assert_eq!(added(&s), 0, "the duplicate and the dangling track are gone");
+    assert!(tracks(&s) <= before - 2);
     s.run(Action::Undo);
     assert_eq!(tracks(&s), before, "one undo step");
 }

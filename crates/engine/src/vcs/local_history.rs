@@ -8,7 +8,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::history::format_commit_date;
 use super::history_config::{HistoryConfig, local_history_dir};
-use super::history_limit::remove_dir_retrying;
 use super::{Git, Repo, VcsError};
 
 pub(super) const AUTHOR_NAME: &str = "KiCad";
@@ -378,12 +377,12 @@ impl LocalHistory {
             return Err("Failed to create pre-restore backup".to_string());
         }
         let temp = self.project.join("_restore_temp");
-        let _ = remove_dir_retrying(&temp);
+        let _ = crate::fs_retry::remove_dir_all(&temp);
         if std::fs::create_dir_all(&temp).is_err() {
             return Err(format!("Failed to create temp directory {}", temp.display()));
         }
         if !self.extract_commit(hash, &temp) {
-            let _ = remove_dir_retrying(&temp);
+            let _ = crate::fs_retry::remove_dir_all(&temp);
             return Err("Extraction failed".to_string());
         }
         let now = unix_now();
@@ -393,13 +392,13 @@ impl LocalHistory {
             if backup.is_dir() {
                 let discard = self.project.join("_restore_discard");
                 let _ = overlay(&backup, &self.project, &discard);
-                let _ = remove_dir_retrying(&discard);
-                let _ = remove_dir_retrying(&backup);
+                let _ = crate::fs_retry::remove_dir_all(&discard);
+                let _ = crate::fs_retry::remove_dir_all(&backup);
             }
-            let _ = remove_dir_retrying(&temp);
+            let _ = crate::fs_retry::remove_dir_all(&temp);
             return Err("Overlay failed, rolled back from backup".to_string());
         }
-        let _ = remove_dir_retrying(&temp);
+        let _ = crate::fs_retry::remove_dir_all(&temp);
         let result_files = collect_project_files(&self.project);
         self.commit_snapshot_locked(&result_files, &format!("Restored from {hash}"));
         self.tag_save_at_head("project");

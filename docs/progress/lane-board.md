@@ -63,6 +63,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 07:15, head `8d312091` (`ok/board`; `dev-next` merged at `e10bfd51`, with the orchestrator's `enable.rs` fix):
+
+- Tests, release only: app 165 passed, 0 failed; engine library filtered to `dimension` 5 passed and to `route` 135 passed; `cargo xtask comments` 0 forbidden. The merged tree was checked with `cargo check --release --all-targets` before the tag.
+- Draw Bezier Curve (Ctrl+Shift+B, strip button): the four clicks, the chain with the mirrored control point, handles, double click, Backspace. Ledger row `done`. Judged: `draw-bezier-control`, `draw-bezier`, `draw-bezier-commit` and `draw_bezier.json`.
+- Dimensions (aligned, orthogonal, center, radial; Ctrl+Shift+H for orthogonal; Place menu and palette): the preview is the engine's dimension (`Engine::dimension_preview` runs the builder of the command; test compares the preview with the committed dimension). Four ledger rows `done`. Judged: `draw-dim-*`, `draw_dimension.json`. Faults left: the preview text is a label in the interface font and not turned; the leader tool needs the text prompt.
+- Place Vias (Ctrl+Shift+X): a click places a via of the default size, the preview is the via ring. Ledger row stays `partial`: the DRC check of the via placer is not ported, nor the net menu.
+- Open in drawing tools: text boxes, tables, Place Point (the engine has no command), zone cutout and similar zone (no command), leaders, the footprint editor's drawing, the angle-snap setting, E during a draw, the tool right-click menu. Open in the router: as in the 05:30 report.
+
 Report, 2026-11-20 05:30, head `684eb6aa` (`ok/board`; `dev-next` merged, it holds `bc0c5165` and the DRC rules fixtures):
 
 - Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean; app 152 passed, 0 failed; engine library filtered to `route` 135 passed and to `layer_pair` 3 passed; `cargo xtask comments` 0 forbidden.

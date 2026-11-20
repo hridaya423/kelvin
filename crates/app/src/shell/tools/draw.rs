@@ -3,8 +3,9 @@
 // a circle), DrawZone with common/preview_items/polygon_geom_manager.cpp and pcbnew/tools/zone_create_helper.cpp (the
 // polygon, zone and rule area outlines), common/preview_items/two_point_assistant.cpp (the readout),
 // common/preview_items/arc_geom_manager.cpp (the arc posture), DrawBezier and drawOneBezier with
-// common/preview_items/bezier_geom_manager.cpp and bezier_assistant.cpp (the four clicks, the chain), over the
-// `board.add_*` commands of the engine. The dimension tools are in draw_dimension.rs.
+// common/preview_items/bezier_geom_manager.cpp and bezier_assistant.cpp (the four clicks, the chain) and PlaceVia
+// (a click places a via of the default size, as the command does), over the `board.add_*` commands of the engine.
+// The dimension tools are in draw_dimension.rs.
 
 use kelvin_engine::core::Call;
 use kelvin_engine::core::pcb_draw::{arc_geometry, line_thickness};
@@ -45,6 +46,7 @@ pub enum Kind {
     DimOrthogonal,
     DimCenter,
     DimRadial,
+    Via,
 }
 
 impl Kind {
@@ -63,6 +65,7 @@ impl Kind {
             Kind::DimOrthogonal => Action::DrawOrthogonalDimension,
             Kind::DimCenter => Action::DrawCenterDimension,
             Kind::DimRadial => Action::DrawRadialDimension,
+            Kind::Via => Action::DrawVia,
         }
     }
 
@@ -86,6 +89,7 @@ impl Kind {
             Kind::RuleArea => "board.add_rule_area",
             Kind::Text => "board.add_text",
             Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => draw_dimension::command(self),
+            Kind::Via => "board.add_via",
         }
     }
 
@@ -96,6 +100,7 @@ impl Kind {
             Kind::DimAligned | Kind::DimOrthogonal => "click the first point to measure",
             Kind::DimCenter => "click the centre",
             Kind::DimRadial => "click the centre of the circle",
+            Kind::Via => "click to place a via",
             Kind::Polygon | Kind::Zone | Kind::RuleArea => "click the first corner",
             Kind::Text => "click where the text goes",
             Kind::Circle | Kind::Arc => "click the centre",
@@ -307,12 +312,16 @@ fn click(s: &mut State, double: bool) {
     let Some(d) = draw(s) else { return };
     let (kind, end) = (d.kind, d.end);
     let snapped = d.cursor.is_some_and(|(_, anchor)| anchor.is_some());
+    if kind == Kind::Via {
+        s.engine_call(Call { command: kind.command().into(), args: json!({ "at": at_json(end) }) });
+        return;
+    }
     let Some(&origin) = d.points.first() else {
         d.points.push(end);
         return;
     };
     match kind {
-        Kind::Text => {}
+        Kind::Text | Kind::Via => {}
         Kind::Polygon | Kind::Zone | Kind::RuleArea => {
             if double || end == origin {
                 finish_outline(s);
@@ -482,6 +491,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawOrthogonalDimension => Kind::DimOrthogonal,
         Action::DrawCenterDimension => Kind::DimCenter,
         Action::DrawRadialDimension => Kind::DimRadial,
+        Action::DrawVia => Kind::Via,
         Action::DrawPolygon => Kind::Polygon,
         Action::DrawZone => Kind::Zone,
         Action::DrawRuleArea => Kind::RuleArea,
@@ -503,7 +513,7 @@ fn tool_action(s: &mut State, a: Action) -> bool {
             d.locked = true;
         }
         Action::DrawArcPosture | Action::RouteSwitchPosture => {}
-        Action::DrawWidthUp | Action::DrawWidthDown if d.kind.dimension() => {}
+        Action::DrawWidthUp | Action::DrawWidthDown if d.kind.dimension() || d.kind == Kind::Via => {}
         Action::DrawWidthUp | Action::DrawWidthDown => {
             let id = s.doc.active_layer;
             if let Some(Active::Draw(d)) = &s.tools.active
@@ -541,13 +551,13 @@ pub fn status(s: &State, d: &Draw) -> String {
         (Kind::Bezier, 1) => "click the first control point",
         (Kind::Bezier, 2) => "click the end",
         (Kind::Bezier, _) => "click the second control point · double-click ends",
-        (Kind::Text, _) => d.kind.first(),
+        (Kind::Text | Kind::Via, _) => d.kind.first(),
     };
     if d.kind == Kind::Zone {
         let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.name.clone());
         return format!("{name} · {net} · {next}");
     }
-    if matches!(d.kind, Kind::RuleArea | Kind::Text) {
+    if matches!(d.kind, Kind::RuleArea | Kind::Text | Kind::Via) {
         return format!("{name} · {next}");
     }
     format!("{name} · {width} · {next}")
@@ -576,11 +586,31 @@ fn arc_points(origin: V2, start: V2, end: V2, clockwise: bool) -> Option<Vec<V2>
     Some((0..=steps).map(|k| rotate_point_about(arc_start, origin, EdaAngle(-sweep * f64::from(k) / f64::from(steps)))).collect())
 }
 
+fn via_overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
+    let (Some(engine), Some(_)) = (s.engine.as_ref(), d.cursor) else { return out };
+    let c = &s.theme.c;
+    let scale = super::canvas(s).points_per_nm as f32;
+    let (diameter, drill) = engine.via_size();
+    let centre = screen(s, editor(s).mirror(s, d.end));
+    let ink = rune::Color { a: 0.9, ..c.accent };
+    let halo = rune::Color { a: 0.7, ..c.ground };
+    let ring = circle(centre, (diameter as f32 / 2.0 * scale).max(3.0));
+    let hole = circle(centre, (drill as f32 / 2.0 * scale).max(1.5));
+    let mut shape = Shape::new().fill(ring.clone(), rune::Color { a: 0.3, ..c.accent });
+    shape = halo_stroke(shape, ring, true, 1.5, ink, halo);
+    shape = halo_stroke(shape, hole, true, 1.0, ink, halo);
+    out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    out
+}
+
 pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let c = &s.theme.c;
     let mut out = Vec::new();
     if let Some((_, Some(anchor))) = d.cursor {
         out.push(grid::marker(s, anchor));
+    }
+    if d.kind == Kind::Via {
+        return via_overlay(s, d, out);
     }
     let Some(&origin) = d.points.first() else { return out };
     let scale = super::canvas(s).points_per_nm as f32;
@@ -628,7 +658,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
             shape = shape.line(to_screen(origin), to_screen(end), 1.0, LineCap::Butt, guide);
             strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
         }
-        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::Text | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => return out,
+        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::Text | Kind::Via | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => return out,
         Kind::Bezier => {
             let Some((start, c1, c2, finish)) = bezier_geometry(&d.points, end) else { return out };
             let handle = rune::Color { a: 0.95, ..c.accent };
@@ -716,6 +746,10 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.end = at(-6.0, 10.0);
         }
         (_, Kind::Text) => {}
+        (_, Kind::Via) => {
+            d.cursor = Some((at(8.0, -3.0), None));
+            d.end = at(8.0, -3.0);
+        }
         (_, Kind::DimAligned | Kind::DimOrthogonal) => {
             d.points = vec![at(-14.0, 2.0), at(10.0, -6.0)];
             d.height = 0;

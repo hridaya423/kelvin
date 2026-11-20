@@ -72,7 +72,7 @@ fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
         .child(text(signal.to_owned()).font(if drawn { ty::LABEL_STRONG } else { ty::LABEL }).color(if drawn { c.ink } else { c.ink_muted }).truncate().min_w(0.0).shrink())
 }
 
-fn signals(s: &State, c: &Colors, w: f32, bordered: bool) -> El {
+fn signals(s: &State, c: &Colors, w: f32, bordered: bool, rows: Option<usize>) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let head = row().h(32.0).px(16.0).items_center().child(text("Signals").font(ty::LABEL_STRONG).color(c.ink));
     let body = match simulator.run.as_ref() {
@@ -80,7 +80,12 @@ fn signals(s: &State, c: &Colors, w: f32, bordered: bool) -> El {
         Some(_) => col().px(16.0).child(text("This analysis offers no signal.").font(ty::LABEL).color(c.ink_muted).wrap()),
         None => col().px(16.0).child(text("Run the simulation to list its signals.").font(ty::LABEL).color(c.ink_muted).wrap()),
     };
-    col().w(w).shrink().border_sides([0.0, 0.0, 0.0, if bordered { 0.5 } else { 0.0 }], c.rule).child(head).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body))
+    let list = col().min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body);
+    let list = match rows {
+        Some(rows) => list.h(rows as f32 * ROW_H),
+        None => list.grow(1.0),
+    };
+    col().w(w).shrink().border_sides([0.0, 0.0, 0.0, if bordered { 0.5 } else { 0.0 }], c.rule).child(head).child(list)
 }
 
 fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
@@ -103,7 +108,11 @@ fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
         .grow(1.0)
         .min_w(0.0);
     let command = if compact { command } else { command.autofocus() };
-    let run = Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run");
+    let run = if simulator.running.is_some() {
+        Button::new("Stop Simulation").variant(ButtonVariant::Danger).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_stop()).build(k).key("sim-stop")
+    } else {
+        Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run")
+    };
     let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
     row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(run)
 }
@@ -180,7 +189,7 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
         .gap(4.0)
         .items_center()
         .children((!compact).then(|| pill(c, "side", "Signals", simulator.side, |s: &mut State| s.simulator_flip(Panel::Side))))
-        .children(console.then(|| pill(c, "console", "Console", simulator.console, |s: &mut State| s.simulator_flip(Panel::Console))))
+        .children(console.then(|| pill(c, "console", "Output panel", simulator.console, |s: &mut State| s.simulator_flip(Panel::Console))))
         .child(pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend)))
         .child(pill(c, "dotted", if compact { "Dotted" } else { "Dotted phase and current" }, look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted)))
         .child(pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark)))
@@ -287,6 +296,8 @@ fn missing(s: &State, c: &Colors, problem: &str, w: f32, h: f32) -> El {
 fn footer(s: &State, c: &Colors) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let line = match (&simulator.run, &simulator.error) {
+        _ if simulator.running.is_some() => "Running the simulation…".to_owned(),
+        _ if simulator.stopped => "The simulation was stopped.".to_owned(),
         (Some(run), None) => format!("{} · {} plotted", run.command, run.traces.len()),
         _ => String::new(),
     };
@@ -320,6 +331,9 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
     let tuner_rows = simulator.tuners.len() as f32 * (ROW_H + 4.0);
     let spare = room - (HEADER_H - 8.0) - TOOLBAR_H - plot_h - 2.0 * space::EDGE - VIEW_H - tuner_rows - TABS_H - DOCK_SIGNALS_MIN;
     let console_h = ((spare / LINE_H).floor() * LINE_H).clamp(DOCK_BOTTOM_MIN, DOCK_BOTTOM_MAX);
+    let above = (HEADER_H - 8.0) + TOOLBAR_H + plot_h + 2.0 * space::EDGE + VIEW_H + tuner_rows;
+    let below = if console { TABS_H + console_h } else { 0.0 };
+    let signal_rows = (((room - above - below - VIEW_H) / ROW_H).floor().max(1.0)) as usize;
     Some(
         surface(c)
             .key("simulator-dock")
@@ -333,7 +347,7 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
             .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
             .child(view_strip(s, c, true, room >= DOCK_CONSOLE_FROM))
             .children(tuners(s, c, DOCK_W))
-            .child(signals(s, c, DOCK_W, false).grow(1.0).min_h(0.0))
+            .child(signals(s, c, DOCK_W, false, Some(signal_rows)))
             .children(console.then(|| tabs(s, c)))
             .children(console.then(|| col().h(console_h).child(bottom_body(s, c)))),
     )
@@ -370,7 +384,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .label(TITLE)
         .child(title)
         .child(toolbar(s, c, false))
-        .child(row().h(room).child(center).children(side.then(|| signals(s, c, SIDE_W, true).h(room))))
+        .child(row().h(room).child(center).children(side.then(|| signals(s, c, SIDE_W, true, None).h(room))))
         .child(footer(s, c));
     el().key("simulator-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

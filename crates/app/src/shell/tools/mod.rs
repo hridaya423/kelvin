@@ -248,10 +248,6 @@ pub fn start_tune(s: &mut State) {
     probe::start(s, Active::Tune);
 }
 
-pub fn probe_click(s: &mut State, point: [f32; 2]) {
-    probe::click(s, point);
-}
-
 pub fn start_move(s: &mut State) {
     if s.tools.active.is_none()
         && editing(s)

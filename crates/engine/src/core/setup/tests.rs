@@ -77,6 +77,17 @@ fn text_variables_replace_the_map() {
 }
 
 #[test]
+fn a_net_class_is_assigned_to_patterns_and_bus_members_once() {
+    let Some((mut engine, _, _)) = open_copy("pic_programmer", "assignclass") else { return };
+    apply(&mut engine, "net_classes.set", json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }));
+    apply(&mut engine, "netclass.assign", json!({ "patterns": ["VCC", "D[0..1]", "VCC"], "netclass": "Power" }));
+    let patterns = || engine.project.as_ref().unwrap().file.net_settings().netclass_patterns.iter().map(|p| format!("{}={}", p.pattern, p.netclass)).collect::<Vec<_>>();
+    assert_eq!(patterns(), ["VCC=Power", "D0=Power", "D1=Power"]);
+    let error = engine.apply_batch(&[Call { command: "netclass.assign".into(), args: json!({ "patterns": ["X"], "netclass": "Nope" }) }]).unwrap_err();
+    assert!(error.error.to_string().contains("Nope"));
+}
+
+#[test]
 fn footprint_equivalence_files_replace_the_project_list() {
     let Some((mut engine, pro, _)) = open_copy("pic_programmer", "equfiles") else { return };
     apply(&mut engine, "footprint.set_equivalence_files", json!({ "files": ["a.equ", "${KIPRJMOD}/b.equ"] }));

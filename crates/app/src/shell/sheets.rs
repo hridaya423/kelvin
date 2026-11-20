@@ -276,6 +276,7 @@ impl State {
             Action::SchShowPinAltIcons => &mut cfg.appearance_show_pin_alt_icons,
             Action::SchShowOpVoltages => &mut cfg.appearance_show_op_voltages,
             Action::SchShowOpCurrents => &mut cfg.appearance_show_op_currents,
+            Action::SchMarkSimExclusions => &mut cfg.appearance_mark_sim_exclusions,
             _ => return false,
         };
         *flag = !*flag;
@@ -295,6 +296,7 @@ impl State {
             Action::SchShowPinAltIcons => cfg.appearance_show_pin_alt_icons,
             Action::SchShowOpVoltages => cfg.appearance_show_op_voltages,
             Action::SchShowOpCurrents => cfg.appearance_show_op_currents,
+            Action::SchMarkSimExclusions => cfg.appearance_mark_sim_exclusions,
             Action::AnnotateAuto => self.ui.annotate_auto,
             Action::LineModeFree => cfg.drawing_line_mode == 0,
             Action::LineMode90 => cfg.drawing_line_mode == 1,

@@ -19,7 +19,7 @@ static CONTROLS: [Control; 4] = [
 static BUTTONS: [Button; 1] = [Button { label: "Preview changes", press: preview }];
 
 pub static CLEANUP_GRAPHICS: Dialog = Dialog {
-    report: "Changes to apply:",
+    report: "Changes to apply",
     idle: "Preview changes lists what Update PCB would do. Update PCB makes the changes.",
     title: "Cleanup Graphics",
     command: "board.cleanup_graphics",

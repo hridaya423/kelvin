@@ -1088,6 +1088,7 @@ impl State {
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
             Action::GeneratorsManager => crate::dialogs::open(self, &crate::dialogs::pcb::GENERATORS),
+            Action::Reannotate => crate::dialogs::open(self, &crate::dialogs::pcb::REANNOTATE),
             Action::CleanupGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS),
             Action::CleanupTracks => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
@@ -1412,6 +1413,26 @@ fn zone_scene(s: &mut State, hatched: bool) {
     }
 }
 
+fn overlapping_zones(s: &mut State) {
+    s.set_view(View::Board);
+    let Some((at, nets)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| {
+        let nets: Vec<String> = board.nets.iter().filter(|net| !net.is_empty()).take(2).cloned().collect();
+        board.footprints.first().map(|f| (f.pos, nets))
+    }) else {
+        return;
+    };
+    let [first, second] = nets.as_slice() else { return };
+    let corner = |dx: i32, dy: i32| json!([at.x + dx * 1_000_000, at.y + dy * 1_000_000]);
+    let zones = [("Top supply", "F.Cu", first, 0, 0), ("Bottom supply", "B.Cu", second, 5, 4), ("Top return", "F.Cu", second, 9, -3), ("Bottom return", "B.Cu", first, -4, 7)];
+    for (name, layer, net, dx, dy) in zones {
+        let points = json!([corner(dx - 8, dy - 8), corner(dx + 8, dy - 8), corner(dx + 8, dy + 8), corner(dx - 8, dy + 8)]);
+        s.engine_call(Call { command: "board.add_zone".into(), args: json!({ "layer": layer, "points": points, "net": net, "name": name }) });
+    }
+    let all: std::collections::HashSet<_> = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| board.zones.iter().map(|zone| zone.uuid).collect()).unwrap_or_default();
+    s.set_selection(all);
+    s.zoom_to_selection(false);
+}
+
 pub(crate) fn rule_area_scene(s: &mut State, placement: bool) {
     s.set_view(View::Board);
     let Some(at) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|f| f.pos)) else { return };
@@ -1569,12 +1590,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("toast-long-title", |s| s.toast("Update or change footprints from the library", "2 items changed.", true)),
     ("zone-manager", |s| {
-        dialog_scene(s, Action::ZoneManager, &[], &[]);
+        overlapping_zones(s);
+        s.run(Action::ZoneManager);
         let rows = s.palette.form.as_ref().map(|form| crate::dialogs::pcb::zone_manager::order(form)).unwrap_or_default();
-        if let Some(&row) = rows.get(2) {
+        if let Some(&row) = rows.get(1) {
             crate::dialogs::pcb::zone_manager::select(s, row);
-            crate::dialogs::pcb::zone_manager::move_selected(s, crate::dialogs::pcb::zone_manager::Move::Up);
         }
+    }),
+    ("reannotate", |s| {
+        fill_dialog(s, Action::Reannotate, &[], &[]);
+        (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(s);
     }),
     ("generators", |s| fill_dialog(s, Action::GeneratorsManager, &[], &[])),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
@@ -1880,6 +1905,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::SchShowErcWarnings);
         s.run(Action::RunErc);
     }),
+    ("sheet-sim-marked", |s| s.set_view(View::Schematic)),
+    ("sheet-sim-unmarked", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::SchMarkSimExclusions);
+    }),
     ("sheet-hidden", |s| {
         s.set_view(View::Schematic);
         s.run(Action::SchShowHiddenPins);
@@ -2142,6 +2172,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("footprint-assignment", crate::footprint_assignment::scenes::open),
     ("footprint-assignment-loading", crate::footprint_assignment::scenes::loading),
+    ("footprint-assignment-equ", crate::footprint_assignment::scenes::equ),
     ("footprint-assignment-filtered", crate::footprint_assignment::scenes::filtered),
     ("footprint-assignment-assigned", crate::footprint_assignment::scenes::assigned),
     ("simulator", crate::simulator::scenes::open),

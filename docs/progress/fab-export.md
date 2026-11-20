@@ -49,8 +49,7 @@ CARGO_TARGET_DIR=D:/kelvin/target-fab-export cargo run -j 4 -q -p xtask -- fab-e
 - `GetBuildVersion()` is `BUILD_VERSION = "10.0.8-kelvin"`. The gate masks versions, dates and absolute paths.
 - Dates are UTC with offset `+00:00`: the engine has no time-zone database.
 - Output paths are not expanded for `${VAR}` text variables (that needs the project); the job uses the path as given.
-- The Gerber drill files use a small Gerber writer in `export/plotter_gerber.rs` (apertures, flashes, X2
-  attributes). The `plot` stream owns the full plotter; when it lands, replace this subset.
+- The Gerber drill files go through the full plotter (`plot/gerber.rs`) in `export/gendrill_gerber_writer.rs`. The small writer `export/plotter_gerber.rs` is gone.
 - The default stackup (`board_stackup.rs`) is built when the file has none, as KiCad's loader does.
 - Nets come from the board file. KiCad uses `CONNECTIVITY_DATA` in none of drill, pos and IPC-D-356.
 - Stats: `GetOwnClearance` in KiCad asks the DRC engine (netclasses and `.kicad_dru` rules). Kelvin takes the pad
@@ -193,9 +192,7 @@ The baseline before lane `output`; the numbers on the lane head are in the last 
 
 State after round 1 of lane `output` (numbers in the last section):
 
-- The drill files of the Gerber drill writer still use the small writer of `export/plotter_gerber.rs`; the drill map
-  uses the full plotter (`plot/gerber.rs`). The decision above says to replace the small writer when the full one
-  lands; it has landed, and the replacement is open (the drill gate checks it).
+- Gates on 2026-11-20 (release `xtask`, head after the second `dev-next` merge of that day): `fab-export-compare` stats 91 equal, pos 269, drill 581, gencad 90, ipcd356 46, ipc2581 130, odb 129; 0 different and 0 `kicad-cli` failures in each. The 2 stats cases of `api_kitchen_sink` that differed in round 1 are equal now.
 
 - The footprint report and the `.cmp` file are ported (see the last section); no command or dialog runs them yet,
   because the board editor has no export menu. `pcbnew.InspectionTool.ShowFootprintAssociations` is a dialog

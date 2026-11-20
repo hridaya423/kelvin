@@ -27,9 +27,9 @@ Total: 785 cases, 0 different, 0 harness failures, measured on the merged head. 
 
 ## Remaining
 
-- `cargo xtask pcb-scene-compare api_kitchen_sink` and `issue24525` (F.Cu, F.SilkS, Edge.Cuts): not run. Needs the release `pcb_snap` example.
-- `cargo xtask fab-export-compare` statistics for `api_kitchen_sink`: not run.
-- `cargo xtask pcb-roundtrip`: not run since the merge.
+- `cargo xtask pcb-scene-compare api_kitchen_sink`: run on 2026-11-20 (release `pcb_snap`, `WGPU_POWER_PREF=high`): 5 of 7 layers pass, as in the table of the report below; F.Fab (IoU 0.9612) and Edge.Cuts (0.9477) fail the 0.97 threshold with every KiCad pixel covered (match 1.0000); the numbers equal those of that report. The three barcode layers pass. The same two layers fail on most demo boards (`docs/progress/pcb-scene.md`); the cause is not examined here.
+- `cargo xtask fab-export-compare` statistics for `api_kitchen_sink`: run on 2026-11-20, equal (stats 91 of 91).
+- `cargo xtask pcb-roundtrip`: run on 2026-11-20: 602 identical, 47 identical to the `kicad-cli` re-save only, 3 rejected by both, 0 different, 0 errors.
 - `cargo test -p kelvin-render`: not run.
 - Painter output has no visual check yet.
 

@@ -553,7 +553,7 @@ impl<'a> ExporterPcbVrml<'a> {
     }
 
     fn load_model(&mut self, models: &ModelOptions, file_name: &str, base_path: &str) -> Option<usize> {
-        let full = models.resolver.resolve_path(file_name, base_path)?;
+        let full = models.resolver.resolve_for_load(file_name, base_path)?;
         if let Some(&cached) = self.model_cache.get(&full) {
             return cached;
         }

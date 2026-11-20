@@ -9,7 +9,7 @@ use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 920.0;
-const HEIGHT: f32 = 560.0;
+const HEIGHT: f32 = 460.0;
 const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
 const TOOLBAR_H: f32 = 44.0;

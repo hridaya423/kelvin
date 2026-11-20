@@ -120,7 +120,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let work = root("KELVIN_ORACLE").join("import-project-sch");
+    let work = root("KELVIN_ORACLE").join(format!("import-project-sch-{}", std::process::id()));
     let (mut passed, mut refused, mut failed) = (0, 0, 0);
     for (format, input, sch_id) in corpus() {
         let file_name = input.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
@@ -243,6 +243,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             }
         }
     }
+    let _ = fs::remove_dir_all(&work);
     println!("import-project-sch: {passed} pass, {refused} refused as KiCad refuses, {failed} failed");
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

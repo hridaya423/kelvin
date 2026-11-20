@@ -234,6 +234,10 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### 2026-11-20 15:00: tag `ok/output` set, printing colour theme (model `claude-sonnet-5-5`)
+
+Head: the commit that `ok/output` names, after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes without a warning, the tests of the three crates pass (1,766 passed, 0 failed), `cargo xtask comments` reports 0 forbidden in 0 files. Slice: the board printout carries the colour theme chosen in the dialog (16 print tests). The engine side of printing is complete; the picture check and `page_to_scene` need a render hook and belong to the app lane.
+
 ### 2026-11-20 14:10: tag `ok/output` set, printing item visibility (model `claude-sonnet-5-5`)
 
 Head: the commit that `ok/output` names, after `git merge dev-next` (clean). On this head: `cargo check -j 4 --all-targets -p kelvin-engine -p kelvin-cli -p xtask` passes without a warning of ours, the tests of the three crates pass (1,764 passed, 0 failed), `cargo xtask comments` reports 0 forbidden in 0 files. Slice: `BoardVisibility` holds the project's visible render items; each board print page lists the items it draws (15 print tests). Open in printing: colour theme, picture check, app side.

@@ -92,9 +92,25 @@ fn new_blob_bytes(git: &Git, commit: &str, seen: &mut HashSet<String>) -> u64 {
         .sum()
 }
 
+const REMOVE_RETRY_PAUSES_MS: [u64; 5] = [0, 50, 100, 200, 400];
+
+fn remove_dir_retrying(path: &Path) -> bool {
+    for pause in REMOVE_RETRY_PAUSES_MS {
+        std::thread::sleep(std::time::Duration::from_millis(pause));
+        if std::fs::remove_dir_all(path).is_ok() || !path.exists() {
+            return true;
+        }
+    }
+    false
+}
+
 impl LocalHistory {
     pub fn enforce_size_limit(&self, max_bytes: u64) -> bool {
-        if max_bytes == 0 || !self.history.is_dir() {
+        if max_bytes == 0 {
+            return false;
+        }
+        self.recover_interrupted_swap();
+        if !self.history.is_dir() {
             return false;
         }
         if dir_size(&self.history) <= max_bytes {
@@ -139,7 +155,7 @@ impl LocalHistory {
                 tags.push((name.to_string(), target));
             }
         }
-        let trim = PathBuf::from(format!("{}_trim", self.history.display()));
+        let trim = self.swap_path("_trim");
         let _ = std::fs::remove_dir_all(&trim);
         if std::fs::create_dir_all(&trim).is_err() {
             return false;
@@ -151,11 +167,34 @@ impl LocalHistory {
                 return false;
             }
         }
-        let old = PathBuf::from(format!("{}_old", self.history.display()));
-        let _ = std::fs::rename(&self.history, &old);
-        let _ = std::fs::rename(&trim, &self.history);
-        let _ = std::fs::remove_dir_all(&old);
+        let old = self.swap_path("_old");
+        if std::fs::rename(&self.history, &old).is_err() {
+            let _ = std::fs::remove_dir_all(&trim);
+            return false;
+        }
+        if std::fs::rename(&trim, &self.history).is_err() {
+            let _ = std::fs::rename(&old, &self.history);
+            let _ = std::fs::remove_dir_all(&trim);
+            return false;
+        }
+        remove_dir_retrying(&old);
         true
+    }
+
+    fn swap_path(&self, suffix: &str) -> PathBuf {
+        PathBuf::from(format!("{}{suffix}", self.history.display()))
+    }
+
+    fn recover_interrupted_swap(&self) {
+        let old = self.swap_path("_old");
+        if !self.history.is_dir() && old.is_dir() {
+            let _ = std::fs::rename(&old, &self.history);
+        }
+        for leftover in [old, self.swap_path("_trim")] {
+            if leftover.exists() && self.history.is_dir() {
+                remove_dir_retrying(&leftover);
+            }
+        }
     }
 
     fn rebuild(&self, keep: &[String], tags: &[(String, String)], trim: &Path) -> Option<()> {

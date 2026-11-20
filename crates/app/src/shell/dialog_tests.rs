@@ -1355,7 +1355,7 @@ fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_canno
     let dir = std::env::temp_dir().join(format!("kelvin-import-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let svg = dir.join("box.svg");
-    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="#000" stroke-width="0.1"/></svg>"#).unwrap();
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
     crate::dialogs::open(&mut s, &IMPORT_GRAPHICS);
     let active = args(&s)["layer"].as_str().map(str::to_owned).expect("the layer is the active layer");
     assert!(!active.is_empty() && args(&s).get("origin").is_none(), "placing with the pointer sets no origin");

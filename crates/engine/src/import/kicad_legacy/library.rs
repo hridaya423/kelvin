@@ -145,7 +145,7 @@ mod tests {
         let mm = read_library("x.mod", library("mm", &module("A")).as_bytes()).expect("loads");
         let mils = read_library("x.mod", library("deci-mils", &module("A")).as_bytes()).expect("loads");
         assert_eq!(mm["A"].pads[0].size(crate::pcb::layer::F_CU).x, 600_000_000);
-        assert_eq!(mils["A"].pads[0].size(crate::pcb::layer::F_CU).x, 60_000);
+        assert_eq!(mils["A"].pads[0].size(crate::pcb::layer::F_CU).x, 1_524_000);
     }
 
     #[test]

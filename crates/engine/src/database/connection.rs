@@ -1,0 +1,368 @@
+// Port of KiCad 10.0.8 common/database/database_connection.cpp and include/database/database_cache.h.
+// Forced by ODBC: the connection string names the driver. Kelvin reads `Driver={SQLite3}` with an embedded SQLite and refuses other drivers.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OpenFlags};
+
+use crate::pcb::units::format_g;
+
+pub type Row = BTreeMap<String, String>;
+
+type Table = BTreeMap<String, Row>;
+
+const SQL_VARCHAR: i32 = 12;
+const SQL_NUMERIC: i32 = 2;
+const SQL_DOUBLE: i32 = 8;
+const SQL_INTEGER: i32 = 4;
+
+fn unix_seconds() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
+#[derive(Debug)]
+struct DatabaseCache {
+    max_size: usize,
+    max_age: i64,
+    most_recent_first: Vec<(String, i64, Table)>,
+}
+
+impl DatabaseCache {
+    fn new(max_size: usize, max_age: i64) -> DatabaseCache {
+        DatabaseCache { max_size, max_age, most_recent_first: Vec::new() }
+    }
+
+    fn put(&mut self, query: &str, result: Table) {
+        self.most_recent_first.retain(|(name, _, _)| name != query);
+        self.most_recent_first.insert(0, (query.to_string(), unix_seconds(), result));
+        if self.most_recent_first.len() > self.max_size {
+            self.most_recent_first.pop();
+        }
+    }
+
+    fn get(&mut self, query: &str) -> Option<Table> {
+        let at = self.most_recent_first.iter().position(|(name, _, _)| name == query)?;
+        if unix_seconds() - self.most_recent_first[at].1 > self.max_age {
+            self.most_recent_first.remove(at);
+            return None;
+        }
+        let entry = self.most_recent_first.remove(at);
+        let result = entry.2.clone();
+        self.most_recent_first.insert(0, entry);
+        Some(result)
+    }
+
+    fn clear(&mut self, query: &str) {
+        self.most_recent_first.retain(|(name, _, _)| name != query);
+    }
+}
+
+#[derive(Debug)]
+pub struct DatabaseConnection {
+    conn: Option<Connection>,
+    dsn: String,
+    connection_string: String,
+    last_error: String,
+    tables: BTreeMap<String, String>,
+    column_cache: BTreeMap<String, BTreeMap<String, i32>>,
+    quote_char: char,
+    cache: DatabaseCache,
+}
+
+fn odbc_attributes(connection_string: &str) -> Vec<(String, String)> {
+    let mut attributes = Vec::new();
+    let mut rest = connection_string;
+    while !rest.trim().is_empty() {
+        let Some((key, after)) = rest.split_once('=') else { break };
+        let after = after.trim_start();
+        let (value, remainder) = if let Some(braced) = after.strip_prefix('{') {
+            match braced.split_once('}') {
+                Some((value, remainder)) => (value.to_string(), remainder.trim_start_matches(';')),
+                None => (braced.to_string(), ""),
+            }
+        } else {
+            match after.split_once(';') {
+                Some((value, remainder)) => (value.trim().to_string(), remainder),
+                None => (after.trim().to_string(), ""),
+            }
+        };
+        attributes.push((key.trim().to_ascii_lowercase(), value));
+        rest = remainder;
+    }
+    attributes
+}
+
+fn sql_type_of_declared(declared: &str) -> i32 {
+    let declared = declared.to_ascii_lowercase();
+    if declared.contains("int") {
+        SQL_INTEGER
+    } else if declared.contains("real") || declared.contains("floa") || declared.contains("doub") {
+        SQL_DOUBLE
+    } else if declared.contains("numeric") || declared.contains("decimal") {
+        SQL_NUMERIC
+    } else {
+        SQL_VARCHAR
+    }
+}
+
+fn is_floating_type(sql_type: i32) -> bool {
+    matches!(sql_type, SQL_DOUBLE | SQL_NUMERIC | 3 | 6 | 7)
+}
+
+fn sqlite_text_of_real(value: f64) -> String {
+    let text = format_g(value, 15);
+    if text.contains(['.', 'e', 'n', 'i']) { text } else { format!("{text}.0") }
+}
+
+fn value_text(value: ValueRef<'_>, declared: i32) -> String {
+    match value {
+        ValueRef::Null | ValueRef::Blob(_) => String::new(),
+        ValueRef::Integer(number) if is_floating_type(declared) => format_g(number as f64, 6).replace('e', "E"),
+        ValueRef::Real(number) if is_floating_type(declared) => format_g(number, 6).replace('e', "E"),
+        ValueRef::Integer(number) => number.to_string(),
+        ValueRef::Real(number) => sqlite_text_of_real(number),
+        ValueRef::Text(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+impl DatabaseConnection {
+    pub fn new(connection_string: &str, connect_now: bool) -> DatabaseConnection {
+        let mut connection = DatabaseConnection::empty();
+        connection.connection_string = connection_string.to_string();
+        if connect_now {
+            connection.connect();
+        }
+        connection
+    }
+
+    pub fn with_dsn(data_source_name: &str, connect_now: bool) -> DatabaseConnection {
+        let mut connection = DatabaseConnection::empty();
+        connection.dsn = data_source_name.to_string();
+        if connect_now {
+            connection.connect();
+        }
+        connection
+    }
+
+    fn empty() -> DatabaseConnection {
+        DatabaseConnection {
+            conn: None,
+            dsn: String::new(),
+            connection_string: String::new(),
+            last_error: String::new(),
+            tables: BTreeMap::new(),
+            column_cache: BTreeMap::new(),
+            quote_char: '"',
+            cache: DatabaseCache::new(10, 1),
+        }
+    }
+
+    pub fn set_cache_params(&mut self, max_size: i32, max_age: i32) {
+        self.cache.max_size = max_size.max(0) as usize;
+        self.cache.max_age = i64::from(max_age.max(0));
+    }
+
+    pub fn connect(&mut self) -> bool {
+        match self.open() {
+            Ok(connection) => self.conn = Some(connection),
+            Err(message) => {
+                self.last_error = message;
+                return false;
+            }
+        }
+        self.tables.clear();
+        true
+    }
+
+    fn open(&self) -> Result<Connection, String> {
+        if self.connection_string.is_empty() {
+            return Err(format!("Data source name {:?} is not available: Kelvin reads connection strings with Driver={{SQLite3}} only", self.dsn));
+        }
+        let attributes = odbc_attributes(&self.connection_string);
+        let find = |names: &[&str]| attributes.iter().find(|(key, _)| names.contains(&key.as_str())).map(|(_, value)| value.as_str());
+        let driver = find(&["driver"]).unwrap_or_default();
+        if !driver.to_ascii_lowercase().starts_with("sqlite3") {
+            return Err(format!("Data source name not found and no ODBC driver {driver:?} is available: Kelvin reads Driver={{SQLite3}} only"));
+        }
+        let path = find(&["database", "dbq"]).ok_or_else(|| "The connection string has no Database".to_string())?;
+        Connection::open_with_flags(Path::new(path), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn disconnect(&mut self) -> bool {
+        self.conn.take().is_none()
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.conn.is_some()
+    }
+
+    pub fn last_error(&self) -> &str {
+        &self.last_error
+    }
+
+    pub fn clear_cache(&mut self, table: &str) {
+        self.cache.clear(table);
+    }
+
+    pub fn cache_table_info(&mut self, table: &str, required_columns: &BTreeSet<String>, optional_columns: &BTreeSet<String>) -> bool {
+        let Some(conn) = &self.conn else { return false };
+        let required_lower: BTreeSet<String> = required_columns.iter().map(|column| column.to_lowercase()).collect();
+        let optional_lower: BTreeSet<String> = optional_columns.iter().map(|column| column.to_lowercase()).collect();
+
+        let found: Result<Option<(String, String)>, rusqlite::Error> = conn
+            .query_row(
+                "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name LIKE ?1 ESCAPE '\\' ORDER BY name LIMIT 1",
+                [table.replace('\\', "\\\\")],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .map(Some)
+            .or_else(|error| match error {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                other => Err(other),
+            });
+        let (key, kind) = match found {
+            Ok(Some(found)) => found,
+            Ok(None) => return false,
+            Err(error) => {
+                self.last_error = error.to_string();
+                return false;
+            }
+        };
+
+        let columns: Result<Vec<(String, String)>, rusqlite::Error> = conn
+            .prepare(&format!("PRAGMA table_info(\"{}\")", key.replace('"', "\"\"")))
+            .and_then(|mut statement| statement.query_map([], |row| Ok((row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?.collect());
+        let columns = match columns {
+            Ok(columns) => columns,
+            Err(error) => {
+                self.last_error = error.to_string();
+                return false;
+            }
+        };
+
+        self.tables.insert(key.clone(), kind.to_uppercase());
+        let mut columns_in_catalog = BTreeSet::new();
+        for (name, declared) in columns {
+            let lower = name.to_lowercase();
+            if required_lower.contains(&lower) || optional_lower.contains(&lower) {
+                self.column_cache.entry(key.clone()).or_default().insert(name, sql_type_of_declared(&declared));
+                columns_in_catalog.insert(lower);
+            }
+        }
+        for requested in required_columns {
+            if !columns_in_catalog.contains(&requested.to_lowercase()) && !requested.is_empty() {
+                self.column_cache.entry(key.clone()).or_default().insert(requested.clone(), SQL_VARCHAR);
+            }
+        }
+        true
+    }
+
+    fn columns_for(&self, table: &str) -> String {
+        match self.column_cache.get(table) {
+            Some(columns) if !columns.is_empty() => {
+                columns.keys().map(|column| format!("{0}{1}{0}", self.quote_char, column)).collect::<Vec<_>>().join(", ")
+            }
+            _ => "*".to_string(),
+        }
+    }
+
+    fn run_query(&self, query: &str, parameter: Option<&str>) -> Result<Vec<Row>, String> {
+        let conn = self.conn.as_ref().ok_or_else(|| "Called a query without a valid connection".to_string())?;
+        let mut statement = conn.prepare(query).map_err(|error| error.to_string())?;
+        let names: Vec<String> = statement.column_names().into_iter().map(String::from).collect();
+        let declared: Vec<i32> = (0..names.len())
+            .map(|index| statement.columns().get(index).and_then(|column| column.decl_type()).map_or(SQL_VARCHAR, sql_type_of_declared))
+            .collect();
+        let mut rows = match parameter {
+            Some(value) => statement.query([value]),
+            None => statement.query([]),
+        }
+        .map_err(|error| error.to_string())?;
+        let mut results = Vec::new();
+        while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+            let mut result = Row::new();
+            for (index, name) in names.iter().enumerate() {
+                let value = row.get_ref(index).map_err(|error| error.to_string())?;
+                result.insert(name.clone(), value_text(value, declared[index]));
+            }
+            results.push(result);
+        }
+        Ok(results)
+    }
+
+    pub fn select_one(&mut self, table: &str, where_clause: (&str, &str)) -> Option<Row> {
+        if self.conn.is_none() {
+            return None;
+        }
+        let table_name = self.tables.get_key_value(table)?.0.clone();
+        let (where_column, where_value) = where_clause;
+
+        match self.cache.get(&table_name) {
+            Some(entry) => {
+                if let Some(row) = entry.get(where_value) {
+                    return Some(row.clone());
+                }
+            }
+            None => {
+                self.select_all_and_cache(&table_name, where_column);
+                if let Some(row) = self.cache.get(&table_name).and_then(|entry| entry.get(where_value).cloned()) {
+                    return Some(row);
+                }
+            }
+        }
+
+        let column_name = self.column_cache.get(&table_name)?.get_key_value(where_column)?.0.clone();
+        let query = format!(
+            "SELECT {} FROM {q}{}{q} WHERE {q}{}{q} = ?",
+            self.columns_for(&table_name),
+            table_name,
+            column_name,
+            q = self.quote_char
+        );
+        match self.run_query(&query, Some(where_value)) {
+            Ok(rows) => rows.into_iter().next(),
+            Err(message) => {
+                self.last_error = message;
+                self.disconnect();
+                None
+            }
+        }
+    }
+
+    fn select_all_and_cache(&mut self, table: &str, key: &str) -> bool {
+        let query = format!("SELECT {} FROM {q}{}{q}", self.columns_for(table), table, q = self.quote_char);
+        let rows = match self.run_query(&query, None) {
+            Ok(rows) => rows,
+            Err(message) => {
+                self.last_error = message;
+                self.disconnect();
+                return false;
+            }
+        };
+        let mut entry = Table::new();
+        for row in rows {
+            if let Some(key_value) = row.get(key).cloned() {
+                entry.insert(key_value, row);
+            }
+        }
+        self.cache.put(table, entry);
+        true
+    }
+
+    pub fn select_all(&mut self, table: &str, key: &str) -> Option<Vec<Row>> {
+        self.conn.as_ref()?;
+        self.tables.get(table)?;
+        let mut entry = self.cache.get(table);
+        if entry.is_none() {
+            if !self.select_all_and_cache(table, key) {
+                return None;
+            }
+            entry = self.cache.get(table);
+        }
+        Some(entry?.into_values().collect())
+    }
+}

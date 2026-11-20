@@ -39,8 +39,8 @@ impl Axis {
         if hi - lo < f64::EPSILON * hi.abs().max(1.0) {
             return Axis { lo: lo - 0.5, hi: hi + 0.5, log };
         }
-        let ticks = nice_ticks(lo, hi);
-        Axis { lo: ticks.first().copied().unwrap_or(lo).min(lo), hi: ticks.last().copied().unwrap_or(hi).max(hi), log }
+        let step = nice_step(hi - lo);
+        Axis { lo: (lo / step).floor() * step, hi: (hi / step).ceil() * step, log }
     }
 
     fn at(self, v: f64) -> f32 {
@@ -58,14 +58,18 @@ impl Axis {
     }
 }
 
+fn nice_step(span: f64) -> f64 {
+    let raw = span / TICKS as f64;
+    let magnitude = 10f64.powf(raw.log10().floor());
+    [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * magnitude).find(|step| *step >= raw).unwrap_or(10.0 * magnitude)
+}
+
 fn nice_ticks(lo: f64, hi: f64) -> Vec<f64> {
     let span = hi - lo;
     if span <= 0.0 || !span.is_finite() {
         return vec![lo];
     }
-    let raw = span / TICKS as f64;
-    let magnitude = 10f64.powf(raw.log10().floor());
-    let step = [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * magnitude).find(|step| *step >= raw).unwrap_or(10.0 * magnitude);
+    let step = nice_step(span);
     let first = (lo / step).ceil() as i64;
     let last = (hi / step).floor() as i64;
     (first..=last).map(|k| k as f64 * step).collect()

@@ -352,6 +352,9 @@ impl Form {
                 if let Some(row) = control.row {
                     field.source = s.doc.layers.get(row).map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) });
                 }
+                if let Some(zone) = control.zone {
+                    field.source = crate::dialogs::pcb::zone_manager_pick(s, zone);
+                }
                 match control.picker {
                     Picker::None => {}
                     Picker::Layer(any) => {

@@ -228,7 +228,7 @@ fn set_locked(item: &mut ItemMut, flag: bool) {
     }
 }
 
-const MEMBER_POSITION: &str = "FOOTPRINT::SetPosition and PCB_TUNING_PATTERN::SetPosition move their children and members, which are items of the board (pcb-edit)";
+const MEMBER_POSITION: &str = "FOOTPRINT::SetPosition moves its children (pads, drawings, zones, groups), which are items of the board (pcb-edit)";
 
 const MEMBER_LOCK: &str = "PCB_GROUP::SetLocked locks the members, which are items of the board (pcb-edit)";
 

@@ -38,6 +38,19 @@ fn set_layer_propagates_to_member_tracks() {
     assert!(member_tracks.iter().all(|track| track.layer == IN2_CU));
 }
 
+#[test]
+fn a_tuning_pattern_position_sets_its_origin_only() {
+    let mut engine = corpus_board(ISSUE_17971);
+    let before = engine.design().pcb().generators[0].clone();
+    let x = before.pattern.origin.x + 1_000_000;
+    engine.apply_batch(&[call("item.set", json!({ "id": PATTERN, "property": "Position X", "value": x }))]).unwrap();
+    let after = &engine.design().pcb().generators[0];
+    assert_eq!(after.pattern.origin, V2::new(x, before.pattern.origin.y));
+    assert_eq!((after.pattern.end, &after.members), (before.pattern.end, &before.members));
+    engine.undo().unwrap();
+    assert_eq!(engine.design().pcb().generators[0].pattern.origin, before.pattern.origin);
+}
+
 fn covers(track: &Track, a: V2, b: V2) -> bool {
     let span = |p: V2, q: V2| (p.y.min(q.y), p.y.max(q.y));
     let ((low, high), (track_low, track_high)) = (span(a, b), span(track.start, track.end));

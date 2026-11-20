@@ -4,7 +4,7 @@
 // polygon, zone and rule area outlines), common/preview_items/two_point_assistant.cpp (the readout),
 // common/preview_items/arc_geom_manager.cpp (the arc posture), DrawBezier and drawOneBezier with
 // common/preview_items/bezier_geom_manager.cpp and bezier_assistant.cpp (the four clicks, the chain), over the
-// `board.add_*` commands of the engine.
+// `board.add_*` commands of the engine. The dimension tools are in draw_dimension.rs.
 
 use kelvin_engine::core::Call;
 use kelvin_engine::core::pcb_draw::{arc_geometry, line_thickness};
@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use super::super::keymap::Action;
 use super::super::model::LayerId;
 use super::super::{State, View};
+use super::draw_dimension;
 use super::grid::{self, Anchor, Snapper};
 use super::measure::{ANGLE, dimension_label, readout, units};
 use super::select::DRAG_SLOP;
@@ -40,6 +41,10 @@ pub enum Kind {
     Zone,
     RuleArea,
     Text,
+    DimAligned,
+    DimOrthogonal,
+    DimCenter,
+    DimRadial,
 }
 
 impl Kind {
@@ -54,7 +59,15 @@ impl Kind {
             Kind::Zone => Action::DrawZone,
             Kind::RuleArea => Action::DrawRuleArea,
             Kind::Text => Action::DrawText,
+            Kind::DimAligned => Action::DrawAlignedDimension,
+            Kind::DimOrthogonal => Action::DrawOrthogonalDimension,
+            Kind::DimCenter => Action::DrawCenterDimension,
+            Kind::DimRadial => Action::DrawRadialDimension,
         }
+    }
+
+    fn dimension(self) -> bool {
+        matches!(self, Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial)
     }
 
     fn outline(self) -> bool {
@@ -72,6 +85,7 @@ impl Kind {
             Kind::Zone => "board.add_zone",
             Kind::RuleArea => "board.add_rule_area",
             Kind::Text => "board.add_text",
+            Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => draw_dimension::command(self),
         }
     }
 
@@ -79,6 +93,9 @@ impl Kind {
         match self {
             Kind::Line | Kind::Rectangle => "click the first point",
             Kind::Bezier => "click the start",
+            Kind::DimAligned | Kind::DimOrthogonal => "click the first point to measure",
+            Kind::DimCenter => "click the centre",
+            Kind::DimRadial => "click the centre of the circle",
             Kind::Polygon | Kind::Zone | Kind::RuleArea => "click the first corner",
             Kind::Text => "click where the text goes",
             Kind::Circle | Kind::Arc => "click the centre",
@@ -87,11 +104,13 @@ impl Kind {
 }
 
 pub struct Draw {
-    kind: Kind,
+    pub(super) kind: Kind,
     snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
-    points: Vec<V2>,
-    end: V2,
+    pub(super) points: Vec<V2>,
+    pub(super) end: V2,
+    pub(super) vertical: bool,
+    pub(super) height: i32,
     segments: Vec<(V2, V2)>,
     clockwise: bool,
     locked: bool,
@@ -101,7 +120,7 @@ pub struct Draw {
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None }
+        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, height: 0, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None }
     }
 
     pub fn kind(&self) -> Kind {
@@ -126,6 +145,7 @@ impl Draw {
 
     fn reset(&mut self) {
         self.points.clear();
+        self.height = 0;
         self.segments.clear();
         self.clockwise = false;
         self.locked = false;
@@ -158,7 +178,7 @@ pub fn start(s: &mut State, kind: Kind) {
     s.tools.active = Some(Active::Draw(d));
 }
 
-fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
+pub(super) fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
     let row = s.doc.layer(s.doc.active_layer)?;
     let base = || line_thickness(s.engine.as_ref().and_then(|e| e.project.as_ref()), PcbLayerId(i32::from(row.id.0)));
     let width = d.width.filter(|(id, _)| *id == row.id).map_or_else(base, |(_, width)| width);
@@ -229,7 +249,8 @@ fn follow_arc(d: &mut Draw) {
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let mut snapper = draw(s).map(|d| d.snapper).unwrap_or_default();
-    let (cursor, anchor) = grid::best_snap(s, world(s, point), mods, &mut snapper, &|_| true);
+    let snap_mods = if draw(s).is_some_and(|d| draw_dimension::free_height(d)) { Mods { cmd: true, ..mods } } else { mods };
+    let (cursor, anchor) = grid::best_snap(s, world(s, point), snap_mods, &mut snapper, &|_| true);
     let at = editor(s).mirror(s, cursor);
     let Some(d) = draw(s) else { return false };
     d.snapper = snapper;
@@ -237,6 +258,9 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     d.end = constrained(d, at, mods);
     if d.kind == Kind::Arc {
         follow_arc(d);
+    }
+    if d.kind.dimension() {
+        draw_dimension::follow(d, at);
     }
     true
 }
@@ -321,6 +345,21 @@ fn click(s: &mut State, double: bool) {
             commit(s, args);
         }
         Kind::Bezier => bezier_click(s, double),
+        Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => {
+            if d.points.len() == 1 {
+                if d.end == origin {
+                    return;
+                }
+                if draw_dimension::two_steps(kind) {
+                    d.points.push(d.end);
+                    d.height = 0;
+                    return;
+                }
+            }
+            let Some(args) = draw_dimension::args(d) else { return };
+            d.reset();
+            commit(s, args);
+        }
         Kind::Arc if d.points.len() == 1 => {
             if end != origin {
                 d.points.push(end);
@@ -391,7 +430,7 @@ fn commit(s: &mut State, mut args: Value) {
     let Some(Active::Draw(d)) = &s.tools.active else { return };
     let Some((name, width)) = layer(s, d) else { return };
     let kind = d.kind;
-    let overridden = d.width.is_some_and(|(id, _)| id == s.doc.active_layer) && kind != Kind::Zone && kind != Kind::RuleArea;
+    let overridden = d.width.is_some_and(|(id, _)| id == s.doc.active_layer) && kind != Kind::Zone && kind != Kind::RuleArea && !kind.dimension();
     args["layer"] = json!(name);
     if overridden {
         args["width"] = json!(width);
@@ -439,6 +478,10 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawCircle => Kind::Circle,
         Action::DrawArc => Kind::Arc,
         Action::DrawBezier => Kind::Bezier,
+        Action::DrawAlignedDimension => Kind::DimAligned,
+        Action::DrawOrthogonalDimension => Kind::DimOrthogonal,
+        Action::DrawCenterDimension => Kind::DimCenter,
+        Action::DrawRadialDimension => Kind::DimRadial,
         Action::DrawPolygon => Kind::Polygon,
         Action::DrawZone => Kind::Zone,
         Action::DrawRuleArea => Kind::RuleArea,
@@ -460,6 +503,7 @@ fn tool_action(s: &mut State, a: Action) -> bool {
             d.locked = true;
         }
         Action::DrawArcPosture | Action::RouteSwitchPosture => {}
+        Action::DrawWidthUp | Action::DrawWidthDown if d.kind.dimension() => {}
         Action::DrawWidthUp | Action::DrawWidthDown => {
             let id = s.doc.active_layer;
             if let Some(Active::Draw(d)) = &s.tools.active
@@ -490,6 +534,10 @@ pub fn status(s: &State, d: &Draw) -> String {
         (Kind::Circle, _) => "click a point on the circle",
         (Kind::Arc, 1) => "click the start",
         (Kind::Arc, _) => "click the end · / flips",
+        (Kind::DimAligned | Kind::DimOrthogonal, 1) => "click the second point to measure",
+        (Kind::DimAligned | Kind::DimOrthogonal, _) => "click to set the height",
+        (Kind::DimCenter, _) => "click the end of an arm",
+        (Kind::DimRadial, _) => "click a point on the circle",
         (Kind::Bezier, 1) => "click the first control point",
         (Kind::Bezier, 2) => "click the end",
         (Kind::Bezier, _) => "click the second control point · double-click ends",
@@ -505,11 +553,11 @@ pub fn status(s: &State, d: &Draw) -> String {
     format!("{name} · {width} · {next}")
 }
 
-fn halo_stroke(shape: Shape, points: Vec<[f32; 2]>, closed: bool, width: f32, ink: rune::Color, halo: rune::Color) -> Shape {
+pub(super) fn halo_stroke(shape: Shape, points: Vec<[f32; 2]>, closed: bool, width: f32, ink: rune::Color, halo: rune::Color) -> Shape {
     shape.stroke_with(points.clone(), closed, width + 4.0, LineCap::Round, halo).stroke_with(points, closed, width, LineCap::Round, ink)
 }
 
-fn circle(center: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
+pub(super) fn circle(center: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
     let n = (radius.sqrt() * 8.0).clamp(32.0, 256.0) as usize;
     (0..n)
         .map(|k| {
@@ -544,6 +592,9 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let stroke = (width as f32 * scale).max(1.0);
     let guide = rune::Color { a: 0.6, ..c.accent };
     let end = d.end;
+    if d.kind.dimension() {
+        return draw_dimension::overlay(s, d, out);
+    }
     let mut shape = Shape::new();
     if d.kind.outline() {
         let chain: Vec<[f32; 2]> = d.points.iter().copied().chain([end]).map(to_screen).collect();
@@ -577,7 +628,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
             shape = shape.line(to_screen(origin), to_screen(end), 1.0, LineCap::Butt, guide);
             strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
         }
-        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::Text => return out,
+        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::Text | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => return out,
         Kind::Bezier => {
             let Some((start, c1, c2, finish)) = bezier_geometry(&d.points, end) else { return out };
             let handle = rune::Color { a: 0.95, ..c.accent };
@@ -665,6 +716,18 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.end = at(-6.0, 10.0);
         }
         (_, Kind::Text) => {}
+        (_, Kind::DimAligned | Kind::DimOrthogonal) => {
+            d.points = vec![at(-14.0, 2.0), at(10.0, -6.0)];
+            d.height = 0;
+            let cursor = at(6.0, 10.0);
+            draw_dimension::follow(&mut d, cursor);
+            d.end = cursor;
+        }
+        (_, Kind::DimCenter | Kind::DimRadial) => {
+            d.points = vec![at(-4.0, 0.0)];
+            let cursor = at(9.0, -4.0);
+            draw_dimension::follow(&mut d, cursor);
+        }
         (_, Kind::Bezier) if state == "control" => {
             d.points = vec![at(-14.0, 5.0)];
             d.end = at(-6.0, -9.0);

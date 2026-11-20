@@ -33,6 +33,7 @@ mod pcb;
 mod probe;
 mod props;
 mod chooser;
+mod board_strip;
 mod sheet_strip;
 mod sheets;
 mod stage;
@@ -1212,6 +1213,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
         .children(s.ui.panels.then(|| sheet_strip::row_of(s)).flatten())
+        .children(s.ui.panels.then(|| board_strip::row_of(s)).flatten())
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
@@ -1369,6 +1371,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("draw-polygon", |s| tools::draw_scene(s, "polygon", "started")),
     ("draw-polygon-commit", |s| tools::draw_scene(s, "polygon", "commit")),
+    ("draw-zone-idle", |s| tools::draw_scene(s, "zone", "idle")),
     ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
     ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
     ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),
@@ -1505,6 +1508,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-tree-menu", |s| crate::project_manager::scene(s, "tree-menu")),
     ("manager-tree-rename", |s| crate::project_manager::scene(s, "tree-rename")),
     ("manager-tree-folder", |s| crate::project_manager::scene(s, "tree-folder")),
+    ("manager-tree-select", |s| crate::project_manager::scene(s, "tree-select")),
+    ("manager-tree-jobs", |s| crate::project_manager::scene(s, "tree-jobs")),
+    ("manager-tree-editor", |s| crate::project_manager::scene(s, "tree-editor")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),
     ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
@@ -1770,6 +1776,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
     ("rule-editor-hole-size", crate::setup::rule_editor::scenes::hole_size),
     ("rule-editor-filter", crate::setup::rule_editor::scenes::filter),
+    ("rule-editor-matches", crate::setup::rule_editor::scenes::matches),
     ("rule-editor-error", crate::setup::rule_editor::scenes::error),
     ("rule-editor-delete", crate::setup::rule_editor::scenes::delete),
     ("rule-editor-unsaved", crate::setup::rule_editor::scenes::unsaved),

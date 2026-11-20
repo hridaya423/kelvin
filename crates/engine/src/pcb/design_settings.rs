@@ -10,6 +10,7 @@ use crate::project::project_file::ProjectFile;
 
 use super::board::Board;
 use super::drc::code::DrcCode;
+use super::length_delay::tuning_profiles::{read_tuning_profiles, TuningProfile};
 use super::padstack::Teardrop;
 use super::shape::ARC_HIGH_DEF;
 use super::units::{ki_round, mm_to_iu, IU_PER_MM};
@@ -46,6 +47,7 @@ pub struct BoardDesignSettings {
     pub solder_mask_min_width: i32,
     pub solder_paste_margin: i32,
     pub solder_paste_margin_ratio: f64,
+    pub tuning_profiles: Vec<TuningProfile>,
     drc_severities: BTreeMap<DrcCode, Severity>,
     pub drc_exclusions: BTreeSet<String>,
     pub drc_exclusion_comments: BTreeMap<String, String>,
@@ -118,6 +120,7 @@ impl BoardDesignSettings {
             solder_mask_min_width: design.solder_mask_min_width,
             solder_paste_margin: design.solder_paste_margin,
             solder_paste_margin_ratio: design.solder_paste_margin_ratio,
+            tuning_profiles: Vec::new(),
             drc_severities,
             drc_exclusions: BTreeSet::new(),
             drc_exclusion_comments: BTreeMap::new(),
@@ -127,6 +130,7 @@ impl BoardDesignSettings {
 
     pub fn load(project: Option<&ProjectFile>, board: &Board) -> BoardDesignSettings {
         let mut bds = BoardDesignSettings::from_board(board);
+        bds.tuning_profiles = project.map(read_tuning_profiles).unwrap_or_default();
         let legacy = &board.legacy;
         if legacy.design_settings_loaded {
             for (target, value) in [

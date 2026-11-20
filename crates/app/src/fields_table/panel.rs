@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_fields_table_base.cpp: the view controls grid (Show, Group by, label), the Add, Rename and Remove Field buttons, and the DNP and BOM items of the menu, as a list that opens its field in place.
 
 use rune::{Cursor, El, Key, ScrollSpec, col, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, TextInput};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, Select, SelectAppearance, TextInput};
 
 use super::{Column, FieldsTable, table};
 use crate::shell::chrome::group_label;
@@ -161,11 +161,80 @@ fn include(t: &FieldsTable, c: &Colors) -> El {
     col().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(group_label(c, "Include in the table")).child(line(dnp, "Do not populate (DNP)")).child(line(bom, "Excluded from the BOM"))
 }
 
-pub fn controls(t: &FieldsTable, c: &Colors) -> El {
+fn presets(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>) -> El {
+    let k = &t.kit;
+    let names: Vec<&str> = t.presets.iter().map(|p| p.name.as_str()).collect();
+    let current = t.current_preset();
+    let select = Select::new("fields-preset", &names)
+        .appearance(SelectAppearance::Field)
+        .width(SIDE_W - 2.0 * space::ROW_PAD)
+        .current(current.map(|at| names[at]))
+        .placeholder("Custom view")
+        .label("BOM preset")
+        .open(t.preset_menu)
+        .on_toggle(|s: &mut State| {
+            let t = table(s);
+            t.preset_menu = !t.preset_menu;
+        })
+        .on_close(|s: &mut State| table(s).preset_menu = false)
+        .on_choose(|s: &mut State, chosen, _| s.fields_table_apply_preset(chosen))
+        .build(k, layer);
+    let user = current.and_then(|at| t.presets.get(at)).is_some_and(|p| !p.read_only);
+    let actions = match &t.naming {
+        None => {
+            let save = Button::new("Save as preset...")
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .help("Keep the fields, the grouping, the sort and the filter of the table as a preset of the project.")
+                .on_press(|s: &mut State| s.fields_table_begin_preset())
+                .build(k)
+                .key("fields-preset-save");
+            let delete = Button::new("Delete preset")
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .icon(&icons::REMOVE)
+                .disabled(!user)
+                .help(if user { "Undo brings the preset back." } else { "A built-in preset cannot be deleted." })
+                .on_press(|s: &mut State| s.fields_table_delete_preset())
+                .build(k)
+                .key("fields-preset-delete");
+            row().gap(4.0).child(save).child(spacer()).child(delete)
+        }
+        Some(edit) => {
+            let input = TextInput::new(edit)
+                .width(None)
+                .label("Preset name")
+                .placeholder("Preset name")
+                .text_style(ty::LABEL)
+                .height(ROW_H)
+                .invalid(t.preset_error.is_some())
+                .on_edit(|s: &mut State| table(s).naming.as_mut().expect("a preset is being named"))
+                .on_change(|s: &mut State, _| table(s).preset_error = None)
+                .on_submit(|s: &mut State, _| s.fields_table_save_preset())
+                .on_key(|s: &mut State, ev: &rune::KeyEvent, _| {
+                    let cancel = ev.key == Key::Escape;
+                    if cancel {
+                        s.fields_table_cancel_preset();
+                    }
+                    cancel
+                })
+                .build(k)
+                .key("fields-preset-name")
+                .autofocus();
+            let save = Button::new("Save").control_size(ControlSize::Small).disabled(edit.text.trim().is_empty()).on_press(|s: &mut State| s.fields_table_save_preset()).build(k).key("fields-preset-ok");
+            row().gap(6.0).items_center().child(input.grow(1.0).min_w(0.0)).child(save)
+        }
+    };
+    let error = t.preset_error.as_ref().map(|message| text(message.clone()).font(ty::LABEL).color(c.error).wrap().w_full());
+    col().px(space::ROW_PAD).pb(8.0).gap(6.0).child(group_label(c, "Preset")).child(select).child(actions).children(error)
+}
+
+pub fn controls(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>) -> El {
     let rows = t.columns.iter().enumerate().map(|(at, column)| field_row(t, at, column, c));
     let titles = row().h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(text("Show").font(ty::MICRO).color(c.ink_muted)).child(spacer()).child(text("Group by").font(ty::MICRO).color(c.ink_muted));
     col().w(SIDE_W)
         .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
+        .child(presets(t, c, layer))
         .child(group_label(c, "Fields"))
         .child(titles)
         .child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))

@@ -64,7 +64,10 @@ pub const TEXT_VARIABLES: CommandDef = CommandDef {
     title: "Set text variables",
     description: "Replaces the project's text variables, as the Text Variables page of Board Setup and Schematic Setup \
                   does. The setup query with page text_variables returns them.",
-    args: &[ArgDef::new("variables", ArgKind::Json, "An object of variable name to value text.").required()],
+    args: &[
+        ArgDef::new("variables", ArgKind::Json, "An object of variable name to value text.").required(),
+        ArgDef::new("validate", ArgKind::Bool, "Refuse an empty name or a name with a character that the page refuses. The IPC API turns this off.").default("true"),
+    ],
     kicad_actions: &[],
     run: text_variables_set,
 };
@@ -351,12 +354,13 @@ fn text_variables_set(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     let Value::Object(given) = args.json("variables") else {
         return Err(CommandError::argument("variables", "the variables are an object of name to value".to_string()));
     };
+    let validate = args.bool("validate");
     let mut variables = BTreeMap::new();
     for (name, value) in given {
-        if name.is_empty() {
+        if validate && name.is_empty() {
             return Err(CommandError::Refused("Variable name cannot be empty.".to_string()));
         }
-        if name.chars().any(|c| NAME_EXCLUDES.contains(c)) {
+        if validate && name.chars().any(|c| NAME_EXCLUDES.contains(c)) {
             return Err(CommandError::Refused(format!("'{name}' contains invalid character(s)")));
         }
         let Some(value) = value.as_str() else {

@@ -34,6 +34,7 @@ use kelvin_engine::pcb::write_board;
 use prost::Message;
 use prost_types::Any;
 
+mod common_script;
 mod expected;
 
 use expected::{deserialized, footprint_without_render_caches, without_render_caches};
@@ -152,6 +153,10 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("ipc-api");
     let socket = PathBuf::from(env::var("TMP").unwrap_or_else(|_| env::temp_dir().to_string_lossy().into_owned())).join("ipc-api-gate.sock");
+    let config_home = common_script::config_home();
+    let _ = fs::remove_dir_all(&config_home);
+    unsafe { env::set_var("KICAD_CONFIG_HOME", &config_home) };
+    let set_variables_scratch = config_home.with_file_name("ipc-api-set-variables");
     let shared: Arc<Mutex<Option<ApiServer>>> = Arc::new(Mutex::new(None));
     let server = RequestServer::bind(&socket).unwrap_or_else(|e| panic!("{}: {e}", socket.display()));
     let served = Arc::clone(&shared);
@@ -203,6 +208,8 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         *shared.lock().unwrap_or_else(|p| p.into_inner()) = Some(api);
         eprintln!("{name}: request script at {:.1} s", started.elapsed().as_secs_f64());
         run_script(&mut tally, &mut client, &name, &snapshot, board_uuid, &token);
+        common_script::run_read_only(&mut tally, &mut client, &name, &snapshot, &token);
+        common_script::run_set_variables(&mut tally, &name, &copy, &set_variables_scratch);
         eprintln!("{name}: commit script at {:.1} s", started.elapsed().as_secs_f64());
         run_commit_script(&mut tally, &mut client, &socket, &shared, &name, &snapshot, board_uuid, &token);
         eprintln!("{name}: done at {:.1} s", started.elapsed().as_secs_f64());

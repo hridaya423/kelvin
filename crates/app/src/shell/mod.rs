@@ -1566,6 +1566,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
+    ("draw-image-idle", |s| tools::draw_scene(s, "image", "idle")),
     ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),
     ("draw-characteristics", |s| tools::draw_scene(s, "characteristics", "started")),
     ("draw-stackup", |s| tools::draw_scene(s, "stackup", "started")),

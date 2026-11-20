@@ -1,0 +1,53 @@
+// Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (PlaceReferenceImage) and common/bitmap_base.cpp (ReadImageFile).
+
+use std::path::Path;
+
+use crate::drawing_sheet::PngHeader;
+use crate::kiid::Kiid;
+use crate::pcb::image::ReferenceImage;
+use crate::pcb::item::Drawing;
+use crate::sch::items::base64_encode;
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{DocId, Item};
+use super::pcb_draw::{drawing_layer, point};
+use super::pcb_item::BoardItem;
+use super::CommandError;
+
+pub(super) const ADD_REFERENCE_IMAGE: CommandDef = CommandDef {
+    name: "board.add_reference_image",
+    title: "Place a reference image",
+    description: "Places a PNG image file as a reference image centred on a point, at its own resolution and scale 1, as \
+                  KiCad's Place Reference Images tool does; the board keeps the bytes of the file. Reference images \
+                  are not in any output.",
+    args: &[
+        ArgDef::new("layer", ArgKind::Text, "The layer of the image: the active layer of the editor.").required(),
+        ArgDef::new("file", ArgKind::Text, "The PNG file; a relative name is relative to the project folder.").required(),
+        ArgDef::new("at", ArgKind::Point, "The centre of the image in nanometres.").required(),
+    ],
+    kicad_actions: &["pcbnew.InteractiveDrawing.placeReferenceImage"],
+    run: add_reference_image,
+};
+
+fn add_reference_image(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let layer = drawing_layer(commit, args)?;
+    let path = Path::new(args.text("file"));
+    let path = if path.is_absolute() { path.to_path_buf() } else { commit.design().dir.join(path) };
+    let refused = || CommandError::argument("file", format!("Could not load image from '{}'.", path.display()));
+    let bytes = std::fs::read(&path).map_err(|_| refused())?;
+    if !matches!(PngHeader::read(&bytes), Some(header) if header.width > 0 && header.height > 0) {
+        return Err(refused());
+    }
+    let image = ReferenceImage {
+        pos: point(args, "at")?,
+        layer,
+        scale: 1.0,
+        locked: false,
+        data: base64_encode(&bytes),
+        uuid: Kiid::random(),
+        transform_origin_offset: Default::default(),
+    };
+    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::ReferenceImage(image))))
+}

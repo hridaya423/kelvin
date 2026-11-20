@@ -11,7 +11,7 @@ use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::pcb_transform::FlipContext;
 use super::{
-    CommandError, design_block, drawing_sheet, drc_rules, item_effects, item_properties, pcb_align, pcb_array, pcb_barcode, pcb_corner,
+    CommandError, design_block, drawing_sheet, drc_rules, item_effects, item_properties, pcb_align, pcb_array, pcb_barcode, pcb_corner, pcb_image,
     pcb_create, pcb_delete, pcb_dimension, pcb_table_board, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item,
     pcb_modify_lines, pcb_origin, pcb_outset, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text,
     pcb_point, pcb_table_create, pcb_track, pcb_via, pcb_zone_create, pcb_zone_derived, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw,
@@ -342,6 +342,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_footprint_properties::SET_FOOTPRINT_PROPERTIES,
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
+    pcb_image::ADD_REFERENCE_IMAGE,
     pcb_track::ADD_TRACK,
     pcb_track::ADD_TRACK_ARC,
     pcb_zone_create::ADD_POLYGON,

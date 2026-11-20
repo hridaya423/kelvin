@@ -6,6 +6,16 @@ Branch `t3/lane-checks-continuation` (continues `t3/port-checks-lane`). Build di
 
 Newest first.
 
+### 2026-11-20 07:55, round 17 (model `claude-sonnet-5-5`)
+
+Heads: `ok/checks` at `53fe671d` (`dev-next` merged at `fb98d142`; check on engine, render, app, cli and xtask; tests: engine 1,555, app 152, cli and xtask pass, 0 failed; `cargo xtask comments` 0 forbidden). Earlier today: `c5db38c9` entered `dev` (orchestrator, 06:45).
+
+(a) properties-2: the rotated-cell branch of `PCB_TABLE::Normalize` is ported (`pcb/table.rs`); two unit tests stand in for an oracle (no corpus table has a rotated cell). Rows `PCB_TABLECELL` "Column Width" and "Row Height" done.
+
+(b) drc-misc: `GetPostMachiningKnockout` is ported once (`pcb/post_machining.rs`) and used by `IsBackdrilledOrPostMachined` of pads and vias and by the renderer; fixture `post-machining` equal with `track_on_post_machined_layer` 5/5. Fixture `net-tie-groups` equal with `footprint` 2/2. `cargo xtask drc-rules`: 26 fixtures equal. The solder paste margin rule rows are done on a source reading: no `kicad-cli` job sets `m_DRCEngine`, so no CLI output shows the margin (see `drc-misc.md`, round 17).
+
+(c) Surprise: `drc-compare` after (b) gave 300 equal and 1 error: the `VCU118` board panicked with `attempt to add with overflow` in `diff_pair_coupling.rs`. KiCad sums the coupled lengths in an `int`, which wraps; the port now wraps too. `VCU118` alone: equal; 301 equal, 6 without an oracle, 0 errors in total.
+
 ### 2026-11-20 04:30, jobset DRC order class and the rule editor sentence
 
 The orchestrator's 04:15 correction: no per-case proof is needed. In one line: `same_report_in_other_order` compares the violation blocks of each section as a multiset, so a value that only one side has keeps the case in "different". The proof below stays for reference. `ok/checks` is at `fd65f905` (check, tests: engine 1,543, app 152, cli and xtask pass; comments 0 forbidden). The rule editor snapshots (Show Matches (240) on `pic_programmer`, the empty-state sentence) are in `drc-rule-editor.md`. ERC: `TestTextVars` library symbol texts and the rule-area part of `ResolveExcludedFromSim` are ported with tests and `kicad-cli` checks; `erc-compare` 360 equal, 61 pointer order, 1 different (the known `bus_to_net_conflict` case), 0 failed.

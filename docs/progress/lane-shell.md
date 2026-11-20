@@ -6,6 +6,10 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 14:50, Swap Layers
+
+- New: Swap Layers (engine command `board.swap_layers` and dialog with the copper layer picker). Judged `D:/kelvin/snaps/globaledit/sw2-swap-layers.png` (the footer counts 390 changed items for F.Cu and B.Cu swapped on `pic_programmer`). Details: `docs/progress/dialogs-pcb.md`, slice 5.
+
 ### 2026-11-20 14:10, layer and font pickers, Delete Items
 
 - Round 28 fault: "By layer", "Layer" and "Font" of Edit Text and Graphic Properties are pickers now (swatch and board layer name, type to narrow, "No change" or "Any layer" first). The other value fields there were checked: bold, italic, keep upright and visible are choices (Leave unchanged, Yes, No); lengths are number fields. Judged `D:/kelvin/snaps/globaledit/pk2-edit-text-graphics.png`.

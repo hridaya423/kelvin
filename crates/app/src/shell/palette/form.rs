@@ -346,6 +346,16 @@ impl Form {
                         field.pick_empty = any;
                         field.picks = s.doc.layers.iter().map(|layer| Pick { value: layer.name.clone(), color: Some(s.layer_color(layer.id)) }).collect();
                     }
+                    Picker::Copper(stay) => {
+                        field.pick_empty = stay;
+                        field.picks = s
+                            .doc
+                            .layers
+                            .iter()
+                            .filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0)))
+                            .map(|layer| Pick { value: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
+                            .collect();
+                    }
                     Picker::Font(none) => {
                         field.pick_empty = none;
                         field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { value, color: None }).collect();

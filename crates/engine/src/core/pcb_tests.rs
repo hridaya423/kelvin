@@ -1053,3 +1053,26 @@ fn delete_items_removes_by_kind_state_and_layer() {
     engine.undo().unwrap();
     assert_eq!(counts(&engine), (1, 0, 0));
 }
+
+#[test]
+fn swap_layers_moves_tracks_zones_and_drawings_of_the_board_between_copper_layers() {
+    let text = "(gr_text \"A\" (at 0 0) (layer \"F.Cu\") (uuid \"cccccccc-0000-4000-8000-000000000051\") (effects (font (size 1 1) (thickness 0.15))))";
+    let silk = "(gr_text \"S\" (at 0 0) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-000000000052\") (effects (font (size 1 1) (thickness 0.15))))";
+    let mut engine = board("swap-layers", &footprint(""));
+    for item in [track(), text.to_string(), silk.to_string()] {
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": item }))]).unwrap();
+    }
+    let layers = |engine: &Engine| {
+        let board = engine.design().pcb();
+        let BoardTrack::Track(track) = &board.tracks[0] else { panic!("a track") };
+        (track.layer, board.drawings[0].layer(), board.drawings[1].layer())
+    };
+    let before = layers(&engine);
+    assert_eq!((before.0, before.1), (crate::pcb::layer::F_CU, crate::pcb::layer::F_CU));
+    engine.apply_batch(&[call("board.swap_layers", json!({ "map": { "F.Cu": "B.Cu", "B.Cu": "F.Cu" } }))]).unwrap();
+    assert_eq!(layers(&engine), (crate::pcb::layer::B_CU, crate::pcb::layer::B_CU, crate::pcb::layer::F_SILKS), "copper items move and the silk text stays");
+    assert!(engine.apply_batch(&[call("board.swap_layers", json!({ "map": { "F.Cu": "F.SilkS" } }))]).is_err(), "a destination that is not copper is refused");
+    assert!(engine.apply_batch(&[call("board.swap_layers", json!({ "map": { "In1.Cu": "F.Cu" } }))]).is_err(), "a layer that the board does not have is refused");
+    engine.undo().unwrap();
+    assert_eq!(layers(&engine), before);
+}

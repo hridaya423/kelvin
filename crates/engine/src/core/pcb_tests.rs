@@ -1424,3 +1424,47 @@ fn set_pad_properties_applies_the_dialog_values_with_its_checks_in_one_undo_step
     }
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_unique() {
+    use crate::pcb::layer::{B_CU, F_CU, Lset};
+    use crate::pcb::zone::PlacementSource;
+    let mut engine = board("edit-rule-area", &filled_zone("N3", "F.Cu", 20, "cccccccc-0000-4000-8000-000000000060"));
+    let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
+    for name in ["Keep", "Other"] {
+        engine.apply_batch(&[call("board.add_rule_area", json!({ "layer": "F.Cu", "points": square, "name": name }))]).unwrap();
+    }
+    let before = engine.design().render(DocId::Board);
+    let keepout = engine.design().pcb().zones.iter().find(|zone| zone.name == "Keep").unwrap().uuid.to_string();
+    let edit = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([keepout]);
+        engine.apply_batch(&[call("board.edit_zone", args)])
+    };
+    let area = |engine: &Engine| engine.design().pcb().zones.iter().find(|zone| zone.uuid.to_string() == keepout).unwrap().clone();
+    edit(
+        &mut engine,
+        json!({
+            "layers": ["F.Cu", "B.Cu"], "keepout_tracks": false, "keepout_vias": true, "keepout_pads": false, "keepout_zone_fills": true, "keepout_footprints": true,
+            "placement": "group", "placement_source": "Left", "name": "Other",
+        }),
+    )
+    .unwrap();
+    let edited = area(&engine);
+    assert_eq!(edited.layers, Lset::of(&[F_CU, B_CU]));
+    assert_eq!((edited.do_not_allow_tracks, edited.do_not_allow_vias, edited.do_not_allow_pads, edited.do_not_allow_zone_fills, edited.do_not_allow_footprints), (false, true, false, true, true));
+    assert_eq!((edited.placement_enabled, edited.placement_source_type, edited.placement_source.as_str()), (true, PlacementSource::GroupPlacement, "Left"));
+    assert_eq!(edited.name, "Other_1", "a changed name that is taken is made unique");
+    edit(&mut engine, json!({ "name": "Other_1", "placement": "none" })).unwrap();
+    let cleared = area(&engine);
+    assert_eq!((cleared.name.as_str(), cleared.placement_enabled, cleared.placement_source.as_str(), cleared.placement_source_type), ("Other_1", false, "", PlacementSource::GroupPlacement));
+    assert!(edit(&mut engine, json!({ "layers": [] })).is_err());
+    let copper = engine.design().pcb().zones.iter().find(|zone| !zone.is_rule_area).unwrap().uuid.to_string();
+    let copper_vias = |engine: &Engine| engine.design().pcb().zones.iter().find(|zone| !zone.is_rule_area).unwrap().do_not_allow_vias;
+    let held = copper_vias(&engine);
+    engine.apply_batch(&[call("board.edit_zone", json!({ "selection": [copper], "keepout_vias": !held }))]).unwrap();
+    assert_eq!(copper_vias(&engine), held, "a copper zone ignores the keepout arguments");
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}

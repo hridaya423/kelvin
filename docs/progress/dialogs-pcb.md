@@ -129,3 +129,8 @@ Who and how often. A footprint designer edits pads all day (number, size, shape,
 - `Commit::modify_changed` skips a change that leaves the item equal. The footprint and zone commands use it, so their forms no longer add an undo step when they return the loaded values. `Commit::modify` keeps KiCad's behaviour (Annotate records every symbol).
 - Open: see the parity row.
 
+
+## Slice 12: Property tables of the board item dialogs (2026-11-20)
+
+- The test `the_property_tables_hold_every_function_of_the_board_item_dialogs_and_each_is_writable` checks that the property tables of text, text box, shape, target, reference image, table, and barcode hold every function of the matching KiCad dialog, and that each property is writable.
+- The inspector replaces those dialogs; the parity rows for Text, Text Box, Shape, Target, Reference Image, Table, and Barcode are done. Table Cell is partial: table cells are not selectable in the inspector.

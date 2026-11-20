@@ -84,3 +84,8 @@ The user's task (the rule of 2026-11-19, step 2):
 - App: the dialog, with `Picker::Net` (unescaped names, stored names as values), `Picker::NetClass` and `Picker::Copper`. Menu: Edit > Set Track and Via Properties; scene `edit-tracks-vias`.
 - Open: KiCad takes width and via size from the preset lists of the board setup (`SetTrackSegmentWidth`); Kelvin takes numbers. Via protection features and custom rule values are not ported.
 
+## Slice 7: Remove Unused Pads (2026-11-20)
+
+- Engine: `board.remove_unused_pad_layers` ports `updatePadsAndVias`: through-hole pads and the vias that can have unused layers (a through via on a board of more than two copper layers; a blind or buried via that spans more than one layer step) take the mode Remove all unused, or Remove unused but keep start and end when preserve_external is set, or Keep all when restoring. A selection may hold vias, pads and footprints.
+- App: the dialog and the scene `unused-pads`. Menu: Edit > Remove Unused Pads.
+

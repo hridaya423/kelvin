@@ -1107,3 +1107,24 @@ fn edit_tracks_and_vias_sets_widths_and_via_sizes_by_scope_and_filter() {
     assert!(run(&mut engine, json!({ "filter_net": "NOPE" })).is_err());
     assert!(run(&mut engine, json!({ "layer": "F.SilkS" })).is_err(), "a track moves to a copper layer only");
 }
+
+#[test]
+fn remove_unused_pad_layers_sets_the_mode_of_through_hole_pads_and_restores_it() {
+    use crate::pcb::padstack::UnconnectedLayerMode as Mode;
+    let pad = "(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (uuid \"cccccccc-0000-4000-8000-000000000071\"))";
+    let smd = "(pad \"2\" smd rect (at 2 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\") (uuid \"cccccccc-0000-4000-8000-000000000072\"))";
+    let mut engine = board("unused-pads", &footprint(&format!("{pad} {smd}")));
+    let modes = |engine: &Engine| the_footprint(engine).pads.iter().map(|pad| pad.padstack.unconnected_layer_mode).collect::<Vec<_>>();
+    let run = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board.remove_unused_pad_layers", args)]).unwrap();
+    let before = modes(&engine);
+    run(&mut engine, json!({}));
+    assert_eq!(modes(&engine), [Mode::RemoveExceptStartAndEnd, before[1]], "the through-hole pad keeps its external layers, the SMD pad stays");
+    run(&mut engine, json!({ "preserve_external": false }));
+    assert_eq!(modes(&engine)[0], Mode::RemoveAll);
+    run(&mut engine, json!({ "pads": false, "action": "remove" }));
+    assert_eq!(modes(&engine)[0], Mode::RemoveAll, "pads are out of the scope");
+    run(&mut engine, json!({ "action": "restore" }));
+    assert_eq!(modes(&engine)[0], Mode::KeepAll);
+    run(&mut engine, json!({ "selection": ["cccccccc-0000-4000-8000-000000000099"] }));
+    assert_eq!(modes(&engine)[0], Mode::KeepAll, "a selection that holds no pad changes nothing");
+}

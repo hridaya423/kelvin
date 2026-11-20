@@ -6,6 +6,10 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 16:40, Remove Unused Pads
+
+- New: Remove Unused Pads (engine command and dialog). Judged `D:/kelvin/snaps/globaledit/up-unused-pads.png`. Details: `docs/progress/dialogs-pcb.md`, slice 7.
+
 ### 2026-11-20 16:00, Set Track and Via Properties
 
 - New: Set Track and Via Properties (engine command `board.edit_tracks_and_vias` and dialog with net, net class and copper layer pickers). Judged `D:/kelvin/snaps/globaledit/tv-edit-tracks-vias.png` (nets show unescaped, the footer counts 370 changed items). Details and open items: `docs/progress/dialogs-pcb.md`, slice 6.

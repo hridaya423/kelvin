@@ -359,10 +359,10 @@ fn the_fields_table_applies_saves_and_deletes_bom_presets_and_opens_with_the_vie
     let names = |s: &mut State| table(s).presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&mut s), ["Attributes", "Default Editing", "Grouped By Value", "Grouped By Value and Footprint"], "the built-in presets, sorted as KiCad's map lists them");
 
-    s.fields_table_apply_preset("Default Editing");
-    assert!(!table(&mut s).grouping());
+    s.fields_table_apply_preset("Attributes");
+    assert!(!table(&mut s).grouping(), "the Attributes preset lists each symbol");
     let current = |s: &mut State| table(s).current_preset().map(|at| table(s).presets[at].name.clone());
-    assert_eq!(current(&mut s).as_deref(), Some("Default Editing"));
+    assert_eq!(current(&mut s).as_deref(), Some("Attributes"));
     s.fields_table_apply_preset("Grouped By Value");
     assert!(table(&mut s).grouping(), "a preset sets the grouping");
     assert_eq!(current(&mut s).as_deref(), Some("Grouped By Value"));

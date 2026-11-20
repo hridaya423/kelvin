@@ -7,6 +7,7 @@ use crate::pcb::footprint_bbox::{compute_bounding_box, BoardVisibility};
 use crate::pcb::layer::{Lset, PcbLayerId, EDGE_CUTS};
 use crate::pcb::units::{mm_to_iu, mils_to_iu};
 use crate::settings::app_settings_params::AppSettingsParams;
+use crate::settings::layer_ids::*;
 
 pub const MULTIPLE_LAYERS: &str = "Multiple Layers";
 
@@ -115,8 +116,7 @@ pub struct BoardPage {
     pub black_white: bool,
     pub background_white: bool,
     pub print_drawing_sheet: bool,
-    pub items_follow_board: bool,
-    pub via_layers_visible: bool,
+    pub items: Vec<i32>,
     pub holes: Option<HoleLayers>,
 }
 
@@ -181,8 +181,72 @@ pub fn print_page(board: &Board, visibility: &BoardVisibility, settings: &mut Pc
         black_white: settings.base.black_white,
         background_white: settings.base.black_white || !settings.base.background,
         print_drawing_sheet: settings.base.title_block,
-        items_follow_board: settings.as_item_checkboxes,
-        via_layers_visible: copper,
+        items: page_items(visibility, settings, copper),
         holes,
     })
+}
+
+const ITEMS_FOLLOWING_THE_BOARD: [i32; 21] = [
+    LAYER_FOOTPRINTS_FR,
+    LAYER_FOOTPRINTS_BK,
+    LAYER_FP_VALUES,
+    LAYER_FP_REFERENCES,
+    LAYER_FP_TEXT,
+    LAYER_PADS,
+    LAYER_TRACKS,
+    LAYER_VIAS,
+    LAYER_VIA_MICROVIA,
+    LAYER_VIA_BLIND,
+    LAYER_VIA_BURIED,
+    LAYER_VIA_THROUGH,
+    LAYER_ZONES,
+    LAYER_FILLED_SHAPES,
+    LAYER_DRC_WARNING,
+    LAYER_DRC_ERROR,
+    LAYER_DRC_SHAPES,
+    LAYER_DRC_EXCLUSION,
+    LAYER_ANCHOR,
+    LAYER_DRAWINGSHEET,
+    LAYER_GRID,
+];
+
+const ITEMS_ALWAYS_ON: [i32; 10] = [
+    LAYER_FP_TEXT,
+    LAYER_FP_VALUES,
+    LAYER_FP_REFERENCES,
+    LAYER_FOOTPRINTS_FR,
+    LAYER_FOOTPRINTS_BK,
+    LAYER_TRACKS,
+    LAYER_VIAS,
+    LAYER_ZONES,
+    LAYER_FILLED_SHAPES,
+    LAYER_PADS,
+];
+
+const VIA_ITEMS: [i32; 4] = [LAYER_VIA_THROUGH, LAYER_VIA_MICROVIA, LAYER_VIA_BLIND, LAYER_VIA_BURIED];
+
+fn page_items(visibility: &BoardVisibility, settings: &PcbnewPrintoutSettings, copper: bool) -> Vec<i32> {
+    let mut items: Vec<i32> = if settings.as_item_checkboxes {
+        ITEMS_FOLLOWING_THE_BOARD.iter().copied().filter(|&item| visibility.is_element_visible(item)).collect()
+    } else {
+        let mut always: Vec<i32> = ITEMS_ALWAYS_ON.to_vec();
+        if copper {
+            always.extend(VIA_ITEMS);
+        }
+        always
+    };
+    if settings.drill_marks != DrillMarks::NoDrillShape {
+        items.extend([LAYER_PAD_PLATEDHOLES, LAYER_NON_PLATEDHOLES, LAYER_VIA_HOLES]);
+        if settings.drill_marks == DrillMarks::FullDrillShape && !settings.base.black_white {
+            items.extend([LAYER_PAD_HOLEWALLS, LAYER_VIA_HOLEWALLS]);
+        }
+    }
+    if settings.base.title_block {
+        if !items.contains(&LAYER_DRAWINGSHEET) {
+            items.push(LAYER_DRAWINGSHEET);
+        }
+    } else {
+        items.retain(|&item| item != LAYER_DRAWINGSHEET);
+    }
+    items
 }

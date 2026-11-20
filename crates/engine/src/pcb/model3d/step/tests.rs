@@ -148,6 +148,17 @@ fn a_face_with_a_parameter_curve_on_an_unclamped_spline_loads_instead_of_failing
 }
 
 #[test]
+fn a_solid_behind_a_plain_representation_relationship_takes_the_placement_of_its_parent() {
+    let text = assembly(&[100.0]).replace("#220 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#200,#132),#999);", "#220 = SHAPE_REPRESENTATION('',(#200),#999);
+#222 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#200,#132),#999);
+#223 = SHAPE_REPRESENTATION_RELATIONSHIP('','',#220,#222);");
+    let placed = model(&text);
+    let low = placed.meshes.iter().flat_map(|mesh| &mesh.positions).map(|p| p[0]).fold(f32::MAX, f32::min);
+    assert!((low - 2540.0).abs() < 1e-2, "{low}");
+    assert_eq!(triangles(&placed), 12);
+}
+
+#[test]
 fn a_vertex_that_is_not_finite_gives_no_model_instead_of_a_loop_in_truck() {
     let text = CUBE.replace(CORNER, "(1.E999,10.000000,10.000000)");
     assert_eq!(load_text(&text).unwrap_err(), StepError::NonFinite);

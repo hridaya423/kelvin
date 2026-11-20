@@ -64,6 +64,15 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 20:40, head `Drawing tools: Add Board Characteristics and Add Stackup Table` (`dev-next` merged, up to date):
+
+- Tests, debug: `cargo te` 1,655 passed, 0 failed, 3 ignored; `cargo ti` pass; `cargo to` and `cargo test -p kelvin-app` 198 passed; `cargo xtask comments` 0 forbidden.
+- Done: the tools Add Board Characteristics and Add Stackup Table (`board.add_board_characteristics`, `board.add_stackup_table`, `Engine::board_table_preview`). Ledger rows 23 and 24 are `done`. Test: `board_tables_are_sized_to_their_text_and_start_at_the_point`.
+- Scenes registered: `draw-characteristics`, `draw-stackup`, `draw-characteristics-idle`, `draw-stackup-idle`. Judged by eye: `draw-characteristics-1x`, `draw-stackup-1x`, `characteristics-commit-1x`, `stackup-commit-1x` (the placed tables show their text, the history row and the toast).
+- Faults left: the preview shows rectangles without text; the placed table is not selected; the via net card opens at the top centre.
+- Loop times (debug, incremental): engine edit to `cargo te` result 73 s; app-only edit to app build 12 to 35 s; `cargo test -p kelvin-app` 70 s run.
+- Next: Select Via Size and via size keys, table properties dialog, reference images, import graphics, then router leftovers.
+
 Report, 2026-11-20 20:05, head `Drawing tools: Add Barcode` (`ok/board`; `dev-next` merged, up to date or clean):
 
 - Tests, debug: app 198 passed, 0 failed; `cargo xtask comments` 0 forbidden; the engine was not changed since the 19:25 report (`cargo te` 1,654 passed).

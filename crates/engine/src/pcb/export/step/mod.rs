@@ -2,6 +2,7 @@
 
 pub mod collect;
 pub mod colors;
+pub mod component;
 pub mod mesh;
 pub mod mesh_formats;
 pub mod model;
@@ -11,6 +12,7 @@ use std::fs;
 
 use crate::jobs::{Export3dFormat, ExportPcb3d};
 use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::model3d::cache::ModelCache;
 use crate::project::Project;
 
 use super::jobs::{ensure_path_exists, full_output_path, get_board, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
@@ -44,7 +46,10 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     }
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let (board, connectivity): (_, ConnectivityData) = loaded_board(&board, project.as_ref().map(|project| &project.file));
-    let built = match collect::build_board_3d_shapes(&board, &connectivity, job, &board_file.name()) {
+    let mesh_format = matches!(job.format, Export3dFormat::Glb | Export3dFormat::Ply | Export3dFormat::Stl | Export3dFormat::U3d | Export3dFormat::Pdf);
+    let board_directory = board_file.path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    let mut cache = ModelCache::new(project.as_ref(), &board_directory);
+    let built = match collect::build_board_3d_shapes(&board, &connectivity, job, &board_file.name(), &mut cache, mesh_format) {
         Ok(built) => built,
         Err(error) => {
             reporter.report(format!("{}\n", error.message), Severity::Error);

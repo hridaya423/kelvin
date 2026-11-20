@@ -28,6 +28,9 @@ use crate::pcb::text_vars::textbox_shown_text;
 use crate::pcb::track::{BoardTrack, Via};
 use crate::pcb::export::ExportError;
 
+use crate::pcb::model3d::cache::ModelCache;
+
+use super::component::{add_components, ComponentSettings};
 use super::model::{Body, StepModel};
 
 const PLATING_THICKNESS: i32 = 25_000;
@@ -51,6 +54,10 @@ struct Collector<'a> {
     model: StepModel,
     poly_shapes: BTreeMap<PcbLayerId, BTreeMap<String, ShapePolySet>>,
     poly_holes: BTreeMap<PcbLayerId, ShapePolySet>,
+    cache: &'a mut ModelCache,
+    components: Vec<Body>,
+    warnings: Vec<String>,
+    mesh_format: bool,
 }
 
 pub fn net_filter_matches(filter: &str, net: &str) -> bool {
@@ -74,7 +81,7 @@ fn layers_to_export(board: &Board, params: &ExportPcb3d) -> Lset {
     layers.and(board.enabled_layers)
 }
 
-pub fn build_board_3d_shapes(board: &Board, connectivity: &ConnectivityData, params: &ExportPcb3d, pcb_name: &str) -> Result<Built, ExportError> {
+pub fn build_board_3d_shapes(board: &Board, connectivity: &ConnectivityData, params: &ExportPcb3d, pcb_name: &str, cache: &mut ModelCache, mesh_format: bool) -> Result<Built, ExportError> {
     let (_, outlines) = board_polygon_outlines(board, true);
     let mut outlines_no_arcs = outlines.clone();
     outlines_no_arcs.clear_arcs();
@@ -88,7 +95,7 @@ pub fn build_board_3d_shapes(board: &Board, connectivity: &ConnectivityData, par
         [0.7, 0.61, 0.0],
         if params.export_components { [0.5, 0.5, 0.5] } else { [0.7, 0.61, 0.0] },
     );
-    let mut collector = Collector { board, connectivity, params, layers, model, poly_shapes: BTreeMap::new(), poly_holes: BTreeMap::new() };
+    let mut collector = Collector { board, connectivity, params, layers, model, poly_shapes: BTreeMap::new(), poly_holes: BTreeMap::new(), cache, components: Vec::new(), warnings: Vec::new(), mesh_format };
     for (index, footprint) in board.footprints.iter().enumerate() {
         collector.build_footprint_3d_shapes(index, footprint)?;
     }
@@ -105,9 +112,12 @@ pub fn build_board_3d_shapes(board: &Board, connectivity: &ConnectivityData, par
         collector.build_zones_3d_shape(true);
     }
     collector.add_layer_polygons(&outlines_no_arcs);
+    let components = std::mem::take(&mut collector.components);
+    let mut warnings = std::mem::take(&mut collector.warnings);
     let mut collector_model = collector.model;
-    let bodies = collector_model.create_pcb(&outlines, params.export_board_body, Vec::new());
-    Ok(Built { bodies, warnings: collector_model.warnings })
+    let bodies = collector_model.create_pcb(&outlines, params.export_board_body, components);
+    warnings.extend(collector_model.warnings);
+    Ok(Built { bodies, warnings })
 }
 
 impl Collector<'_> {
@@ -230,6 +240,8 @@ impl Collector<'_> {
                 }
             }
         }
+        let settings = ComponentSettings { board, params: self.params, z: self.model.z(), origin: origin_for(board, self.params), mesh_format: self.mesh_format };
+        add_components(&settings, self.cache, footprint, &mut self.components, &mut self.warnings);
         Ok(())
     }
 

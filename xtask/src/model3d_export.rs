@@ -3,18 +3,41 @@ use std::process::{Command, ExitCode};
 use std::time::Instant;
 use std::{env, fs};
 
-use crate::model3d::{prepare, run_with_timeout, Models, BOARDS};
+use crate::model3d::{prepare, run_with_timeout, Models, BOARDS, STEP_BOARDS};
 
-pub(crate) const FORMATS: &[(&str, &str, &[&str])] = &[
-    ("glb", "glb", &[]),
-    ("stl", "stl", &[]),
-    ("ply", "ply", &[]),
-    ("step", "step", &[]),
-    ("stpz", "stpz", &[]),
-    ("brep", "brep", &[]),
-    ("xao", "xao", &[]),
-    ("u3d", "u3d", &[]),
-    ("3dpdf", "pdf", &[]),
+const BOARD_LAYERS: &[&str] = &["--include-tracks", "--include-pads", "--include-zones", "--include-inner-copper", "--include-silkscreen", "--include-soldermask"];
+
+pub(crate) const FORMATS: &[(&str, &str, &str, &[&str])] = &[
+    ("glb", "glb", "glb", &[]),
+    ("glb-layers", "glb", "glb", BOARD_LAYERS),
+    ("glb-tracks", "glb", "glb", &["--include-tracks", "--include-zones"]),
+    ("glb-pads", "glb", "glb", &["--include-pads"]),
+    ("glb-inner", "glb", "glb", &["--include-inner-copper", "--include-tracks", "--include-zones"]),
+    ("glb-silk-mask", "glb", "glb", &["--include-silkscreen", "--include-soldermask"]),
+    ("glb-no-board", "glb", "glb", &["--no-board-body", "--include-pads", "--include-tracks"]),
+    ("glb-cut-vias", "glb", "glb", &["--cut-vias-in-body", "--include-tracks"]),
+    ("glb-fill-vias", "glb", "glb", &["--fill-all-vias", "--include-tracks"]),
+    ("glb-no-extra-pad", "glb", "glb", &["--no-extra-pad-thickness", "--include-pads"]),
+    ("glb-fuse", "glb", "glb", &["--fuse-shapes", "--include-pads", "--include-tracks"]),
+    ("glb-net-filter", "glb", "glb", &["--net-filter", "GND", "--include-tracks", "--include-pads", "--include-zones"]),
+    ("glb-drill-origin", "glb", "glb", &["--drill-origin"]),
+    ("glb-grid-origin", "glb", "glb", &["--grid-origin"]),
+    ("glb-user-origin", "glb", "glb", &["--user-origin", "10x20mm"]),
+    ("glb-models", "glb", "glb", &[]),
+    ("glb-models-dnp", "glb", "glb", &["--no-dnp", "--no-unspecified"]),
+    ("glb-models-filter", "glb", "glb", &["--component-filter", "C*,R1"]),
+    ("stl", "stl", "stl", &[]),
+    ("stl-models", "stl", "stl", &[]),
+    ("ply-models", "ply", "ply", &[]),
+    ("stl-layers", "stl", "stl", BOARD_LAYERS),
+    ("ply", "ply", "ply", &[]),
+    ("ply-layers", "ply", "ply", BOARD_LAYERS),
+    ("step", "step", "step", &[]),
+    ("stpz", "stpz", "stpz", &[]),
+    ("brep", "brep", "brep", &[]),
+    ("xao", "xao", "xao", &[]),
+    ("u3d", "u3d", "u3d", &[]),
+    ("3dpdf", "3dpdf", "pdf", &[]),
 ];
 
 const BBOX_TOLERANCE_MM: f64 = 0.05;
@@ -265,13 +288,16 @@ fn read_glb(bytes: &[u8]) -> Result<Vec<Piece>, String> {
     let mut pieces = Vec::new();
     let scene = json["scene"].as_u64().unwrap_or(0) as usize;
     let roots: Vec<usize> = json["scenes"][scene]["nodes"].as_array().map(|a| a.iter().filter_map(|n| n.as_u64().map(|n| n as usize)).collect()).unwrap_or_default();
-    let mut stack: Vec<(usize, [f64; 16])> = roots.into_iter().rev().map(|n| (n, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0])).collect();
-    while let Some((index, parent)) = stack.pop() {
+    let mut stack: Vec<(usize, [f64; 16], Option<usize>)> = roots.iter().rev().map(|n| (*n, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], None)).collect();
+    let mut groups: Vec<usize> = Vec::new();
+    while let Some((index, parent, group)) = stack.pop() {
         let node = &json["nodes"][index];
         let matrix = matrix_multiply(&parent, &node_matrix(node));
+        let group = group.unwrap_or(index);
         if let Some(children) = node["children"].as_array() {
             for child in children.iter().rev().filter_map(|c| c.as_u64()) {
-                stack.push((child as usize, matrix));
+                let child_group = if roots.contains(&index) { child as usize } else { group };
+                stack.push((child as usize, matrix, Some(child_group)));
             }
         }
         let Some(mesh) = node["mesh"].as_u64() else { continue };
@@ -308,9 +334,26 @@ fn read_glb(bytes: &[u8]) -> Result<Vec<Piece>, String> {
                 piece.triangles.push([points[triangle[0]], points[triangle[1]], points[triangle[2]]]);
             }
         }
+        groups.push(group);
         pieces.push(piece);
     }
-    Ok(pieces)
+    let mut merged: Vec<(usize, Piece)> = Vec::new();
+    for (group, piece) in groups.into_iter().zip(pieces) {
+        match merged.iter_mut().find(|(existing, _)| *existing == group) {
+            Some((_, into)) => {
+                if into.colour != piece.colour {
+                    into.colour = None;
+                }
+                into.triangles.extend(piece.triangles);
+            }
+            None => {
+                let group_name = json["nodes"][group]["name"].as_str().filter(|name| !name.starts_with("=>"));
+                let name = group_name.map_or(piece.name.clone(), str::to_string);
+                merged.push((group, Piece { name, ..piece }));
+            }
+        }
+    }
+    Ok(merged.into_iter().map(|(_, piece)| piece).collect())
 }
 
 fn read_pieces(format: &str, path: &Path) -> Result<Vec<Piece>, String> {
@@ -371,21 +414,23 @@ fn compare_pieces(format: &str, expected: &[Piece], actual: &[Piece]) -> Vec<Str
     differences
 }
 
-pub fn compare(format: &str, filter: Option<&str>) -> ExitCode {
-    let Some(&(_, extension, options)) = FORMATS.iter().find(|(name, _, _)| *name == format) else {
+pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
+    let Some(&(_, format, extension, options)) = FORMATS.iter().find(|(name, _, _, _)| *name == case) else {
         return ExitCode::FAILURE;
     };
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("3d-export");
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (mut boards, mut equal, mut failed) = (0, 0, Vec::new());
-    for relative_path in BOARDS.iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
+    let with_models = case.contains("-models");
+    let board_list = if with_models { STEP_BOARDS } else { BOARDS };
+    for relative_path in board_list.iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
         boards += 1;
         let board = demos.join(relative_path);
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
-        let copy = prepare(&board, &work, Models::None, &demos, &cli);
-        let expected_path = work.join(format!("kicad-{format}.{extension}"));
+        let copy = prepare(&board, &work, if with_models { Models::Library } else { Models::None }, &demos, &cli);
+        let expected_path = work.join(format!("kicad-{case}.{extension}"));
         if !expected_path.exists() {
             let started = Instant::now();
             let mut command = Command::new(&cli);
@@ -393,7 +438,7 @@ pub fn compare(format: &str, filter: Option<&str>) -> ExitCode {
             let code = run_with_timeout(&mut command);
             println!("{stem}: kicad-cli exit {code:?} in {:.1} s", started.elapsed().as_secs_f64());
         }
-        let actual_path = work.join(format!("kelvin-{format}.{extension}"));
+        let actual_path = work.join(format!("kelvin-{case}.{extension}"));
         let _ = fs::remove_file(&actual_path);
         let started = Instant::now();
         let argv: Vec<String> = ["kelvin", "pcb", "export", format]
@@ -427,7 +472,7 @@ pub fn compare(format: &str, filter: Option<&str>) -> ExitCode {
             failed.push(stem);
         }
     }
-    println!("model3d-compare {format}: {boards} boards, {equal} equal, {} failed", failed.len());
+    println!("model3d-compare {case}: {boards} boards, {equal} equal, {} failed", failed.len());
     for failure in &failed {
         println!("FAIL {failure}");
     }

@@ -30,11 +30,17 @@ pub struct Material {
     pub roughness: f32,
 }
 
+pub struct Part {
+    pub material: Material,
+    pub triangles: Vec<super::mesh::Triangle>,
+}
+
 pub struct Body {
     pub name: String,
     pub label: &'static str,
     pub material: Material,
     pub solids: Vec<Solid>,
+    pub parts: Vec<Part>,
 }
 
 pub struct StepModel {
@@ -195,7 +201,7 @@ impl StepModel {
             if solids.is_empty() {
                 return;
             }
-            bodies.push(Body { name: format!("{pcb_name}_{shape_name}"), label, material, solids });
+            bodies.push(Body { name: format!("{pcb_name}_{shape_name}"), label, material, solids, parts: Vec::new() });
         };
         let flatten = |map: &BTreeMap<String, Vec<Solid>>| map.values().flatten().cloned().collect::<Vec<Solid>>();
         push_compound(&mut bodies, flatten(&self.copper), materials.copper, "copper", "Copper", &self.pcb_name);
@@ -209,7 +215,7 @@ impl StepModel {
             let count = self.board_outlines.len();
             for (index, solid) in self.board_outlines.iter().enumerate() {
                 let suffix = if count > 1 { format!("_{}", index + 1) } else { String::new() };
-                bodies.push(Body { name: format!("{}_PCB{suffix}", self.pcb_name), label: "Body", material: materials.board, solids: vec![solid.clone()] });
+                bodies.push(Body { name: format!("{}_PCB{suffix}", self.pcb_name), label: "Body", material: materials.board, solids: vec![solid.clone()], parts: Vec::new() });
             }
         }
         bodies

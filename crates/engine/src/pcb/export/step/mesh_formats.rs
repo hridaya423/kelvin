@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/step/step_pcb_model.cpp (WriteSTL, WritePLY, WriteGLTF); the file layouts are those of the OpenCASCADE writers that KiCad calls.
 
 use super::mesh::{solid_faces, Point, Triangle};
-use super::model::Body;
+use super::model::{Body, Material};
 use crate::geom::V2;
 use crate::pcb::export::DateTime;
 
@@ -10,8 +10,10 @@ pub struct OutputName<'a> {
     pub stem: &'a str,
 }
 
-fn body_triangles(body: &Body, origin: V2) -> Vec<Triangle> {
-    body.solids.iter().flat_map(|solid| solid_faces(solid, origin)).flat_map(|face| face.triangles).collect()
+fn body_parts(body: &Body, origin: V2) -> Vec<(Material, Vec<Triangle>)> {
+    let mut parts: Vec<(Material, Vec<Triangle>)> = body.solids.iter().map(|solid| (body.material, solid_faces(solid, origin).into_iter().flat_map(|face| face.triangles).collect())).collect();
+    parts.extend(body.parts.iter().map(|part| (part.material, part.triangles.clone())));
+    parts
 }
 
 fn normal(triangle: &Triangle) -> Point {
@@ -33,7 +35,7 @@ fn scientific(value: f64) -> String {
 pub fn write_stl(bodies: &[Body], origin: V2) -> Vec<u8> {
     let mut text = String::from("solid \n");
     for body in bodies {
-        for triangle in body_triangles(body, origin) {
+        for triangle in body_parts(body, origin).into_iter().flat_map(|(_, triangles)| triangles) {
             let n = normal(&triangle);
             text.push_str(&format!(" facet normal  {} {} {}\n   outer loop\n", scientific(n[0]), scientific(n[1]), scientific(n[2])));
             for vertex in triangle {
@@ -55,19 +57,19 @@ pub fn write_ply(bodies: &[Body], origin: V2, name: &OutputName<'_>, generator: 
     let mut faces = String::new();
     let (mut vertex_count, mut face_count) = (0usize, 0usize);
     for body in bodies {
-        let [red, green, blue, _] = body.material.color;
-        let colour = format!("{} {} {}", colour_byte(red), colour_byte(green), colour_byte(blue));
-        for (surface, solid) in body.solids.iter().enumerate() {
-            for face in solid_faces(solid, origin) {
-                for triangle in &face.triangles {
-                    let n = normal(triangle);
-                    for vertex in triangle {
-                        vertices.push_str(&format!("{} {} {} {} {} {} {colour}\n", vertex[0] as f32, vertex[1] as f32, vertex[2] as f32, n[0] as f32, n[1] as f32, n[2] as f32));
-                    }
-                    faces.push_str(&format!("3 {} {} {} {surface}\n", vertex_count, vertex_count + 1, vertex_count + 2));
-                    vertex_count += 3;
-                    face_count += 1;
+        for (surface, (material, triangles)) in body_parts(body, origin).into_iter().enumerate() {
+            let [red, green, blue, _] = material.color;
+            let colour = format!("{} {} {}", colour_byte(red), colour_byte(green), colour_byte(blue));
+            for triangle in &triangles {
+                let n = normal(triangle);
+                for vertex in triangle {
+                    vertices.push_str(&format!("{} {} {} {} {} {} {colour}
+", vertex[0] as f32, vertex[1] as f32, vertex[2] as f32, n[0] as f32, n[1] as f32, n[2] as f32));
                 }
+                faces.push_str(&format!("3 {} {} {} {surface}
+", vertex_count, vertex_count + 1, vertex_count + 2));
+                vertex_count += 3;
+                face_count += 1;
             }
         }
     }
@@ -106,8 +108,12 @@ pub fn write_glb(bodies: &[Body], origin: V2, name: &OutputName<'_>, generator: 
         views.len() - 1
     };
     for body in bodies {
-        let material = body.material;
-        let material_index = materials.iter().position(|existing: &Value| existing["name"] == material.name && existing["pbrMetallicRoughness"]["baseColorFactor"] == json!(material.color)).unwrap_or_else(|| {
+        let mut primitives = Vec::new();
+        for (material, triangles) in body_parts(body, origin) {
+        if triangles.is_empty() {
+            continue;
+        }
+        let material_index = materials.iter().position(|existing: &Value| existing["pbrMetallicRoughness"]["baseColorFactor"] == json!(material.color) && existing["pbrMetallicRoughness"]["metallicFactor"] == json!(material.metallic) && existing["pbrMetallicRoughness"]["roughnessFactor"] == json!(material.roughness)).unwrap_or_else(|| {
             materials.push(json!({
                 "name": format!("mat_{}", materials.len()),
                 "pbrMetallicRoughness": { "baseColorFactor": material.color, "metallicFactor": material.metallic, "roughnessFactor": material.roughness },
@@ -115,12 +121,6 @@ pub fn write_glb(bodies: &[Body], origin: V2, name: &OutputName<'_>, generator: 
             }));
             materials.len() - 1
         });
-        let mut primitives = Vec::new();
-        for solid in &body.solids {
-            let triangles: Vec<Triangle> = solid_faces(solid, origin).into_iter().flat_map(|face| face.triangles).collect();
-            if triangles.is_empty() {
-                continue;
-            }
             let mut positions: Vec<u8> = Vec::new();
             let mut normals: Vec<u8> = Vec::new();
             let mut indices: Vec<u8> = Vec::new();

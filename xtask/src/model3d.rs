@@ -27,7 +27,7 @@ pub(crate) const MODEL_BOARDS: &[&str] = &[
     "video/video.kicad_pcb",
 ];
 
-pub(crate) const STEP_BOARDS: &[&str] = &[
+pub(crate) pub(crate) const STEP_BOARDS: &[&str] = &[
     "complex_hierarchy/complex_hierarchy.kicad_pcb",
     "kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb",
     "video/video.kicad_pcb",
@@ -618,7 +618,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         [format] => (*format, None),
         [format, filter, ..] => (*format, Some(*filter)),
     };
-    if crate::model3d_export::FORMATS.iter().any(|(name, _, _)| *name == format) {
+    if crate::model3d_export::FORMATS.iter().any(|(name, _, _, _)| *name == format) {
         return crate::model3d_export::compare(format, filter);
     }
     let Some(&(_, models, options)) = FORMATS.iter().find(|(name, _, _)| *name == format) else {

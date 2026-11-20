@@ -108,6 +108,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_properties::ITEM_SET_ATTRIBUTE,
     sch_properties::FIELD_SET,
     sch_sheet::SHEET_SET_PAGE_NUMBER,
+    super::sch_page::SET_PAGE_SETTINGS,
     sch_sheet::SHEET_CLEANUP_PINS,
     sch_sheet::SHEET_AUTOPLACE_PINS,
     sch_sheet::SHEET_SYNC_PIN,

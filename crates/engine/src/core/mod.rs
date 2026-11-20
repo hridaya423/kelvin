@@ -103,6 +103,7 @@ pub mod sch_point_editor;
 pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;
+mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
 pub mod sch_symbol;

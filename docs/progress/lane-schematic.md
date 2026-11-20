@@ -367,6 +367,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+20:25: free space on drive C is 18.1 GB. I start no build under 21 GB and work on code and notes until it rises. At 20:20 I ran `cargo build -p kelvin-engine` at 20.7 GB (my check printed the figure but the command did not stop on it); it compiled and wrote little. Rule 15 pruning is done (my build directory 7.7 GB). Order of 20:15 (Assign Footprints loads in the background, progress state, scene, two list rows, filter hints): in work, edits without builds first.
+
 20:05, my mistake to report: at 19.4 GB free I started the gate (rule 6: no build under 21 GB). To stop it I ran `Get-Process cargo,rustc | Stop-Process -Force` once. That command matches the processes of every lane, not only mine. A later list showed `cargo te` and `cargo build --bin kelvin-app` of other lanes still running, so I cannot say whether the command ended a process of another lane. If a lane reports a cargo or rustc process that died at about 20:05 without a cause, this is the cause. I will stop my own processes by process id only. My gate restarted after free space reached 22.7 GB.
 
 19:30: scratch and KiCad settings rules in force (merge of `dev` at `d833bd62` is in the head; `TMP` and `TEMP` are `C:/kelvin-build/tmp-schematic`, the gate script is `C:/kelvin-build/gate-schematic.sh`).

@@ -12,7 +12,7 @@ use crate::sch::variants::SchematicVariants;
 
 use crate::pcb::footprint::Footprint;
 
-use super::design::{BoardSettings, Design, DocId, DsState, Item, LibraryFootprint, LibraryTarget, Slot};
+use super::design::{BoardSettings, Design, DocId, DsState, Item, LibraryFootprint, LibraryTarget, Slot, ScreenSettings};
 use super::pcb_item::BoardItem;
 use super::{CommandError, Diff, ItemChange};
 
@@ -25,6 +25,7 @@ pub(super) enum Picker {
     Nets { other: Vec<String> },
     DrawingSheet { other: DsState },
     Screen { index: usize, file: PathBuf },
+    ScreenSettings { index: usize, other: ScreenSettings },
     Project { other: ProjectFile },
     BoardSettings { other: BoardSettings },
     DrcRules { other: Option<String> },
@@ -41,7 +42,7 @@ impl Picker {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
             Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::BoardVariants { .. } => Some(DocId::Board),
             Picker::DrawingSheet { .. } => Some(DocId::DrawingSheet),
-            Picker::Screen { index, .. } => Some(DocId::Screen(*index)),
+            Picker::Screen { index, .. } | Picker::ScreenSettings { index, .. } => Some(DocId::Screen(*index)),
             Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
             Picker::Library { index, .. } => Some(DocId::SymbolLib(*index)),
             Picker::Project { .. } | Picker::SchVariants { .. } | Picker::DrcRules { .. } => None,
@@ -63,6 +64,7 @@ impl Picker {
             Picker::LibSymbol { .. }
             | Picker::Nets { .. }
             | Picker::Screen { .. }
+            | Picker::ScreenSettings { .. }
             | Picker::Project { .. }
             | Picker::BoardSettings { .. }
             | Picker::SchVariants { .. }
@@ -82,6 +84,7 @@ impl Picker {
             Picker::LibSymbol { .. }
             | Picker::Nets { .. }
             | Picker::Screen { .. }
+            | Picker::ScreenSettings { .. }
             | Picker::Project { .. }
             | Picker::BoardSettings { .. }
             | Picker::SchVariants { .. }
@@ -110,6 +113,7 @@ impl Picker {
             Picker::Nets { other } => Picker::Nets { other: design.swap_nets(other) },
             Picker::DrawingSheet { other } => Picker::DrawingSheet { other: design.swap_drawing_sheet(other) },
             Picker::Screen { index, file } => Picker::Screen { index, file: design.swap_screen_file(index, file) },
+            Picker::ScreenSettings { index, other } => Picker::ScreenSettings { index, other: design.swap_screen_settings(index, other) },
             Picker::Project { other } => {
                 let file = project.expect("a project picker belongs to an engine with a project");
                 Picker::Project { other: std::mem::replace(file, other) }
@@ -421,6 +425,8 @@ impl<'a> Commit<'a> {
                 Picker::LibSymbol { .. }
                 | Picker::Nets { .. }
                 | Picker::Screen { .. }
+                | Picker::ScreenSettings { .. }
+            | Picker::ScreenSettings { .. }
                 | Picker::Project { .. }
                 | Picker::BoardSettings { .. }
                     | Picker::SchVariants { .. }
@@ -474,6 +480,16 @@ impl<'a> Commit<'a> {
         let other = self.design.swap_library_file(index, file);
         self.pickers.push(Picker::Library { index, file: other });
         DocId::SymbolLib(index)
+    }
+
+    pub fn edit_screen_settings(&mut self, index: usize, change: impl FnOnce(&mut ScreenSettings) -> Result<(), CommandError>) -> Result<(), CommandError> {
+        let mut settings = self.design.screen_settings(index);
+        change(&mut settings)?;
+        if settings != self.design.screen_settings(index) {
+            let other = self.design.swap_screen_settings(index, settings);
+            self.pickers.push(Picker::ScreenSettings { index, other });
+        }
+        Ok(())
     }
 
     pub fn new_screen(&mut self, file: PathBuf, screen: crate::sch::Screen) -> DocId {

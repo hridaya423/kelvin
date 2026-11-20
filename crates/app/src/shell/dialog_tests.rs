@@ -758,3 +758,24 @@ fn replace_changes_the_current_match_then_finds_the_next_one() {
     assert_eq!(count(&s, "BAT43"), total - 2, "the next Replace changes the match that Find Next selected");
     assert!(s.engine.as_ref().unwrap().can_undo());
 }
+
+#[test]
+fn board_statistics_shows_the_report_follows_its_options_and_writes_the_file() {
+    let Some((directory, mut s)) = project_copy("statistics") else { return };
+    s.set_view(View::Board);
+    s.open_board_statistics();
+    let panel = s.board_statistics.as_ref().expect("the board opens the panel");
+    assert!(panel.report.starts_with("PCB statistics report\n"), "{}", panel.report);
+    assert!(panel.output.text.ends_with("pic_programmer_report.txt"), "KiCad names the file <board>_report.txt: {}", panel.output.text);
+    let area = |s: &State| s.board_statistics.as_ref().unwrap().report.lines().find(|line| line.starts_with("- Area:")).map(str::to_owned);
+    let before = area(&s);
+    s.board_statistics_option(|o| o.subtract_holes_from_board = true);
+    assert_ne!(area(&s), before, "subtracting the holes changes the board area");
+    s.board_statistics_write();
+    let written = std::fs::read_to_string(directory.join("pic_programmer_report.txt")).expect("the report is written beside the board");
+    assert_eq!(written, s.board_statistics.as_ref().unwrap().report);
+    s.close_board_statistics();
+    s.open_board_statistics();
+    assert!(s.board_statistics.as_ref().unwrap().options.subtract_holes_from_board, "KiCad keeps the options for the session");
+    let _ = std::fs::remove_dir_all(&directory);
+}

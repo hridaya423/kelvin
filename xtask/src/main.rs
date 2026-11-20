@@ -93,11 +93,19 @@ pub(crate) fn publish_file(temporary: &Path, final_path: &Path) -> std::io::Resu
 }
 
 fn main() -> ExitCode {
+    keep_kicad_cli_out_of_the_user_settings();
     let code = run();
     for path in PRIVATE_WORK.lock().expect("the work list is not poisoned").drain(..) {
         let _ = fs::remove_dir_all(path);
     }
     code
+}
+
+fn keep_kicad_cli_out_of_the_user_settings() {
+    if env::var_os("KICAD_CONFIG_HOME").is_none() {
+        let private = env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml");
+        unsafe { env::set_var("KICAD_CONFIG_HOME", private) };
+    }
 }
 
 fn run() -> ExitCode {
@@ -320,7 +328,7 @@ fn run_kicad_check(kind: &str, design: &Path, out: &Path, work: &Path) -> bool {
 }
 
 fn tmp_root() -> PathBuf {
-    PathBuf::from(env::var("TMP").unwrap_or_else(|_| "D:/kelvin/tmp".to_string()))
+    env::temp_dir()
 }
 
 fn run_name(name: &str) -> String {

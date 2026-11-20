@@ -55,8 +55,7 @@ impl Drop for Client {
 fn copy_demo(name: &str) -> PathBuf {
     let reference = PathBuf::from(std::env::var("KELVIN_REF").unwrap_or_else(|_| "D:/kelvin/ref".to_string()));
     let source = reference.join("kicad/demos").join(name);
-    let root = if Path::new("D:/kelvin").is_dir() { PathBuf::from("D:/kelvin/tmp") } else { std::env::temp_dir() };
-    let target = root.join(format!("engine-core-mcp-{}", std::process::id())).join(name);
+    let target = std::env::temp_dir().join(format!("engine-core-mcp-{}", std::process::id())).join(name);
     let _ = std::fs::remove_dir_all(&target);
     std::fs::create_dir_all(&target).unwrap();
     for entry in std::fs::read_dir(&source).unwrap().flatten() {

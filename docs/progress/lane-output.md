@@ -234,6 +234,18 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### 2026-11-20 18:55: tag `ok/output` set, 3D cuts, wire check, fuse, VRML substitution, BOM rule areas (model `claude-sonnet-5-5`)
+
+Every number below was measured on head `423ff315` (code identical to the tested merge `7c978108` of `dev-next` `216ff80c`; the commit after it changes documents only), debug profile.
+
+- Tests: `cargo te` 1,656 passed, 0 failed (3 ignored); `cargo ti` 100 passed, 0 failed; `cargo to` 229 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.
+- Round 32 fault (BOM, rule area DNP column): `cli-jobs-compare "sch export bom"` 55 of 55 equal (measured on `0bf996b8`, before the later commits that do not touch `jobs/`). Cause: my own bug, not a merge. The text-variable path of `SCH_SYMBOL::ResolveTextVar` ignored the rule areas for `DNP`, `EXCLUDE_FROM_BOM`, `EXCLUDE_FROM_BOARD` and `EXCLUDE_FROM_SIM`; the `${DNP}` attribute column does not include them, as in KiCad.
+- `vrml` row: a missing `.wrl` or `.wrz` is replaced by a STEP model of the same normalised name (`model3d/substitution.rs`, port of the STEP catalog). `model3d-compare vrml-library` 3 of 3. Rows `01-cli` vrml and `08-formats` VRML export: done.
+- The 7 `cli-jobs-compare` differences of the full run: `jobset run` 2 (the OpenCASCADE message), `pcb drc` 1 and `sch erc` 2 (DRC refill-save rounding of the zone points in `One-Air-Max`, ERC order of power symbols; both outside my scopes: DRC and ERC lanes), BOM 2 (fixed above). The 2 `export-3d` differences are gone: `cli-jobs-compare "jobset run"` 80 cases, 76 equal, 4 equal apart from the violation order, 0 different. Reason: KiCad drops contours whose wire self-interferes; Kelvin now ports the arc approximation and the check (see `3d-export.md`, entry of 18:50).
+- Item 5 (cuts): `step-cuts`, `glb-cuts` and `brep-cuts` 3 of 3 on the fixture `xtask/fixtures/model3d/cuts.kicad_pcb` and the boards `backdrill` and `issue19325`. Item 6 (`pcb-scene-compare api_kitchen_sink` recheck): not run yet, it needs the render example build; next slice.
+- Fuse: `glb-fuse` and `step-fuse` 10 of 10. Other 3D gates: `step`, `glb`, `brep`, the `-layers` cases (step, glb, brep, xao, u3d, stl, ply) 10 of 10 each; the three fixture cases 1 of 1.
+- Still open in my scopes, in this order: item 6; IDF `.idf` models; BOM variants and `python-bom`; schematic plot rows (`legacy_pot`); fonts (CFF, embedded font loading); connection graph tests (`test_resolve_drivers.cpp`); jobset `pcb_render`; `kicad-cli version` (differs by design: write the reason).
+
 ### 2026-11-20 15:30: open rows of the scopes of lane output, with slice order (model `claude-sonnet-5-5`)
 
 Read from `docs/parity/01` to `13` after `git merge dev-next` (rows whose stream is plot-2, fab-export, board-plot, barcode, cli-jobs, font-hinting or 3d-model and whose status is not `done`). Largest weight first.

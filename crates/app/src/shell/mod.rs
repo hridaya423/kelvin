@@ -530,6 +530,7 @@ impl State {
             }
             fresh.markers = std::mem::take(&mut old.markers);
             fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
+            fresh.set_operating_points(schematic, engine.project.as_ref(), std::mem::take(&mut old.op_values));
             *old = fresh;
         }
         let paths = self.sheet_paths();
@@ -580,7 +581,7 @@ impl State {
         self.sheets.as_ref().map(|s| s.entries.iter().map(|e| e.path.clone()).collect()).unwrap_or_default()
     }
 
-    fn rebuild_sheet(&mut self) {
+    pub(crate) fn rebuild_sheet(&mut self) {
         if self.ghost() {
             return;
         }
@@ -2048,6 +2049,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator", crate::simulator::scenes::open),
     ("simulator-run", crate::simulator::scenes::run),
     ("simulator-dock", crate::simulator::scenes::dock),
+    ("simulator-op", crate::simulator::scenes::op),
+    ("simulator-tabs", crate::simulator::scenes::tabs),
     ("simulator-probe", crate::simulator::scenes::probe),
     ("simulator-tune", crate::simulator::scenes::tune),
     ("simulator-tran", crate::simulator::scenes::tran),

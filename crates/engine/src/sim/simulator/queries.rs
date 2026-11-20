@@ -104,7 +104,13 @@ fn run_simulation(engine: &Engine, args: &Args, named: Option<&str>, tuners: &[(
 }
 
 fn op_point_json(point: &OpPoint) -> Value {
-    json!({ "signal": point.signal, "vector": point.vector, "value": point.value, "text": op_point_text(point) })
+    let inner = |signal: &str| signal.get(2..signal.len() - 1).unwrap_or_default().to_owned();
+    let key = match point.trace_type {
+        trace::VOLTAGE | trace::CURRENT => inner(&point.signal),
+        trace::POWER => format!("{}:power", inner(&point.signal)),
+        _ => point.signal.clone(),
+    };
+    json!({ "signal": point.signal, "key": key, "vector": point.vector, "value": point.value, "text": op_point_text(point) })
 }
 
 fn csv_of(simulation: &Simulation, signals: &[String]) -> Option<String> {
@@ -252,6 +258,31 @@ pub const WORKBOOK_ARGS: [ArgDef; 3] = [
     ArgDef::new("run", ArgKind::Bool, "Run every tab, as Run Simulation does on each.").default("false"),
     SIM_ARGS[2],
 ];
+
+pub const WORKBOOK_TEXT_ARGS: [ArgDef; 1] = [ArgDef::new(
+    "tabs",
+    ArgKind::Json,
+    "A list of {command, signals}: the analysis tabs of the workbook, each with its simulation command and the signals it plots, as sim.signals names them.",
+)
+.required()];
+
+pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let tabs = args.json("tabs").as_array().ok_or_else(|| CommandError::argument("tabs", "a list of tabs is expected".to_string()))?;
+    let mut workbook = Workbook::default();
+    for tab in tabs {
+        let command = tab["command"].as_str().unwrap_or_default();
+        let signals = tab["signals"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        let new = workbook.new_sim_tab(command);
+        let sim_type = new.sim_type();
+        if let Some(plot) = new.plot.as_mut() {
+            for signal in signals {
+                let (vector, trace_type) = vector_name_from_signal_name(signal, sim_type, command, &Default::default());
+                plot.get_or_add_trace(sim_type, command, &vector, trace_type);
+            }
+        }
+    }
+    Ok(json!({ "workbook": workbook.save() }))
+}
 
 fn tab_json(workbook: &Workbook, index: usize, run: Option<&TabRun>) -> Value {
     let tab = &workbook.tabs[index];

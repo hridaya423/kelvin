@@ -179,6 +179,17 @@ Done in 3d (04:50): `symbol.fields_table` takes `format` and answers `export` (t
 
 - Test `the_export_tab_previews_the_text_of_its_format_writes_it_and_opens_with_the_format_it_closed_with`; engine `a_format_gives_the_text_of_the_export_tab_with_the_delimiters_of_the_format`, `bom_presets_write_kicads_preset_form_and_keep_an_absent_list`.
 - Snapshots judged (`D:/kelvin/snaps/sheets/`): `i-symbol-fields-table-export.png` (CSV), `j-symbol-fields-table-export-tsv.png` (TSV, tabs in the preview), `i-symbol-fields-table-export-name.png` (a refused name). Fault found by looking: the open tab looked like the closed one (now a marked chip, as the presets).
-- Round 14 feedback on Generate BOM (orchestrator, 04:45): the four delimiter fields were empty and said "Empty keeps the format preset's". They show the value of the chosen format preset as the placeholder now (`, (comma)`, `" (double quote)`, `	 (tab)`, `none`), it follows the format preset choice, and the hints are short. Mechanism: `JobOption.follows` (a choice that sets the placeholder of other fields). Test: `the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets`.
+- Round 14 feedback on Generate BOM (orchestrator, 04:45): the four delimiter fields were empty and said "Empty keeps the format preset's". They show the value of the chosen format preset as the placeholder now (`, (comma)`, `" (double quote)`, `\t (tab)`, `none`), it follows the format preset choice, and the hints are short. Mechanism: `JobOption.follows` (a choice that sets the placeholder of other fields). Test: `the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets`.
 - Differences: no "Export unsaved data?" question (the table edits the design at once); a footer sentence instead of KiCad's modal "Wrote BOM output"; the file name expands only `${PROJECTNAME}` (KiCad expands every text variable and environment variable). Open: expand the other variables; variants panel, inherited attribute cells, cross-probe.
 
+## Slice 3e: Push Pad Properties in the footprint editor (2026-11-20, 05:20, dialogs-pcb)
+
+The user's task:
+
+- Who: the footprint author who has set up one pad and wants the same settings on the other pads of the footprint.
+- How often: a few times for each new footprint.
+- Shortest path: select the pad, run "Push Pad Properties to Other Pads", leave the four options as they are, press "Change Pads on Current Footprint". Enter does the same.
+- States designed: the four options (KiCad default: all on); no pad selected (the action refuses with its engine sentence); done (the footer names the number of changed pads).
+- Layout: the argument form of the command, one row for each option with a switch. Labels wrap at two lines in the label column.
+- Snapshot judged: `D:/kelvin/snaps/sheets/l-push-pad-properties.png`. No fault found: the options read as KiCad's four sentences, the apply button names the action, Esc closes.
+- Done: `dialogs/pcb/push_pad.rs`, `Action::PushPadSettings`, `footprint_editor::push_pad_settings`, scene `push-pad-properties`; test in `shell/dialog_tests.rs`.

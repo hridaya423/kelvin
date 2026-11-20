@@ -20,7 +20,7 @@ const NAMES: [&str; COPPER] = [
 ];
 
 const fn row(at: usize) -> Control {
-    Control::new(ArgDef::new(NAMES[at], ArgKind::Text, ""), SOURCES[at], "Move Items on Layer to Layer").picker(Picker::Copper("Stay"))
+    Control::new(ArgDef::new(NAMES[at], ArgKind::Text, ""), "", "Move Items on Layer to Layer").picker(Picker::Copper("Stay")).source(at)
 }
 
 const fn rows() -> [Control; COPPER + 1] {

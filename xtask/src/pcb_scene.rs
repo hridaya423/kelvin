@@ -3,6 +3,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 use std::{env, fs};
 
+use crate::api::common_script::scratch;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::parse_board;
@@ -109,7 +110,7 @@ fn kicad_svgs(board: &Path, out: &Path) -> bool {
     if out.exists() {
         return true;
     }
-    let partial = out.with_extension("partial");
+    let partial = out.with_extension(format!("partial-{}", std::process::id()));
     let _ = fs::remove_dir_all(&partial);
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let mut command = Command::new(cli);
@@ -301,7 +302,8 @@ fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profil
 
 pub fn compare(filter: Option<&str>) -> ExitCode {
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("pcb-scene");
-    let profile = env::temp_dir().join("edge-pcb-scene");
+    let run = scratch("pcb-scene");
+    let profile = scratch("edge-pcb-scene");
     if !pcb_snap().exists() {
         eprintln!("{} is missing: build it with cargo build --release -p kelvin-render --example pcb_snap", pcb_snap().display());
         return ExitCode::FAILURE;
@@ -313,9 +315,9 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         if filter.is_some_and(|f| name != f) {
             continue;
         }
-        let work = oracle.join(&name);
+        let work = run.join(&name);
         let board = copy_board(&source, &work);
-        let svg_dir = work.join("svg");
+        let svg_dir = oracle.join(&name).join("svg");
         if !kicad_svgs(&board, &svg_dir) {
             println!("FAIL {name}: kicad-cli svg export failed");
             failed.push(name);
@@ -360,6 +362,6 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         }
     }
     let _ = fs::remove_dir_all(&profile);
-    println!("pcb-scene-compare: {passed} passed, {} failed", failed.len());
+    println!("pcb-scene-compare: {passed} passed, {} failed; images under {}", failed.len(), run.display());
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

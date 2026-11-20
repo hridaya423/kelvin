@@ -47,10 +47,13 @@ mod pcb_barcode;
 mod pcb_global_delete;
 mod pcb_global_edit;
 mod pcb_global_tracks;
+mod pcb_unused_pad_layers;
+mod pcb_zone_edit;
 mod pcb_swap_layers;
 pub(crate) mod pcb_text;
 mod pcb_track;
 mod pcb_point;
+mod pcb_table_create;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_zone_manager;
@@ -657,6 +660,10 @@ impl Engine {
 
     pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {
         pcb_dimension::dimension_preview(&self.design, self.project.as_ref(), command, args)
+    }
+
+    pub fn table_preview(&self, args: &serde_json::Value) -> Result<crate::pcb::table::Table, CommandError> {
+        pcb_table_create::table_preview(&self.design, self.project.as_ref(), args)
     }
 
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {

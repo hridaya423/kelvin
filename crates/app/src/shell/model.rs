@@ -54,23 +54,26 @@ pub struct PropertyGroup {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SymbolAction {
+pub enum ItemAction {
     UpdateFromLibrary,
     Change,
+    ZoneProperties,
 }
 
-impl SymbolAction {
+impl ItemAction {
     pub fn label(self) -> &'static str {
         match self {
-            SymbolAction::UpdateFromLibrary => "Update from library",
-            SymbolAction::Change => "Change symbol\u{2026}",
+            ItemAction::UpdateFromLibrary => "Update from library",
+            ItemAction::Change => "Change symbol\u{2026}",
+            ItemAction::ZoneProperties => "Zone properties\u{2026}",
         }
     }
 
     pub fn help(self, reference: &str) -> String {
         match self {
-            SymbolAction::UpdateFromLibrary => format!("Update {reference} from its library symbol, as Update Symbol from Library does."),
-            SymbolAction::Change => format!("Change {reference} to another library symbol, as Change Symbol does."),
+            ItemAction::UpdateFromLibrary => format!("Update {reference} from its library symbol, as Update Symbol from Library does."),
+            ItemAction::Change => format!("Change {reference} to another library symbol, as Change Symbol does."),
+            ItemAction::ZoneProperties => format!("Edit the layers, outline, corners, fill and connection of {reference} in one form."),
         }
     }
 }
@@ -81,7 +84,7 @@ pub struct Selection {
     pub reference: String,
     pub value: String,
     pub groups: Vec<PropertyGroup>,
-    pub actions: Vec<SymbolAction>,
+    pub actions: Vec<ItemAction>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

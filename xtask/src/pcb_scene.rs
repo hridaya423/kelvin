@@ -73,7 +73,7 @@ fn pcb_snap() -> PathBuf {
         return PathBuf::from(path);
     }
     let target = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "D:/kelvin/target".to_string());
-    PathBuf::from(target).join("release/examples/pcb_snap.exe")
+    PathBuf::from(target).join("debug/examples/pcb_snap.exe")
 }
 
 fn edge() -> PathBuf {
@@ -305,7 +305,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     let run = scratch("pcb-scene");
     let profile = scratch("edge-pcb-scene");
     if !pcb_snap().exists() {
-        eprintln!("{} is missing: build it with cargo build --release -p kelvin-render --example pcb_snap", pcb_snap().display());
+        eprintln!("{} is missing: build it with cargo to", pcb_snap().display());
         return ExitCode::FAILURE;
     }
     let mm2 = (PITCH_UM / 1e3).powi(2);

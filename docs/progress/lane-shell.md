@@ -6,6 +6,12 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 19:30, tag check and tool strip at 960 points
+
+- Rule 21: `cargo test -j 4 --release --no-fail-fast -p kelvin-engine` on `bad06f49`: 1,648 passed, 0 failed, 2 ignored in the lib; every integration target ok.
+- At 960 points the right column starts under the board tool strip, so the inspector title is whole. Layout test extended; fails without the rule. App tests 194 passed; comments 0 forbidden.
+- Next: Dimension Properties, Zone properties, Footprint Properties, Set Teardrops, Pad Properties.
+
 ### 2026-11-20 18:10, right column and Swap Layers rows
 
 - Merged `dev-next` (no conflict; `core/mod.rs` keeps `pcb_text` and the five global-edit modules). Gate on the merged head: comments 0 forbidden, app tests 194 passed, 0 failed.

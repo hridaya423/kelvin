@@ -8,6 +8,7 @@ use super::{State, View};
 use crate::theme::space;
 
 const BUTTON: f32 = 28.0;
+pub const WIDTH: f32 = 402.0;
 
 const GROUPS: [&[Action]; 4] = [
     &[Action::RouteSingleTrack],
@@ -62,3 +63,9 @@ pub fn strip(s: &State) -> Option<El> {
 pub fn row_of(s: &State) -> Option<El> {
     strip(s).map(|strip| row().key("board-tools-row").pin(Some(0.0), Some(space::TOOL_STRIP_TOP), Some(0.0), None).justify_center().child(strip))
 }
+
+pub fn crowds_right_column(s: &State, window_w: f32) -> bool {
+    strip(s).is_some() && (window_w + WIDTH) / 2.0 + 8.0 > window_w - space::EDGE - super::inspector::WIDTH
+}
+
+pub const BOTTOM: f32 = space::TOOL_STRIP_TOP + space::CONTROL;

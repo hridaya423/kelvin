@@ -53,6 +53,10 @@ fn the_right_column_never_cuts_a_card(width: f32, height: f32, kind: &str, compa
     assert!(checks_y + checks_h <= floor + 0.5, "the Checks card ends at {} and the status bar starts at {floor}", checks_y + checks_h);
     assert_eq!(checks_h == super::checks::COMPACT_H, compact, "the Checks card is {checks_h} points high");
     let right = rect_of(&rt, "right");
+    let strip = rect_of(&rt, "board-tools");
+    assert!(strip[2] <= super::board_strip::WIDTH, "the tool strip is {} points wide", strip[2]);
+    let apart = strip[0] + strip[2] <= right[0] || strip[1] + strip[3] <= right[1];
+    assert!(apart, "the tool strip {strip:?} lies over the right column {right:?}");
     let [_, list_y, _, list_h] = rect_of(&rt, "inspector-list");
     assert!(list_y + list_h <= inspector_y + inspector_h + 0.5, "the list ends at {} outside its card", list_y + list_h);
     for e in rt.elements() {

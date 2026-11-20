@@ -190,7 +190,7 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
 
 fn tuner_row(c: &Colors, tuner: &Tuner, w: f32) -> El {
     let (reference, min, max) = (tuner.reference.clone(), tuner.min, tuner.max);
-    let track_w = w - 24.0 - 44.0 - 64.0 - 92.0 - 4.0 * 8.0;
+    let track_w = w - 32.0 - 24.0 - 44.0 - 64.0 - 92.0 - 4.0 * 8.0;
     let fraction = if max > min { ((tuner.value - min) / (max - min)).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let fill = track_w * fraction;
     let slide = reference.clone();
@@ -221,7 +221,7 @@ fn tuner_row(c: &Colors, tuner: &Tuner, w: f32) -> El {
         .child(slider)
         .child(text(plot::engineering(tuner.value)).font(ty::FIGURE).color(c.ink).w(64.0))
         .child(pill(c, &format!("tuner-save-{save}"), "Save value", false, move |s: &mut State| s.simulator_tuner_save(&save)).w(92.0))
-        .child(pill(c, &format!("tuner-remove-{remove}"), "\u{d7}", false, move |s: &mut State| s.simulator_tuner_remove(&remove)).w(24.0))
+        .child(pill(c, &format!("tuner-remove-{remove}"), "\u{d7}", false, move |s: &mut State| s.simulator_tuner_remove(&remove)).w(24.0).px(0.0).justify_center())
 }
 
 fn tuners(s: &State, c: &Colors, w: f32) -> Option<El> {

@@ -314,47 +314,59 @@ is the child), and equal placements of one shell are kept once. Test
 `a_solid_behind_a_plain_representation_relationship_takes_the_placement_of_its_parent`. Models whose parts were misplaced
 by this are not counted yet; the full-library run compares the triangle totals (19,007,968 before).
 
-### Spikes across the coil winding (2026-11-20 14:20, orders of 09:50 and 12:35)
+### Spikes across the coil winding (2026-11-20 16:50, orders of 09:50, 12:35 and 15:58)
 
-Step one of the order of 09:50 (a face whose mesh disagrees with its boundary is not shown) is in `step/mod.rs`
-(`add_shell`). Three checks run on every triangulated face, after `robust_triangulation` and after the fill:
+State: the spikes are gone. The winding is not drawn. Picture: `D:/kelvin/snaps/3d-model/wurth-3521-kelvin-top-1600.png`
+(`kelvin pcb render --background opaque` on a private copy of `wurth-3521.kicad_pcb`), against `kicad-cli` in
+`D:/kelvin/views/coil-test/kc/coil-kc.png`. The ferrite, its position and its turn equal those of `kicad-cli`. The four
+copper strips are missing. The two grey triangles over the centre column are face `#8620`, a flat polygon at z = 4.2 mm:
+the area of its mesh equals the area of its boundary (checked on all 484 faces of the model), so it is correct geometry that
+`kicad-cli` hides below the copper.
 
-- Chord check (`has_folded_triangle`): for each triangle edge of a face on a curved surface, the surface point at the mean of
-  the two parameters must lie within 20 tolerances of the midpoint of the edge, or within one edge length of it. A flat face is
-  exempt. Face `#8247` of `L_Wurth_WE-HCFT-3521.step` (609 triangles, deviation 14 edge lengths) fails it. Fixture
-  `coil_strip_face.step`, test `a_helical_strip_whose_triangles_cut_across_its_surface_is_left_out_instead_of_drawn_as_spikes`.
-  A limit of one quarter of the edge length was too tight: it also removed the LairdTech face of `unclamped_face.step`, whose
-  coarse mesh has chords of 0.27 edge lengths.
-- Extent of the shell (`Extent::holds`): the mesh must stay within one diameter of the box of the vertices of the shell and
-  of its closed edges (full circles). The first version used vertices only; gate 9 lost six round parts
-  (`Battery_CR1225`, five `Mounting_Wuerth_WA-SMST-*`) because a full circle has one vertex. Samples of open edges are not
-  counted: a blown-up face (`blown_up_face.step`) owns open edges that run 600 mm away and would widen the box.
-- Box of the face (`Extent::encloses`): the diameter of the mesh must not exceed 1.2 times the diameter of the box of the
-  samples of the edges of the face, plus 10 tolerances.
+Checks that run on every triangulated face in `step/mod.rs` (`add_shell`), in this order:
 
-Picture (`D:/kelvin/views/coil-test/coil-reach-top.png`, 1000 x 700, `--background opaque`, against
-`kc/coil-kc.png`): the copper spikes of the earlier picture (`coil-top3.png`) are gone. Two large grey triangles remain over
-the centre column. They are face `#8620`, a flat polygon at z = 4.2 mm (34 triangles). The area of its mesh equals the area
-of its boundary (checked for all 484 faces of the model: no flat face disagrees), so it is correct geometry, which `kicad-cli`
-hides below the copper. The winding itself is still missing: faces `#8246` and `#8248` (rational B-spline strips) are left
-out by the guard, `#8247` by the chord check. Faces `#8384` and `#8516` (cylinder, 65 triangles, three and a half turns)
-are triangulated by `truck` and drawn, but I could not see them in the picture; not explained.
+- `winds_round` (`step/unroll.rs`): a face on a cylinder or cone whose boundary winds more than one period in `u` does
+  not go to `truck`; it goes to `unroll`, which does not succeed for the coil strips (see below), so the face is left out.
+- `is_wrapped`: a face on a curved surface whose parameter polygon wraps is left out. A triangle edge counts when the
+  surface point at the mean parameter of its two ends is more than 20 tolerances and more than one edge length away from the
+  midpoint of the edge. A face is left out when at least 3 triangles count and they are more than 2 percent of the face.
+  Measured on four models (`D:/KiCad/share/kicad/3dmodels`): face `#8247` of the Wurth coil 60 of 609 triangles (9.9 percent);
+  the faces of three capacitors and a resistor 0.05 to 0.5 percent (poles and seams). A single test per triangle without a
+  share dropped 126 models by up to 92 percent; a limit of 0.25 edge length on the true distance of the chord removed
+  the LairdTech face of `unclamped_face.step`. Fixture `coil_strip_face.step`, test
+  `a_helical_strip_whose_parameter_polygon_wraps_is_left_out_instead_of_drawn_as_spikes`.
+- `Extent::holds`: the mesh stays within one diameter of the box of the vertices of the shell and of its closed edges
+  (full circles). Open edges are not counted: the blown-up face `blown_up_face.step` owns open edges 600 mm away. A version
+  that counted vertices only lost six round parts (`Battery_CR1225`, five `Mounting_Wuerth_WA-SMST-*`).
+- `Extent::encloses`: the diameter of the mesh is at most 1.2 times the diameter of the box of the samples of the edges of the
+  face plus 10 tolerances.
 
-Step two (`step/unroll.rs`, commit `1235953d`): a face on a cylinder or cone whose boundary winds round the axis is
-triangulated in slabs. The parameter `u` of the boundary points is unwrapped along the loop, the polygon is clipped to slabs
-of 15 degrees, each slab is triangulated with the earcut port, the corners are lifted with `surface.subs`, and each triangle is
-wound with the surface normal and the sense of the face. `winds_round` sends such a face here instead of to `truck`. It does
-not reach the Wurth strips: for `#8384` and `#8516` (514 boundary points) the unwrapped loop ends at `u = -2 pi` where it
-started at `u = 0`, and `parameter_polygon` refuses a loop that does not close within half a period. Test
-`a_strip_that_winds_around_a_cylinder_is_triangulated_in_slabs_of_its_unrolled_surface` is `#[ignore]`d for this reason.
-Next step: print `u` along the boundary of `#8384` edge by edge. Either one edge jumps by a period at the seam (then the
-unwrapping must follow the curve parameter, not the projection), or the loop truly encircles the axis (then the face is a
-band, and the polygon must be cut open at the seam first).
+Faces left out of the coil: `#8246` and `#8248` (rational B-spline strips, `truck` does not finish: `guard`/boundary check),
+`#8247` (`is_wrapped`), and `#8384`, `#8516` (cylinder strips, 3.5 turns, refused by `unroll`).
 
-Background of `pcb render` (order of 09:50, item 2): the picture of the orchestrator is white because the default
-background of both renderers is transparent for PNG; a viewer that shows the alpha channel on white gives a white picture.
-`--background opaque` gives the gradient in both: the corner pixel is (203, 203, 229) in Kelvin and (203, 203, 228) in
-`kicad-cli`. No correction in Kelvin is needed; the difference of one level in blue is not investigated.
+Open part and next step. `step/unroll.rs` is the intended triangulation of a strip that winds round a cylinder: it unwraps
+`u` along the boundary, clips the polygon to slabs of 15 degrees, triangulates each slab with the earcut port, lifts the
+corners with `surface.subs` and winds each triangle by the surface normal and the sense of the face. It does not reach the
+strips of this coil: for `#8384` and `#8516` (514 boundary points) the unwrapped loop ends at `u = -2 pi` where it began at
+`u = 0`, and `parameter_polygon` refuses a loop that does not close within half a period. The test
+`a_strip_that_winds_around_a_cylinder_is_triangulated_in_slabs_of_its_unrolled_surface` is `#[ignore]`d for this reason. The
+next step: print `u` along the boundary of `#8384` edge by edge. Either one edge jumps by a period at the seam (then the
+unwrapping must follow the curve parameter and not the projection), or the loop truly encircles the axis (then the face is a
+band and the polygon must be cut open at the seam first). The B-spline strips `#8246` and `#8248` need the same slab
+treatment on a rational B-spline surface (`surface.subs` over a clipped parameter domain), after the cylinder case works.
+
+Numbers: the full library run (`xtask step-check`, 7,141 models) of this head is in `D:/kelvin/views/step-check-all12.txt`;
+interim result of the first 768 files against the run of 2026-11-20 03:30 (before the placement and check changes): 65
+files differ (8.5 percent), 13,018 of 4,685,919 triangles fewer (0.28 percent). The run of the head before the last change
+(`step-check-all11.txt`, the wrap test without a share) loaded 7,141 of 7,141 with 18,816,841 triangles (run 8: 19,259,163).
+The final numbers are added to the report of `lane-views.md` when the run ends.
+
+Background of `pcb render` (order of 09:50, item 2; order of 15:58, item a): the default background of both renderers is
+transparent for PNG, so the corner pixel of both default pictures is (0, 0, 0, 0)
+(`D:/kelvin/views/coil-test/coil-default.png` and `kc/coil-kc-default.png`); a viewer that shows the alpha channel on white
+gives a white picture. `--background opaque` gives the gradient in both: corner pixel (202, 202, 227) in Kelvin and
+(203, 203, 228) in `kicad-cli` at the top, (104, 104, 130) and (103, 103, 129) at the bottom. No correction in Kelvin is
+needed; the difference of one level is not investigated.
 
 ## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
 

@@ -118,6 +118,17 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 16:55, "coil winding spikes closed, scene work folders", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane`, tag `ok/views` at `3e5ab20e` (dev-next merged at 15:58; the code of the tag equals `03adae99`
+  plus merges). Check (`--all-targets`, release: engine, CLI, render, app, xtask) passes; tests (release: engine, render, CLI,
+  app) 1,967 passed, 0 failed, 3 ignored; `cargo xtask comments` 0 forbidden. Wurth board (private copy of
+  `wurth-3521.kicad_pcb`, `kelvin pcb render --background opaque`): `D:/kelvin/snaps/3d-model/wurth-3521-kelvin-top-1600.png`.
+  Winding: no spikes; the four copper strips are left out (`#8246`, `#8247`, `#8248` by the checks, `#8384`, `#8516` because
+  `step/unroll.rs` does not close their parameter polygon). Stock models that change: the full run of this head is still
+  running (`D:/kelvin/views/step-check-all12.txt`); the first 768 of 7,141 files give 65 changed and 0.28 percent fewer
+  triangles. Cause of the white background: both renderers write a transparent PNG by default; `--background opaque` gives the
+  same gradient in both (details in `docs/progress/3d-model.md`). After the tag (not in it): `xtask pcb-scene-compare` and
+  `sch-scene-compare` work in a folder per run with the process id in its name (`common_script::scratch`).
 - 2026-11-20 03:45, "pcb render progress lines, fourth STEP hang", model `claude-sonnet-5-5`, branch
   `t3/resume-views-lane` (dev-next merged at 03:30). Check (`--all-targets`, release: engine, CLI, render, app, xtask)
   passes; tests (release, same crates) 1,800 passed, 0 failed, 2 ignored; `cargo xtask comments` 0 forbidden;

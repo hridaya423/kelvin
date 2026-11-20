@@ -165,6 +165,12 @@ fn a_face_whose_mesh_leaves_the_extent_of_its_shell_by_more_than_a_diameter_is_l
 }
 
 #[test]
+fn a_helical_strip_whose_triangles_cut_across_its_surface_is_left_out_instead_of_drawn_as_spikes() {
+    let result = load_text(include_str!("coil_strip_face.step"));
+    assert_eq!(result.unwrap_err(), StepError::NoGeometry);
+}
+
+#[test]
 fn a_vertex_that_is_not_finite_gives_no_model_instead_of_a_loop_in_truck() {
     let text = CUBE.replace(CORNER, "(1.E999,10.000000,10.000000)");
     assert_eq!(load_text(&text).unwrap_err(), StepError::NonFinite);

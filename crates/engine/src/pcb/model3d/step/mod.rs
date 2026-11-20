@@ -12,7 +12,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
 use truck_meshalgo::prelude::*;
-use truck_stepio::r#in::alias::{Curve3D, Surface};
+use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface};
 use truck_stepio::r#in::ruststep::{
     self,
     ast::{EntityInstance, Name, Parameter},
@@ -43,6 +43,8 @@ const RANGE_SLACK: f64 = 4.0;
 const BOUNDARY_LIMIT_PER_TOLERANCE: f64 = 10.0;
 const SEARCH_ITERATIONS: usize = 100;
 const BLOW_UP_DIAMETERS: f64 = 1.0;
+const CHORD_LIMIT_PER_TOLERANCE: f64 = 20.0;
+const CHORD_FOLD_FRACTION: f64 = 1.0;
 
 pub fn load_step(path: &Path) -> Result<Scene, StepError> {
     let bytes = std::fs::read(path).map_err(|_| StepError::Unreadable)?;
@@ -253,6 +255,23 @@ fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64
     })
 }
 
+fn has_folded_triangle(surface: &Surface, polygon: &PolygonMesh, limit: f64) -> bool {
+    if matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::Plane(_))) {
+        return false;
+    }
+    let (positions, uvs) = (polygon.positions(), polygon.uv_coords());
+    polygon.faces().triangle_iter().any(|triangle| {
+        (0..3).any(|corner| {
+            let (a, b) = (triangle[corner], triangle[(corner + 1) % 3]);
+            let (Some(first), Some(second)) = (a.uv, b.uv) else { return false };
+            let uv = (uvs[first] + uvs[second]) / 2.0;
+            let chord = positions[a.pos].midpoint(positions[b.pos]);
+            let deviation = surface.subs(uv.x, uv.y).distance(chord);
+            deviation > limit && deviation > CHORD_FOLD_FRACTION * positions[a.pos].distance(positions[b.pos])
+        })
+    })
+}
+
 fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHolder>) -> Option<u64> {
     let PlaceHolder::Ref(Name::Entity(id)) = entry else { return None };
     match table.oriented_face.get(id) {
@@ -284,6 +303,9 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         clamp_surface(&mut piece.faces[0].surface);
         let meshed = boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE).then(|| {
             let polygon = piece.robust_triangulation(tolerance).to_polygon();
+            (!has_folded_triangle(&piece.faces[0].surface, &polygon, tolerance * CHORD_LIMIT_PER_TOLERANCE)).then_some(polygon)
+        });
+        let meshed = meshed.flatten().map(|polygon| {
             let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
             (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
         });

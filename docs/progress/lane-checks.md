@@ -6,6 +6,14 @@ Branch `t3/lane-checks-continuation` (continues `t3/port-checks-lane`). Build di
 
 Newest first.
 
+### 2026-11-20 09:30, round 17 continued (model `claude-sonnet-5-5`)
+
+Heads: `ok/checks` at `372e7842` (check on engine, render, app, cli and xtask; tests: engine 1,555, app 152, render, cli and xtask pass, 0 failed; `cargo xtask comments` 0 forbidden; reference tree clean). Gates (release): `drc-compare` 301 equal, 0 different, 6 without an oracle, 0 errors; `drc-rules` 27 fixtures equal; `cli-jobs-compare "pcb drc"` 73 cases: 55 equal, 17 equal apart from the order, 1 different (the zone filler digit), 0 not run.
+
+(d) drc-misc: the polygon arms of text boxes, table cells, tables, targets, dimensions and barcodes in `ExprBoard::transform_shape_to_polygon` (sliver checker and every provider that calls it); fixture `sliver-copper-items` equal. The `Violation report` row of `06-drc.md` is done on the 73-case gate above.
+
+(e) Open finding, not a fix yet: a polygon that crosses a table gives three `shorting_items` markers in Kelvin and one in KiCad (see `drc-misc.md`, round 17). I am reading it with a throwaway test.
+
 ### 2026-11-20 07:55, round 17 (model `claude-sonnet-5-5`)
 
 Heads: `ok/checks` at `53fe671d` (`dev-next` merged at `fb98d142`; check on engine, render, app, cli and xtask; tests: engine 1,555, app 152, cli and xtask pass, 0 failed; `cargo xtask comments` 0 forbidden). Earlier today: `c5db38c9` entered `dev` (orchestrator, 06:45).

@@ -50,3 +50,23 @@ impl<T: DivAssign + Copy> DivAssign<T> for Vector3<T> {
         self.z /= scalar;
     }
 }
+
+impl Vector3D {
+    pub fn cross(self, v: Vector3D) -> Vector3D {
+        Vector3D::new(self.y * v.z - self.z * v.y, self.z * v.x - self.x * v.z, self.x * v.y - self.y * v.x)
+    }
+
+    pub fn euclidean_norm(self) -> f64 {
+        (self.x * self.x + self.y * self.y + self.z * self.z).sqrt()
+    }
+
+    pub fn normalize(&mut self) -> Vector3D {
+        let norm = self.euclidean_norm();
+        if norm > 0.0 {
+            self.x /= norm;
+            self.y /= norm;
+            self.z /= norm;
+        }
+        *self
+    }
+}

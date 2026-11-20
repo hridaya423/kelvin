@@ -22,7 +22,7 @@ State of the row files on 2026-11-20, computed by `cargo xtask parity 2026-11-20
 | kicad-cli commands | 42 | 126 | 59.5 % | 79.8 % | 59.5 % |
 | Actions: PCB editor and footprint editor | 357 | 594 | 32.3 % | 45.6 % | 33.3 % |
 | Actions: schematic editor, symbol editor and simulator | 226 | 343 | 61.2 % | 74.3 % | 63.7 % |
-| Actions: shared framework | 189 | 218 | 16.5 % | 24.1 % | 15.9 % |
+| Actions: shared framework | 189 | 218 | 16.5 % | 24.3 % | 15.9 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 78.4 % | 81.7 % | 76.6 % |
 | Design rule checks | 186 | 275 | 89.1 % | 94.5 % | 88.7 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |

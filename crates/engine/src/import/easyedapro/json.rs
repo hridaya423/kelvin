@@ -16,7 +16,7 @@ pub fn type_name(json: &Value) -> &'static str {
     }
 }
 
-fn type_must_be(what: &str, json: &Value) -> IoError {
+pub fn type_must_be(what: &str, json: &Value) -> IoError {
     IoError(format!("[json.exception.type_error.302] type must be {what}, but is {}", type_name(json)))
 }
 

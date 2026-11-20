@@ -12,7 +12,7 @@ use crate::pcb::export::{Reporter, Severity};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::{write_symbol_lib, SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
 
-use super::super::{altium, cadstar, eagle, easyeda, pads};
+use super::super::{altium, cadstar, eagle, easyeda, easyedapro, pads};
 use super::wx_log::WxLog;
 
 pub struct SymbolLibraryPlugin {
@@ -41,6 +41,11 @@ pub const SYMBOL_LIBRARY_PLUGINS: &[SymbolLibraryPlugin] = &[
         name: "EasyEDA / JLCEDA Std",
         can_read_library: easyeda::sch::can_read_schematic_file,
         enumerate_symbol_lib: |path, _log| easyeda::sch::enumerate_symbols(path).map_err(|e| e.0),
+    },
+    SymbolLibraryPlugin {
+        name: "EasyEDA / JLCEDA Pro",
+        can_read_library: easyedapro::pcb::can_read_library,
+        enumerate_symbol_lib: |path, log| easyedapro::sch::enumerate_symbol_lib(path, log).map_err(|e| e.0),
     },
     SymbolLibraryPlugin {
         name: pads::sch_io::FORMAT_NAME,
@@ -78,6 +83,13 @@ fn job_sym_upgrade(job: &SymUpgrade, plugin: &SymbolLibraryPlugin, reporter: &mu
     OK
 }
 
+pub fn insert_by_name(symbols: &mut Vec<LibSymbol>, symbol: LibSymbol) {
+    match symbols.iter().position(|existing| existing.name == symbol.name) {
+        Some(index) => symbols[index] = symbol,
+        None => symbols.push(symbol),
+    }
+}
+
 fn convert_library(plugin: &SymbolLibraryPlugin, old_path: &Path, new_path: &Path, log: &mut WxLog) -> bool {
     let Ok(symbols) = (plugin.enumerate_symbol_lib)(old_path, log) else { return false };
     let mut converted: Vec<LibSymbol> = Vec::new();
@@ -86,7 +98,7 @@ fn convert_library(plugin: &SymbolLibraryPlugin, old_path: &Path, new_path: &Pat
             let mut symbol = symbol.clone();
             symbol.name = escape_string(&symbol.name, EscapeContext::LibId);
             symbol.lib_id.item_name = symbol.name.clone();
-            converted.push(symbol);
+            insert_by_name(&mut converted, symbol);
         }
     }
     let library = SymbolLib {

@@ -1,0 +1,238 @@
+// Port of KiCad 10.0.8 3d-viewer/3d_rendering/raytracing/ray.cpp (RAY, RAY2D and the free IntersectSegment).
+
+use crate::model3d::glm::{dot, sub, Vec3};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RayClassification {
+    Mmm,
+    Mmp,
+    Mpm,
+    Mpp,
+    Pmm,
+    Pmp,
+    Ppm,
+    Ppp,
+    Poo,
+    Moo,
+    Opo,
+    Omo,
+    Oop,
+    Oom,
+    Omm,
+    Omp,
+    Opm,
+    Opp,
+    Mom,
+    Mop,
+    Pom,
+    Pop,
+    Mmo,
+    Mpo,
+    Pmo,
+    Ppo,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Ray {
+    pub origin: Vec3,
+    pub dir: Vec3,
+    pub classification: RayClassification,
+    pub inv_dir: Vec3,
+    pub ibyj: f32,
+    pub jbyi: f32,
+    pub kbyj: f32,
+    pub jbyk: f32,
+    pub ibyk: f32,
+    pub kbyi: f32,
+    pub c_xy: f32,
+    pub c_xz: f32,
+    pub c_yx: f32,
+    pub c_yz: f32,
+    pub c_zx: f32,
+    pub c_zy: f32,
+    pub dir_is_neg: [bool; 3],
+}
+
+fn classify(dir: Vec3) -> RayClassification {
+    use RayClassification::*;
+    let [x, y, z] = dir;
+    if x < 0.0 {
+        if y < 0.0 {
+            if z < 0.0 {
+                Mmm
+            } else if z > 0.0 {
+                Mmp
+            } else {
+                Mmo
+            }
+        } else if z < 0.0 {
+            if y == 0.0 { Mom } else { Mpm }
+        } else if y == 0.0 && z == 0.0 {
+            Moo
+        } else if z == 0.0 {
+            Mpo
+        } else if y == 0.0 {
+            Mop
+        } else {
+            Mpp
+        }
+    } else if y < 0.0 {
+        if z < 0.0 {
+            if x == 0.0 { Omm } else { Pmm }
+        } else if x == 0.0 && z == 0.0 {
+            Omo
+        } else if z == 0.0 {
+            Pmo
+        } else if x == 0.0 {
+            Omp
+        } else {
+            Pmp
+        }
+    } else if z < 0.0 {
+        if x == 0.0 && y == 0.0 {
+            Oom
+        } else if x == 0.0 {
+            Opm
+        } else if y == 0.0 {
+            Pom
+        } else {
+            Ppm
+        }
+    } else if x == 0.0 {
+        if y == 0.0 {
+            Oop
+        } else if z == 0.0 {
+            Opo
+        } else {
+            Opp
+        }
+    } else if y == 0.0 && z == 0.0 {
+        Poo
+    } else if y == 0.0 {
+        Pop
+    } else if z == 0.0 {
+        Ppo
+    } else {
+        Ppp
+    }
+}
+
+impl Ray {
+    pub fn init(origin: Vec3, dir: Vec3) -> Ray {
+        let inv_dir = [1.0 / dir[0], 1.0 / dir[1], 1.0 / dir[2]];
+        let ibyj = dir[0] * inv_dir[1];
+        let jbyi = dir[1] * inv_dir[0];
+        let jbyk = dir[1] * inv_dir[2];
+        let kbyj = dir[2] * inv_dir[1];
+        let ibyk = dir[0] * inv_dir[2];
+        let kbyi = dir[2] * inv_dir[0];
+        Ray {
+            origin,
+            dir,
+            classification: classify(dir),
+            inv_dir,
+            ibyj,
+            jbyi,
+            kbyj,
+            jbyk,
+            ibyk,
+            kbyi,
+            c_xy: origin[1] - jbyi * origin[0],
+            c_xz: origin[2] - kbyi * origin[0],
+            c_yx: origin[0] - ibyj * origin[1],
+            c_yz: origin[2] - kbyj * origin[1],
+            c_zx: origin[0] - ibyk * origin[2],
+            c_zy: origin[1] - jbyk * origin[2],
+            dir_is_neg: [dir[0] < 0.0, dir[1] < 0.0, dir[2] < 0.0],
+        }
+    }
+
+    pub fn at(&self, t: f32) -> Vec3 {
+        [self.origin[0] + self.dir[0] * t, self.origin[1] + self.dir[1] * t, self.origin[2] + self.dir[2] * t]
+    }
+
+    pub fn at_2d(&self, t: f32) -> [f32; 2] {
+        [self.origin[0] + self.dir[0] * t, self.origin[1] + self.dir[1] * t]
+    }
+
+    pub fn intersect_sphere(&self, center: Vec3, radius: f32) -> Option<(f32, f32)> {
+        let oc = sub(center, self.origin);
+        let p_dot_d = dot(oc, self.dir);
+        if p_dot_d < 0.0 {
+            return None;
+        }
+        let p_dot_p = dot(oc, oc);
+        let discriminant = p_dot_p - p_dot_d * p_dot_d;
+        if discriminant > radius * radius {
+            return None;
+        }
+        let discriminant = (radius * radius - discriminant).sqrt();
+        let (t0, t1) = (p_dot_d - discriminant, p_dot_d + discriminant);
+        Some(if t0 > t1 { (t1, t0) } else { (t0, t1) })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Ray2d {
+    pub origin: [f32; 2],
+    pub dir: [f32; 2],
+    pub inv_dir: [f32; 2],
+}
+
+impl Ray2d {
+    pub fn new(origin: [f32; 2], dir: [f32; 2]) -> Ray2d {
+        Ray2d { origin, dir, inv_dir: [1.0 / dir[0], 1.0 / dir[1]] }
+    }
+
+    pub fn at(&self, t: f32) -> [f32; 2] {
+        [self.origin[0] + self.dir[0] * t, self.origin[1] + self.dir[1] * t]
+    }
+}
+
+pub fn intersect_segment(start_a: [f32; 2], end_minus_start_a: [f32; 2], start_b: [f32; 2], end_minus_start_b: [f32; 2]) -> bool {
+    let rxs = end_minus_start_a[0] * end_minus_start_b[1] - end_minus_start_a[1] * end_minus_start_b[0];
+    if rxs.abs() <= f32::EPSILON {
+        return false;
+    }
+    let inv_rxs = 1.0 / rxs;
+    let pq = [start_b[0] - start_a[0], start_b[1] - start_a[1]];
+    let t = (pq[0] * end_minus_start_b[1] - pq[1] * end_minus_start_b[0]) * inv_rxs;
+    if !(0.0..=1.0).contains(&t) {
+        return false;
+    }
+    let u = (pq[0] * end_minus_start_a[1] - pq[1] * end_minus_start_a[0]) * inv_rxs;
+    (0.0..=1.0).contains(&u)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ray_keeps_the_slopes_signs_and_classification_of_its_direction() {
+        let ray = Ray::init([1.0, 2.0, 3.0], [2.0, -4.0, 0.0]);
+        assert_eq!(ray.classification, RayClassification::Pmo);
+        assert_eq!(ray.dir_is_neg, [false, true, false]);
+        assert_eq!(ray.inv_dir[0], 0.5);
+        assert_eq!(ray.ibyj, -0.5);
+        assert_eq!(ray.c_xy, 2.0 - (-2.0) * 1.0);
+        assert_eq!(Ray::init([0.0; 3], [0.0, 0.0, 1.0]).classification, RayClassification::Oop);
+        assert_eq!(Ray::init([0.0; 3], [-1.0, 0.0, -1.0]).classification, RayClassification::Mom);
+        assert_eq!(Ray::init([0.0; 3], [0.0, 1.0, -1.0]).classification, RayClassification::Opm);
+    }
+
+    #[test]
+    fn the_sphere_test_orders_the_two_distances_and_misses_spheres_behind_the_origin() {
+        let ray = Ray::init([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+        assert_eq!(ray.intersect_sphere([5.0, 0.0, 0.0], 1.0), Some((4.0, 6.0)));
+        assert_eq!(ray.intersect_sphere([-5.0, 0.0, 0.0], 1.0), None);
+        assert_eq!(ray.intersect_sphere([5.0, 2.0, 0.0], 1.0), None);
+    }
+
+    #[test]
+    fn segments_cross_only_inside_both_ranges() {
+        assert!(intersect_segment([0.0, 0.0], [2.0, 0.0], [1.0, -1.0], [0.0, 2.0]));
+        assert!(!intersect_segment([0.0, 0.0], [2.0, 0.0], [3.0, -1.0], [0.0, 2.0]));
+        assert!(!intersect_segment([0.0, 0.0], [2.0, 0.0], [0.0, 1.0], [2.0, 0.0]));
+    }
+}

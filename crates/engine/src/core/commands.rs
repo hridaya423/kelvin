@@ -330,6 +330,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_draw::ADD_BEZIER,
     pcb_text::ADD_TEXT,
     pcb_text::ADD_TEXT_BOX,
+    super::pcb_global_edit::EDIT_TEXT_AND_GRAPHICS,
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
     pcb_track::ADD_TRACK,
@@ -569,16 +570,19 @@ fn item_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 fn item_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let id = args.id("id");
+    set_item_property(commit, args.id("id"), args.opt_text("field"), args.text("property"), args.json("value"))
+}
+
+pub(super) fn set_item_property(commit: &mut Commit, id: Kiid, field: Option<&str>, property: &str, value: &serde_json::Value) -> Result<(), CommandError> {
     let (doc, holder) = item_properties::holder(commit.design(), id)?;
-    if doc == DocId::Board && pcb_property::completes(commit.design(), id, args.text("property")) {
+    if doc == DocId::Board && pcb_property::completes(commit.design(), id, property) {
         let context = FlipContext::new(commit.design().pcb());
-        return pcb_property::set_property(commit, &context, id, args.text("property"), args.json("value"));
+        return pcb_property::set_property(commit, &context, id, property, value);
     }
     let slot = commit.design().locate(doc, holder).ok_or(CommandError::UnknownItem(id))?;
     let mut item = commit.design().get(doc, slot);
-    let target = item_properties::Target { id, field: args.opt_text("field") };
-    let effects = item_properties::set_property(commit.design(), doc, &mut item, target, args.text("property"), args.json("value"))?;
+    let target = item_properties::Target { id, field };
+    let effects = item_properties::set_property(commit.design(), doc, &mut item, target, property, value)?;
     commit.modify(doc, holder, |slot| *slot = item)?;
     item_effects::apply(commit, doc, holder, effects)
 }

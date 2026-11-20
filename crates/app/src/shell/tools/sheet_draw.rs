@@ -719,6 +719,27 @@ pub fn scene_next_unit(s: &mut State) {
     put_cursor(s, V2::new(2_032_000, 1_016_000));
 }
 
+pub fn scene_drag(s: &mut State) {
+    use kelvin_engine::sch::screen::SchItem;
+    s.set_view(View::Schematic);
+    let Some(document) = sheet_of(s).0 else { return };
+    let symbol = {
+        let Some(engine) = s.engine.as_ref() else { return };
+        let design = engine.design();
+        let Ok(doc) = design.document(&document) else { return };
+        design.screen(doc).items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        })
+    };
+    let Some(symbol) = symbol else { return };
+    s.set_selection([symbol].into_iter().collect());
+    s.ui.pointer = Some([700.0, 450.0]);
+    s.run(Action::DragKeep);
+    super::edit::moved(s, [700.0, 450.0], rune::Mods::default());
+    super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
+}
+
 pub fn scene_sheet_pin(s: &mut State, labelled: bool, typed: &str) {
     use kelvin_engine::sch::screen::SchItem;
     s.set_view(View::Schematic);
@@ -762,6 +783,10 @@ pub fn put_cursor(s: &mut State, at: V2) {
 fn ghost(s: &mut State) {
     let Some(cursor) = draw(s).and_then(|d| d.cursor).map(|(at, _)| at) else { return };
     let Some(call) = place_call(s, cursor) else { return };
+    show_preview(s, call);
+}
+
+pub(super) fn show_preview(s: &mut State, call: Call) {
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
     let (Some(engine), Some(sheets)) = (s.engine.as_mut(), s.sheets.as_ref()) else { return };
     let built = engine.preview_batch_with(&[call], |design, diff| {
@@ -1272,8 +1297,15 @@ mod tests {
         let (before, wires_before) = (symbol.position, wires(&s));
         s.set_selection([symbol.uuid].into_iter().collect());
         s.ui.pointer = Some([100.0, 100.0]);
+        let primitives = s.canvases[SHEET].scene.primitive_count();
         s.run(Action::DragKeep);
         assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        assert_eq!(wires(&s), wires_before, "the preview does not change the design");
+        crate::shell::tools::edit::cancel(&mut s);
+        assert_eq!(s.canvases[SHEET].scene.primitive_count(), primitives, "cancel puts the scene back");
+        s.run(Action::DragKeep);
         crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::commit(&mut s);
@@ -1285,6 +1317,39 @@ mod tests {
         assert_ne!(wires(&s), wires_before);
         s.history_apply(false).unwrap();
         assert_eq!(wires(&s), wires_before);
+    }
+
+    #[test]
+    fn move_carries_the_selected_symbol_alone_and_undo_puts_it_back() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
+            SchItem::Line(line) => Some((line.start, line.end)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let place = |s: &State, id| items(s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.position),
+            _ => None,
+        });
+        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        }) else { return };
+        let (before, wires_before) = (place(&s, id), wires(&s));
+        s.set_selection([id].into_iter().collect());
+        s.ui.pointer = Some([100.0, 100.0]);
+        s.run(Action::Move);
+        assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::commit(&mut s);
+        let after = place(&s, id).unwrap();
+        let before_at = before.unwrap();
+        assert_ne!(after, before_at);
+        assert!((after.x - before_at.x) % 12_700 == 0 && (after.y - before_at.y) % 12_700 == 0, "the move is a whole number of grid steps");
+        assert_eq!(wires(&s), wires_before, "Move leaves the wires where they were");
+        s.history_apply(false).unwrap();
+        assert_eq!(place(&s, id), before);
     }
 
     #[test]

@@ -234,6 +234,21 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### 2026-11-20 20:55: tag `ok/output` set at `299f6687`, connection graph tests, BOM variants, python-bom, pcb_render in the jobset gate (model `claude-sonnet-5-5`)
+
+Every number below was measured on `299f6687` (merge of `dev-next` `348209c3` and `dev` `0137be99`; the code of the gates is on it), debug profile. The `cargo xtask` gates ran on the earlier heads `9e0a0ccb` and the commits after it; the commits after those change only documents and `xtask/src/pcb_scene.rs`.
+
+- Tests: `cargo te` 1,676 passed, 0 failed (3 ignored); `cargo ti` 100 passed, 0 failed; `cargo to` 271 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.
+- `test_resolve_drivers.cpp` ported: `sch/connectivity/resolve_drivers_tests.rs`, 5 cases, 5 pass. The C++ cases configure the label connections from their text before `ResolveDrivers`; the graph configures them only after the first pass (KiCad does the same), so each case configures them and resolves again. No engine change.
+- BOM variants: the QA project `qa/data/cli/variants` is now a schematic input of `cli-jobs-compare`, and `sch export bom` has the sets `variant`, `variants-two` (with `${VARIANT}` in the output path) and `variants-no-placeholder`. `cli-jobs-compare "sch export bom" variants` 8 of 8 equal. Row `08-formats` BOM export: done.
+- `python-bom`: `cli-jobs-compare "python-bom"` 36 of 36 equal (12 schematics, 3 sets). The "29 different" of the older note is gone.
+- `pcb_render` in the jobset gate (commit `c44ae0b8` applied again): `cli-jobs-compare "pcb render"` 13 boards, 11 equal, 2 different. The gate now compares stdout without the `Reload time` and `Rendering time` lines. `jobset run` (oracle cache of the every-job cases rebuilt): 80 cases, 75 equal, 3 equal apart from the violation order, 2 different. All 4 differences are the same line: on `kit-dev-coldfire-xilinx_5213` and `One-Air-Max` Kelvin prints "Simplifying 2 copper layers" where `kicad-cli` prints "Simplify holes contours" next. Cause: `cli/pcb_render.rs` sets `opengl_copper_thickness` for the OpenGL picture, and KiCad's ray tracer does not print that line. The file belongs to lane views; not changed.
+- Item 6: `pcb-scene-compare api_kitchen_sink` 6 of 7 layers pass (`debug/examples/pcb_snap.exe` from `cargo to`). `B.Cu` fails: match 0.9846, IoU 0.9683, 3,596,043 px against 3,489,752, largest region 47.9 mm2 at (70.64, 131.73) mm. Zone fill territory (lane checks/zones); not in my scopes.
+- IDF `.idf` models, CFF fonts, embedded font loading: not done, with reason. No corpus board or footprint uses an `.idf` model, a CFF font or an embedded font (`(type font)`: 0 files), `kicad-cli` has no IDF export (no oracle), and this machine has no `.otf` font. The rules forbid code for a case that no file shows. The IDF export of boards without `.idf` models stays as it is; with such a model it stops with a message.
+- `legacy_pot` plot: stays with lane schematic (`MigrateSimModel`); no change in my scopes.
+- `kicad-cli version`: row set to done with the reason in `01-cli.md`.
+- Lane rule 23 note: the `jobset run` gate died once at 42 of 80 (20:05) with no cause in my log; I started it again. Build directory pruned to 4.1 GB first (old hashes of `deps` and old `incremental` folders); the next two builds failed once each with LNK1104 on proc-macro DLLs and passed on the repeat.
+
 ### 2026-11-20 18:55: tag `ok/output` set, 3D cuts, wire check, fuse, VRML substitution, BOM rule areas (model `claude-sonnet-5-5`)
 
 Every number below was measured on head `423ff315` (code identical to the tested merge `7c978108` of `dev-next` `216ff80c`; the commit after it changes documents only), debug profile.

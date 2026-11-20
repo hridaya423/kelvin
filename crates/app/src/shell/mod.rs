@@ -1118,6 +1118,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let inspected = s.commit_blurred(tx);
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);
+    s.reveal_library_row(tx);
     if std::mem::take(&mut s.ui.focus_properties)
         && let Some(first) = s.editable().into_iter().next()
     {
@@ -1343,7 +1344,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("layer-menu", |s| {
         s.set_view(View::Board);
-        layers_panel::layer_menu::open(s, [1180.0, 300.0]);
+        layers_panel::layer_menu::open(s, [110.0, 172.0]);
     }),
     ("nets-filtered", |s| {
         s.set_view(View::Board);

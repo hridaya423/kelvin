@@ -849,6 +849,9 @@ fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table(
     s.library_tables_add();
     let added = first;
     assert_eq!(s.library_tables_selected_key().map(|(row, _)| row), Some(format!("library-row-1-{added}")), "the new row is the row to scroll to and to type in");
+    assert!(s.library_tables.as_ref().unwrap().reveal, "adding a row, by any caller, asks the view to scroll to it");
+    s.reveal_library_row(&mut rune::Tx::default());
+    assert!(!s.library_tables.as_ref().unwrap().reveal, "the request is taken once");
     crate::library_tables::edit_of(&mut s, added, crate::library_tables::URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/extra.kicad_sym"));
     s.library_tables_ok();
     assert!(s.library_tables.is_some(), "a library without a nickname keeps the dialog open");

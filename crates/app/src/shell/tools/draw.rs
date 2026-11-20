@@ -207,8 +207,7 @@ fn draw(s: &mut State) -> Option<&mut Draw> {
 
 pub fn selected_zone(s: &State) -> Option<Kiid> {
     let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
-    let mut ids = s.selected.iter();
-    let (Some(&id), None) = (ids.next(), ids.next()) else { return None };
+    let [id] = s.shown_selection()[..] else { return None };
     board.zones.iter().any(|zone| zone.uuid == id && zone.teardrop_type == TeardropType::None).then_some(id)
 }
 

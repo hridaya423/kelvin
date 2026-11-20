@@ -2,7 +2,7 @@
 // utils/idftools/idf_outlines.cpp (IDF3_COMP_OUTLINE::readData and readProperties, BOARD_OUTLINE::readOutlines for a
 // component outline) and utils/idftools/idf_helpers.cpp (FetchIDFLine, GetIDFString).
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::pcb::export::idf_common::{compare_token, IdfOutline, IdfPoint, IdfSegment, IdfUnit, IDF_THOU_TO_MM, MIN_ANG};
@@ -19,15 +19,31 @@ impl fmt::Display for IdfError {
 impl std::error::Error for IdfError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CompType {
+pub enum CompType {
     Elec,
     Mech,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompOutline {
+    pub comp_type: CompType,
+    pub geometry: String,
+    pub part: String,
+    pub unit: IdfUnit,
     pub thickness: f64,
     pub outlines: Vec<IdfOutline>,
+    pub props: BTreeMap<String, String>,
+    pub comments: Vec<String>,
+}
+
+impl CompOutline {
+    pub fn uid(&self) -> String {
+        if self.geometry.is_empty() && self.part.is_empty() {
+            String::new()
+        } else {
+            format!("{}_{}", self.geometry, self.part)
+        }
+    }
 }
 
 struct Fetched {
@@ -246,8 +262,8 @@ fn read_outlines(lines: &mut Lines, unit: IdfUnit) -> Result<Vec<IdfOutline>, Id
     Err(IdfError("problems reading file (premature end of outline)".to_owned()))
 }
 
-fn read_properties(lines: &mut Lines) -> Result<(), IdfError> {
-    let mut names = BTreeSet::new();
+fn read_properties(lines: &mut Lines) -> Result<BTreeMap<String, String>, IdfError> {
+    let mut props = BTreeMap::new();
     let (mut token, mut quoted) = (String::new(), false);
     while let Some(line) = lines.fetch() {
         let iline = line.text.as_str();
@@ -263,7 +279,7 @@ fn read_properties(lines: &mut Lines) -> Result<(), IdfError> {
         }
         if ends_section(&token) {
             lines.rewind(line.pos);
-            return Ok(());
+            return Ok(props);
         }
         if !compare_token("PROP", &token) {
             return Err(invalid("expecting PROP or .END_ELECTRICAL", iline));
@@ -275,11 +291,11 @@ fn read_properties(lines: &mut Lines) -> Result<(), IdfError> {
         if !get_idf_string(iline, &mut token, &mut quoted, &mut idx) {
             return Err(invalid("no PROP value", iline));
         }
-        if !names.insert(name.clone()) {
+        if props.insert(name.clone(), token.clone()).is_some() {
             return Err(invalid(&format!("duplicate property name \"{name}\""), iline));
         }
     }
-    Ok(())
+    Ok(props)
 }
 
 fn read_data(lines: &mut Lines, header: &str) -> Result<CompOutline, IdfError> {
@@ -306,11 +322,12 @@ fn read_data(lines: &mut Lines, header: &str) -> Result<CompOutline, IdfError> {
     if !get_idf_string(iline, &mut token, &mut quoted, &mut idx) {
         return Err(invalid("no GEOMETRY NAME", iline));
     }
-    let geometry_empty = token.is_empty();
+    let geometry = token.clone();
     if !get_idf_string(iline, &mut token, &mut quoted, &mut idx) {
         return Err(invalid("no PART NAME", iline));
     }
-    if token.is_empty() && geometry_empty {
+    let part = token.clone();
+    if part.is_empty() && geometry.is_empty() {
         return Err(invalid("both GEOMETRY and PART names are empty", iline));
     }
     if !get_idf_string(iline, &mut token, &mut quoted, &mut idx) {
@@ -331,9 +348,7 @@ fn read_data(lines: &mut Lines, header: &str) -> Result<CompOutline, IdfError> {
         thickness *= IDF_THOU_TO_MM;
     }
     let outlines = read_outlines(lines, unit)?;
-    if comp_type == CompType::Elec {
-        read_properties(lines)?;
-    }
+    let props = if comp_type == CompType::Elec { read_properties(lines)? } else { BTreeMap::new() };
     let Some(line) = lines.fetch() else { return Err(IdfError("\n* invalid outline: COMPONENT OUTLINE\n* violation: premature end".to_owned())) };
     if line.comment {
         return Err(invalid("comment within section", &line.text));
@@ -341,19 +356,21 @@ fn read_data(lines: &mut Lines, header: &str) -> Result<CompOutline, IdfError> {
     match comp_type {
         CompType::Elec if !compare_token(".END_ELECTRICAL", &line.text) => Err(invalid("no .END_ELECTRICAL found", &line.text)),
         CompType::Mech if !compare_token(".END_MECHANICAL", &line.text) => Err(invalid("no .END_MECHANICAL found", &line.text)),
-        _ => Ok(CompOutline { thickness, outlines }),
+        _ => Ok(CompOutline { comp_type, geometry, part, unit, thickness, outlines, props, comments: Vec::new() }),
     }
 }
 
 pub fn read_component_outline(text: &str) -> Result<CompOutline, IdfError> {
     let mut lines = Lines::new(text);
+    let mut comments = Vec::new();
     loop {
         let Some(line) = lines.fetch() else { return Err(IdfError("\n* problems reading file".to_owned())) };
         if line.comment {
+            comments.push(line.text);
             continue;
         }
         if compare_token(".ELECTRICAL", &line.text) || compare_token(".MECHANICAL", &line.text) {
-            return read_data(&mut lines, &line.text);
+            return read_data(&mut lines, &line.text).map(|outline| CompOutline { comments, ..outline });
         }
         return Err(IdfError(format!("faulty IDF component definition\n* Expecting .ELECTRICAL or .MECHANICAL, got '{}'\n", line.text)));
     }

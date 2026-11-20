@@ -21,7 +21,7 @@ use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::model3d::cache::ModelCache;
 use crate::project::Project;
 
-use super::jobs::{ensure_path_exists, full_output_path, get_board, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
+use super::jobs::{ensure_path_exists, full_output_path, get_board, native, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use super::vrml::loaded_board;
 use super::{Reporter, Severity};
 
@@ -40,6 +40,7 @@ fn default_extension(format: Export3dFormat) -> &'static str {
 }
 
 pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
+    let started = std::time::Instant::now();
     let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
@@ -79,7 +80,23 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
         reporter.report(format!("Could not write {}\n", out_path.to_string_lossy()), Severity::Error);
         return ERR_UNKNOWN;
     }
+    reporter.report(format!("{} file '{}' created.\n", format_name(job.format), native(&out_path)), Severity::Action);
+    reporter.report(format!("\nExport time {:.3} s\n", started.elapsed().as_secs_f64()), Severity::Info);
     OK
+}
+
+fn format_name(format: Export3dFormat) -> &'static str {
+    match format {
+        Export3dFormat::Step => "STEP",
+        Export3dFormat::Stpz => "STPZ",
+        Export3dFormat::Brep => "BREP",
+        Export3dFormat::Xao => "XAO",
+        Export3dFormat::Glb => "Binary GLTF",
+        Export3dFormat::Ply => "PLY",
+        Export3dFormat::Stl => "STL",
+        Export3dFormat::U3d => "Universal 3D",
+        _ => "PDF",
+    }
 }
 
 const GENERATOR: &str = "KiCad 10.0.8-kelvin";

@@ -644,6 +644,7 @@ fn load(directory: &Path) -> Option<Run> {
 }
 
 const MASKED_LINES: &[(&str, &str)] = &[
+    ("3D export time", "Export time "),
     ("netlist date", "(date \""),
     ("netlist date", "<date>"),
     ("statistics report date", "- Date: "),

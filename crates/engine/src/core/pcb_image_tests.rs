@@ -17,6 +17,7 @@ fn png_header(width: u32, height: u32) -> Vec<u8> {
 fn a_reference_image_keeps_the_file_and_refuses_what_is_not_a_png() {
     let mut engine = board("reference-image", &footprint(""));
     let dir = engine.design().dir.clone();
+    std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("ref.png"), png_header(40, 20)).unwrap();
     std::fs::write(dir.join("ref.txt"), b"not a png").unwrap();
     let before = engine.design().render(DocId::Board);
@@ -32,6 +33,5 @@ fn a_reference_image_keeps_the_file_and_refuses_what_is_not_a_png() {
     }
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
-    let _ = std::fs::remove_file(dir.join("ref.png"));
-    let _ = std::fs::remove_file(dir.join("ref.txt"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

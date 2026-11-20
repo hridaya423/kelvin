@@ -63,6 +63,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 05:30, head `684eb6aa` (`ok/board`; `dev-next` merged, it holds `bc0c5165` and the DRC rules fixtures):
+
+- Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean; app 152 passed, 0 failed; engine library filtered to `route` 135 passed and to `layer_pair` 3 passed; `cargo xtask comments` 0 forbidden.
+- Two faults from the orchestrator's gate 4 are fixed. The size card button "Use custom values" is disabled, with the muted look, while a field shows an error, and Enter does nothing then (judged in `route-sizes-error`). The layer pair card shows the same-layer line once: the toast of `route.set_layer_pair` is dropped while the card is open, and KiCad's text "Warning: top and bottom layers are same." stays for the cycle key with no card open (judged in `route-pair-inner`).
+- Select Layer and Place Via (`tools/via_card.rs`) and the router right-click menu (`palette/menu.rs` `router_menu()`) are in: the entries of `ROUTER_TOOL::Init` in KiCad's order, a Track Corner Mode submenu with the check read from `RouteStep.corner_mode`. Judged: `route-menu`, `route-menu-corners`, `route-menu-sub`, `route-menu-corner-90` (a live right click, pick Track Corner Mode 90, the head ends in a right-angle corner). Notes in `router-board.md`.
+- Open in the menu: Continue Routing and Attempt Finish show without the `hasOtherEnd` test; Drag 45 and Drag Free are not built. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup after Shift+V.
+- Next: drawing tools (vias, dimensions, Bezier, text boxes, tables, Place Point), then the router leftovers.
+
 Report, 2026-11-20 04:20, head `30e05fac` (`ok/board`; `dev-next` merged at `1d37b5ca`, which holds the merge fix `5f8e58d4`):
 
 - Tests, release only, on this head: app `cargo test -j 4 --release -p kelvin-app` 152 passed, 0 failed; engine library, filtered to `route`, `layer_pair` and `project`: 197 passed, 0 failed. `cargo xtask comments`: 0 forbidden. The full engine, cli and xtask run was not repeated this round (the changes in the engine are the router session and the project settings).

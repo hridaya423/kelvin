@@ -151,6 +151,8 @@ mod route_tests;
 #[cfg(test)]
 mod sch_clipboard_tests;
 #[cfg(test)]
+mod sch_page_tests;
+#[cfg(test)]
 mod sch_import_tests;
 #[cfg(test)]
 mod sch_text_tests;

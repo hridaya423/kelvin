@@ -1,0 +1,36 @@
+use serde_json::json;
+
+use crate::sch::screen::PageType;
+
+use super::{Call, Engine};
+
+const ROOT: &str = "eeeeeeee-0000-4000-8000-0000000000ff";
+
+fn engine(name: &str) -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-page-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.kicad_sch");
+    std::fs::write(&file, format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n")).unwrap();
+    Engine::open(&file).unwrap()
+}
+
+fn apply(engine: &mut Engine, command: &str, args: serde_json::Value) {
+    engine.apply_batch(&[Call { command: command.to_string(), args }]).unwrap_or_else(|error| panic!("{command}: {error:?}"));
+}
+
+#[test]
+fn page_settings_and_the_root_page_number_change_and_undo_as_one_step_each() {
+    let mut engine = engine("settings");
+    apply(&mut engine, "schematic.set_page_settings", json!({ "paper": "A3", "portrait": true, "title": "Filter", "comment2": "checked" }));
+    let settings = engine.design().screen_settings(0);
+    assert_eq!((settings.page.kind, settings.page.portrait), (PageType::A3, true));
+    assert_eq!((settings.title_block.title.as_str(), settings.title_block.comments[1].as_str()), ("Filter", "checked"));
+    apply(&mut engine, "sheet.set_page_number", json!({ "page": "7" }));
+    assert_eq!(engine.design().schematic().hierarchy[0].page_number, "7");
+    engine.undo().unwrap();
+    assert_eq!(engine.design().schematic().hierarchy[0].page_number, "");
+    engine.undo().unwrap();
+    let settings = engine.design().screen_settings(0);
+    assert_eq!((settings.page.kind, settings.title_block.title.as_str()), (PageType::A4, ""));
+}

@@ -47,6 +47,12 @@ pub enum Kind {
     Sheet,
     SheetPin,
     BusEntry,
+    Bezier,
+    TextBox,
+    Table,
+    RuleArea,
+    Image,
+    ClassLabel,
 }
 
 pub struct Placing {
@@ -76,6 +82,12 @@ impl Kind {
             Kind::Sheet => Action::DrawSheet,
             Kind::SheetPin => Action::PlaceSheetPin,
             Kind::BusEntry => Action::PlaceBusEntry,
+            Kind::Bezier => Action::DrawBezier,
+            Kind::TextBox => Action::DrawTextBox,
+            Kind::Table => Action::DrawTable,
+            Kind::RuleArea => Action::DrawRuleArea,
+            Kind::Image => Action::PlaceImage,
+            Kind::ClassLabel => Action::PlaceClassLabel,
         }
     }
 
@@ -91,7 +103,7 @@ impl Kind {
     fn grid(self) -> &'static str {
         match self {
             Kind::Wire | Kind::Bus | Kind::Junction => "wires",
-            Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc => "graphics",
+            Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::TextBox | Kind::Table | Kind::RuleArea | Kind::Image => "graphics",
             Kind::Text => "text",
             Kind::BusEntry => "wires",
             _ => "connectable",
@@ -100,8 +112,9 @@ impl Kind {
 
     fn corners(self) -> Option<usize> {
         match self {
-            Kind::Rectangle | Kind::Circle | Kind::Sheet => Some(2),
+            Kind::Rectangle | Kind::Circle | Kind::Sheet | Kind::TextBox | Kind::Table => Some(2),
             Kind::Arc => Some(3),
+            Kind::Bezier => Some(4),
             _ => None,
         }
     }
@@ -111,6 +124,7 @@ impl Kind {
             Kind::Label => Some("label"),
             Kind::GlobalLabel => Some("global_label"),
             Kind::HierLabel => Some("hierarchical_label"),
+            Kind::ClassLabel => Some("netclass_flag"),
             _ => None,
         }
     }
@@ -184,6 +198,13 @@ impl Draw {
             (Kind::Circle, true) => "click a point on the circle",
             (Kind::Arc, false) => "click the start",
             (Kind::Arc, true) => "click the next point of the arc",
+            (Kind::Bezier, false) => "click the start of the curve",
+            (Kind::Bezier, true) => "click the two control points, then the end",
+            (Kind::TextBox | Kind::Table, false) => "click the first corner",
+            (Kind::TextBox | Kind::Table, true) => "click the opposite corner",
+            (Kind::RuleArea, false) => "click the first corner",
+            (Kind::RuleArea, true) => "click the next corner; double-click or Enter closes the area",
+            (Kind::Image, _) => "click where the centre of the image goes",
             (Kind::NoConnect, _) => "click a pin to place a no-connect flag",
             _ => "click where the label goes",
         };
@@ -333,6 +354,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     match d.phase {
         Phase::Down => press(s, kind, at, tx),
         Phase::Up if !d.cancelled() && kind.corners() == Some(2) && d.dx.hypot(d.dy) > 4.0 && draw(s).is_some_and(|t| t.corners.len() == 1) => press(s, kind, at, tx),
+        Phase::Up if !d.cancelled() && d.clicks >= 2 && kind == Kind::RuleArea => finish_polygon(s),
         Phase::Up if !d.cancelled() && d.clicks >= 2 && kind.chain().is_some() => {
             if let Some(draw) = draw(s) {
                 draw.follow(at);
@@ -344,6 +366,14 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 }
 
 fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
+    if kind == Kind::RuleArea {
+        if let Some(d) = draw(s)
+            && d.corners.last() != Some(&at)
+        {
+            d.corners.push(at);
+        }
+        return;
+    }
     if let Some(count) = kind.corners() {
         let Some(d) = draw(s) else { return };
         if d.corners.last() != Some(&at) {
@@ -391,6 +421,13 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         sheet_pin(s, at);
         return;
     }
+    if kind == Kind::Image {
+        s.open_symbol_form("image.add", tx);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.preset_point("at", nm(at));
+        }
+        return;
+    }
     if kind == Kind::BusEntry {
         let direction = draw(s).map_or(ENTRIES[0], |d| ENTRIES[d.entry]);
         s.engine_call(Call { command: "bus_entry.add".into(), args: json!({ "document": document, "at": nm(at), "direction": direction }) });
@@ -425,6 +462,18 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
         }
         return;
     }
+    if kind == Kind::TextBox {
+        s.open_symbol_form("text_box.add", tx);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.preset_point("start", nm(corners[0]));
+            form.preset_point("end", nm(corners[1]));
+        }
+        return;
+    }
+    if kind == Kind::Table {
+        s.engine_call(Call { command: "table.add".into(), args: json!({ "document": document, "start": nm(corners[0]), "end": nm(corners[1]) }) });
+        return;
+    }
     commit_shape(s, kind, corners, &document);
 }
 
@@ -432,6 +481,7 @@ fn commit_shape(s: &mut State, kind: Kind, corners: Vec<V2>, document: &str) {
     let name = match kind {
         Kind::Rectangle => "rectangle",
         Kind::Circle => "circle",
+        Kind::Bezier => "bezier",
         _ => "arc",
     };
     let points: Vec<[i64; 2]> = corners.into_iter().map(nm).collect();
@@ -722,8 +772,23 @@ fn finish(s: &mut State) {
     s.engine_call(Call { command: command.into(), args: json!({ "document": document, "points": points }) });
 }
 
+fn finish_polygon(s: &mut State) {
+    let Some(d) = draw(s) else { return };
+    let corners = std::mem::take(&mut d.corners);
+    let Some(document) = sheet_of(s).0 else { return };
+    if corners.len() < 3 {
+        return;
+    }
+    let points: Vec<[i64; 2]> = corners.into_iter().map(nm).collect();
+    s.engine_call(Call { command: "rule_area.add".into(), args: json!({ "document": document, "points": points }) });
+}
+
 pub fn on_key(s: &mut State, key: &Key) -> bool {
     let Some(d) = draw(s) else { return false };
+    if d.kind == Kind::RuleArea && matches!(key, Key::Enter | Key::End) && d.drawing() {
+        finish_polygon(s);
+        return true;
+    }
     if !matches!(key, Key::Enter | Key::End) || !d.drawing() {
         return false;
     }
@@ -826,7 +891,25 @@ fn preview(s: &State, d: &Draw, cursor: V2) -> Shape {
             let end = screen(s, V2::new(cursor.x + dx * BUS_ENTRY, cursor.y + dy * BUS_ENTRY));
             shape = shape.line(p, end, width, LineCap::Round, color);
         }
-        Kind::Rectangle | Kind::Sheet => {
+        Kind::Bezier => {
+            let mut controls: Vec<V2> = d.corners.clone();
+            controls.push(cursor);
+            shape = shape.stroke_with(controls.iter().map(|&q| screen(s, q)).collect::<Vec<_>>(), false, 1.0, LineCap::Round, s.theme.c.ink_muted);
+            if let [a, b, c, e] = controls.as_slice() {
+                let at = |t: f64| {
+                    let u = 1.0 - t;
+                    let mix = |f: fn(&V2) -> i32| u.powi(3) * f64::from(f(a)) + 3.0 * u * u * t * f64::from(f(b)) + 3.0 * u * t * t * f64::from(f(c)) + t.powi(3) * f64::from(f(e));
+                    screen(s, V2::new(mix(|q| q.x).round() as i32, mix(|q| q.y).round() as i32))
+                };
+                shape = shape.stroke_with((0..=48).map(|k| at(f64::from(k) / 48.0)).collect::<Vec<_>>(), false, width, LineCap::Round, color);
+            }
+        }
+        Kind::RuleArea => {
+            let mut outline: Vec<V2> = d.corners.clone();
+            outline.push(cursor);
+            shape = shape.stroke_with(outline.iter().map(|&q| screen(s, q)).collect::<Vec<_>>(), outline.len() > 2, width, LineCap::Round, color);
+        }
+        Kind::Rectangle | Kind::Sheet | Kind::TextBox | Kind::Table => {
             if let [first] = d.corners.as_slice() {
                 let corners = [*first, V2::new(cursor.x, first.y), cursor, V2::new(first.x, cursor.y)];
                 shape = shape.stroke_with(corners.iter().map(|&q| screen(s, q)).collect::<Vec<_>>(), true, width, LineCap::Round, color);
@@ -1054,6 +1137,48 @@ mod tests {
         assert!(after.iter().any(|item| matches!(item, SchItem::BusEntry(_))));
         s.history_apply(false).unwrap();
         assert_eq!(items(&s).len(), before);
+    }
+
+    #[test]
+    fn a_rule_area_a_bezier_and_a_table_are_one_item_each_and_the_image_and_flag_tools_open_their_forms() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let document = sheet_of(&s).0.unwrap();
+        let kinds = |s: &State| {
+            let mut found = (0, 0, 0);
+            for item in items(s) {
+                match item {
+                    SchItem::RuleArea(_) => found.0 += 1,
+                    SchItem::Table(_) => found.1 += 1,
+                    SchItem::Shape(shape) if shape.kind == kelvin_engine::sch::shape::ShapeKind::Bezier => found.2 += 1,
+                    _ => {}
+                }
+            }
+            found
+        };
+        let before = kinds(&s);
+        s.run(Action::DrawRuleArea);
+        assert_eq!(draw(&mut s).map(|d| d.kind), Some(Kind::RuleArea));
+        draw(&mut s).unwrap().corners = vec![v(600_000, 600_000), v(800_000, 600_000), v(800_000, 800_000)];
+        finish_polygon(&mut s);
+        s.run(Action::DrawBezier);
+        commit_shape(&mut s, Kind::Bezier, vec![v(100_000, 900_000), v(150_000, 800_000), v(200_000, 1_000_000), v(250_000, 900_000)], &document);
+        s.run(Action::DrawTable);
+        draw(&mut s).unwrap().corners = vec![v(1_000_000, 100_000), v(1_300_000, 160_000)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        let after = kinds(&s);
+        assert_eq!((after.0 - before.0, after.1 - before.1, after.2 - before.2), (1, 1, 1));
+        for kind in [Kind::Image, Kind::TextBox, Kind::ClassLabel] {
+            s.palette.form = None;
+            s.run(kind.action());
+            if kind == Kind::TextBox {
+                draw(&mut s).unwrap().corners = vec![v(100_000, 100_000), v(200_000, 150_000)];
+                finish_corners(&mut s, &mut rune::Tx::default());
+            } else {
+                place(&mut s, kind, v(300_000, 300_000), &mut rune::Tx::default());
+            }
+            assert!(s.palette.form.is_some(), "{kind:?} opens its form");
+        }
     }
 
     #[test]

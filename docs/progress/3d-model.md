@@ -314,6 +314,48 @@ is the child), and equal placements of one shell are kept once. Test
 `a_solid_behind_a_plain_representation_relationship_takes_the_placement_of_its_parent`. Models whose parts were misplaced
 by this are not counted yet; the full-library run compares the triangle totals (19,007,968 before).
 
+### Spikes across the coil winding (2026-11-20 14:20, orders of 09:50 and 12:35)
+
+Step one of the order of 09:50 (a face whose mesh disagrees with its boundary is not shown) is in `step/mod.rs`
+(`add_shell`). Three checks run on every triangulated face, after `robust_triangulation` and after the fill:
+
+- Chord check (`has_folded_triangle`): for each triangle edge of a face on a curved surface, the surface point at the mean of
+  the two parameters must lie within 20 tolerances of the midpoint of the edge, or within one edge length of it. A flat face is
+  exempt. Face `#8247` of `L_Wurth_WE-HCFT-3521.step` (609 triangles, deviation 14 edge lengths) fails it. Fixture
+  `coil_strip_face.step`, test `a_helical_strip_whose_triangles_cut_across_its_surface_is_left_out_instead_of_drawn_as_spikes`.
+  A limit of one quarter of the edge length was too tight: it also removed the LairdTech face of `unclamped_face.step`, whose
+  coarse mesh has chords of 0.27 edge lengths.
+- Extent of the shell (`Extent::holds`): the mesh must stay within one diameter of the box of the vertices of the shell and
+  of its closed edges (full circles). The first version used vertices only; gate 9 lost six round parts
+  (`Battery_CR1225`, five `Mounting_Wuerth_WA-SMST-*`) because a full circle has one vertex. Samples of open edges are not
+  counted: a blown-up face (`blown_up_face.step`) owns open edges that run 600 mm away and would widen the box.
+- Box of the face (`Extent::encloses`): the diameter of the mesh must not exceed 1.2 times the diameter of the box of the
+  samples of the edges of the face, plus 10 tolerances.
+
+Picture (`D:/kelvin/views/coil-test/coil-reach-top.png`, 1000 x 700, `--background opaque`, against
+`kc/coil-kc.png`): the copper spikes of the earlier picture (`coil-top3.png`) are gone. Two large grey triangles remain over
+the centre column. They are face `#8620`, a flat polygon at z = 4.2 mm (34 triangles). The area of its mesh equals the area
+of its boundary (checked for all 484 faces of the model: no flat face disagrees), so it is correct geometry, which `kicad-cli`
+hides below the copper. The winding itself is still missing: faces `#8246` and `#8248` (rational B-spline strips) are left
+out by the guard, `#8247` by the chord check. Faces `#8384` and `#8516` (cylinder, 65 triangles, three and a half turns)
+are triangulated by `truck` and drawn, but I could not see them in the picture; not explained.
+
+Step two (`step/unroll.rs`, commit `1235953d`): a face on a cylinder or cone whose boundary winds round the axis is
+triangulated in slabs. The parameter `u` of the boundary points is unwrapped along the loop, the polygon is clipped to slabs
+of 15 degrees, each slab is triangulated with the earcut port, the corners are lifted with `surface.subs`, and each triangle is
+wound with the surface normal and the sense of the face. `winds_round` sends such a face here instead of to `truck`. It does
+not reach the Wurth strips: for `#8384` and `#8516` (514 boundary points) the unwrapped loop ends at `u = -2 pi` where it
+started at `u = 0`, and `parameter_polygon` refuses a loop that does not close within half a period. Test
+`a_strip_that_winds_around_a_cylinder_is_triangulated_in_slabs_of_its_unrolled_surface` is `#[ignore]`d for this reason.
+Next step: print `u` along the boundary of `#8384` edge by edge. Either one edge jumps by a period at the seam (then the
+unwrapping must follow the curve parameter, not the projection), or the loop truly encircles the axis (then the face is a
+band, and the polygon must be cut open at the seam first).
+
+Background of `pcb render` (order of 09:50, item 2): the picture of the orchestrator is white because the default
+background of both renderers is transparent for PNG; a viewer that shows the alpha channel on white gives a white picture.
+`--background opaque` gives the gradient in both: the corner pixel is (203, 203, 229) in Kelvin and (203, 203, 228) in
+`kicad-cli`. No correction in Kelvin is needed; the difference of one level in blue is not investigated.
+
 ## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
 
 Question: can a pure-Rust reader replace a binding to OpenCASCADE for the STEP models of KiCad's libraries? Candidate: the `truck` crates (`truck-stepio` 0.3.0 with `ruststep` 0.4.0, `truck-meshalgo` 0.4.0 for the tessellation). All are Apache-2.0, which is compatible with GPL-3.0-or-later. No dependency was added to the workspace: the scratch crate is `D:/kelvin/views/stepeval` (its own lock file and build directory, removed after the run). The harness parses the file, builds each shell, tessellates it with the tolerance of the crate's own `step-to-mesh` example (0.001 of the diameter) and prints the measures; each file runs in its own process with a limit of 120 s. Release build, the Intel UHD 770 machine (CPU only).

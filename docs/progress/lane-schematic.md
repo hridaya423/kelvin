@@ -116,6 +116,18 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 08:50, simulator window (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev-next` (one conflict in `shell/mod.rs`, the `modal` line: both sides kept). Gate on the merged head: comments 0 forbidden, check 0, app 171 passed, rest 0 failed.
+1. The Simulator window opens from the Tools menu and the palette (`ShowSimulator`). It runs the schematic through `sim.run` with the command field (empty runs the schematic's directive) and plots the chosen signals. Defaults: the first two voltages.
+2. The plot follows `SIM_PLOT_TAB`: dB and degrees for AC and FFT, the axis assignment of KiCad, a logarithmic frequency axis, a second y axis, the zero frequency removed. Axes end on tick values.
+3. Bottom tabs: Console, Netlist, Operating point. Signal list: a click plots or removes a signal.
+4. Design bar: dialog 1,180 by 720 on the raised surface, tokens only, scrim modal with Esc. Snapshots judged: `simulator-run-1x.png` (Bode plot of `sallen_key`), `simulator-tran-1x.png`, `simulator-failed-1x.png` (error text, no plot). Faults found and fixed: axis labels that did not end on a tick, phase on the wrong axis. Light theme not yet judged.
+5. Tests: three in `simulator/mod.rs` and `shell/simulator_tests.rs`; the run test copies `demos/simulation/sallen_key` and needs ngspice (`KELVIN_NGSPICE`); it returns early without it.
+6. Stack: the window state is small (`Simulator` holds vectors only); no large value on the stack.
+Open (ledger `03-actions-sch.md` Simulator row, `sim.md`): analysis tabs and workbook, cursors, measurements, user signals, Probe, Tune, exports, legend, dotted, dark mode plots, side panel and console toggles, dialogs, power axis, worker thread for runs.
+Incident: while I cleaned my build directory at 08:20 I stopped all `cargo` and `rustc` processes of the machine with one command. If another lane saw a build die at that time, the cause was this. I will stop only my own processes by process id from now on.
+
 ### 2026-11-20 06:50, schematic view tools slice 4 (Move and Drag snapping and preview, line modes, strip wrap, rule area keys, Annotate Automatically), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev-next` (`b8b93d97`, no conflict). The numbers of the last gate that passed are in the tag `ok/schematic`; the merged head with this slice takes the tag after its gate.

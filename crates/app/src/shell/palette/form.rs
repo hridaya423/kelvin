@@ -41,6 +41,7 @@ pub struct Field {
 
 pub struct Pick {
     pub value: String,
+    pub label: String,
     pub color: Option<Color>,
 }
 
@@ -344,7 +345,7 @@ impl Form {
                     Picker::None => {}
                     Picker::Layer(any) => {
                         field.pick_empty = any;
-                        field.picks = s.doc.layers.iter().map(|layer| Pick { value: layer.name.clone(), color: Some(s.layer_color(layer.id)) }).collect();
+                        field.picks = s.doc.layers.iter().map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) }).collect();
                     }
                     Picker::Copper(stay) => {
                         field.pick_empty = stay;
@@ -353,12 +354,23 @@ impl Form {
                             .layers
                             .iter()
                             .filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0)))
-                            .map(|layer| Pick { value: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
+                            .map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
                             .collect();
+                    }
+                    Picker::Net(any) => {
+                        field.pick_empty = any;
+                        let mut nets: Vec<_> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).collect();
+                        nets.sort_by_key(|net| net.label().to_lowercase());
+                        field.picks = nets.into_iter().map(|net| Pick { value: net.name.clone(), label: net.label(), color: None }).collect();
+                    }
+                    Picker::NetClass(any) => {
+                        field.pick_empty = any;
+                        let classes: std::collections::BTreeSet<_> = s.doc.nets.iter().map(|net| net.class.clone()).collect();
+                        field.picks = classes.into_iter().map(|class| Pick { label: class.clone(), value: class, color: None }).collect();
                     }
                     Picker::Font(none) => {
                         field.pick_empty = none;
-                        field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { value, color: None }).collect();
+                        field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { label: value.clone(), value, color: None }).collect();
                     }
                 }
                 let first = if control.def.default.is_some() { field.placeholder(units) } else { String::new() };
@@ -796,7 +808,7 @@ fn picker_chip(key: String, label: &str, color: Option<Color>, on: bool, c: &Col
 fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, c: &Colors) -> El {
     let name = field.def.name;
     let needle = edit.text.trim().to_lowercase();
-    let matching: Vec<(usize, &Pick)> = field.picks.iter().enumerate().filter(|(_, pick)| needle.is_empty() || pick.value.to_lowercase().contains(&needle)).collect();
+    let matching: Vec<(usize, &Pick)> = field.picks.iter().enumerate().filter(|(_, pick)| needle.is_empty() || pick.label.to_lowercase().contains(&needle)).collect();
     let more = matching.len().saturating_sub(PICKS_SHOWN);
     let set = move |value: String| {
         move |s: &mut State| {
@@ -807,7 +819,7 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, c: &Col
         }
     };
     let empty = picker_chip(format!("pick-{name}-none"), field.pick_empty, None, edit.text.is_empty(), c).on_press(set(String::new()));
-    let chips = matching.into_iter().take(PICKS_SHOWN).map(|(at, pick)| picker_chip(format!("pick-{name}-{at}"), &pick.value, pick.color, edit.text == pick.value, c).on_press(set(pick.value.clone())));
+    let chips = matching.into_iter().take(PICKS_SHOWN).map(|(at, pick)| picker_chip(format!("pick-{name}-{at}"), &pick.label, pick.color, edit.text == pick.value, c).on_press(set(pick.value.clone())));
     let tail = (more > 0).then(|| text(format!("{more} more: type to narrow")).font(ty::LABEL).color(c.ink_muted));
     col().gap(6.0).grow(1.0).min_w(0.0).child(input).child(row().flex_wrap().gap(6.0).items_center().child(empty).children(chips).children(tail))
 }

@@ -4,8 +4,13 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::core::{ArgDef, ArgKind, Args, CommandError, Engine};
+use crate::geom::V2;
+use crate::sch::common::unescape_string;
+use crate::sch::connectivity::items::{ItemType, test_segment_hit};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_with};
+use crate::sch::netlist::spice::{SpiceExporter, convert_to_spice_markup};
 use crate::sch::netlist::with_loaded;
+use crate::sim::generator::SpiceGenerator;
 
 use super::frame::{OpPoint, Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
 use super::measure::RunExtras;
@@ -40,6 +45,12 @@ pub const RUN_ARGS: [ArgDef; 5] = [
     SIM_ARGS[2],
     ArgDef::new("signals", ArgKind::Texts, "Signals as sim.signals names them; each comes back in `traces` from the same run."),
     ArgDef::new("ngspice", ArgKind::Text, "The ngspice program to run. Without it: the KELVIN_NGSPICE variable, the folders beside the application, then the PATH."),
+];
+
+pub const PROBE_ARGS: [ArgDef; 3] = [
+    ArgDef::new("x", ArgKind::Integer, "The pointer position on the sheet, in sheet units of 100 nm.").required(),
+    ArgDef::new("y", ArgKind::Integer, "The pointer position on the sheet, in sheet units of 100 nm.").required(),
+    ArgDef::new("threshold", ArgKind::Integer, "The distance in sheet units within which a wire or pin is hit.").default("0"),
 ];
 
 pub const NGSPICE_ARGS: [ArgDef; 1] = [ArgDef::new("path", ArgKind::Text, "A path to try. Without it: the places that sim.run searches.")];
@@ -79,6 +90,41 @@ fn csv_of(simulation: &Simulation, signals: &[String]) -> Option<String> {
         traces.insert(trace_id(&vector, data.trace_type), data);
     }
     export_csv(&simulation.results.get_x_axis(simulation.sim_type), &traces)
+}
+
+pub fn sim_probe(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let loaded = loaded_schematic(engine)?;
+    let point = V2::new(args.int("x") as i32, args.int("y") as i32);
+    let threshold = args.int("threshold") as i32;
+    let screen = loaded.schematic.top_levels[0].screen;
+    let found = with_loaded(&loaded, |netlist| {
+        let items = &netlist.graph.table.items;
+        let pin = items.iter().find(|item| item.screen == screen && item.ty == ItemType::Pin && item.position().x.abs_diff(point.x) as i32 <= threshold && item.position().y.abs_diff(point.y) as i32 <= threshold);
+        if let Some(pin) = pin {
+            let symbol = netlist.design.symbol(pin.screen, pin.index);
+            let reference = netlist.design.symbol_ref(pin.screen, symbol, 0, false);
+            let number = pin.pin.as_ref().and_then(|data| data.lib.as_ref()).map(|lib| lib.number.clone()).unwrap_or_default();
+            let mut exporter = SpiceExporter::new(netlist, false);
+            exporter.circuit_netlist(".op", 0);
+            let signal = exporter.items().iter().find(|(item, _)| item.ref_name == reference).and_then(|(item, model)| {
+                let names = SpiceGenerator::new(model).current_names(item);
+                match names.len() {
+                    0 => None,
+                    1 => names.into_iter().next(),
+                    _ => model.find_model_pin_index(&number).and_then(|index| names.into_iter().nth(index)),
+                }
+            });
+            return Ok(json!({ "kind": "current", "signal": signal, "reference": reference }));
+        }
+        let wire = items.iter().position(|item| {
+            item.screen == screen && matches!(item.ty, ItemType::Wire | ItemType::Junction) && test_segment_hit(point, item.start, item.end, threshold + item.pen_width / 2)
+        });
+        let net = wire.and_then(|id| netlist.graph.subgraph_for_item(id)).map(|sg| convert_to_spice_markup(&unescape_string(&netlist.graph.subgraph_net_name(sg))));
+        let signal = net.filter(|net| net != "GND" && net != "0").map(|net| format!("V({net})"));
+        Ok(json!({ "kind": "voltage", "signal": signal }))
+    })
+    .map_err(CommandError::Refused)?;
+    Ok(found)
 }
 
 pub fn sim_ngspice(_: &Engine, args: &Args) -> Result<Value, CommandError> {

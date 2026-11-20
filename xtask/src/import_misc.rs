@@ -90,7 +90,7 @@ fn violations(report: &str) -> Vec<Violation> {
 fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("import-misc").join(LEGACY_SCHEMATIC);
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
-    let work = oracle_root.join("work");
+    let work = oracle_root.join(format!("work-{}", std::process::id()));
     let mut tally: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let (mut reports, mut roots) = (Vec::new(), 0);
     for root in legacy_schematic_roots() {

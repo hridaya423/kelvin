@@ -698,6 +698,18 @@ fn add_bezier_keeps_the_control_points() {
 }
 
 #[test]
+fn add_point_places_a_default_size_point_on_the_layer() {
+    let mut engine = board("point", &footprint(""));
+    let before = engine.design().render(DocId::Board);
+    engine.apply_batch(&[call("board.add_point", json!({ "layer": "Cmts.User", "at": [3_000_000, 4_000_000] }))]).unwrap();
+    let point = engine.design().pcb().points.last().unwrap().clone();
+    assert_eq!((point.pos, point.size, point.locked), (V2::new(3_000_000, 4_000_000), 1_000_000, false));
+    assert!(engine.apply_batch(&[call("board.add_point", json!({ "layer": "Nope", "at": [0, 0] }))]).is_err());
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn zone_cutout_and_similar_zone_derive_from_a_source_zone() {
     let zone_id = "cccccccc-0000-4000-8000-000000000050";
     let zone = filled_zone("N3", "F.Cu", 20, zone_id).replace("(uuid ", "(name \"GND\") (priority 2) (uuid ");
@@ -1135,4 +1147,35 @@ fn swap_layers_moves_tracks_zones_and_drawings_of_the_board_between_copper_layer
     assert!(engine.apply_batch(&[call("board.swap_layers", json!({ "map": { "In1.Cu": "F.Cu" } }))]).is_err(), "a layer that the board does not have is refused");
     engine.undo().unwrap();
     assert_eq!(layers(&engine), before);
+}
+
+#[test]
+fn edit_tracks_and_vias_sets_widths_and_via_sizes_by_scope_and_filter() {
+    let via = "(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"N1\") (uuid \"cccccccc-0000-4000-8000-000000000061\"))";
+    let second = "(segment (start 0 1) (end 10 1) (width 0.3) (layer \"B.Cu\") (net \"N1\") (uuid \"cccccccc-0000-4000-8000-000000000062\"))";
+    let mut engine = board("global-tracks", &footprint(""));
+    for item in [track(), via.to_string(), second.to_string()] {
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": item }))]).unwrap();
+    }
+    let state = |engine: &Engine| {
+        let board = engine.design().pcb();
+        let width = |at: usize| match &board.tracks[at] {
+            BoardTrack::Track(track) => (track.width, track.layer),
+            BoardTrack::Via(_) => panic!("a track"),
+        };
+        let BoardTrack::Via(via) = &board.tracks[1] else { panic!("a via") };
+        (width(0), width(2), via.padstack.copper_layer(crate::pcb::layer::F_CU).shape.size.x, via.padstack.drill.size.x, via.padstack.unconnected_layer_mode)
+    };
+    let run = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board.edit_tracks_and_vias", args)]);
+    run(&mut engine, json!({ "tracks": true, "through_vias": false, "filter_track_width": 250_000, "track_width": 400_000 })).unwrap();
+    let after = state(&engine);
+    assert_eq!((after.0.0, after.1.0, after.2), (400_000, 300_000, 800_000), "only the track of the filtered width changed");
+    run(&mut engine, json!({ "tracks": false, "via_diameter": 700_000, "via_drill": 350_000, "annular_rings": "start_and_end_only" })).unwrap();
+    let after = state(&engine);
+    assert_eq!((after.2, after.3, after.4), (700_000, 350_000, crate::pcb::padstack::UnconnectedLayerMode::StartEndOnly));
+    run(&mut engine, json!({ "through_vias": false, "filter_layer": "B.Cu", "track_width": 500_000, "layer": "F.Cu" })).unwrap();
+    let after = state(&engine);
+    assert_eq!((after.1, after.0.1), ((500_000, crate::pcb::layer::F_CU), crate::pcb::layer::F_CU), "the B.Cu track changed and moved to F.Cu");
+    assert!(run(&mut engine, json!({ "filter_net": "NOPE" })).is_err());
+    assert!(run(&mut engine, json!({ "layer": "F.SilkS" })).is_err(), "a track moves to a copper layer only");
 }

@@ -1,6 +1,7 @@
 mod create_array;
 mod delete_items;
 mod edit_text_and_graphics;
+mod edit_tracks_and_vias;
 mod footprint_properties;
 mod move_exact;
 mod outset;
@@ -13,6 +14,7 @@ use super::Dialog;
 pub use create_array::CREATE_ARRAY;
 pub use delete_items::DELETE_ITEMS;
 pub use edit_text_and_graphics::EDIT_TEXT_AND_GRAPHICS;
+pub use edit_tracks_and_vias::EDIT_TRACKS_AND_VIAS;
 pub use footprint_properties::FOOTPRINT_PROPERTIES;
 pub use move_exact::MOVE_EXACT;
 pub use outset::OUTSET;
@@ -20,7 +22,7 @@ pub use push_pad::PUSH_PAD;
 pub use swap_layers::SWAP_LAYERS;
 pub use update_pcb::UPDATE_PCB;
 
-pub static DIALOGS: [&Dialog; 9] = [&MOVE_EXACT, &CREATE_ARRAY, &OUTSET, &PUSH_PAD, &UPDATE_PCB, &FOOTPRINT_PROPERTIES, &EDIT_TEXT_AND_GRAPHICS, &DELETE_ITEMS, &SWAP_LAYERS];
+pub static DIALOGS: [&Dialog; 10] = [&MOVE_EXACT, &CREATE_ARRAY, &OUTSET, &PUSH_PAD, &UPDATE_PCB, &FOOTPRINT_PROPERTIES, &EDIT_TEXT_AND_GRAPHICS, &DELETE_ITEMS, &SWAP_LAYERS, &EDIT_TRACKS_AND_VIAS];
 
 const LENGTH: &str = "A length in nanometres.";
 const ANGLE: &str = "An angle in degrees.";

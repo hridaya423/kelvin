@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use kelvin_engine::core::Engine;
+use kelvin_engine::core::graphics_defaults;
 use kelvin_engine::drawing_sheet::Clock;
 use kelvin_engine::font::strings::{expand_text_vars, ExpandFlags};
 use kelvin_engine::kiid::Kiid;
@@ -22,6 +23,7 @@ use crate::board::{pack_layer_set, BoardCtx};
 use crate::common::expand_environment;
 use crate::enums::{kicad_t_from_proto, layer_from_proto, layer_to_proto, KicadT};
 use crate::kiapi::board::commands as bc;
+use crate::kiapi::board::{BoardLayerClass, BoardLayerGraphicsDefaults, GraphicsDefaults};
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
@@ -236,6 +238,34 @@ impl PcbHandler {
     pub(super) fn handle_get_current_variant(&self, engine: &Engine, request: &cmd::GetCurrentVariant) -> Result<cmd::CurrentVariantResponse, ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
         Ok(cmd::CurrentVariantResponse { name: None })
+    }
+
+    pub(super) fn handle_get_graphics_defaults(&self, engine: &Engine, request: &bc::GetGraphicsDefaults) -> Result<bc::GraphicsDefaultsResponse, ApiResponseStatus> {
+        validate_document(engine, request.board.as_ref())?;
+        let classes = [
+            BoardLayerClass::BlcSilkscreen,
+            BoardLayerClass::BlcCopper,
+            BoardLayerClass::BlcEdges,
+            BoardLayerClass::BlcCourtyard,
+            BoardLayerClass::BlcFabrication,
+            BoardLayerClass::BlcOther,
+        ];
+        let layers = classes
+            .into_iter()
+            .zip(graphics_defaults(engine.project.as_ref()))
+            .map(|(class, defaults)| BoardLayerGraphicsDefaults {
+                layer: class as i32,
+                line_thickness: Some(ct::Distance { value_nm: i64::from(defaults.line_thickness) }),
+                text: Some(ct::TextAttributes {
+                    size: Some(ct::Vector2 { x_nm: i64::from(defaults.text_size.x), y_nm: i64::from(defaults.text_size.y) }),
+                    stroke_width: Some(ct::Distance { value_nm: i64::from(defaults.text_thickness) }),
+                    italic: defaults.text_italic,
+                    keep_upright: defaults.text_upright,
+                    ..Default::default()
+                }),
+            })
+            .collect();
+        Ok(bc::GraphicsDefaultsResponse { defaults: Some(GraphicsDefaults { layers }) })
     }
 
     pub(super) fn handle_expand_text_variables(&self, engine: &Engine, request: &cmd::ExpandTextVariables) -> Result<cmd::ExpandTextVariablesResponse, ApiResponseStatus> {

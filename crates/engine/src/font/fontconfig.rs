@@ -66,8 +66,9 @@ fn database(embedded_files: &[PathBuf]) -> std::sync::MutexGuard<'static, (fontd
     guard
 }
 
-pub fn add_font_files(embedded_files: &[PathBuf]) {
-    drop(database(embedded_files));
+pub fn add_font_files(embedded_files: &[PathBuf]) -> bool {
+    let known = database(&[]).1.len();
+    database(embedded_files).1.len() > known
 }
 
 fn normalised(name: &str) -> String {

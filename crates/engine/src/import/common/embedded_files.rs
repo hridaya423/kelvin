@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::font::fontconfig::add_font_files;
+use crate::font::add_font_files;
 use crate::geom::mmh3_hash::Mmh3Hash;
 use crate::project::backup::sha256_hex;
 use crate::project::pcm::user_cache_path;

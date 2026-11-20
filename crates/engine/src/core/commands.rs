@@ -423,6 +423,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_generators::PLACE,
     sync::UPDATE_FROM_SCHEMATIC,
     sync::EXCHANGE_FOOTPRINTS,
+    super::footprint_edit::CHECKER,
     super::footprint_edit::NEW,
     super::footprint_edit::EDIT,
     super::footprint_edit::CLOSE,

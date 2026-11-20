@@ -1106,6 +1106,7 @@ impl State {
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
+            Action::FootprintChecker => self.footprint_checker(),
             Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
             Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
             Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
@@ -1640,6 +1641,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
         s.run(Action::FootprintProperties);
+    }),
+    ("footprint-checker", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let pad = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.get(1)).map(|pad| pad.uuid);
+        if let Some(pad) = pad {
+            s.engine_call(Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+        }
+        s.run(Action::FootprintChecker);
     }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("update-pcb", |s| {

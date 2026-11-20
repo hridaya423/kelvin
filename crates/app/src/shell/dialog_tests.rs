@@ -1594,3 +1594,21 @@ fn the_footprint_associations_dialog_lists_the_library_and_the_symbol_of_the_sel
     assert!(messages.iter().any(|message| message.starts_with("Symbol:")), "{messages:?}");
     assert!(!s.engine.as_ref().unwrap().can_undo(), "the dialog changes nothing");
 }
+
+#[test]
+fn the_footprint_checker_dialog_lists_the_markers_of_the_open_footprint_and_changes_nothing() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::FootprintChecker);
+    assert!(s.palette.form.is_none(), "the footprint editor is not open");
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
+    s.engine_call(kelvin_engine::core::Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+    s.run(Action::FootprintChecker);
+    let form = s.palette.form.as_ref().expect("the dialog opens for the open footprint");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Footprint Checker"));
+    assert!(form.messages.iter().any(|(severity, message)| severity == "error" && message.contains(" mm")), "{:?}", form.messages);
+    let revision = s.engine.as_ref().unwrap().revision();
+    form::apply(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "the checker changes nothing");
+}

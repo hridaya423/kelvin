@@ -35,7 +35,7 @@ fn name_of(s: &State, net: i32) -> Option<String> {
 
 pub fn candidates(s: &State, chosen: Option<i32>) -> Vec<Candidate> {
     let mut out: Vec<Candidate> = Vec::new();
-    let mut offer = |net: Option<i32>, reason: &'static str, out: &mut Vec<Candidate>| {
+    let offer = |net: Option<i32>, reason: &'static str, out: &mut Vec<Candidate>| {
         let Some(net) = net.filter(|net| *net > 0) else { return };
         if out.iter().any(|c| c.net == Some(net)) {
             return;
@@ -104,7 +104,7 @@ pub fn view(s: &State, d: &Draw) -> Option<El> {
                 .h(space::ROW_H)
                 .px(space::ROW_PAD)
                 .items_center()
-                .child(text(format!("Zone on {layer} · net")).font(ty::LABEL_STRONG).color(c.ink))
+                .child(text(format!("Net of the zone on {layer}")).font(ty::LABEL_STRONG).color(c.ink))
                 .child(spacer()),
         )
         .child(el().h(1.0).mx(space::ROW_PAD).my(4.0).fill(c.rule))

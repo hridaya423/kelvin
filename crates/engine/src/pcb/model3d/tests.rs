@@ -149,3 +149,27 @@ fn idf_outlines_load_as_extrusions_with_the_palette_in_load_order() {
     assert!(plugins.load_3d_model(&dir.join("rect.Idf")).is_none());
     assert!(plugins.load_3d_model(&dir.join("library.idf")).is_none());
 }
+
+#[test]
+fn backdrilled_vias_give_polygons_cutouts_and_per_layer_holes_over_their_layer_range() {
+    use std::sync::Arc;
+
+    use crate::geom::box2::Box2I;
+    use crate::pcb::connectivity::ConnectivityData;
+    use crate::pcb::export::Reporter;
+    use crate::pcb::model3d::viewer::board_adapter::BoardAdapter;
+    use crate::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
+
+    let text = include_str!("../../../../../xtask/fixtures/render3d/backdrill/backdrill.kicad_pcb");
+    let board = crate::pcb::parse_board(text).unwrap();
+    let mut adapter = BoardAdapter::new(Arc::new(board), Arc::new(ConnectivityData::default()), |_, _| Vec::new(), Eda3dViewerSettings::default());
+    adapter.init_settings(&|_| Box2I::default(), &mut Reporter::default()).unwrap();
+    let layers = &adapter.layers;
+    assert_eq!(adapter.copper_layers_count, 10);
+    assert_eq!(layers.backdrill_polys.outline_count(), 8);
+    assert_eq!(layers.tertiary_drill_polys.outline_count(), 11);
+    assert_eq!(layers.backdrill_cutouts.len(), 2);
+    assert_eq!(layers.tertiary_drill_cutouts.len(), 2);
+    let per_layer: Vec<(i32, usize)> = layers.layer_hole_od_polys.iter().map(|(layer, polys)| (layer.0, polys.outline_count())).collect();
+    assert_eq!(per_layer, [(0, 2), (2, 2), (4, 2), (6, 2), (8, 3), (10, 1), (12, 1), (14, 2), (16, 2), (18, 2)]);
+}

@@ -192,10 +192,6 @@ impl Draw {
         self.kind
     }
 
-    pub fn zone(&self) -> bool {
-        self.kind == Kind::Zone
-    }
-
     pub fn first_corner(&self) -> Option<V2> {
         self.points.first().copied()
     }

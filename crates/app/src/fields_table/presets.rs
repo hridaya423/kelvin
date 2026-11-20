@@ -67,7 +67,6 @@ impl State {
 
     pub fn fields_table_apply_preset(&mut self, name: &str) {
         let t = table(self);
-        t.preset_menu = false;
         let Some(preset) = t.presets.iter().find(|p| p.name == name).cloned() else { return };
         let mut settings: Map<String, Value> = preset.value.as_object().cloned().unwrap_or_default();
         let fields = settings.remove("fields_ordered");

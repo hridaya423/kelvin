@@ -290,6 +290,15 @@ pub fn action(s: &mut State, a: Action) -> bool {
             super::size_card::open(s);
             return true;
         }
+        Action::RouteLayerPair => {
+            super::pair_card::open(s);
+            s.tools.sizes = None;
+            return true;
+        }
+        Action::RouteLayerPairCycle => {
+            super::pair_card::cycle(s);
+            return true;
+        }
         Action::RouteWidthNext => ("route.set_sizes", json!({ "choice": "track_width_next" })),
         Action::RouteWidthPrev => ("route.set_sizes", json!({ "choice": "track_width_prev" })),
         Action::RouteViaSizeNext => ("route.set_sizes", json!({ "choice": "via_size_next" })),
@@ -320,9 +329,9 @@ pub fn action(s: &mut State, a: Action) -> bool {
     true
 }
 
-pub fn set_sizes(s: &mut State, args: Value) -> Result<(), CommandError> {
+pub fn session_step(s: &mut State, name: &str, args: Value, title: &str) -> Result<(), CommandError> {
     let engine = s.engine.as_mut().ok_or_else(|| CommandError::Refused("no board is open".to_owned()))?;
-    let step = engine.route_step("route.set_sizes", &args)?;
+    let step = engine.route_step(name, &args)?;
     let preview = engine.route_preview().unwrap_or_default();
     if route(s).is_some_and(|r| r.routing) {
         if let Some(pcb) = s.pcb.as_mut() {
@@ -333,7 +342,7 @@ pub fn set_sizes(s: &mut State, args: Value) -> Result<(), CommandError> {
         }
     }
     if let Some(note) = step.note {
-        s.toast("Track and via sizes", note, false);
+        s.toast(title.to_owned(), note, false);
     }
     Ok(())
 }

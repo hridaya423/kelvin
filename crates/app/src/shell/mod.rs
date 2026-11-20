@@ -910,7 +910,11 @@ impl State {
                     Action::LayerPrev => self.step_layer(-1),
                     Action::LayerTop => self.doc.active_layer = LayerId::F_CU,
                     Action::LayerBottom => self.doc.active_layer = LayerId::B_CU,
-                    _ => self.doc.active_layer = if self.doc.active_layer == LayerId::F_CU { LayerId::B_CU } else { LayerId::F_CU },
+                    _ => {
+                        let pair = self.engine.as_ref().map(|engine| engine.route_layer_pairs().current_layer_pair());
+                        let (top, bottom) = pair.map_or((LayerId::F_CU, LayerId::B_CU), |pair| (LayerId(pair.layer_a.0 as u8), LayerId(pair.layer_b.0 as u8)));
+                        self.doc.active_layer = if self.doc.active_layer == top { bottom } else { top };
+                    }
                 }
                 self.show_layers();
             }
@@ -1223,7 +1227,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
-        .children(s.ui.panels.then(|| sheet_strip::row_of(s)).flatten())
+        .children(s.ui.panels.then(|| sheet_strip::row_of(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w))).flatten())
         .children(s.ui.panels.then(|| board_strip::row_of(s)).flatten())
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
@@ -1372,6 +1376,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
+    ("route-pair", |s| tools::pair_scene(s, "open")),
+    ("route-pair-inner", |s| tools::pair_scene(s, "inner")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
@@ -1775,6 +1781,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
+    ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
     ("symbol-fields-table-filter", crate::fields_table::scenes::filter),
     ("symbol-fields-table-edit", crate::fields_table::scenes::edit),
     ("symbol-fields-table-edited", crate::fields_table::scenes::edited),

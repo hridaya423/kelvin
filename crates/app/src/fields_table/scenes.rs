@@ -19,6 +19,17 @@ pub fn grouped(s: &mut State) {
     }
 }
 
+pub fn preset_naming(s: &mut State) {
+    open_on_sheet(s);
+    if s.fields_table.is_none() {
+        return;
+    }
+    s.fields_table_apply_preset("Grouped By Value");
+    s.fields_table_begin_preset();
+    table(s).naming = Some(TextEdit::new("Attributes"));
+    s.fields_table_save_preset();
+}
+
 pub fn filter(s: &mut State) {
     open_on_sheet(s);
     if s.fields_table.is_none() {

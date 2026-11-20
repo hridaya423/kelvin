@@ -15,6 +15,7 @@ use crate::libeval::drc_rule::DrcConstraintType;
 use crate::pcb::board::Board;
 use crate::pcb::layer::{Lset, PcbLayerId, B_CU, F_CU};
 use crate::pcb::track::ViaType as BoardViaType;
+use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
 use crate::project::project_file::ProjectFile;
 
 use super::pns_router::{DM_ANY, DM_FREE_ANGLE, RouterState};
@@ -67,8 +68,7 @@ struct ToolState {
     active_layer: PcbLayerId,
     original_active_layer: PcbLayerId,
     start_with_via: bool,
-    route_layer_top: PcbLayerId,
-    route_layer_bottom: PcbLayerId,
+    layer_pairs: LayerPairSettings,
     highlight: Vec<NetHandle>,
 }
 
@@ -84,6 +84,7 @@ impl RouterTool {
         rules_path: Option<&Path>,
         use_connected_track_width: bool,
         size_choice: Option<SizeChoice>,
+        layer_pairs: LayerPairSettings,
     ) -> Result<RouterTool, KicadIfaceError> {
         let base = ToolBase::new(board, project, rules_path, |board, rules| {
             let iface = KicadIface::new(board, rules, project, use_connected_track_width)?;
@@ -101,8 +102,7 @@ impl RouterTool {
             active_layer: F_CU,
             original_active_layer: F_CU,
             start_with_via: false,
-            route_layer_top: F_CU,
-            route_layer_bottom: B_CU,
+            layer_pairs,
             highlight: Vec::new(),
         };
         Ok(RouterTool { base, state })
@@ -127,6 +127,14 @@ impl RouterTool {
 
     pub fn size_choice(&self) -> SizeChoice {
         self.iface().size_choice().clone()
+    }
+
+    pub fn layer_pairs(&self) -> LayerPairSettings {
+        self.state.layer_pairs.clone()
+    }
+
+    pub fn set_layer_pair(&mut self, pair: LayerPair) {
+        self.state.layer_pairs.set_current_layer_pair(pair);
     }
 
     pub fn preview(&self) -> Preview {
@@ -475,7 +483,8 @@ impl RouterTool {
 fn idle_layer_event(iface: &KicadIface<'_>, state: &mut ToolState, event: LayerEvent) {
     let enabled = Lset::all_cu_mask(iface.board().copper_layer_count);
     let toggled = |state: &ToolState| {
-        if state.active_layer == state.route_layer_top { state.route_layer_bottom } else { state.route_layer_top }
+        let pair = state.layer_pairs.current_layer_pair();
+        if state.active_layer == pair.layer_a { pair.layer_b } else { pair.layer_a }
     };
     match event {
         LayerEvent::Direct(layer) if enabled.contains(layer) => state.active_layer = layer,
@@ -533,8 +542,8 @@ fn prepare_interactive(iface: &KicadIface<'_>, router: &mut Router<'_>, state: &
     let start_item = state.start_item.map(|id| router.get_world().item(id));
     iface.import_sizes(router.get_world(), &mut sizes, start_item, V2D::from(start_position));
     sizes.add_layer_pair(
-        iface.get_pns_layer_from_board_layer(state.route_layer_top.0),
-        iface.get_pns_layer_from_board_layer(state.route_layer_bottom.0),
+        iface.get_pns_layer_from_board_layer(state.layer_pairs.current_layer_pair().layer_a.0),
+        iface.get_pns_layer_from_board_layer(state.layer_pairs.current_layer_pair().layer_b.0),
     );
     router.update_sizes(&sizes);
 
@@ -682,7 +691,7 @@ fn handle_layer_switch(
     let board = iface.board();
     let enabled_layers = Lset::all_cu_mask(board.copper_layer_count);
     let mut current_layer = PcbLayerId(iface.get_board_layer_from_pns_layer(router.get_current_layer()));
-    let (pair_top, pair_bottom) = (state.route_layer_top, state.route_layer_bottom);
+    let (pair_top, pair_bottom) = (state.layer_pairs.current_layer_pair().layer_a, state.layer_pairs.current_layer_pair().layer_b);
 
     let mut target_layer = match event {
         LayerEvent::Next | LayerEvent::Prev => match cycled_layer(enabled_layers, current_layer, event == LayerEvent::Next) {

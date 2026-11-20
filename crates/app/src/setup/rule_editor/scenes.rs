@@ -1,8 +1,9 @@
+use kelvin_engine::pcb::drc::rule_editor::condition::{BoolOperator, ConditionType, ObjectTarget};
 use kelvin_engine::pcb::drc::rule_editor::enums::ConstraintName;
 use kelvin_engine::pcb::drc::rule_editor::rule_tree::Target;
 use rune::TextEdit;
 
-use super::{Fields, editor};
+use super::{Fields, RowDraft, editor};
 use crate::shell::State;
 
 fn select_first_rule(s: &mut State, panel: Option<ConstraintName>) -> bool {
@@ -39,9 +40,15 @@ pub fn hole_size(s: &mut State) {
 }
 
 pub fn matches(s: &mut State) {
-    if select_first_rule(s, None) {
-        s.show_matches();
+    if !select_first_rule(s, None) {
+        new_rule(s, ConstraintName::MinimumClearance);
+        if let Some(Target::Rule(id)) = s.rule_editor.as_ref().and_then(|e| e.selected)
+            && let Some(draft) = editor(s).drafts.get_mut(&id)
+        {
+            draft.rows = vec![RowDraft { op: BoolOperator::And, target: ObjectTarget::ObjectA, kind: ConditionType::Custom, value: TextEdit::new("A.Type == 'Pad'") }];
+        }
     }
+    s.show_matches();
 }
 
 pub fn filter(s: &mut State) {

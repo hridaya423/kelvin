@@ -113,3 +113,9 @@ Deviations from KiCad, kept on purpose: directory listings are sorted; Mac libra
 Done: `import/geda/` (see the report in `lane-interchange.md`). 62 QA tests pass; `import-project-sch .sch` 34 pass, 0 failed. Open: PNG-only pictures (no mirror or rotation), empty child page for a missing `source=` file. The gEDA board and footprint importer (`pcbnew/pcb_io/geda/pcb_io_geda.cpp`) is not started.
 - `pcb import` CLI job (shared with the eagle and altium streams).
 - Parity rows: 08-formats.md rows 25–28, 44, 45, 48, 56, 58; 12-programs.md rows 186, 196; 14-unassigned.md rows 349, 538–542, 606, 607, 610, 613, 615. All open until each format lands. Done: 08-formats.md row 46 and 14-unassigned.md row 608 (P-CAD).
+
+## Allegro `.brd` (in progress, 2026-11-20)
+
+Module `crates/engine/src/import/allegro/`: `stream.rs`, `structs.rs` (header, layer constants), `header.rs`, `block_types.rs` (block structs), `blocks.rs` (the 45 block parsers, checked field by field against `allegro_parser.cpp`). Not yet written: `db.rs` (string table, object map, read loop with the V18 zero-gap rule), `layers.rs` (LAYER_MAPPER), the builder files, `mod.rs`, `tests.rs`. Not yet wired into `import/mod.rs` or `PLUGINS` (after Legacy, before "Altium Circuit Maker"). Nothing compiled yet.
+
+Decisions: the three net-class passes (`applyConstraintSets`, `applyNetConstraints`, `applyMatchGroups`) write only `NetSettings`, which `import-compare` does not see; they are skipped until the compare shows a need. Unordered-map iteration order (user-layer numbering) is guessed as insertion order and is to be settled against the oracle.

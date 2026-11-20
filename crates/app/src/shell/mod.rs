@@ -2042,6 +2042,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("footprint-assignment", crate::footprint_assignment::scenes::open),
+    ("footprint-assignment-loading", crate::footprint_assignment::scenes::loading),
     ("footprint-assignment-filtered", crate::footprint_assignment::scenes::filtered),
     ("footprint-assignment-assigned", crate::footprint_assignment::scenes::assigned),
     ("simulator", crate::simulator::scenes::open),

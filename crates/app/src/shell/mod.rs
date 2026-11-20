@@ -26,6 +26,8 @@ mod layers_panel;
 mod dialog_tests;
 #[cfg(test)]
 mod manager_tests;
+#[cfg(test)]
+mod simulator_tests;
 pub mod model;
 pub mod open;
 pub(crate) mod palette;

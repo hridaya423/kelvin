@@ -90,7 +90,7 @@ fn body_row(p: &Preferences, index: usize, item: &Row, c: &Colors) -> El {
         Row::Group(title) => group_label(c, title).mt(8.0),
         Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) => {
             let on = p.flag(item, file);
-            let check = Checkbox::new(on).on_toggle(move |s: &mut State| s.preferences_toggle(index)).build(&p.kit).key(format!("preferences-check-{index}")).label(label);
+            let check = Checkbox::new(on).on_toggle(move |s: &mut State| s.preferences_toggle(index)).build(&p.kit).key(format!("preferences-check-{index}")).label(*label);
             row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(*label).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
         }
         Row::Pick(label, path, options) => {

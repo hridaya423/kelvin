@@ -37,6 +37,7 @@ pub struct Field {
     pub hint: Option<String>,
     pub picks: Vec<Pick>,
     pub pick_empty: &'static str,
+    pub source: Option<Pick>,
 }
 
 pub struct Pick {
@@ -128,7 +129,7 @@ pub struct ExportSpec {
 impl Field {
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "" };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", source: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -341,6 +342,11 @@ impl Form {
                 let mut field = Field::new(&control.def, schema);
                 field.label = control.label;
                 field.choice_labels = control.choices;
+                field.source = control.source.and_then(|slot| {
+                    let copper: Vec<_> = s.doc.layers.iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
+                    let layer = if slot == 31 { copper.last() } else if slot + 1 < copper.len() { copper.get(slot) } else { None }?;
+                    Some(Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
+                });
                 match control.picker {
                     Picker::None => {}
                     Picker::Layer(any) => {
@@ -354,6 +360,16 @@ impl Form {
                             .layers
                             .iter()
                             .filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0)))
+                            .map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
+                            .collect();
+                    }
+                    Picker::NonCopper(none) => {
+                        field.pick_empty = none;
+                        field.picks = s
+                            .doc
+                            .layers
+                            .iter()
+                            .filter(|layer| !kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0)))
                             .map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
                             .collect();
                     }
@@ -834,7 +850,11 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         Input::Toggle(on) => toggle_field(field, index, *on, c),
     };
     let first_line = (matches!(field.input, Input::Choice(_)) || !field.pick_empty.is_empty()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
-    let mut label = row().w(DIALOG_LABEL_W).items_center().child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap());
+    let mut label = row().w(DIALOG_LABEL_W).items_center().gap(6.0);
+    label = match &field.source {
+        Some(source) => label.children(source.color.map(|color| el().size(10.0, 10.0).radius(2.0).fill(color).border(0.5, c.rule))).child(text(source.label.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap()),
+        None => label.child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap()),
+    };
     if let Some(height) = first_line {
         label = label.h(height);
     }

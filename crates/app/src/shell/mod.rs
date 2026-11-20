@@ -1044,6 +1044,7 @@ impl State {
             Action::DeleteItems => crate::dialogs::open(self, &crate::dialogs::pcb::DELETE_ITEMS),
             Action::SwapLayers => crate::dialogs::open(self, &crate::dialogs::pcb::SWAP_LAYERS),
             Action::EditTracksAndVias => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS),
+            Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
@@ -1248,15 +1249,32 @@ fn right(s: &State, room: f32) -> El {
         return column.w(crate::simulator::DOCK_W).child(dock);
     }
     column = column.w(inspector::WIDTH);
+    let room = room - toasts::LANE;
+    let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
+    let mut compact_checks = false;
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
-            inspector::view(s, sel)
+            const GAP: f32 = 8.0;
+            let below = match (checks_shown, s.ui.checks_open) {
+                (false, _) => 0.0,
+                (true, false) => GAP + space::CONTROL,
+                (true, true) if room - inspector::natural_height(sel) - GAP >= checks::FULL_H => GAP + checks::FULL_H,
+                (true, true) => {
+                    compact_checks = true;
+                    GAP + checks::COMPACT_H
+                }
+            };
+            inspector::view(s, sel, inspector::rows_within(sel, room - below))
         } else {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
     }
-    if matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol) {
-        column = column.child(if s.ui.checks_open { checks::view(s) } else { collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks) });
+    if checks_shown {
+        column = column.child(match (s.ui.checks_open, compact_checks) {
+            (false, _) => collapsed(s, "checks", &icons::CHECKS, "Checks".into(), Action::ToggleChecks),
+            (true, true) => checks::compact(s),
+            (true, false) => checks::view(s),
+        });
     }
     column
 }
@@ -1275,6 +1293,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let e = space::EDGE;
     let below_top = e + space::CONTROL + 8.0;
     let bottom = space::STATUS_H + e;
+    let right_top = if board_strip::crowds_right_column(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w)) { board_strip::BOTTOM + 8.0 } else { below_top };
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).children((!s.manager.shown).then(|| stage::view(s)));
     let manager = s.manager.shown.then(|| crate::project_manager::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])));
     if manager.is_some() {
@@ -1285,7 +1304,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(hud::identity(s).pin(Some(e), Some(e), None, None))
             .child(hud::search_trigger(s).pin(None, Some(e), Some(e), None))
             .children(crate::vcs::view(s, window_h - below_top - bottom).or_else(|| left(s, window_h - below_top - bottom)).map(|l| l.pin(Some(e), Some(below_top), None, None)))
-            .child(right(s, window_h - below_top - bottom).pin(None, Some(below_top), Some(e), None))
+            .child(right(s, window_h - right_top - bottom).pin(None, Some(right_top), Some(e), None))
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
@@ -1328,6 +1347,19 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
     fill_dialog(s, action, typed, switched);
+}
+
+fn zone_scene(s: &mut State, hatched: bool) {
+    inspector::scene(s, "zone", false);
+    s.item_action(model::ItemAction::ZoneProperties);
+    if let Some(form) = s.palette.form.as_mut() {
+        if hatched {
+            form.choose("fill_mode", "hatched");
+            let dialog = form.dialog.expect("a dialog form");
+            (dialog.changed)(form, "fill_mode");
+        }
+        palette::form::check(s);
+    }
 }
 
 fn sch_dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
@@ -1424,6 +1456,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("delete-items", |s| dialog_scene(s, Action::DeleteItems, &[], &["graphics", "layer_scope"])),
     ("swap-layers", |s| dialog_scene(s, Action::SwapLayers, &[("to_0", "bottom_layer"), ("to_31", "top_layer")], &[])),
     ("edit-tracks-vias", |s| dialog_scene(s, Action::EditTracksAndVias, &[("track_width", "0.3")], &[])),
+    ("zone-properties", |s| zone_scene(s, false)),
+    ("zone-properties-hatched", |s| zone_scene(s, true)),
+    ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
         s.show_footprint_editor();

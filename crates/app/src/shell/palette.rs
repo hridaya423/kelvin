@@ -712,7 +712,8 @@ mod tests {
             .filter(|def| Dialog::of_command(def.name).is_none())
             .flat_map(|def| [(def.title.to_owned(), Target::Engine(def.name)), (def.name.to_owned(), Target::Engine(def.name))]);
         for dialog in crate::dialogs::pcb::DIALOGS {
-            assert!(s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
+            let by_properties = COMMANDS.iter().any(|def| def.name == dialog.command && def.kicad_actions == ["pcbnew.InteractiveEdit.properties"]);
+            assert!(by_properties || s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
         }
         let sheet = std::env::temp_dir().join(format!("kelvin-palette-{}.kicad_wks", std::process::id()));
         std::fs::write(&sheet, kelvin_engine::project::drawing_sheet::DEFAULT_DRAWING_SHEET).expect("the drawing sheet is written");

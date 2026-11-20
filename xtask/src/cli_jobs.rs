@@ -724,7 +724,7 @@ fn normalized(path: &str, bytes: &[u8], masks: &mut Masks) -> Vec<u8> {
         }
         return listing;
     }
-    if path.starts_with("3d/") {
+    if path.starts_with("out/3d/") {
         return b"<3D model output>".to_vec();
     }
     let pdf;

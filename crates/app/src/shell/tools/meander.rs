@@ -58,7 +58,7 @@ struct Stroke {
 struct Pattern {
     strokes: Vec<Stroke>,
     status: TuningStatus,
-    length: i32,
+    length: i64,
 }
 
 #[derive(Default)]

@@ -75,7 +75,7 @@ fn dummy_track() -> Track {
     }
 }
 
-fn needs_connectivity(board: &Board) -> bool {
+pub(crate) fn needs_connectivity(board: &Board) -> bool {
     let pads = board.footprints.iter().flat_map(|fp| fp.pads.iter()).any(|pad| pad.padstack.remove_unconnected());
     let vias = board.tracks.iter().any(|track| matches!(track, BoardTrack::Via(via) if via.padstack.remove_unconnected()));
     pads || vias

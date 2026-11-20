@@ -4,7 +4,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::sim::SimError;
@@ -74,6 +75,17 @@ const PLOT_MARK: &str = "KELVIN_PLOT ";
 
 static RUN_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
+pub const CANCELLED: &str = "The simulation was stopped.";
+
+#[derive(Debug, Clone, Default)]
+pub struct CancelFlag(pub Option<Arc<AtomicBool>>);
+
+impl PartialEq for CancelFlag {
+    fn eq(&self, _: &CancelFlag) -> bool {
+        true
+    }
+}
+
 pub const NOT_FOUND: &str = "The simulator program, ngspice, was not found.";
 
 impl Ngspice {
@@ -110,18 +122,22 @@ impl Ngspice {
     }
 
     pub fn run(&self, session: &Session) -> Result<SimResults, SimError> {
+        self.run_with(session, None)
+    }
+
+    pub fn run_with(&self, session: &Session, cancel: Option<&AtomicBool>) -> Result<SimResults, SimError> {
         let run = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("kelvin-sim-{}-{run}", std::process::id()));
         if dir.to_string_lossy().contains(char::is_whitespace) {
             return Err(SimError(format!("ngspice cannot read a file under '{}': the path holds white space", dir.display())));
         }
         std::fs::create_dir_all(&dir).map_err(|e| SimError(format!("cannot create '{}': {e}", dir.display())))?;
-        let result = self.run_in(&dir, session);
+        let result = self.run_in(&dir, session, cancel);
         let _ = std::fs::remove_dir_all(&dir);
         result
     }
 
-    fn run_in(&self, dir: &Path, session: &Session) -> Result<SimResults, SimError> {
+    fn run_in(&self, dir: &Path, session: &Session, cancel: Option<&AtomicBool>) -> Result<SimResults, SimError> {
         let io = |e: std::io::Error| SimError(format!("ngspice run in '{}': {e}", dir.display()));
         let circuit = dir.join("circuit.cir");
         let raw = dir.join("plots.raw");
@@ -143,6 +159,11 @@ impl Ngspice {
         loop {
             if child.try_wait().map_err(io)?.is_some() {
                 break;
+            }
+            if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(SimError(CANCELLED.to_string()));
             }
             if session.timeout.is_some_and(|limit| started.elapsed() > limit) {
                 let _ = child.kill();

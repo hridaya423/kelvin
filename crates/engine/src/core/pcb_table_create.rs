@@ -6,6 +6,7 @@
 use crate::geom::V2;
 use crate::geom::util::ki_round;
 use crate::pcb::item::Drawing;
+use crate::pcb::layer::PcbLayerId;
 use crate::pcb::shape::{LineStyle, Stroke};
 use crate::pcb::table::{Table, TableCell};
 use crate::pcb::textbox::TextBox;
@@ -48,6 +49,24 @@ fn add_table(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Table(table))))
 }
 
+pub(super) fn empty_table(col_count: i32, width: i32, layer: PcbLayerId) -> Table {
+    Table {
+        col_count,
+        col_widths: Vec::new(),
+        row_heights: Vec::new(),
+        cells: Vec::new(),
+        stroke_external: true,
+        stroke_header_separator: true,
+        border_stroke: Stroke::new(width, LineStyle::Default),
+        stroke_rows: true,
+        stroke_columns: true,
+        separators_stroke: Stroke::new(width, LineStyle::Default),
+        layer,
+        locked: false,
+        uuid: crate::kiid::Kiid::random(),
+    }
+}
+
 fn build_table(design: &Design, project: Option<&Project>, args: &Args) -> Result<Table, CommandError> {
     let layer = drawing_layer_of(design, args)?;
     let (origin, end) = (point(args, "start")?, point(args, "end")?);
@@ -62,22 +81,7 @@ fn build_table(design: &Design, project: Option<&Project>, args: &Args) -> Resul
             cell_size = V2::new(ki_round(f64::from(cell_size.x) / f64::from(grid_x)) * grid_x, ki_round(f64::from(cell_size.y) / f64::from(grid_y)) * grid_y);
         }
     }
-    let width = line_thickness(project, layer);
-    let mut table = Table {
-        col_count,
-        col_widths: Vec::new(),
-        row_heights: Vec::new(),
-        cells: Vec::new(),
-        stroke_external: true,
-        stroke_header_separator: true,
-        border_stroke: Stroke::new(width, LineStyle::Default),
-        stroke_rows: true,
-        stroke_columns: true,
-        separators_stroke: Stroke::new(width, LineStyle::Default),
-        layer,
-        locked: false,
-        uuid: crate::kiid::Kiid::random(),
-    };
+    let mut table = empty_table(col_count, line_thickness(project, layer), layer);
     let mirrored = is_back_layer(design.pcb(), layer);
     for col in 0..col_count as usize {
         table.set_col_width(col, cell_size.x);

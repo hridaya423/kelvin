@@ -169,3 +169,42 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 ## Registered scenes for Draw Leaders (2026-11-20)
 
 - `draw-leader`, `draw-leader-idle` (the base for the live scripts of the form and the commit).
+
+## Via DRC check (2026-11-20)
+
+- Port: `VIA_PLACER::hasDRCViolation` and `checkDRCViolation`. `board.add_via` (`core/pcb_via_drc.rs`) builds the rule engine on a copy of the board with the via added, then tests every item except non-rule-area zones, footprints, groups and hidden text: a rule area that keeps vias out, the clearance rule on each copper layer of the item (same net skips), the hole clearance, then the disallow constraint. A violation refuses the command with "Via location violates DRC." (the toast "Not done"). Test: `add_via_takes_nets_and_splits_tracks` (a via that touches a pad of another net is refused; one 1.5 mm away is placed).
+- Cost measured in a release build on CM5_MINIMA_3 (the largest demo): 34 to 41 ms per via.
+- Open: KiCad's router setting "Allow DRC violations" (mark obstacles mode) lets the via through; Kelvin has no such setting in the command, so a violating via is always refused. No scene: the refusal is a toast already shown by other refusals; the rule-area keepout path has no test.
+
+## Via net menu (2026-11-20)
+
+- Port: `VIA_PLACER::findStitchedZoneNet` and `selectPossibleNetsByPopupMenu`. `Engine::via_zone_nets(at)` returns the zone nets that make the placement ambiguous (no track, pad or net-carrying graphic under the via, and filled zones of two or more nets at the point; the same rule as `board.add_via`). The via click asks first: with two or more nets, the card "Select Net:" lists them, numbered 1 to 9; a row or the key 1 to 9 places the via with that net (`board.add_via` with `net`); Esc or a click on the canvas cancels. Test: `add_via_takes_nets_and_splits_tracks` (the list at an overlap of N3 and N4, empty at one net and on a track).
+- Judged: `draw-via-nets` (the card over the canvas with the first three nets of pic_programmer; the real overlap has no demo, so the nets are stand-ins). Faults left: the card sits at the top centre, KiCad opens the menu at the cursor; the live pick is covered by the engine test only.
+
+## Add Barcode (2026-11-20)
+
+- Who and how often: the designer who puts a serial number or a URL on the silkscreen: rare. The path is the Place menu or the palette (no key in KiCad), a click, then the text in the form; Enter commits; the tool stays active.
+- Port: `DRAWING_TOOL::DrawBarcode`: one click opens the barcode dialog at the click point, OK commits. The app's tool (`Kind::Barcode`, action `DrawBarcode`) opens the form of `board.add_barcode` with layer and position filled and the cursor in the text field; the engine command was built before (40 mm QR code, level L, text size of the layer).
+- Judged: `barcode-form` (live on the registered scene `draw-barcode-idle`, script `draw_barcode.json`: click, the form with the text "123"), `barcode-commit` (script `draw_barcode_commit.json`: Enter, the QR code of 40 mm at the click, history row "Place a barcode", toast).
+- Faults left: the new barcode is not selected (KiCad selects it); the form is the generic one (type, error correction, size, text options are plain fields); no preview under the cursor (KiCad shows none either until the dialog).
+
+## Registered scenes for Add Barcode (2026-11-20)
+
+- `draw-barcode-idle` (the base for the two live scripts).
+
+## Add Board Characteristics and Add Stackup Table (2026-11-20)
+
+- Port: `DRAWING_TOOL::DrawBoardCharacteristics` and `DrawStackupTable` with `PCB_TABLE::Autosize`. Engine: `core/pcb_table_board.rs` builds both tables (`board.add_board_characteristics`, `board.add_stackup_table`): header cell of four columns, data cells with the board statistics (`compute_board_statistics`) or the stackup layers, column widths and row heights from the text extents plus the margins. `Engine::board_table_preview` gives the same table without a commit. Test: `board_tables_are_sized_to_their_text_and_start_at_the_point`.
+- App: `Kind::Characteristics` and `Kind::StackupTable` (actions `DrawCharacteristics`, `DrawStackupTable`, Place menu, no key in KiCad). The tool shows the cell rectangles of the table at the cursor; one click places the table with its top-left corner there and the tool ends. Units follow the app (mm or mils).
+- Judged: `draw-characteristics`, `draw-stackup` (preview rectangles at the cursor), `characteristics-commit` and `stackup-commit` (live scripts `draw_characteristics_commit.json` and `draw_stackup_commit.json` on the idle scenes: the placed table with its text, history row, toast).
+- Faults left: the preview shows rectangles without the text; the new table is not selected after placing; the unit "inch" is not mapped from the app.
+
+## Registered scenes for Characteristics and Stackup (2026-11-20)
+
+- `draw-characteristics`, `draw-stackup` (started), `draw-characteristics-idle`, `draw-stackup-idle` (bases for the live scripts).
+
+## Via size keys in the via tool (2026-11-20)
+
+- Port: `DRAWING_TOOL::DrawVia` reads `GetCurrentViaSize()`, the size the router's size actions set. `'` and `\` in the Draw Via tool run `route.set_sizes` (`via_size_next`, `via_size_prev`) on the shared route session and toast the new size. `Engine::via_size` (the preview ring) and `Engine::chosen_via_size` read the session; the click passes the chosen diameter and drill to `board.add_via` (`draw::via_args`, also for the net card). Net class size (index 0) passes nothing, so the engine takes the Default class. Test: `custom_sizes_are_checked_and_stay_after_the_route_ends` (extended).
+- Judged: `via-size` and `via-sizes-2` (the toast; the project of pic_programmer has no list), `via-sizes-commit` (project copy `D:/kelvin/board-ui/pic_vias` with three sizes: `'`, then a click: a 1.0 / 0.5 mm via, history row "Place a via"). Scene: the registered `draw-via`; the keys are scripted (`draw_via_size.json`, `draw_via_size_commit.json`).
+- Faults left: the toast reads "Track net class width, via 1 / 0.5 mm" (the route tool's size description: it names the track too); the Select Via Size submenu and the custom size card (Q) are not on the via tool; `Engine::via_zone_nets` does not use the chosen size; the click on "PIC PROGRAMMER V03" of pic_programmer (530,650 in the 1440x900 snapshot) is refused with "Via location violates DRC." and that is right: the text is on a copper layer and the via touches it (traced with a probe in a test, removed).

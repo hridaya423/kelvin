@@ -11,7 +11,7 @@ use crate::font::text::{clamp_text_pen_size, pen_size_for_bold, pen_size_for_nor
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
-use crate::pcb::layer::{B_CRTYD, B_FAB, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_SILKS, LayerType, PcbLayerId};
+use crate::pcb::layer::{B_CRTYD, B_FAB, B_SILKS, DWGS_USER, EDGE_CUTS, F_CRTYD, F_CU, F_FAB, F_SILKS, LayerType, PcbLayerId};
 use crate::pcb::text::{HAlign, Text, VAlign};
 use crate::pcb::textbox::TextBox;
 use crate::pcb::footprint::Footprint;
@@ -103,6 +103,21 @@ pub(super) fn text_defaults(project: Option<&Project>, layer: PcbLayerId) -> Tex
         italic: flag("text_italic", false),
         upright: flag("text_upright", true),
     }
+}
+
+pub struct GraphicsDefault {
+    pub line_thickness: i32,
+    pub text_size: V2,
+    pub text_thickness: i32,
+    pub text_italic: bool,
+    pub text_upright: bool,
+}
+
+pub fn graphics_defaults(project: Option<&Project>) -> [GraphicsDefault; 6] {
+    [F_SILKS, F_CU, EDGE_CUTS, F_CRTYD, F_FAB, DWGS_USER].map(|layer| {
+        let text = text_defaults(project, layer);
+        GraphicsDefault { line_thickness: line_thickness(project, layer), text_size: text.size, text_thickness: text.thickness, text_italic: text.italic, text_upright: text.upright }
+    })
 }
 
 pub(super) fn is_back_layer(board: &Board, layer: PcbLayerId) -> bool {

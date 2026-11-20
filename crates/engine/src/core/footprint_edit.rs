@@ -5,6 +5,7 @@
 mod check;
 mod items;
 mod library;
+mod pad_edit;
 mod pads;
 mod properties;
 #[cfg(test)]
@@ -31,6 +32,7 @@ use super::{CommandError, Diff, ItemChange};
 pub(super) use check::CHECK;
 pub(super) use items::{ITEM_ADD, ITEM_DELETE, ITEM_DUPLICATE, ITEM_FLIP, ITEM_MIRROR, ITEM_MOVE, ITEM_REPLACE, ITEM_ROTATE};
 pub(super) use library::{CLOSE, DELETE, DUPLICATE, EDIT, IMPORT, NEW, PASTE, RENAME, REVERT, SAVE_AS};
+pub(super) use pad_edit::{EXPLODE_PAD, RECOMBINE_PAD};
 pub(super) use pads::{APPLY_PAD_SETTINGS, COPY_PAD_SETTINGS, PLACE_PAD, PUSH_PAD_SETTINGS, RENUMBER_PADS, SET_PAD_PROPERTIES};
 pub(super) use properties::SET_PROPERTIES;
 

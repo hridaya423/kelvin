@@ -7,6 +7,7 @@
 // (a click places a via of the default size, as the command does), over the `board.add_*` commands of the engine.
 // The dimension tools are in draw_dimension.rs.
 
+use kelvin_engine::core::pcb_import_graphics::Imported;
 use kelvin_engine::core::Call;
 use kelvin_engine::core::pcb_draw::{arc_geometry, line_thickness};
 use kelvin_engine::geom::V2;
@@ -25,6 +26,7 @@ use super::super::keymap::Action;
 use super::super::model::LayerId;
 use super::super::{State, View};
 use super::draw_dimension;
+use super::draw_import;
 use super::draw_marks;
 use super::draw_table;
 use super::via_net_card;
@@ -62,6 +64,7 @@ pub enum Kind {
     Table,
     Characteristics,
     StackupTable,
+    ImportGraphics,
 }
 
 impl Kind {
@@ -91,6 +94,7 @@ impl Kind {
             Kind::Table => Action::DrawTable,
             Kind::Characteristics => Action::DrawCharacteristics,
             Kind::StackupTable => Action::DrawStackupTable,
+            Kind::ImportGraphics => Action::ImportGraphics,
         }
     }
 
@@ -99,7 +103,7 @@ impl Kind {
     }
 
     fn fixed_width(self) -> bool {
-        self.dimension() || matches!(self, Kind::Via | Kind::Point | Kind::Table | Kind::TextBox | Kind::Barcode | Kind::ReferenceImage) || self.board_table()
+        self.dimension() || matches!(self, Kind::Via | Kind::Point | Kind::Table | Kind::TextBox | Kind::Barcode | Kind::ReferenceImage | Kind::ImportGraphics) || self.board_table()
     }
 
     fn dimension(self) -> bool {
@@ -132,6 +136,7 @@ impl Kind {
             Kind::Table => "board.add_table",
             Kind::Characteristics => "board.add_board_characteristics",
             Kind::StackupTable => "board.add_stackup_table",
+            Kind::ImportGraphics => "board.import_graphics",
         }
     }
 
@@ -152,6 +157,7 @@ impl Kind {
             Kind::Barcode => "click where the barcode goes",
             Kind::ReferenceImage => "click where the centre of the image goes",
             Kind::Circle | Kind::Arc => "click the centre",
+            Kind::ImportGraphics => "click where the graphics go",
         }
     }
 }
@@ -173,11 +179,12 @@ pub struct Draw {
     net: Option<i32>,
     source: Option<Kiid>,
     pub(super) table: std::cell::RefCell<Option<(String, kelvin_engine::pcb::table::Table)>>,
+    pub(super) import: Option<(Value, Imported)>,
 }
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, height: 0, inward: false, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None, source: None, table: Default::default() }
+        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, height: 0, inward: false, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None, source: None, table: Default::default(), import: None }
     }
 
     pub fn kind(&self) -> Kind {
@@ -472,6 +479,10 @@ fn click(s: &mut State, double: bool) {
         commit(s, json!({ "at": at_json(end) }));
         return;
     }
+    if kind == Kind::ImportGraphics {
+        draw_import::place(s);
+        return;
+    }
     if kind.board_table() {
         let units = match units(s) {
             EdaUnits::Mils => "mils",
@@ -486,7 +497,7 @@ fn click(s: &mut State, double: bool) {
         return;
     };
     match kind {
-        Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::TextBox | Kind::DimLeader | Kind::Characteristics | Kind::StackupTable => {}
+        Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::TextBox | Kind::DimLeader | Kind::Characteristics | Kind::StackupTable | Kind::ImportGraphics => {}
         Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar => {
             if double || end == origin {
                 finish_outline(s);
@@ -710,6 +721,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawBarcode => Kind::Barcode,
         Action::DrawReferenceImage => Kind::ReferenceImage,
         Action::DrawTextBox => Kind::TextBox,
+        Action::ImportGraphics => return draw_import::open_dialog(s),
         _ => return tool_action(s, a),
     };
     start(s, kind);
@@ -779,13 +791,13 @@ pub fn status(s: &State, d: &Draw) -> String {
         (Kind::Bezier, 1) => "click the first control point",
         (Kind::Bezier, 2) => "click the end",
         (Kind::Bezier, _) => "click the second control point · double-click ends",
-        (Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::Characteristics | Kind::StackupTable, _) => d.kind.first(),
+        (Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::Characteristics | Kind::StackupTable | Kind::ImportGraphics, _) => d.kind.first(),
     };
     if d.kind == Kind::Zone {
         let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.label());
         return format!("{name} · {net} · {next}");
     }
-    if matches!(d.kind, Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::Table | Kind::TextBox | Kind::Characteristics | Kind::StackupTable) {
+    if matches!(d.kind, Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::Table | Kind::TextBox | Kind::Characteristics | Kind::StackupTable | Kind::ImportGraphics) {
         return format!("{name} · {next}");
     }
     let snap = if d.angle_snap && matches!(d.kind, Kind::Line | Kind::Arc) { " · constrained to H, V, 45" } else { "" };
@@ -829,6 +841,9 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     }
     if d.kind.board_table() {
         return draw_table::board_overlay(s, d, out);
+    }
+    if d.kind == Kind::ImportGraphics {
+        return draw_import::overlay(s, d, out);
     }
     let Some(&origin) = d.points.first() else { return out };
     let scale = super::canvas(s).points_per_nm as f32;
@@ -879,7 +894,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
             shape = shape.line(to_screen(origin), to_screen(end), 1.0, LineCap::Butt, guide);
             strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
         }
-        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::Table | Kind::Characteristics | Kind::StackupTable | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader => return out,
+        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::Table | Kind::Characteristics | Kind::StackupTable | Kind::ImportGraphics | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader => return out,
         Kind::Bezier => {
             let Some((start, c1, c2, finish)) = bezier_geometry(&d.points, end) else { return out };
             let handle = rune::Color { a: 0.95, ..c.accent };
@@ -970,7 +985,7 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.points = vec![at(-14.0, -6.0), at(-2.0, -10.0), at(12.0, -4.0), at(14.0, 8.0)];
             d.end = at(-6.0, 10.0);
         }
-        (_, Kind::Text | Kind::Barcode | Kind::ReferenceImage) => {}
+        (_, Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::ImportGraphics) => {}
         (_, Kind::Characteristics | Kind::StackupTable) => {
             d.end = at(-20.0, -12.0);
             d.cursor = Some((d.end, None));

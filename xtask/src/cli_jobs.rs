@@ -115,6 +115,9 @@ const JOBS: &[JobSpec] = &[
                     "bom/custom.csv",
                 ],
             ),
+            ("variant", &["--variant", "Variant2", "-o", "bom/variant.csv"]),
+            ("variants-two", &["--variant", "Variant 1", "--variant", "Variant2", "-o", "bom/${VARIANT}.csv"]),
+            ("variants-no-placeholder", &["--variant", "Variant 1", "--variant", "Variant2"]),
             ("bad-preset", &["--preset", "nothing-like-it"]),
             ("missing-input", &[]),
         ],
@@ -140,6 +143,14 @@ const JOBS: &[JobSpec] = &[
             ("default", &["-l", "F.Cu,Edge.Cuts", "-o", "svg/test.svg"]),
             ("multi-bw-no-sheet", &["--mode-multi", "-b", "--exclude-drawing-sheet", "-l", "F.Cu,B.Cu,F.SilkS", "-o", "svg/"]),
             ("missing-input", &["-l", "F.Cu", "-o", "svg/test.svg"]),
+        ],
+    },
+    JobSpec {
+        words: &["pcb", "render"],
+        source: Source::Pcb,
+        sets: &[
+            ("default", &["--width", "400", "--height", "300", "-o", "out/render.png"]),
+            ("missing-input", &["--width", "400", "--height", "300", "-o", "out/render.png"]),
         ],
     },
     JobSpec {
@@ -223,6 +234,9 @@ fn project_inputs(source: Source, filter: Option<&str>) -> Vec<Input> {
     fixture_names.sort();
     let mut directories: Vec<(String, PathBuf)> = names.iter().map(|name| (name.to_string(), demos.join(name))).collect();
     directories.extend(fixture_names.into_iter().map(|name| (name.clone(), fixtures.join(name))));
+    if source == Source::Sch {
+        directories.push(("variants".to_string(), demos.join("../qa/data/cli/variants")));
+    }
     let mut inputs = Vec::new();
     for (name, directory) in directories {
         let mut files: Vec<String> = fs::read_dir(&directory)
@@ -391,6 +405,7 @@ fn every_job(has_schematic: bool) -> Vec<serde_json::Value> {
         ("pcb_export_ipcd356", json!({ "output_filename": "net/${PROJECTNAME}.d356" })),
         ("pcb_export_ipc2581", json!({ "output_filename": "ipc/${PROJECTNAME}.xml" })),
         ("pcb_export_odb", json!({ "output_filename": "odb/${PROJECTNAME}-odb.zip" })),
+        ("pcb_render", json!({ "output_filename": "render/${PROJECTNAME}.png", "width": 400, "height": 300 })),
     ];
     if has_schematic {
         settings.extend([
@@ -727,6 +742,11 @@ fn normalized(path: &str, bytes: &[u8], masks: &mut Masks) -> Vec<u8> {
     if path.starts_with("out/3d/") {
         return b"<3D model output>".to_vec();
     }
+    if path.ends_with(".png")
+        && let Ok(image) = kelvin_engine::plot::png::decode(bytes)
+    {
+        return format!("PNG {}x{}", image.width, image.height).into_bytes();
+    }
     let pdf;
     let bytes = if path.ends_with(".pdf") {
         pdf = crate::plot::pdf_text(bytes);
@@ -814,7 +834,8 @@ fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks, reorderable: &dyn Fn(&s
     if kicad.code != kelvin.code {
         differences.push(format!("exit code: kicad {} kelvin {}", kicad.code, kelvin.code));
     }
-    let (kicad_stdout, kelvin_stdout) = (same_run_directory(&kicad.stdout), same_run_directory(&kelvin.stdout));
+    let without_render_times = |text: String| text.split('\n').map(|line| if line.starts_with("Reload time ") || line.starts_with("Rendering time ") { "<render time>" } else { line }).collect::<Vec<_>>().join("\n");
+    let (kicad_stdout, kelvin_stdout) = (without_render_times(same_run_directory(&kicad.stdout)), without_render_times(same_run_directory(&kelvin.stdout)));
     if kicad_stdout != kelvin_stdout {
         differences.push(format!("stdout: {}", first_difference(kicad_stdout.as_bytes(), kelvin_stdout.as_bytes())));
     }

@@ -267,6 +267,15 @@ mod tests {
     }
 
     #[test]
+    fn a_dotted_line_alternates_three_units_drawn_and_four_units_gap() {
+        let pieces = plot::dashed(&[[0.0, 0.0], [20.0, 0.0]]);
+        let starts: Vec<f32> = pieces.iter().map(|piece| piece[0][0]).collect();
+        assert_eq!(starts, vec![0.0, 7.0, 14.0]);
+        assert!((pieces[0].last().unwrap()[0] - 3.0).abs() < 1e-4);
+        assert!((pieces[2].last().unwrap()[0] - 17.0).abs() < 1e-4);
+    }
+
+    #[test]
     fn engineering_values_take_the_prefix_of_three_digits() {
         assert_eq!(plot::engineering(0.0025), "2.5m");
         assert_eq!(plot::engineering(-80.0), "-80");

@@ -101,7 +101,7 @@ fn decimated(trace: &Trace) -> impl Iterator<Item = (f64, f64)> + '_ {
     trace.x.iter().zip(&trace.y).step_by(stride).map(|(x, y)| (*x, *y))
 }
 
-fn dashed(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
+pub(super) fn dashed(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
     let [on, off] = DASH;
     let mut pieces = Vec::new();
     let mut current: Vec<[f32; 2]> = points.first().copied().into_iter().collect();

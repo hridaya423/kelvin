@@ -244,11 +244,38 @@ v in [0, 0.875]), the flat spiral top of a coil. The two boundary curves `#70` a
 and (-7.2, 6.72, 19.2), have no parameter on the surface (`search_parameter` gives `None`), and the nearest-parameter
 search returns points 2.5 mm away ((-14.2, 4.18, 19.27)). The boundary polyline in the parameter plane is then wrong and
 the trimming never ends. The file itself is inconsistent; OpenCASCADE repairs the face with its tolerances.
-Fix (`step/mod.rs`, `boundary_on_surface`): the five sample points of every boundary curve are projected onto the
-surface; the face is left out when a point has no parameter or lies farther from the surface than ten tolerances
-(1 % of the shell diameter). Regression test
-`a_face_whose_boundary_curves_leave_its_surface_is_dropped_instead_of_hanging_truck` with the fixture
+Fix (`step/mod.rs`, `boundary_projects_onto_surface`): the boundary points of the face are projected onto the surface;
+the face is not given to the triangulation when a point has no parameter or lies farther from the surface than ten
+tolerances (1 % of the shell diameter). Regression test
+`a_face_whose_boundary_curves_leave_its_surface_is_filled_from_its_boundary_instead_of_hanging_truck` with the fixture
 `step/boundary_off_surface.step` (the face and what it references, 21 KB; a thread with a limit of 30 s).
+
+### Fifth hang: a boundary point outside the surface domain (2026-11-20 05:30)
+
+The run after the fourth fix went to file 6,208 and stopped at `Package_QFP.3dshapes/PQFP-256_28x28mm_P0.4mm.step`
+(3.4 MB; 3,879 faces; the neighbours PQFP-208 and PQFP-240 take 12 s and 8 s). Face `#9722` lies on a rational B-spline
+surface with degrees 2 and 11 and the domain u in [0, 0.0367], v in [1.705, 1.742]: a triangular patch at a corner of the
+body whose third vertex is a pole (the row of control points `#2250` is one point). A copy of `truck-meshalgo` with traces
+(scratch crate `D:/kelvin/views/truckdbg`) shows the boundary in the parameter plane: (0, 1.705), (0.0367, 1.705) and
+(-0.808, 1.972). The hinted search for the pole puts it outside the domain; `insert_surface` then divides the bounding box
+of the boundary, and `parameter_division` samples the extrapolated surface without a depth limit (the same loop as in the
+third hang). The cause depends on the tolerance: the face alone (tolerance 1e-4) triangulates in 1,225 triangles; in the
+shell (tolerance 0.049) it never ends.
+Fix: `boundary_projects_onto_surface` follows the boundary points with the hint chain of truck and refuses the face when
+a point of a B-spline or NURBS surface lies more than four spans of the domain outside it. The limit comes from two
+measured cases: `LairdTech_28C0236-0JW-10.step` `#322` (a closed rational surface that truck does not know as periodic)
+projects 2.2 spans outside and loads; PQFP face `#9722` projects 6 and 22 spans outside and hangs. Regression test
+`a_face_whose_boundary_projects_outside_the_surface_domain_is_filled_from_its_boundary_instead_of_hanging_truck` with
+`step/boundary_outside_domain.step` (the face and a large face for the tolerance, 0.039).
+
+### Filling a refused face (2026-11-20 05:45)
+
+A refused face left a hole in the model (order of 04:45). `step/fill.rs` fills it: the boundary polyline (one boundary
+only) is projected on its best-fit plane (Newell normal), triangulated with the earcut port `ShapePolySet`
+(`cache_triangulation`), lifted back to the original 3D points and wound with the normal of the surface at a boundary
+point and the `same_sense` of the face. A flat face (the coil top, the corner patch) is exact; a curved face gets a
+chordal fill. Test `a_filled_face_winds_like_the_triangulated_one`: for each of the six faces of the cube the sum of the
+triangle normals of the fill points the same way as that of `robust_triangulation`.
 
 ## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
 

@@ -5,7 +5,7 @@ pub mod scenes;
 mod view;
 
 use kelvin_engine::core::Call;
-use kelvin_engine::core::sch_cvpcb::{auto_associate, filter_status, footprint_list_counting, footprint_reader, read_components};
+use kelvin_engine::core::sch_cvpcb::{auto_associate, filter_status, footprint_list_counting, footprint_list_timestamp, footprint_reader, read_components};
 use kelvin_engine::library::LibraryKind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -61,7 +61,7 @@ pub struct Assign {
     pub drawn: bool,
     pub ask: Option<Ask>,
     pub reveal: bool,
-    pub loading: Option<Receiver<FootprintList>>,
+    pub loading: Option<Receiver<(i64, FootprintList)>>,
     pub progress: Arc<(AtomicUsize, AtomicUsize)>,
     pub kit: Kit,
 }
@@ -104,11 +104,19 @@ impl State {
             return;
         }
         let progress = tool(self).progress.clone();
+        let cached = self.footprint_cache.clone();
         std::thread::Builder::new()
             .name("kelvin-footprint-list".into())
             .spawn(move || {
-                progress.1.store(reader.load_count(LibraryKind::Footprint), Ordering::Relaxed);
-                let _ = send.send(footprint_list_counting(&reader, &progress.0));
+                let stamp = footprint_list_timestamp(&reader);
+                let read = match cached {
+                    Some((known, list)) if known == stamp => list,
+                    _ => {
+                        progress.1.store(reader.load_count(LibraryKind::Footprint), Ordering::Relaxed);
+                        footprint_list_counting(&reader, &progress.0)
+                    }
+                };
+                let _ = send.send((stamp, read));
                 if let Some(waker) = waker {
                     waker();
                 }
@@ -129,11 +137,11 @@ impl State {
     #[cfg(test)]
     pub fn open_footprint_assignment_with(&mut self, list: FootprintList) {
         if self.start_footprint_assignment(None) {
-            self.fp_loaded(list);
+            self.fp_loaded(0, list);
         }
     }
 
-    fn start_footprint_assignment(&mut self, loading: Option<Receiver<FootprintList>>) -> bool {
+    fn start_footprint_assignment(&mut self, loading: Option<Receiver<(i64, FootprintList)>>) -> bool {
         let Some(engine) = self.engine.as_ref() else { return false };
         let netlist = match read_components(engine) {
             Ok(netlist) => netlist,
@@ -175,25 +183,28 @@ impl State {
 
     pub fn fp_wait(&mut self) {
         let Some(assign) = self.assign.as_ref().and_then(|assign| assign.loading.as_ref()) else { return };
-        let list = assign.recv().unwrap_or_default();
-        self.fp_loaded(list);
+        let (stamp, list) = assign.recv().unwrap_or_default();
+        self.fp_loaded(stamp, list);
     }
 
     pub fn take_footprints(&mut self, tx: &mut rune::Tx) -> bool {
         let Some(loading) = self.assign.as_ref().and_then(|assign| assign.loading.as_ref()) else { return false };
-        let list = match loading.try_recv() {
-            Ok(list) => list,
+        let (stamp, list) = match loading.try_recv() {
+            Ok(read) => read,
             Err(TryRecvError::Empty) => {
                 tx.wake_after(REPAINT);
                 return true;
             }
-            Err(TryRecvError::Disconnected) => FootprintList::default(),
+            Err(TryRecvError::Disconnected) => (0, FootprintList::default()),
         };
-        self.fp_loaded(list);
+        self.fp_loaded(stamp, list);
         true
     }
 
-    fn fp_loaded(&mut self, list: FootprintList) {
+    fn fp_loaded(&mut self, stamp: i64, list: FootprintList) {
+        if stamp != 0 {
+            self.footprint_cache = Some((stamp, list.clone()));
+        }
         let assign = tool(self);
         assign.loading = None;
         let mut libraries: Vec<(String, usize)> = Vec::new();

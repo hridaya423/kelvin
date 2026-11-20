@@ -58,7 +58,7 @@ pub struct ProjectData {
     pub poured: BTreeMap<String, Vec<(String, Poured)>>,
 }
 
-fn entry_error(name: &str, error: IoError) -> IoError {
+pub fn entry_error(name: &str, error: IoError) -> IoError {
     let name = if cfg!(windows) { name.replace('/', "\\") } else { name.to_string() };
     if error.0.starts_with("[json.exception") {
         IoError(format!("JSON error reading '{name}': {}", error.0))

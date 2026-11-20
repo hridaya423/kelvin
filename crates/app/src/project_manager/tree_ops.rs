@@ -28,6 +28,59 @@ pub fn can_change(kind: FileKind) -> bool {
     )
 }
 
+pub struct Allowed {
+    pub switch_to_project: bool,
+    pub create_new_directory: bool,
+    pub open_directory: bool,
+    pub edit: bool,
+    pub rename: bool,
+    pub delete: bool,
+    pub run_jobs: bool,
+}
+
+pub fn allowed(selection: &[(PathBuf, FileKind)], project: &Path) -> Allowed {
+    let many = selection.len() != 1;
+    let mut allowed = Allowed { switch_to_project: !many, create_new_directory: !many, open_directory: true, edit: true, rename: !many, delete: true, run_jobs: false };
+    for (path, kind) in selection {
+        allowed.delete = can_change(*kind);
+        allowed.rename = can_change(*kind);
+        match kind {
+            FileKind::JsonProject | FileKind::LegacyProject => {
+                allowed.rename = false;
+                if path == project {
+                    allowed.switch_to_project = false;
+                } else {
+                    allowed.create_new_directory = false;
+                    allowed.open_directory = false;
+                }
+            }
+            FileKind::Directory => {
+                allowed.switch_to_project = false;
+                allowed.edit = false;
+            }
+            FileKind::ZipArchive | FileKind::Pdf => {
+                allowed.edit = false;
+                allowed.switch_to_project = false;
+                allowed.create_new_directory = false;
+                allowed.open_directory = false;
+            }
+            FileKind::JobsetFile => {
+                allowed.run_jobs = true;
+                allowed.edit = false;
+                allowed.switch_to_project = false;
+                allowed.create_new_directory = false;
+                allowed.open_directory = false;
+            }
+            _ => {
+                allowed.switch_to_project = false;
+                allowed.create_new_directory = false;
+                allowed.open_directory = false;
+            }
+        }
+    }
+    allowed
+}
+
 pub fn ask_new_directory(s: &mut State, directory: &Path) {
     ask(s, NameKind::NewDirectory, directory, "");
 }
@@ -134,14 +187,33 @@ fn text_editor() -> Option<String> {
     Some(common.values.system_text_editor).filter(|editor| !editor.is_empty()).or_else(|| std::env::var("EDITOR").ok().filter(|editor| !editor.is_empty()))
 }
 
-pub fn edit_in_text_editor(path: &Path) {
-    let Some(editor) = text_editor() else { return super::files::launch(path) };
+pub fn set_text_editor(editor: &str) {
+    if rune::is_headless() {
+        return;
+    }
+    let dir = user_settings_dir();
+    let mut common = new_common_settings();
+    let _ = common.load_from_file(dir.as_deref());
+    common.values.system_text_editor = editor.to_owned();
+    common.save_to_file(dir.as_deref(), false);
+}
+
+pub fn edit_in_text_editor(s: &mut State, paths: &[PathBuf]) {
+    match text_editor() {
+        Some(editor) => open_with(&editor, paths),
+        None => s.manager.prompt = Some(Prompt::ChooseEditor { files: paths.to_vec() }),
+    }
+}
+
+pub fn open_with(editor: &str, paths: &[PathBuf]) {
     if rune::is_headless() {
         return;
     }
     let (program, first) = match editor.split_once(' ') {
-        Some((program, rest)) if !Path::new(&editor).exists() => (program.to_owned(), Some(rest.to_owned())),
-        _ => (editor, None),
+        Some((program, rest)) if !Path::new(editor).exists() => (program.to_owned(), Some(rest.to_owned())),
+        _ => (editor.to_owned(), None),
     };
-    let _ = Command::new(program).args(first).arg(path).spawn();
+    for path in paths.iter().filter(|path| !path.as_os_str().is_empty()) {
+        let _ = Command::new(&program).args(&first).arg(path).spawn();
+    }
 }

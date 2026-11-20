@@ -12,7 +12,7 @@ const BUTTON: f32 = 28.0;
 const GROUPS: [&[DrawKind]; 4] = [
     &[DrawKind::Symbol, DrawKind::Power],
     &[DrawKind::Wire, DrawKind::Bus, DrawKind::BusEntry, DrawKind::Junction, DrawKind::NoConnect],
-    &[DrawKind::Label, DrawKind::GlobalLabel, DrawKind::HierLabel, DrawKind::Text, DrawKind::Sheet],
+    &[DrawKind::Label, DrawKind::GlobalLabel, DrawKind::HierLabel, DrawKind::Text, DrawKind::Sheet, DrawKind::SheetPin],
     &[DrawKind::Line, DrawKind::Rectangle, DrawKind::Circle, DrawKind::Arc],
 ];
 
@@ -20,6 +20,7 @@ fn glyph(kind: DrawKind) -> &'static Icon {
     match kind {
         DrawKind::Text => &icons::TEXT,
         DrawKind::Sheet => &icons::SHEET,
+        DrawKind::SheetPin => &icons::SHEET_PIN,
         DrawKind::BusEntry => &icons::BUS_ENTRY,
         DrawKind::Rectangle => &icons::RECTANGLE,
         DrawKind::Circle => &icons::CIRCLE,
@@ -66,5 +67,5 @@ pub fn strip(s: &State) -> Option<El> {
 }
 
 pub fn row_of(s: &State) -> Option<El> {
-    strip(s).map(|strip| row().key("sch-tools-row").pin(Some(0.0), Some(space::EDGE + 46.0), Some(0.0), None).justify_center().child(strip))
+    strip(s).map(|strip| row().key("sch-tools-row").pin(Some(0.0), Some(space::TOOL_STRIP_TOP), Some(0.0), None).justify_center().child(strip))
 }

@@ -82,6 +82,7 @@ impl PcbAttr {
 
 #[derive(Debug, Clone, Default)]
 pub struct PrjDevice {
+    pub description: String,
     pub attributes: BTreeMap<String, String>,
 }
 
@@ -90,8 +91,9 @@ impl PrjDevice {
         if key(j, "source")?.is_string() {
             string(key(j, "source")?)?;
         }
+        let mut d = PrjDevice::default();
         if let Some(desc) = j.get("desc").or_else(|| j.get("description")) {
-            string(desc)?;
+            d.description = string(desc)?;
         }
         if let Some(title) = j.get("display_title").or_else(|| j.get("title")) {
             string(title)?;
@@ -99,7 +101,6 @@ impl PrjDevice {
         if key(j, "version")?.is_string() {
             string(key(j, "version")?)?;
         }
-        let mut d = PrjDevice::default();
         if let Value::Object(attributes) = key(j, "attributes")? {
             d.attributes = any_map_to_string_map(attributes);
         }

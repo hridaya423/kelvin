@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::path::{Path, PathBuf};
 
 use super::drawing_sheet::DrawingSheet;
@@ -91,10 +92,23 @@ pub struct Project {
     pub environment: Environment,
 }
 
+static USER_SETTINGS_PROTECTED: AtomicBool = AtomicBool::new(false);
+
+pub fn protect_user_settings() {
+    USER_SETTINGS_PROTECTED.store(true, Ordering::Relaxed);
+}
+
+pub fn user_settings_protected() -> bool {
+    USER_SETTINGS_PROTECTED.load(Ordering::Relaxed)
+}
+
 pub fn user_settings_dir() -> Option<PathBuf> {
     let version = format!("{KICAD_MAJOR_VERSION}.0");
     if let Some(home) = std::env::var_os("KICAD_CONFIG_HOME").filter(|home| !home.is_empty()) {
         return Some(PathBuf::from(home).join(version));
+    }
+    if user_settings_protected() {
+        return None;
     }
     let config_root = if cfg!(windows) {
         PathBuf::from(std::env::var_os("APPDATA")?)

@@ -88,3 +88,51 @@ impl Page {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use kelvin_engine::drawing_sheet::PageSizeType;
+
+    use super::*;
+
+    fn look(limits: bool, mirrored: bool) -> PageLook {
+        PageLook { info: PageInfo::standard(PageSizeType::A4, false), limits, mirrored, line: [1.0; 4], limits_color: [0.5, 0.5, 0.5, 1.0] }
+    }
+
+    fn extent(page: &Page, scene: &Scene) -> (V2, V2) {
+        page.handles.iter().filter_map(|&h| scene.bounds(h)).reduce(|(a, b), (lo, hi)| (V2::new(a.x.min(lo.x), a.y.min(lo.y)), V2::new(b.x.max(hi.x), b.y.max(hi.y)))).expect("the page draws shapes")
+    }
+
+    #[test]
+    fn the_limits_enclose_the_page() {
+        let mut scene = Scene::new([0.0; 3]);
+        let mut page = Page::default();
+        page.update(&mut scene, Some(look(true, false)));
+        let (lo, hi) = extent(&page, &scene);
+        assert_eq!((lo, hi), (V2::new(0, 0), V2::new(iu(11693.0), iu(8268.0))));
+        assert!(page.layers().len() >= 2);
+    }
+
+    #[test]
+    fn the_sheet_without_limits_stays_inside_the_page_and_an_update_to_nothing_removes_it() {
+        let mut scene = Scene::new([0.0; 3]);
+        let mut page = Page::default();
+        page.update(&mut scene, Some(look(false, false)));
+        let (lo, hi) = extent(&page, &scene);
+        assert!(lo.x > 0 && lo.y > 0 && hi.x < iu(11693.0) && hi.y < iu(8268.0));
+        page.update(&mut scene, None);
+        assert!(page.handles.is_empty());
+    }
+
+    #[test]
+    fn a_mirrored_sheet_fills_the_same_rectangle_with_the_title_block_on_the_left() {
+        let mut scene = Scene::new([0.0; 3]);
+        let mut page = Page::default();
+        page.update(&mut scene, Some(look(false, false)));
+        let plain = extent(&page, &scene);
+        page.update(&mut scene, Some(look(false, true)));
+        let flipped = extent(&page, &scene);
+        assert_eq!(flipped.0.x, iu(11693.0) - plain.1.x);
+        assert_eq!(flipped.1.x, iu(11693.0) - plain.0.x);
+    }
+}

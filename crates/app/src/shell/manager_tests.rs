@@ -5,7 +5,7 @@ use super::keymap::{Action, Area};
 use super::{State, View, open};
 use super::palette::menu::{Pick, Row};
 use crate::project_manager::Files;
-use crate::project_manager::files::{TreePick, context_menu, mark, pick};
+use crate::project_manager::files::{TreePick, context_menu, mark, pick, press};
 use crate::vcs::{Change, Info, Mark, MenuAction};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
@@ -173,6 +173,51 @@ fn the_version_control_menu_follows_the_git_settings() {
 }
 
 #[test]
+fn several_rows_of_the_tree_are_selected_and_the_menu_takes_the_rows_that_kicad_allows_for_the_selection() {
+    let directory = std::env::temp_dir().join(format!("kelvin-tree-select-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("out")).unwrap();
+    std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
+    for name in ["a.txt", "b.txt", "c.txt", "plot.pdf", "run.kicad_jobset"] {
+        std::fs::write(directory.join(name), "a").unwrap();
+    }
+    let mut s = State::blank();
+    s.vcs.info = Some(Info { git_off: true, ..Info::default() });
+    s.manager.files = Some(Files::load(&directory.join("demo.kicad_pro")));
+    let delete = if cfg!(target_os = "windows") { "Delete" } else { "Move to Trash" };
+    let none = rune::Mods::default();
+    let ctrl = rune::Mods { cmd: true, ctrl: true, ..none };
+    let shift = rune::Mods { shift: true, ..none };
+    let path = |name: &str| directory.join(name);
+    let selected = |s: &State| -> Vec<String> { s.manager.files.as_ref().unwrap().selected.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect() };
+    let labels_of = |s: &State| labels(&s.palette.menu.as_ref().expect("the selection has a menu").rows);
+
+    press(&mut s, &path("a.txt"), none);
+    press(&mut s, &path("c.txt"), shift);
+    assert_eq!(selected(&s), ["a.txt", "b.txt", "c.txt"], "Shift selects the rows from the first click to this one");
+    press(&mut s, &path("b.txt"), ctrl);
+    assert_eq!(selected(&s), ["a.txt", "c.txt"], "Ctrl takes a selected row out");
+    context_menu(&mut s, &path("c.txt"), [10.0, 10.0]);
+    assert_eq!(labels_of(&s), ["Edit in a Text Editor", "-", delete], "two files: no Rename, the files are edited and deleted together");
+    context_menu(&mut s, &path("b.txt"), [10.0, 10.0]);
+    assert_eq!(selected(&s), ["b.txt"], "a right click on a row outside the selection selects that row");
+    assert_eq!(labels_of(&s), ["Edit in a Text Editor", "Rename File...", "-", delete]);
+
+    press(&mut s, &path("a.txt"), none);
+    press(&mut s, &path("plot.pdf"), ctrl);
+    context_menu(&mut s, &path("plot.pdf"), [10.0, 10.0]);
+    assert_eq!(labels_of(&s), [delete], "a pdf in the selection takes the text editor row away, as in KiCad");
+    press(&mut s, &path("out"), none);
+    press(&mut s, &path("a.txt"), ctrl);
+    context_menu(&mut s, &path("a.txt"), [10.0, 10.0]);
+    assert_eq!(labels_of(&s), [delete], "KiCad lets the last row of the selection decide Delete, and a file row ends the directory rows");
+    press(&mut s, &path("run.kicad_jobset"), none);
+    context_menu(&mut s, &path("run.kicad_jobset"), [10.0, 10.0]);
+    assert_eq!(labels_of(&s), ["Run Jobs", "Rename File...", "-", delete], "a jobset file has Run Jobs and no text editor row");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_project_tree_menu_offers_the_rows_that_kicad_allows_for_each_kind_and_renames_and_creates_in_the_folder() {
     let directory = std::env::temp_dir().join(format!("kelvin-tree-ops-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
@@ -214,4 +259,41 @@ fn the_project_tree_menu_offers_the_rows_that_kicad_allows_for_each_kind_and_ren
     crate::project_manager::tree_ops::commit_name(&mut s);
     assert!(s.manager.entry_error.is_some() && s.manager.prompt.is_some(), "a directory that exists keeps the question open");
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn run_jobs_runs_the_jobset_of_the_tree_and_names_the_result_or_the_failure() {
+    let directory = std::env::temp_dir().join(format!("kelvin-run-jobs-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
+    let write = |command: &str| {
+        let job = serde_json::json!({ "id": "say", "type": "special_execute", "description": "", "settings": { "command": command, "ignore_exit_code": false, "record_output": true } });
+        let jobset = serde_json::json!({ "jobs": [job], "meta": { "version": 1 }, "outputs": [{ "id": "dest", "type": "folder", "description": "", "only": [], "settings": { "output_path": "out/" } }] });
+        std::fs::write(directory.join("run.kicad_jobset"), jobset.to_string()).unwrap();
+    };
+    let mut s = State::blank();
+    s.manager.files = Some(Files::load(&directory.join("demo.kicad_pro")));
+    write("echo hello jobset");
+    pick(&mut s, &TreePick::RunJobs(directory.join("run.kicad_jobset")));
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("1 jobs succeeded, 0 job failed"));
+    assert!(directory.join("out/say.log").is_file(), "the destination holds the output of the job");
+    write("exit 3");
+    pick(&mut s, &TreePick::RunJobs(directory.join("run.kicad_jobset")));
+    let Some(crate::project_manager::Prompt::Failed { title, message }) = &s.manager.prompt else { panic!("a failed run shows its report") };
+    assert_eq!(title, "Run Jobs: run.kicad_jobset");
+    assert!(message.starts_with("0 jobs succeeded, 1 job failed"), "{message}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_test_run_cannot_resolve_or_write_the_users_kicad_settings() {
+    let _ = State::blank();
+    assert!(kelvin_engine::project::user_settings_protected());
+    if std::env::var_os("KICAD_CONFIG_HOME").is_none_or(|home| home.is_empty()) {
+        assert_eq!(kelvin_engine::project::user_settings_dir(), None);
+        assert!(!kelvin_engine::project::history::ManagerSettings::load().push_project(Path::new(PIC)), "a protected run writes no file history");
+        let history = kelvin_engine::settings::settings_manager::calculate_user_settings_path(kelvin_engine::settings::settings_manager::Platform::current(), &|name| std::env::var(name).ok(), true, true);
+        assert!(history.starts_with(std::env::temp_dir()), "the settings path of a protected run is a scratch folder: {history:?}");
+    }
 }

@@ -12,6 +12,7 @@ use crate::import::cadstar::sch_load as cadstar_load;
 use crate::import::common::wx_log::WxLog;
 use crate::import::eagle::sch_io_eagle;
 use crate::import::easyeda::sch as easyeda_load;
+use crate::import::easyedapro::sch as easyedapro_load;
 use crate::import::pads::sch_load as pads_load;
 use crate::library::LibraryManager;
 use crate::project::library_table::LibraryTableType;
@@ -33,6 +34,7 @@ pub(super) enum SchematicFormat {
     Pads,
     Altium,
     Easyeda,
+    Easyedapro,
 }
 
 impl SchematicFormat {
@@ -43,6 +45,7 @@ impl SchematicFormat {
             "pads" => Some(SchematicFormat::Pads),
             "altium" => Some(SchematicFormat::Altium),
             "easyeda" => Some(SchematicFormat::Easyeda),
+            "easyedapro" => Some(SchematicFormat::Easyedapro),
             _ => None,
         }
     }
@@ -57,7 +60,7 @@ struct Loaded {
     subpart_id_separator: Option<char>,
 }
 
-fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, log: &mut WxLog) -> Result<Loaded, String> {
+fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, sch_id: Option<&str>, log: &mut WxLog) -> Result<Loaded, String> {
     match format {
         SchematicFormat::Eagle => {
             let imported = sch_io_eagle::load_schematic_file(input, dir, project_name, log).map_err(|error| error.to_string())?;
@@ -98,6 +101,17 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, l
                 sheet_names: vec![String::new()],
                 schematic: imported.schematic,
                 library: None,
+                text_variables: Vec::new(),
+                bus_aliases: Vec::new(),
+                subpart_id_separator: None,
+            })
+        }
+        SchematicFormat::Easyedapro => {
+            let imported = easyedapro_load::load_schematic_file(input, dir, project_name, sch_id, log).map_err(|error| error.to_string())?;
+            Ok(Loaded {
+                sheet_names: vec![imported.root_name],
+                schematic: imported.schematic,
+                library: Some((imported.library_name, imported.library)),
                 text_variables: Vec::new(),
                 bus_aliases: Vec::new(),
                 subpart_id_separator: None,
@@ -166,10 +180,11 @@ pub(super) fn import_schematic(
     project_file: &Path,
     project_name: &str,
     cache: &str,
+    sch_id: Option<&str>,
 ) -> Result<SchematicResult, CommandError> {
     let dir = project_file.parent().unwrap_or(Path::new(""));
     let mut log = WxLog::default();
-    let imported = load(format, input, dir, project_name, &mut log)
+    let imported = load(format, input, dir, project_name, sch_id, &mut log)
         .map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", input.display())))?;
     let mut schematic = imported.schematic;
     let relinked = if cache.is_empty() { 0 } else { relink_footprint_fields(&mut schematic, cache) };
@@ -227,7 +242,7 @@ pub(super) fn import_schematic(
     Ok(SchematicResult { files, library_file, relinked, log: log.lines })
 }
 
-pub(super) fn import_into_project(format: SchematicFormat, input: &Path, project_file: &Path) -> Result<Value, CommandError> {
+pub(super) fn import_into_project(format: SchematicFormat, input: &Path, project_file: &Path, sch_id: Option<&str>) -> Result<Value, CommandError> {
     if !input.is_file() {
         return Err(CommandError::Refused(format!("No loader can read the specified file: '{}'.", input.display())));
     }
@@ -235,7 +250,7 @@ pub(super) fn import_into_project(format: SchematicFormat, input: &Path, project
         return Err(CommandError::Refused(format!("The project '{}' does not exist.", project_file.display())));
     }
     let project_name = project_file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let result = import_schematic(format, input, project_file, &project_name, "")?;
+    let result = import_schematic(format, input, project_file, &project_name, "", sch_id)?;
     Ok(json!({
         "project": project_file,
         "schematics": result.files,

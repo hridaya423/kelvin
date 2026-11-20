@@ -1598,6 +1598,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-stackup", |s| tools::draw_scene(s, "stackup", "started")),
     ("draw-characteristics-idle", |s| tools::draw_scene(s, "characteristics", "idle")),
     ("draw-stackup-idle", |s| tools::draw_scene(s, "stackup", "idle")),
+    ("draw-characteristics-commit", |s| tools::draw_scene(s, "characteristics", "commit")),
+    ("draw-stackup-commit", |s| tools::draw_scene(s, "stackup", "commit")),
     ("draw-table", |s| tools::draw_scene(s, "table", "started")),
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),

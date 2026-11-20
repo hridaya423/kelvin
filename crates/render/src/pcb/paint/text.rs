@@ -149,6 +149,35 @@ pub fn textbox_draw_pos(tb: &TextBox, flipped: bool) -> V2 {
     anchor + rot(offset, angle)
 }
 
+pub fn textbox_polylines(tb: &TextBox) -> (Vec<Vec<V2>>, i32) {
+    let t = &tb.text;
+    let c = corners_in_sequence(&tb.shape, t.angle);
+    let mut col = len(c[1] - c[0]) as i32;
+    if (t.angle.0.rem_euclid(180.0)).abs() < 1e-9 {
+        col -= tb.margin_left + tb.margin_right;
+    } else {
+        col -= tb.margin_top + tb.margin_bottom;
+    }
+    let font = get_font(&t.font_name, t.bold, t.italic, &[]);
+    let shown = font.linebreak_text(&t.text, col, t.size, t.stroke_width, t.bold, t.italic);
+    let mut attrs = text_attributes(t, t.angle);
+    attrs.stroke_width = line_thickness(t.effective_pen_width());
+    let glyphs = font.draw(&shown, textbox_draw_pos(tb, false), V2::ZERO, &attrs, &Metrics::DEFAULT);
+    let mut lines = Vec::new();
+    for glyph in &glyphs {
+        match glyph {
+            Glyph::Stroke(g) => lines.extend(g.strokes.iter().map(|stroke| stroke.iter().map(|p| super::gal::v(p.x, p.y)).collect::<Vec<_>>())),
+            Glyph::Outline(g) => {
+                for polygon in &g.polygons {
+                    lines.push(polygon.outline.clone());
+                    lines.extend(polygon.holes.iter().cloned());
+                }
+            }
+        }
+    }
+    (lines, attrs.stroke_width)
+}
+
 fn is_side_specific(board: &kelvin_engine::pcb::board::Board, layer: PcbLayerId) -> bool {
     if layer.is_copper() || is_front_layer(layer.0) || is_back_layer(layer.0) {
         return true;

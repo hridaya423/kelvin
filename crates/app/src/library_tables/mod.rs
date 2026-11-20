@@ -156,7 +156,7 @@ fn substitutions(s: &State, tables: &LibraryTables) -> Vec<(String, String)> {
         }
     }
     let environment = environment(s);
-    names.into_iter().map(|name| (format!("${{{name}}}"), environment.get(&name).unwrap_or_default().to_owned())).collect()
+    names.into_iter().map(|name| (format!("${{{name}}}"), environment.get(&name).unwrap_or_default().replace('\\', "/"))).collect()
 }
 
 fn panel(s: &mut State) -> &mut LibraryTables {

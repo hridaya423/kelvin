@@ -396,6 +396,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::BOM_PRESETS,
     super::pcb_zone_manager::AUTO_ASSIGN_PRIORITIES,
     super::pcb_zone_priorities::SET_ZONE_PRIORITIES,
+    super::pcb_cleanup_graphics::CLEANUP_GRAPHICS,
     super::pcb_specctra::IMPORT_SPECCTRA_SESSION,
     super::pcb_swap_nets::SWAP_PAD_NETS,
     super::pcb_swap_nets::SWAP_GATE_NETS,

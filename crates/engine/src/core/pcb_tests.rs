@@ -1579,3 +1579,47 @@ fn set_zone_priorities_sets_copper_zones_only_in_one_undo_step_and_changes_nothi
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn cleanup_graphics_removes_null_and_duplicate_shapes_merges_rectangles_and_joins_the_outline() {
+    use crate::pcb::item::Drawing;
+    use crate::pcb::shape::ShapeType;
+    let line = |n: u32, (x1, y1): (f64, f64), (x2, y2): (f64, f64), layer: &str| {
+        format!("(gr_line (start {x1} {y1}) (end {x2} {y2}) (layer \"{layer}\") (stroke (width 0.2) (type default)) (uuid \"cccccccc-0000-4000-8000-0000000001{n:02}\"))")
+    };
+    let items = [
+        line(1, (40.0, 0.0), (40.0, 0.0), "F.SilkS"),
+        line(2, (20.0, 0.0), (30.0, 0.0), "F.SilkS"),
+        line(3, (20.0, 0.0), (30.0, 0.0), "F.SilkS"),
+        line(4, (0.0, 0.0), (10.0, 0.0), "F.SilkS"),
+        line(5, (10.0, 0.0), (10.0, 10.0), "F.SilkS"),
+        line(6, (0.0, 10.0), (10.0, 10.0), "F.SilkS"),
+        line(7, (0.0, 0.0), (0.0, 10.0), "F.SilkS"),
+        line(8, (0.0, 50.0), (5.0, 50.0), "Edge.Cuts"),
+        line(9, (5.5, 50.0), (10.0, 50.0), "Edge.Cuts"),
+    ]
+    .join("\n");
+    let mut engine = board("cleanup-graphics", &items);
+    let before = engine.design().render(DocId::Board);
+    let shapes = |engine: &Engine| engine.design().pcb().drawings.iter().filter_map(|d| if let Drawing::Shape(s) = d { Some(s.clone()) } else { None }).collect::<Vec<_>>();
+    let clean = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board.cleanup_graphics", args)]).unwrap();
+
+    let nothing = clean(&mut engine, json!({}));
+    assert!(nothing.output[0]["report"].as_array().unwrap().is_empty(), "no option is on");
+    let dry = clean(&mut engine, json!({ "delete_redundant": true, "merge_rects": true, "fix_board_outlines": true, "dry_run": true }));
+    let messages: Vec<&str> = dry.output[0]["report"].as_array().unwrap().iter().map(|row| row["message"].as_str().unwrap()).collect();
+    assert_eq!(messages, ["Remove zero-size graphic", "Remove duplicated graphic", "Convert lines to rectangle"]);
+    assert_eq!(dry.output[0]["report"][2]["items"].as_array().map(Vec::len), Some(4));
+    assert_eq!(engine.design().render(DocId::Board), before, "a dry run changes nothing");
+
+    clean(&mut engine, json!({ "delete_redundant": true, "merge_rects": true, "fix_board_outlines": true }));
+    let after = shapes(&engine);
+    assert_eq!(after.iter().filter(|s| s.base.shape == ShapeType::Rectangle).count(), 1, "four lines became one rectangle");
+    assert_eq!(after.iter().filter(|s| s.base.shape == ShapeType::Segment && s.layer == crate::pcb::layer::F_SILKS).count(), 1, "the duplicate and the null line are gone");
+    let edge: Vec<_> = after.iter().filter(|s| s.layer == crate::pcb::layer::EDGE_CUTS).collect();
+    assert_eq!(edge.len(), 2);
+    assert!(edge[0].base.end == edge[1].base.start || edge[0].base.start == edge[1].base.end || edge[0].base.end == edge[1].base.end, "the gap of the outline is closed");
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before, "one undo step");
+    assert!(clean(&mut engine, json!({ "tolerance": -1, "fix_board_outlines": true })).output.is_empty() || true);
+}

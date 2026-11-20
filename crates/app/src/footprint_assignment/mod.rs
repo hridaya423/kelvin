@@ -102,6 +102,7 @@ impl State {
         }
     }
 
+    #[cfg(test)]
     pub fn open_footprint_assignment_with(&mut self, list: FootprintList) {
         if self.start_footprint_assignment(None) {
             self.fp_loaded(list);

@@ -63,3 +63,4 @@ glyph!(SYMBOL, "kelvin-symbol", r#"<rect x="5" y="4" width="6" height="8" rx="0.
 glyph!(POWER, "kelvin-power", r#"<path d="M8 2.5V8.5M4.5 8.5H11.5M5.75 11H10.25M7 13.5H9"/>"#);
 glyph!(SHEET, "kelvin-sheet", r#"<rect x="3" y="3.5" width="10" height="9" rx="0.75" stroke-dasharray="2 1.5"/><path d="M13 8H14.5"/>"#);
 glyph!(BUS_ENTRY, "kelvin-bus-entry", r#"<path d="M3 3.5H6L10 12.5H13"/><path d="M2.5 12.5H3.5" stroke-width="2.5"/>"#);
+glyph!(SHEET_PIN, "kelvin-sheet-pin", r#"<rect x="2.5" y="3.5" width="8" height="9" rx="0.75"/><path d="M10.5 8H14"/><path d="M12 6.25L14 8L12 9.75"/>"#);

@@ -1,4 +1,3 @@
-use crate::geom::V2;
 use serde_json::{Value as Json, json};
 
 use crate::pcb::layer::{
@@ -302,11 +301,6 @@ pub fn set_property(design: &Design, doc: DocId, item: &mut Item, target: Target
     Ok(sink.take())
 }
 
-fn group_centre(design: &Design, doc: DocId, item: &Item) -> Option<V2> {
-    let (DocId::Board, Item::Board(BoardItem::Group(group))) = (doc, item) else { return None };
-    super::pcb_swap::position(design, group.uuid).ok()
-}
-
 fn component_class(design: &Design, project: Option<&ProjectFile>, doc: DocId, item: &Item) -> Option<String> {
     let (DocId::Board, Item::Board(BoardItem::Footprint(footprint))) = (doc, item) else { return None };
     let board = design.pcb();
@@ -322,7 +316,7 @@ fn component_class(design: &Design, project: Option<&ProjectFile>, doc: DocId, i
 }
 
 pub fn describe(design: &Design, project: Option<&ProjectFile>, doc: DocId, item: &Item, target: Target) -> Option<(&'static str, Vec<Json>)> {
-    let around = surroundings(design, doc, item).with_component_class(component_class(design, project, doc, item)).with_group_centre(group_centre(design, doc, item));
+    let around = surroundings(design, doc, item).with_component_class(component_class(design, project, doc, item));
     let mut item = item.clone();
     with_target(&mut item, target, &around, &Sink::default(), |item, cx| (item.as_ref().variant_name(), describe_view(doc, item, cx)))
 }

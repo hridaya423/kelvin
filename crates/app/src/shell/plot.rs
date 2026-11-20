@@ -40,6 +40,7 @@ const JOB: JobSpec = JobSpec {
     notice,
     run,
     opens: false,
+    report: "",
     file: false,
     options,
     verb: "Plot",

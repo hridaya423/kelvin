@@ -43,6 +43,7 @@ fn user_config_path(platform: Platform, env: &dyn Fn(&str) -> Option<String>) ->
 pub fn calculate_user_settings_path(platform: Platform, env: &dyn Fn(&str) -> Option<String>, include_version: bool, use_env: bool) -> PathBuf {
     let mut path = match env("KICAD_CONFIG_HOME").filter(|dir| use_env && !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir),
+        None if use_env && crate::project::user_settings_protected() => std::env::temp_dir().join("kelvin-protected-settings"),
         None => user_config_path(platform, env).join(KICAD_CONFIG_DIR),
     };
     if include_version {

@@ -1,5 +1,6 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use kelvin_engine::import::schematic_format::{SchematicFileType, guess_schematic_file_type};
 use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
@@ -458,33 +459,101 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     std::fs::remove_dir_all(&directory).unwrap();
 }
 
-#[test]
-fn the_import_form_makes_a_project_beside_an_eagle_schematic_and_refuses_another_file() {
-    let Some(mut s) = schematic() else { return };
-    s.import_non_kicad_schematic();
-    assert_eq!(s.palette.form.as_ref().expect("File > Import opens its form").name, "project.import");
-    assert_eq!(footer(&s), "missing Schematic to import");
-    let source = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/io/eagle/eagle-import-testfile.sch");
-    if !source.exists() {
-        return;
+fn project_copy(tag: &str) -> Option<(PathBuf, State)> {
+    let source = Path::new(PIC).parent()?;
+    if !source.is_dir() {
+        return None;
     }
-    let directory = std::env::temp_dir().join(format!("kelvin-import-form-test-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("kelvin-import-form-test-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
-    let copy = directory.join("eagle-test.sch");
-    std::fs::copy(source, &copy).unwrap();
-    let set = |s: &mut State, path: &std::path::Path| {
-        s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(path.to_string_lossy().as_ref());
-        form::check(s);
-    };
-    set(&mut s, &directory.join("missing.sch"));
-    form::apply(&mut s);
-    assert!(footer(&s).starts_with("No loader can read the specified file"), "{}", footer(&s));
-    set(&mut s, &copy);
-    form::apply(&mut s);
-    assert!(directory.join("eagle-test.kicad_pro").exists() && directory.join("eagle-test.kicad_sch").exists(), "the import writes the project and its schematic");
-    let _ = kelvin_engine::core::project_op("project.forget", &serde_json::json!({ "project": directory.join("eagle-test.kicad_pro") }));
+    for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    Some((directory, s))
+}
+
+fn import_file(s: &mut State, file: &Path) -> String {
+    s.import_non_kicad_schematic();
+    let toast = s.ui.toasts.last().map(|t| t.detail.clone());
+    s.palette.form.as_mut().unwrap_or_else(|| panic!("the import form opens for {file:?}; view {:?}, toast {toast:?}", s.ui.view)).export.as_mut().unwrap().path = rune::TextEdit::new(file.to_string_lossy().as_ref());
+    form::check(s);
+    form::apply(s);
+    match s.palette.form.as_ref() {
+        Some(form) => match &form.outcome {
+            Outcome::Failed(message) | Outcome::Ready(message) => message.clone(),
+            _ => String::new(),
+        },
+        None => s.ui.toasts.last().map(|t| t.detail.clone()).unwrap_or_default(),
+    }
+}
+
+#[test]
+fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_that_the_engine_reads() {
+    let Some((directory, mut s)) = project_copy("formats") else { return };
+    s.import_non_kicad_schematic();
+    assert_eq!(s.palette.form.as_ref().expect("File > Import opens its form").name, "project.import_schematic");
+    assert_eq!(footer(&s), "missing Schematic to import");
+    s.palette.form = None;
+    let refused = import_file(&mut s, &directory.join("missing.sch"));
+    assert!(refused.starts_with("No loader can read the specified file"), "{refused}");
+    let own = import_file(&mut s, &directory.join("pic_programmer.kicad_sch"));
+    assert!(own.starts_with("This is a KiCad schematic"), "{own}");
+    let geda = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/io/geda/bezier_test.sch");
+    let no_loader = if geda.exists() { import_file(&mut s, geda) } else { "Kelvin has no loader for gEDA schematics yet.".into() };
+    assert!(no_loader.starts_with("Kelvin has no loader for gEDA"), "{no_loader}");
+    let before = std::fs::read_to_string(directory.join("pic_programmer.kicad_sch")).unwrap();
+    let no_root = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/io/cadstar/issue14447_arc_connection.csa");
+    if no_root.exists() {
+        let message = import_file(&mut s, no_root);
+        assert!(message.contains("there is no root sheet"), "{message}");
+    }
+    let cadstar = concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/fixtures/import/cadstar/c3.csa");
+    let sources = [
+        "D:/kelvin/ref/kicad/qa/data/eeschema/io/eagle/eagle-import-testfile.sch",
+        cadstar,
+        "D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue16903/hierarchical_schematic_top.SchDoc",
+    ];
+    for source in sources.map(Path::new).iter().filter(|source| source.is_file()) {
+        let (each, mut s) = project_copy("each").unwrap();
+        let wrote = import_file(&mut s, source);
+        assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{source:?}: {wrote}");
+        assert!(s.pending.is_some(), "the project reloads after the import");
+        assert_ne!(std::fs::read_to_string(each.join("pic_programmer.kicad_sch")).unwrap(), before, "{source:?} replaces the schematic");
+        std::fs::remove_dir_all(&each).unwrap();
+    }
+    let cover = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc");
+    if cover.is_file() {
+        let (each, mut s) = project_copy("log").unwrap();
+        import_file(&mut s, cover);
+        let log = s.palette.form.as_ref().and_then(|f| f.export.as_ref()).and_then(|e| e.log.clone()).expect("an import with messages keeps its form and shows the log");
+        assert_eq!(log.len(), 14);
+        form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "Enter closes the report");
+        std::fs::remove_dir_all(&each).unwrap();
+    }
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_ltspice() {
+    let logic = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/plugins/pads/simple_schematic.txt");
+    let Some((directory, mut s)) = project_copy("pads-asc").filter(|_| logic.is_file()) else { return };
+    let asc = directory.join("logic.asc");
+    std::fs::copy(logic, &asc).unwrap();
+    assert_eq!(guess_schematic_file_type(&asc), Some(SchematicFileType::Ltspice), "KiCad's order sends the .asc file to LTspice");
+    let wrote = import_file(&mut s, &asc);
+    assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{wrote}");
+    let (other, mut s) = project_copy("ltspice-asc").unwrap();
+    let ltspice_file = other.join("circuit.asc");
+    std::fs::write(&ltspice_file, "Version 4\nSHEET 1 880 680\n").unwrap();
+    let ltspice = import_file(&mut s, &ltspice_file);
+    assert!(ltspice.starts_with("Kelvin has no loader for LTspice"), "{ltspice}");
+    std::fs::remove_dir_all(&directory).unwrap();
+    std::fs::remove_dir_all(&other).unwrap();
 }
 
 #[test]

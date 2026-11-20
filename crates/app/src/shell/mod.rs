@@ -78,6 +78,7 @@ pub const SHEET: usize = 1;
 pub const GERBER: usize = 2;
 pub const FOOTPRINT: usize = 3;
 pub const SYMBOL: usize = 4;
+pub const PREVIEW: usize = 5;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -187,6 +188,7 @@ pub struct State {
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
     pending: Option<PathBuf>,
+    keep_view: Option<View>,
     first_frame: bool,
     pub palette: palette::Session,
     pub appearance: layers_panel::Appearance,
@@ -219,7 +221,14 @@ fn empty_canvas() -> Canvas {
     Canvas::new(Scene::new([0.0; 3]), [0.0; 2], 1e-5)
 }
 
+fn protect_user_settings() {
+    if rune::is_headless() || cfg!(test) {
+        kelvin_engine::project::protect_user_settings();
+    }
+}
+
 pub fn init() -> State {
+    protect_user_settings();
     let args = rune::tooling::Args::parse();
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
@@ -265,6 +274,7 @@ pub fn init() -> State {
 
 impl State {
     fn blank() -> State {
+        protect_user_settings();
         State {
             theme: Theme::cold(),
             keymap: Keymap::new(Preset::Kelvin),
@@ -299,7 +309,7 @@ impl State {
             engine: None,
             sheets: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
+            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
@@ -313,6 +323,7 @@ impl State {
             connecting: None,
             waker: None,
             pending: None,
+            keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
             appearance: layers_panel::Appearance::default(),
@@ -372,6 +383,9 @@ impl State {
         self.show_appearance();
         self.connecting = opened.connecting;
         self.ui.view = if self.board_drawn() || self.sheets.is_none() { View::Board } else { View::Schematic };
+        if let Some(view) = self.keep_view.take() {
+            self.ui.view = view;
+        }
         self.opening = Opening::Ready;
         self.fit(View::Board, false);
         self.fit(View::Schematic, false);
@@ -787,6 +801,9 @@ impl State {
             Action::SymbolLines => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polyline),
             Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
             Action::DragKeep => tools::start_drag(self),
+            Action::UnfoldBus => chooser::open_unfold(self),
+            Action::PlaceSheetPin => tools::start_sheet_draw(self, tools::SheetDrawKind::SheetPin),
+            Action::PlaceNextUnit => tools::start_next_unit(self),
             Action::PlaceSymbol => chooser::open(self, false),
             Action::PlaceSchText => tools::start_sheet_draw(self, tools::SheetDrawKind::Text),
             Action::DrawSheet => tools::start_sheet_draw(self, tools::SheetDrawKind::Sheet),
@@ -1524,6 +1541,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("sheet-plain", |s| s.set_view(View::Schematic)),
     ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
+    ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
     ("sheet-chooser-power", |s| chooser::scene(s, "power gnd", true)),
@@ -1540,6 +1558,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-junction", |s| sheet_tool(s, tools::SheetDrawKind::Junction, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-no-connect", |s| sheet_tool(s, tools::SheetDrawKind::NoConnect, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-label", |s| sheet_tool(s, tools::SheetDrawKind::Label, &[], (1_905_000, 1_397_000), false)),
+    ("sheet-unfold-menu", |s| tools::unfold_scene(s, false)),
+    ("sheet-tool-unfold", |s| tools::unfold_scene(s, true)),
+    ("sheet-tool-next-unit", tools::next_unit_scene),
+    ("sheet-pin-form", |s| tools::sheet_pin_scene(s, &mut rune::Tx::default())),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),
     ("sheet-group-inner", |s| groups::scene(s, true, false)),
@@ -1739,6 +1761,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
+    ("import-non-kicad-unsupported", import::scenes::unsupported),
+    ("import-non-kicad-report", import::scenes::report),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-empty", export::scenes::empty),

@@ -200,7 +200,7 @@ fn mils(value: i32) -> i32 {
     crate::sch::format::mils_to_iu(f64::from(value))
 }
 
-fn set_references(screen: &mut Screen, sheet_path: &KiidPath) {
+pub fn set_references(screen: &mut Screen, sheet_path: &KiidPath) {
     for item in &mut screen.items {
         let SchItem::Symbol(symbol) = item else { continue };
         let Some(instance) = symbol.instance(sheet_path).cloned() else { continue };
@@ -209,7 +209,7 @@ fn set_references(screen: &mut Screen, sheet_path: &KiidPath) {
     }
 }
 
-fn new_sub_sheet(title: &str, file_name: &str, page_number: usize) -> Sheet {
+pub fn new_sub_sheet(title: &str, file_name: &str, page_number: usize) -> Sheet {
     let mut sheet = Sheet::new();
     sheet.size = V2::new(mils(500), mils(150));
     sheet.set_fields(vec![Field::new(FieldId::SheetName, "Sheetname", 0), Field::new(FieldId::SheetFilename, "Sheetfile", 0)]);

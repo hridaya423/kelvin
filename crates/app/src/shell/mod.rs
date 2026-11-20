@@ -1521,6 +1521,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-dim-orthogonal", |s| tools::draw_scene(s, "orthogonal", "started")),
     ("draw-dim-center", |s| tools::draw_scene(s, "center", "started")),
     ("draw-dim-radial", |s| tools::draw_scene(s, "radial", "started")),
+    ("draw-leader-idle", |s| tools::draw_scene(s, "leader", "idle")),
+    ("draw-leader", |s| tools::draw_scene(s, "leader", "started")),
     ("draw-dim-aligned-commit", |s| tools::draw_scene(s, "aligned", "commit")),
     ("draw-bezier-control", |s| tools::draw_scene(s, "bezier", "control")),
     ("draw-bezier", |s| tools::draw_scene(s, "bezier", "started")),

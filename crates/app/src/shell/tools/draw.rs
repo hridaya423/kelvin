@@ -53,6 +53,7 @@ pub enum Kind {
     DimOrthogonal,
     DimCenter,
     DimRadial,
+    DimLeader,
     Via,
     Point,
     Table,
@@ -77,6 +78,7 @@ impl Kind {
             Kind::DimOrthogonal => Action::DrawOrthogonalDimension,
             Kind::DimCenter => Action::DrawCenterDimension,
             Kind::DimRadial => Action::DrawRadialDimension,
+            Kind::DimLeader => Action::DrawLeader,
             Kind::Via => Action::DrawVia,
             Kind::Point => Action::DrawPoint,
             Kind::Table => Action::DrawTable,
@@ -88,7 +90,7 @@ impl Kind {
     }
 
     fn dimension(self) -> bool {
-        matches!(self, Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial)
+        matches!(self, Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader)
     }
 
     fn outline(self) -> bool {
@@ -109,7 +111,7 @@ impl Kind {
             Kind::ZoneSimilar => "board.add_zone_similar",
             Kind::Text => "board.add_text",
             Kind::TextBox => "board.add_text_box",
-            Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => draw_dimension::command(self),
+            Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader => draw_dimension::command(self),
             Kind::Via => "board.add_via",
             Kind::Point => "board.add_point",
             Kind::Table => "board.add_table",
@@ -124,6 +126,7 @@ impl Kind {
             Kind::DimAligned | Kind::DimOrthogonal => "click the first point to measure",
             Kind::DimCenter => "click the centre",
             Kind::DimRadial => "click the centre of the circle",
+            Kind::DimLeader => "click the tip of the arrow",
             Kind::Via => "click to place a via",
             Kind::Point => "click to place a point",
             Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar => "click the first corner",
@@ -371,6 +374,8 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
                     place_text(s, tx);
                 } else if draw(s).is_some_and(|draw| draw.kind == Kind::TextBox && draw.started() && draw.end != draw.points[0]) {
                     place_text_box(s, tx);
+                } else if draw(s).is_some_and(|draw| draw.kind == Kind::DimLeader && draw.started() && draw.end != draw.points[0]) {
+                    place_leader(s, tx);
                 } else {
                     click(s, d.clicks >= 2);
                 }
@@ -388,6 +393,7 @@ fn place_text(s: &mut State, tx: &mut Tx) {
         form.preset_point("at", [i64::from(at.x), i64::from(at.y)]);
         form.fill("layer", &layer);
     }
+    crate::shell::palette::form::check(s);
     tx.focus_when_shown("arg-text".to_owned(), false);
 }
 
@@ -402,6 +408,22 @@ fn place_text_box(s: &mut State, tx: &mut Tx) {
         form.preset_point("end", [i64::from(end.x), i64::from(end.y)]);
         form.fill("layer", &layer);
     }
+    crate::shell::palette::form::check(s);
+    tx.focus_when_shown("arg-text".to_owned(), false);
+}
+
+fn place_leader(s: &mut State, tx: &mut Tx) {
+    let Some(d) = draw(s) else { return };
+    let (start, end) = (d.points[0], d.end);
+    d.reset();
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    s.open_symbol_form("board.add_dimension_leader", tx);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.preset_point("start", [i64::from(start.x), i64::from(start.y)]);
+        form.preset_point("end", [i64::from(end.x), i64::from(end.y)]);
+        form.fill("layer", &layer);
+    }
+    crate::shell::palette::form::check(s);
     tx.focus_when_shown("arg-text".to_owned(), false);
 }
 
@@ -428,7 +450,7 @@ fn click(s: &mut State, double: bool) {
         return;
     };
     match kind {
-        Kind::Text | Kind::Via | Kind::Point | Kind::TextBox => {}
+        Kind::Text | Kind::Via | Kind::Point | Kind::TextBox | Kind::DimLeader => {}
         Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar => {
             if double || end == origin {
                 finish_outline(s);
@@ -615,6 +637,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawOrthogonalDimension => Kind::DimOrthogonal,
         Action::DrawCenterDimension => Kind::DimCenter,
         Action::DrawRadialDimension => Kind::DimRadial,
+        Action::DrawLeader => Kind::DimLeader,
         Action::DrawVia => Kind::Via,
         Action::DrawPoint => Kind::Point,
         Action::DrawTable => Kind::Table,
@@ -688,6 +711,7 @@ pub fn status(s: &State, d: &Draw) -> String {
         (Kind::DimAligned | Kind::DimOrthogonal, _) => "click to set the height",
         (Kind::DimCenter, _) => "click the end of an arm",
         (Kind::DimRadial, _) => "click a point on the circle",
+        (Kind::DimLeader, _) => "click the end of the line · a form takes the text",
         (Kind::Bezier, 1) => "click the first control point",
         (Kind::Bezier, 2) => "click the end",
         (Kind::Bezier, _) => "click the second control point · double-click ends",
@@ -788,7 +812,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
             shape = shape.line(to_screen(origin), to_screen(end), 1.0, LineCap::Butt, guide);
             strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
         }
-        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Via | Kind::Point | Kind::Table | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => return out,
+        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Via | Kind::Point | Kind::Table | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader => return out,
         Kind::Bezier => {
             let Some((start, c1, c2, finish)) = bezier_geometry(&d.points, end) else { return out };
             let handle = rune::Color { a: 0.95, ..c.accent };
@@ -891,7 +915,7 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             draw_dimension::follow(&mut d, cursor, false);
             d.end = cursor;
         }
-        (_, Kind::DimCenter | Kind::DimRadial) => {
+        (_, Kind::DimCenter | Kind::DimRadial | Kind::DimLeader) => {
             d.points = vec![at(-4.0, 0.0)];
             let cursor = at(9.0, -4.0);
             draw_dimension::follow(&mut d, cursor, false);

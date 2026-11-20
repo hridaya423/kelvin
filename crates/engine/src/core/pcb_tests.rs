@@ -825,12 +825,18 @@ fn dimension_commands_take_the_board_defaults() {
     let radial = last_dimension(&engine);
     assert_eq!(radial.text.base.pos, V2::new(3_000_000 + 3_810_000 + 12_700_000, 0));
     assert!(radial.text.base.text.starts_with("R "), "{}", radial.text.base.text);
+    place(&mut engine, "board.add_dimension_leader", json!({ "layer": "Cmts.User", "start": [mm(5), 0], "end": [0, mm(2)] })).unwrap();
+    let leader = last_dimension(&engine);
+    assert_eq!(leader.text.base.pos, V2::new(-12_700_000, mm(2)), "the text sits beyond the end, away from the start");
+    assert_eq!((leader.text.base.text.as_str(), leader.units_format, leader.keep_text_aligned), ("Leader", 0, false));
+    place(&mut engine, "board.add_dimension_leader", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(5), 0], "text": "J1" })).unwrap();
+    assert_eq!(last_dimension(&engine).text.base.text, "J1");
     assert!(place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [0, 0], "height": 0 })).is_err());
     assert_eq!(aligned.arrow_direction, crate::pcb::dimension::ArrowDirection::Outward);
     place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": mm(2), "arrow_direction": "inward" })).unwrap();
     assert_eq!(last_dimension(&engine).arrow_direction, crate::pcb::dimension::ArrowDirection::Inward);
     assert!(place(&mut engine, "board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": 0, "arrow_direction": "up" })).is_err());
-    for _ in 0..5 {
+    for _ in 0..7 {
         engine.undo().unwrap();
     }
     assert_eq!(engine.design().render(DocId::Board), before);

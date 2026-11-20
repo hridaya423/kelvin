@@ -72,6 +72,7 @@ pub fn command(kind: Kind) -> &'static str {
         Kind::DimAligned => "board.add_dimension_aligned",
         Kind::DimOrthogonal => "board.add_dimension_orthogonal",
         Kind::DimCenter => "board.add_dimension_center",
+        Kind::DimLeader => "board.add_dimension_leader",
         _ => "board.add_dimension_radial",
     }
 }
@@ -82,7 +83,7 @@ fn point(p: V2) -> Value {
 
 pub fn args(d: &Draw) -> Option<Value> {
     let mut args = base_args(d)?;
-    if d.kind != Kind::DimCenter {
+    if !matches!(d.kind, Kind::DimCenter | Kind::DimLeader) {
         args["arrow_direction"] = json!(if d.inward { "inward" } else { "outward" });
     }
     Some(args)
@@ -95,6 +96,7 @@ fn base_args(d: &Draw) -> Option<Value> {
         (Kind::DimAligned, None) => json!({ "start": point(start), "end": point(d.end), "height": 0 }),
         (Kind::DimOrthogonal, Some(&end)) => json!({ "start": point(start), "end": point(end), "height": d.height, "vertical": d.vertical }),
         (Kind::DimOrthogonal, None) => json!({ "start": point(start), "end": point(d.end), "height": 0, "vertical": d.vertical }),
+        (Kind::DimLeader, _) => json!({ "start": point(start), "end": point(d.end) }),
         _ => json!({ "center": point(start), "end": point(d.end) }),
     })
 }
@@ -121,7 +123,7 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     }
     out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     if !matches!(dimension.kind, DimensionKind::Center) {
-        let label = dimension.get_value_text();
+        let label = dimension.text.base.text.clone();
         let at = to_screen(dimension.text.base.pos);
         let half = label.chars().count() as f32 * 3.4;
         out.push(text(label).key("dimension-value").font(ty::MICRO).color(c.ink).pin(Some(at[0] - half), Some(at[1] - 7.0), None, None));

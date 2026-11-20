@@ -376,6 +376,7 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "orthogonal" => draw::Kind::DimOrthogonal,
         "center" => draw::Kind::DimCenter,
         "radial" => draw::Kind::DimRadial,
+        "leader" => draw::Kind::DimLeader,
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);

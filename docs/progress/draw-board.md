@@ -157,3 +157,15 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 ## Registered scenes for Draw Tables (2026-11-20)
 
 - `draw-table`, `draw-table-commit`.
+
+## Draw Leaders (2026-11-20)
+
+- Who and how often: the designer who labels a part of the board on a fab or comment layer ("pin 1", a connector name): a few per board. The path is the Place menu or the palette (no key in KiCad), the click on the arrow tip, the click on the end of the line, then the text in a form; Enter commits. The tool stays active.
+- Port: `DRAWING_TOOL::DrawDimension` with `PCB_DIM_LEADER` (no measurement attributes; the text offset is ten arrow lengths beyond the end, on the side that faces away from the start). Engine: `board.add_dimension_leader` (layer, start, end, text with the default "Leader"; test in `dimension_commands_take_the_board_defaults`). `Engine::dimension_preview` takes the leader too, so the preview is the committed leader. The board's measurement defaults do not apply to a leader, as in KiCad (`new_dimension` skips them).
+- The form opens with layer, start and end filled and the cursor in the text field (the generic command form; KiCad opens the dimension properties dialog). Fault found and fixed: a form that the tool fills opened with the footer "Fill ... to preview" and Apply off, because the check did not run after the presets; Draw Text, Draw Text Boxes and Draw Leaders now run it (`form::check`).
+- Judged: `draw-leader` (the preview with the text "Leader" beyond the end, strip "Draw Leaders · click the end of the line · a form takes the text"), `leader-form` (live on `draw-leader-idle`, script `draw_leader.json`: two clicks, the form with "1 added · dimension" and Apply on), `leader-commit` (script `draw_leader_commit.json`: text J1, history row "Draw a leader", toast).
+- Open: Switch Dimension Arrows does not apply to a leader (KiCad's leader has one arrow); the text border option; the dimension properties dialog.
+
+## Registered scenes for Draw Leaders (2026-11-20)
+
+- `draw-leader`, `draw-leader-idle` (the base for the live scripts of the form and the commit).

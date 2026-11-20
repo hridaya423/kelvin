@@ -349,6 +349,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_dimension::ADD_DIMENSION_ORTHOGONAL,
     pcb_dimension::ADD_DIMENSION_CENTER,
     pcb_dimension::ADD_DIMENSION_RADIAL,
+    pcb_dimension::ADD_DIMENSION_LEADER,
     CommandDef {
         name: "zone.fill",
         title: "Fill all zones",

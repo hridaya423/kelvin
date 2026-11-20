@@ -12,7 +12,7 @@ use super::shape_arc::ShapeArc;
 use super::shape_line_chain::ShapeLineChain;
 use super::shape_poly_set::ShapePolySet;
 use super::shape_rect::ShapeRect;
-use super::trigo::{get_rotated, rotate_point_d};
+use super::trigo::get_rotated;
 use super::vector2d::{V2, V2D, lexicographical_compare};
 
 pub fn normalised_seg(seg: &Seg) -> Seg {

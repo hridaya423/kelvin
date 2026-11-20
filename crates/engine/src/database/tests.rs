@@ -158,3 +158,47 @@ fn the_in_progress_set_is_balanced_after_a_load() {
         assert_eq!(in_progress_loads_len(), 0);
     }
 }
+
+const DEVICE_LIBRARY: &str = r#"(kicad_symbol_lib (version 20251024) (generator "test") (generator_version "10.0")
+  (symbol "R" (pin_numbers (hide yes)) (pin_names (offset 0)) (exclude_from_sim no) (in_bom yes) (on_board yes)
+    (property "Reference" "R" (at 0 0 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "R" (at 0 0 0) (effects (font (size 1.27 1.27))))
+    (property "Footprint" "" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Datasheet" "~" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (property "Description" "Resistor" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
+    (symbol "R_1_1"
+      (pin passive line (at 0 3.81 270) (length 1.27) (name "~" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27)))))
+      (pin passive line (at 0 -3.81 90) (length 1.27) (name "~" (effects (font (size 1.27 1.27)))) (number "2" (effects (font (size 1.27 1.27))))))))
+"#;
+
+#[test]
+fn the_library_manager_reads_a_database_row_and_resolves_the_source_symbols() {
+    use crate::library::{LibraryKind, LibraryManager};
+    use crate::project::env_vars::Environment;
+
+    let directory = std::env::temp_dir().join(format!("database_library_manager-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("the scratch directory is created");
+    for name in ["database.sqlite", "qa_dblib.kicad_dbl"] {
+        std::fs::copy(dblib_directory().join(name), directory.join(name)).expect("the fixture is copied");
+    }
+    std::fs::write(directory.join("Device.kicad_sym"), DEVICE_LIBRARY).expect("the library is written");
+    std::fs::write(
+        directory.join("sym-lib-table"),
+        "(sym_lib_table\n\t(version 7)\n\t(lib (name \"Device\") (type \"KiCad\") (uri \"${KIPRJMOD}/Device.kicad_sym\") (options \"\") (descr \"\"))\n\t(lib (name \"Parts\") (type \"Database\") (uri \"${KIPRJMOD}/qa_dblib.kicad_dbl\") (options \"\") (descr \"\"))\n)\n",
+    )
+    .expect("the table is written");
+
+    let manager = LibraryManager::new(Environment::new(), Some(&directory), None, None);
+    let library = manager.symbol_library("Parts").expect("the database row loads");
+    assert_eq!(library.infos.len(), 584);
+    assert!(library.infos.iter().any(|info| info.name == "Capacitors/CAP-003" && info.sub_library == "Capacitors"));
+
+    let symbol = manager.symbol("Parts:Resistors/RES-001").expect("the symbol is in the library");
+    assert_eq!(symbol.items.iter().filter(|item| matches!(item, crate::sch::lib_symbol::LibItem::Pin(_))).count(), 2);
+    assert_eq!(symbol.source_lib_id.format(), "Device:R");
+    assert_eq!(symbol.field(FieldId::Footprint).map(|field| field.text.text.as_str()), Some("Resistor_SMD:R_0603_1608Metric"));
+    assert_eq!(manager.rows(LibraryKind::Symbol).len(), 2);
+
+    let _ = std::fs::remove_dir_all(&directory);
+}

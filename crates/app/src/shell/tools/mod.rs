@@ -276,6 +276,9 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "line" => draw::Kind::Line,
         "rectangle" => draw::Kind::Rectangle,
         "circle" => draw::Kind::Circle,
+        "polygon" => draw::Kind::Polygon,
+        "zone" => draw::Kind::Zone,
+        "rule-area" => draw::Kind::RuleArea,
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);

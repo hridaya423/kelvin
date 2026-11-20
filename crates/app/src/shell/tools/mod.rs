@@ -18,6 +18,7 @@ pub mod zone_settings;
 mod edit;
 mod filter;
 mod grid;
+mod meander;
 mod measure;
 mod probe;
 mod route;
@@ -83,6 +84,7 @@ pub enum Active {
     Measure(measure::Measure),
     Move(edit::Move),
     Route(route::Route),
+    Meander(meander::Meander),
     Draw(draw::Draw),
     Probe,
     Tune,
@@ -140,6 +142,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
+        Some(Active::Meander(_)) => meander::primary(s, d, tx.mods()),
         Some(Active::Draw(_)) => draw::primary(s, d, tx),
         Some(Active::Probe) => probe::primary(s, d, false),
         Some(Active::Tune) => probe::primary(s, d, true),
@@ -170,6 +173,7 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Measure(_)) => measure::moved(s, point, tx.mods()),
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
+        Some(Active::Meander(_)) => meander::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Probe | Active::Tune) => false,
         None => select::moved(s, point),
@@ -191,6 +195,7 @@ pub fn cancel(s: &mut State) {
         Some(Active::Measure(m)) if m.measuring() => m.cancel(),
         Some(Active::Move(_)) => edit::cancel(s),
         Some(Active::Route(_)) => route::cancel(s),
+        Some(Active::Meander(_)) => meander::cancel(s),
         Some(Active::Draw(_)) => draw::cancel(s),
         Some(_) => s.tools.active = None,
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
@@ -365,6 +370,10 @@ pub fn selection_tool(s: &mut State) {
     s.tools.active = None;
 }
 
+pub fn tune_scene(s: &mut State, state: &str) {
+    meander::scene(s, state);
+}
+
 pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
 }
@@ -463,7 +472,7 @@ pub fn breakable_track(s: &State) -> bool {
 }
 
 pub fn route_action(s: &mut State, a: Action) -> bool {
-    route::action(s, a)
+    meander::action(s, a) || route::action(s, a)
 }
 
 pub fn set_lasso_mode(s: &mut State, lasso: bool) {
@@ -506,6 +515,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Measure(m)) => measure::overlay(s, m),
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
+        Some(Active::Meander(m)) => meander::overlay(s, m),
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Probe | Active::Tune) => Vec::new(),
         None => select::overlay(s),
@@ -550,6 +560,9 @@ pub fn status(s: &State) -> Option<String> {
     if let Some(Active::Draw(d)) = &s.tools.active {
         return Some(draw::status(s, d));
     }
+    if let Some(Active::Meander(m)) = &s.tools.active {
+        return Some(meander::status(s, m));
+    }
     let action = match &s.tools.active {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
         Some(Active::SheetDraw(d)) => d.kind().action(),
@@ -559,7 +572,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
-        Some(Active::Draw(_)) => return None,
+        Some(Active::Draw(_) | Active::Meander(_)) => return None,
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),

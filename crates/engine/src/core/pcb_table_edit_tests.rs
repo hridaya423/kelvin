@@ -69,7 +69,7 @@ fn cross_references_go_to_the_footprint_id_and_back_and_an_escaped_one_stays() {
     let engine = board("edit-table-refs", &footprint(""));
     let board = engine.design().pcb();
     let id = board.footprints[0].uuid;
-    let stored = convert_cross_references_to_kiids(board, "a ${R1:VALUE} \${R1:VALUE} ${ZZ:VALUE}");
-    assert_eq!(stored, format!("a ${{{id}:VALUE}} \${{R1:VALUE}} ${{ZZ:VALUE}}"));
-    assert_eq!(convert_kiids_to_cross_references(board, &stored), "a ${R1:VALUE} \${R1:VALUE} ${ZZ:VALUE}");
+    let stored = convert_cross_references_to_kiids(board, "a ${R1:VALUE} \\${R1:VALUE} ${ZZ:VALUE}");
+    assert_eq!(stored, format!("a ${{{id}:VALUE}} \\${{R1:VALUE}} ${{ZZ:VALUE}}"));
+    assert_eq!(convert_kiids_to_cross_references(board, &stored), "a ${R1:VALUE} \\${R1:VALUE} ${ZZ:VALUE}");
 }

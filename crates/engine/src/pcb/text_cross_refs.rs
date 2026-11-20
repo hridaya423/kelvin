@@ -21,7 +21,7 @@ fn copy_escaped(chars: &[char], at: usize, out: &mut String) -> usize {
 }
 
 fn is_escaped_expression(chars: &[char], at: usize) -> bool {
-    chars[at] == '\' && at + 2 < chars.len() && chars[at + 2] == '{' && matches!(chars[at + 1], '$' | '@')
+    chars[at] == '\\' && at + 2 < chars.len() && chars[at + 2] == '{' && matches!(chars[at + 1], '$' | '@')
 }
 
 fn convert(board: &Board, source: &str, resolve: impl Fn(&Board, &str, &str) -> Option<String>) -> String {

@@ -719,6 +719,27 @@ pub fn scene_next_unit(s: &mut State) {
     put_cursor(s, V2::new(2_032_000, 1_016_000));
 }
 
+pub fn scene_drag(s: &mut State) {
+    use kelvin_engine::sch::screen::SchItem;
+    s.set_view(View::Schematic);
+    let Some(document) = sheet_of(s).0 else { return };
+    let symbol = {
+        let Some(engine) = s.engine.as_ref() else { return };
+        let design = engine.design();
+        let Ok(doc) = design.document(&document) else { return };
+        design.screen(doc).items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        })
+    };
+    let Some(symbol) = symbol else { return };
+    s.set_selection([symbol].into_iter().collect());
+    s.ui.pointer = Some([700.0, 450.0]);
+    s.run(Action::DragKeep);
+    super::edit::moved(s, [700.0, 450.0], rune::Mods::default());
+    super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
+}
+
 pub fn scene_sheet_pin(s: &mut State, labelled: bool, typed: &str) {
     use kelvin_engine::sch::screen::SchItem;
     s.set_view(View::Schematic);

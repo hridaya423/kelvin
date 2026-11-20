@@ -698,6 +698,39 @@ fn add_bezier_keeps_the_control_points() {
 }
 
 #[test]
+fn zone_cutout_and_similar_zone_derive_from_a_source_zone() {
+    let zone_id = "cccccccc-0000-4000-8000-000000000050";
+    let zone = filled_zone("N3", "F.Cu", 20, zone_id).replace("(uuid ", "(name \"GND\") (priority 2) (uuid ");
+    let mut engine = board("zone-derived", &format!("{}
+{zone}", footprint("")));
+    let before = engine.design().render(DocId::Board);
+    let mm = |value: i32| value * 1_000_000;
+    let rect = |x0: i32, y0: i32, x1: i32, y1: i32| json!([[mm(x0), mm(y0)], [mm(x1), mm(y0)], [mm(x1), mm(y1)], [mm(x0), mm(y1)]]);
+    let place = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    place(&mut engine, "board.add_zone_similar", json!({ "zone": zone_id, "points": rect(0, 0, 5, 5) })).unwrap();
+    let similar = engine.design().pcb().zones.last().unwrap().clone();
+    assert_eq!((engine.design().pcb().net_name(similar.net), similar.priority, similar.name.as_str(), similar.is_filled), ("N3", 2, "GND_1", false));
+    assert!(similar.is_on_copper_layer());
+    place(&mut engine, "board.add_zone_similar", json!({ "zone": similar.uuid.to_string(), "points": rect(0, 0, 5, 5) })).unwrap();
+    assert_eq!(engine.design().pcb().zones.last().unwrap().name, "GND_2");
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    let count = engine.design().pcb().zones.len();
+    place(&mut engine, "board.add_zone_cutout", json!({ "zone": zone_id, "points": rect(23, 23, 27, 27) })).unwrap();
+    let zones = &engine.design().pcb().zones;
+    assert_eq!(zones.len(), count);
+    let holed = zones.last().unwrap();
+    assert_eq!((holed.outline.len(), holed.is_filled, holed.priority), (2, false, 2));
+    let holed_id = holed.uuid;
+    place(&mut engine, "board.add_zone_cutout", json!({ "zone": holed_id.to_string(), "points": rect(24, 15, 26, 35) })).unwrap();
+    assert_eq!(engine.design().pcb().zones.len(), count + 1);
+    assert!(place(&mut engine, "board.add_zone_cutout", json!({ "zone": zone_id, "points": rect(0, 0, 5, 5) })).is_err());
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn add_zone_and_rule_area_take_the_zone_defaults_and_a_free_priority() {
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
     let zone = filled_zone("N3", "F.Cu", 20, "cccccccc-0000-4000-8000-000000000050");

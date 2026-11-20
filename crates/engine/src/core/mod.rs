@@ -49,6 +49,7 @@ mod pcb_global_edit;
 pub(crate) mod pcb_text;
 mod pcb_track;
 mod pcb_zone_create;
+mod pcb_zone_derived;
 mod pcb_zone_manager;
 pub mod pcb_item;
 mod pcb_generators;
@@ -579,6 +580,12 @@ impl Engine {
             self.drc_rules_modified = false;
             written.push(path);
         }
+        written.extend(self.save_project()?);
+        Ok(written)
+    }
+
+    pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
+        let mut written = None;
         if self.project_modified
             && let Some(project) = &mut self.project
         {
@@ -586,7 +593,7 @@ impl Engine {
                 project.file.set("schematic.variants", schematic.variants.descriptions_json());
             }
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
-            written.push(project.path.clone());
+            written = Some(project.path.clone());
         }
         self.project_modified = false;
         Ok(written)

@@ -63,6 +63,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 13:10, head after `2fd5f3e7` (`ok/board`; `dev-next` merged again, no conflict):
+
+- Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean; app 187 passed, 0 failed; engine library filtered to `zone_cutout` 1 passed and to `dimension` 5 passed; `cargo xtask comments` 0 forbidden (it prints a dead-code warning for `xtask/src/u3d_read.rs`, not this lane's file).
+- Add a Zone Cutout (Shift+C) and Add a Similar Zone (Ctrl+Shift+.): engine commands `board.add_zone_cutout` and `board.add_zone_similar` (ports of `performZoneCutout` and `createZoneFromExisting`, one test), draw tool kinds over the single selected zone, preview in the source zone's layer colour. Judged on pic_programmer's GND zone: `zc-preview`, `zc-commit`, `zs-commit`. Both ledger rows `done`. Fault left: the new zone is not selected afterwards; the action needs a selected zone (KiCad also takes the zone under the cursor).
+- Drawing tool right-click menu and Switch Dimension Arrows, Close Outline: in the 11:40 report; the `arrow_direction` argument of the dimension commands is the only engine change there.
+- Open in drawing tools: tables, Place Point (no engine command), leaders, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the inline text prompt, the via size submenu, the via DRC check. Open in the router: as in the 11:40 report.
+- Disk: drive C 45 GB free; `debug` removed.
+
 Report, 2026-11-20 11:40, head after `d6eeed14` (`ok/board`; `dev-next` merged at `2495716d`, one conflict in `shell/pcb.rs` resolved by keeping both sides):
 
 - Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean, no warning; app 185 passed, 0 failed; engine library filtered to `dimension` 5 passed; `cargo xtask comments` 0 forbidden.

@@ -114,7 +114,7 @@ KiCad registers each provider from a static object, so they run in the link orde
 ## Remaining in step 2
 
 - Text items have no effective shape (`EDA_TEXT::GetEffectiveTextShape` is not ported); area and courtyard functions see `SHAPE_NULL` for texts, fields, text boxes and table cells. Barcodes are left out of `FOOTPRINT::GetEffectiveShape`.
-- `enclosedByArea` on a footprint leaves out the mask and paste margins of pads and the footprint texts. No corpus rule uses `enclosedByArea`.
+- `enclosedByArea` on a footprint: done in round 17 (`footprint_to_poly_set` in `expr/functions.rs` calls `footprint_pads_to_poly_set` and `transform_fp_shapes_to_poly_set` of `plot/layer_outlines.rs`; fixture `enclosed-by-area-margins`). The hatched-fill `todo!` of the plot path moved to its caller.
 - `fromTo` gives 0. `FROM_TO_CACHE` exists in kicad-cli but stays empty until the matched-length or diff-pair-coupling provider calls `Rebuild`; a rule evaluated before those providers sees 0. The port of `FROM_TO_CACHE` belongs to part 3 (matched length).
 
 ## Step 3 decisions and kept KiCad behaviour

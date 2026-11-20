@@ -1,7 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (DrawLine, DrawRectangle, DrawCircle, DrawArc, drawShape and
 // drawArc: the clicks, the cancel and delete-last-point steps, the width keys, the 45-degree limit of a rectangle and
-// a circle), common/preview_items/two_point_assistant.cpp (the readout) and common/preview_items/arc_geom_manager.cpp
-// (the arc posture), over the `board.add_*` commands of the engine.
+// a circle), DrawZone with common/preview_items/polygon_geom_manager.cpp and pcbnew/tools/zone_create_helper.cpp (the
+// polygon, zone and rule area outlines), common/preview_items/two_point_assistant.cpp (the readout) and
+// common/preview_items/arc_geom_manager.cpp (the arc posture), over the `board.add_*` commands of the engine.
 
 use kelvin_engine::core::Call;
 use kelvin_engine::core::pcb_draw::{arc_geometry, line_thickness};
@@ -31,6 +32,9 @@ pub enum Kind {
     Rectangle,
     Circle,
     Arc,
+    Polygon,
+    Zone,
+    RuleArea,
 }
 
 impl Kind {
@@ -40,7 +44,14 @@ impl Kind {
             Kind::Rectangle => Action::DrawRectangle,
             Kind::Circle => Action::DrawCircle,
             Kind::Arc => Action::DrawArc,
+            Kind::Polygon => Action::DrawPolygon,
+            Kind::Zone => Action::DrawZone,
+            Kind::RuleArea => Action::DrawRuleArea,
         }
+    }
+
+    fn outline(self) -> bool {
+        matches!(self, Kind::Polygon | Kind::Zone | Kind::RuleArea)
     }
 
     fn command(self) -> &'static str {
@@ -49,12 +60,16 @@ impl Kind {
             Kind::Rectangle => "board.add_rectangle",
             Kind::Circle => "board.add_circle",
             Kind::Arc => "board.add_arc",
+            Kind::Polygon => "board.add_polygon",
+            Kind::Zone => "board.add_zone",
+            Kind::RuleArea => "board.add_rule_area",
         }
     }
 
     fn first(self) -> &'static str {
         match self {
             Kind::Line | Kind::Rectangle => "click the first point",
+            Kind::Polygon | Kind::Zone | Kind::RuleArea => "click the first corner",
             Kind::Circle | Kind::Arc => "click the centre",
         }
     }
@@ -203,6 +218,13 @@ fn click(s: &mut State, double: bool) {
         return;
     };
     match kind {
+        Kind::Polygon | Kind::Zone | Kind::RuleArea => {
+            if double || end == origin {
+                finish_outline(s);
+            } else if d.points.last() != Some(&end) {
+                d.points.push(end);
+            }
+        }
         Kind::Line => {
             if end == origin || double {
                 d.reset();
@@ -245,6 +267,24 @@ fn click(s: &mut State, double: bool) {
     }
 }
 
+fn finish_outline(s: &mut State) {
+    let Some(d) = draw(s) else { return };
+    let corners: Vec<Value> = d.points.iter().map(|&p| at_json(p)).collect();
+    let kind = d.kind;
+    d.reset();
+    if corners.len() < 3 {
+        return;
+    }
+    let mut args = json!({ "points": corners });
+    if kind == Kind::Zone {
+        let net = s.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map(|n| n.name.clone());
+        if let Some(name) = net.filter(|name| !name.is_empty()) {
+            args["net"] = json!(name);
+        }
+    }
+    commit(s, args);
+}
+
 fn at_json(p: V2) -> Value {
     json!([p.x, p.y])
 }
@@ -253,7 +293,7 @@ fn commit(s: &mut State, mut args: Value) {
     let Some(Active::Draw(d)) = &s.tools.active else { return };
     let Some((name, width)) = layer(s, d) else { return };
     let kind = d.kind;
-    let overridden = d.width.is_some_and(|(id, _)| id == s.doc.active_layer);
+    let overridden = d.width.is_some_and(|(id, _)| id == s.doc.active_layer) && kind != Kind::Zone && kind != Kind::RuleArea;
     args["layer"] = json!(name);
     if overridden {
         args["width"] = json!(width);
@@ -284,6 +324,9 @@ fn delete_last_point(s: &mut State) {
             d.points.pop();
             d.locked = false;
         }
+        Kind::Polygon | Kind::Zone | Kind::RuleArea if d.points.len() > 1 => {
+            d.points.pop();
+        }
         _ => d.reset(),
     }
 }
@@ -294,6 +337,9 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawRectangle => Kind::Rectangle,
         Action::DrawCircle => Kind::Circle,
         Action::DrawArc => Kind::Arc,
+        Action::DrawPolygon => Kind::Polygon,
+        Action::DrawZone => Kind::Zone,
+        Action::DrawRuleArea => Kind::RuleArea,
         _ => return tool_action(s, a),
     };
     start(s, kind);
@@ -335,12 +381,16 @@ pub fn status(s: &State, d: &Draw) -> String {
     let width = dimension_label("", f64::from(width), units(s), true);
     let next = match (d.kind, d.points.len()) {
         (_, 0) => d.kind.first(),
+        (Kind::Polygon | Kind::Zone | Kind::RuleArea, _) => "click the next corner · double-click closes",
         (Kind::Line, _) => "click the next point · Esc ends",
         (Kind::Rectangle, _) => "click the opposite corner",
         (Kind::Circle, _) => "click a point on the circle",
         (Kind::Arc, 1) => "click the start",
         (Kind::Arc, _) => "click the end · / flips",
     };
+    if matches!(d.kind, Kind::Zone | Kind::RuleArea) {
+        return format!("{name} · {next}");
+    }
     format!("{name} · {width} · {next}")
 }
 
@@ -384,6 +434,18 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let guide = rune::Color { a: 0.6, ..c.accent };
     let end = d.end;
     let mut shape = Shape::new();
+    if d.kind.outline() {
+        let chain: Vec<[f32; 2]> = d.points.iter().copied().chain([end]).map(to_screen).collect();
+        if chain.len() >= 3 {
+            shape = shape.fill(chain.clone(), rune::Color { a: 0.2, ..ink });
+        }
+        let first = chain[0];
+        let last = chain[chain.len() - 1];
+        shape = shape.line(last, first, 1.0, LineCap::Butt, guide);
+        shape = halo_stroke(shape, chain, false, stroke.max(2.0), ink, halo);
+        out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+        return out;
+    }
     let strings: Vec<String>;
     let vector = end - origin;
     let (dx, dy) = (f64::from(vector.x), f64::from(vector.y));
@@ -404,6 +466,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
             shape = shape.line(to_screen(origin), to_screen(end), 1.0, LineCap::Butt, guide);
             strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
         }
+        Kind::Polygon | Kind::Zone | Kind::RuleArea => return out,
         Kind::Arc => {
             let first = d.points.get(1).copied();
             shape = shape.line(to_screen(origin), to_screen(first.unwrap_or(end)), 1.0, LineCap::Butt, guide);
@@ -439,7 +502,8 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
 
 pub fn scene(s: &mut State, kind: Kind, state: &str) {
     s.ui.view = View::Board;
-    if let Some(row) = s.doc.layers.iter().find(|l| l.name == "F.Silkscreen") {
+    let scene_layer = if matches!(kind, Kind::Zone | Kind::RuleArea) { "top_layer" } else { "F.Silkscreen" };
+    if let Some(row) = s.doc.layers.iter().find(|l| l.name == scene_layer) {
         s.doc.active_layer = row.id;
     }
     let mut d = Draw::new(kind);
@@ -468,6 +532,10 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.points = vec![at(0.0, 0.0)];
             d.end = at(10.0, 6.0);
         }
+        (_, Kind::Polygon | Kind::Zone | Kind::RuleArea) => {
+            d.points = vec![at(-14.0, -6.0), at(-2.0, -10.0), at(12.0, -4.0), at(14.0, 8.0)];
+            d.end = at(-6.0, 10.0);
+        }
         (_, Kind::Arc) => {
             d.points = vec![at(0.0, 0.0), at(10.0, 0.0)];
             d.end = at(-6.0, -8.0);
@@ -476,7 +544,11 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
     }
     s.tools.active = Some(Active::Draw(d));
     if state == "commit" {
-        click(s, false);
+        if kind.outline() {
+            finish_outline(s);
+        } else {
+            click(s, false);
+        }
     }
 }
 

@@ -7,6 +7,10 @@ pub mod parser;
 pub mod pcb;
 pub mod pcb_board;
 pub mod pcb_parser;
+pub mod sch;
+pub mod sch_parser;
+pub mod sch_records;
+pub mod sch_sheet;
 
 #[cfg(test)]
 mod tests;

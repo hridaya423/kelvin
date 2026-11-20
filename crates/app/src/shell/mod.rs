@@ -786,6 +786,9 @@ impl State {
             Action::SymbolLines => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polyline),
             Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
             Action::DragKeep => tools::start_drag(self),
+            Action::UnfoldBus => chooser::open_unfold(self),
+            Action::PlaceSheetPin => tools::start_sheet_draw(self, tools::SheetDrawKind::SheetPin),
+            Action::PlaceNextUnit => tools::start_next_unit(self),
             Action::PlaceSymbol => chooser::open(self, false),
             Action::PlaceSchText => tools::start_sheet_draw(self, tools::SheetDrawKind::Text),
             Action::DrawSheet => tools::start_sheet_draw(self, tools::SheetDrawKind::Sheet),
@@ -1350,6 +1353,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-radius", |s| tools::draw_scene(s, "arc", "arc-radius")),
     ("draw-arc", |s| tools::draw_scene(s, "arc", "started")),
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
+    ("draw-polygon", |s| tools::draw_scene(s, "polygon", "started")),
+    ("draw-polygon-commit", |s| tools::draw_scene(s, "polygon", "commit")),
+    ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
+    ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
+    ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;
@@ -1533,6 +1541,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-junction", |s| sheet_tool(s, tools::SheetDrawKind::Junction, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-no-connect", |s| sheet_tool(s, tools::SheetDrawKind::NoConnect, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-label", |s| sheet_tool(s, tools::SheetDrawKind::Label, &[], (1_905_000, 1_397_000), false)),
+    ("sheet-unfold-menu", |s| tools::unfold_scene(s, false)),
+    ("sheet-tool-unfold", |s| tools::unfold_scene(s, true)),
+    ("sheet-tool-next-unit", tools::next_unit_scene),
+    ("sheet-pin-form", |s| tools::sheet_pin_scene(s, &mut rune::Tx::default())),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),
     ("sheet-group-inner", |s| groups::scene(s, true, false)),

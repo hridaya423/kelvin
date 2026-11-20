@@ -86,6 +86,7 @@ pub struct ExprBoard<'a> {
     pub(crate) courtyard_index: OnceCell<RTree<u32, i32>>,
     items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
     from_to: RefCell<Option<FromToCache>>,
+    track_mask_margins: RefCell<HashMap<ItemId, i32>>,
     transient_tracks_from: usize,
 }
 
@@ -104,6 +105,7 @@ pub struct ExprState {
     items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
     transient_tracks_from: usize,
     from_to: RefCell<Option<FromToCache>>,
+    track_mask_margins: RefCell<HashMap<ItemId, i32>>,
 }
 
 impl<'a> ExprBoard<'a> {
@@ -137,6 +139,7 @@ impl<'a> ExprBoard<'a> {
             items_by_uuid: OnceCell::new(),
             transient_tracks_from: usize::MAX,
             from_to: RefCell::default(),
+            track_mask_margins: RefCell::default(),
         }
     }
 
@@ -164,6 +167,7 @@ impl<'a> ExprBoard<'a> {
             items_by_uuid: self.items_by_uuid,
             transient_tracks_from: self.transient_tracks_from,
             from_to: self.from_to,
+            track_mask_margins: self.track_mask_margins,
         }
     }
 
@@ -193,7 +197,16 @@ impl<'a> ExprBoard<'a> {
             items_by_uuid: state.items_by_uuid,
             transient_tracks_from: state.transient_tracks_from,
             from_to: state.from_to,
+            track_mask_margins: state.track_mask_margins,
         }
+    }
+
+    pub fn set_track_mask_margins(&self, margins: HashMap<ItemId, i32>) {
+        *self.track_mask_margins.borrow_mut() = margins;
+    }
+
+    pub fn track_mask_margin(&self, item: ItemId) -> Option<i32> {
+        self.track_mask_margins.borrow().get(&item).copied()
     }
 
     pub fn rebuild_from_to_cache(&self) {

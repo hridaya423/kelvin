@@ -28,11 +28,11 @@ use super::super::pad::PadAttrib;
 use super::super::pad_geom::{PadEffectiveShape, PadShapes};
 use super::super::shape::EdaShape;
 use super::super::text::{FieldId, Text};
-use super::super::dimension_geom::dimension_effective_shape;
+use super::super::dimension_geom::{dimension_bbox, dimension_effective_shape};
 use super::super::table_geom::table_effective_shape;
-use super::super::textbox_geom::textbox_effective_shape;
+use super::super::textbox_geom::{textbox_effective_shape, textbox_shown_effective_shape};
 use super::super::text_polygons::{attributes, draw_rotation, knockout_text_margin, text_effective_shape};
-use super::super::text_vars::shown_text;
+use super::super::text_vars::{shown_text, table_cell_shown_text};
 use super::super::track::Via;
 use super::super::track_geom::is_solder_mask_layer;
 use super::super::units::mm_to_iu;
@@ -229,6 +229,7 @@ impl ExprBoard<'_> {
             ItemRef::PcbTextBox(textbox) => textbox.shape.bounding_box(self.design.max_error),
             ItemRef::PcbTableCell(cell) => cell.textbox.shape.bounding_box(self.design.max_error),
             ItemRef::PcbTable(table) => table_bbox(table, self.design.max_error),
+            ItemRef::Dimension(dimension) => dimension_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), dimension),
             ItemRef::Target(target) => target_bbox(target),
             ItemRef::Barcode(barcode) => barcode.bounding_box(board, item.parent_footprint().map(|fp| &board.footprints[fp])),
             ItemRef::Point(point) => Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)),
@@ -312,7 +313,10 @@ impl ExprBoard<'_> {
             _ => {}
         }
         match item.view(board) {
-            ItemRef::Track(track) => track.effective_shape(layer, board),
+            ItemRef::Track(track) => match self.track_mask_margin(item).filter(|_| is_solder_mask_layer(layer)) {
+                Some(margin) => track.effective_shape_with_mask_margin(margin),
+                None => track.effective_shape(layer, board),
+            },
             ItemRef::Via(via) => Shape::Circle(via.effective_shape(layer, flash_layer(self, item, layer), board)),
             ItemRef::PcbShape(shape) => Shape::Compound(shape.effective_shape(self.design.max_error)),
             ItemRef::PcbText(text) => self.text_effective_shape(item, text),
@@ -320,6 +324,17 @@ impl ExprBoard<'_> {
             ItemRef::PcbTextBox(textbox) => {
                 let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
                 Shape::Compound(textbox_effective_shape(board, footprint, textbox))
+            }
+            ItemRef::PcbTableCell(cell) => {
+                let (table, index, footprint) = match item {
+                    ItemId::TableCell { table, cell } => (table, cell, None),
+                    ItemId::FpTableCell { footprint, table, cell } => (table, cell, Some(footprint as usize)),
+                    _ => unreachable!("a table cell item names its table"),
+                };
+                let drawings = footprint.map_or(&board.drawings, |footprint| &board.footprints[footprint].drawings);
+                let Drawing::Table(table) = &drawings[table as usize] else { unreachable!("a table cell names a table") };
+                let shown = table_cell_shown_text(board, footprint.map(|footprint| &board.footprints[footprint]), table, index as usize, 0);
+                Shape::Compound(textbox_shown_effective_shape(board, &cell.textbox, &shown))
             }
             ItemRef::PcbTable(table) => Shape::Compound(table_effective_shape(board, table)),
             ItemRef::Dimension(dimension) => {
@@ -400,7 +415,7 @@ impl ExprBoard<'_> {
             ItemRef::Track(track) => {
                 let mut width = track.width + 2 * clearance;
                 if is_solder_mask_layer(layer) {
-                    width += 2 * track.solder_mask_expansion(board);
+                    width += 2 * self.track_mask_margin(item).unwrap_or_else(|| track.solder_mask_expansion(board));
                 }
                 match track.mid {
                     Some(mid) => transform_arc_to_polygon(buffer, track.start, mid, track.end, width, error, error_loc),

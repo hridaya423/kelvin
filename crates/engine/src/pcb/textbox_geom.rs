@@ -128,9 +128,12 @@ pub fn textbox_shape_to_polygon(textbox: &TextBox, buffer: &mut ShapePolySet, cl
 }
 
 pub fn textbox_effective_shape(board: &Board, footprint: Option<&Footprint>, textbox: &TextBox) -> ShapeCompound {
-    let shown = textbox_shown_text(board, footprint, textbox, 0);
+    textbox_shown_effective_shape(board, textbox, &textbox_shown_text(board, footprint, textbox, 0))
+}
+
+pub fn textbox_shown_effective_shape(board: &Board, textbox: &TextBox, shown: &str) -> ShapeCompound {
     let text = textbox_text(board, textbox);
-    let mut compound = effective_shown_text_shape(&text.base, &shown, textbox.text.angle);
+    let mut compound = effective_shown_text_shape(&text.base, shown, textbox.text.angle);
     if textbox.shape.width() >= 0 {
         for shape in textbox.shape.make_effective_shapes(false, false, board.design.max_error) {
             compound.add_shape(shape);

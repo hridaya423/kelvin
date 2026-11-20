@@ -1027,28 +1027,29 @@ fn the_nets_tab_lists_the_nets_hides_the_ratsnest_of_one_and_keeps_it_in_the_pro
 #[test]
 fn the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does() {
     use super::layers_panel::layer_menu::{LayerPick, pick};
+    use kelvin_engine::pcb::layer::{B_CRTYD, B_CU, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CU, F_SILKS};
     use kelvin_engine::settings::layer_id::is_copper_layer;
     let Some(mut s) = board() else { return };
-    let visible = |s: &State| s.doc.layers.iter().filter(|l| l.visible).map(|l| l.name.clone()).collect::<Vec<_>>();
+    let visible = |s: &State| s.doc.layers.iter().filter(|l| l.visible).map(|l| i32::from(l.id.0)).collect::<Vec<_>>();
     pick(&mut s, LayerPick::HideAll);
     assert!(visible(&s).is_empty());
     pick(&mut s, LayerPick::ShowAllCopper);
-    assert!(s.doc.layers.iter().filter(|l| l.visible).all(|l| is_copper_layer(i32::from(l.id.0)) || l.name == "Edge.Cuts"));
-    assert!(visible(&s).contains(&"F.Cu".to_owned()) && visible(&s).contains(&"Edge.Cuts".to_owned()));
+    assert!(visible(&s).iter().all(|&id| is_copper_layer(id) || id == EDGE_CUTS.0));
+    assert!(visible(&s).contains(&F_CU.0) && visible(&s).contains(&EDGE_CUTS.0));
     pick(&mut s, LayerPick::ShowAll);
     assert_eq!(visible(&s).len(), s.doc.layers.len());
     pick(&mut s, LayerPick::HideAllCopper);
-    assert!(s.doc.layers.iter().filter(|l| l.visible).all(|l| !is_copper_layer(i32::from(l.id.0)) && l.name != "Edge.Cuts"));
-    assert!(s.doc.layer(s.doc.active_layer).is_some_and(|l| l.visible), "the active layer moves to a layer that stays visible");
+    assert!(visible(&s).iter().all(|&id| !is_copper_layer(id) && id != EDGE_CUTS.0));
+    assert!(visible(&s).contains(&i32::from(s.doc.active_layer.0)), "the active layer moves to a layer that stays visible");
     pick(&mut s, LayerPick::Front);
     let front = visible(&s);
-    assert!(front.contains(&"F.Cu".to_owned()) && front.contains(&"F.Silkscreen".to_owned()) && front.contains(&"Edge.Cuts".to_owned()));
-    assert!(!front.contains(&"B.Cu".to_owned()) && !front.contains(&"B.Silkscreen".to_owned()));
+    assert!(front.contains(&F_CU.0) && front.contains(&F_SILKS.0) && front.contains(&EDGE_CUTS.0));
+    assert!(!front.contains(&B_CU.0) && !front.contains(&B_SILKS.0));
     pick(&mut s, LayerPick::BackAssembly);
     let mut back = visible(&s);
-    back.sort();
-    assert_eq!(back, ["B.Courtyard", "B.Fab", "B.Mask", "B.Silkscreen", "Edge.Cuts"]);
-    s.doc.active_layer = s.doc.layers.iter().find(|l| l.name == "B.Fab").unwrap().id;
+    back.sort_unstable();
+    assert_eq!(back, [B_MASK.0, B_SILKS.0, EDGE_CUTS.0, B_CRTYD.0, B_FAB.0]);
+    s.doc.active_layer = super::model::LayerId(B_FAB.0 as u8);
     pick(&mut s, LayerPick::HideAllButActive);
-    assert_eq!(visible(&s), ["B.Fab"]);
+    assert_eq!(visible(&s), [B_FAB.0]);
 }

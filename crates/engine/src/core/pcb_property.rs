@@ -41,7 +41,7 @@ const ACCEPTED: &[&str] = &["Net", "Diameter", "Layer Top", "Layer Bottom", "Loc
 
 pub(super) fn completed(kind: Kind, name: &str) -> bool {
     match name {
-        "Position X" | "Position Y" => kind != Kind::TuningPattern,
+        "Position X" | "Position Y" => !matches!(kind, Kind::TuningPattern | Kind::PcbGroup),
         "Orientation" => kind == Kind::Footprint,
         "Layer" => matches!(
             kind,
@@ -326,11 +326,6 @@ pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: 
     if let ("Locked", Value::Bool(lock)) = (listed.prop.name, &value) {
         return lock_item(commit, id, *lock);
     }
-    if let ("Position X" | "Position Y", Value::Int(coordinate), BoardItem::Group(_)) = (listed.prop.name, &value, &owner) {
-        let current = super::pcb_swap::position(commit.design(), id)?;
-        let pos = if listed.prop.name == "Position X" { V2::new(*coordinate, current.y) } else { V2::new(current.x, *coordinate) };
-        return super::pcb_swap::set_position(commit, id, pos);
-    }
     properties::set(&cx, &mut item, listed.prop.name, value.clone()).map_err(|error| CommandError::argument("value", error.to_string()))?;
     let new = if complete(&mut owner, id, listed.prop.name, &value, flip_context) { owner } else { changed };
     let members = match (&new, listed.prop.name, &value) {
@@ -393,9 +388,8 @@ pub(super) fn child_kind_of(design: &super::design::Design, id: Kiid) -> Result<
 
 pub(super) fn get_property(design: &super::design::Design, id: Kiid, name: &str) -> Result<Json, CommandError> {
     let mut owner = top_item(design, owner(design, id)?)?;
-    let is_group = matches!(&owner, BoardItem::Group(group) if group.uuid == id);
     let (item, in_footprint) = view(&mut owner, id).ok_or(CommandError::UnknownItem(id))?;
-    let cx = Cx { group_centre: is_group.then(|| super::pcb_swap::position(design, id).ok()).flatten(), ..context(design.pcb(), in_footprint) };
+    let cx = context(design.pcb(), in_footprint);
     let item = item.as_ref();
     let listed = listed(&cx, &item, name).ok_or_else(|| CommandError::argument("name", format!("{id} has no property {name:?}")))?;
     let value = properties::get(&cx, &item, listed.prop.name).map_err(|error| CommandError::Refused(format!("{id}: {error}")))?;

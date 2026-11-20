@@ -6,7 +6,7 @@ use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, 
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
 use super::plot::{plot, trace_color};
-use super::{Bottom, Run, TITLE, sim};
+use super::{Bottom, Panel, Run, TITLE, sim};
 use crate::shell::State;
 use crate::shell::chrome::caps;
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -18,6 +18,7 @@ const FOOTER_H: f32 = 56.0;
 const TOOLBAR_H: f32 = 52.0;
 const SIDE_W: f32 = 240.0;
 const BOTTOM_H: f32 = 170.0;
+const VIEW_H: f32 = 32.0;
 const ROW_H: f32 = 24.0;
 
 fn bottom_lines(s: &State) -> &[String] {
@@ -131,13 +132,59 @@ fn bottom_body(s: &State, c: &Colors) -> El {
     col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
 }
 
+fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
+    el().key(format!("sim-view-{key}"))
+        .h(22.0)
+        .px(10.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .motion(motion::FAST)
+        .role("button")
+        .label(format!("{label}, {}", if on { "on" } else { "off" }))
+        .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
+        .on_press(press)
+        .child(text(label.to_owned()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
+}
+
+fn view_strip(s: &State, c: &Colors) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let look = simulator.look;
+    let copy = simulator.run.as_ref().and_then(|run| run.csv.clone()).map(|csv| {
+        el().key("sim-copy-csv")
+            .h(22.0)
+            .px(10.0)
+            .items_center()
+            .radius(radius::ROW)
+            .cursor(Cursor::Pointer)
+            .hover(c.hover)
+            .motion(motion::FAST)
+            .role("button")
+            .label("Copy the plotted values as CSV")
+            .on_press_tx(move |_: &mut State, tx| tx.copy(csv.clone()))
+            .child(text("Copy CSV").font(ty::LABEL).color(c.ink))
+    });
+    row().h(VIEW_H)
+        .px(12.0)
+        .gap(4.0)
+        .items_center()
+        .child(pill(c, "side", "Signals", simulator.side, |s: &mut State| s.simulator_flip(Panel::Side)))
+        .child(pill(c, "console", "Console", simulator.console, |s: &mut State| s.simulator_flip(Panel::Console)))
+        .child(pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend)))
+        .child(pill(c, "dotted", "Dotted phase and current", look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted)))
+        .child(pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark)))
+        .child(spacer())
+        .children(copy)
+}
+
 fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     if let Some(message) = simulator.error.as_ref() {
         return col().w(w).h(h).center().gap(4.0).px(24.0).child(text("The simulation did not run").font(ty::BODY_STRONG).color(c.ink)).child(text(message.clone()).font(ty::LABEL).color(c.error).wrap());
     }
     match simulator.run.as_ref() {
-        Some(run) if !run.traces.is_empty() => plot(c, run, w, h),
+        Some(run) if !run.traces.is_empty() => plot(c, run, simulator.look, w, h),
         Some(_) => col().w(w).h(h).center().gap(4.0).child(text("No signal is plotted").font(ty::BODY_STRONG).color(c.ink)).child(text("Click a signal in the list to plot it.").font(ty::LABEL).color(c.ink_muted)),
         None => col().w(w).h(h).center().gap(4.0).child(text("Run the simulation").font(ty::BODY_STRONG).color(c.ink)).child(text("Press Run Simulation, or Enter in the command field.").font(ty::LABEL).color(c.ink_muted)),
     }
@@ -165,15 +212,18 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
     let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
     let room = h - HEADER_H - FOOTER_H - TOOLBAR_H;
-    let plot_w = w - SIDE_W - 2.0 * space::EDGE;
-    let plot_h = room - BOTTOM_H - 28.0 - 2.0 * space::EDGE;
+    let side = s.simulator.as_ref().is_none_or(|simulator| simulator.side);
+    let console = s.simulator.as_ref().is_none_or(|simulator| simulator.console);
+    let plot_w = w - if side { SIDE_W } else { 0.0 } - 2.0 * space::EDGE;
+    let plot_h = room - VIEW_H - if console { BOTTOM_H + 28.0 } else { 0.0 } - 2.0 * space::EDGE;
     let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
     let center = col()
         .grow(1.0)
         .min_w(0.0)
+        .child(view_strip(s, c))
         .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
-        .child(tabs(s, c))
-        .child(col().h(BOTTOM_H).child(bottom_body(s, c)));
+        .children(console.then(|| tabs(s, c)))
+        .children(console.then(|| col().h(BOTTOM_H).child(bottom_body(s, c))));
     let sheet = col()
         .key("simulator")
         .w(w)
@@ -187,7 +237,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .label(TITLE)
         .child(title)
         .child(toolbar(s, c))
-        .child(row().h(room).child(center).child(signals(s, c).h(room)))
+        .child(row().h(room).child(center).children(side.then(|| signals(s, c).h(room))))
         .child(footer(s, c));
     el().key("simulator-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

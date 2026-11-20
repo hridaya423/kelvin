@@ -1,4 +1,4 @@
-use super::sim;
+use super::{Panel, sim};
 use crate::shell::{State, View};
 
 fn opened(s: &mut State) {
@@ -38,5 +38,23 @@ pub fn failed(s: &mut State) {
     if s.simulator.is_some() {
         sim(s).command = rune::TextEdit::new(".bogus");
         s.simulator_run();
+    }
+}
+
+pub fn dark(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        for panel in [Panel::Legend, Panel::Dotted, Panel::Dark] {
+            s.simulator_flip(panel);
+        }
+    }
+}
+
+pub fn focus(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        for panel in [Panel::Side, Panel::Console, Panel::Legend] {
+            s.simulator_flip(panel);
+        }
     }
 }

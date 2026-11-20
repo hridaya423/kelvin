@@ -43,7 +43,7 @@ pub fn severity_mark(severity: Severity, c: &Colors) -> El {
     }
 }
 
-fn panel_kit(c: &Colors) -> Kit {
+pub(super) fn panel_kit(c: &Colors) -> Kit {
     let mut k = kit(c);
     k.ty.ui = ty::LABEL;
     k.ty.ui_medium = ty::LABEL_STRONG;

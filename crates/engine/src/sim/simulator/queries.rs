@@ -32,6 +32,13 @@ pub const SIM_ARGS: [ArgDef; 3] = [
     ArgDef::new("timeout", ArgKind::Integer, "Seconds to wait for ngspice.").default("600"),
 ];
 
+pub const RUN_ARGS: [ArgDef; 4] = [
+    SIM_ARGS[0],
+    SIM_ARGS[1],
+    SIM_ARGS[2],
+    ArgDef::new("signals", ArgKind::Texts, "Signals as sim.signals names them; each comes back in `traces` from the same run."),
+];
+
 pub const TRACE_ARGS: [ArgDef; 4] = [
     SIM_ARGS[0],
     SIM_ARGS[1],
@@ -66,7 +73,9 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     sort_signals(&mut signals);
     let operating_points: Vec<Value> = if simulation.sim_type == super::SimType::Op { op_points(results).iter().map(op_point_json).collect() } else { Vec::new() };
     let plot = results.plot(&results.current_plot);
+    let traces = args.texts("signals").iter().map(|signal| trace_json(&simulation, signal)).collect::<Result<Vec<_>, _>>()?;
     Ok(json!({
+        "traces": traces,
         "command": simulation.command,
         "type": type_to_name(simulation.sim_type, true),
         "analysis": type_to_name(simulation.sim_type, false),
@@ -173,11 +182,9 @@ pub fn sim_workbook(engine: &Engine, args: &Args) -> Result<Value, CommandError>
     .map_err(CommandError::Text)
 }
 
-pub fn sim_trace(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let simulation = run_simulation(engine, args)?;
-    let signal = args.text("signal");
+fn trace_json(simulation: &Simulation, signal: &str) -> Result<Value, CommandError> {
     let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, &Default::default());
-    let data = trace_data(&simulation, &vector, trace_type).map_err(|error| CommandError::Text(error.0))?;
+    let data = trace_data(simulation, &vector, trace_type).map_err(|error| CommandError::Text(error.0))?;
     let y_unit = match data.trace_type & trace::Y_AXIS_MASK {
         t if t & trace::AC_PHASE != 0 => "rad",
         t if t & trace::VOLTAGE != 0 => "V",
@@ -197,4 +204,9 @@ pub fn sim_trace(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         "x": data.x,
         "y": data.y,
     }))
+}
+
+pub fn sim_trace(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let simulation = run_simulation(engine, args)?;
+    trace_json(&simulation, args.text("signal"))
 }

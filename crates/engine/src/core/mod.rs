@@ -50,6 +50,7 @@ mod pcb_via_drc;
 pub mod pcb_draw;
 mod pcb_barcode;
 mod pcb_image;
+pub mod pcb_import_graphics;
 mod pcb_global_delete;
 mod pcb_global_edit;
 mod pcb_global_tracks;
@@ -143,6 +144,8 @@ mod pcb_tests;
 mod pcb_barcode_tests;
 #[cfg(test)]
 mod pcb_image_tests;
+#[cfg(test)]
+mod pcb_import_graphics_tests;
 #[cfg(test)]
 mod pcb_inspect_tests;
 #[cfg(test)]
@@ -681,6 +684,10 @@ impl Engine {
 
     pub fn board_table_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::table::Table, CommandError> {
         pcb_table_board::board_table_preview(&self.design, self.project.as_ref(), command, args)
+    }
+
+    pub fn import_graphics_preview(&self, args: &serde_json::Value) -> Result<pcb_import_graphics::Imported, CommandError> {
+        pcb_import_graphics::import_preview(&self.design, args)
     }
 
     pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {

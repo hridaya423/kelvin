@@ -1,0 +1,10 @@
+# board: qa/data/pcbnew/issue5830.kicad_pcb
+(version 1)
+
+(rule "few vias"
+	(condition "A.NetName == 'GND'")
+	(constraint via_count (max 2)))
+
+(rule "some vias"
+	(condition "A.NetName != 'GND' && A.NetName != ''")
+	(constraint via_count (min 1)))

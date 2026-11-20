@@ -12,6 +12,7 @@ Newest first (rule 17).
 - Zone Manager: the zones are one list, highest priority first, with Top, Up, Down and Bottom, the facts that tell zones apart (name, net, layers with swatches, area, centre), the priority number as a secondary value, the zone of the focused row selected on the canvas, and one line that says what the order means. Edit zone properties applies the order and opens the Copper Zone Properties form (no second form). The properties are not inline in the manager yet. Snapshot `D:/kelvin/snaps/zm4/s-zone-manager.png` on StickHub.
 - Command form: the fields scroll and the footer stays in the window. Scene `long-command-form`; the layout test fails without the fix. The report dialogs (Cleanup Graphics, Cleanup Tracks and Vias, Update Footprints) had the same overflow and now keep the report above the footer.
 - New: `board.cleanup_tracks_and_vias` and its dialog (parity row partial, open items listed there).
+- Gates at this head: `cargo te` 1,696 pass; `cargo ti` and `cargo to` pass; app tests 218 pass; `cargo xtask comments` 0 forbidden.
 - `zone.move_priority` (lane checks) and `zone.set_priorities` (mine) do not overlap: `zone.move_priority` ports the canvas actions that move one zone among the zones that overlap it and commits at once; the manager moves rows of a staged list and sets all numbers at OK, as KiCad's `MoveZoneIndex` and `SwapZonePriority` do. Both stay.
 
 ### 2026-11-20 23:50, Zone Manager, Cleanup Graphics and the toast ellipsis

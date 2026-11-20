@@ -7,6 +7,7 @@ pub mod archive_parts;
 pub mod archive_text_fields;
 pub mod parts_lib_model;
 pub mod parts_lib_parser;
+mod parts_lib_rules;
 #[cfg(test)]
 mod parts_lib_tests;
 pub mod pcb_dimension;

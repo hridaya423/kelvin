@@ -49,6 +49,7 @@ pub mod pad_geom;
 pub mod pad_margins;
 pub mod padstack;
 pub mod padstack_backdrill;
+pub mod post_machining;
 pub mod page;
 pub mod parser;
 pub mod plot;

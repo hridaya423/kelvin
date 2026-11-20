@@ -104,7 +104,7 @@ fn user_of(url: &str) -> Option<&str> {
     (!user.is_empty()).then_some(user)
 }
 
-fn without_user(url: &str) -> String {
+pub fn address_without_user(url: &str) -> String {
     match (url.split_once("://"), user_of(url)) {
         (Some((scheme, rest)), Some(_)) => {
             let (authority, path) = rest.split_once('/').map_or((rest, None), |(authority, path)| (authority, Some(path)));
@@ -115,12 +115,20 @@ fn without_user(url: &str) -> String {
     }
 }
 
+pub fn remote_user(url: &str) -> String {
+    user_of(url).unwrap_or_default().to_string()
+}
+
+pub fn stored_password(url: &str) -> bool {
+    stored_login(url).is_some()
+}
+
 pub(super) fn stored_login(url: &str) -> Option<(String, String)> {
     if conn_type(url) != ConnType::Https {
         return None;
     }
     let user = user_of(url)?;
-    let secret = get_secret(url, user).or_else(|| get_secret(&without_user(url), user))?;
+    let secret = get_secret(url, user).or_else(|| get_secret(&address_without_user(url), user))?;
     Some((user.to_string(), secret))
 }
 
@@ -149,9 +157,9 @@ mod tests {
         assert_eq!(user_of("https://example.com/x.git"), None);
         assert_eq!(user_of("https://@example.com/x.git"), None);
         assert_eq!(user_of("git@example.com:x/y.git"), None);
-        assert_eq!(without_user("https://alice@example.com/x/y.git"), "https://example.com/x/y.git");
-        assert_eq!(without_user("https://alice:secret@example.com"), "https://example.com");
-        assert_eq!(without_user("https://example.com/x.git"), "https://example.com/x.git");
+        assert_eq!(address_without_user("https://alice@example.com/x/y.git"), "https://example.com/x/y.git");
+        assert_eq!(address_without_user("https://alice:secret@example.com"), "https://example.com");
+        assert_eq!(address_without_user("https://example.com/x.git"), "https://example.com/x.git");
     }
 
     #[test]

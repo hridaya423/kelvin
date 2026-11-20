@@ -5,6 +5,7 @@ mod inspection;
 mod sch_inspection;
 pub mod commands;
 pub mod commit;
+pub mod typed_items;
 mod design_block;
 pub mod design;
 pub mod drawing_sheet;
@@ -462,8 +463,12 @@ impl Engine {
     }
 
     pub fn apply(&mut self, tx: Transaction) -> Result<Applied, BatchError> {
+        self.apply_typed(tx, typed_items::Typed::default())
+    }
+
+    pub fn apply_typed(&mut self, tx: Transaction, typed: typed_items::Typed) -> Result<Applied, BatchError> {
         self.end_route();
-        let (pickers, output, files) = self.run(&tx.calls)?;
+        let (pickers, output, files) = self.run(&tx.calls, typed)?;
         let refuse = |error: String| {
             let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
             BatchError { index: tx.calls.len().saturating_sub(1), command, error: CommandError::Refused(error) }
@@ -493,14 +498,14 @@ impl Engine {
     }
 
     pub fn preview_batch_output(&mut self, calls: &[Call]) -> Result<(Diff, Vec<Value>), BatchError> {
-        let (pickers, output, _) = self.run(calls)?;
+        let (pickers, output, _) = self.run(calls, typed_items::Typed::default())?;
         let diff = self.diff(&pickers);
         self.put_back(pickers);
         Ok((diff, output))
     }
 
     pub fn preview_batch_with<R>(&mut self, calls: &[Call], look: impl FnOnce(&Design, &Diff) -> R) -> Result<(Diff, R), BatchError> {
-        let (pickers, ..) = self.run(calls)?;
+        let (pickers, ..) = self.run(calls, typed_items::Typed::default())?;
         let diff = self.diff(&pickers);
         let seen = look(&self.design, &diff);
         self.put_back(pickers);
@@ -633,6 +638,14 @@ impl Engine {
         }
     }
 
+    pub fn via_size(&self) -> (i32, i32) {
+        pcb_via::current_via_size(self.project.as_ref())
+    }
+
+    pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {
+        pcb_dimension::dimension_preview(&self.design, self.project.as_ref(), command, args)
+    }
+
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {
         self.route.tool.as_ref().map(|tool| tool.preview())
     }
@@ -670,12 +683,15 @@ impl Engine {
         (def.run)(self, &Args::parse(def.args, args)?)
     }
 
-    fn run(&mut self, calls: &[Call]) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref());
+    fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed);
         for (index, call) in calls.iter().enumerate() {
-            let result = match find_command(&call.command) {
-                Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(&mut commit, &args)),
-                None => Err(CommandError::UnknownCommand(call.command.clone())),
+            let result = match typed_items::run(&mut commit, &call.command, &call.args) {
+                Some(result) => result,
+                None => match find_command(&call.command) {
+                    Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(&mut commit, &args)),
+                    None => Err(CommandError::UnknownCommand(call.command.clone())),
+                },
             };
             if let Err(error) = result {
                 commit.revert();

@@ -223,7 +223,7 @@ impl State {
             return;
         }
         let (document, page) = form::sheet_of(self);
-        self.fields_table = Some(FieldsTable {
+        self.fields_table = Some(Box::new(FieldsTable {
             columns: Vec::new(),
             rows: Vec::new(),
             settings: Map::new(),
@@ -249,7 +249,7 @@ impl State {
             export: export::Export::blank(),
             opened_with: None,
             kit: kit(&self.theme.c),
-        });
+        }));
         self.ui.palette_open = false;
         self.fields_table_load_presets();
         self.fields_table_load_formats();

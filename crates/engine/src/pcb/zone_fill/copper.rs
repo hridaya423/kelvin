@@ -221,7 +221,7 @@ impl Filler<'_, '_> {
                 if via.zone_layer_override(layer) == ZoneLayerOverride::ForceNoZoneConnection {
                     no_connection = true;
                 }
-                if via.is_backdrilled_or_post_machined(layer) {
+                if via.is_backdrilled_or_post_machined(layer, board) {
                     no_connection = true;
                     let knockout_size = backdrill_knockout_size(&via.padstack);
                     if knockout_size > 0 {
@@ -321,7 +321,7 @@ impl Filler<'_, '_> {
             let radius = via.drill_value(&board.legacy, board.net_name(via.net)) / 2;
             transform_circle_to_polygon(holes, via.pos, radius + gap + EXTRA_CLEARANCE, self.max_error, ErrorLoc::Outside);
         }
-        if via.is_backdrilled_or_post_machined(layer) {
+        if via.is_backdrilled_or_post_machined(layer, board) {
             let knockout_size = backdrill_knockout_size(&via.padstack);
             if knockout_size > 0 {
                 let clearance = gap.max(0) + EXTRA_CLEARANCE;

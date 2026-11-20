@@ -45,6 +45,7 @@ pub(super) const SYMBOL_UPDATE: CommandDef = CommandDef {
             "The names of the fields to update. Default: Footprint, Datasheet, Description, and each user field of the \
              matched symbols and of their library symbols.",
         ),
+        ArgDef::new("user_fields", ArgKind::Bool, "With fields: update each user field of the matched symbols and of their library symbols as well.").default("false"),
         ArgDef::new("remove_extra", ArgKind::Bool, "Remove the user fields that the library symbol does not have.").default("false"),
         ArgDef::new("reset_empty", ArgKind::Bool, "Set the text of a field whose library text is empty.").default("false"),
         ArgDef::new("reset_text", ArgKind::Bool, "Set the text of a field whose library text is not empty.").default("true"),
@@ -356,7 +357,14 @@ fn symbol_update(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::Refused(failures.join("; ")));
     }
     let names: BTreeSet<String> = match args.opt_texts("fields") {
-        Some(names) => names.iter().cloned().collect(),
+        Some(names) => {
+            let mut names: BTreeSet<String> = names.iter().cloned().collect();
+            if args.bool("user_fields") {
+                let mandatory = [FieldId::Footprint, FieldId::Datasheet, FieldId::Description].map(FieldId::canonical_name);
+                names.extend(default_fields(commit.design(), &matched, &libs).into_iter().filter(|name| !mandatory.contains(name)));
+            }
+            names
+        }
         None => default_fields(commit.design(), &matched, &libs),
     };
     let mut docs: Vec<DocId> = Vec::new();

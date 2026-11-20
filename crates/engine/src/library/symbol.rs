@@ -2,12 +2,15 @@
 
 use serde::Serialize;
 
+use crate::database::sch_io_database::SchIoDatabase;
+use crate::http_lib::sch_io_http_lib::SchIoHttpLib;
+use crate::sch::common::LibId;
 use crate::sch::connectivity::items::expand_stacked_pin_notation;
 use crate::sch::erc::mismatch::flatten;
 use crate::sch::field::FieldId;
 use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinShape, PinType, PowerKind, SymbolLib, str_num_cmp_ignore_case};
-use crate::sch::parse_symbol_lib;
+use crate::sch::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_lib};
 
 use super::pattern::SearchTerm;
 use super::tables::LibraryRow;
@@ -29,6 +32,8 @@ pub struct SymbolInfo {
     pub keywords: String,
     pub footprint_filters: Vec<String>,
     pub derived_from: Option<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub sub_library: String,
     pub power: bool,
     pub units: i32,
     pub body_styles: i32,
@@ -81,7 +86,7 @@ pub struct UnitName {
 }
 
 impl SymbolLibrary {
-    pub fn load(row: &LibraryRow) -> Result<SymbolLibrary, LibraryError> {
+    pub fn load(row: &LibraryRow, loader: &dyn Fn(&LibId) -> Option<LibSymbol>) -> Result<SymbolLibrary, LibraryError> {
         let path = &row.path;
         let stamp = FileStamp::of(path).ok_or_else(|| LibraryError::Missing(path.clone()))?;
         let read_error = |message: String| LibraryError::Read { path: path.clone(), message };
@@ -91,6 +96,14 @@ impl SymbolLibrary {
                 parse_symbol_lib(&text).map_err(|error| read_error(error.to_string()))?
             }
             "Legacy" => LegacyLibCache::load(path).map_err(|error| read_error(error.to_string()))?.symbol_lib(),
+            "Database" => {
+                let symbols = SchIoDatabase::new().enumerate_symbol_lib(&path.to_string_lossy(), false, loader).map_err(|error| read_error(error.0))?;
+                live_library(symbols.iter().map(|symbol| symbol.as_ref().clone()).collect())
+            }
+            "HTTP" => {
+                let symbols = SchIoHttpLib::new().enumerate_symbol_lib(&path.to_string_lossy(), false, loader).map_err(|error| read_error(error.0))?;
+                live_library(symbols.iter().map(|symbol| symbol.as_ref().clone()).collect())
+            }
             other => return Err(LibraryError::UnsupportedType { nickname: row.nickname.clone(), library_type: other.to_string() }),
         };
         let mut entries: Vec<(SymbolInfo, Vec<SearchTerm>)> = lib
@@ -159,12 +172,17 @@ impl SymbolInfo {
             keywords: symbol.keywords.clone(),
             footprint_filters: symbol.fp_filters.clone(),
             derived_from: symbol.is_derived.then(|| symbol.parent_name.clone()),
+            sub_library: symbol.sub_library_name.clone(),
             power: flat.power != PowerKind::Normal,
             units: flat.unit_count,
             body_styles: flat.body_style_count(),
             pins: pin_count(&flat),
         }
     }
+}
+
+fn live_library(symbols: Vec<LibSymbol>) -> SymbolLib {
+    SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols }
 }
 
 fn field_text(symbol: &LibSymbol, id: FieldId) -> String {

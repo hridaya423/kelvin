@@ -3,6 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use kelvin_engine::core::pcb_item::BoardItem;
+use kelvin_engine::core::typed_items::{Typed, REPLACE_TYPED};
 use kelvin_engine::core::{Author, Call, Engine, Transaction};
 use kelvin_engine::import::common::render_cache::fill_footprint_render_caches;
 use kelvin_engine::kiid::Kiid;
@@ -20,6 +22,7 @@ pub struct PendingCommit {
     pub calls: Vec<Call>,
     pub footprints: BTreeMap<Kiid, Footprint>,
     pub nets: Option<Vec<String>>,
+    pub typed: Vec<BoardItem>,
 }
 
 #[derive(Default)]
@@ -44,18 +47,19 @@ impl Commits {
         };
         let mut calls = pending.calls;
         let nets = pending.nets.unwrap_or_else(|| board_nets(engine));
+        let mut typed = pending.typed;
         for mut footprint in pending.footprints.into_values() {
             let board = &engine.design().board.as_ref().expect("a staged footprint belongs to a board").1;
             fill_footprint_render_caches(board, &mut footprint);
-            let text = kelvin_engine::core::pcb_item::write_item_with_nets(board, &nets, kelvin_engine::core::pcb_item::BoardRef::Footprint(&footprint));
-            calls.push(Call { command: "item.replace".to_string(), args: serde_json::json!({ "id": footprint.uuid.to_string(), "text": text }) });
+            calls.push(Call { command: REPLACE_TYPED.to_string(), args: serde_json::json!({ "index": typed.len() }) });
+            typed.push(BoardItem::Footprint(footprint));
         }
         if calls.is_empty() {
             return Ok(());
         }
         let label = if message.is_empty() { DEFAULT_COMMIT_MESSAGE } else { message };
         let transaction = Transaction { label: label.to_string(), author: Author::Agent { name: client.to_string() }, calls };
-        engine.apply(transaction).map(|_| ()).map_err(|error| bad_request(error.to_string()))
+        engine.apply_typed(transaction, Typed { nets: Some(nets), items: typed }).map(|_| ()).map_err(|error| bad_request(error.to_string()))
     }
 
     pub fn begin(&mut self, client: &str) -> Result<cmd::BeginCommitResponse, ApiResponseStatus> {

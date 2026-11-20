@@ -289,6 +289,31 @@ point and the `same_sense` of the face. A flat face (the coil top, the corner pa
 chordal fill. Test `a_filled_face_winds_like_the_triangulated_one`: for each of the six faces of the cube the sum of the
 triangle normals of the fill points the same way as that of `robust_triangulation`.
 
+The fill is limited to a boundary that is flat within one tolerance (commit of 07:35): a first picture of
+`Inductor_THT_Wurth.3dshapes/L_Wurth_WE-HCFT-3521.step` (a board with only this model, `D:/kelvin/snaps/3d-model/wurth-3521.kicad_pcb`)
+showed spikes across the winding, because the helical coil faces are not flat and a fill on a best-fit plane crosses itself.
+Face `#8246` of that model is not flat either, so it is left out, not filled. No stock model shows a visible fill: the
+corner patches of `Package_QFP.3dshapes/PQFP-256_28x28mm_P0.4mm.step` are filled, but each is 0.04 mm wide.
+
+Model for a picture (order of 07:17), the Wurth coil, with its two defects:
+`D:/kelvin/snaps/3d-model/wurth-3521-kelvin-top.png` (Kelvin) against `wurth-3521-kicad-cli-top.png` (`kicad-cli pcb render`),
+the same board, top view. Judged by eye: (1) the position and the turn of the model now equal those of `kicad-cli` (the
+ferrite, the 4.45 mm and -6.75 mm shift, the 90 degree turn); (2) the copper winding is wrong: its faces are long strips
+on rational B-spline surfaces that follow a helix, and `truck` triangulates the accepted ones into spikes (the parameter
+polygon of a strip that winds three and a half turns is not simple). It is a defect of the triangulation, not of the fill.
+The remedy is a sanity check of each triangulated face (its mesh against its boundary) or a better surface triangulation;
+open item.
+
+### Placement behind a plain relationship (2026-11-20 07:40)
+
+The picture showed the Wurth model unrotated at the origin where `kicad-cli` shows it shifted by (4.45, -6.75, -0.3) mm and
+turned by 90 degrees. The file links the representation that carries the placement (`#8968`) to the one that holds the solid
+(`#1939`) with a plain `SHAPE_REPRESENTATION_RELATIONSHIP` (identity); `step/assembly.rs` read only the relationship with a
+transformation, so the solid had no parent and kept the identity. The identity link is read now (the side that holds solids
+is the child), and equal placements of one shell are kept once. Test
+`a_solid_behind_a_plain_representation_relationship_takes_the_placement_of_its_parent`. Models whose parts were misplaced
+by this are not counted yet; the full-library run compares the triangle totals (19,007,968 before).
+
 ## STEP reader evaluation (2026-11-19, orchestrator order of 06:18)
 
 Question: can a pure-Rust reader replace a binding to OpenCASCADE for the STEP models of KiCad's libraries? Candidate: the `truck` crates (`truck-stepio` 0.3.0 with `ruststep` 0.4.0, `truck-meshalgo` 0.4.0 for the tessellation). All are Apache-2.0, which is compatible with GPL-3.0-or-later. No dependency was added to the workspace: the scratch crate is `D:/kelvin/views/stepeval` (its own lock file and build directory, removed after the run). The harness parses the file, builds each shell, tessellates it with the tolerance of the crate's own `step-to-mesh` example (0.001 of the diameter) and prints the measures; each file runs in its own process with a limit of 120 s. Release build, the Intel UHD 770 machine (CPU only).

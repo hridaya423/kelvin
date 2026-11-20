@@ -12,7 +12,7 @@ use super::shape_arc::ShapeArc;
 use super::shape_line_chain::ShapeLineChain;
 use super::shape_poly_set::ShapePolySet;
 use super::shape_rect::ShapeRect;
-use super::trigo::{get_rotated, rotate_point_d};
+use super::trigo::get_rotated;
 use super::vector2d::{V2, V2D, lexicographical_compare};
 
 pub fn normalised_seg(seg: &Seg) -> Seg {
@@ -205,12 +205,11 @@ pub fn add_hole_if_valid(outline: &mut ShapePolySet, hole: ShapeLineChain) -> bo
 }
 
 pub fn make_regular_polygon_points(center: V2, n: usize, pt0: V2) -> Vec<V2> {
-    let pt0_from_c = V2D::from(pt0 - center);
+    let pt0_from_c = pt0 - center;
     let mut pts = Vec::with_capacity(n);
     for i in 0..n {
-        let mut pt = pt0_from_c;
-        rotate_point_d(&mut pt, (FULL_CIRCLE / n as f64) * i as f64);
-        pts.push((pt + V2D::from(center)).round());
+        let pt = get_rotated(pt0_from_c, (FULL_CIRCLE / n as f64) * i as f64);
+        pts.push((V2D::from(pt) + V2D::from(center)).round());
     }
     pts
 }

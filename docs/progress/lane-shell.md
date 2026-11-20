@@ -14,6 +14,12 @@ Newest first (rule 17).
 - Windows note for the orchestrator: two app tests failed once with error 32 on a project copy that a State still held; those removals are best effort now.
 - Open in my scopes, in this order: variants panel and inherited attribute cells and cross-probe of the table; Open file after plot; plot from memory; the text variables of the BOM file name; the next ledger rows.
 
+### 2026-11-20 07:15, Preferences
+
+- Model `claude-sonnet-5-5`. New: Preferences (Preferences > Preferences..., `Action::OpenPreferences`): five pages (Common, Mouse and Touchpad, PCB Editor > Editing Options, Schematic Editor > Display Options and Editing Options), 120 rows from tables with the setting path of each; OK writes the changed files (`kicad_common.json`, `pcbnew.json`, `eeschema.json`) except in a headless run or a test; Cancel and Esc leave them. Five parity rows of `setup-panels` are `partial` now with their open parts. Details: `docs/progress/setup-panels.md`, section Preferences.
+- Settings guard: `dialogs::session_only` is public for this; the Preferences tests and the snapshots do not write the user's folder. The mtime of `kicad.json` stayed `01:23:13`. `kicad_common.json` changed at 06:40:20 and at 07:05:17; my full test run of `kelvin-app` (06:45) left it as it was, and no run of mine was active at 07:05. Something else writes it (`kicad-cli` of a gate writes `kicad_common.json` when it ends).
+- Gates: app tests 155 passed, `cargo check --all-targets -p kelvin-app` clean, `cargo xtask comments` 0 forbidden.
+
 ### 2026-11-20 06:50, Board Statistics, Update PCB from Schematic, the round 17 notes
 
 - Model `claude-sonnet-5-5`. Done and tagged (`ok/shell`): Push Pad Properties (judged, parity row done), Board Statistics (Inspect menu; `board.statistics` takes `format`), Update PCB from Schematic (dry run and report; `Dialog.idle`; action row `common.Control.updatePcbFromSchematic`). Details: `docs/progress/dialogs-sch.md` slices 3e, 3f, 3g.

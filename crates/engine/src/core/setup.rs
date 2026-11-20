@@ -39,7 +39,7 @@ use super::commit::Commit;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
-pub use board_rules::{FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
+pub use board_rules::{global_targets, pad_defaults, set_global_targets, GlobalTargets, FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
 pub use component_classes::COMPONENT_CLASSES;
 pub use defaults::{DEFAULTS, LAYER_CLASSES, LINE_WIDTH_RANGE, TEXT_SIZE_RANGE, check_layer_class};
 pub use hatch::HATCH_OFFSETS;

@@ -1227,7 +1227,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .children(history::view(s).map(|h| row().key("history-row").pin(Some(0.0), None, Some(0.0), Some(bottom)).justify_center().child(h)));
     }
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
-        .children(s.ui.panels.then(|| sheet_strip::row_of(s)).flatten())
+        .children(s.ui.panels.then(|| sheet_strip::row_of(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w))).flatten())
         .children(s.ui.panels.then(|| board_strip::row_of(s)).flatten())
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))

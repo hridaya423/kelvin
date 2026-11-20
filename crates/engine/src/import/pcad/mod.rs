@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/pcad/pcb_io_pcad.cpp: the P-CAD 200x ASCII board importer.
 
-mod common;
+pub(crate) mod common;
 mod footprint;
 mod items;
 mod nets;

@@ -23,8 +23,7 @@ fn sheet_row(entry: &SheetEntry, index: usize, current: bool, c: &Colors) -> El 
         .cursor(Cursor::Pointer)
         .help(entry.path.clone())
         .on_press(move |s: &mut State| s.go_to_sheet(index))
-        .child(weighted(&entry.name, ty::LABEL, ty::LABEL_STRONG, current, if current { c.ink } else { c.ink_muted }).min_w(0.0).shrink())
-        .child(spacer())
+        .child(weighted(&entry.name, ty::LABEL, ty::LABEL_STRONG, current, if current { c.ink } else { c.ink_muted }).grow(1.0).min_w(0.0))
         .child(text(entry.page.clone()).font(ty::FIGURE).color(c.ink_muted))
 }
 
@@ -85,7 +84,7 @@ pub fn collapsed(s: &State, sheets: &Sheets) -> El {
                 .gap(8.0)
                 .items_center()
                 .child(icon(&icons::SHEETS, 16.0).color(c.ink_muted))
-                .child(text(entry.name.clone()).font(ty::LABEL_STRONG).color(c.ink))
+                .child(text(entry.name.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate().max_w(WIDTH))
                 .child(text(entry.page.clone()).font(ty::FIGURE).color(c.ink_muted))
                 .child(caps(c, &s.keymap.caps(Action::ToggleHierarchy))),
         )

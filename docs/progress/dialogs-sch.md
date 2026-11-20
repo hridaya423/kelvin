@@ -77,9 +77,9 @@ Decision: the table is a task with its own flow (a spreadsheet of every symbol),
 | The effective sort column when the project's preset has none: the reference, as the model falls back | done |
 | Add Field (name input under the field list), Rename Field (name input of the open field), Remove Field (button of the open field; no confirmation, the footer offers Undo): `symbol.add_field`, `symbol.rename_field` (new argument `keep_empty`, so that a field that was just added and is still empty survives a rename), `symbol.remove_field`. Mandatory and generated columns keep their name and stay; a name that a column has is refused with KiCad's message | done (3b) |
 | Column label edit (label input of the open field); column move (the two arrows of the open field, in place of the drag) | done (3b) |
-| BOM view presets (choice, `savePresetsToSchematic`), the preset kept in the project's `schematic.bom_settings` | open |
+| BOM view presets (choice, Save preset..., Delete preset, `savePresetsToSchematic`), the view kept in the project's `schematic.bom_settings` and reopened | done (3c) |
 | Variants panel (add, rename, copy, edit description, delete; the current variant) | open |
-| Export tab: delimiters, keep tabs and line breaks, format presets, output file, preview, Export | open |
+| Export tab: delimiters, keep tabs and line breaks, format presets (apply, save, delete), output file, preview, Export | done (3d) |
 | Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | open |
 | Selection sync with the canvas (`OnTableRangeSelected`, `OnSchItemsChanged`), the row of the selected symbol on opening | open |
 | `OnMenu`: Include DNP symbols, Include symbols excluded from the BOM as two checkboxes under the field list (cross-probe selection modes wait for the selection sync) | done, except cross-probe |
@@ -149,3 +149,61 @@ Result (20:14):
 - The dialog has the panel of `m_MessageWindow` ("Annotation Messages:", 120 px, scrolls): Annotate and Clear Annotation clear it and fill it with the messages that the command returns (errors red, warnings amber); before the first run a hint says what it is for. `Dialog.report` names the panel; `Form.messages` holds the lines; `State.last_output` keeps the answer of the last `engine_apply`.
 - The footer count of a dialog whose command counts its changes (`changed` in the answer) reads that count: "124 symbols changed", "No reference changes." The diff holds every symbol that KiCad's commit records (the history step keeps its size). `Engine::preview_batch_output` returns the answer with the diff.
 - Test `annotate_clears_and_annotates_in_one_open_dialog_and_keeps_its_options_where_kicad_does` checks the messages. Snapshots judged: `D:/kelvin/snaps/annotate/m-annotate.png`, `m-annotate-cleared.png`, `m-annotate-messages.png`, `n-annotate.png`; no fault found beyond the count, which the second set shows corrected.
+
+## Slice 3c: the BOM presets of the Symbol Fields Table (2026-11-20, 03:30)
+
+The user's task: the engineer who prepares a BOM picks a view (which fields, which grouping, which sort) and wants the same view the next day, and wants to keep a view of their own for the next project release.
+
+- Shortest path: the preset list is at the top of the field panel; one press applies a preset; "Save as preset..." keeps the present view under a name; "Delete preset" removes the user preset that is current. A built-in preset cannot be replaced or deleted (KiCad's sentences). The table closes with its view saved in `schematic.bom_settings` and opens with it.
+- Decision, by looking: the first form was a drop-down (the kit's `Select`). The kit sizes its list to 160 points, so "Grouped By Value" and "Grouped By Value and Footprint" both showed as "Grouped By Val...". The presets are a list of rows in the panel now (at most five rows, then it scrolls); the current one is marked, and "Custom view" shows when no preset equals the view.
+- Engine: `bom_presets.set` takes `bom_settings`, the shape of one preset (the view that the table closed with). Test `the_fields_table_applies_saves_and_deletes_bom_presets_and_opens_with_the_view_it_closed_with` (apply, custom view after a sort or a grouping change, replace refused, save, restore, delete, Undo, reopen).
+- States: built-in only, user preset current, custom view, naming (input with Save; Escape cancels), refused name (error under the input), preset deleted (footer offers Undo).
+- Snapshots judged (`D:/kelvin/snaps/sheets/`): `g-symbol-fields-table.png` (the list, "Custom view"), `g-symbol-fields-table-preset-name.png` (naming with a refused name). Fault found by looking: the drop-down truncation above; the "Custom view" mark crowded the title (now at the right).
+- Open in 3d: format presets and the Export tab with its live preview (the table query needs a `format` argument that the schematic lane owns), variants panel, inherited attribute cells, cross-probe.
+
+
+## Slice 3d: the Export tab of the Symbol Fields Table (2026-11-20, 04:10, written before the code)
+
+The user's task:
+
+- Who: the engineer who sends a BOM to a supplier or a build house, in the format that they ask for (comma, tab, semicolon; quotes or not).
+- How often: once for each release; the format stays the same from release to release.
+- Shortest path: open the table, press "Export" next to the title, pick the format preset (CSV, TSV, Semicolons, or their own), read the text, press "Export". The project keeps the format and the file name, so the next release is: open, Export, Export.
+- What they need to see before they write: the text, as the file will hold it, and it changes when they change the view on the Edit tab, a delimiter, or a preset.
+- States designed: preview of a table with rows; no rows ("Nothing to export" in the preview and the Export button disabled); a delimiter that is empty (KiCad allows it: no string delimiter means no quoting); a format that no preset equals ("Custom format"); a preset being named; a refused name (a built-in name); the output path empty (footer error, KiCad's sentence "No output file specified in Export tab."); a path that cannot be made (footer error with KiCad's sentence); written (footer: "Wrote BOM output to '<path>'").
+- Layout: two tabs in the title row (Edit, Export). The Export tab keeps the left column (format presets, the four delimiters, Keep tabs, Keep line breaks) and the right side holds the output file and the Export button above the preview. The preview is monospace, scrolls both ways, and is not editable.
+- KiCad details kept: the preview and the export never include the symbols that are excluded from the BOM (`PreviewRefresh` switches the include flag off); a tab in a delimiter shows as `\t`; the file name keeps its variables (`${PROJECTNAME}`) and the project keeps it in `schematic.bom_export_filename`, the format in `schematic.bom_fmt_settings`.
+- Differences, deliberate: KiCad asks "Export unsaved data?" when the table has edits that the schematic has not got; the table of Kelvin edits the design at once, so there is nothing to ask. KiCad shows a modal "Wrote BOM output" box; Kelvin writes it in the footer.
+
+Done in 3d (04:50): `symbol.fields_table` takes `format` and answers `export` (the text of `DATA_MODEL::Export`); `bom_presets.set` takes `bom_fmt_settings` and `bom_export_filename`, and the `setup` query (page `bom_presets`) answers both. App: `fields_table/export.rs` (state, preview, presets, write), `export_view.rs` (tabs, left column, preview). The preview never lists the symbols that are excluded from the BOM (KiCad's `PreviewRefresh`).
+
+- Test `the_export_tab_previews_the_text_of_its_format_writes_it_and_opens_with_the_format_it_closed_with`; engine `a_format_gives_the_text_of_the_export_tab_with_the_delimiters_of_the_format`, `bom_presets_write_kicads_preset_form_and_keep_an_absent_list`.
+- Snapshots judged (`D:/kelvin/snaps/sheets/`): `i-symbol-fields-table-export.png` (CSV), `j-symbol-fields-table-export-tsv.png` (TSV, tabs in the preview), `i-symbol-fields-table-export-name.png` (a refused name). Fault found by looking: the open tab looked like the closed one (now a marked chip, as the presets).
+- Round 14 feedback on Generate BOM (orchestrator, 04:45): the four delimiter fields were empty and said "Empty keeps the format preset's". They show the value of the chosen format preset as the placeholder now (`, (comma)`, `" (double quote)`, `\t (tab)`, `none`), it follows the format preset choice, and the hints are short. Mechanism: `JobOption.follows` (a choice that sets the placeholder of other fields). Test: `the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets`.
+- Differences: no "Export unsaved data?" question (the table edits the design at once); a footer sentence instead of KiCad's modal "Wrote BOM output"; the file name expands only `${PROJECTNAME}` (KiCad expands every text variable and environment variable). Open: expand the other variables; variants panel, inherited attribute cells, cross-probe.
+
+## Slice 3e: Push Pad Properties in the footprint editor (2026-11-20, 05:20, dialogs-pcb)
+
+The user's task:
+
+- Who: the footprint author who has set up one pad and wants the same settings on the other pads of the footprint.
+- How often: a few times for each new footprint.
+- Shortest path: select the pad, run "Push Pad Properties to Other Pads", leave the four options as they are, press "Change Pads on Current Footprint". Enter does the same.
+- States designed: the four options (KiCad default: all on); no pad selected (the action refuses with its engine sentence); done (the footer names the number of changed pads).
+- Layout: the argument form of the command, one row for each option with a switch. Labels wrap at two lines in the label column.
+- Snapshot judged: `D:/kelvin/snaps/sheets/l-push-pad-properties.png`. No fault found: the options read as KiCad's four sentences, the apply button names the action, Esc closes.
+- Done: `dialogs/pcb/push_pad.rs`, `Action::PushPadSettings`, `footprint_editor::push_pad_settings`, scene `push-pad-properties`; test in `shell/dialog_tests.rs`.
+
+## Slice 3f: Board Statistics (2026-11-20, 06:15, dialogs-pcb, written before the code)
+
+The user's task:
+
+- Who: the board designer who checks the size, the copper area, the drill sizes and the part counts before they send the board to the fab.
+- How often: a few times for each board, before each release.
+- Shortest path: Inspect > Board Statistics, read the report, press "Generate Report File" to keep it.
+- States designed: options as KiCad remembers them for the session (exclude footprints with no pads, subtract holes from the board area, subtract holes from the copper areas); the report changes at once with each option; the file name is `<board>_report.txt` beside the board; an empty file name (footer error); written (footer sentence); a project with no board (toast).
+- Units follow the editor units (mm or mil, as the status bar).
+- Differences, deliberate: one monospace report view with the same text as the file, where KiCad shows a General tab with four grids and a Drill holes tab; Kelvin writes the file at once from the path in the field, where KiCad opens a save dialog.
+- Done: engine `board.statistics` takes `format` (`text` answers `text`); `board_statistics/` (state, view, scenes); `Action::BoardStatistics`; tests `board_statistics_answers_the_report_file_of_the_dialog_as_text` (engine) and `board_statistics_shows_the_report_follows_its_options_and_writes_the_file` (app).
+- Snapshots judged: `D:/kelvin/snaps/sheets/m-board-statistics.png`, `m-board-statistics-options.png`. Fault found by looking: the file name in the field was cut (sheet now wider).
+

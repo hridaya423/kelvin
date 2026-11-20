@@ -627,6 +627,12 @@ fn bom_presets_write_kicads_preset_form_and_keep_an_absent_list() {
     assert_eq!(file["schematic"]["bom_fmt_presets"], json!([]));
     let page = engine.query("setup", &json!({ "page": "bom_presets" })).unwrap();
     assert_eq!(page["bom_presets"][0]["name"], "Assembly");
+    assert_eq!(page["bom_fmt_settings"]["name"], "CSV", "the format of the Export tab is CSV until one is set");
+    assert_eq!(page["bom_export_filename"], "${PROJECTNAME}.csv");
+    let tsv = BomFmtPreset::tsv().to_json();
+    apply(&mut engine, "bom_presets.set", json!({ "bom_fmt_settings": tsv, "bom_export_filename": "out/bom.tsv" }));
+    let page = engine.query("setup", &json!({ "page": "bom_presets" })).unwrap();
+    assert_eq!((page["bom_fmt_settings"]["name"].as_str(), page["bom_export_filename"].as_str()), (Some("TSV"), Some("out/bom.tsv")));
     let error = engine.apply_batch(&[Call { command: "bom_presets.set".into(), args: json!({ "bom_presets": [{ "name": "Half" }] }) }]).unwrap_err();
     assert_eq!(error.error.to_string(), "argument `bom_presets`: the list holds presets in the form that the setup query returns");
 }

@@ -17,6 +17,7 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 const FIELD_H: f32 = 32.0;
 const DIALOG_LABEL_W: f32 = 190.0;
 const DIALOG_INPUT_W: f32 = 180.0;
+const DIALOG_INLINE_W: f32 = 84.0;
 
 pub enum Input {
     Text(TextEdit),
@@ -31,6 +32,8 @@ pub struct Field {
     pub error: Option<String>,
     pub label: &'static str,
     pub(super) choice_labels: &'static [&'static str],
+    pub(super) follows: Vec<(&'static str, Vec<String>)>,
+    pub hint: Option<String>,
 }
 
 pub enum Outcome {
@@ -75,6 +78,7 @@ pub struct JobOption {
     pub arg: &'static str,
     pub values: Vec<String>,
     pub chosen: Option<usize>,
+    pub follows: Vec<(&'static str, Vec<String>)>,
 }
 
 pub struct JobSpec {
@@ -114,7 +118,7 @@ pub struct ExportSpec {
 impl Field {
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[] };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -226,7 +230,7 @@ fn trim_zeros(number: &str) -> String {
     if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
 }
 
-fn length_nm(raw: &str, units: Units) -> Option<i64> {
+pub(in crate::shell) fn length_nm(raw: &str, units: Units) -> Option<i64> {
     let (eda, scale) = match units {
         Units::Mm => (EdaUnits::Mm, 1e6),
         Units::Mil => (EdaUnits::Mils, 25_400.0),
@@ -439,17 +443,6 @@ impl Form {
         }
     }
 
-    pub fn preset_length(&mut self, name: &str, nm: i64) {
-        let raw = trim_zeros(&length(nm, self.units).0);
-        self.preset_text(name, &raw);
-    }
-
-    pub fn preset_text(&mut self, name: &str, raw: &str) {
-        if let Some(Input::Text(edit)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
-            *edit = TextEdit::new(raw);
-        }
-    }
-
     pub fn preset_choice(&mut self, name: &str, value: &str) {
         if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
             let index = field.choices().iter().position(|c| c.as_str() == Some(value));
@@ -628,7 +621,7 @@ fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Co
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .placeholder(field.placeholder(units), c.ink_muted)
+        .placeholder(field.hint.clone().unwrap_or_else(|| field.placeholder(units)), c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(move |s: &mut State| match s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
             Some(Input::Text(edit)) => edit,
@@ -681,17 +674,21 @@ fn chip(key: String, label: String, on: bool, c: &Colors) -> El {
         .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
 }
 
-fn choice_field(field: &Field, index: usize, chosen: Option<usize>, c: &Colors) -> El {
+fn choice_field(field: &Field, index: usize, chosen: Option<usize>, inline: Option<(usize, El)>, c: &Colors) -> El {
     let required = field.def.required || !field.choice_labels.is_empty();
     let name = field.def.name;
     let chips = field.choices().iter().enumerate().map(|(i, value)| {
         let label = field.choice_labels.get(i).map_or_else(|| value.as_str().map_or_else(|| value.to_string(), str::to_owned), |l| (*l).to_owned());
-        chip(format!("arg-{name}-{i}"), label, chosen == Some(i), c).on_press(move |s: &mut State| {
+        let chip = chip(format!("arg-{name}-{i}"), label, chosen == Some(i), c).on_press(move |s: &mut State| {
             if let Some(Input::Choice(chosen)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
                 *chosen = if *chosen == Some(i) && !required { None } else { Some(i) };
             }
             changed(s, name);
-        })
+        });
+        match &inline {
+            Some((at, input)) if *at == i => row().gap(6.0).items_center().child(chip).child(input.clone()),
+            _ => chip,
+        }
     });
     row().role("radiogroup").label(field.label).flex_wrap().gap(6.0).children(chips)
 }
@@ -739,7 +736,7 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
     }
     let control = match &field.input {
         Input::Text(edit) => text_field(field, index, edit, form.units, c),
-        Input::Choice(chosen) => choice_field(field, index, *chosen, c),
+        Input::Choice(chosen) => choice_field(field, index, *chosen, None, c),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
     };
     let head = row()
@@ -754,22 +751,34 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
     col().key(format!("field-{}", field.def.name)).gap(6.0).w_full().child(head).child(control).children(note)
 }
 
-fn dialog_row(form: &Form, index: usize, help: &'static str, c: &Colors) -> El {
+fn inline_input(form: &Form, name: &str, c: &Colors) -> El {
+    let at = form.fields.iter().position(|f| f.def.name == name).expect("an inline input is a control of the dialog");
+    let field = &form.fields[at];
+    let Input::Text(edit) = &field.input else { unreachable!("an inline input is a text field") };
+    text_field(field, at, edit, form.units, c).w(DIALOG_INLINE_W)
+}
+
+fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, c: &Colors) -> El {
     let field = &form.fields[index];
     let control = match &field.input {
         Input::Text(edit) => text_field(field, index, edit, form.units, c).w(DIALOG_INPUT_W),
-        Input::Choice(chosen) => choice_field(field, index, *chosen, c).grow(1.0).min_w(0.0),
+        Input::Choice(chosen) => choice_field(field, index, *chosen, inline.map(|(at, input)| (at, inline_input(form, input, c))), c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
     };
-    let mut label = el().w(DIALOG_LABEL_W).child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap());
+    let first_line = matches!(field.input, Input::Choice(_)).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
+    let mut label = row().w(DIALOG_LABEL_W).items_center().child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap());
+    if let Some(height) = first_line {
+        label = label.h(height);
+    }
     if !help.is_empty() {
         label = label.help(help);
     }
-    let error = field.error.as_ref().map(|error| row().pl(DIALOG_LABEL_W + 12.0).child(text(error.clone()).font(ty::LABEL).color(c.error).wrap()));
+    let inline_error = inline.and_then(|(_, name)| form.fields.iter().find(|f| f.def.name == name)).and_then(|f| f.error.as_ref());
+    let error = field.error.as_ref().or(inline_error).map(|error| row().pl(DIALOG_LABEL_W + 12.0).child(text(error.clone()).font(ty::LABEL).color(c.error).wrap()));
     col().key(format!("field-{}", field.def.name))
         .gap(4.0)
         .w_full()
-        .child(row().gap(12.0).items_center().child(label).child(control))
+        .child(if first_line.is_some() { row().gap(12.0).items_start() } else { row().gap(12.0).items_center() }.child(label).child(control))
         .children(error)
 }
 
@@ -778,7 +787,7 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).px(12.0).py(10.0).gap(8.0);
     let mut section = "";
     for (i, control) in dialog.controls.iter().enumerate() {
-        if !(dialog.shown)(&values, control.def.name) {
+        if !(dialog.shown)(&values, control.def.name) || dialog.controls.iter().any(|other| other.beside.is_some_and(|(_, name)| name == control.def.name)) {
             continue;
         }
         if control.section != section {
@@ -787,7 +796,7 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
                 fields = fields.child(text(section).font(ty::LABEL_STRONG).color(c.ink_muted).pt(6.0));
             }
         }
-        fields = fields.child(dialog_row(form, i, control.help, c));
+        fields = fields.child(dialog_row(form, i, control.help, control.beside, c));
     }
     fields
 }

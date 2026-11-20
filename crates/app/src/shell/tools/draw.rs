@@ -1,8 +1,10 @@
 // Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (DrawLine, DrawRectangle, DrawCircle, DrawArc, drawShape and
 // drawArc: the clicks, the cancel and delete-last-point steps, the width keys, the 45-degree limit of a rectangle and
 // a circle), DrawZone with common/preview_items/polygon_geom_manager.cpp and pcbnew/tools/zone_create_helper.cpp (the
-// polygon, zone and rule area outlines), common/preview_items/two_point_assistant.cpp (the readout) and
-// common/preview_items/arc_geom_manager.cpp (the arc posture), over the `board.add_*` commands of the engine.
+// polygon, zone and rule area outlines), common/preview_items/two_point_assistant.cpp (the readout),
+// common/preview_items/arc_geom_manager.cpp (the arc posture), DrawBezier and drawOneBezier with
+// common/preview_items/bezier_geom_manager.cpp and bezier_assistant.cpp (the four clicks, the chain), over the
+// `board.add_*` commands of the engine.
 
 use kelvin_engine::core::Call;
 use kelvin_engine::core::pcb_draw::{arc_geometry, line_thickness};
@@ -25,6 +27,7 @@ use super::select::DRAG_SLOP;
 use super::{Active, editor, screen, world};
 
 const WIDTH_STEP: i32 = 100_000;
+const BEZIER_STEPS: u32 = 48;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -32,6 +35,7 @@ pub enum Kind {
     Rectangle,
     Circle,
     Arc,
+    Bezier,
     Polygon,
     Zone,
     RuleArea,
@@ -45,6 +49,7 @@ impl Kind {
             Kind::Rectangle => Action::DrawRectangle,
             Kind::Circle => Action::DrawCircle,
             Kind::Arc => Action::DrawArc,
+            Kind::Bezier => Action::DrawBezier,
             Kind::Polygon => Action::DrawPolygon,
             Kind::Zone => Action::DrawZone,
             Kind::RuleArea => Action::DrawRuleArea,
@@ -62,6 +67,7 @@ impl Kind {
             Kind::Rectangle => "board.add_rectangle",
             Kind::Circle => "board.add_circle",
             Kind::Arc => "board.add_arc",
+            Kind::Bezier => "board.add_bezier",
             Kind::Polygon => "board.add_polygon",
             Kind::Zone => "board.add_zone",
             Kind::RuleArea => "board.add_rule_area",
@@ -72,6 +78,7 @@ impl Kind {
     fn first(self) -> &'static str {
         match self {
             Kind::Line | Kind::Rectangle => "click the first point",
+            Kind::Bezier => "click the start",
             Kind::Polygon | Kind::Zone | Kind::RuleArea => "click the first corner",
             Kind::Text => "click where the text goes",
             Kind::Circle | Kind::Arc => "click the centre",
@@ -165,6 +172,27 @@ fn constrained(d: &Draw, at: V2, mods: Mods) -> V2 {
     }
 }
 
+fn bezier_geometry(points: &[V2], cursor: V2) -> Option<(V2, V2, V2, V2)> {
+    let start = *points.first()?;
+    Some(match points.len() {
+        1 => (start, cursor, cursor, cursor),
+        2 => (start, points[1], cursor, cursor),
+        _ => (start, points[1], points[2], points[2] + points[2] - cursor),
+    })
+}
+
+fn bezier_polyline(start: V2, c1: V2, c2: V2, end: V2) -> Vec<V2> {
+    let [p0, p1, p2, p3] = [start, c1, c2, end].map(|v| (f64::from(v.x), f64::from(v.y)));
+    (0..=BEZIER_STEPS)
+        .map(|k| {
+            let t = f64::from(k) / f64::from(BEZIER_STEPS);
+            let u = 1.0 - t;
+            let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+            V2::new((w[0] * p0.0 + w[1] * p1.0 + w[2] * p2.0 + w[3] * p3.0).round() as i32, (w[0] * p0.1 + w[1] * p1.1 + w[2] * p2.1 + w[3] * p3.1).round() as i32)
+        })
+        .collect()
+}
+
 fn degrees(v: V2) -> f64 {
     EdaAngle::from_vector(f64::from(v.x), f64::from(v.y)).0.rem_euclid(360.0)
 }
@@ -241,7 +269,7 @@ fn place_text(s: &mut State, tx: &mut Tx) {
     s.open_symbol_form("board.add_text", tx);
     if let Some(form) = s.palette.form.as_mut() {
         form.preset_point("at", [i64::from(at.x), i64::from(at.y)]);
-        form.preset_text("layer", &layer);
+        form.fill("layer", &layer);
     }
     tx.focus_when_shown("arg-text".to_owned(), false);
 }
@@ -292,6 +320,7 @@ fn click(s: &mut State, double: bool) {
             d.reset();
             commit(s, args);
         }
+        Kind::Bezier => bezier_click(s, double),
         Kind::Arc if d.points.len() == 1 => {
             if end != origin {
                 d.points.push(end);
@@ -308,6 +337,31 @@ fn click(s: &mut State, double: bool) {
             commit(s, args);
         }
     }
+}
+
+fn bezier_args(start: V2, c1: V2, c2: V2, end: V2) -> Value {
+    json!({ "start": at_json(start), "c1": at_json(c1), "c2": at_json(c2), "end": at_json(end) })
+}
+
+fn bezier_click(s: &mut State, double: bool) {
+    let Some(d) = draw(s) else { return };
+    let cursor = d.end;
+    if double {
+        let geometry = bezier_geometry(&d.points, cursor).filter(|_| d.points.len() >= 2);
+        d.reset();
+        if let Some((start, c1, c2, end)) = geometry.filter(|(start, _, _, end)| end != start) {
+            commit(s, bezier_args(start, c1, c2, end));
+        }
+        return;
+    }
+    if d.points.len() == 2 && cursor == d.points[0] {
+        return;
+    }
+    d.points.push(cursor);
+    let [start, c1, end, tangent] = d.points[..] else { return };
+    let c2 = end + end - tangent;
+    d.points = if end == c2 { vec![end] } else { vec![end, tangent] };
+    commit(s, bezier_args(start, c1, c2, end));
 }
 
 fn finish_outline(s: &mut State) {
@@ -368,6 +422,9 @@ fn delete_last_point(s: &mut State) {
             d.points.pop();
             d.locked = false;
         }
+        Kind::Bezier if d.points.len() > 1 => {
+            d.points.pop();
+        }
         Kind::Polygon | Kind::Zone | Kind::RuleArea if d.points.len() > 1 => {
             d.points.pop();
         }
@@ -381,6 +438,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawRectangle => Kind::Rectangle,
         Action::DrawCircle => Kind::Circle,
         Action::DrawArc => Kind::Arc,
+        Action::DrawBezier => Kind::Bezier,
         Action::DrawPolygon => Kind::Polygon,
         Action::DrawZone => Kind::Zone,
         Action::DrawRuleArea => Kind::RuleArea,
@@ -432,6 +490,9 @@ pub fn status(s: &State, d: &Draw) -> String {
         (Kind::Circle, _) => "click a point on the circle",
         (Kind::Arc, 1) => "click the start",
         (Kind::Arc, _) => "click the end · / flips",
+        (Kind::Bezier, 1) => "click the first control point",
+        (Kind::Bezier, 2) => "click the end",
+        (Kind::Bezier, _) => "click the second control point · double-click ends",
         (Kind::Text, _) => d.kind.first(),
     };
     if d.kind == Kind::Zone {
@@ -517,6 +578,20 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
             strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
         }
         Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::Text => return out,
+        Kind::Bezier => {
+            let Some((start, c1, c2, finish)) = bezier_geometry(&d.points, end) else { return out };
+            let handle = rune::Color { a: 0.95, ..c.accent };
+            shape = shape.line(to_screen(start), to_screen(c1), 1.5, LineCap::Round, handle);
+            if d.points.len() == 3 {
+                shape = shape.line(to_screen(end), to_screen(c2), 1.5, LineCap::Round, handle);
+            }
+            if d.points.len() >= 2 {
+                let curve = bezier_polyline(start, c1, c2, finish).into_iter().map(to_screen).collect::<Vec<_>>();
+                shape = halo_stroke(shape, curve, false, stroke, ink, halo);
+            }
+            out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+            return out;
+        }
         Kind::Arc => {
             let first = d.points.get(1).copied();
             shape = shape.line(to_screen(origin), to_screen(first.unwrap_or(end)), 1.0, LineCap::Butt, guide);
@@ -590,6 +665,14 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.end = at(-6.0, 10.0);
         }
         (_, Kind::Text) => {}
+        (_, Kind::Bezier) if state == "control" => {
+            d.points = vec![at(-14.0, 5.0)];
+            d.end = at(-6.0, -9.0);
+        }
+        (_, Kind::Bezier) => {
+            d.points = vec![at(-14.0, 5.0), at(-6.0, -9.0), at(10.0, 4.0)];
+            d.end = at(16.0, 12.0);
+        }
         (_, Kind::Arc) => {
             d.points = vec![at(0.0, 0.0), at(10.0, 0.0)];
             d.end = at(-6.0, -8.0);
@@ -621,6 +704,16 @@ mod tests {
         d.end = V2::new(1000, -300);
         follow_arc(&mut d);
         assert!(!d.locked);
+    }
+
+    #[test]
+    fn a_bezier_takes_the_start_the_first_control_point_the_end_and_the_mirrored_second_control_point() {
+        let points = [V2::new(0, 0), V2::new(100, 200), V2::new(1000, 0)];
+        assert_eq!(bezier_geometry(&points[..1], V2::new(50, 50)), Some((points[0], V2::new(50, 50), V2::new(50, 50), V2::new(50, 50))));
+        assert_eq!(bezier_geometry(&points[..2], V2::new(900, 10)), Some((points[0], points[1], V2::new(900, 10), V2::new(900, 10))));
+        assert_eq!(bezier_geometry(&points, V2::new(1200, 100)), Some((points[0], points[1], points[2], V2::new(800, -100))));
+        let curve = bezier_polyline(points[0], points[1], V2::new(800, -100), points[2]);
+        assert_eq!((curve.first(), curve.last()), (Some(&points[0]), Some(&points[2])));
     }
 
     #[test]

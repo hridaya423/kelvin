@@ -274,6 +274,9 @@ impl State {
             Action::SchShowErcErrors => cfg.appearance_show_erc_errors,
             Action::SchShowErcExclusions => cfg.appearance_show_erc_exclusions,
             Action::SchShowPinAltIcons => cfg.appearance_show_pin_alt_icons,
+            Action::LineModeFree => cfg.drawing_line_mode == 0,
+            Action::LineMode90 => cfg.drawing_line_mode == 1,
+            Action::LineMode45 => cfg.drawing_line_mode == 2,
             _ => return self.gerbview_checked(action).or_else(|| self.viewer3d_checked(action)),
         })
     }

@@ -349,6 +349,7 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "rule-area" => draw::Kind::RuleArea,
         "bezier" => draw::Kind::Bezier,
         "aligned" => draw::Kind::DimAligned,
+        "via" => draw::Kind::Via,
         "orthogonal" => draw::Kind::DimOrthogonal,
         "center" => draw::Kind::DimCenter,
         "radial" => draw::Kind::DimRadial,

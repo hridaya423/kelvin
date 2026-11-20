@@ -633,6 +633,10 @@ impl Engine {
         }
     }
 
+    pub fn via_size(&self) -> (i32, i32) {
+        pcb_via::current_via_size(self.project.as_ref())
+    }
+
     pub fn dimension_preview(&self, command: &str, args: &serde_json::Value) -> Result<crate::pcb::dimension::Dimension, CommandError> {
         pcb_dimension::dimension_preview(&self.design, self.project.as_ref(), command, args)
     }

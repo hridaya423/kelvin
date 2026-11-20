@@ -1424,6 +1424,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-radius", |s| tools::draw_scene(s, "arc", "arc-radius")),
     ("draw-arc", |s| tools::draw_scene(s, "arc", "started")),
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
+    ("draw-via", |s| tools::draw_scene(s, "via", "started")),
+    ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),
     ("draw-dim-aligned", |s| tools::draw_scene(s, "aligned", "started")),
     ("draw-dim-orthogonal", |s| tools::draw_scene(s, "orthogonal", "started")),
     ("draw-dim-center", |s| tools::draw_scene(s, "center", "started")),

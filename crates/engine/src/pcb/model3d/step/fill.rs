@@ -46,7 +46,7 @@ fn outward_sign(piece: &Compressed, points: &[Point3], normal: Vector3) -> f64 {
 pub fn fill(piece: &Compressed, tolerance: f64) -> Option<Fill> {
     let face = &piece.faces[0];
     let [wire] = face.boundaries.as_slice() else { return None };
-    let mut points = boundary_points(piece, tolerance, wire);
+    let mut points = boundary_points(piece, tolerance, wire)?;
     points.dedup_by(|a, b| a.distance(*b) < COINCIDENT);
     if points.len() > 1 && points[0].distance(points[points.len() - 1]) < COINCIDENT {
         points.pop();
@@ -55,8 +55,11 @@ pub fn fill(piece: &Compressed, tolerance: f64) -> Option<Fill> {
         return None;
     }
     let normal = newell(&points)?;
-    let outward = outward_sign(piece, &points, normal);
     let centre = points.iter().fold(Vector3::new(0.0, 0.0, 0.0), |sum, p| sum + p.to_vec()) / points.len() as f64;
+    if points.iter().any(|p| (p.to_vec() - centre).dot(normal).abs() > tolerance) {
+        return None;
+    }
+    let outward = outward_sign(piece, &points, normal);
     let spare = if normal.x.abs() < 0.9 { Vector3::unit_x() } else { Vector3::unit_y() };
     let first_axis = normal.cross(spare).normalize();
     let second_axis = normal.cross(first_axis);

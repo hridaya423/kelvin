@@ -615,6 +615,14 @@ impl Engine {
         })
     }
 
+    pub fn route_sizes(&self) -> crate::router::pns_kicad_iface::SizeChoice {
+        match (&self.route.tool, &self.route.size_choice) {
+            (Some(tool), _) => tool.size_choice(),
+            (None, Some(choice)) => choice.clone(),
+            (None, None) => pcb_route::default_sizes(self.project.as_ref()),
+        }
+    }
+
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {
         self.route.tool.as_ref().map(|tool| tool.preview())
     }

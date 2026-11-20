@@ -660,6 +660,10 @@ fn commit(s: &mut State, mut args: Value) {
         args["width"] = json!(width);
     }
     s.engine_call(Call { command: kind.command().into(), args });
+    if matches!(kind, Kind::Table | Kind::Characteristics | Kind::StackupTable | Kind::Barcode | Kind::ReferenceImage) {
+        let added = std::mem::take(&mut s.last_added).into_iter().collect();
+        s.set_selection(added);
+    }
 }
 
 pub fn cancel(s: &mut State) {

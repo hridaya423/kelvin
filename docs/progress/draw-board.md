@@ -186,7 +186,7 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 - Who and how often: the designer who puts a serial number or a URL on the silkscreen: rare. The path is the Place menu or the palette (no key in KiCad), a click, then the text in the form; Enter commits; the tool stays active.
 - Port: `DRAWING_TOOL::DrawBarcode`: one click opens the barcode dialog at the click point, OK commits. The app's tool (`Kind::Barcode`, action `DrawBarcode`) opens the form of `board.add_barcode` with layer and position filled and the cursor in the text field; the engine command was built before (40 mm QR code, level L, text size of the layer).
 - Judged: `barcode-form` (live on the registered scene `draw-barcode-idle`, script `draw_barcode.json`: click, the form with the text "123"), `barcode-commit` (script `draw_barcode_commit.json`: Enter, the QR code of 40 mm at the click, history row "Place a barcode", toast).
-- Faults left: the new barcode is not selected (KiCad selects it); the form is the generic one (type, error correction, size, text options are plain fields); no preview under the cursor (KiCad shows none either until the dialog).
+- Faults left: the form is the generic one (type, error correction, size, text options are plain fields); no preview under the cursor (KiCad shows none either until the dialog).
 
 ## Registered scenes for Add Barcode (2026-11-20)
 
@@ -197,7 +197,7 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 - Port: `DRAWING_TOOL::DrawBoardCharacteristics` and `DrawStackupTable` with `PCB_TABLE::Autosize`. Engine: `core/pcb_table_board.rs` builds both tables (`board.add_board_characteristics`, `board.add_stackup_table`): header cell of four columns, data cells with the board statistics (`compute_board_statistics`) or the stackup layers, column widths and row heights from the text extents plus the margins. `Engine::board_table_preview` gives the same table without a commit. Test: `board_tables_are_sized_to_their_text_and_start_at_the_point`.
 - App: `Kind::Characteristics` and `Kind::StackupTable` (actions `DrawCharacteristics`, `DrawStackupTable`, Place menu, no key in KiCad). The tool shows the table at the cursor, as KiCad does: the cell text and the borders that the table itself enables (the characteristics table has none, the stackup table has all), in the active layer colour; it draws nothing until the pointer has a position on the canvas. One click places the table with its top-left corner there and the tool ends. Units follow the app (mm or mils).
 - Judged: `draw-characteristics`, `draw-stackup` (the preview with text), `draw-characteristics-idle`, `draw-stackup-idle` (no preview before the pointer is on the canvas), `draw-characteristics-commit`, `draw-stackup-commit` (the placed table with its text, history row, toast).
-- Faults left: the new table is not selected after placing; the unit "inch" is not mapped from the app.
+- Faults left: the unit "inch" is not mapped from the app.
 
 ## Registered scenes for Characteristics and Stackup (2026-11-20)
 
@@ -214,7 +214,7 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 - Port: `DRAWING_TOOL::PlaceReferenceImage` and `BITMAP_BASE::ReadImageFile` (engine, `core/pcb_image.rs`: `board.add_reference_image` reads a PNG, checks its header, keeps the bytes as base64, scale 1, on the given layer) and `PCB_PAINTER::draw( PCB_REFERENCE_IMAGE )` (render, `pcb/paint/image.rs`: the image is centred on its position, pixel size 25.4 mm over the ppi of the file, times the scale; drawn on the bitmap view layer of its board layer; a footprint's image is never drawn on the board; the mirrored board view flips the picture).
 - App: `Kind::ReferenceImage` (action `DrawReferenceImage`, Place menu, no key in KiCad). A click opens the form of the command with the active layer and the point filled and the cursor in `file`; Enter places the image and the tool stays active. Test: `a_reference_image_keeps_the_file_and_refuses_what_is_not_a_png`.
 - Judged: `image-form` (the form with "ref.png", scripted on the registered scene `draw-image-idle`, script `draw_image.json`), `image-commit` (script `draw_image_commit.json`: a 30 x 18 mm picture of 300 x 180 pixels at 254 ppi under the board, history row "Place a reference image", toast). The picture is `D:/kelvin/board-ui/pic_programmer/ref.png`.
-- Faults left: no file chooser (the schematic image tool has the same form); KiCad shows the image at the cursor before the click; only PNG (KiCad reads JPEG, BMP, GIF too); the new image is not selected; no render test for the mirrored view.
+- Faults left: no file chooser (the schematic image tool has the same form); KiCad shows the image at the cursor before the click; only PNG (KiCad reads JPEG, BMP, GIF too); no render test for the mirrored view.
 
 ## Registered scenes for Place Reference Images (2026-11-20)
 
@@ -237,4 +237,4 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
   - Decision: warnings (too large, offset adjusted) go into the refusal text when no item results; a successful import drops them, as the command has no channel for them yet.
   - App: action `ImportGraphics` (File > Import > Graphics, Ctrl+Shift+F) opens the command's form; Enter with no `at` and no `origin` starts the placement tool (`draw_import.rs`): the shapes follow the cursor (filled shapes with a light body), one click commits with `at`.
   - Scenes (rule 13 step d): `draw-import-form`, `draw-import`, `draw-import-commit` on `D:/kelvin/board-ui/pic_programmer/logo.svg`. Judged by eye: the form (all fields shown, file focused), the preview at the cursor, the placed graphics (5 items: four shapes and the group; history row, toast).
-  - Faults left: DXF; no file chooser; the placed items are not selected; no preview before the first pointer move; the form is long (fields below `group` need a scroll at 900 px); mirrored view not judged.
+  - Faults left: DXF; no file chooser; no preview before the first pointer move; the form is long (fields below `group` need a scroll at 900 px); mirrored view not judged.

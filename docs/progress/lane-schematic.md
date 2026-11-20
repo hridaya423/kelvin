@@ -116,6 +116,17 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 20:30, simulator analysis tabs, workbook, operating point display (scope sim, app, render, engine), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` (head contains `de37a5b1`). Gate on this head, debug profile, `TMP` on drive C: comments 0 forbidden, `cargo te` 1,661 passed 0 failed (second run, see item 4), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. Analysis tabs in the Simulator (`simulator/tabs.rs`): each tab keeps its command, signals, tuners and run; add, switch, close. Save workbook writes `<schematic name>.wbk` through the new query `sim.workbook_text`; Open workbook reads it back (`sim.workbook`) and runs the first tab. Test `analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back`; engine test `the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces`; snapshot `simulator-tabs`. Limits: no file chooser (the file name is fixed), no analysis dialog, no cursors or measurements in the saved tabs.
+2. Operating point values on the schematic after a `.op` run: net voltages on the longest wire of each net, currents of two-pin symbols on their first pin (`operating_point_overlay`, `crates/render/src/sch/operating.rs`, port of `RefreshOperatingPointDisplay`); View menu toggles Show OP Voltages and Show OP Currents. Test `an_operating_point_run_puts_the_values_on_the_schematic_until_the_simulator_closes`; snapshot `simulator-op`. Kept from KiCad: the current of a resistor reads "?" and is not shown (the lookup lowers the name, the key keeps `R1`). Limits: pins of multi-pin symbols, sheets excluded from simulation, `${OP:...}` text.
+3. The Page Settings dialog and the root sheet page number need an engine undo picker for screen settings (page, title block, root page). Not started; the next engine slice.
+4. Surprise, second occurrence: `vcs::tests_savers::a_leftover_old_folder_that_cannot_be_removed_leaves_the_history_whole_and_the_next_call_removes_it` failed once in a full `cargo te` with `TMP` on drive C (`assertion failed: !hist.with_file_name(".history_trim").exists()`), and passed on the rerun and alone. Earlier today four folder-deleting tests failed once in the same way. Suspect a folder in delete-pending state on drive C under the parallel run. The test file is not mine.
+5. My mistake, 20:05: see `## For the orchestrator`.
+Ledger: Open Workbook, New Analysis Tab, Save Workbook (As), Show OP Voltages and Currents: app notes added, statuses unchanged (partial). Loop times: app-only build 13 to 41 s, `cargo te` 120 s.
+Next: screen-settings picker (Page Settings, root page number), then cursors and measurements of the plot, then the remaining symbol editor and sch-edit rows.
+
 ### 2026-11-20 19:45, Design Blocks panel, symbol editor items, Assign Footprints window (scopes design-blocks, symbol-editor, footprint-assignment), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev-next` and `dev` (head contains `d833bd62`). Gate on this head, debug profile, `TMP` on drive C: comments 0 forbidden, `cargo te` 1,654 passed 0 failed (second run), `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.

@@ -12,5 +12,7 @@ pub mod object_3d;
 pub mod perlin_noise;
 pub mod polygon_2d;
 pub mod ray;
+pub mod scene;
+pub mod scene_materials;
 pub mod shapes_2d;
 pub mod shapes_3d;

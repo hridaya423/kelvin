@@ -3,6 +3,7 @@
 // over the routing steps of the engine, and of pcbnew/router/router_preview_item.cpp (the preview of the head, its
 // clearance and its vias).
 
+use kelvin_engine::core::CommandError;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::track::BoardTrack;
@@ -285,6 +286,10 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::RouteAttemptFinish => ("route.attempt_finish", json!({})),
         Action::RouteContinueFromEnd => ("route.continue_from_end", json!({})),
         Action::RouteFinish => ("route.finish", json!({})),
+        Action::RouteCustomSize => {
+            super::size_card::open(s);
+            return true;
+        }
         Action::RouteWidthNext => ("route.set_sizes", json!({ "choice": "track_width_next" })),
         Action::RouteWidthPrev => ("route.set_sizes", json!({ "choice": "track_width_prev" })),
         Action::RouteViaSizeNext => ("route.set_sizes", json!({ "choice": "via_size_next" })),
@@ -313,6 +318,24 @@ pub fn action(s: &mut State, a: Action) -> bool {
         step(s, name, args);
     }
     true
+}
+
+pub fn set_sizes(s: &mut State, args: Value) -> Result<(), CommandError> {
+    let engine = s.engine.as_mut().ok_or_else(|| CommandError::Refused("no board is open".to_owned()))?;
+    let step = engine.route_step("route.set_sizes", &args)?;
+    let preview = engine.route_preview().unwrap_or_default();
+    if route(s).is_some_and(|r| r.routing) {
+        if let Some(pcb) = s.pcb.as_mut() {
+            pcb.hide(&mut s.canvases[BOARD].scene, &preview.hidden);
+        }
+        if let Some(r) = route(s) {
+            r.preview = preview;
+        }
+    }
+    if let Some(note) = step.note {
+        s.toast("Track and via sizes", note, false);
+    }
+    Ok(())
 }
 
 fn route(s: &mut State) -> Option<&mut Route> {

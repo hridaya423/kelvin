@@ -301,3 +301,56 @@ fn the_size_limit_keeps_the_newest_commits_and_the_tagged_ones() {
     assert!(!hist.with_file_name(".history_trim").exists() && !hist.with_file_name(".history_old").exists());
     assert_eq!(history.snapshots().len(), 2);
 }
+
+#[test]
+fn a_leftover_old_folder_that_cannot_be_removed_leaves_the_history_whole_and_the_next_call_removes_it() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let history = LocalHistory::new(&dir);
+    for index in 0..6 {
+        write(&dir, "board.kicad_pcb", &noise(index + 11, 200_000));
+        assert!(history.commit_full_project_snapshot(&format!("snap {index}")));
+    }
+    let hist = dir.join(".history");
+    let old = hist.with_file_name(".history_old");
+    std::fs::create_dir_all(&old).unwrap();
+    let held = old.join("held.bin");
+    std::fs::write(&held, "old").unwrap();
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 1);
+    let handle = options.open(&held).unwrap();
+
+    let trimmed = history.enforce_size_limit(400_000);
+    if old.exists() {
+        assert!(!trimmed, "a trim cannot swap while the old folder is in the way");
+        assert_eq!(commit_count(&dir), 6, "the history is whole");
+        history_git(&dir, &["fsck", "--strict"]);
+        assert!(!hist.with_file_name(".history_trim").exists());
+    }
+    drop(handle);
+
+    assert!(history.enforce_size_limit(400_000));
+    assert!(!old.exists() && !hist.with_file_name(".history_trim").exists());
+    assert!((1..6).contains(&commit_count(&dir)), "{} commits", commit_count(&dir));
+    assert!(dir_size(&hist) <= 400_000, "{} bytes", dir_size(&hist));
+    history_git(&dir, &["fsck", "--strict"]);
+}
+
+#[test]
+fn an_interrupted_swap_that_lost_the_history_folder_is_restored_from_the_old_one() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let history = LocalHistory::new(&dir);
+    for index in 0..3 {
+        write(&dir, "board.kicad_pcb", &noise(index + 21, 1000));
+        assert!(history.commit_full_project_snapshot(&format!("snap {index}")));
+    }
+    let hist = dir.join(".history");
+    let old = hist.with_file_name(".history_old");
+    std::fs::rename(&hist, &old).unwrap();
+    assert!(history.enforce_size_limit(10_000_000));
+    assert!(hist.is_dir() && !old.exists());
+    assert_eq!(commit_count(&dir), 3);
+}

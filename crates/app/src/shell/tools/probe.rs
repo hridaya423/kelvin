@@ -4,7 +4,8 @@ use rune::{Drag, Phase};
 use serde_json::json;
 
 use super::super::State;
-use super::{ACCURACY_PIXELS, Active, per_point, select, world};
+use super::select::{self, ACCURACY_PIXELS};
+use super::{Active, per_point, world};
 
 pub fn start(s: &mut State) {
     if s.simulator.is_some() && matches!(s.ui.view, super::super::View::Schematic) {

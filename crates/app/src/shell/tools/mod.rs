@@ -457,6 +457,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
         Some(Active::Draw(d)) => draw::overlay(s, d),
+        Some(Active::Probe) => Vec::new(),
         None => select::overlay(s),
     }
 }

@@ -60,6 +60,13 @@ fn corpus() -> Vec<Case> {
             }
         }
     }
+    for dir in [reference.join("kicad/qa/data/eeschema/io/geda"), reference.join("kicad/qa/data/eeschema/io/geda/ayab")] {
+        for path in fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+            if kelvin_engine::import::geda::can_read_schematic_file(&path) {
+                files.push(("geda", path, None));
+            }
+        }
+    }
     files.sort();
     files
 }
@@ -129,7 +136,13 @@ pub fn run(args: &[&str]) -> ExitCode {
         if let Some(id) = &sch_id {
             args["sch_id"] = json!(id);
         }
-        let result = match project_op("project.import", &args) {
+        let imported = if format == "geda" {
+            project_op("project.new", &json!({ "path": project_file, "create_folder": false }))
+                .and_then(|_| project_op("project.import_schematic", &into_args(&project_file, format, &input, None)))
+        } else {
+            project_op("project.import", &args)
+        };
+        let result = match imported {
             Ok(result) => result,
             Err(error) => {
                 if EXPECTED_ERRORS.iter().any(|(file, _)| *file == name) {

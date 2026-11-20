@@ -92,22 +92,6 @@ fn new_blob_bytes(git: &Git, commit: &str, seen: &mut HashSet<String>) -> u64 {
         .sum()
 }
 
-const REMOVE_RETRY_PAUSES_MS: [u64; 9] = [0, 25, 50, 100, 200, 400, 800, 1600, 3200];
-
-pub(super) fn remove_dir_retrying(path: &Path) -> std::io::Result<()> {
-    let mut last = Ok(());
-    for pause in REMOVE_RETRY_PAUSES_MS {
-        if pause > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(pause));
-        }
-        last = std::fs::remove_dir_all(path);
-        if last.is_ok() || !path.exists() {
-            return Ok(());
-        }
-    }
-    last
-}
-
 impl LocalHistory {
     pub fn enforce_size_limit(&self, max_bytes: u64) -> bool {
         if max_bytes == 0 {
@@ -160,28 +144,28 @@ impl LocalHistory {
             }
         }
         let trim = self.swap_path("_trim");
-        let _ = remove_dir_retrying(&trim);
+        let _ = crate::fs_retry::remove_dir_all(&trim);
         if std::fs::create_dir_all(&trim).is_err() {
             return false;
         }
         match self.rebuild(&keep, &tags, &trim) {
             Some(()) => {}
             None => {
-                let _ = remove_dir_retrying(&trim);
+                let _ = crate::fs_retry::remove_dir_all(&trim);
                 return false;
             }
         }
         let old = self.swap_path("_old");
-        if std::fs::rename(&self.history, &old).is_err() {
-            let _ = remove_dir_retrying(&trim);
+        if crate::fs_retry::rename(&self.history, &old).is_err() {
+            let _ = crate::fs_retry::remove_dir_all(&trim);
             return false;
         }
-        if std::fs::rename(&trim, &self.history).is_err() {
-            let _ = std::fs::rename(&old, &self.history);
-            let _ = remove_dir_retrying(&trim);
+        if crate::fs_retry::rename(&trim, &self.history).is_err() {
+            let _ = crate::fs_retry::rename(&old, &self.history);
+            let _ = crate::fs_retry::remove_dir_all(&trim);
             return false;
         }
-        let _ = remove_dir_retrying(&old);
+        let _ = crate::fs_retry::remove_dir_all(&old);
         true
     }
 
@@ -192,11 +176,11 @@ impl LocalHistory {
     fn recover_interrupted_swap(&self) {
         let old = self.swap_path("_old");
         if !self.history.is_dir() && old.is_dir() {
-            let _ = std::fs::rename(&old, &self.history);
+            let _ = crate::fs_retry::rename(&old, &self.history);
         }
         for leftover in [old, self.swap_path("_trim")] {
             if leftover.exists() && self.history.is_dir() {
-                let _ = remove_dir_retrying(&leftover);
+                let _ = crate::fs_retry::remove_dir_all(&leftover);
             }
         }
     }

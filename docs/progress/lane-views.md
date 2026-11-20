@@ -118,6 +118,21 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 21:50, "Ray tracer port, sub-slice 3: scene, render loop, gate", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane`, tag `ok/views` at the commit "docs: ray tracer gate report" (`dev` `544cf9f1` merged). Debug loop:
+  `cargo te` 1,693 passed, 3 ignored; `cargo ti` 100 passed; `cargo to` 284 passed; `cargo xtask comments` 0; the KiCad
+  reference folder is clean. Gate `render3d-compare-models` (the job path now calls the ray tracer): 54 pictures, 54 within 2 %
+  coverage (0.00 % on every picture), largest colour difference 3.4, 0 failed (before: 132.9). Per board, largest colour
+  difference: kit-dev-coldfire 3.4, machining 1.2, ecc83-pp 0.9, ecc83-pp_v2 0.8, video 0.8, backdrill 0.8, pic_programmer 0.6,
+  items 0.3, idf 0.1. Stated tolerance: coverage within 2 %, colour difference at most 5; no picture is above it, so no cause
+  list. `cargo xtask cli-jobs-compare "pcb render"`: 13 of 13 equal; the "Simplify holes contours" line of lane output's finding is
+  fixed (the job path does not set `render_opengl_copper_thickness`). kicad-cli has no renderer choice by quality: the source
+  of `JobExportRender` builds `RENDER_3D_RAYTRACE_RAM` for every quality, so there is no OpenGL path in `pcb render`. Pictures
+  judged by eye: pic_programmer 616x448, ours and kicad-cli's side by side and as a difference image (mean 0.12 of 255, 0.05 % of
+  pixels above 40: model edges only). Deviation: a zero-length ray segment hits no circle (see `docs/progress/3d-viewer.md`,
+  entry 3). Next: the open rows of the ray tracer (post-machining backfill, counterbore and countersink plating, truncated cone,
+  nested CSG, zoom range), then the ray tracer in the app.
+
 - 2026-11-20 22:20, "Ray tracer port, sub-slices 1 and 2", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag
   `ok/views` at the commit "docs: report of 22:20" (`dev` `de37a5b1` merged). Debug loop: `cargo te` 1,661 passed, 3 ignored;
   `cargo ti` ok (12 programs); `cargo to` 262 passed; `cargo xtask comments` 0. Gate `render3d-compare-models`: 54 pictures, 54

@@ -38,7 +38,7 @@ fn bottom_lines(s: &State) -> &[String] {
     match simulator.bottom {
         Bottom::Console => &run.log,
         Bottom::Netlist => &run.netlist,
-        Bottom::Points => &[],
+        Bottom::Points | Bottom::Cursors => &[],
     }
 }
 
@@ -159,7 +159,14 @@ fn analysis_tabs(s: &State, c: &Colors) -> El {
 
 fn tabs(s: &State, c: &Colors) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
-    let shown: Vec<Bottom> = [Bottom::Console, Bottom::Netlist, Bottom::Points].into_iter().filter(|b| *b != Bottom::Points || simulator.run.as_ref().is_some_and(|run| !run.points.is_empty())).collect();
+    let shown: Vec<Bottom> = [Bottom::Console, Bottom::Netlist, Bottom::Points, Bottom::Cursors]
+        .into_iter()
+        .filter(|b| match b {
+            Bottom::Points => simulator.run.as_ref().is_some_and(|run| !run.points.is_empty()),
+            Bottom::Cursors => simulator.cursors.iter().any(Option::is_some),
+            _ => true,
+        })
+        .collect();
     row().h(28.0).px(12.0).gap(4.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).children(shown.into_iter().map(|bottom| {
         let on = simulator.bottom == bottom;
         el().key(format!("sim-bottom-{}", bottom as usize))
@@ -181,8 +188,41 @@ fn point_rows(c: &Colors, points: &[(String, String)], h: f32) -> El {
     })))
 }
 
+fn unit_of(title: &str) -> &str {
+    title.split_once('(').and_then(|(_, rest)| rest.split_once(')')).map_or("", |(unit, _)| unit)
+}
+
+fn quantity(value: f64, unit: &str) -> String {
+    format!("{} {unit}", plot::engineering(value)).trim_end().to_owned()
+}
+
+fn cursor_rows(run: &Run, cursors: [Option<f64>; 2]) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    let x_unit = unit_of(&run.titles.x);
+    for (number, at) in cursors.iter().enumerate().filter_map(|(number, at)| Some((number, (*at)?))) {
+        rows.push((format!("Cursor {}", number + 1), quantity(at, x_unit)));
+        for trace in &run.traces {
+            let value = plot::value_at(trace, at).map_or_else(|| "outside the data".to_owned(), |y| quantity(y, unit_of(&run.titles.y[trace.axis.min(1)])));
+            rows.push((format!("  {}", trace.signal), value));
+        }
+    }
+    if let [Some(first), Some(second)] = cursors {
+        rows.push(("Difference".to_owned(), quantity(second - first, x_unit)));
+        for trace in &run.traces {
+            if let (Some(a), Some(b)) = (plot::value_at(trace, first), plot::value_at(trace, second)) {
+                rows.push((format!("  {}", trace.signal), quantity(b - a, unit_of(&run.titles.y[trace.axis.min(1)]))));
+            }
+        }
+    }
+    rows
+}
+
 fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
+    if simulator.bottom == Bottom::Cursors {
+        let rows = simulator.run.as_ref().map(|run| cursor_rows(run, simulator.cursors)).unwrap_or_default();
+        return col().grow(1.0).min_h(0.0).child(point_rows(c, &rows, h));
+    }
     if simulator.bottom == Bottom::Points {
         let points = simulator.run.as_ref().map(|run| run.points.as_slice()).unwrap_or(&[]);
         return col().grow(1.0).min_h(0.0).child(point_rows(c, points, h));
@@ -238,6 +278,9 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
         .child(pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend)))
         .child(pill(c, "dotted", if compact { "Dotted" } else { "Dotted phase and current" }, look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted)))
         .child(pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark)))
+        .child(pill(c, "cursor-1", "Cursor 1", simulator.cursor == 0, |s: &mut State| s.simulator_cursor_pick(0)))
+        .child(pill(c, "cursor-2", "Cursor 2", simulator.cursor == 1, |s: &mut State| s.simulator_cursor_pick(1)))
+        .children(simulator.cursors.iter().any(Option::is_some).then(|| pill(c, "cursor-clear", "Clear cursors", false, |s: &mut State| s.simulator_cursors_clear())))
         .child(spacer())
         .children(copy)
 }
@@ -292,7 +335,16 @@ fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
         return col().w(w).h(h).center().gap(4.0).px(24.0).child(text("The simulation did not run").font(ty::BODY_STRONG).color(c.ink)).child(text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap());
     }
     match simulator.run.as_ref() {
-        Some(run) if !run.traces.is_empty() => plot(c, run, simulator.shown_look(), w, h),
+        Some(run) if !run.traces.is_empty() => {
+            let axis = plot::x_axis_of(run);
+            let width = w;
+            plot(c, run, simulator.shown_look(), simulator.cursors, w, h).key("sim-plot").cursor(Cursor::Crosshair).on_drag(move |s: &mut State, d: &mut Drag, _| {
+                if d.phase == Phase::Up && d.cancelled() {
+                    return;
+                }
+                s.simulator_cursor_set(axis.at_pixel(width, d.x));
+            })
+        }
         Some(run) if run.traces.is_empty() && !run.points.is_empty() => col()
             .w(w)
             .h(h)

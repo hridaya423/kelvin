@@ -75,6 +75,7 @@ pub struct SymbolEditor {
     pub backgrounds: HashSet<Handle>,
     pub hide_electrical_types: bool,
     pub pin_numbers_forced: bool,
+    pub synced_pins: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -219,6 +220,17 @@ impl State {
                 self.refresh(false);
             }
             Err(error) => self.toast("Not saved", error.to_string(), false),
+        }
+    }
+
+    pub fn step_symbol(&mut self, step: isize) {
+        let editor = &self.symbol_editor;
+        let Some(open) = editor.open.as_deref() else { return };
+        let Some(at) = editor.rows.iter().position(|row| matches!(row, TreeRow::Symbol { nickname, name, .. } if format!("{nickname}:{name}") == open)) else { return };
+        let others: Vec<usize> = if step > 0 { (at + 1..editor.rows.len()).collect() } else { (0..at).rev().collect() };
+        let next = others.into_iter().find(|index| matches!(editor.rows[*index], TreeRow::Symbol { .. }));
+        if let Some(TreeRow::Symbol { nickname, name, .. }) = next.map(|index| editor.rows[index].clone()) {
+            self.open_library_symbol(format!("{nickname}:{name}"), true);
         }
     }
 

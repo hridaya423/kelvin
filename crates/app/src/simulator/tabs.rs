@@ -48,6 +48,7 @@ impl State {
     fn simulator_unpark(&mut self, at: usize) {
         let simulator = sim(self);
         simulator.active = at;
+        simulator.cursors = [None; 2];
         let tab = std::mem::replace(&mut simulator.tabs[at], Tab::new(""));
         simulator.command = TextEdit::new(&tab.command);
         (simulator.chosen, simulator.tuners, simulator.run) = (tab.chosen, tab.tuners, tab.run);

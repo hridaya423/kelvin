@@ -116,6 +116,14 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 16:10, simulator tuner and the round 33 faults (scope sim, app, xtask), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev-next` (no conflict). Gate on the merged head: comments 0 forbidden, check 0, app tests 0 failed, rest 0 failed.
+1. Dock faults of round 33: the dock uses the height down to the status bar and ends the console on a whole line (the console height is a multiple of the line height); the legend is off in the dock and on in the expanded window (one flag per mode); a logarithmic axis fits the data (`.ac dec 10 1 1Meg` ends at 1M; test `a_logarithmic_axis_ends_on_the_data_and_ticks_the_decades_inside_it`). Snapshots judged: `simulator-run`, `simulator-probe`, `simulator-tune`.
+2. Tune tool (`eeschema.Simulation.tune`, the Tune button of the dock): a click on a resistor, capacitor, inductor or source adds a tuner row (slider from half to twice the value, Save value, remove). The run applies the tuned values (`tuners` argument of `sim.run`); `sim.tuner` gives the start value and the range; Save value calls `sim.update_tuner_value`. A symbol that cannot be tuned shows the engine's reason in a toast. Test `a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused`; snapshot `simulator-tune-1x.png` judged. Limits: the run still blocks the interface while the slider is released; no live run while dragging; Tune works on the root sheet and on symbols that the component list knows.
+3. Scratch folders of the xtask gates (relay of 15:10): `netlist-compare`/`netlist-oracle`, `legacy-lib-compare` and the schematic upgrade oracle (`sch.rs`) work in a folder named `<shared>-<process id>`, removed when the process ends (`private_work` in `xtask/src/main.rs`); each cache file is written under a temporary name and renamed (`publish`). The text that kicad-cli wrote with the private folder name goes into the cache with the shared name, so old cache files and new ones normalise the same way. Checked: `netlist-compare spice sallen_key` against the filled cache (equal 2) and against an empty oracle folder (cache miss path: equal 2, no `work-<pid>` folder left). `sim.rs` already used a process id folder.
+Next: the worker thread for runs, analysis tabs and the workbook, cursors and measurements.
+
 ### 2026-11-20 13:10, simulator dock and Probe tool (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev-next` (no conflict). Gate on the merged head: comments 0 forbidden, check 0, app tests and rest tests 0 failed.

@@ -609,6 +609,10 @@ impl State {
         tools::probing(self)
     }
 
+    pub(crate) fn tuning(&self) -> bool {
+        tools::tuning(self)
+    }
+
     pub(crate) fn toast(&mut self, title: impl Into<String>, detail: impl Into<String>, undo: bool) {
         let id = self.ui.next_toast;
         self.ui.next_toast += 1;
@@ -1016,6 +1020,7 @@ impl State {
             Action::SymbolFieldsTable => self.open_fields_table(),
             Action::ShowSimulator => self.open_simulator(),
             Action::SimProbe => tools::start_probe(self),
+            Action::SimTune => tools::start_tune(self),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -1245,7 +1250,7 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Board3d {
         return column;
     }
-    if let Some(dock) = crate::simulator::dock(s, room - toasts::LANE).filter(|_| s.ui.view == View::Schematic) {
+    if let Some(dock) = crate::simulator::dock(s, room).filter(|_| s.ui.view == View::Schematic) {
         return column.w(crate::simulator::DOCK_W).child(dock);
     }
     column = column.w(inspector::WIDTH);
@@ -1988,6 +1993,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-run", crate::simulator::scenes::run),
     ("simulator-dock", crate::simulator::scenes::dock),
     ("simulator-probe", crate::simulator::scenes::probe),
+    ("simulator-tune", crate::simulator::scenes::tune),
     ("simulator-tran", crate::simulator::scenes::tran),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),

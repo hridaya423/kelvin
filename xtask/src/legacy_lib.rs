@@ -21,7 +21,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         }
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
         let expected_path = oracle_root.join("legacy-lib").join(relative).with_extension("kicad_sym");
-        if !expected_path.exists() && !run_upgrade(&path, &expected_path, &oracle_root.join("work-legacy-lib")) {
+        if !expected_path.exists() && !run_upgrade(&path, &expected_path, &crate::private_work(oracle_root.join("work-legacy-lib"))) {
             failed.push((path, "kicad-cli did not convert the library".to_string()));
             continue;
         }
@@ -68,7 +68,9 @@ fn run_upgrade(library: &Path, out: &Path, work: &Path) -> bool {
     let finished = run_with_timeout(&mut command, Duration::from_secs(900)) && converted.is_file();
     if finished {
         fs::create_dir_all(out.parent().expect("a file has a parent")).expect("create oracle directory");
-        fs::copy(&converted, out).expect("store the kicad-cli library");
+        let temporary = out.with_extension(format!("kicad_sym.tmp-{}", std::process::id()));
+        fs::copy(&converted, &temporary).expect("store the kicad-cli library");
+        crate::publish(&temporary, out).expect("publish the kicad-cli library");
     }
     let _ = fs::remove_dir_all(work);
     finished

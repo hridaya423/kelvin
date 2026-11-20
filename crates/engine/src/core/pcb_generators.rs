@@ -78,8 +78,18 @@ pub(super) const PLACE: CommandDef = CommandDef {
         ArgDef::new("mode", ArgKind::Text, "The tuning mode.")
             .values(&["single", "diff_pair", "diff_pair_skew"])
             .default("\"single\""),
+        ArgDef::new("spacing_steps", ArgKind::Integer, "Key presses of Increase Spacing (positive) or Decrease Spacing (negative) before the second click.").default("0"),
+        ArgDef::new("amplitude_steps", ArgKind::Integer, "Key presses of Increase Amplitude (positive) or Decrease Amplitude (negative) before the second click.").default("0"),
     ],
-    kicad_actions: &["pcbnew.LengthTuner.TuneSingleTrack", "pcbnew.LengthTuner.TuneDiffPair", "pcbnew.LengthTuner.TuneDiffPairSkew"],
+    kicad_actions: &[
+        "pcbnew.LengthTuner.TuneSingleTrack",
+        "pcbnew.LengthTuner.TuneDiffPair",
+        "pcbnew.LengthTuner.TuneDiffPairSkew",
+        "pcbnew.lengthTuner.SpacingIncrease",
+        "pcbnew.lengthTuner.SpacingDecrease",
+        "pcbnew.lengthTuner.AmplIncrease",
+        "pcbnew.lengthTuner.AmplDecrease",
+    ],
     run: place_tuning_pattern,
 };
 
@@ -217,7 +227,18 @@ fn place_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandE
     }
 
     let project_file = commit.project().map(|p| &p.file);
-    let placed = pcb_tuning_pattern::place(board, project_file, rules_path.as_deref(), use_connected_track_width, picked, mode, at, to)
+    let placed = pcb_tuning_pattern::place(
+        board,
+        project_file,
+        rules_path.as_deref(),
+        use_connected_track_width,
+        picked,
+        mode,
+        at,
+        to,
+        args.int("spacing_steps").clamp(-1000, 1000) as i32,
+        args.int("amplitude_steps").clamp(-1000, 1000) as i32,
+    )
         .map_err(|reason| CommandError::Refused(format!("the tuning pattern: {reason}")))?;
 
     let mut generator = placed.generator;

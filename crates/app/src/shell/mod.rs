@@ -1947,6 +1947,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/grid");
     }),
+    ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
+    ("3d-raytraced-top", |s| {
+        s.run(Action::View3d);
+        s.run(Action::V3dToggleRaytracing);
+    }),
     ("3d-ortho", |s| {
         s.run(Action::View3d);
         s.run(Action::V3dToggleOrtho);

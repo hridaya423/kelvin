@@ -26,7 +26,7 @@ State of the row files on 2026-11-20, computed by `cargo xtask parity 2026-11-20
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 75.4 % | 78.4 % | 73.4 % |
 | Design rule checks | 186 | 275 | 73.8 % | 85.1 % | 79.0 % |
 | Electrical rule checks | 79 | 135 | 88.9 % | 94.4 % | 91.1 % |
-| File formats, importers, exporters, plotters, netlists | 96 | 694 | 49.7 % | 65.1 % | 52.1 % |
+| File formats, importers, exporters, plotters, netlists | 96 | 694 | 49.7 % | 65.3 % | 52.1 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 98.3 % | 99.2 % | 98.3 % |
 | Dialogs and panels | 258 | 763 | 15.7 % | 23.9 % | 18.6 % |

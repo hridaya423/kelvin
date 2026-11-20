@@ -169,11 +169,12 @@ impl Canvas3d {
         lists: &SceneLists,
         camera: &TrackBall,
         navigator: &SpheresGizmo,
+        highlighted: &[usize],
         size: (u32, u32),
     ) {
         self.ensure_targets(device, size);
         let targets = self.targets.as_ref().expect("made above");
-        let frame = redraw(adapter, lists, &mut self.state, camera, Some(navigator));
+        let frame = redraw(adapter, lists, &mut self.state, camera, Some(navigator), highlighted);
         self.renderer.prepare(device, queue, &frame);
         encode_frame(&self.renderer, &frame, encoder, &targets.multisampled, &targets.depth, &targets.resolved);
     }

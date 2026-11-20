@@ -68,7 +68,7 @@ pub struct Form {
     pub document: Option<String>,
     pub page: Option<String>,
     pub export: Option<Export>,
-    pub import: Option<ImportDraft>,
+    pub import: Option<Box<ImportDraft>>,
     pub messages: Vec<(String, String)>,
     pub filter: usize,
     pub changed: Option<usize>,

@@ -1272,3 +1272,32 @@ fn the_rule_area_dialog_loads_the_keepouts_and_ok_sets_keepouts_placement_and_la
     let selection = s.doc.selection.clone().expect("the rule area stays selected");
     assert_eq!(selection.actions, [ItemAction::RuleAreaProperties], "the inspector offers the complete form of a rule area");
 }
+
+#[test]
+fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope_and_flags() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::UpdateFootprints);
+    let loaded = args(&s);
+    assert_eq!((loaded["match"].as_str(), loaded["mode"].as_str(), loaded["pattern"].as_str()), (Some("all"), Some("update"), Some("")), "nothing is selected: all footprints");
+    assert_eq!((loaded["reset_text_layers"].as_bool(), loaded["reset_clearance_overrides"].as_bool()), (Some(false), Some(true)));
+    select_footprints(&mut s, &["U1"]);
+    s.run(Action::UpdateFootprints);
+    assert_eq!(args(&s)["match"].as_str(), Some("selected"), "a selected footprint makes the match the selection");
+    choose(&mut s, "match", "reference");
+    fill(&mut s, "reference", "U*");
+    let sent = args(&s);
+    assert_eq!((sent["pattern"].as_str(), sent["selection"].as_array().map(Vec::len)), (Some("U*"), Some(1)));
+    assert!(sent.get("reference").is_none() && sent.get("value").is_none(), "the three match fields become one pattern");
+    s.engine_call(kelvin_engine::core::Call { command: "board.exchange_footprints".into(), args: sent });
+    let rows = s.last_output["report"].as_array().expect("the command reports");
+    assert!(!rows.is_empty() && rows.iter().all(|row| row["message"].as_str().is_some_and(|m| m.contains("Updated footprint U"))), "{rows:?}");
+    s.run(Action::ChangeFootprints);
+    let change = args(&s);
+    assert_eq!((change["mode"].as_str(), change["match"].as_str(), change["reset_text_content"].as_bool()), (Some("change"), Some("selected"), Some(true)));
+    assert!(s.palette.form.as_ref().unwrap().fields.iter().any(|f| f.def.name == "footprint"), "Change asks for the new footprint");
+    (crate::dialogs::pcb::CHANGE_FOOTPRINTS.buttons[1].press)(&mut s);
+    assert_eq!((args(&s)["reset_text_layers"].as_bool(), args(&s)["reset_3d_models"].as_bool()), (Some(false), Some(false)), "Uncheck all clears every option");
+    (crate::dialogs::pcb::CHANGE_FOOTPRINTS.buttons[0].press)(&mut s);
+    assert_eq!(args(&s)["remove_extra_texts"].as_bool(), Some(true), "Check all sets every option");
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the update is one undo step");
+}

@@ -144,3 +144,14 @@ Who and how often. A footprint designer edits pads all day (number, size, shape,
 - Tests: `edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_unique`, `the_rule_area_dialog_loads_the_keepouts_and_ok_sets_keepouts_placement_and_layers_in_one_step`, `the_rule_area_scene_shows_the_keepouts_and_the_placement_source_whole`.
 - Snapshots judged: `D:/kelvin/snaps/ra1/r-rule-area-properties.png`, `r-rule-area-properties-placement.png`.
 - Open: a component class picker; the convert-to-rule-area settings (bounding hull or centerline).
+
+## Slice 14: Update and Change Footprints (2026-11-20)
+
+- Who and how often: a designer updates footprints from the library after a library change, and changes a footprint when a part changes package. Both happen a few times per board and need the scope (all, selected, by reference, value or library id) and the reset options, so the dialog is the whole surface; the inspector has no part in it.
+- Engine: `board.exchange_footprints` (mode update or change, the match, the pattern, the new library id, and the eight options of the dialog). `core/sync/exchange.rs` now takes `ExchangeFlags`; the netlist updater passes `ExchangeFlags::ALL`, the former fixed behaviour. The command returns the report rows (info, action, error) like Update PCB.
+- Differences from KiCad: a change with an id that is not `library:name` is an error (KiCad does nothing); the report text has one colon where KiCad prints two (`: : (no changes)`).
+- Dialogs: `dialogs/pcb/exchange_footprints.rs` (two dialogs, modeless with the report panel, Check all and Uncheck all buttons). Update starts with the match all, or the selection when a footprint is selected. Change starts with the reference match.
+- Fix: Set Teardrops and Remove Unused Pads refused to open without a selection (`selection: true`); the selection is optional there, as in KiCad.
+- Tests: `exchange_footprints_follows_the_dialog_scope_flags_and_report_in_one_undo_step`, `the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope_and_flags`.
+- Snapshots judged: `D:/kelvin/snaps/xf1/x-update-footprints-report.png`, `x-update-footprints.png`, `x-change-footprints.png`.
+- Open: the library browse buttons (the id is typed); a test for each text flag with a changed text in the engine test.

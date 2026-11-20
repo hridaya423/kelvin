@@ -4,13 +4,43 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::pcb::footprint::Footprint;
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
 const SCOPE: &str = "Footprints";
 const OPTIONS: &str = "Options";
 const LIBRARY_ID: &str = "A library footprint, library:name.";
+
+const OPTION_NAMES: [&str; 8] = [
+    "remove_extra_texts",
+    "reset_text_layers",
+    "reset_text_effects",
+    "reset_text_positions",
+    "reset_text_content",
+    "reset_fabrication_attributes",
+    "reset_clearance_overrides",
+    "reset_3d_models",
+];
+
+static BUTTONS: [Button; 2] = [Button { label: "Check all update options", press: check_all }, Button { label: "Uncheck all update options", press: uncheck_all }];
+
+fn set_options(s: &mut State, on: bool) {
+    if let Some(form) = s.palette.form.as_mut() {
+        for name in OPTION_NAMES {
+            form.toggle(name, on);
+        }
+    }
+    crate::shell::palette::form::check(s);
+}
+
+fn check_all(s: &mut State) {
+    set_options(s, true);
+}
+
+fn uncheck_all(s: &mut State) {
+    set_options(s, false);
+}
 
 const fn matching(values: &'static [&'static str], choices: &'static [&'static str]) -> Control {
     Control::new(ArgDef::new("match", ArgKind::Text, "").values(values), "Match", SCOPE).choices(choices)
@@ -42,7 +72,7 @@ static UPDATE_CONTROLS: [Control; 12] = [
     option("reset_3d_models", "Update/reset 3D models", true),
 ];
 
-static CHANGE_CONTROLS: [Control; 14] = [
+static CHANGE_CONTROLS: [Control; 13] = [
     matching(&["selected", "reference", "value", "library_id"], &["Selected footprints", "Reference designator matches", "Value matches", "Library id"]),
     text("reference", "Reference designator").help("Wildcards * and ?; not case sensitive."),
     text("value", "Value").help("Wildcards * and ?; not case sensitive."),
@@ -71,7 +101,7 @@ pub static UPDATE_FOOTPRINTS: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "Update",
-    buttons: &[],
+    buttons: &BUTTONS,
     default: None,
     modeless: true,
     selection: false,
@@ -92,7 +122,7 @@ pub static CHANGE_FOOTPRINTS: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "Change",
-    buttons: &[],
+    buttons: &BUTTONS,
     default: None,
     modeless: true,
     selection: false,

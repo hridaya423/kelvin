@@ -313,6 +313,11 @@ impl Draw {
             return false;
         }
         self.segments.pop();
+        if self.mode == LINE_MODE_FREE {
+            self.segments.pop();
+            let end = self.segments[self.segments.len() - 1].1;
+            self.segments.push((end, end));
+        }
         let at = self.segments[self.segments.len() - 1].1;
         self.follow(at);
         true

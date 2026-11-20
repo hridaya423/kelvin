@@ -123,7 +123,7 @@ Logs in `D:/kelvin/cli-jobs`: the full run on the build of `43f77806` (`full-*.t
 | `pcb drc` | 48 | 25 | lane `checks`, round 4 (8 option sets): net tie `shorting_items` (microwave), `lib_footprint_mismatch` (sonde_xilinx, multichannel), violation order (openair-max; KiCad's own order changes between runs) (`lane-checks.md`) |
 | `pcb export drill`, `pos`, `ipcd356`, `stats`, `gencad` | 23 each | 0 | |
 | board plot jobs | see the table above | | |
-| `jobset run` | 59 | 11 | the 10 `every-job` cases differ only in the DRC job (lane `checks`; interf_u also in its SVG image); openair-max `all-destinations` only in the ERC report order (lane `checks`) |
+| `jobset run` | 66 | 4 | the DRC job of microwave, multichannel_mixer and One-Air-Max lists other violations (lane `checks`); openair-max `all-destinations` only in the ERC report order (lane `checks`). The schematic parity difference is closed: a jobset DRC job looks up the schematic from its empty file name, as KiCad does (`PcbDrc.input_was_empty`) |
 
 Fixed in this round, from the first full run:
 

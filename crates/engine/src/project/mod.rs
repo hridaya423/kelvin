@@ -21,4 +21,4 @@ mod manager_tests;
 #[cfg(test)]
 mod pcm_tests;
 
-pub use open::{LibraryScope, LoadedTable, Project, ProjectError, ResolvedLibrary, read_drawing_sheet, user_settings_dir};
+pub use open::{LibraryScope, LoadedTable, Project, ProjectError, ResolvedLibrary, protect_user_settings, read_drawing_sheet, user_settings_dir, user_settings_protected};

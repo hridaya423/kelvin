@@ -45,7 +45,7 @@ fn draw(request: &Request) -> Result<Preview, String> {
     let preview = match (&request.symbol, &request.footprint) {
         (Some(lib_id), _) => {
             let symbol = libraries.symbol(lib_id).map_err(|error| error.to_string())?;
-            symbol_preview(&symbol, request.unit, request.body_style, request.size)
+            symbol_preview(&symbol, request.unit, request.body_style, request.size, |_| {})
         }
         (_, Some(lib_id)) => {
             let footprint = libraries.footprint(lib_id).map_err(|error| error.to_string())?;

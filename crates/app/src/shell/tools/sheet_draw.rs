@@ -885,6 +885,13 @@ mod tests {
         crate::shell::chooser::search_again(&mut s);
         let hit = s.chooser.as_ref().unwrap().hit().cloned().expect("LM358 is in the stock libraries");
         assert!(hit.name.starts_with("LM358"), "{}", hit.lib_id);
+        assert!(s.chooser.as_ref().unwrap().drawn, "the row under the selection has a preview");
+        s.chooser.as_mut().unwrap().filter = rune::TextEdit::new("stm32f407vg");
+        crate::shell::chooser::search_again(&mut s);
+        let chooser = s.chooser.as_ref().unwrap();
+        assert!(chooser.drawn && chooser.footprint.starts_with("Package_QFP"), "{}", chooser.footprint);
+        s.chooser.as_mut().unwrap().filter = rune::TextEdit::new("lm358");
+        crate::shell::chooser::search_again(&mut s);
         crate::shell::chooser::pick(&mut s, None);
         assert!(s.chooser.is_none());
         s.run(Action::Rotate);

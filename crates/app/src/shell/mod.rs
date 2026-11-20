@@ -76,6 +76,7 @@ pub const SHEET: usize = 1;
 pub const GERBER: usize = 2;
 pub const FOOTPRINT: usize = 3;
 pub const SYMBOL: usize = 4;
+pub const PREVIEW: usize = 5;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -296,7 +297,7 @@ impl State {
             engine: None,
             sheets: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
+            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
@@ -1490,6 +1491,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("sheet-plain", |s| s.set_view(View::Schematic)),
     ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
+    ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
     ("sheet-chooser-power", |s| chooser::scene(s, "power gnd", true)),

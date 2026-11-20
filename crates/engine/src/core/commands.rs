@@ -329,6 +329,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_draw::ADD_ARC,
     pcb_draw::ADD_BEZIER,
     pcb_text::ADD_TEXT,
+    pcb_text::ADD_TEXT_BOX,
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
     pcb_track::ADD_TRACK,

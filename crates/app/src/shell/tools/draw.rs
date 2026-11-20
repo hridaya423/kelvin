@@ -42,6 +42,7 @@ pub enum Kind {
     Zone,
     RuleArea,
     Text,
+    TextBox,
     DimAligned,
     DimOrthogonal,
     DimCenter,
@@ -61,12 +62,17 @@ impl Kind {
             Kind::Zone => Action::DrawZone,
             Kind::RuleArea => Action::DrawRuleArea,
             Kind::Text => Action::DrawText,
+            Kind::TextBox => Action::DrawTextBox,
             Kind::DimAligned => Action::DrawAlignedDimension,
             Kind::DimOrthogonal => Action::DrawOrthogonalDimension,
             Kind::DimCenter => Action::DrawCenterDimension,
             Kind::DimRadial => Action::DrawRadialDimension,
             Kind::Via => Action::DrawVia,
         }
+    }
+
+    fn fixed_width(self) -> bool {
+        self.dimension() || matches!(self, Kind::Via | Kind::TextBox)
     }
 
     fn dimension(self) -> bool {
@@ -88,6 +94,7 @@ impl Kind {
             Kind::Zone => "board.add_zone",
             Kind::RuleArea => "board.add_rule_area",
             Kind::Text => "board.add_text",
+            Kind::TextBox => "board.add_text_box",
             Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial => draw_dimension::command(self),
             Kind::Via => "board.add_via",
         }
@@ -95,7 +102,7 @@ impl Kind {
 
     fn first(self) -> &'static str {
         match self {
-            Kind::Line | Kind::Rectangle => "click the first point",
+            Kind::Line | Kind::Rectangle | Kind::TextBox => "click the first point",
             Kind::Bezier => "click the start",
             Kind::DimAligned | Kind::DimOrthogonal => "click the first point to measure",
             Kind::DimCenter => "click the centre",
@@ -192,7 +199,7 @@ pub(super) fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
 
 fn constrained(d: &Draw, at: V2, mods: Mods) -> V2 {
     match d.points.first() {
-        Some(&origin) if matches!(d.kind, Kind::Rectangle | Kind::Circle) && mods.cmd => origin + get_vector_snapped45(at - origin, d.kind == Kind::Rectangle),
+        Some(&origin) if matches!(d.kind, Kind::Rectangle | Kind::Circle | Kind::TextBox) && mods.cmd => origin + get_vector_snapped45(at - origin, d.kind != Kind::Circle),
         _ => at,
     }
 }
@@ -283,6 +290,8 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
             if d.dx.hypot(d.dy) <= DRAG_SLOP {
                 if draw(s).is_some_and(|draw| draw.kind == Kind::Text) {
                     place_text(s, tx);
+                } else if draw(s).is_some_and(|draw| draw.kind == Kind::TextBox && draw.started() && draw.end != draw.points[0]) {
+                    place_text_box(s, tx);
                 } else {
                     click(s, d.clicks >= 2);
                 }
@@ -298,6 +307,20 @@ fn place_text(s: &mut State, tx: &mut Tx) {
     s.open_symbol_form("board.add_text", tx);
     if let Some(form) = s.palette.form.as_mut() {
         form.preset_point("at", [i64::from(at.x), i64::from(at.y)]);
+        form.fill("layer", &layer);
+    }
+    tx.focus_when_shown("arg-text".to_owned(), false);
+}
+
+fn place_text_box(s: &mut State, tx: &mut Tx) {
+    let Some(d) = draw(s) else { return };
+    let (start, end) = (d.points[0], d.end);
+    d.reset();
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    s.open_symbol_form("board.add_text_box", tx);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.preset_point("start", [i64::from(start.x), i64::from(start.y)]);
+        form.preset_point("end", [i64::from(end.x), i64::from(end.y)]);
         form.fill("layer", &layer);
     }
     tx.focus_when_shown("arg-text".to_owned(), false);
@@ -321,7 +344,7 @@ fn click(s: &mut State, double: bool) {
         return;
     };
     match kind {
-        Kind::Text | Kind::Via => {}
+        Kind::Text | Kind::Via | Kind::TextBox => {}
         Kind::Polygon | Kind::Zone | Kind::RuleArea => {
             if double || end == origin {
                 finish_outline(s);
@@ -496,6 +519,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawZone => Kind::Zone,
         Action::DrawRuleArea => Kind::RuleArea,
         Action::DrawText => Kind::Text,
+        Action::DrawTextBox => Kind::TextBox,
         _ => return tool_action(s, a),
     };
     start(s, kind);
@@ -513,7 +537,7 @@ fn tool_action(s: &mut State, a: Action) -> bool {
             d.locked = true;
         }
         Action::DrawArcPosture | Action::RouteSwitchPosture => {}
-        Action::DrawWidthUp | Action::DrawWidthDown if d.kind.dimension() || d.kind == Kind::Via => {}
+        Action::DrawWidthUp | Action::DrawWidthDown if d.kind.fixed_width() => {}
         Action::DrawWidthUp | Action::DrawWidthDown => {
             let id = s.doc.active_layer;
             if let Some(Active::Draw(d)) = &s.tools.active
@@ -540,7 +564,7 @@ pub fn status(s: &State, d: &Draw) -> String {
         (_, 0) => d.kind.first(),
         (Kind::Polygon | Kind::Zone | Kind::RuleArea, _) => "click the next corner · double-click closes",
         (Kind::Line, _) => "click the next point · Esc ends",
-        (Kind::Rectangle, _) => "click the opposite corner",
+        (Kind::Rectangle | Kind::TextBox, _) => "click the opposite corner",
         (Kind::Circle, _) => "click a point on the circle",
         (Kind::Arc, 1) => "click the start",
         (Kind::Arc, _) => "click the end · / flips",
@@ -557,7 +581,7 @@ pub fn status(s: &State, d: &Draw) -> String {
         let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.name.clone());
         return format!("{name} · {net} · {next}");
     }
-    if matches!(d.kind, Kind::RuleArea | Kind::Text | Kind::Via) {
+    if matches!(d.kind, Kind::RuleArea | Kind::Text | Kind::Via | Kind::TextBox) {
         return format!("{name} · {next}");
     }
     format!("{name} · {width} · {next}")
@@ -647,7 +671,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
             let angle = -dy.atan2(dx).to_degrees();
             strings = vec![dimension_label("l", dx.hypot(dy), units(s), true), dimension_label(ANGLE, angle, EdaUnits::Degrees, true)];
         }
-        Kind::Rectangle => {
+        Kind::Rectangle | Kind::TextBox => {
             let corners = [origin, V2::new(end.x, origin.y), end, V2::new(origin.x, end.y)].map(to_screen).to_vec();
             shape = halo_stroke(shape, corners, true, stroke, ink, halo);
             strings = vec![dimension_label("x", dx.abs(), units(s), true), dimension_label("y", dy.abs(), units(s), true)];
@@ -733,7 +757,7 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.segments = vec![(at(-12.0, 6.0), at(-2.0, -4.0)), (at(-2.0, -4.0), at(10.0, 8.0))];
             d.end = at(18.0, -2.0);
         }
-        (_, Kind::Rectangle) => {
+        (_, Kind::Rectangle | Kind::TextBox) => {
             d.points = vec![at(-12.0, -8.0)];
             d.end = at(12.0, 8.0);
         }

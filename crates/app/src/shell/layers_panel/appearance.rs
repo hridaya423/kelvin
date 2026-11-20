@@ -26,6 +26,7 @@ pub struct Appearance {
     pub options_open: bool,
     pub hidden: HashSet<i32>,
     pub hidden_nets: BTreeSet<String>,
+    pub hidden_netclasses: BTreeSet<String>,
     pub opacity: Opacity,
     pub high_contrast: HighContrastMode,
     pub flipped: bool,
@@ -38,6 +39,7 @@ impl Default for Appearance {
             options_open: false,
             hidden: HashSet::from([LAYER_DRC_EXCLUSION]),
             hidden_nets: BTreeSet::new(),
+            hidden_netclasses: BTreeSet::new(),
             opacity: Opacity::default(),
             high_contrast: HighContrastMode::Normal,
             flipped: false,
@@ -77,6 +79,7 @@ impl Appearance {
         Appearance {
             hidden: VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).filter(|layer| !visible.contains(layer)).collect(),
             hidden_nets: engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(|local| local.board().hidden_nets.into_iter().collect()).unwrap_or_default(),
+            hidden_netclasses: engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(|local| local.board().hidden_netclasses.into_iter().collect()).unwrap_or_default(),
             opacity: serde_json::from_value(layers["opacity"].clone()).unwrap_or_default(),
             high_contrast: mode_from_index(layers["high_contrast_mode"].as_i64().unwrap_or(0)),
             ..Appearance::default()
@@ -150,6 +153,7 @@ pub fn save_local(engine: &mut Engine, appearance: &Appearance, layers: &[LayerR
     saved.active_layer = i64::from(active);
     saved.opacity = appearance.opacity;
     saved.hidden_nets = appearance.hidden_nets.iter().cloned().collect();
+    saved.hidden_netclasses = appearance.hidden_netclasses.iter().cloned().collect();
     saved.high_contrast_mode = mode_index(appearance.high_contrast);
     if existed && saved == board {
         return Ok(None);

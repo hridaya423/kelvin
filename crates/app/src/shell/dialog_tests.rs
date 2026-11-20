@@ -1008,8 +1008,13 @@ fn the_nets_tab_lists_the_nets_hides_the_ratsnest_of_one_and_keeps_it_in_the_pro
     let active = i32::from(s.doc.active_layer.0);
     save_local(s.engine.as_mut().unwrap(), &s.appearance, &layers, active).expect("the local settings are written");
     assert_eq!(Appearance::from_engine(s.engine.as_ref().unwrap()).hidden_nets, s.appearance.hidden_nets, "the file keeps the hidden nets");
+    let class = s.doc.nets.iter().find(|net| net.name == named[0]).unwrap().class.clone();
+    s.toggle_netclass_ratsnest(&class);
+    save_local(s.engine.as_mut().unwrap(), &s.appearance, &layers, active).expect("the local settings are written");
+    assert_eq!(Appearance::from_engine(s.engine.as_ref().unwrap()).hidden_netclasses, s.appearance.hidden_netclasses);
+    assert!(s.appearance.hidden_netclasses.contains(&class));
     s.show_all_nets();
-    assert!(s.appearance.hidden_nets.is_empty());
+    assert!(s.appearance.hidden_nets.is_empty() && s.appearance.hidden_netclasses.is_empty());
     s.hide_other_nets();
     assert!(s.appearance.hidden_nets.is_empty(), "no net is selected: nothing is hidden");
     s.travel_to_net(s.doc.nets.iter().find(|net| net.name == named[2]).unwrap().code);

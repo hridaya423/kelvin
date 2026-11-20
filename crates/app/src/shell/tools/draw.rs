@@ -461,7 +461,7 @@ fn click(s: &mut State, double: bool) {
         if via_net_card::ask(s, end) {
             return;
         }
-        s.engine_call(Call { command: kind.command().into(), args: json!({ "at": at_json(end) }) });
+        s.engine_call(Call { command: kind.command().into(), args: via_args(s, end) });
         return;
     }
     if kind == Kind::Point {
@@ -611,6 +611,28 @@ fn at_json(p: V2) -> Value {
     json!([p.x, p.y])
 }
 
+pub(super) fn via_args(s: &State, at: V2) -> Value {
+    let mut args = json!({ "at": at_json(at) });
+    if let Some((diameter, drill)) = s.engine.as_ref().and_then(|e| e.chosen_via_size()) {
+        args["diameter"] = json!(diameter);
+        args["drill"] = json!(drill);
+    }
+    args
+}
+
+fn step_via_size(s: &mut State, forward: bool) {
+    let Some(engine) = s.engine.as_mut() else { return };
+    let choice = if forward { "via_size_next" } else { "via_size_prev" };
+    match engine.route_step("route.set_sizes", &json!({ "choice": choice })) {
+        Ok(step) => {
+            if let Some(note) = step.note {
+                s.toast("Via size".to_owned(), note, false);
+            }
+        }
+        Err(error) => s.toast("Not done".to_owned(), error.to_string(), false),
+    }
+}
+
 fn commit(s: &mut State, mut args: Value) {
     let Some(Active::Draw(d)) = &s.tools.active else { return };
     let Some((name, width)) = layer(s, d) else { return };
@@ -693,6 +715,8 @@ fn tool_action(s: &mut State, a: Action) -> bool {
     let Some(d) = draw(s) else { return false };
     let (started, arc) = (d.started(), d.kind == Kind::Arc);
     match a {
+        Action::RouteViaSizeNext | Action::RouteViaSizePrev if d.kind == Kind::Via => step_via_size(s, a == Action::RouteViaSizeNext),
+        Action::RouteViaSizeNext | Action::RouteViaSizePrev => return false,
         Action::DrawDeleteLastPoint | Action::RouteUndoSegment => delete_last_point(s),
         Action::DrawCloseOutline if d.can_close_outline() => {
             if started {

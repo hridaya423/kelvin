@@ -435,6 +435,10 @@ pub fn route_corner_mode(s: &State) -> Option<String> {
     route::corner_mode(s)
 }
 
+pub fn via_tool(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Draw(d)) if d.kind() == draw::Kind::Via)
+}
+
 pub fn routing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Route(_)))
 }

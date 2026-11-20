@@ -34,7 +34,9 @@ pub fn close(s: &mut State) -> bool {
 fn pick(s: &mut State, index: usize) {
     let Some(card) = s.tools.via_nets.take() else { return };
     let Some(net) = card.nets.get(index) else { return };
-    s.engine_call(Call { command: "board.add_via".into(), args: json!({ "at": [card.at.x, card.at.y], "net": net }) });
+    let mut args = super::draw::via_args(s, card.at);
+    args["net"] = json!(net);
+    s.engine_call(Call { command: "board.add_via".into(), args });
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {

@@ -13,12 +13,7 @@ fn right_width(rt: &rune::Runtime<State>) -> Option<f32> {
     rt.elements().iter().find(|e| e.key.as_deref() == Some("right")).map(|e| e.rect[2])
 }
 
-#[test]
-fn the_panels_stay_inside_the_window_while_a_project_opens() {
-    let path = Path::new(PIC);
-    if !path.is_file() {
-        return;
-    }
+fn runtime(width: f32, height: f32) -> rune::Runtime<State> {
     let spec = AppSpec {
         scenes: super::SCENES,
         fonts: theme::text::FONTS,
@@ -26,10 +21,73 @@ fn the_panels_stay_inside_the_window_while_a_project_opens() {
         setup: Some(super::setup),
         poll: Some(super::poll),
         on_key: Some(super::on_key),
-        ..AppSpec::new("Kelvin", (WIDTH, 900.0), super::init, super::view)
+        ..AppSpec::new("Kelvin", (width, height), super::init, super::view)
     };
-    let mut rt = rune::App::new(spec).headless_runtime((WIDTH, 900.0), Env::default());
+    let mut rt = rune::App::new(spec).headless_runtime((width, height), Env::default());
     rt.frame(0.0);
+    rt
+}
+
+fn rect_of(rt: &rune::Runtime<State>, key: &str) -> [f32; 4] {
+    rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} is on screen")).rect
+}
+
+fn the_right_column_never_cuts_a_card(width: f32, height: f32, kind: &str, compact: bool) {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut rt = runtime(width, height);
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.manager.shown = false;
+        inspector::scene(s, kind, false);
+    });
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
+    let [_, inspector_y, _, inspector_h] = rect_of(&rt, "inspector");
+    let [_, checks_y, _, checks_h] = rect_of(&rt, "checks");
+    let floor = height - space::STATUS_H;
+    assert!(inspector_y + inspector_h + 8.0 <= checks_y + 0.5, "the Checks card starts at {checks_y}, under the inspector that ends at {}", inspector_y + inspector_h);
+    assert!(checks_y + checks_h <= floor + 0.5, "the Checks card ends at {} and the status bar starts at {floor}", checks_y + checks_h);
+    assert_eq!(checks_h == super::checks::COMPACT_H, compact, "the Checks card is {checks_h} points high");
+    let right = rect_of(&rt, "right");
+    let strip = rect_of(&rt, "board-tools");
+    assert!(strip[2] <= super::board_strip::WIDTH, "the tool strip is {} points wide", strip[2]);
+    let apart = strip[0] + strip[2] <= right[0] || strip[1] + strip[3] <= right[1];
+    assert!(apart, "the tool strip {strip:?} lies over the right column {right:?}");
+    let [_, list_y, _, list_h] = rect_of(&rt, "inspector-list");
+    assert!(list_y + list_h <= inspector_y + inspector_h + 0.5, "the list ends at {} outside its card", list_y + list_h);
+    for e in rt.elements() {
+        let [x, y, w, h] = e.rect;
+        let inside = x >= right[0] - 0.5 && x + w <= right[0] + right[2] + 0.5 && y >= checks_y - 0.5 && y < checks_y + checks_h;
+        let [_, _, _, shown] = e.visible;
+        if inside && h <= space::ROW_H * 2.0 && shown > 0.5 && shown < h - 0.5 && !e.virtual_extent {
+            panic!("{} at {y} is cut: {shown} of {h} points show", e.key.as_deref().or(e.text.as_deref()).unwrap_or(e.role));
+        }
+    }
+}
+
+#[test]
+fn the_right_column_never_cuts_a_card_at_1440_by_900() {
+    the_right_column_never_cuts_a_card(1440.0, 900.0, "footprint", true);
+    the_right_column_never_cuts_a_card(1440.0, 900.0, "track", false);
+}
+
+#[test]
+fn the_right_column_never_cuts_a_card_at_960_by_640() {
+    the_right_column_never_cuts_a_card(960.0, 640.0, "footprint", true);
+    the_right_column_never_cuts_a_card(960.0, 640.0, "track", true);
+}
+
+#[test]
+fn the_panels_stay_inside_the_window_while_a_project_opens() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut rt = runtime(WIDTH, 900.0);
     rt.update(|s: &mut State, _| {
         s.install(open::open(path, s.look(), None).unwrap());
         s.manager.shown = false;

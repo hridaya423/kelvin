@@ -84,3 +84,21 @@ The user's task (the rule of 2026-11-19, step 2):
 - App: the dialog, with `Picker::Net` (unescaped names, stored names as values), `Picker::NetClass` and `Picker::Copper`. Menu: Edit > Set Track and Via Properties; scene `edit-tracks-vias`.
 - Open: KiCad takes width and via size from the preset lists of the board setup (`SetTrackSegmentWidth`); Kelvin takes numbers. Via protection features and custom rule values are not ported.
 
+## Slice 7: Remove Unused Pads (2026-11-20)
+
+- Engine: `board.remove_unused_pad_layers` ports `updatePadsAndVias`: through-hole pads and the vias that can have unused layers (a through via on a board of more than two copper layers; a blind or buried via that spans more than one layer step) take the mode Remove all unused, or Remove unused but keep start and end when preserve_external is set, or Keep all when restoring. A selection may hold vias, pads and footprints.
+- App: the dialog and the scene `unused-pads`. Menu: Edit > Remove Unused Pads.
+
+## Swap Layers source rows (2026-11-20)
+
+- The source rows show the board's layer name with its colour chip (`Control::source`, `Field.source`), as `DIALOG_SWAP_LAYERS` does with `GetLayerName`. Test: `the_swap_layers_dialog_names_its_source_rows_with_the_layer_names_of_the_board`. Judged `D:/kelvin/snaps/inspfit3/a-swap-layers.png`.
+
+## Slice 8: Dimension Properties and Zone Properties (2026-11-20)
+
+Who and how often (rule 13, step b). A board designer edits a zone many times in a session: net, name, priority, clearance, minimum width, pad connection, thermal values. These stay inline in the inspector, one edit each, and they are undo steps. The layers of a zone, its outline display, its corner smoothing and its hatch values change rarely; the complete form holds them in one place with the other values. A dimension is edited a few times per board; every function of KiCad's dialog is already a row of its inspector.
+
+- Dimension Properties: no new surface. A test pins the rows of the inspector against the functions of the dialog.
+- Zone Properties: `board.edit_zone` applies the layers, name, net, lock, fill, clearance, thermal, island, corner and outline values in one commit, with the checks of the dialog (at least one layer, clearance up to 25 mm, minimum width of 0.025 mm or more, spoke width of at least the minimum width, hatch width and gap of at least the minimum width in a hatched zone, outline pitch from 0.1 to 2 mm). The Copper and the Non Copper dialog share the controls; the inspector of a zone has a Zone properties button and the palette lists both dialogs. The layer rows use the board's layer names with the colour chip (`Control::source`).
+- The inspector actions are now `ItemAction` (was `SymbolAction`): Update from library and Change symbol for a symbol, Zone properties for a zone.
+- Open: the Open Zone Manager button (Zone Manager is a separate row), the per-layer hatch offset grid, the rule area dialog (the keepout flags are rows of the inspector), the conversion settings.
+

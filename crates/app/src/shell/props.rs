@@ -19,7 +19,7 @@ use kelvin_engine::sch::pin_numbers;
 use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 
-use super::model::{PropValue, Property, PropertyGroup, SymbolAction};
+use super::model::{PropValue, Property, PropertyGroup, ItemAction};
 
 const BASIC_PROPERTIES: &str = "Basic Properties";
 
@@ -168,9 +168,10 @@ pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
 const FIELDS: &str = "Fields";
 const PINS: &str = "Pins";
 
-pub fn symbol_actions(items: &[Picked]) -> Vec<SymbolAction> {
+pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
     match items {
-        [one] if matches!(one.item, ItemRef::SchSymbol(_)) => vec![SymbolAction::UpdateFromLibrary, SymbolAction::Change],
+        [one] if matches!(one.item, ItemRef::SchSymbol(_)) => vec![ItemAction::UpdateFromLibrary, ItemAction::Change],
+        [one] if matches!(one.item, ItemRef::Zone(zone) if !zone.is_rule_area) => vec![ItemAction::ZoneProperties],
         _ => Vec::new(),
     }
 }

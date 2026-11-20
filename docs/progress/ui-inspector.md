@@ -108,3 +108,11 @@ All in `D:/kelvin/snaps/ui-inspector/`, on `video`, 1440×900 points. `snap.sh` 
 | UHD 770 (the default, lowest power) | 47.2 / 200.3 ms | 547 | 50.8 / 83.7 ms |
 
 app-wire's run before its virtual checks list had 18,392 layout nodes and frame CPU p50 24.7 ms on the RTX 4070 Ti. The scene GPU time is render work of the `canvas` and `pcb-scene` streams.
+
+## Right column never cuts a card (2026-11-20)
+
+- `right` in `shell/mod.rs` splits the column height before it builds the two cards. The inspector takes at most its natural height. When the room left under it is below `checks::FULL_H` (220 points), the Checks card takes its compact form (`checks::compact`: the header row with ERC/DRC and the filter row with the three counts and the run button, nothing below) and the inspector list shrinks to the rows that fit (`inspector::rows_within`).
+- The inspector list scrolls inside its card and fades its bottom and top edge over 24 points while content hides under it (`scroll_edge_fade`). Rows wrap to two lines when a property name is long, so a whole-row count cannot guarantee a whole row at the edge; the fade does.
+- Tests: `the_right_column_never_cuts_a_card_at_1440_by_900` and `..._at_960_by_640` (footprint and track selected, from the pic_programmer project). Both fail on the former layout (Checks ends at 672 under a status bar at 612 at 960x640; the card keeps its full form at 1440x900).
+- Judged: `D:/kelvin/snaps/inspfit3/a-inspect-footprint.png`, `a-inspect-track.png`, `a-inspect-pad.png`, `b-inspect-track.png` (960x640). Tool strip at narrow width: when the centred board tool strip (402 points) would reach the right column (`board_strip::crowds_right_column`), the column starts under the strip (`board_strip::BOTTOM`). The 960x640 test asserts that the strip and the column do not overlap; it fails without the rule (strip `[279, 58, 402, 36]` over column `[652, 56, 296, 432]`). Judged `D:/kelvin/snaps/inspfit4/b-inspect-footprint.png`, `b-inspect-track.png`.
+

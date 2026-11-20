@@ -1499,3 +1499,29 @@ fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_canno
     assert_eq!(args(&s)["origin"], json!([5_000_000, 6_000_000]));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
+    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue17971/issue17971.kicad_pcb");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.run(Action::GeneratorsManager);
+    let form = s.palette.form.as_ref().expect("the generators dialog opens");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Generator Objects"));
+    let generators = s.engine.as_ref().unwrap().design().pcb().generators.len();
+    let field = form.fields.iter().find(|f| f.def.name == "generator").expect("the generator list");
+    assert!(generators > 0);
+    assert_eq!(field.picks.len(), generators, "one row for each generator");
+    assert_eq!(args(&s), json!({}), "Rebuild all passes no ids");
+    let id = field.picks[0].value.clone();
+    s.palette.form.as_mut().unwrap().fill("generator", &id);
+    for button in 0..2 {
+        s.ui.toasts.clear();
+        (crate::dialogs::pcb::GENERATORS.buttons[button].press)(&mut s);
+        assert!(!s.ui.toasts.is_empty(), "button {button} calls the engine");
+        assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
+    }
+}

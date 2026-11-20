@@ -6,6 +6,11 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 04:10, Generator Objects
+
+- New: dialog Generator Objects (list of tuning patterns, Rebuild selected, Rebuild this type, Rebuild all) on `board.regenerate_generators`. Parity row partial; open items listed there. Snapshot `D:/kelvin/snaps/gen1/g-generators.png` (`issue17971`).
+- Gates at this head: `cargo te` 1,697 pass; app tests 220 pass; `cargo xtask comments` 0 forbidden.
+
 ### 2026-11-21 03:20, Position Relative To
 
 - New: `board_item.position_relative` and the Position Relative To dialog (reference grid origin, footprint or point; Cartesian or polar offset; Reset offset). Parity row partial. Snapshot `D:/kelvin/snaps/pr1/p-position-relative.png`.

@@ -1,5 +1,7 @@
-// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportRender). Kelvin draws the picture with the port of
-// the ray tracer of the 3D viewer; `frame_times` measures the OpenGL renderer of the 3D viewer.
+// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportRender). Kelvin draws the picture with the
+// OpenGL renderer of its 3D viewer, so the ray-tracing settings of the job are kept in the settings without effect.
+// The ray tracer always draws the copper with its thickness; the OpenGL renderer does so with
+// `opengl_copper_thickness`, which the job therefore sets.
 
 use std::fs;
 use std::path::Path;
@@ -24,9 +26,7 @@ use kelvin_engine::settings::layer_ids::{LAYER_3D_BACKGROUND_BOTTOM, LAYER_3D_BA
 use kelvin_render::model3d::camera::{ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::raytrace_buffer::real_buffer;
 use kelvin_render::model3d::create_scene::{self, OpenglScene};
-use kelvin_render::model3d::raytracing::render::{render_picture, TraceSettings, TracedPicture};
-use kelvin_render::model3d::raytracing::scene as raytrace_scene;
-use kelvin_render::model3d::{dimension_shapes, encode_jpeg, encode_png, Headless3d};
+use kelvin_render::model3d::{dimension_shapes, encode_jpeg, encode_png, render_rgba, Headless3d};
 
 use super::common::ERR_ARGS;
 
@@ -123,7 +123,7 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         return ERR_ARGS;
     }
     let window = (job.width as u32, job.height as u32);
-    let Some((real_size, _)) = real_buffer(window) else {
+    let Some((real_size, offset)) = real_buffer(window) else {
         reporter.report("Invalid image dimensions", Severity::Error);
         return ERR_ARGS;
     };
@@ -144,8 +144,10 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    let picture = trace_picture(job, &board, &board_file, reporter);
-    let Some(rgba) = picture.map(|picture| picture.top_down_rgba()) else {
+    let picture = with_scene(job, &board, &board_file, reporter, |adapter, scene, camera| {
+        crop(&render_rgba(adapter, scene, camera, window), window, real_size, offset)
+    });
+    let Some(rgba) = picture else {
         reporter.report("Error creating 3D render image\n", Severity::Error);
         return ERR_UNKNOWN;
     };
@@ -162,7 +164,13 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
     }
 }
 
-fn prepare_adapter(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<(BoardAdapter, Option<Project>)> {
+fn with_scene<R>(
+    job: &PcbRender,
+    board: &Board,
+    board_file: &BoardFile,
+    reporter: &mut Reporter,
+    draw: impl FnOnce(&BoardAdapter, &OpenglScene, &mut TrackBall) -> R,
+) -> Option<R> {
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let (board, connectivity) = loaded_board(board, project.as_ref().map(|project| &project.file));
     let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
@@ -185,6 +193,7 @@ fn prepare_adapter(job: &PcbRender, board: &Board, board_file: &BoardFile, repor
         adapter.color_overrides.insert(LAYER_3D_BACKGROUND_BOTTOM, Color4d::new(1.0, 1.0, 1.0, 0.0));
     }
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
+    let reload_started = Instant::now();
     reporter.report("Loading…", Severity::Info);
     if let Err(error) = adapter.init_settings(&footprint_box, reporter) {
         reporter.report(error.message, Severity::Error);
@@ -192,17 +201,14 @@ fn prepare_adapter(job: &PcbRender, board: &Board, board_file: &BoardFile, repor
     }
     reporter.report("Load Raytracing: board", Severity::Info);
     reporter.report("Load Raytracing: layers", Severity::Info);
-    Some((adapter, project))
-}
-
-fn new_camera(job: &PcbRender) -> TrackBall {
     let mut camera = TrackBall::new(2.0 * RANGE_SCALE_3D);
     camera.set_projection(if job.perspective { ProjectionType::Perspective } else { ProjectionType::Ortho });
     camera.set_cur_window_size([job.width, job.height]);
-    camera
-}
-
-fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut TrackBall) {
+    let mut scene = create_scene::reload(&adapter, &mut camera);
+    let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
+    reporter.report("Loading 3D models...", Severity::Info);
+    scene.models = create_scene::load_3d_models(&adapter, &mut ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl());
+    reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
     let cm_to_3d = (adapter.biu_to_3d_units * f64::from(mm_to_iu(10.0))) as f32;
     camera.view_command_t1(view_command(job.side));
     let look_at = camera.lookat_pos_t1;
@@ -216,41 +222,6 @@ fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut TrackBall)
     camera.interpolate(1.0);
     camera.set_t0_and_t1_current_t();
     camera.parameters_changed();
-}
-
-fn trace_picture(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<TracedPicture> {
-    let (adapter, project) = prepare_adapter(job, board, board_file, reporter)?;
-    let reload_started = Instant::now();
-    let mut camera = new_camera(job);
-    let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
-    reporter.report("Loading 3D models...", Severity::Info);
-    let scene = raytrace_scene::reload(&adapter, &mut ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl(), &mut camera);
-    reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
-    place_camera(job, &adapter, &mut camera);
-    reporter.report("Rendering: 100 ", Severity::Info);
-    let render_started = Instant::now();
-    let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
-    let picture = render_picture(&scene, &camera, &TraceSettings::from_adapter(&adapter), adapter.bg_color_top, adapter.bg_color_bot, [job.width as u32, job.height as u32], threads);
-    reporter.report(format!("Rendering time {:.3} s", render_started.elapsed().as_secs_f64()), Severity::Info);
-    picture
-}
-
-fn with_scene<R>(
-    job: &PcbRender,
-    board: &Board,
-    board_file: &BoardFile,
-    reporter: &mut Reporter,
-    draw: impl FnOnce(&BoardAdapter, &OpenglScene, &mut TrackBall) -> R,
-) -> Option<R> {
-    let (adapter, project) = prepare_adapter(job, board, board_file, reporter)?;
-    let reload_started = Instant::now();
-    let mut camera = new_camera(job);
-    let mut scene = create_scene::reload(&adapter, &mut camera);
-    let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
-    reporter.report("Loading 3D models...", Severity::Info);
-    scene.models = create_scene::load_3d_models(&adapter, &mut ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl());
-    reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
-    place_camera(job, &adapter, &mut camera);
     reporter.report("Rendering: 100 ", Severity::Info);
     let render_started = Instant::now();
     let picture = draw(&adapter, &scene, &mut camera);
@@ -283,6 +254,12 @@ pub fn frame_times(job: &PcbRender, frames: usize, step: f32) -> Result<FrameTim
         })
     });
     times.ok_or_else(|| reporter.messages.iter().filter(|(severity, _)| *severity == Severity::Error).map(|(_, message)| message.as_str()).collect::<Vec<_>>().join(""))
+}
+
+fn crop(rgba: &[u8], window: (u32, u32), size: (u32, u32), offset: (u32, u32)) -> Vec<u8> {
+    let top = (window.1 - size.1 - offset.1) as usize;
+    let (left, width, stride) = (offset.0 as usize * 4, size.0 as usize * 4, window.0 as usize * 4);
+    (top..top + size.1 as usize).flat_map(|row| &rgba[row * stride + left..row * stride + left + width]).copied().collect()
 }
 
 fn deg2rad(deg: f64) -> f64 {

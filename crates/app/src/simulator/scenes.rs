@@ -4,6 +4,17 @@ use crate::shell::{State, View};
 fn opened(s: &mut State) {
     s.set_view(View::Schematic);
     s.open_simulator();
+    if s.simulator.is_some() {
+        s.simulator_expand(true);
+    }
+}
+
+pub fn dock(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_expand(false);
+        s.simulator_flip(Panel::Legend);
+    }
 }
 
 pub fn open(s: &mut State) {

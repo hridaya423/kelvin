@@ -8,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use super::plot::{plot, trace_color};
 use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, sim};
 use crate::shell::State;
-use crate::shell::chrome::caps;
+use crate::shell::chrome::{caps, surface};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 1180.0;
@@ -17,6 +17,9 @@ const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
 const TOOLBAR_H: f32 = 52.0;
 const SIDE_W: f32 = 240.0;
+pub const DOCK_W: f32 = 520.0;
+const DOCK_PLOT_H: f32 = 270.0;
+const DOCK_BOTTOM_H: f32 = 132.0;
 const BOTTOM_H: f32 = 170.0;
 const VIEW_H: f32 = 32.0;
 const ROW_H: f32 = 24.0;
@@ -63,7 +66,7 @@ fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
         .child(text(signal.to_owned()).font(if drawn { ty::LABEL_STRONG } else { ty::LABEL }).color(if drawn { c.ink } else { c.ink_muted }).truncate().min_w(0.0).shrink())
 }
 
-fn signals(s: &State, c: &Colors) -> El {
+fn signals(s: &State, c: &Colors, w: f32, bordered: bool) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let head = row().h(32.0).px(16.0).items_center().child(text("Signals").font(ty::LABEL_STRONG).color(c.ink));
     let body = match simulator.run.as_ref() {
@@ -71,10 +74,10 @@ fn signals(s: &State, c: &Colors) -> El {
         Some(_) => col().px(16.0).child(text("This analysis offers no signal.").font(ty::LABEL).color(c.ink_muted).wrap()),
         None => col().px(16.0).child(text("Run the simulation to list its signals.").font(ty::LABEL).color(c.ink_muted).wrap()),
     };
-    col().w(SIDE_W).shrink().border_sides([0.0, 0.0, 0.0, 0.5], c.rule).child(head).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body))
+    col().w(w).shrink().border_sides([0.0, 0.0, 0.0, if bordered { 0.5 } else { 0.0 }], c.rule).child(head).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body))
 }
 
-fn toolbar(s: &State, c: &Colors) -> El {
+fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let k = &simulator.kit;
     let command = TextInput::new(&simulator.command)
@@ -92,10 +95,10 @@ fn toolbar(s: &State, c: &Colors) -> El {
         .build(k)
         .key("sim-command")
         .grow(1.0)
-        .min_w(0.0)
-        .autofocus();
+        .min_w(0.0);
+    let command = if compact { command } else { command.autofocus() };
     let run = Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run");
-    let analysis = simulator.run.as_ref().map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
+    let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
     row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(run)
 }
 
@@ -149,7 +152,7 @@ fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State)
         .child(text(label.to_owned()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
 }
 
-fn view_strip(s: &State, c: &Colors) -> El {
+fn view_strip(s: &State, c: &Colors, compact: bool) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let look = simulator.look;
     let copy = simulator.run.as_ref().and_then(|run| run.csv.clone()).map(|csv| {
@@ -170,10 +173,10 @@ fn view_strip(s: &State, c: &Colors) -> El {
         .px(12.0)
         .gap(4.0)
         .items_center()
-        .child(pill(c, "side", "Signals", simulator.side, |s: &mut State| s.simulator_flip(Panel::Side)))
+        .children((!compact).then(|| pill(c, "side", "Signals", simulator.side, |s: &mut State| s.simulator_flip(Panel::Side))))
         .child(pill(c, "console", "Console", simulator.console, |s: &mut State| s.simulator_flip(Panel::Console)))
         .child(pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend)))
-        .child(pill(c, "dotted", "Dotted phase and current", look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted)))
+        .child(pill(c, "dotted", if compact { "Dotted" } else { "Dotted phase and current" }, look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted)))
         .child(pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark)))
         .child(spacer())
         .children(copy)
@@ -250,6 +253,38 @@ fn footer(s: &State, c: &Colors) -> El {
         .child(Button::new("Close").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_simulator()).build(&simulator.kit))
 }
 
+pub fn dock(s: &State, room: f32) -> Option<El> {
+    let simulator = s.simulator.as_ref().filter(|simulator| !simulator.expanded)?;
+    let c = &s.theme.c;
+    let plot_w = DOCK_W - 2.0 * space::EDGE;
+    let head = row()
+        .h(HEADER_H - 8.0)
+        .px(16.0)
+        .gap(4.0)
+        .items_center()
+        .child(text(TITLE).font(ty::BODY_STRONG).color(c.ink))
+        .child(spacer())
+        .child(pill(c, "expand", "Expand", false, |s: &mut State| s.simulator_expand(true)))
+        .child(pill(c, "close", "Close", false, |s: &mut State| s.close_simulator()));
+    let console = simulator.console;
+    Some(
+        surface(c)
+            .key("simulator-dock")
+            .w(DOCK_W)
+            .h(room)
+            .clip_rounded(radius::PANEL)
+            .role("region")
+            .label(TITLE)
+            .child(head)
+            .child(toolbar(s, c, true))
+            .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, DOCK_PLOT_H)))
+            .child(view_strip(s, c, true))
+            .child(signals(s, c, DOCK_W, false).grow(1.0).min_h(0.0))
+            .children(console.then(|| tabs(s, c)))
+            .children(console.then(|| col().h(DOCK_BOTTOM_H).child(bottom_body(s, c)))),
+    )
+}
+
 pub fn view(s: &State, window: [f32; 2]) -> El {
     let c = &s.theme.c;
     let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
@@ -259,11 +294,11 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     let console = s.simulator.as_ref().is_none_or(|simulator| simulator.console);
     let plot_w = w - if side { SIDE_W } else { 0.0 } - 2.0 * space::EDGE;
     let plot_h = room - VIEW_H - if console { BOTTOM_H + 28.0 } else { 0.0 } - 2.0 * space::EDGE;
-    let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
+    let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(pill(c, "dock", "Dock", false, |s: &mut State| s.simulator_expand(false))).child(caps(c, &["Esc".into()]));
     let center = col()
         .grow(1.0)
         .min_w(0.0)
-        .child(view_strip(s, c))
+        .child(view_strip(s, c, false))
         .child(col().padding(space::EDGE).child(plot_area(s, c, plot_w, plot_h)))
         .children(console.then(|| tabs(s, c)))
         .children(console.then(|| col().h(BOTTOM_H).child(bottom_body(s, c))));
@@ -279,8 +314,8 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .role("dialog")
         .label(TITLE)
         .child(title)
-        .child(toolbar(s, c))
-        .child(row().h(room).child(center).children(side.then(|| signals(s, c).h(room))))
+        .child(toolbar(s, c, false))
+        .child(row().h(room).child(center).children(side.then(|| signals(s, c, SIDE_W, true).h(room))))
         .child(footer(s, c));
     el().key("simulator-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

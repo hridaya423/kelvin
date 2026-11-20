@@ -12,10 +12,10 @@ use rune_kit::Kit;
 use serde_json::{Value, json};
 
 pub use plot::Look;
-pub use view::view;
+pub use view::{DOCK_W, dock, view};
 
 use crate::dialogs::session_only;
-use crate::shell::State;
+use crate::shell::{State, View};
 use crate::theme::kit;
 
 pub const TITLE: &str = "Simulator";
@@ -170,6 +170,7 @@ pub struct Simulator {
     pub bottom: Bottom,
     pub look: Look,
     pub side: bool,
+    pub expanded: bool,
     pub console: bool,
     pub kit: Kit,
 }
@@ -184,8 +185,9 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look::default(), side: true, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look::default(), side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
+        self.set_view(View::Schematic);
         self.simulator_check_ngspice();
     }
 
@@ -259,6 +261,10 @@ impl State {
                 self.simulator_run();
             }
         }
+    }
+
+    pub fn simulator_expand(&mut self, on: bool) {
+        sim(self).expanded = on;
     }
 
     pub fn simulator_flip(&mut self, panel: Panel) {

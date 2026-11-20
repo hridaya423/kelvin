@@ -35,6 +35,7 @@ static BUTTONS: [Button; 2] = [Button { label: "Find", press: find }, Button { l
 
 pub static FIND_REPLACE: Dialog = Dialog {
     report: "",
+    idle: "",
     title: "Find and Replace",
     command: "schematic.replace_all",
     controls: &CONTROLS,

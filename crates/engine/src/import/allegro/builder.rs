@@ -3,7 +3,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::geom::eda_angle::EdaAngle as GeomAngle;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::stl_unordered_map::StlUnorderedMap;
 use crate::geom::V2;
@@ -12,7 +11,7 @@ use crate::pcb::board::Board;
 use crate::pcb::export::Severity;
 use crate::pcb::trigo::EdaAngle;
 
-use super::block_types::{Block, Data, FontDef, RawBoard};
+use super::block_types::{Block, FontDef, RawBoard};
 use super::layers::{layer_info_display_name, try_layer_from_block, LayerMapper};
 use super::structs::{subclass, layer_class, BoardUnits, LayerInfo};
 use super::walker::WalkNext;
@@ -52,14 +51,6 @@ fn clamp_for_scale(value: f64) -> i32 {
 
 pub fn from_millidegrees(millidegrees: u32) -> EdaAngle {
     EdaAngle(f64::from(millidegrees) / 1000.0)
-}
-
-pub fn to_pcb_angle(angle: GeomAngle) -> EdaAngle {
-    EdaAngle(angle.as_degrees())
-}
-
-pub fn to_geom_angle(angle: EdaAngle) -> GeomAngle {
-    GeomAngle::degrees(angle.0)
 }
 
 macro_rules! data_as {

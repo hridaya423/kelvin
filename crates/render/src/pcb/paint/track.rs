@@ -324,7 +324,7 @@ impl Painter<'_> {
                 self.gal.draw_circle(center, radius);
                 if !self.st.display.printing {
                     let ps = &via.padstack;
-                    let ko = super::pad::post_machining_knockout(board, &ps.front_post_machining, &ps.back_post_machining, current);
+                    let ko = kelvin_engine::pcb::post_machining::post_machining_knockout(board, ps, current);
                     self.draw_post_machining_indicator(center, ko, current.0);
                 }
             }

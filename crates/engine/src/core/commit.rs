@@ -134,6 +134,7 @@ pub struct Commit<'a> {
     pickers: Vec<Picker>,
     outputs: Vec<serde_json::Value>,
     files: Vec<FileOp>,
+    typed: Option<super::typed_items::Typed>,
 }
 
 pub(super) struct Finished {
@@ -145,7 +146,16 @@ pub(super) struct Finished {
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new() }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None }
+    }
+
+    pub(super) fn with_typed(mut self, typed: super::typed_items::Typed) -> Commit<'a> {
+        self.typed = Some(typed);
+        self
+    }
+
+    pub(super) fn typed(&self) -> Option<&super::typed_items::Typed> {
+        self.typed.as_ref()
     }
 
     pub fn project_file(&self) -> Result<&ProjectFile, CommandError> {

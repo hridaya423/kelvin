@@ -253,3 +253,17 @@ Paths, Embedded files.
   (exit 0xC0000409). Start a build when more than 12 GB is free.
 - A test run compiles the engine from the files as they are when its rustc starts, and the app later. Do not edit app
   files that use new engine items while a build runs.
+
+### Preferences (2026-11-20, 07:10, lane shell, written before the code)
+
+The user's task:
+
+- Who: anyone who wants KiCad's behaviour on their desk: mouse buttons, the angle snap, the schematic display, the backup.
+- How often: once when they set up, then rarely; the change must stay for the next session.
+- Shortest path: Preferences > Preferences... (or the palette), pick the page, change, OK. Cancel and Esc leave the files.
+- Pages (this slice): Common (`kicad_common.json`), Mouse and Touchpad (`input.*` of the same file), PCB Editor > Editing Options (`pcbnew.json`), Schematic Editor > Display Options and Editing Options (`eeschema.json`). Every control is a row of a table (`preferences/pages.rs`) with the setting path that it reads and writes; the labels and the groups are KiCad's.
+- States designed: a check box, a list of options (one option stands on, in the accent wash), a number with its unit and a text field; a number that does not read (the field says "Enter a number.", the footer says so, OK is off); OK writes only the files that changed and only outside a headless run or a test (`dialogs::session_only`); the session takes the schematic options at once (`ui.eeschema`).
+- Done in the code: `preferences/` (state, page tables, view, scenes), `Action::OpenPreferences` (`common.SuiteControl.openPreferences`), test `preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_options_to_the_session`.
+- Open: Reset to Mouse Defaults and Reset to Trackpad Defaults; the left-click modifier tables; the sheet colours; Canvas scale and the icon scaling for fonts; Colors, Hotkeys and Origin and Axes pages; the common, PCB and mouse settings change nothing in the tools yet (the tools read their own constants), which is the larger part of the work.
+- Snapshots judged: `D:/kelvin/snaps/sheets/u-preferences.png`, `u-preferences-pcb.png`, `u-preferences-invalid.png`, `v-preferences-mouse.png`, `v-preferences-display.png`. Faults found by looking: the labels of two lists ran together (space below a list now); the text fields were too short for a path (340 px).
+

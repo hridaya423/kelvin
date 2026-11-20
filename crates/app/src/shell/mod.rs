@@ -165,6 +165,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: EeschemaSettings,
+    pub annotate_auto: bool,
 }
 
 pub struct State {
@@ -205,6 +206,7 @@ pub struct State {
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
     pub fields_table: Option<crate::fields_table::FieldsTable>,
     pub board_statistics: Option<crate::board_statistics::BoardStatistics>,
+    pub preferences: Option<crate::preferences::Preferences>,
     pub statistics_options: crate::board_statistics::Options,
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
@@ -308,6 +310,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: EeschemaSettings::default(),
+                annotate_auto: true,
             },
             doc: Document::default(),
             engine: None,
@@ -343,6 +346,7 @@ impl State {
             rule_editor: None,
             fields_table: None,
             board_statistics: None,
+            preferences: None,
             statistics_options: crate::board_statistics::Options::default(),
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
@@ -833,7 +837,8 @@ impl State {
             Action::PlaceGlobalLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::GlobalLabel),
             Action::PlaceHierLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::HierLabel),
             Action::SheetUndoSegment => self.run(Action::Delete),
-            Action::SheetPosture => {}
+            Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
+            Action::AnnotateAuto => self.ui.annotate_auto = !self.ui.annotate_auto,
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
                     Action::LineModeFree => 0,
@@ -998,6 +1003,8 @@ impl State {
             Action::InspectConstraints => self.inspect_constraints(),
             Action::DiffFootprint => self.diff_selected_footprint(),
             Action::BoardStatistics => self.open_board_statistics(),
+            Action::OpenPreferences => self.open_preferences(),
+            Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::HighContrastToggle => self.toggle_high_contrast(),
@@ -1078,7 +1085,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.board_statistics.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.board_statistics.is_some() || s.preferences.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1262,6 +1269,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -1361,6 +1369,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::PushPadSettings);
     }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
+    ("update-pcb", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::pcb::UPDATE_PCB);
+    }),
+    ("update-pcb-report", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::pcb::UPDATE_PCB);
+        (crate::dialogs::pcb::UPDATE_PCB.buttons[0].press)(s);
+    }),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
     ("annotate-messages", |s| {
         sch_dialog_scene(s, Action::Annotate, &[], &[]);
@@ -1414,6 +1431,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-radius", |s| tools::draw_scene(s, "arc", "arc-radius")),
     ("draw-arc", |s| tools::draw_scene(s, "arc", "started")),
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
+    ("draw-dim-aligned", |s| tools::draw_scene(s, "aligned", "started")),
+    ("draw-dim-orthogonal", |s| tools::draw_scene(s, "orthogonal", "started")),
+    ("draw-dim-center", |s| tools::draw_scene(s, "center", "started")),
+    ("draw-dim-radial", |s| tools::draw_scene(s, "radial", "started")),
+    ("draw-dim-aligned-commit", |s| tools::draw_scene(s, "aligned", "commit")),
     ("draw-bezier-control", |s| tools::draw_scene(s, "bezier", "control")),
     ("draw-bezier", |s| tools::draw_scene(s, "bezier", "started")),
     ("draw-bezier-commit", |s| tools::draw_scene(s, "bezier", "commit")),
@@ -1818,6 +1840,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new(">layer");
     }),
+    ("preferences", crate::preferences::scenes::open),
+    ("preferences-mouse", crate::preferences::scenes::mouse),
+    ("preferences-pcb", crate::preferences::scenes::pcb),
+    ("preferences-display", crate::preferences::scenes::display),
+    ("preferences-editing", crate::preferences::scenes::editing),
+    ("preferences-invalid", crate::preferences::scenes::invalid),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("symbol-fields-table", crate::fields_table::scenes::open),
@@ -1839,6 +1867,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("import-non-kicad-refused", import::scenes::refused),
     ("import-non-kicad-unsupported", import::scenes::unsupported),
     ("import-non-kicad-report", import::scenes::report),
+    ("import-non-kicad-done", import::scenes::done),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-empty", export::scenes::empty),

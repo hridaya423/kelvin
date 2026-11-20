@@ -53,6 +53,7 @@ pub struct Button {
 
 pub struct Dialog {
     pub report: &'static str,
+    pub idle: &'static str,
     pub title: &'static str,
     pub command: &'static str,
     pub controls: &'static [Control],
@@ -124,7 +125,7 @@ pub fn remember(s: &mut State) {
     (dialog.closed)(s, &values);
 }
 
-fn session_only() -> bool {
+pub fn session_only() -> bool {
     rune::is_headless() || cfg!(test)
 }
 

@@ -2,7 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
+use std::sync::OnceLock;
+
 use crate::project::env_vars::{versioned_env_var_name, Environment};
+
+use super::substitution::{is_wrl_extension, StepCatalog};
 
 struct SearchPath {
     alias: String,
@@ -12,6 +16,8 @@ struct SearchPath {
 pub struct FilenameResolver {
     environment: Environment,
     paths: Vec<SearchPath>,
+    pub substitute_missing_wrl: bool,
+    catalog: OnceLock<StepCatalog>,
 }
 
 impl FilenameResolver {
@@ -28,7 +34,7 @@ impl FilenameResolver {
             paths.push(SearchPath { alias: name.clone(), path_exp: path_exp.clone() });
             paths.push(SearchPath { alias: format!("${{{name}}}"), path_exp });
         }
-        FilenameResolver { environment, paths }
+        FilenameResolver { environment, paths, substitute_missing_wrl: false, catalog: OnceLock::new() }
     }
 
     fn expand(&self, text: &str) -> String {
@@ -73,6 +79,17 @@ impl FilenameResolver {
         }
         let (alias, rel_path) = split_alias(&tname)?;
         self.find_in_alias(alias, rel_path)
+    }
+
+    pub fn resolve_for_load(&self, file_name: &str, working_path: &str) -> Option<PathBuf> {
+        self.resolve_path(file_name, working_path).or_else(|| {
+            if !self.substitute_missing_wrl || !is_wrl_extension(file_name) {
+                return None;
+            }
+            let project = &self.paths[0].path_exp;
+            let directories: Vec<String> = self.paths.iter().map(|path| path.path_exp.clone()).collect();
+            self.catalog.get_or_init(|| StepCatalog::build(project, &directories)).find_match_for(file_name)
+        })
     }
 
     fn resolve_unexpanded_alias(&self, file_name: &str) -> Option<PathBuf> {
@@ -126,7 +143,7 @@ fn split_alias(file_name: &str) -> Option<(&str, &str)> {
     Some((&file_name[start..tag], &file_name[tag + 1..]))
 }
 
-fn normalize(path: &Path) -> PathBuf {
+pub(super) fn normalize(path: &Path) -> PathBuf {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut out = PathBuf::new();
     for part in absolute.components() {

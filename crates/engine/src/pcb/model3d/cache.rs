@@ -39,6 +39,11 @@ impl ModelCache {
         ModelCache { resolver: FilenameResolver::new(environment, Some(board_dir)), plugins: PluginManager::default(), footprint_libraries, entries: HashMap::new() }
     }
 
+    pub fn substituting_missing_wrl(mut self) -> ModelCache {
+        self.resolver.substitute_missing_wrl = true;
+        self
+    }
+
     pub fn footprint_library_path(&self, footprint: &Footprint) -> String {
         self.footprint_libraries
             .iter()
@@ -52,7 +57,7 @@ impl ModelCache {
     }
 
     pub fn get_model(&mut self, file_name: &str, base_path: &str) -> Option<&S3dModel> {
-        let full = self.resolver.resolve_path(file_name, base_path)?;
+        let full = self.resolver.resolve_for_load(file_name, base_path)?;
         let mod_time = modified(&full);
         let stale = self.entries.get(&full).is_none_or(|entry| entry.mod_time != mod_time);
         if stale {

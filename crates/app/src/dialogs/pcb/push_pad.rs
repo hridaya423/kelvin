@@ -15,6 +15,7 @@ static CONTROLS: [Control; 4] = [
 
 pub static PUSH_PAD: Dialog = Dialog {
     report: "",
+    idle: "",
     title: "Push Pad Properties",
     command: "footprint.push_pad_settings",
     controls: &CONTROLS,

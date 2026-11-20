@@ -1335,6 +1335,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::PushPadSettings);
     }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
+    ("update-pcb", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::pcb::UPDATE_PCB);
+    }),
+    ("update-pcb-report", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::pcb::UPDATE_PCB);
+        (crate::dialogs::pcb::UPDATE_PCB.buttons[0].press)(s);
+    }),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
     ("annotate-messages", |s| {
         sch_dialog_scene(s, Action::Annotate, &[], &[]);

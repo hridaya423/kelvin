@@ -7,6 +7,8 @@ mod board;
 mod clarify;
 mod draw;
 mod draw_dimension;
+mod draw_marks;
+mod draw_table;
 mod pair_card;
 mod via_card;
 mod size_card;
@@ -369,10 +371,12 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "aligned" => draw::Kind::DimAligned,
         "via" => draw::Kind::Via,
         "point" => draw::Kind::Point,
+        "table" => draw::Kind::Table,
         "textbox" => draw::Kind::TextBox,
         "orthogonal" => draw::Kind::DimOrthogonal,
         "center" => draw::Kind::DimCenter,
         "radial" => draw::Kind::DimRadial,
+        "leader" => draw::Kind::DimLeader,
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);

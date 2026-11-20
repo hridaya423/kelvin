@@ -45,6 +45,7 @@ pub fn missing(s: &mut State) {
     opened(s);
     if s.simulator.is_some() {
         sim(s).path = "C:/Spice64/bin/ngspice_con.exe".to_owned();
+        sim(s).path_input = rune::TextEdit::new("C:/Spice64/bin/ngspice_con.exe");
         s.simulator_check_ngspice();
     }
 }

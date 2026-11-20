@@ -209,7 +209,7 @@ fn missing(s: &State, c: &Colors, problem: &str, w: f32, h: f32) -> El {
     let path = TextInput::new(&simulator.path_input)
         .width(None)
         .label("Path of ngspice")
-        .placeholder("Path of the ngspice program, such as C:/Spice64/bin/ngspice_con.exe")
+        .placeholder("Path of ngspice, such as C:/Spice64/bin/ngspice_con.exe")
         .on_edit(|s: &mut State| &mut sim(s).path_input)
         .on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             let enter = ev.key == Key::Enter;

@@ -954,3 +954,37 @@ fn library_tables_filter_the_rows_add_an_existing_library_and_name_the_row_in_er
     assert_eq!(s.library_tables_error_key(), Some((format!("library-row-1-{added}"), format!("library-cell-1-{added}-0"))));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn footprint_properties_shows_the_open_footprint_and_ok_sets_what_the_dialog_holds() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::FootprintProperties);
+    assert!(s.palette.form.is_none(), "the footprint editor is not open");
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_none() {
+        return;
+    }
+    s.run(Action::FootprintProperties);
+    let held = args(&s);
+    assert_eq!(held["document"], json!("footprints:TO-92"));
+    assert_eq!(held["type"], json!("through_hole"));
+    assert_eq!(held["dnp"], json!(false));
+    assert_eq!(held["clearance"], Value::Null);
+    let description = held["description"].as_str().unwrap().to_owned();
+    assert!(!description.is_empty(), "the description of the library footprint is shown");
+    fill(&mut s, "description", &format!("{description} edited"));
+    fill(&mut s, "clearance", "0.2");
+    fill(&mut s, "net_tie_pad_groups", "1, 2; 3");
+    toggle(&mut s, "dnp", true);
+    assert_eq!(args(&s)["net_tie_pad_groups"], json!(["1, 2", "3"]));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let footprint = &s.footprint_editor.board.as_ref().unwrap().footprints[0];
+    assert_eq!(footprint.lib_description, format!("{description} edited"));
+    assert_eq!(footprint.clearance, Some(200_000));
+    assert_ne!(footprint.attributes & kelvin_engine::pcb::footprint::FP_DNP, 0);
+    s.run(Action::FootprintProperties);
+    assert_eq!(args(&s)["dnp"], json!(true), "the dialog reads the footprint again");
+    assert_eq!(args(&s)["clearance"], json!(200_000));
+}

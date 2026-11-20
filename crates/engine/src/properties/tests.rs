@@ -248,3 +248,28 @@ fn a_component_class_reads_the_combined_class_else_the_static_classes_in_name_or
     assert_eq!(get(&with_rules, &ItemRef::Footprint(&footprint), "Component Class"), Ok(Value::Str("A,Rule,b".into())));
     assert_eq!(get(&alone, &ItemRef::Footprint(&Footprint::new()), "Component Class"), Ok(Value::Str(String::new())));
 }
+
+#[test]
+fn the_property_tables_hold_every_function_of_the_board_item_dialogs_and_each_is_writable() {
+    use super::Kind;
+    let wanted: [(Kind, &[&str]); 8] = [
+        (
+            Kind::PcbText,
+            &["Text", "Layer", "Locked", "Knockout", "Keep Upright", "Visible", "Font", "Width", "Height", "Position X", "Position Y", "Orientation", "Thickness", "Bold", "Italic", "Mirrored", "Horizontal Justification", "Vertical Justification"],
+        ),
+        (Kind::PcbTextBox, &["Text", "Locked", "Layer", "Font", "Width", "Height", "Border", "Thickness", "Orientation", "Border Width", "Border Style", "Margin Left", "Margin Top", "Margin Right", "Margin Bottom"]),
+        (Kind::PcbShape, &["Locked", "Corner Radius", "Line Width", "Line Style", "Fill", "Net", "Layer", "Soldermask", "Soldermask Margin Override"]),
+        (Kind::Target, &["Size", "Width", "Shape", "Layer", "Locked"]),
+        (Kind::ReferenceImage, &["Position X", "Position Y", "Associated Layer", "Locked", "Scale"]),
+        (Kind::PcbTable, &["Layer", "Locked", "External Border", "Header Border", "Border Width", "Border Style", "Row Separators", "Cell Separators"]),
+        (Kind::PcbTableCell, &["Text", "Font", "Width", "Height", "Thickness", "Margin Left", "Margin Top", "Margin Right", "Margin Bottom"]),
+        (Kind::Barcode, &["Text", "Locked", "Knockout", "Show Text", "Layer", "Position X", "Position Y", "Width", "Height", "Orientation", "Text Size", "Margin X", "Margin Y", "Barcode Type", "Error Correction"]),
+    ];
+    for (kind, names) in wanted {
+        let listed = super::properties(kind);
+        for name in names {
+            let found = listed.iter().find(|l| l.prop.name == *name).unwrap_or_else(|| panic!("{kind:?} has no {name} property"));
+            assert!(!found.prop.read_only, "{kind:?} {name} is writable");
+        }
+    }
+}

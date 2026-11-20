@@ -138,3 +138,26 @@ fn the_hatched_zone_scene_shows_the_hatch_pattern_and_every_hatch_field_whole() 
         assert!(element.visible[3] >= element.rect[3] - 0.5, "{key} shows {} of {} points", element.visible[3], element.rect[3]);
     }
 }
+
+#[test]
+fn the_rule_area_scene_shows_the_keepouts_and_the_placement_source_whole() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut rt = runtime(WIDTH, 900.0);
+    let scene = super::SCENES.iter().find(|(name, _)| *name == "rule-area-properties-placement").expect("the scene exists").1;
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.manager.shown = false;
+        scene(s);
+    });
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
+    for name in ["name", "keepout_tracks", "keepout_vias", "keepout_pads", "keepout_footprints", "keepout_zone_fills", "placement", "sheet"] {
+        let key = format!("field-{name}");
+        let element = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key.as_str())).unwrap_or_else(|| panic!("{key} is on screen"));
+        assert!(element.visible[3] >= element.rect[3] - 0.5, "{key} shows {} of {} points", element.visible[3], element.rect[3]);
+    }
+}

@@ -125,18 +125,26 @@ pub struct RaySeg2d {
     pub end_minus_start: Sfvec2f,
     pub length: f32,
     pub dir: Sfvec2f,
+    pub inv_dir: Sfvec2f,
     pub dot_end_minus_start: f32,
 }
 
 impl RaySeg2d {
     pub fn new(start: Sfvec2f, end: Sfvec2f) -> RaySeg2d {
         let end_minus_start = sub(end, start);
+        let dir = normalize(end_minus_start);
+        let largest_below_max = f32::from_bits(f32::MAX.to_bits() - 1);
+        let inv_dir = [
+            if dir[0].abs() < f32::EPSILON { largest_below_max } else { 1.0 / dir[0] },
+            if dir[1].abs() < f32::EPSILON { largest_below_max } else { 1.0 / dir[1] },
+        ];
         RaySeg2d {
             start,
             end,
             end_minus_start,
             length: dot(end_minus_start, end_minus_start).sqrt(),
-            dir: normalize(end_minus_start),
+            dir,
+            inv_dir,
             dot_end_minus_start: dot(end_minus_start, end_minus_start),
         }
     }
@@ -171,7 +179,7 @@ impl RaySeg2d {
         !((t1 < 0.0 || t1 > self.length) && (t2 < 0.0 || t2 > self.length))
     }
 
-    fn distance_to_point_squared(&self, point: Sfvec2f) -> f32 {
+    pub fn distance_to_point_squared(&self, point: Sfvec2f) -> f32 {
         let mut p = sub(point, self.start);
         let c1 = dot(p, self.end_minus_start);
         if c1 < f32::EPSILON {

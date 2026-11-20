@@ -195,13 +195,13 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 ## Add Board Characteristics and Add Stackup Table (2026-11-20)
 
 - Port: `DRAWING_TOOL::DrawBoardCharacteristics` and `DrawStackupTable` with `PCB_TABLE::Autosize`. Engine: `core/pcb_table_board.rs` builds both tables (`board.add_board_characteristics`, `board.add_stackup_table`): header cell of four columns, data cells with the board statistics (`compute_board_statistics`) or the stackup layers, column widths and row heights from the text extents plus the margins. `Engine::board_table_preview` gives the same table without a commit. Test: `board_tables_are_sized_to_their_text_and_start_at_the_point`.
-- App: `Kind::Characteristics` and `Kind::StackupTable` (actions `DrawCharacteristics`, `DrawStackupTable`, Place menu, no key in KiCad). The tool shows the cell rectangles of the table at the cursor; one click places the table with its top-left corner there and the tool ends. Units follow the app (mm or mils).
-- Judged: `draw-characteristics`, `draw-stackup` (preview rectangles at the cursor), `characteristics-commit` and `stackup-commit` (live scripts `draw_characteristics_commit.json` and `draw_stackup_commit.json` on the idle scenes: the placed table with its text, history row, toast).
-- Faults left: the preview shows rectangles without the text; the new table is not selected after placing; the unit "inch" is not mapped from the app.
+- App: `Kind::Characteristics` and `Kind::StackupTable` (actions `DrawCharacteristics`, `DrawStackupTable`, Place menu, no key in KiCad). The tool shows the table at the cursor, as KiCad does: the cell text and the borders that the table itself enables (the characteristics table has none, the stackup table has all), in the active layer colour; it draws nothing until the pointer has a position on the canvas. One click places the table with its top-left corner there and the tool ends. Units follow the app (mm or mils).
+- Judged: `draw-characteristics`, `draw-stackup` (the preview with text), `draw-characteristics-idle`, `draw-stackup-idle` (no preview before the pointer is on the canvas), `draw-characteristics-commit`, `draw-stackup-commit` (the placed table with its text, history row, toast).
+- Faults left: the new table is not selected after placing; the unit "inch" is not mapped from the app.
 
 ## Registered scenes for Characteristics and Stackup (2026-11-20)
 
-- `draw-characteristics`, `draw-stackup` (started), `draw-characteristics-idle`, `draw-stackup-idle` (bases for the live scripts).
+- `draw-characteristics`, `draw-stackup` (started), `draw-characteristics-idle`, `draw-stackup-idle` (no preview; bases for the live scripts), `draw-characteristics-commit`, `draw-stackup-commit` (the placed table).
 
 ## Via size keys in the via tool (2026-11-20)
 
@@ -219,3 +219,16 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 ## Registered scenes for Place Reference Images (2026-11-20)
 
 - `draw-image-idle` (the base for the two live scripts).
+
+## Import Graphics (started 2026-11-20 21:58)
+
+- Scope: ledger rows "Import Graphics..." (`pcbnew.InteractiveDrawing.placeImportedGraphics`, `ddImportGraphics`) and "Graphics import (DXF, SVG)" of `08-formats.md`. Nothing exists in the engine. Lane interchange waits for the SVG part (EasyEDA pictures).
+- Plan (engine module `crates/engine/src/import_gfx/`, each file under 1,000 lines):
+  1. `nanosvg/` : port of `thirdparty/nanosvg/nanosvg.cpp` (XML, style, transforms, path, shapes, view box); float32 arithmetic as in the C code.
+  2. `svg.rs` : `SVG_IMPORT_PLUGIN` (shapes to strokes, Bezier segmentation).
+  3. `buffer.rs` : `GRAPHICS_IMPORTER_BUFFER` and `GRAPHICS_IMPORTER` (scale, offset, nested polygons).
+  4. `pcb.rs` : `GRAPHICS_IMPORTER_PCBNEW` and the command `board.import_graphics`.
+  5. `dxf.rs` : `DXF_IMPORT_PLUGIN` over `dxflib_qcad` (later).
+  6. App: the Import Graphics tool (file, scale, layer, place at the cursor).
+- No oracle exists (`kicad-cli` cannot import); tests are on small SVG files whose expected shapes follow from the C code.
+- State: step 1 is done (`import_gfx/nanosvg/`, parser and shapes with float32 semantics, test `nanosvg_tests.rs`). Steps 2 to 6 are not written.

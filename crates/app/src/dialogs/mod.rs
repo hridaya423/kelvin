@@ -28,6 +28,8 @@ pub enum Picker {
     Net(&'static str),
     NetClass(&'static str),
     Font(&'static str),
+    Sheets(&'static str),
+    Groups(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -40,11 +42,12 @@ pub struct Control {
     pub beside: Option<(usize, &'static str)>,
     pub picker: Picker,
     pub source: Option<usize>,
+    pub row: Option<usize>,
 }
 
 impl Control {
     pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
-        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None }
+        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None }
     }
 
     pub const fn help(self, help: &'static str) -> Control {
@@ -61,6 +64,10 @@ impl Control {
 
     pub const fn source(self, copper: usize) -> Control {
         Control { source: Some(copper), ..self }
+    }
+
+    pub const fn row(self, layer: usize) -> Control {
+        Control { row: Some(layer), ..self }
     }
 
     pub const fn beside(self, choice: usize, input: &'static str) -> Control {

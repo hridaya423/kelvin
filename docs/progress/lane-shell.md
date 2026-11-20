@@ -6,6 +6,28 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 22:40, Update and Change Footprints
+
+- New engine command `board.exchange_footprints` and two dialogs (Update Footprints from Library, Change Footprints) with the scope, the eight options, Check all and Uncheck all, and the report. The netlist updater keeps its behaviour through `ExchangeFlags::ALL`.
+- Fixed: Set Teardrops and Remove Unused Pads did not open without a selection.
+- Snapshots judged: `D:/kelvin/snaps/xf1/x-update-footprints-report.png`, `x-update-footprints.png`, `x-change-footprints.png`.
+- Gates: `cargo te` 1,665 passed; `cargo ti` passed; `cargo to` passed (kelvin-app 207 passed); `cargo xtask comments` 0 forbidden. Tag `ok/shell` set.
+- Drive C has 22 to 23 GB free; my build directory is 6.9 GB. I start no build under 21 GB.
+- Not removed: the scratch folder `C:/kelvin-build/tmp-shell` (45 MB, under budget) and stale build output; the removal check of the tool refused my delete command, so I left both.
+- Next: Zone Manager (the engine has `board.auto_assign_priorities` from the merge), remainders of Edit Text, Delete Items and Track and Via properties.
+
+### 2026-11-20 21:30, round 36 corrections
+
+- Merged `dev` (`de37a5b1`). Set Teardrops: the row label "Action" is gone (the section header stays); number fields whose description says percent show `%` (Best length, Best width, Track width limit, and the percent fields of Pad Properties). Snapshot judged: `D:/kelvin/snaps/td3/t-teardrops-specified.png`.
+- Gates on the merged tree: `cargo te` 1,664 passed; `cargo ti` passed; `cargo to` passed (kelvin-app 206 passed); `cargo xtask comments` 0 forbidden.
+
+### 2026-11-20 20:50, Rule Area Properties
+
+- Rule Area Properties is a dialog on `board.edit_zone` now: layers (one row per board layer), keepouts, placement (sheet picker, component class name, group picker), outline display, name, locked. A rule area has an inspector button for it.
+- The property tables of the board item dialogs (text, text box, shape, target, reference image, table, barcode) have a test; their parity rows are done.
+- Snapshots judged: `D:/kelvin/snaps/ra1/r-rule-area-properties.png`, `r-rule-area-properties-placement.png`.
+- Next: Zone Manager, Exchange Footprints, remainders of Edit Text, Delete Items and Track and Via properties.
+
 ### 2026-11-20 20:10, Pad Properties
 
 - A selected pad had no inspector. It has one now (the rows of the property tables) with a Pad properties button; the complete form is the dialog `dialogs/pcb/pad_properties.rs` on the commands `board.set_pad_properties` and `footprint.set_pad_properties`. Judged `D:/kelvin/snaps/pad3/p-pad-properties.png`, `p-inspect-pad.png`. Details: `docs/progress/dialogs-pcb.md`, slice 11.

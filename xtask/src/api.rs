@@ -34,7 +34,7 @@ use kelvin_engine::pcb::write_board;
 use prost::Message;
 use prost_types::Any;
 
-mod common_script;
+pub(crate) mod common_script;
 mod expected;
 
 use expected::{deserialized, footprint_without_render_caches, without_render_caches};

@@ -23,7 +23,7 @@ pub enum Gate {
     Presets,
 }
 
-const FIXTURE_BOARDS: &[&str] = &["idf/idf.kicad_pcb"];
+const FIXTURE_BOARDS: &[&str] = &["idf/idf.kicad_pcb", "items/items.kicad_pcb"];
 
 const COVERAGE_TOLERANCE: f64 = 0.02;
 

@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
+use crate::api::common_script::scratch;
+
 const PIXELS_PER_MM: f64 = 10.0;
 const MATCH_RADIUS: i64 = 2;
 const MIN_AGREEMENT: f64 = 0.95;
@@ -259,8 +261,10 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         eprintln!("{} is missing: build it with `cargo build --release -p kelvin-render --example sch_snap`", snap.display());
         return ExitCode::FAILURE;
     }
-    let script = root.join("raster.ps1");
+    let session = scratch("sch-scene");
+    let script = session.join("raster.ps1");
     let _ = fs::create_dir_all(&root);
+    let _ = fs::create_dir_all(&session);
     if fs::write(&script, RASTER_SCRIPT).is_err() {
         eprintln!("cannot write {}", script.display());
         return ExitCode::FAILURE;
@@ -274,7 +278,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         let case_dir = root.join("cases").join(&name);
         let svg = case_dir.join(file.with_extension("svg").file_name().expect("a file has a name"));
         if !svg.is_file() {
-            let work = root.join("work").join(&name);
+            let work = session.join("work").join(&name);
             let _ = fs::remove_dir_all(&work);
             copy_project(file.parent().expect("a file has a parent"), &work);
             let mut command = Command::new(&cli);
@@ -331,6 +335,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
             if ok { "" } else { "  FAIL" }
         );
     }
+    let _ = fs::remove_dir_all(&session);
     println!("passed {passed}, failed {failed}; agreement >= {MIN_AGREEMENT} within {MATCH_RADIUS} px at {PIXELS_PER_MM} px/mm, largest differing region <= {MAX_REGION_PIXELS} px; diffs under {}", root.join("cases").display());
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

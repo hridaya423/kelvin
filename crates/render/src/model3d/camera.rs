@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 use super::glm::{self, Mat4, Quat, Vec3, IDENTITY};
 
 const DEFAULT_MIN_ZOOM: f32 = 0.020;
-const DEFAULT_MAX_ZOOM: f32 = 2.0;
+pub const DEFAULT_MAX_ZOOM: f32 = 2.0;
 const TRACKBALLSIZE: f64 = 0.8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -240,6 +240,14 @@ pub fn start(s: &mut State, kind: Kind) {
     s.tools.active = Some(Active::Draw(d));
 }
 
+fn ink_layer(s: &State, d: &Draw) -> LayerId {
+    let source = d.source.and_then(|id| {
+        let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+        board.zones.iter().find(|zone| zone.uuid == id).map(|zone| zone.first_layer())
+    });
+    source.and_then(|layer| s.doc.layers.iter().find(|row| i32::from(row.id.0) == layer.0)).map_or(s.doc.active_layer, |row| row.id)
+}
+
 pub(super) fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
     let row = s.doc.layer(s.doc.active_layer)?;
     let base = || line_thickness(s.engine.as_ref().and_then(|e| e.project.as_ref()), PcbLayerId(i32::from(row.id.0)));
@@ -725,7 +733,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let view = |p: V2| editor(s).mirror(s, p);
     let halo = rune::Color { a: 0.7, ..c.ground };
     let Some((_, width)) = layer(s, d) else { return out };
-    let ink = rune::Color { a: 0.8, ..s.layer_color(s.doc.active_layer) };
+    let ink = rune::Color { a: 0.8, ..s.layer_color(ink_layer(s, d)) };
     let stroke = (width as f32 * scale).max(1.0);
     let guide = rune::Color { a: 0.6, ..c.accent };
     let end = d.end;

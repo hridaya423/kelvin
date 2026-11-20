@@ -21,7 +21,7 @@ use crate::pcb::trigo::ANGLE_0;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{altium, cadstar, eagle, easyeda, easyedapro, fabmaster, kicad_legacy, pads, pcad};
+use super::super::{altium, cadstar, eagle, easyeda, easyedapro, fabmaster, geda_pcb, kicad_legacy, pads, pcad};
 use super::render_cache::fill_footprint_render_caches;
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
@@ -104,6 +104,12 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "Fabmaster",
         can_read_board: fabmaster::can_read_board,
         load_board: |path, log| fabmaster::load_board(path, log).map_err(LoadError::Io),
+    },
+    ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "gEDA / Lepton EDA",
+        can_read_board: geda_pcb::can_read_board,
+        load_board: |path, log| geda_pcb::load_board_file(path, log).map_err(LoadError::Io),
     },
     ImportPlugin {
         format: ImportFormat::Pcad,

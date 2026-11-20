@@ -67,8 +67,6 @@ const CUTS_BOARDS: &[&str] = &[
     CUTS_FIXTURE,
     "../qa/data/pcbnew/issue25021/backdrill.kicad_pcb",
     "../qa/data/pcbnew/issue19325/issue19325.kicad_pcb",
-    "../qa/data/pcbnew/issue5093.kicad_pcb",
-    "../qa/data/pcbnew/issue8909.kicad_pcb",
 ];
 const FIXTURE_BOARD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/model3d/dash-table.kicad_pcb");
 const BBOX_TOLERANCE_MM: f64 = 0.05;

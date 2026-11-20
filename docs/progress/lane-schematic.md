@@ -116,6 +116,18 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 06:50, schematic view tools slice 4 (Move and Drag snapping and preview, line modes, strip wrap, rule area keys, Annotate Automatically), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev-next` (`b8b93d97`, no conflict). The numbers of the last gate that passed are in the tag `ok/schematic`; the merged head with this slice takes the tag after its gate.
+Answer to the 06:25 question: KiCad shows "Drag" during G. `TOOLS_HOLDER::PushTool` (common/tool/tools_holder.cpp:57-73) pushes `aEvent.getCommandStr()`, the name of the action that started the tool, and shows `action->GetFriendlyName()`. `SCH_ACTIONS::drag` has the friendly name "Drag" (eeschema/tools/sch_actions.cpp:1554-1562) and `SCH_MOVE_TOOL::Main` calls `PushTool( aEvent )` at sch_move_tool.cpp:747 for move, drag, breakWire and slice alike. The status bar now reads "Drag" for G (`tools::status`, test asserts it).
+1. Move (M) and Drag (G) snap as `EE_GRID_HELPER::BestSnapAnchor` does: the engine query `grid.snap` takes a `skip` list (the moved items do not attract the cursor) and uses the largest grid of the moved items; the move starts from the snapped cursor, so a move is a whole number of grid steps (before, it started from the raw pointer and left items off the grid). Tests: `the_items_that_move_do_not_attract_the_cursor` (engine), `move_carries_the_selected_symbol_alone_and_undo_puts_it_back` (whole grid steps, wires stay).
+2. Drag preview is the engine's `item.drag` for the pointer offset, so the connected wires stretch (`sheet-tool-drag`, judged). Cancel puts the scene back (test).
+3. Line modes: free, 90 and 45 degrees for wire, bus and line (`Draw::follow` is `computeBreakPoint`, including the forced horizontal exit from a sheet pin), actions Free, 90, 45 and Next (Shift+Space), the three with a checked state. Tests: four in `sheet_draw.rs`. Snapshots `sheet-tool-wire-45`, `sheet-tool-wire-free`.
+4. Tool strip: below 1,344 px it sits between the side panels and wraps (note in `sch-edit.md`; judged by the orchestrator at three sizes).
+5. Rule area: Delete Last Point and Close Outline actions. Annotate Automatically toggles whether a placed symbol gets a number (`Ui::annotate_auto`, not yet saved to the settings file: the engine settings struct has no `annotate_panel.automatic`). Tests in `sheet_draw.rs`.
+6. The two drag tests moved by 40 points in the old version; with the snapped start that is 400 mm at the test zoom, so they move by one point now.
+Open for these rows: Move (drop onto a sub-sheet, arrow-key axis lock, construction snap lines), `annotate_panel.automatic` in the settings struct.
+
 ### 2026-11-20 03:20, schematic view tools slice 3 (shape tools, text box, table, rule area, image, directive label, design blocks), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev-next` (`c76354dd`, one conflict in the `mod` list of `shell/mod.rs`, both lines kept). Tag `ok/schematic` was set on `07bef36e` after the gate (comments 0 forbidden, check 0, engine+render+cli tests 0 failures, app 150 passed); the merged head gets the tag after the gate that runs now.

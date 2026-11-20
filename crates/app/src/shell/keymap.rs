@@ -429,6 +429,7 @@ const ROWS: &[Row] = &[
     Row(Action::DrawRuleArea, "pcbnew.InteractiveDrawing.ruleArea", "", "Place", Scope::Board, "mod+shift+k"),
     Row(Action::DrawText, "pcbnew.InteractiveDrawing.text", "", "Place", Scope::Board, "mod+shift+t"),
     Row(Action::DrawArc, "pcbnew.InteractiveDrawing.arc", "", "Place", Scope::Board, "mod+shift+a"),
+    Row(Action::DrawBezier, "pcbnew.InteractiveDrawing.bezier", "", "Place", Scope::Board, "mod+shift+b"),
     Row(Action::DrawArcPosture, "pcbnew.InteractiveDrawing.arcPosture", "", "Place", Scope::Board, "slash"),
     Row(Action::DrawWidthUp, "pcbnew.InteractiveDrawing.incWidth", "", "Place", Scope::Board, "bracketright"),
     Row(Action::DrawWidthDown, "pcbnew.InteractiveDrawing.decWidth", "", "Place", Scope::Board, "bracketleft"),

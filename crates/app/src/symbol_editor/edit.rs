@@ -10,10 +10,17 @@ impl State {
         (!editor.parent.is_empty()).then(|| format!("{name} derives from {}; its drawing is the parent's. Edit {} or flatten {name} first.", editor.parent, editor.parent))
     }
 
+    pub fn synced_pins_on(&self) -> bool {
+        self.symbol_editor.synced_pins.unwrap_or(self.symbol_editor.units > 1 && self.symbol_editor.parent.is_empty())
+    }
+
     pub fn symbol_call(&mut self, command: &str, mut args: Value) -> bool {
         let Some((library, symbol)) = self.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')).map(|(a, b)| (a.to_owned(), b.to_owned())) else { return false };
         args["library"] = json!(library);
         args["symbol"] = json!(symbol);
+        if let Some(synchronized) = self.symbol_editor.synced_pins.filter(|_| matches!(command, "lib_pin.add" | "lib_pin.set" | "lib_pin.repeat" | "lib_item.delete")) {
+            args["synchronized"] = json!(synchronized);
+        }
         match self.apply_symbol_call(command, args) {
             Ok(()) => true,
             Err(reason) => {

@@ -75,6 +75,7 @@ pub struct SymbolEditor {
     pub backgrounds: HashSet<Handle>,
     pub hide_electrical_types: bool,
     pub pin_numbers_forced: bool,
+    pub synced_pins: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

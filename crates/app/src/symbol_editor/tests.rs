@@ -37,6 +37,9 @@ fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
     assert_eq!(s.canvases[crate::shell::SYMBOL].scene.primitive_count(), with_types);
     s.run(crate::shell::keymap::Action::SymbolShowPinNumbers);
     assert!(s.symbol_editor.pin_numbers_forced);
+    let synced = s.synced_pins_on();
+    s.run(crate::shell::keymap::Action::SymbolSyncedPins);
+    assert_eq!(s.synced_pins_on(), !synced);
     s.run(crate::shell::keymap::Action::SymbolNextUnit);
     assert_eq!(s.symbol_editor.unit, 1);
     s.run(crate::shell::keymap::Action::SymbolPreviousUnit);

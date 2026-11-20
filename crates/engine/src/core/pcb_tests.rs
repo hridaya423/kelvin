@@ -1596,7 +1596,7 @@ fn cleanup_graphics_removes_null_and_duplicate_shapes_merges_rectangles_and_join
         line(6, (0.0, 10.0), (10.0, 10.0), "F.SilkS"),
         line(7, (0.0, 0.0), (0.0, 10.0), "F.SilkS"),
         line(8, (0.0, 50.0), (5.0, 50.0), "Edge.Cuts"),
-        line(9, (5.5, 50.0), (10.0, 50.0), "Edge.Cuts"),
+        line(9, (5.5, 50.5), (5.5, 56.0), "Edge.Cuts"),
     ]
     .join("\n");
     let mut engine = board("cleanup-graphics", &items);
@@ -1621,5 +1621,5 @@ fn cleanup_graphics_removes_null_and_duplicate_shapes_merges_rectangles_and_join
     assert!(edge[0].base.end == edge[1].base.start || edge[0].base.start == edge[1].base.end || edge[0].base.end == edge[1].base.end, "the gap of the outline is closed");
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before, "one undo step");
-    assert!(clean(&mut engine, json!({ "tolerance": -1, "fix_board_outlines": true })).output.is_empty() || true);
+    assert!(engine.apply_batch(&[call("board.cleanup_graphics", json!({ "tolerance": -1 }))]).is_err());
 }

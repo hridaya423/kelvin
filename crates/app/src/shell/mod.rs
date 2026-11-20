@@ -1075,6 +1075,7 @@ impl State {
             Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
+            Action::CleanupGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
@@ -1531,6 +1532,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         dialog_scene(s, Action::UpdateFootprints, &[], &[]);
         palette::form::apply(s);
     }),
+    ("cleanup-graphics", |s| dialog_scene(s, Action::CleanupGraphics, &[], &["merge_rects", "delete_redundant"])),
     ("zone-manager", |s| dialog_scene(s, Action::ZoneManager, &[], &[])),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_painter.cpp and eeschema/sch_view.cpp: the schematic painter and the scene of one
 // sheet.
 
-mod bitmaps;
+pub(crate) mod bitmaps;
 mod build;
 mod context;
 mod dangling;
@@ -16,6 +16,7 @@ mod lines;
 mod markers;
 mod nets;
 mod op;
+mod operating;
 mod painter;
 mod pins;
 mod settings;
@@ -34,4 +35,5 @@ pub use highlight::{cross_probe_connection, net_highlights, NetHighlight};
 pub use inputs::{Connectivity, ItemState, LabelNet, NetStyle};
 pub use markers::{ErcMarker, ScreenMarker};
 pub use nets::{SheetNets, sheet_nets};
+pub use operating::{OperatingOverlay, operating_point_overlay};
 pub use settings::{SchRenderSettings, SchematicSettings};

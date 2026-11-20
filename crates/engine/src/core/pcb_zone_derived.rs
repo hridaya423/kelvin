@@ -64,7 +64,7 @@ fn contour(chain: &ShapeLineChain) -> LineChain {
     line
 }
 
-fn unique_zone_name(board: &Board, base: &str) -> String {
+pub(super) fn unique_zone_name(board: &Board, base: &str) -> String {
     let in_use = |name: &str| board.zones.iter().any(|zone| zone.name == name);
     if base.is_empty() || !in_use(base) {
         return base.to_string();

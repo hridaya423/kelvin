@@ -17,10 +17,8 @@ use crate::pcb::units::ki_round;
 use crate::sch::common::KiidPath;
 
 use super::super::design::Design;
-use super::super::pcb_create::load_footprint;
-use super::super::pcb_edit::reset_uuids;
 use super::super::pcb_item::{BoardItem, move_item};
-use super::exchange::{exchange_footprint, fix_up_pads_for_board};
+use super::exchange::{ExchangeFlags, exchange_footprint, fix_up_pads_for_board, load_library_footprint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -225,14 +223,7 @@ impl<'a> Updater<'a> {
     }
 
     fn load_footprint(&self, id: &LibId) -> Option<Footprint> {
-        let footprint = load_footprint(self.design, id).ok()?;
-        let mut item = BoardItem::Footprint(footprint);
-        reset_uuids(&mut item);
-        let BoardItem::Footprint(mut footprint) = item else { unreachable!("the item is a footprint") };
-        for pad in &mut footprint.pads {
-            pad.net = 0;
-        }
-        Some(footprint)
+        load_library_footprint(self.design, id).ok()
     }
 
     fn add_new_footprint(&mut self, component: &Component, id: &LibId) -> Option<Fp> {
@@ -322,7 +313,7 @@ impl<'a> Updater<'a> {
         }
         fix_up_pads_for_board(&mut new, &self.board);
         let Fp::Board(index) = fp else { unreachable!("only a footprint of the board is replaced") };
-        let exchanged = exchange_footprint(&self.board, existing, new);
+        let exchanged = exchange_footprint(&self.board, existing, new, &ExchangeFlags::ALL, &mut false);
         self.exchanged.push((index, exchanged));
         self.report(ReportRow { message: format!("Changed {reference} footprint from '{old_id}' to '{new_id}'."), ..row });
         Some(Fp::Exchanged(self.exchanged.len() - 1))

@@ -293,3 +293,21 @@ fn a_multi_run_runs_each_step_and_combines_the_runs() {
     .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces() {
+    use super::workbook::Workbook;
+    use crate::core::Engine;
+    let tabs = serde_json::json!([
+        { "command": ".tran 1u 10m", "signals": ["V(/out)", "I(R1)"] },
+        { "command": ".ac dec 10 1 1meg", "signals": ["V(/out) (gain)", "V(/out) (phase)"] },
+    ]);
+    let reply = Engine::empty().query("sim.workbook_text", &serde_json::json!({ "tabs": tabs })).unwrap();
+    let mut workbook = Workbook::default();
+    workbook.load(reply["workbook"].as_str().unwrap()).unwrap();
+    let commands: Vec<&str> = workbook.tabs.iter().map(|tab| tab.sim_command.as_str()).collect();
+    assert_eq!(commands, [".tran 1u 10m", ".ac dec 10 1 1meg"]);
+    let names = |index: usize| workbook.tabs[index].plot.as_ref().unwrap().traces.values().map(|trace| trace.display_name()).collect::<Vec<_>>();
+    assert_eq!(names(0), ["I(R1)", "V(/out)"]);
+    assert_eq!(names(1), ["V(/out) (phase)", "V(/out) (gain)"]);
+}

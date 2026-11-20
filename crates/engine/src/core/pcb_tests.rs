@@ -1401,3 +1401,158 @@ fn edit_teardrops_follows_the_dialog_filters_and_values_in_one_undo_step() {
     }
     assert_eq!(engine.design().render(DocId::Board), before);
 }
+
+#[test]
+fn set_pad_properties_applies_the_dialog_values_with_its_checks_in_one_undo_step() {
+    use crate::pcb::layer::{B_CU, B_MASK, F_CU, F_MASK, F_PASTE, Lset};
+    use crate::pcb::pad::PadAttrib;
+    use crate::pcb::padstack::{DrillShape, PadShape};
+    const THROUGH: &str = "cccccccc-0000-4000-8000-000000000081";
+    const SURFACE: &str = "cccccccc-0000-4000-8000-000000000082";
+    let pads = format!(
+        "(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (net \"N2\") (uuid \"{THROUGH}\"))\n\
+         (pad \"2\" smd rect (at 2 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\" \"F.Paste\") (net \"N3\") (uuid \"{SURFACE}\"))"
+    );
+    let mut engine = board("pad-properties", &footprint(&pads));
+    let before = engine.design().render(DocId::Board);
+    let edit = |engine: &mut Engine, id: &str, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([id]);
+        engine.apply_batch(&[call("board.set_pad_properties", args)])
+    };
+    let pad = |engine: &Engine, id: &str| engine.design().pcb().footprints[0].pads.iter().find(|pad| pad.uuid.to_string() == id).unwrap().clone();
+    edit(
+        &mut engine,
+        SURFACE,
+        json!({
+            "shape": "roundrect", "size_x": 2_000_000, "size_y": 1_500_000, "corner_ratio": 25, "number": "7", "net": "N2", "orientation": 90,
+            "clearance": 200_000, "solder_paste_margin_ratio": -10, "zone_connection": "thermal", "spoke_width": 300_000, "teardrops": true, "teardrop_max_length": 1_800_000,
+            "technical_layers": ["F.Mask", "F.Paste", "Eco1.User"], "fabrication_property": "testpoint",
+        }),
+    )
+    .unwrap();
+    let edited = pad(&engine, SURFACE);
+    let props = &edited.padstack.copper_layer(F_CU).shape;
+    assert_eq!((props.shape, props.size, props.round_rect_radius_ratio), (PadShape::RoundRect, V2::new(2_000_000, 1_500_000), 0.25));
+    assert_eq!((edited.number.as_str(), engine.design().pcb().net_name(edited.net), edited.padstack.orientation.degrees()), ("7", "N2", 90.0));
+    assert_eq!((edited.padstack.copper_layer(F_CU).clearance, edited.padstack.solder_paste_margin_ratio, edited.padstack.copper_layer(F_CU).zone_connection), (Some(200_000), Some(-0.1), Some(1)));
+    assert!(edited.teardrop.enabled && edited.teardrop.max_len == 1_800_000);
+    assert!(edited.padstack.layer_set.contains(F_CU) && edited.padstack.layer_set.contains(F_MASK) && edited.padstack.layer_set.contains(F_PASTE) && !edited.padstack.layer_set.contains(B_MASK));
+    edit(&mut engine, SURFACE, json!({ "clearance": null, "copper_layers": "back" })).unwrap();
+    let moved = pad(&engine, SURFACE);
+    assert_eq!((moved.padstack.copper_layer(F_CU).clearance, moved.padstack.layer_set.and(Lset::all_cu()) == Lset::of(&[B_CU])), (None, true));
+    edit(&mut engine, THROUGH, json!({ "hole_shape": "oblong", "hole_x": 1_000_000, "hole_y": 1_600_000, "shape": "oval", "size_y": 2_400_000, "offset_x": 100_000 })).unwrap();
+    let through = pad(&engine, THROUGH);
+    assert_eq!((through.padstack.drill.shape, through.padstack.drill.size, through.padstack.copper_layer(F_CU).shape.offset.x), (DrillShape::Oblong, V2::new(1_000_000, 1_600_000), 100_000));
+    edit(&mut engine, THROUGH, json!({ "type": "npth" })).unwrap();
+    let plain = pad(&engine, THROUGH);
+    assert_eq!((plain.attribute, plain.number.as_str(), plain.net), (PadAttrib::Npth, "", 0), "a pad that is not plated has no number and no net");
+    for (id, bad) in [
+        (SURFACE, json!({ "corner_ratio": 60 })),
+        (SURFACE, json!({ "size_x": 0 })),
+        (SURFACE, json!({ "type": "through_hole" })),
+        (SURFACE, json!({ "net": "N9" })),
+        (SURFACE, json!({ "shape": "trapezoid", "trapezoid_delta": 9_000_000 })),
+        (SURFACE, json!({ "copper_layers": "all" })),
+    ] {
+        assert!(edit(&mut engine, id, bad.clone()).is_err(), "{bad} is refused");
+    }
+    let both = engine.apply_batch(&[call("board.set_pad_properties", json!({ "selection": [THROUGH, SURFACE], "number": "3" }))]);
+    assert!(both.is_err(), "a number is set on one pad at a time");
+    for _ in 0..4 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_unique() {
+    use crate::pcb::layer::{B_CU, F_CU, Lset};
+    use crate::pcb::zone::PlacementSource;
+    let mut engine = board("edit-rule-area", &filled_zone("N3", "F.Cu", 20, "cccccccc-0000-4000-8000-000000000060"));
+    let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
+    for name in ["Keep", "Other"] {
+        engine.apply_batch(&[call("board.add_rule_area", json!({ "layer": "F.Cu", "points": square, "name": name }))]).unwrap();
+    }
+    let before = engine.design().render(DocId::Board);
+    let keepout = engine.design().pcb().zones.iter().find(|zone| zone.name == "Keep").unwrap().uuid.to_string();
+    let edit = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([keepout]);
+        engine.apply_batch(&[call("board.edit_zone", args)])
+    };
+    let area = |engine: &Engine| engine.design().pcb().zones.iter().find(|zone| zone.uuid.to_string() == keepout).unwrap().clone();
+    edit(
+        &mut engine,
+        json!({
+            "layers": ["F.Cu", "B.Cu"], "keepout_tracks": false, "keepout_vias": true, "keepout_pads": false, "keepout_zone_fills": true, "keepout_footprints": true,
+            "placement": "group", "placement_source": "Left", "name": "Other",
+        }),
+    )
+    .unwrap();
+    let edited = area(&engine);
+    assert_eq!(edited.layers, Lset::of(&[F_CU, B_CU]));
+    assert_eq!((edited.do_not_allow_tracks, edited.do_not_allow_vias, edited.do_not_allow_pads, edited.do_not_allow_zone_fills, edited.do_not_allow_footprints), (false, true, false, true, true));
+    assert_eq!((edited.placement_enabled, edited.placement_source_type, edited.placement_source.as_str()), (true, PlacementSource::GroupPlacement, "Left"));
+    assert_eq!(edited.name, "Other_1", "a changed name that is taken is made unique");
+    edit(&mut engine, json!({ "name": "Other_1", "placement": "none" })).unwrap();
+    let cleared = area(&engine);
+    assert_eq!((cleared.name.as_str(), cleared.placement_enabled, cleared.placement_source.as_str(), cleared.placement_source_type), ("Other_1", false, "", PlacementSource::GroupPlacement));
+    assert!(edit(&mut engine, json!({ "layers": [] })).is_err());
+    let copper = engine.design().pcb().zones.iter().find(|zone| !zone.is_rule_area).unwrap().uuid.to_string();
+    let copper_vias = |engine: &Engine| engine.design().pcb().zones.iter().find(|zone| !zone.is_rule_area).unwrap().do_not_allow_vias;
+    let held = copper_vias(&engine);
+    engine.apply_batch(&[call("board.edit_zone", json!({ "selection": [copper], "keepout_vias": !held }))]).unwrap();
+    assert_eq!(copper_vias(&engine), held, "a copper zone ignores the keepout arguments");
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn exchange_footprints_follows_the_dialog_scope_flags_and_report_in_one_undo_step() {
+    let mut engine = project_with_library();
+    let library = engine.design().dir.join("test.pretty");
+    std::fs::write(
+        library.join("C.kicad_mod"),
+        "(footprint \"C\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
+         (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000011\") \
+         (effects (font (size 1 1) (thickness 0.15)))) \
+         (property \"Value\" \"C\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000012\") \
+         (effects (font (size 1 1) (thickness 0.15)))) \
+         (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000013\")) \
+         (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000014\")))",
+    )
+    .unwrap();
+    let run = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
+    run(&mut engine, "board.place_footprint", json!({ "footprint": "Test:R", "at": [5_000_000, 6_000_000] })).unwrap();
+    let id = the_footprint(&engine).uuid.to_string();
+    run(&mut engine, "board.set_footprint_properties", json!({ "selection": [id], "orientation": 90.0, "locked": true, "clearance": 200_000 })).unwrap();
+    let before = engine.design().render(DocId::Board);
+    let pad_id = the_footprint(&engine).pads[0].uuid;
+
+    let kept = run(&mut engine, "board.exchange_footprints", json!({ "mode": "change", "match": "all", "footprint": "Test:C", "reset_clearance_overrides": false })).unwrap();
+    let changed = the_footprint(&engine);
+    assert_eq!((changed.fpid.format().as_str(), changed.uuid.to_string(), changed.pos, changed.locked, changed.orient.degrees()), ("Test:C", id.clone(), V2::new(5_000_000, 6_000_000), true, 90.0));
+    assert_eq!((changed.pads.len(), changed.pads[0].uuid, changed.clearance), (2, pad_id, Some(200_000)), "the first pad keeps its identity, the clearance override stays");
+    assert_eq!(kept.output[0]["report"][0]["severity"], "action");
+    assert_eq!(kept.output[0]["report"][0]["message"].as_str().map(|m| m.contains("from 'Test:R' to 'Test:C'")), Some(true), "{kept:?}");
+
+    run(&mut engine, "board.exchange_footprints", json!({ "mode": "change", "match": "selected", "selection": [id], "footprint": "Test:R" })).unwrap();
+    assert_eq!((the_footprint(&engine).pads.len(), the_footprint(&engine).clearance), (1, None), "the clearance override comes from the library by default");
+
+    let again = run(&mut engine, "board.exchange_footprints", json!({ "mode": "update", "match": "reference", "pattern": "ref*" })).unwrap();
+    assert_eq!(again.output[0]["report"][0]["severity"], "info", "a footprint equal to its library item has no changes: {again:?}");
+    let none = run(&mut engine, "board.exchange_footprints", json!({ "mode": "update", "match": "library_id", "pattern": "Test:Z" })).unwrap();
+    assert!(none.output[0]["report"].as_array().unwrap().is_empty(), "no footprint has that library id");
+    let missing = run(&mut engine, "board.exchange_footprints", json!({ "mode": "change", "match": "all", "footprint": "Test:Z" })).unwrap();
+    assert_eq!(missing.output[0]["report"][0]["severity"], "error");
+    assert_eq!(the_footprint(&engine).fpid.format(), "Test:R", "a missing library footprint changes nothing");
+    assert!(run(&mut engine, "board.exchange_footprints", json!({ "mode": "change", "match": "all", "footprint": "R" })).is_err());
+
+    for _ in 0..3 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+    let _ = std::fs::remove_file(library.join("C.kicad_mod"));
+}

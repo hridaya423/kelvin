@@ -94,7 +94,22 @@ pub fn mirror(shape: &Shape) -> Shape {
         },
         Shape::Polygon { outline, holes } => Shape::Polygon { outline: outline.iter().map(|&p| m(p)).collect(), holes: holes.iter().map(|h| h.iter().map(|&p| m(p)).collect()).collect() },
         Shape::Polyline { points, width } => Shape::Polyline { points: points.iter().map(|&p| m(p)).collect(), width: *width },
-        Shape::Image { .. } => unreachable!("the board painter draws no images"),
+        Shape::Image { min, max, image } => {
+            let (a, b) = (m(*min), m(*max));
+            let mut flipped = image.rgba.clone();
+            for row in flipped.chunks_exact_mut(image.width as usize * 4) {
+                let mut pixels: Vec<[u8; 4]> = row.chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]).collect();
+                pixels.reverse();
+                for (target, pixel) in row.chunks_exact_mut(4).zip(pixels) {
+                    target.copy_from_slice(&pixel);
+                }
+            }
+            Shape::Image {
+                min: V2::new(a.x.min(b.x), a.y),
+                max: V2::new(a.x.max(b.x), b.y),
+                image: std::sync::Arc::new(crate::scene::Image { width: image.width, height: image.height, rgba: flipped }),
+            }
+        }
     }
 }
 

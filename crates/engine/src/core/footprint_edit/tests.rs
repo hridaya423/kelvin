@@ -194,3 +194,20 @@ fn an_opened_footprint_is_not_modified_until_an_edit_and_saves_alone() {
     assert!(!engine.modified().contains(&opened));
     assert_eq!(read(&library.join("R.kicad_mod")).pads.len(), 1);
 }
+
+#[test]
+fn set_pad_properties_edits_pads_of_a_library_footprint_in_one_undo_step_and_keeps_the_library_file_until_save() {
+    use crate::pcb::layer::F_CU;
+    use crate::pcb::padstack::PadShape;
+    let (mut engine, library) = project("pad-properties");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint.set_pad_properties", json!({ "selection": [PAD_1], "shape": "oval", "size_x": 1_800_000, "size_y": 1_000_000, "number": "A", "x": -1_500_000 }));
+    let pad = footprint(&engine, "Test:R").pads[0].clone();
+    assert_eq!((pad.shape(F_CU), pad.size(F_CU), pad.number.as_str(), pad.pos.x), (PadShape::Oval, V2::new(1_800_000, 1_000_000), "A", -1_500_000));
+    assert!(refused(&mut engine, "footprint.set_pad_properties", json!({ "selection": [PAD_1, PAD_2], "number": "3" })).contains("one pad at a time"));
+    assert!(refused(&mut engine, "footprint.set_pad_properties", json!({ "selection": [PAD_1], "net": "N1" })).contains("net"));
+    assert_eq!(read(&library.join("R.kicad_mod")).pads[0].shape(F_CU), PadShape::Rectangle, "the library file changes on save only");
+    engine.undo().unwrap();
+    assert_eq!(footprint(&engine, "Test:R").pads[0].shape(F_CU), PadShape::Rectangle);
+    let _ = std::fs::remove_dir_all(library.parent().unwrap());
+}

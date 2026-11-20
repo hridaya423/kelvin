@@ -50,6 +50,7 @@ pub enum Kind {
     ZoneSimilar,
     Text,
     Barcode,
+    ReferenceImage,
     TextBox,
     DimAligned,
     DimOrthogonal,
@@ -78,6 +79,7 @@ impl Kind {
             Kind::ZoneSimilar => Action::DrawSimilarZone,
             Kind::Text => Action::DrawText,
             Kind::Barcode => Action::DrawBarcode,
+            Kind::ReferenceImage => Action::DrawReferenceImage,
             Kind::TextBox => Action::DrawTextBox,
             Kind::DimAligned => Action::DrawAlignedDimension,
             Kind::DimOrthogonal => Action::DrawOrthogonalDimension,
@@ -97,7 +99,7 @@ impl Kind {
     }
 
     fn fixed_width(self) -> bool {
-        self.dimension() || matches!(self, Kind::Via | Kind::Point | Kind::Table | Kind::TextBox | Kind::Barcode) || self.board_table()
+        self.dimension() || matches!(self, Kind::Via | Kind::Point | Kind::Table | Kind::TextBox | Kind::Barcode | Kind::ReferenceImage) || self.board_table()
     }
 
     fn dimension(self) -> bool {
@@ -122,6 +124,7 @@ impl Kind {
             Kind::ZoneSimilar => "board.add_zone_similar",
             Kind::Text => "board.add_text",
             Kind::Barcode => "board.add_barcode",
+            Kind::ReferenceImage => "board.add_reference_image",
             Kind::TextBox => "board.add_text_box",
             Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader => draw_dimension::command(self),
             Kind::Via => "board.add_via",
@@ -147,6 +150,7 @@ impl Kind {
             Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar => "click the first corner",
             Kind::Text => "click where the text goes",
             Kind::Barcode => "click where the barcode goes",
+            Kind::ReferenceImage => "click where the centre of the image goes",
             Kind::Circle | Kind::Arc => "click the centre",
         }
     }
@@ -390,7 +394,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
                 if via_net_card::close(s) {
                     return;
                 }
-                if draw(s).is_some_and(|draw| matches!(draw.kind, Kind::Text | Kind::Barcode)) {
+                if draw(s).is_some_and(|draw| matches!(draw.kind, Kind::Text | Kind::Barcode | Kind::ReferenceImage)) {
                     place_text(s, tx);
                 } else if draw(s).is_some_and(|draw| draw.kind == Kind::TextBox && draw.started() && draw.end != draw.points[0]) {
                     place_text_box(s, tx);
@@ -406,7 +410,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 
 fn place_text(s: &mut State, tx: &mut Tx) {
     let Some(d) = draw(s) else { return };
-    let (at, command) = (d.end, d.kind.command());
+    let (at, kind, command) = (d.end, d.kind, d.kind.command());
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
     s.open_symbol_form(command, tx);
     if let Some(form) = s.palette.form.as_mut() {
@@ -414,7 +418,7 @@ fn place_text(s: &mut State, tx: &mut Tx) {
         form.fill("layer", &layer);
     }
     crate::shell::palette::form::check(s);
-    tx.focus_when_shown("arg-text".to_owned(), false);
+    tx.focus_when_shown(if kind == Kind::ReferenceImage { "arg-file" } else { "arg-text" }.to_owned(), false);
 }
 
 fn place_text_box(s: &mut State, tx: &mut Tx) {
@@ -482,7 +486,7 @@ fn click(s: &mut State, double: bool) {
         return;
     };
     match kind {
-        Kind::Text | Kind::Barcode | Kind::Via | Kind::Point | Kind::TextBox | Kind::DimLeader | Kind::Characteristics | Kind::StackupTable => {}
+        Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::TextBox | Kind::DimLeader | Kind::Characteristics | Kind::StackupTable => {}
         Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar => {
             if double || end == origin {
                 finish_outline(s);
@@ -704,6 +708,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawSimilarZone => Kind::ZoneSimilar,
         Action::DrawText => Kind::Text,
         Action::DrawBarcode => Kind::Barcode,
+        Action::DrawReferenceImage => Kind::ReferenceImage,
         Action::DrawTextBox => Kind::TextBox,
         _ => return tool_action(s, a),
     };
@@ -774,13 +779,13 @@ pub fn status(s: &State, d: &Draw) -> String {
         (Kind::Bezier, 1) => "click the first control point",
         (Kind::Bezier, 2) => "click the end",
         (Kind::Bezier, _) => "click the second control point · double-click ends",
-        (Kind::Text | Kind::Barcode | Kind::Via | Kind::Point | Kind::Characteristics | Kind::StackupTable, _) => d.kind.first(),
+        (Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::Characteristics | Kind::StackupTable, _) => d.kind.first(),
     };
     if d.kind == Kind::Zone {
         let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.label());
         return format!("{name} · {net} · {next}");
     }
-    if matches!(d.kind, Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Barcode | Kind::Via | Kind::Point | Kind::Table | Kind::TextBox | Kind::Characteristics | Kind::StackupTable) {
+    if matches!(d.kind, Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::Table | Kind::TextBox | Kind::Characteristics | Kind::StackupTable) {
         return format!("{name} · {next}");
     }
     let snap = if d.angle_snap && matches!(d.kind, Kind::Line | Kind::Arc) { " · constrained to H, V, 45" } else { "" };
@@ -874,7 +879,7 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
             shape = shape.line(to_screen(origin), to_screen(end), 1.0, LineCap::Butt, guide);
             strings = vec![dimension_label("r", dx.hypot(dy), units(s), true)];
         }
-        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Barcode | Kind::Via | Kind::Point | Kind::Table | Kind::Characteristics | Kind::StackupTable | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader => return out,
+        Kind::Polygon | Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::Table | Kind::Characteristics | Kind::StackupTable | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader => return out,
         Kind::Bezier => {
             let Some((start, c1, c2, finish)) = bezier_geometry(&d.points, end) else { return out };
             let handle = rune::Color { a: 0.95, ..c.accent };
@@ -965,8 +970,11 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             d.points = vec![at(-14.0, -6.0), at(-2.0, -10.0), at(12.0, -4.0), at(14.0, 8.0)];
             d.end = at(-6.0, 10.0);
         }
-        (_, Kind::Text | Kind::Barcode) => {}
-        (_, Kind::Characteristics | Kind::StackupTable) => d.end = at(-20.0, -12.0),
+        (_, Kind::Text | Kind::Barcode | Kind::ReferenceImage) => {}
+        (_, Kind::Characteristics | Kind::StackupTable) => {
+            d.end = at(-20.0, -12.0);
+            d.cursor = Some((d.end, None));
+        }
         (_, Kind::Via | Kind::Point) => {
             d.cursor = Some((at(8.0, -3.0), None));
             d.end = at(8.0, -3.0);

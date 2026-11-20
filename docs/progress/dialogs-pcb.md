@@ -120,3 +120,38 @@ Who and how often. A designer runs Set Teardrops a few times per board, before t
 - Open: legacy teardrop zones (the command refuses the board; KiCad clears the flag), groups in the selected filter, the dynamic radio labels with existing only (the help says it), the Edit default values link.
 - Zone Properties (same session): Fill now comes before Electrical and Outline, so that the hatch fields show with the hatch pattern chosen at the default window size. KiCad's dialog has no hatch hole ratio field; it is a property in the inspector.
 
+## Slice 11: Pad Properties (2026-11-20)
+
+Who and how often. A footprint designer edits pads all day (number, size, shape, layers, overrides), and a board designer edits a few pads per board (net, zone connection, teardrops). The inspector comes first: a selected pad had no inspector at all (`props::board_items` skipped pads), so the first change is to list pads there; its rows come from the property tables (position, net, orientation, type, shape, number, pin, size, corner radius, hole, fabrication property, copper layers, pad to die, overrides, zone connection, thermal values, backdrill, teardrops). The dialog is the complete form for the functions that have no row: trapezoid delta and axis, chamfered corners, the offset of the shape from the hole, the technical layers, the knockout of a custom pad and the layer choice per pad type.
+
+- `board.set_pad_properties` ports `transferDataToPad` for the normal padstack and the checks of `CheckPad`; `footprint.set_pad_properties` runs the same edit on a library footprint (no net). A call that changes nothing makes no undo step.
+- Percentages round to six decimals of the fraction (`fraction`), so the value the form loads and returns equals the stored ratio.
+- `Commit::modify_changed` skips a change that leaves the item equal. The footprint and zone commands use it, so their forms no longer add an undo step when they return the loaded values. `Commit::modify` keeps KiCad's behaviour (Annotate records every symbol).
+- Open: see the parity row.
+
+
+## Slice 12: Property tables of the board item dialogs (2026-11-20)
+
+- The test `the_property_tables_hold_every_function_of_the_board_item_dialogs_and_each_is_writable` checks that the property tables of text, text box, shape, target, reference image, table, and barcode hold every function of the matching KiCad dialog, and that each property is writable.
+- The inspector replaces those dialogs; the parity rows for Text, Text Box, Shape, Target, Reference Image, Table, and Barcode are done. Table Cell is partial: table cells are not selectable in the inspector.
+
+## Slice 13: Rule Area Properties (2026-11-20)
+
+- Who and how often: a designer sets the keepouts and the placement source of a rule area a few times per board, right after drawing it. The inspector of a rule area already holds the keepout, placement, name and locked rows; the dialog is the complete form with the layers and the outline display.
+- Engine: `board.edit_zone` takes `keepout_tracks`, `keepout_vias`, `keepout_pads`, `keepout_zone_fills`, `keepout_footprints`, `placement` (none, sheet, component_class, group) and `placement_source`. They apply to rule areas only. A changed name is made unique, as KiCad does; an unchanged name stays. Placement none clears the source and keeps the source type.
+- Dialog `dialogs/pcb/rule_area_properties.rs`: every layer of the board has a row (a new `Control::row`), as in KiCad's layer list. The sheet name and the group name have pickers (`Picker::Sheets`, `Picker::Groups`). The component class is a free name.
+- The inspector of a rule area has the button Rule area properties.
+- Tests: `edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_unique`, `the_rule_area_dialog_loads_the_keepouts_and_ok_sets_keepouts_placement_and_layers_in_one_step`, `the_rule_area_scene_shows_the_keepouts_and_the_placement_source_whole`.
+- Snapshots judged: `D:/kelvin/snaps/ra1/r-rule-area-properties.png`, `r-rule-area-properties-placement.png`.
+- Open: a component class picker; the convert-to-rule-area settings (bounding hull or centerline).
+
+## Slice 14: Update and Change Footprints (2026-11-20)
+
+- Who and how often: a designer updates footprints from the library after a library change, and changes a footprint when a part changes package. Both happen a few times per board and need the scope (all, selected, by reference, value or library id) and the reset options, so the dialog is the whole surface; the inspector has no part in it.
+- Engine: `board.exchange_footprints` (mode update or change, the match, the pattern, the new library id, and the eight options of the dialog). `core/sync/exchange.rs` now takes `ExchangeFlags`; the netlist updater passes `ExchangeFlags::ALL`, the former fixed behaviour. The command returns the report rows (info, action, error) like Update PCB.
+- Differences from KiCad: a change with an id that is not `library:name` is an error (KiCad does nothing); the report text has one colon where KiCad prints two (`: : (no changes)`).
+- Dialogs: `dialogs/pcb/exchange_footprints.rs` (two dialogs, modeless with the report panel, Check all and Uncheck all buttons). Update starts with the match all, or the selection when a footprint is selected. Change starts with the reference match.
+- Fix: Set Teardrops and Remove Unused Pads refused to open without a selection (`selection: true`); the selection is optional there, as in KiCad.
+- Tests: `exchange_footprints_follows_the_dialog_scope_flags_and_report_in_one_undo_step`, `the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope_and_flags`.
+- Snapshots judged: `D:/kelvin/snaps/xf1/x-update-footprints-report.png`, `x-update-footprints.png`, `x-change-footprints.png`.
+- Open: the library browse buttons (the id is typed); a test for each text flag with a changed text in the engine test.

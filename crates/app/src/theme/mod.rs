@@ -22,6 +22,7 @@ pub mod radius {
 
 pub mod space {
     pub const EDGE: f32 = 12.0;
+    pub const TOOL_STRIP_TOP: f32 = EDGE + 46.0;
     pub const CONTROL: f32 = 36.0;
     pub const ROW_H: f32 = 28.0;
     pub const ROW_PAD: f32 = 8.0;

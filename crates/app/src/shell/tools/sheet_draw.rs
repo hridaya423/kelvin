@@ -653,9 +653,7 @@ mod tests {
         let before = symbols(&s).len();
         crate::shell::chooser::open(&mut s, false);
         s.chooser.as_mut().unwrap().filter = rune::TextEdit::new("lm358");
-        let started = std::time::Instant::now();
         crate::shell::chooser::search_again(&mut s);
-        eprintln!("chooser search: {:?}", started.elapsed());
         let hit = s.chooser.as_ref().unwrap().hit().cloned().expect("LM358 is in the stock libraries");
         assert!(hit.name.starts_with("LM358"), "{}", hit.lib_id);
         crate::shell::chooser::pick(&mut s, None);
@@ -684,6 +682,37 @@ mod tests {
         assert_eq!(draw(&mut s).map(|d| d.entry), Some(1));
         s.engine_call(Call { command: "bus_entry.add".into(), args: json!({ "document": document, "at": nm(v(152_400, 152_400)), "direction": ENTRIES[1] }) });
         assert_eq!(items(&s).len(), before + 2);
+    }
+
+    #[test]
+    fn drag_moves_the_selected_symbol_with_its_wires_and_undo_puts_them_back() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
+            SchItem::Line(line) => Some((line.start, line.end)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let symbol = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol),
+            _ => None,
+        });
+        let Some(symbol) = symbol else { return };
+        let (before, wires_before) = (symbol.position, wires(&s));
+        s.set_selection([symbol.uuid].into_iter().collect());
+        s.ui.pointer = Some([100.0, 100.0]);
+        s.run(Action::DragKeep);
+        assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::commit(&mut s);
+        let moved = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(other) if other.uuid == symbol.uuid => Some(other.position),
+            _ => None,
+        });
+        assert_ne!(moved, Some(before));
+        assert_ne!(wires(&s), wires_before);
+        s.history_apply(false).unwrap();
+        assert_eq!(wires(&s), wires_before);
     }
 
     #[test]

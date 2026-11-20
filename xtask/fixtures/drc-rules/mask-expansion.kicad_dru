@@ -1,0 +1,5 @@
+# board: xtask/fixtures/drc-rules/boards/mask-expansion.kicad_pcb
+(version 1)
+(rule "wide mask opening"
+	(condition "A.NetName == 'A'")
+	(constraint solder_mask_expansion (opt 0.25mm)))

@@ -589,7 +589,7 @@ pub fn view(s: &State) -> El {
     let face = if shown == Checker::Design && available == Some(true) { face.child(options(s, &k)) } else { face };
     let (detail, inspection) = (selected.map(|v| detail(s, v, &k, c)), inspection(s, &k, c));
     let lower = (detail.is_some() || inspection.is_some())
-        .then(|| col().key("checks-lower").shrink().min_h(160.0).scroll(ScrollSpec { stick_bottom: false }).children(detail).children(inspection));
+        .then(|| col().key("checks-lower").shrink().min_h(160.0).scroll(ScrollSpec { stick_bottom: false }).children(inspection).children(detail));
     surface(c)
         .key("checks")
         .w(super::inspector::WIDTH)

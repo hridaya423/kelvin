@@ -145,3 +145,10 @@ The routing tool of the app runs on the engine's routing steps; it adds no route
 - Feedback: the step answers with what the choice is now, and the app shows it as a toast: "Track 0.4 mm, via net class via". Snapshot `route-width` (script `route_width.json`: X over a pad, W twice) judged: the toast reads, and the head follows the new width.
 - Fault left: "net class via" reads badly next to "Track 0.4 mm"; the wording should say "net class via size". Not changed in this pass.
 - Open: the branch with an empty tool stack and a track or via selection (the keys then widen the selected items by the next list entry), the differential pair list (no diff pair step in the engine), the custom size dialog and the size menu.
+
+### Break Track, finish and continue tests (2026-11-19, after the comment rule)
+
+- Port: `ROUTER_TOOL::breakTrack` and `InlineBreakTrack` over `ROUTER::BreakSegmentOrArc` (already ported in `pns_router`). `RouterTool::break_track(at, item)` finds the segment or arc in the router world, snaps the point to the item (`snapToItem`), splits the item, and the router commits the new node; the step `route.break_track` returns a note when the point lies at an end of the segment, where the split changes nothing. Test: `a_break_splits_a_segment_at_the_pointer_and_undoes_in_one_step`.
+- App: action `BreakTrack` has no key in KiCad, so it has none here (palette and menus). It is enabled when one track segment or arc is selected, and it breaks at the pointer, as the hotkey path of `InlineBreakTrack` does. The context-menu path of KiCad (`GetMenuCursorPos`) needs the tool right-click menu, which is open.
+- Open: the confirmation of KiCad for a locked track, a snapshot of the split, the context menu entry.
+- Tests added for rows that stood at "no test yet": `an_attempt_finish_follows_the_ratsnest_to_the_other_pad_and_commits` (AttemptFinish) and `a_continue_from_the_other_end_commits_the_fixed_part_and_keeps_routing` (ContinueFromEnd). Both rows are done in the ledger.

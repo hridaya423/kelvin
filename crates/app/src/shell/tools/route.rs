@@ -111,6 +111,29 @@ pub fn routable(s: &State, ids: &[Kiid]) -> bool {
     tracks >= 1 || vias == 1
 }
 
+pub fn breakable(s: &State) -> bool {
+    let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return false };
+    let ids: Vec<Kiid> = s.selected.iter().copied().collect();
+    matches!(ids[..], [id] if matches!(board.tracks.iter().find(|t| t.uuid() == id), Some(BoardTrack::Track(_))))
+}
+
+pub fn break_track(s: &mut State) {
+    let Some(point) = s.ui.pointer else { return };
+    if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
+        return;
+    }
+    let ids: Vec<Kiid> = s.selected.iter().copied().collect();
+    let [id] = ids[..] else { return };
+    s.tools.select.cancel();
+    s.tools.active = Some(Active::Route(Route::default()));
+    moved(s, point, Mods::default());
+    let cursor = route(s).and_then(|r| r.cursor).map(|(cursor, _)| cursor);
+    if let Some(cursor) = cursor {
+        step(s, "route.break_track", json!({ "at": self::at(s, cursor), "item": id.to_string() }));
+    }
+    s.tools.active = None;
+}
+
 pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
         return false;
@@ -236,6 +259,10 @@ pub fn action(s: &mut State, a: Action) -> bool {
             if let Some(point) = s.ui.pointer {
                 drag(s, point, a == Action::DragTrackFree);
             }
+            return true;
+        }
+        Action::BreakTrack => {
+            break_track(s);
             return true;
         }
         Action::RoutePlaceVia if !routing => {

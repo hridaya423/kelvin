@@ -109,9 +109,12 @@ fn add_glyph_triangles(compound: &mut ShapeCompound, mut glyph: ShapePolySet) {
 }
 
 pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: &Text) -> ShapeCompound {
-    let base = &text.base;
     let shown = shown_text(board, footprint, text, 0);
-    let rotation = draw_rotation(base, footprint.is_some());
+    let rotation = draw_rotation(&text.base, footprint.is_some());
+    effective_shown_text_shape(&text.base, &shown, rotation)
+}
+
+pub fn effective_shown_text_shape(base: &EdaText, shown: &str, rotation: EdaAngle) -> ShapeCompound {
     let pen_width = base.effective_pen_width();
     let mut compound = ShapeCompound::new();
     let cache = base.render_cache.as_ref().filter(|c| base.is_outline_font() && c.text == shown && c.angle == rotation);
@@ -123,7 +126,7 @@ pub fn effective_text_shape(board: &Board, footprint: Option<&Footprint>, text: 
         return compound;
     }
     let font = get_font(&base.font_name, base.bold, base.italic, &[]);
-    for glyph in font.draw(&shown, base.pos, V2::ZERO, &attributes(base, rotation), &Metrics::DEFAULT) {
+    for glyph in font.draw(shown, base.pos, V2::ZERO, &attributes(base, rotation), &Metrics::DEFAULT) {
         match &glyph {
             Glyph::Stroke(_) => {
                 for segment in glyph.stroke_segments() {

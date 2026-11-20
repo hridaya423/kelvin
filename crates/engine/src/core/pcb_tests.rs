@@ -948,6 +948,24 @@ fn a_locked_group_saves_its_members_locked() {
 }
 
 #[test]
+fn a_group_position_is_the_box_centre_and_setting_it_moves_every_member() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0)].concat();
+    let mut engine = board("group-position", &lines);
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    let group = engine.design().pcb().groups[0].uuid.to_string();
+    let property = |engine: &Engine, name: &str| {
+        let listed = engine.query("item.properties", &json!({ "id": group })).unwrap();
+        listed["properties"].as_array().unwrap().iter().find(|entry| entry["name"] == name).cloned().unwrap()
+    };
+    assert_eq!((property(&engine, "Position X")["value"].clone(), property(&engine, "Position Y")["value"].clone()), (json!(1_000_000), json!(2_000_000)));
+    assert_eq!(property(&engine, "Position X")["writable"], json!(true));
+    engine.apply_batch(&[call("item.set", json!({ "id": group, "property": "Position X", "value": 11_000_000 }))]).unwrap();
+    assert_eq!((line_start(&engine, 1), line_start(&engine, 2)), (V2::new(10_000_000, 0), V2::new(10_000_000, 4_000_000)));
+    engine.undo().unwrap();
+    assert_eq!(line_start(&engine, 1), V2::new(0, 0));
+}
+
+#[test]
 fn locking_a_group_locks_its_members() {
     let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0)].concat();
     let mut engine = board("group-members-lock", &lines);

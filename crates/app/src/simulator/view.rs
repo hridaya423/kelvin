@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
-use super::plot::{plot, trace_color};
+use super::plot::{self, plot, trace_color};
 use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, Tuner, sim};
 use crate::shell::State;
 use crate::shell::chrome::{caps, surface};

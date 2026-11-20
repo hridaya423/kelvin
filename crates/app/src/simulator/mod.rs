@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/sim/simulator_frame.cpp: the simulator window with its command, Run Simulation, the signals that the run offers, the plot of the chosen signals, the console and the netlist.
 
-mod plot;
+pub(crate) mod plot;
 pub mod scenes;
 mod view;
 
@@ -338,7 +338,7 @@ impl State {
     pub fn simulator_tuner_save(&mut self, reference: &str) {
         let Some(tuner) = sim(self).tuners.iter().find(|tuner| tuner.reference == reference).cloned() else { return };
         if let Some(id) = tuner.symbol {
-            self.engine_call(Call { command: "sim.update_tuner_value".into(), args: json!({ "id": id, "value": format!("{}", tuner.value) }) });
+            self.engine_call(Call { command: "sim.update_tuner_value".into(), args: json!({ "id": id.to_string(), "value": format!("{}", tuner.value) }) });
         }
     }
 

@@ -1,0 +1,244 @@
+// Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_fields_table.cpp (PreviewRefresh, GetCurrentBomFmtSettings, OnExport, SetUserBomFmtPresets, rebuildBomFmtPresetsWidget, onFmtChoice): the format, the preview and the file of the Export tab.
+
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::core::Call;
+use kelvin_engine::settings::bom_settings::BomFmtPreset;
+use kelvin_engine::settings::params::ParamValue;
+use rune::TextEdit;
+use serde_json::{Value, json};
+
+use super::presets::Preset;
+use super::{FieldsTable, table};
+use crate::shell::State;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Edit,
+    Export,
+}
+
+pub struct Export {
+    pub presets: Vec<Preset>,
+    pub field: TextEdit,
+    pub string: TextEdit,
+    pub reference: TextEdit,
+    pub range: TextEdit,
+    pub keep_tabs: bool,
+    pub keep_line_breaks: bool,
+    pub output: TextEdit,
+    pub preview: String,
+    pub naming: Option<TextEdit>,
+    pub preset_error: Option<String>,
+    pub opened_with: Option<(Value, String)>,
+}
+
+impl Export {
+    pub fn blank() -> Export {
+        Export {
+            presets: Vec::new(),
+            field: TextEdit::new(""),
+            string: TextEdit::new(""),
+            reference: TextEdit::new(""),
+            range: TextEdit::new(""),
+            keep_tabs: false,
+            keep_line_breaks: false,
+            output: TextEdit::new(""),
+            preview: String::new(),
+            naming: None,
+            preset_error: None,
+            opened_with: None,
+        }
+    }
+
+    pub fn format_json(&self, name: &str) -> Value {
+        json!({
+            "name": name,
+            "field_delimiter": typed(&self.field.text),
+            "string_delimiter": typed(&self.string.text),
+            "ref_delimiter": typed(&self.reference.text),
+            "ref_range_delimiter": typed(&self.range.text),
+            "keep_tabs": self.keep_tabs,
+            "keep_line_breaks": self.keep_line_breaks,
+        })
+    }
+
+    pub fn current_preset(&self) -> Option<usize> {
+        let mine = self.format_json("");
+        let same = |value: &Value| ["field_delimiter", "string_delimiter", "ref_delimiter", "ref_range_delimiter", "keep_tabs", "keep_line_breaks"].iter().all(|key| value[*key] == mine[*key]);
+        self.presets.iter().position(|preset| same(&preset.value))
+    }
+
+    fn fill(&mut self, format: &Value) {
+        let text = |key: &str| TextEdit::new(shown(format[key].as_str().unwrap_or_default()));
+        self.field = text("field_delimiter");
+        self.string = text("string_delimiter");
+        self.reference = text("ref_delimiter");
+        self.range = text("ref_range_delimiter");
+        self.keep_tabs = format["keep_tabs"].as_bool().unwrap_or(false);
+        self.keep_line_breaks = format["keep_line_breaks"].as_bool().unwrap_or(false);
+    }
+}
+
+fn shown(delimiter: &str) -> String {
+    delimiter.replace('\t', "\\t")
+}
+
+fn typed(text: &str) -> String {
+    text.replace("\\t", "\t")
+}
+
+fn listed(saved: &Value) -> Vec<Preset> {
+    let mut presets: Vec<Preset> = BomFmtPreset::built_in_presets().iter().map(|p| Preset { name: p.name.clone(), read_only: true, value: p.to_json() }).collect();
+    for value in saved["bom_fmt_presets"].as_array().into_iter().flatten() {
+        let Some(name) = value["name"].as_str().filter(|name| !presets.iter().any(|p| p.name == *name)) else { continue };
+        presets.push(Preset { name: name.to_owned(), read_only: false, value: value.clone() });
+    }
+    presets.sort_by(|a, b| a.name.cmp(&b.name));
+    presets
+}
+
+impl FieldsTable {
+    pub fn export_view(&self) -> (Value, String) {
+        (self.export.format_json(""), self.export.output.text.clone())
+    }
+}
+
+impl State {
+    pub(super) fn fields_table_load_formats(&mut self) {
+        let saved = self.engine.as_ref().and_then(|engine| engine.query("setup", &json!({ "page": "bom_presets" })).ok()).unwrap_or_default();
+        let t = table(self);
+        t.export.presets = listed(&saved);
+        t.export.fill(&saved["bom_fmt_settings"]);
+        t.export.output = TextEdit::new(saved["bom_export_filename"].as_str().unwrap_or("${PROJECTNAME}.csv"));
+        t.export.opened_with = Some(t.export_view());
+    }
+
+    pub fn fields_table_tab(&mut self, tab: Tab) {
+        let t = table(self);
+        t.cell = None;
+        t.tab = tab;
+        t.status = None;
+        if tab == Tab::Export {
+            self.fields_table_preview();
+        }
+    }
+
+    pub fn fields_table_preview(&mut self) {
+        let Some(t) = self.fields_table.as_ref().filter(|t| t.tab == Tab::Export) else { return };
+        let mut preset = t.preset();
+        preset["include_excluded_from_bom"] = json!(false);
+        let mut args = t.query_args();
+        args["preset"] = preset;
+        args["format"] = t.export.format_json("");
+        let result = self.engine.as_ref().map(|engine| engine.query("symbol.fields_table", &args));
+        let t = table(self);
+        match result {
+            Some(Ok(result)) => t.export.preview = result["export"].as_str().unwrap_or_default().to_owned(),
+            Some(Err(error)) => t.refuse(error.to_string()),
+            None => {}
+        }
+    }
+
+    pub fn fields_table_apply_format(&mut self, name: &str) {
+        let t = table(self);
+        let Some(preset) = t.export.presets.iter().find(|p| p.name == name).cloned() else { return };
+        t.export.fill(&preset.value);
+        t.status = None;
+        self.fields_table_preview();
+    }
+
+    pub fn fields_table_format_begin(&mut self) {
+        let t = table(self);
+        t.export.preset_error = None;
+        let name = t.export.current_preset().and_then(|at| t.export.presets.get(at)).filter(|p| !p.read_only).map(|p| p.name.clone()).unwrap_or_default();
+        let mut edit = TextEdit::new(name);
+        edit.focused = true;
+        edit.set_selection(0, edit.text.len());
+        t.export.naming = Some(edit);
+    }
+
+    pub fn fields_table_format_cancel(&mut self) {
+        let t = table(self);
+        t.export.naming = None;
+        t.export.preset_error = None;
+    }
+
+    pub fn fields_table_format_save(&mut self) {
+        let t = table(self);
+        let Some(name) = t.export.naming.as_ref().map(|edit| edit.text.trim().to_owned()).filter(|name| !name.is_empty()) else { return };
+        if t.export.presets.iter().any(|p| p.read_only && p.name == name) {
+            t.export.preset_error = Some("Default presets cannot be modified. Use a different name.".into());
+            return;
+        }
+        let replaced = t.export.presets.iter().any(|p| p.name == name);
+        let mut list: Vec<Value> = t.export.presets.iter().filter(|p| !p.read_only && p.name != name).map(|p| p.value.clone()).collect();
+        list.push(t.export.format_json(&name));
+        list.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        let text = if replaced { format!("Format preset {name} replaced.") } else { format!("Format preset {name} saved.") };
+        self.fields_table_write_formats(list, text);
+    }
+
+    pub fn fields_table_format_delete(&mut self) {
+        let t = table(self);
+        let Some(preset) = t.export.current_preset().and_then(|at| t.export.presets.get(at)).filter(|p| !p.read_only).cloned() else { return };
+        let list: Vec<Value> = t.export.presets.iter().filter(|p| !p.read_only && p.name != preset.name).map(|p| p.value.clone()).collect();
+        self.fields_table_write_formats(list, format!("Format preset {} deleted.", preset.name));
+    }
+
+    fn fields_table_write_formats(&mut self, list: Vec<Value>, done: String) {
+        let result = self.engine_apply(Call { command: "bom_presets.set".into(), args: json!({ "bom_fmt_presets": list }) });
+        match result {
+            Ok(_) => {
+                let saved = self.engine.as_ref().and_then(|engine| engine.query("setup", &json!({ "page": "bom_presets" })).ok()).unwrap_or_default();
+                let t = table(self);
+                t.export.presets = listed(&saved);
+                t.export.naming = None;
+                t.export.preset_error = None;
+                t.say(done, true);
+            }
+            Err(error) => table(self).refuse(error),
+        }
+    }
+
+    pub fn fields_table_export(&mut self) {
+        let t = table(self);
+        let pattern = t.export.output.text.trim().to_owned();
+        if pattern.is_empty() {
+            t.refuse("No output file specified in Export tab.");
+            return;
+        }
+        let Some(root) = self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref().map(|_| engine.design().file(kelvin_engine::core::DocId::Screen(0)).to_path_buf())) else { return };
+        let project_name = root.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let path = resolved(&pattern.replace("${PROJECTNAME}", &project_name), root.parent().unwrap_or(Path::new("")));
+        self.fields_table_preview();
+        let t = table(self);
+        let text = t.export.preview.clone();
+        if let Some(directory) = path.parent().filter(|directory| !directory.as_os_str().is_empty())
+            && std::fs::create_dir_all(directory).is_err()
+        {
+            t.refuse(format!("Could not open/create path '{}'.", directory.display()));
+            return;
+        }
+        if std::fs::write(&path, text).is_err() {
+            t.refuse(format!("Could not create BOM output '{}'.", path.display()));
+            return;
+        }
+        t.say(format!("Wrote BOM output to '{}'", path.display()), false);
+    }
+
+    pub(super) fn fields_table_persist_export(&mut self) {
+        let Some(t) = self.fields_table.as_ref() else { return };
+        let view = t.export_view();
+        if t.export.opened_with.as_ref().is_none_or(|opened| *opened == view) {
+            return;
+        }
+        let args = json!({ "bom_fmt_settings": view.0, "bom_export_filename": view.1 });
+        let _ = self.engine_apply(Call { command: "bom_presets.set".into(), args });
+    }
+}
+
+fn resolved(path: &str, base: &Path) -> PathBuf {
+    let path = Path::new(path);
+    if path.is_absolute() { path.to_path_buf() } else { base.join(path) }
+}

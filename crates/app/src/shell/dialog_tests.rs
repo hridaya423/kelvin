@@ -397,6 +397,55 @@ fn the_fields_table_applies_saves_and_deletes_bom_presets_and_opens_with_the_vie
 }
 
 #[test]
+fn the_export_tab_previews_the_text_of_its_format_writes_it_and_opens_with_the_format_it_closed_with() {
+    use crate::fields_table::{Tab, table};
+    let Some((directory, mut s)) = project_copy("export") else { return };
+    s.open_fields_table();
+    s.fields_table_tab(Tab::Export);
+    let names = |s: &mut State| table(s).export.presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&mut s), ["CSV", "Semicolons", "TSV"], "the built-in format presets");
+    let header = |s: &mut State| table(s).export.preview.lines().next().unwrap_or_default().to_owned();
+    assert!(header(&mut s).starts_with("\"Reference\",\"Qty\""), "the preview opens as CSV: {}", header(&mut s));
+    assert!(table(&mut s).export.preview.lines().count() > 10, "one line for each row of the table, and the header");
+
+    s.fields_table_apply_format("TSV");
+    assert!(header(&mut s).starts_with("Reference\tQty"), "{}", header(&mut s));
+    assert_eq!(table(&mut s).export.field.text, "\\t", "a tab shows as \\t in the delimiter");
+    table(&mut s).export.field = rune::TextEdit::new(";");
+    s.fields_table_preview();
+    assert!(header(&mut s).starts_with("Reference;Qty"), "{}", header(&mut s));
+    assert_eq!(table(&mut s).export.current_preset(), None, "a delimiter that no preset has leaves a custom format");
+
+    table(&mut s).export.naming = Some(rune::TextEdit::new("CSV"));
+    s.fields_table_format_save();
+    assert!(table(&mut s).export.preset_error.is_some(), "a built-in format preset is not replaced");
+    table(&mut s).export.naming = Some(rune::TextEdit::new("Semi plain"));
+    s.fields_table_format_save();
+    let current = |s: &mut State| table(s).export.current_preset().map(|at| table(s).export.presets[at].name.clone());
+    assert_eq!(current(&mut s).as_deref(), Some("Semi plain"));
+    s.fields_table_format_delete();
+    assert_eq!(names(&mut s), ["CSV", "Semicolons", "TSV"]);
+    s.fields_table_history(false);
+    assert!(names(&mut s).contains(&"Semi plain".to_owned()), "Undo brings the deleted format preset back");
+
+    table(&mut s).export.output = rune::TextEdit::new("");
+    s.fields_table_export();
+    assert_eq!(table(&mut s).status.as_ref().map(|status| status.text.as_str()), Some("No output file specified in Export tab."));
+    let file = directory.join("out").join("bom.txt");
+    table(&mut s).export.output = rune::TextEdit::new(file.to_string_lossy().as_ref());
+    s.fields_table_export();
+    let written = std::fs::read_to_string(&file).expect("Export writes the file and its directory");
+    assert_eq!(written, table(&mut s).export.preview, "the file holds the text of the preview");
+    assert!(table(&mut s).status.as_ref().is_some_and(|status| !status.error && status.text.starts_with("Wrote BOM output to")));
+
+    s.close_fields_table();
+    s.open_fields_table();
+    assert_eq!(table(&mut s).export.field.text, ";", "the table opens with the format that it closed with");
+    assert_eq!(table(&mut s).export.output.text, file.to_string_lossy(), "and with its output file");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_fields_table_edits_down_a_column_by_keyboard_and_adds_renames_and_removes_a_field() {
     use crate::fields_table::{Step, table};
     let Some(mut s) = schematic() else { return };

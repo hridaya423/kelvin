@@ -10,7 +10,7 @@ use super::model::PropValue;
 use super::props::Edit;
 use super::{State, View, open, select_footprints};
 use crate::dialogs::pcb::{CREATE_ARRAY, MOVE_EXACT, OUTSET};
-use crate::dialogs::sch::{ANNOTATE, FIND_REPLACE, INCREMENT};
+use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, FIND_REPLACE, INCREMENT, UPDATE_SYMBOLS};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -894,4 +894,36 @@ fn configure_paths_check_the_rows_and_ok_keeps_only_what_differs_from_the_defaul
     s.configure_paths_select(last);
     s.configure_paths_ok();
     assert!(s.configure_paths.is_none());
+}
+
+#[test]
+fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_needs_the_new_identifier() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
+    let all = args(&s);
+    assert_eq!(all["fields"], json!(["Footprint", "Datasheet", "Description"]));
+    assert_eq!(all["user_fields"], json!(true));
+    assert_eq!(all["reset_text"], json!(true));
+    assert_eq!(all["remove_extra"], json!(false));
+    assert!(all.get("reference").is_none() && all.get("ids").is_none());
+    let everything = footer(&s);
+    choose(&mut s, "scope", "reference");
+    fill(&mut s, "reference", "R*");
+    assert_eq!(args(&s)["reference"], json!("R*"));
+    assert_ne!(footer(&s), everything, "the match narrows the preview");
+    toggle(&mut s, "field_value", true);
+    toggle(&mut s, "user_fields", false);
+    let narrowed = args(&s);
+    assert_eq!(narrowed["fields"], json!(["Value", "Footprint", "Datasheet", "Description"]));
+    assert_eq!(narrowed["user_fields"], json!(false));
+    (UPDATE_SYMBOLS.buttons[0].press)(&mut s);
+    assert_eq!(args(&s)["remove_extra"], json!(true));
+    assert_eq!(args(&s)["reset_custom_power"], json!(true));
+    (UPDATE_SYMBOLS.buttons[1].press)(&mut s);
+    assert_eq!(args(&s)["reset_text"], json!(false));
+
+    crate::dialogs::open(&mut s, &CHANGE_SYMBOLS);
+    assert_eq!(footer(&s), "missing New library identifier");
+    fill(&mut s, "new_lib_id", "Device:R_Small");
+    assert_eq!(args(&s)["new_lib_id"], json!("Device:R_Small"));
 }

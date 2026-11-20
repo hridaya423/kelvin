@@ -90,6 +90,20 @@ pub(super) const ADD_DIMENSION_RADIAL: CommandDef = CommandDef {
     run: add_radial,
 };
 
+pub(super) const ADD_DIMENSION_LEADER: CommandDef = CommandDef {
+    name: "board.add_dimension_leader",
+    title: "Draw a leader",
+    description: "Draws a leader as KiCad's leader tool commits it: an arrow at the start, a line to the end and a text                   beyond the end, on the side of the end that faces away from the start. The text is the argument; it                   is not a measurement. A leader whose start and end are the same point is not valid.",
+    args: &[
+        ArgDef::new("layer", ArgKind::Text, LAYER_DOC).required(),
+        ArgDef::new("start", ArgKind::Point, "The tip of the arrow, [x, y] in nanometres.").required(),
+        ArgDef::new("end", ArgKind::Point, "The end of the line, [x, y] in nanometres.").required(),
+        ArgDef::new("text", ArgKind::Text, "The text of the leader.").default("\"Leader\""),
+    ],
+    kicad_actions: &["pcbnew.InteractiveDrawing.leader"],
+    run: add_leader,
+};
+
 struct MeasurementDefaults {
     units_mode: i32,
     units_format: i32,
@@ -139,7 +153,7 @@ fn arrow_and_offset(project: Option<&Project>) -> (i32, i32) {
 
 fn new_dimension(design: &Design, project: Option<&Project>, layer: PcbLayerId, kind: DimensionKind, origin: V2) -> Dimension {
     let mut dimension = Dimension::new(kind);
-    if !matches!(dimension.kind, DimensionKind::Center) {
+    if !matches!(dimension.kind, DimensionKind::Center | DimensionKind::Leader { .. }) {
         let defaults = measurement_defaults(project);
         dimension.set_units_mode(defaults.units_mode);
         dimension.units_format = defaults.units_format;
@@ -183,7 +197,7 @@ fn height(args: &Args) -> Result<i32, CommandError> {
 }
 
 pub fn dimension_preview(design: &Design, project: Option<&Project>, command: &str, json: &serde_json::Value) -> Result<Dimension, CommandError> {
-    let definition = [ADD_DIMENSION_ALIGNED, ADD_DIMENSION_ORTHOGONAL, ADD_DIMENSION_CENTER, ADD_DIMENSION_RADIAL]
+    let definition = [ADD_DIMENSION_ALIGNED, ADD_DIMENSION_ORTHOGONAL, ADD_DIMENSION_CENTER, ADD_DIMENSION_RADIAL, ADD_DIMENSION_LEADER]
         .into_iter()
         .find(|definition| definition.name == command)
         .ok_or_else(|| CommandError::Refused(format!("{command} is not a dimension command")))?;
@@ -192,6 +206,7 @@ pub fn dimension_preview(design: &Design, project: Option<&Project>, command: &s
         "board.add_dimension_aligned" => build_aligned(design, project, &args),
         "board.add_dimension_orthogonal" => build_orthogonal(design, project, &args),
         "board.add_dimension_center" => build_center(design, project, &args),
+        "board.add_dimension_leader" => build_leader(design, project, &args),
         _ => build_radial(design, project, &args),
     }
 }
@@ -264,6 +279,23 @@ fn build_radial(design: &Design, project: Option<&Project>, args: &Args) -> Resu
     let offset = dimension.arrow_length * 10;
     dimension.text.base.pos = knee + V2::new(if end.x < center.x { -offset } else { offset }, 0);
     set_arrow_direction(&mut dimension, args);
+    dimension.update();
+    Ok(dimension)
+}
+
+fn add_leader(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let dimension = build_leader(commit.design(), commit.project(), args)?;
+    add_dimension(commit, dimension)
+}
+
+fn build_leader(design: &Design, project: Option<&Project>, args: &Args) -> Result<Dimension, CommandError> {
+    let layer = drawing_layer_of(design, args)?;
+    let (start, end) = measured_points(args, "start")?;
+    let mut dimension = new_dimension(design, project, layer, DimensionKind::Leader { text_border: 0 }, start);
+    dimension.end = end;
+    let offset = dimension.arrow_length * 10;
+    dimension.text.base.pos = end + V2::new(if end.x < start.x { -offset } else { offset }, 0);
+    dimension.override_text = Some(args.text("text").to_string());
     dimension.update();
     Ok(dimension)
 }

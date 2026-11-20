@@ -35,7 +35,7 @@ use prost::Message;
 use prost_types::Any;
 
 mod board_edit_script;
-mod common_script;
+pub(crate) mod common_script;
 mod connected_script;
 mod document_script;
 mod expected;

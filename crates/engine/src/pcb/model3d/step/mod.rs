@@ -6,13 +6,14 @@ mod clamp;
 mod colours;
 mod fill;
 mod guard;
+mod unroll;
 
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
 use truck_meshalgo::prelude::*;
-use truck_stepio::r#in::alias::{Curve3D, Surface};
+use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface};
 use truck_stepio::r#in::ruststep::{
     self,
     ast::{EntityInstance, Name, Parameter},
@@ -26,6 +27,7 @@ use assembly::{apply, Placements};
 use clamp::{clamp_curve, clamp_surface};
 use colours::{Colours, Rgb};
 use fill::fill;
+use unroll::{unroll, winds_round};
 use guard::Guard;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -42,6 +44,12 @@ const MINIMUM_TOLERANCE: f64 = 1e-4;
 const RANGE_SLACK: f64 = 4.0;
 const BOUNDARY_LIMIT_PER_TOLERANCE: f64 = 10.0;
 const SEARCH_ITERATIONS: usize = 100;
+const BLOW_UP_DIAMETERS: f64 = 1.0;
+const WRAPPED_LIMIT_PER_TOLERANCE: f64 = 20.0;
+const WRAPPED_SHARE: f64 = 0.02;
+const MINIMUM_WRAPPED_TRIANGLES: usize = 3;
+const EDGE_SAMPLES: u32 = 16;
+const FACE_REACH_RATIO: f64 = 1.2;
 
 pub fn load_step(path: &Path) -> Result<Scene, StepError> {
     let bytes = std::fs::read(path).map_err(|_| StepError::Unreadable)?;
@@ -165,17 +173,63 @@ fn check_finite(shell: &Compressed) -> Result<(), StepError> {
     Ok(())
 }
 
-fn tolerance(shell: &Compressed) -> f64 {
-    let mut low = [f64::MAX; 3];
-    let mut high = [f64::MIN; 3];
-    for vertex in &shell.vertices {
-        for (axis, value) in [vertex.x, vertex.y, vertex.z].into_iter().enumerate() {
-            low[axis] = low[axis].min(value);
-            high[axis] = high[axis].max(value);
-        }
+struct Extent {
+    low: [f64; 3],
+    high: [f64; 3],
+    reach_low: [f64; 3],
+    reach_high: [f64; 3],
+}
+
+fn widen(low: &mut [f64; 3], high: &mut [f64; 3], point: [f64; 3]) {
+    for axis in 0..3 {
+        low[axis] = low[axis].min(point[axis]);
+        high[axis] = high[axis].max(point[axis]);
     }
-    let diameter = (0..3).map(|axis| (high[axis] - low[axis]).powi(2)).sum::<f64>().sqrt();
-    (diameter * TOLERANCE_PER_DIAMETER).max(MINIMUM_TOLERANCE)
+}
+
+impl Extent {
+    fn of(shell: &Compressed, every_edge: bool) -> Extent {
+        let mut low = [f64::MAX; 3];
+        let mut high = [f64::MIN; 3];
+        for vertex in &shell.vertices {
+            widen(&mut low, &mut high, [vertex.x, vertex.y, vertex.z]);
+        }
+        let (mut reach_low, mut reach_high) = (low, high);
+        for edge in shell.edges.iter().filter(|edge| every_edge || edge.vertices.0 == edge.vertices.1) {
+            let (start, end) = edge.curve.range_tuple();
+            for step in 0..=EDGE_SAMPLES {
+                let point = edge.curve.subs(start + (end - start) * f64::from(step) / f64::from(EDGE_SAMPLES));
+                widen(&mut reach_low, &mut reach_high, [point.x, point.y, point.z]);
+            }
+        }
+        Extent { low, high, reach_low, reach_high }
+    }
+
+    fn diameter(&self) -> f64 {
+        (0..3).map(|axis| (self.high[axis] - self.low[axis]).powi(2)).sum::<f64>().sqrt()
+    }
+
+    fn tolerance(&self) -> f64 {
+        (self.diameter() * TOLERANCE_PER_DIAMETER).max(MINIMUM_TOLERANCE)
+    }
+
+    fn reach(&self) -> f64 {
+        (0..3).map(|axis| (self.reach_high[axis] - self.reach_low[axis]).powi(2)).sum::<f64>().sqrt()
+    }
+
+    fn encloses(&self, positions: &[[f64; 3]], slack: f64) -> bool {
+        let (mut low, mut high) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for position in positions {
+            widen(&mut low, &mut high, *position);
+        }
+        let mesh = (0..3).map(|axis| (high[axis] - low[axis]).powi(2)).sum::<f64>().sqrt();
+        mesh <= self.reach() * FACE_REACH_RATIO + slack
+    }
+
+    fn holds(&self, positions: &[[f64; 3]]) -> bool {
+        let margin = self.reach() * BLOW_UP_DIAMETERS;
+        positions.iter().all(|position| (0..3).all(|axis| position[axis] >= self.reach_low[axis] - margin && position[axis] <= self.reach_high[axis] + margin))
+    }
 }
 
 fn project(surface: &Surface, point: Point3, hint: Option<(f64, f64)>) -> Option<(f64, f64)> {
@@ -233,6 +287,26 @@ fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64
     })
 }
 
+fn is_wrapped(surface: &Surface, polygon: &PolygonMesh, limit: f64) -> bool {
+    if matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::Plane(_))) {
+        return false;
+    }
+    let (positions, uvs) = (polygon.positions(), polygon.uv_coords());
+    let (mut wrapped, mut total) = (0usize, 0usize);
+    for triangle in polygon.faces().triangle_iter() {
+        total += 1;
+        let cuts = (0..3).any(|corner| {
+            let (a, b) = (triangle[corner], triangle[(corner + 1) % 3]);
+            let (Some(first), Some(second)) = (a.uv, b.uv) else { return false };
+            let uv = (uvs[first] + uvs[second]) / 2.0;
+            let deviation = surface.subs(uv.x, uv.y).distance(positions[a.pos].midpoint(positions[b.pos]));
+            deviation > limit && deviation > positions[a.pos].distance(positions[b.pos])
+        });
+        wrapped += usize::from(cuts);
+    }
+    wrapped >= MINIMUM_WRAPPED_TRIANGLES && wrapped as f64 > total as f64 * WRAPPED_SHARE
+}
+
 fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHolder>) -> Option<u64> {
     let PlaceHolder::Ref(Name::Entity(id)) = entry else { return None };
     match table.oriented_face.get(id) {
@@ -250,7 +324,8 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
     let Ok(mut whole) = table.to_compressed_shell(shell) else { return Ok(()) };
     clamp_edges(&mut whole);
     check_finite(&whole)?;
-    let tolerance = tolerance(&whole);
+    let extent = Extent::of(&whole, false);
+    let tolerance = extent.tolerance();
     let both_sides = !colours.is_solid(shell_id);
     let matrices = placements.of_shell(shell_id);
     for entry in &shell.cfs_faces {
@@ -261,14 +336,20 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         }
         clamp_edges(&mut piece);
         clamp_surface(&mut piece.faces[0].surface);
-        let (corners, triangles) = if boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
+        let boundary_limit = tolerance * BOUNDARY_LIMIT_PER_TOLERANCE;
+        let meshed = (!winds_round(&piece, tolerance, boundary_limit) && boundary_projects_onto_surface(&piece, tolerance, boundary_limit)).then(|| {
             let polygon = piece.robust_triangulation(tolerance).to_polygon();
+            (!is_wrapped(&piece.faces[0].surface, &polygon, tolerance * WRAPPED_LIMIT_PER_TOLERANCE)).then_some(polygon)
+        });
+        let meshed = meshed.flatten().map(|polygon| {
             let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
             (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
-        } else {
-            let Some(filled) = fill(&piece, tolerance) else { continue };
-            (filled.positions, filled.triangles)
-        };
+        });
+        let face_extent = Extent::of(&piece, true);
+        let inside = |(positions, _): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE);
+        let unrolled = || unroll(&piece, tolerance, boundary_limit).map(|unrolled| (unrolled.positions, unrolled.triangles));
+        let filled = || fill(&piece, tolerance).map(|filled| (filled.positions, filled.triangles));
+        let Some((corners, triangles)) = meshed.filter(inside).or_else(|| unrolled().filter(inside)).or_else(|| filled().filter(inside)) else { continue };
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         let mesh = meshes.mesh(colour);
         for matrix in &matrices {

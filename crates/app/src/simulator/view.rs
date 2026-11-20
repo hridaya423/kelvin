@@ -103,7 +103,11 @@ fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
         .grow(1.0)
         .min_w(0.0);
     let command = if compact { command } else { command.autofocus() };
-    let run = Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run");
+    let run = if simulator.running.is_some() {
+        Button::new("Stop Simulation").variant(ButtonVariant::Danger).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_stop()).build(k).key("sim-stop")
+    } else {
+        Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run")
+    };
     let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
     row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(run)
 }
@@ -287,6 +291,8 @@ fn missing(s: &State, c: &Colors, problem: &str, w: f32, h: f32) -> El {
 fn footer(s: &State, c: &Colors) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let line = match (&simulator.run, &simulator.error) {
+        _ if simulator.running.is_some() => "Running the simulation…".to_owned(),
+        _ if simulator.stopped => "The simulation was stopped.".to_owned(),
         (Some(run), None) => format!("{} · {} plotted", run.command, run.traces.len()),
         _ => String::new(),
     };

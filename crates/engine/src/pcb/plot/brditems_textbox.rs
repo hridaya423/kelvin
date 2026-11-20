@@ -36,7 +36,7 @@ impl BrdItemsPlotter<'_> {
     }
 }
 
-fn textbox_text(board: &Board, textbox: &TextBox) -> Text {
+pub(crate) fn textbox_text(board: &Board, textbox: &TextBox) -> Text {
     let mut text = Text { base: textbox.text.clone(), layer: textbox.layer, knockout: false, locked: textbox.locked, uuid: textbox.uuid };
     text.base.pos = textbox_draw_pos(board, textbox, false);
     text.base.multiline = true;

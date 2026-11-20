@@ -6,7 +6,15 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::geom::vector2d::V2D;
+use crate::geom::V2;
 use crate::sch::common::KiidPath;
+use crate::sch::embedded::EmbeddedFiles;
+use crate::sch::field::Field;
+use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
+use crate::sch::sheet::{Sheet, SheetInstance};
+use crate::sch::transform::sheet_autoplace_fields;
+use crate::font::strings::{escape_string, EscapeContext};
+use crate::sch::bounding_box::DrawingSettings;
 use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::{SchItem, Screen};
@@ -53,8 +61,7 @@ fn find_or_fail(path: &Path) -> Result<SchFile, IoError> {
 }
 
 pub fn can_read_schematic_file(path: &Path) -> bool {
-    let lower = path.to_string_lossy().to_lowercase();
-    if !lower.ends_with(".json") && !lower.ends_with(".zip") {
+    if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json")) {
         return false;
     }
     matches!(read_sch_file(path), Ok(Some(_)))
@@ -185,33 +192,94 @@ pub fn enumerate_symbols(path: &Path) -> Result<Vec<LibSymbol>, IoError> {
     Ok(symbols)
 }
 
-pub fn load_schematic_file(path: &Path) -> Result<Screen, IoError> {
-    let mut screen = Screen::new();
-    let file = find_or_fail(path)?;
-    load_schematic(&file, &mut screen)
-        .map_err(|error| wrap_json_error(error, |what| format!("Error loading schematic '{}': {what}", path.display())))?;
-    let sheet_path = KiidPath(vec![screen.uuid]);
+pub struct LoadedSchematic {
+    pub schematic: Schematic,
+}
+
+fn mils(value: i32) -> i32 {
+    crate::sch::format::mils_to_iu(f64::from(value))
+}
+
+fn set_references(screen: &mut Screen, sheet_path: &KiidPath) {
     for item in &mut screen.items {
         let SchItem::Symbol(symbol) = item else { continue };
-        let Some(instance) = symbol.instance(&sheet_path).cloned() else { continue };
+        let Some(instance) = symbol.instance(sheet_path).cloned() else { continue };
         symbol.field_mut(FieldId::Reference).set_text(&instance.reference);
         symbol.unit = instance.unit;
     }
-    Ok(screen)
 }
 
-fn load_schematic(file: &SchFile, screen: &mut Screen) -> Result<(), IoError> {
-    if !matches!(file.doc_type, DocType::SchematicSheet | DocType::SchematicList) {
-        return Ok(());
+fn new_sub_sheet(title: &str, file_name: &str, page_number: usize) -> Sheet {
+    let mut sheet = Sheet::new();
+    sheet.size = V2::new(mils(500), mils(150));
+    sheet.set_fields(vec![Field::new(FieldId::SheetName, "Sheetname", 0), Field::new(FieldId::SheetFilename, "Sheetfile", 0)]);
+    sheet_autoplace_fields(&mut sheet, &DrawingSettings::default());
+    let position = V2::new(mils(200), mils(200) + (sheet.size.y + mils(200)) * (page_number as i32 - 1));
+    let delta = position - sheet.position;
+    sheet.position = position;
+    for field in &mut sheet.fields {
+        field.text.pos = field.text.pos + delta;
+        match field.id {
+            FieldId::SheetName => field.set_text(title),
+            FieldId::SheetFilename => field.set_text(file_name),
+            _ => {}
+        }
     }
-    let sheets = sheet_documents(&file.json)?;
-    let sheet_count = document_schematics(&file.json)?.map_or(0, |schematics| schematics.len());
-    if sheet_count > 1 {
-        return Err(IoError("EasyEDA Std schematics with more than one sheet are not ported".to_string()));
+    sheet
+}
+
+pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str) -> Result<LoadedSchematic, IoError> {
+    let file = find_or_fail(path)?;
+    let wrap = |error| wrap_json_error(error, |what| format!("Error loading schematic '{}': {what}", path.display()));
+    let mut root = Screen::new();
+    root.root_page = Some("1".to_string());
+    let root_uuid = root.uuid;
+    let root_path = KiidPath(vec![root_uuid]);
+    let mut screens = vec![LoadedScreen { file: project_dir.join(format!("{project_name}.kicad_sch")), screen: root }];
+    let mut sheet_screens = vec![Vec::new()];
+
+    if matches!(file.doc_type, DocType::SchematicSheet | DocType::SchematicList) {
+        let sheets = sheet_documents(&file.json).map_err(wrap)?;
+        let schematic_count = document_schematics(&file.json).map_err(wrap)?.map_or(0, |schematics| schematics.len());
+        let mut parser = SchParser::default();
+        for (index, (sub_doc, data_str_doc)) in sheets.iter().enumerate() {
+            let page_number = index + 1;
+            if schematic_count > 1 {
+                let title = if sub_doc.title.is_empty() { page_number.to_string() } else { sub_doc.title.clone() };
+                let file_name = format!("{}.kicad_sch", escape_string(&title, EscapeContext::Filename));
+                let mut sheet = new_sub_sheet(&title, &file_name, page_number);
+                sheet.instances.push(SheetInstance {
+                    path: root_path.clone(),
+                    page_number: page_number.to_string(),
+                    project_name: String::new(),
+                    variants: Default::default(),
+                });
+                let mut screen = Screen::new();
+                let sheet_path = KiidPath(vec![root_uuid, sheet.uuid]);
+                parser.parse_schematic(&mut screen, &sheet_path, &data_str_doc.shape).map_err(wrap)?;
+                set_references(&mut screen, &sheet_path);
+                sheet_screens[0].push(screens.len());
+                sheet_screens.push(Vec::new());
+                screens.push(LoadedScreen { file: project_dir.join(&file_name), screen });
+                screens[0].screen.items.push(SchItem::Sheet(sheet));
+            } else {
+                parser.parse_schematic(&mut screens[0].screen, &root_path, &data_str_doc.shape).map_err(wrap)?;
+                set_references(&mut screens[0].screen, &root_path);
+            }
+        }
     }
-    let mut parser = SchParser::default();
-    for (_, data_str_doc) in sheets {
-        parser.parse_schematic(screen, &data_str_doc.shape)?;
-    }
-    Ok(())
+
+    let mut schematic = Schematic {
+        screens,
+        top_levels: vec![TopLevel { screen: 0, uuid: root_uuid }],
+        sheet_screens,
+        hierarchy: Vec::new(),
+        project_name: project_name.to_string(),
+        embedded_fonts: false,
+        embedded_files: EmbeddedFiles::default(),
+        errors: Vec::new(),
+        variants: Default::default(),
+    };
+    schematic.refresh_hierarchy();
+    Ok(LoadedSchematic { schematic })
 }

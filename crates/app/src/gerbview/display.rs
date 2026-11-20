@@ -3,6 +3,9 @@
 use std::path::Path;
 use std::process::Command;
 
+use kelvin_engine::drawing_sheet::{PageInfo, PageSizeType};
+use kelvin_engine::geom::V2;
+use kelvin_engine::gerber::IU_PER_MM;
 use kelvin_engine::settings::layer_ids::LAYER_DCODES;
 use kelvin_render::Rgb;
 use kelvin_render::gerber::view_scale;
@@ -12,9 +15,23 @@ use super::super::{GERBER, State, View};
 use super::load::Loaded;
 use super::{GERBER_DRAWLAYERS_COUNT, Highlight, theme, to_rgb};
 
+const MILS_TO_MM: f64 = 0.0254;
+
 pub enum Cleared {
     Layer { slot: usize, file: Loaded },
     All { files: Vec<Loaded>, slots: Vec<Option<usize>>, active: usize },
+}
+
+pub fn page_size_of(a: Action) -> PageSizeType {
+    match a {
+        Action::GerbPageA4 => PageSizeType::A4,
+        Action::GerbPageA3 => PageSizeType::A3,
+        Action::GerbPageA2 => PageSizeType::A2,
+        Action::GerbPageA => PageSizeType::A,
+        Action::GerbPageB => PageSizeType::B,
+        Action::GerbPageC => PageSizeType::C,
+        _ => PageSizeType::Gerber,
+    }
 }
 
 pub fn dcode_color() -> Rgb {
@@ -38,13 +55,36 @@ impl State {
                 g.flip = !g.flip;
                 let flip = g.flip;
                 self.mirror_about_free_middle(flip);
+                self.show_gerbers();
                 self.repaint_gerber_detail();
+                return true;
+            }
+            Action::GerbZoomPage => {
+                if self.gerbview.page_sheet {
+                    self.zoom_to_page();
+                }
+                return true;
+            }
+            Action::GerbPageLimits | Action::GerbBorderTitleBlock | Action::GerbPageFull | Action::GerbPageA4 | Action::GerbPageA3 | Action::GerbPageA2 | Action::GerbPageA | Action::GerbPageB | Action::GerbPageC => {
+                match a {
+                    Action::GerbPageLimits => g.page_limits = !g.page_limits,
+                    Action::GerbBorderTitleBlock => g.page_sheet = !g.page_sheet,
+                    size => g.page_size = page_size_of(size),
+                }
+                self.show_gerbers();
                 return true;
             }
             _ => return false,
         }
         self.rebuild_gerbers();
         true
+    }
+
+    fn zoom_to_page(&mut self) {
+        let page = PageInfo::standard(self.gerbview.page_size, false);
+        let iu = |mils: f64| (mils * IU_PER_MM * MILS_TO_MM).round() as i32;
+        let insets = self.panel_insets(View::Gerber);
+        self.canvases[GERBER].fit(V2::ZERO, V2::new(iu(page.width_mils), iu(page.height_mils)), insets);
     }
 
     fn mirror_about_free_middle(&mut self, mirror: bool) {
@@ -76,6 +116,9 @@ impl State {
             Action::GerbForceOpacity => g.force_opacity,
             Action::GerbXor => g.xor,
             Action::GerbFlipView => g.flip,
+            Action::GerbPageLimits => g.page_limits,
+            Action::GerbBorderTitleBlock => g.page_sheet,
+            Action::GerbPageFull | Action::GerbPageA4 | Action::GerbPageA3 | Action::GerbPageA2 | Action::GerbPageA | Action::GerbPageB | Action::GerbPageC => g.page_size == page_size_of(a),
             Action::GerbToggleLayers => self.ui.layers_open,
             _ => return None,
         })

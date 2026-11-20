@@ -221,6 +221,21 @@ pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
     sheet_draw::start(s, kind);
 }
 
+pub fn start_drag(s: &mut State) {
+    if s.ui.view == View::Schematic {
+        start_move(s);
+        edit::keep_connections(s);
+    }
+}
+
+pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
+    sheet_draw::start_placing(s, lib_id, power);
+}
+
+pub fn sheet_draw_scene_cursor(s: &mut State, at: (i32, i32)) {
+    sheet_draw::put_cursor(s, V2::new(at.0, at.1));
+}
+
 pub fn sheet_draw_action(s: &mut State, a: Action) -> bool {
     sheet_draw::action(s, a)
 }
@@ -268,6 +283,9 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         "line" => draw::Kind::Line,
         "rectangle" => draw::Kind::Rectangle,
         "circle" => draw::Kind::Circle,
+        "polygon" => draw::Kind::Polygon,
+        "zone" => draw::Kind::Zone,
+        "rule-area" => draw::Kind::RuleArea,
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);
@@ -287,6 +305,10 @@ pub fn routing(s: &State) -> bool {
 
 pub fn routing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Route(_)))
+}
+
+pub fn breakable_track(s: &State) -> bool {
+    route::breakable(s)
 }
 
 pub fn route_action(s: &mut State, a: Action) -> bool {

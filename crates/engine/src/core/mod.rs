@@ -2,6 +2,7 @@ pub mod args;
 pub mod calc;
 pub mod checks;
 mod inspection;
+mod sch_inspection;
 pub mod commands;
 pub mod commit;
 mod design_block;
@@ -102,6 +103,8 @@ mod pcb_connectivity_tests;
 mod pcb_vrml_tests;
 #[cfg(test)]
 mod checks_tests;
+#[cfg(test)]
+mod inspection_tests;
 #[cfg(test)]
 mod pcb_snap_tests;
 #[cfg(test)]

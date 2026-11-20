@@ -32,6 +32,7 @@ pub(crate) mod palette;
 mod pcb;
 mod probe;
 mod props;
+mod chooser;
 mod sheet_strip;
 mod sheets;
 mod stage;
@@ -194,6 +195,7 @@ pub struct State {
     pub gerbview: gerbview::Gerbview,
     pub footprint_editor: footprint_editor::FootprintEditor,
     pub symbol_editor: symbol_editor::SymbolEditor,
+    pub chooser: Option<chooser::Chooser>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
@@ -320,6 +322,7 @@ impl State {
             gerbview: gerbview::Gerbview::default(),
             footprint_editor: footprint_editor::FootprintEditor::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
+            chooser: None,
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
@@ -779,11 +782,20 @@ impl State {
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
             Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
+            Action::SymbolRectangle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Rectangle),
+            Action::SymbolCircle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Circle),
+            Action::SymbolArc if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Arc),
             Action::SymbolRectangle => tools::start_symbol_draw(self, tools::SymbolDrawKind::Rectangle),
             Action::SymbolCircle => tools::start_symbol_draw(self, tools::SymbolDrawKind::Circle),
             Action::SymbolArc => tools::start_symbol_draw(self, tools::SymbolDrawKind::Arc),
             Action::SymbolLines => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polyline),
             Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
+            Action::DragKeep => tools::start_drag(self),
+            Action::PlaceSymbol => chooser::open(self, false),
+            Action::PlaceSchText => tools::start_sheet_draw(self, tools::SheetDrawKind::Text),
+            Action::DrawSheet => tools::start_sheet_draw(self, tools::SheetDrawKind::Sheet),
+            Action::PlaceBusEntry => tools::start_sheet_draw(self, tools::SheetDrawKind::BusEntry),
+            Action::PlacePower => chooser::open(self, true),
             Action::DrawWires => tools::start_sheet_draw(self, tools::SheetDrawKind::Wire),
             Action::DrawBuses => tools::start_sheet_draw(self, tools::SheetDrawKind::Bus),
             Action::DrawGraphicLines => tools::start_sheet_draw(self, tools::SheetDrawKind::Line),
@@ -940,6 +952,10 @@ impl State {
                 self.toast("Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()), false);
             }
             Action::RunDrc => self.run_drc(),
+            Action::InspectClearance => self.inspect_clearance(),
+            Action::InspectConstraints => self.inspect_constraints(),
+            Action::DiffFootprint => self.diff_selected_footprint(),
+            Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::HighContrastToggle => self.toggle_high_contrast(),
             Action::HighContrastCycle => self.cycle_high_contrast(),
@@ -1190,6 +1206,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(tools::layer(s))
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+        .children(chooser::view(s, window_h))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
@@ -1338,6 +1355,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-radius", |s| tools::draw_scene(s, "arc", "arc-radius")),
     ("draw-arc", |s| tools::draw_scene(s, "arc", "started")),
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
+    ("draw-polygon", |s| tools::draw_scene(s, "polygon", "started")),
+    ("draw-polygon-commit", |s| tools::draw_scene(s, "polygon", "commit")),
+    ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
+    ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
+    ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),
     ("technical", |s| {
         s.ui.view = View::Board;
         s.ui.technical_open = true;
@@ -1374,6 +1396,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-detail", |s| checks::scene(s, "detail")),
     ("checks-comment", |s| checks::scene(s, "comment")),
     ("checks-excluded", |s| checks::scene(s, "excluded")),
+    ("checks-inspect-violation", |s| checks::scene(s, "inspect-violation")),
+    ("checks-inspect-clearance", |s| checks::scene(s, "inspect-clearance")),
+    ("checks-inspect-constraints", |s| checks::scene(s, "inspect-constraints")),
+    ("checks-inspect-diff", |s| checks::scene(s, "inspect-diff")),
+    ("checks-inspect-symbol", |s| checks::scene(s, "inspect-symbol")),
+    ("checks-inspect-empty", |s| checks::scene(s, "inspect-empty")),
     ("checks-menu", |s| checks::scene(s, "menu")),
     ("checks-drc", |s| checks::scene(s, "drc")),
     ("palette-recent", palette::scenes::recent),
@@ -1498,6 +1526,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Schematic);
     }),
     ("sheet-plain", |s| s.set_view(View::Schematic)),
+    ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
+    ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
+    ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
+    ("sheet-chooser-power", |s| chooser::scene(s, "power gnd", true)),
+    ("sheet-tool-symbol", |s| chooser::place_scene(s, "Device:R", (1_905_000, 1_397_000))),
+    ("sheet-tool-rectangle", |s| sheet_tool(s, tools::SheetDrawKind::Rectangle, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-circle", |s| sheet_tool(s, tools::SheetDrawKind::Circle, &[(1_270_000, 1_016_000)], (1_524_000, 1_270_000), false)),
+    ("sheet-tool-arc", |s| sheet_tool(s, tools::SheetDrawKind::Arc, &[(1_270_000, 1_016_000), (1_524_000, 889_000)], (1_778_000, 1_016_000), false)),
+    ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), true)),
     ("sheet-tool-wire-bent", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000), (1_905_000, 1_397_000)], (2_286_000, 1_905_000), false)),
@@ -1640,6 +1678,50 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::GerbDcodeDisplay);
         s.run(Action::Palette);
         s.ui.query = TextEdit::new(">sketch");
+    }),
+    ("gerber-page-limits", |s| s.run(Action::GerbPageLimits)),
+    ("gerber-page-sheet", |s| s.run(Action::GerbBorderTitleBlock)),
+    ("gerber-page-both", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+    }),
+    ("gerber-page-zoom", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbZoomPage);
+    }),
+    ("gerber-page-a4", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+        s.run(Action::GerbZoomPage);
+    }),
+    ("gerber-page-a3", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageA3);
+        s.run(Action::GerbZoomPage);
+    }),
+    ("gerber-page-flip", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+        s.run(Action::GerbFlipView);
+        s.run(Action::GerbZoomPage);
+    }),
+    ("gerber-page-needs-sheet", |s| {
+        s.run(Action::Palette);
+        s.ui.query = TextEdit::new(">zoom to page");
+    }),
+    ("gerber-page-kicad", |s| {
+        s.run(Action::CycleLayerColors);
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::GerbPageLimits);
+        s.run(Action::GerbPageA4);
+        s.run(Action::GerbZoomPage);
+    }),
+    ("gerber-page-palette", |s| {
+        s.run(Action::GerbBorderTitleBlock);
+        s.run(Action::Palette);
+        s.ui.query = TextEdit::new(">page");
     }),
     ("gerber-opacity", |s| s.run(Action::GerbForceOpacity)),
     ("gerber-kicad", |s| s.run(Action::CycleLayerColors)),

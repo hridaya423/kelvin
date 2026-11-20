@@ -70,7 +70,7 @@ fn inherit(out: &mut LibSymbol, derived: &LibSymbol) {
     }
 }
 
-fn shape_cmp(a: &Shape, b: &Shape) -> Ordering {
+pub(super) fn shape_cmp(a: &Shape, b: &Shape) -> Ordering {
     a.unit
         .cmp(&b.unit)
         .then(a.body_style.cmp(&b.body_style))
@@ -80,7 +80,7 @@ fn shape_cmp(a: &Shape, b: &Shape) -> Ordering {
         .then_with(|| a.compare_geometry(b))
 }
 
-fn shape_set(symbol: &LibSymbol) -> Vec<&Shape> {
+pub(super) fn shape_set(symbol: &LibSymbol) -> Vec<&Shape> {
     let mut set: Vec<&Shape> = Vec::new();
     for item in &symbol.items {
         let LibItem::Shape(shape) = item else { continue };
@@ -92,14 +92,14 @@ fn shape_set(symbol: &LibSymbol) -> Vec<&Shape> {
     set
 }
 
-fn pins(symbol: &LibSymbol) -> impl Iterator<Item = &Pin> {
+pub(super) fn pins(symbol: &LibSymbol) -> impl Iterator<Item = &Pin> {
     symbol.items.iter().filter_map(|item| match item {
         LibItem::Pin(pin) => Some(pin),
         _ => None,
     })
 }
 
-fn get_pin<'s>(symbol: &'s LibSymbol, number: &str, unit: i32, body_style: i32) -> Option<&'s Pin> {
+pub(super) fn get_pin<'s>(symbol: &'s LibSymbol, number: &str, unit: i32, body_style: i32) -> Option<&'s Pin> {
     pins(symbol).find(|pin| {
         (unit == 0 || pin.unit == 0 || pin.unit == unit)
             && (body_style == 0 || pin.body_style == 0 || pin.body_style == body_style)
@@ -107,7 +107,7 @@ fn get_pin<'s>(symbol: &'s LibSymbol, number: &str, unit: i32, body_style: i32) 
     })
 }
 
-fn matching_field<'s>(symbol: &'s LibSymbol, field: &Field) -> Option<&'s Field> {
+pub(super) fn matching_field<'s>(symbol: &'s LibSymbol, field: &Field) -> Option<&'s Field> {
     if field.id.is_mandatory() { symbol.field(field.id) } else { symbol.field_by_name(&field.display_name()) }
 }
 

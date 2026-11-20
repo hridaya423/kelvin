@@ -167,6 +167,7 @@ pub struct Menu {
     pub at: [f32; 2],
     pub rows: Vec<Row>,
     pub open: Option<usize>,
+    pub clear: Option<[f32; 4]>,
 }
 
 pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
@@ -242,7 +243,7 @@ pub fn rows(s: &State) -> Vec<Row> {
 
 pub fn open(s: &mut State, at: [f32; 2]) {
     let rows = rows(s);
-    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None });
+    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, clear: None });
 }
 
 fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
@@ -342,12 +343,25 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
         .children(items)
 }
 
+fn placement(menu: &Menu, window: [f32; 2], w: f32, h: f32) -> [f32; 2] {
+    const GAP: f32 = 6.0;
+    let Some([left, top, right, bottom]) = menu.clear else { return menu.at };
+    let fits_right = right + GAP + w <= window[0] - space::EDGE;
+    let fits_left = left - GAP - w >= space::EDGE;
+    if fits_right || fits_left {
+        return [if fits_right { right + GAP } else { left - GAP - w }, top];
+    }
+    let below = bottom + GAP;
+    [menu.at[0], if below + h <= window[1] - space::EDGE { below } else { top - GAP - h }]
+}
+
 pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
     let menu = s.palette.menu.as_ref()?;
     let h = height(&menu.rows);
     let menu_width = width(&menu.rows);
-    let x = menu.at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
-    let y = menu.at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
+    let at = placement(menu, window, menu_width, h);
+    let x = at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
+    let y = at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
     let main = sheet(s, "context-menu".into(), &menu.rows, menu.open).pin(Some(x), Some(y), None, None);
     let sub = menu.open.and_then(|i| match &menu.rows[i] {
         Row::Submenu { rows, .. } => {
@@ -383,5 +397,18 @@ mod tests {
         }
         let orders: Vec<i32> = entries.iter().map(|e| e.order).collect();
         assert_eq!(orders, vec![1, 1, 2, 4, 150, 1000]);
+    }
+
+    #[test]
+    fn a_menu_that_acts_on_an_item_opens_beside_it_or_else_above_or_below() {
+        let menu = |clear: [f32; 4]| Menu { at: [clear[0], clear[3]], rows: Vec::new(), open: None, clear: Some(clear) };
+        let row = [1130.0, 170.0, 1426.0, 194.0];
+        assert_eq!(placement(&menu(row), [1440.0, 900.0], 240.0, 300.0), [1130.0 - 6.0 - 240.0, 170.0]);
+        let left = [20.0, 170.0, 316.0, 194.0];
+        assert_eq!(placement(&menu(left), [1440.0, 900.0], 240.0, 300.0), [316.0 + 6.0, 170.0]);
+        let narrow = [4.0, 600.0, 300.0, 624.0];
+        assert_eq!(placement(&menu(narrow), [320.0, 900.0], 240.0, 300.0), [4.0, 600.0 - 6.0 - 300.0]);
+        let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, clear: None };
+        assert_eq!(placement(&plain, [1440.0, 900.0], 240.0, 300.0), [10.0, 20.0]);
     }
 }

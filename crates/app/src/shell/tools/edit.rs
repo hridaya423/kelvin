@@ -30,6 +30,7 @@ pub struct Move {
     hover: bool,
     snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
+    keep_connections: bool,
 }
 
 pub fn grips(s: &State, point: [f32; 2]) -> bool {
@@ -89,7 +90,14 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
         hover,
         snapper: Snapper::default(),
         cursor: None,
+        keep_connections: false,
     }));
+}
+
+pub fn keep_connections(s: &mut State) {
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.keep_connections = true;
+    }
 }
 
 fn drag_origin(s: &State, handles: &[Handle], moving: &HashSet<Kiid>, mouse: V2) -> V2 {
@@ -169,7 +177,11 @@ pub(super) fn commit(s: &mut State) {
             s.symbol_edit_parts("lib_item.move", &m.ids, json!({ "dx": dx, "dy": dy }));
         } else {
             let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
-            let command = if s.ui.view == View::Footprint { "footprint_item.move" } else { "item.move" };
+            let command = match (s.ui.view, m.keep_connections) {
+                (View::Footprint, _) => "footprint_item.move",
+                (View::Schematic, true) => "item.drag",
+                _ => "item.move",
+            };
             s.engine_call(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
         }
     }

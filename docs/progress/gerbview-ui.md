@@ -120,11 +120,71 @@ Shared edits (smallest): `shell/mod.rs` (`View::Gerber`, `GERBER` canvas, `List:
 - GerbView cannot be driven here: agent processes run in session 0, where GerbView opens no window. The export gate therefore plots each exported board with `kicad-cli pcb export gerbers` and compares every source layer with the plot of the PCB layer it was mapped to (`D:/kelvin/gerbview-ui/export-roundtrip.sh`). A byte comparison with GerbView's own export needs a machine with a desktop session (`D:/kelvin/gerbview-ui/gerbview-export.ps1` drives it through UI Automation).
 - `kicad-cli` 10.0.8 has no `gerber` command (`kicad-cli --help` lists fp, jobset, pcb, sch, sym, version). The gate therefore compares the viewer's GPU picture with the engine's rasterizer (`docs/progress/gerber.md`), which was checked against KiCad's own SVG output.
 
+## Slice 3: page limits (lane views, 2026-11-19)
+
+Task note (interface rule, written before the code):
+
+- Who: a fab or CAM reviewer who compares the extents of a Gerber set with a sheet size, or checks a plot against a
+  reference drawing sheet.
+- How often: rare, once per review at most. The setting is a preference in KiCad (`panel_gerbview_display_options`), not a
+  step of the work.
+- Shortest path: one click on a footer row of the layer panel or one command in the search, no dialog. The page size
+  needs one more click, on a chip, and shows only while the page is on.
+- KiCad's function list: `Show page limits` and `Border and Title Block` (checks), `Page Size` (Full size, A4, A3, A2, A,
+  B, C). KiCad draws the grey page limits inside the drawing sheet item, which the layer `LAYER_DRAWINGSHEET` hides. The
+  limits therefore show only while the border and title block show. The panel row for the limits says so when the
+  limits are on and the sheet is off.
+
+Built (`render/src/gerber/page.rs`, `app/src/gerbview/{display,mod,panel}.rs`, `render/src/sch/ds_editor.rs`):
+
+- The drawing sheet is the engine's default sheet on the chosen page, built with `build_draw_items` in Gerber units
+  (100 000 per mm, as `gerbIUScale`), line width 100 000 (`m_drawingSheetLineWidth`), the title block empty as the frame's
+  `GetTitleBlock()` is, page number "1" of 1. The limits are four one-pixel lines (`DrawBorder` with a pen of 0).
+- Page sizes follow `panel_gerbview_display_options`: Full size is `GERBER` (32 000 x 32 000 mils), then A4, A3, A2, A, B,
+  C. The default is Full size with the sheet and the limits off, as `GERBVIEW_SETTINGS`.
+- Layer order: the page layers draw above all Gerber layers, as the layer `LAYER_DRAWINGSHEET` (285) is above the
+  Gerber orders 0 to 255 after `SetTopLayer`.
+- Colours: the KiCad palettes use `LAYER_GERBVIEW_DRAWINGSHEET` and `LAYER_GERBVIEW_PAGE_LIMITS` from the default theme;
+  the Kelvin palette uses the interface ink and the muted ink at 60 % alpha, as the drawing sheet editor does.
+- Flip Gerber View: `ViewDraw` mirrors the sheet about the page width so that the title block reads normally and fills the
+  same rectangle. `ds_editor::insert_drawing_sheet_items_mirrored` mirrors every primitive about the page width
+  (arcs swap their ends, bitmaps flip their rows) before it goes into the scene, because the compositor mirrors the whole
+  scene.
+- Panel: footer rows "Border and Title Block" and "Page Limits" (On, Off, and "On, no sheet" when the limits wait for
+  the sheet) and, while the sheet is on, a "Page Size" row of seven radio chips. Commands: `kelvin.Gerber.pageLimits`,
+  `borderAndTitleBlock`, `pageSizeFull`, `pageSizeA4` ... `pageSizeC`, each with its state in the command search.
+- Zoom to Page (`kelvin.Gerber.zoomPage`) is a Kelvin command: KiCad's Zoom to Fit frames the Gerber items only, so a
+  sheet of 812 mm around a 100 mm board shows at fit zoom as nothing but the board. The command frames the page, and is
+  disabled with "Show the border and title block first." while the sheet is off.
+
+Snapshots judged on the slice head (`D:/kelvin/snaps/gerbview-ui/`, script `D:/kelvin/views/gv2-snaps.sh`, prefix
+`v3-ch`, the complex_hierarchy set as in slice 2):
+
+| Snapshot | Shows |
+| --- | --- |
+| `v3-ch-default` | both rows Off, no chips |
+| `v3-ch-gerber-page-limits` | limits On, sheet Off: the row reads "On, no sheet" and nothing is drawn (KiCad) |
+| `v3-ch-gerber-page-sheet` | sheet On at Full size: the chips appear; at fit zoom the page is out of view |
+| `v3-ch-gerber-page-zoom` | Zoom to Page at Full size: the 812 mm sheet with the 105 mm board at its top left |
+| `v3-ch-gerber-page-both`, `-a4`, `-a3` | sheet and limits, A4 and A3: frame, zone marks, title block, grey limits outside the frame |
+| `v3-ch-gerber-page-flip` | A4 with Flip Gerber View: the board mirrored, the title block unmirrored in the same place |
+| `v3-ch-gerber-page-kicad` | KiCad colours: blue sheet and grey limits on black |
+| `v3-ch-gerber-page-palette` | `>page`: the commands with their state |
+| `v3-ch-gerber-page-needs-sheet` | `>zoom to page` with the sheet off: the row names the reason |
+
+Faults found and corrected: the first render showed no sheet at fit zoom at any size, because the Gerber items sit far
+from the page origin (the A4 sheet is 297 mm wide; the board lies well inside the 812 mm Full size page); Zoom to Page
+was added. Zoom to Page ran from a scene while it was disabled; the command now checks the sheet itself. Faults left:
+the KiCad palette's dark blue on black is KiCad's own default and has low contrast; the sheet's text stays small at
+Full size because the sheet scales with the page. `design-slop` audit of the snapshots: no generic-default findings; the
+footer reuses the layer panel's row and chip patterns, with no new surface, icon or colour.
+
 ## Remaining
 
 - Print and plot: no print path exists in Rune or on this machine's agent session.
-- Display options panel: Show page limits and the page size (`panel_gerbview_display_options`); the sketch modes and
-  D codes are done as commands.
+- Display options panel: the opacity value of forced opacity (a fixed 0.6 here, a spin control in
+  `panel_gerbview_display_options`) and the GAL options (`PANEL_GAL_OPTIONS`). The sketch modes, D codes, page limits,
+  border and title block and page size are done.
 - The file dialogs of the open commands: Rune's dialog needs its `native-file-dialog` feature and `rfd`, which is not in
   the local registry. Files open from the command line, a drop and the job and zip loaders.
 - Show Source's editor launch is not run in a headless snapshot (it would open a window).

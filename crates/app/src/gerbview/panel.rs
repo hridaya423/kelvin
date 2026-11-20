@@ -71,7 +71,7 @@ fn header(s: &State, c: &Colors) -> El {
         )
 }
 
-fn toggle_row(s: &State, key: &str, label: &str, on: bool, action: Action) -> El {
+fn value_row(s: &State, key: &str, label: &str, value: &str, strong: bool, help: &str, action: Action) -> El {
     let c = &s.theme.c;
     row().key(key.to_owned())
         .h(space::ROW_H)
@@ -81,11 +81,58 @@ fn toggle_row(s: &State, key: &str, label: &str, on: bool, action: Action) -> El
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
+        .help(help.to_owned())
         .help_keys(s.keymap.caps(action))
         .on_press(move |s: &mut State| s.run(action))
         .child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted))
         .child(spacer())
-        .child(text(if on { "On" } else { "Off" }).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
+        .child(text(value.to_owned()).font(ty::LABEL_STRONG).color(if strong { c.ink } else { c.ink_muted }))
+}
+
+fn toggle_row(s: &State, key: &str, label: &str, on: bool, action: Action) -> El {
+    value_row(s, key, label, if on { "On" } else { "Off" }, on, "", action)
+}
+
+fn page_rows(s: &State) -> Vec<El> {
+    let c = &s.theme.c;
+    let g = &s.gerbview;
+    let limits = match (g.page_limits, g.page_sheet) {
+        (false, _) => "Off",
+        (true, true) => "On",
+        (true, false) => "On, no sheet",
+    };
+    let mut rows = vec![
+        toggle_row(s, "gerber-page-sheet", "Border and Title Block", g.page_sheet, Action::GerbBorderTitleBlock),
+        value_row(s, "gerber-page-limits", "Page Limits", limits, g.page_limits && g.page_sheet, "The page limits show with the border and title block.", Action::GerbPageLimits),
+    ];
+    if g.page_sheet {
+        let sizes = [(Action::GerbPageFull, "Full"), (Action::GerbPageA4, "A4"), (Action::GerbPageA3, "A3"), (Action::GerbPageA2, "A2"), (Action::GerbPageA, "A"), (Action::GerbPageB, "B"), (Action::GerbPageC, "C")];
+        rows.push(row().h(space::ROW_H).pl(8.0).items_center().child(text("Page Size").font(ty::MICRO).color(c.ink_muted)));
+        let chips = sizes.into_iter().map(|(action, label)| {
+            let on = s.gerbview_checked(action) == Some(true);
+            el().key(format!("gerber-page-size-{label}"))
+                .h(24.0)
+                .grow(1.0)
+                .center()
+                .radius(radius::ROW)
+                .fill(if on { c.active } else { Color::TRANSPARENT })
+                .border(0.5, if on { c.edge } else { c.rule })
+                .hover(c.hover)
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .role("radio")
+                .checked(on)
+                .motion(motion::FAST)
+                .help(match action {
+                    Action::GerbPageFull => "Full size: 32 x 32 in".to_owned(),
+                    _ => format!("Size {label}"),
+                })
+                .on_press(move |s: &mut State| s.run(action))
+                .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
+        });
+        rows.push(row().h(space::ROW_H).px(4.0).gap(2.0).items_center().children(chips));
+    }
+    rows
 }
 
 fn highlight_row(s: &State) -> Option<El> {
@@ -111,7 +158,7 @@ pub fn view(s: &State, room: f32) -> El {
     let count = s.gerbview.loaded();
     let hover = hovered(s, List::Gerbers);
     let has_clear = s.gerbview.files.iter().any(|f| f.image.items.iter().any(|i| i.clear));
-    let footer: Vec<El> = highlight_row(s).into_iter().chain(has_clear.then(|| toggle_row(s, "gerber-ghost", "Ghost Negative Objects", s.gerbview.ghost, Action::GerbNegative))).collect();
+    let footer: Vec<El> = highlight_row(s).into_iter().chain(has_clear.then(|| toggle_row(s, "gerber-ghost", "Ghost Negative Objects", s.gerbview.ghost, Action::GerbNegative))).chain(page_rows(s)).collect();
     let room = room - space::CONTROL - footer.len() as f32 * space::ROW_H - 8.0;
     let rows = col().key("gerber-rows").growth(GrowthSpec::default()).virtual_rows(count, space::ROW_H, |_: &State, i| format!("gerber-row{i}").into(), |s: &State, i| layer_row(s, i));
     let list = col().px(4.0).pb(4.0).child(glide(List::Gerbers, hover, space::ROW_H, count, [rows], c));

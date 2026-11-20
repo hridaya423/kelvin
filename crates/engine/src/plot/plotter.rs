@@ -408,6 +408,14 @@ pub struct PlotImage {
     pub height: i32,
     pub rgba: Vec<u8>,
     pub has_alpha: bool,
+    pub resolution: Option<ImageResolution>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageResolution {
+    pub x: u32,
+    pub y: u32,
+    pub per_cm: bool,
 }
 
 pub fn base_arc_3pt<P: Plotter + ?Sized>(p: &mut P, start: V2D, mid: V2D, end: V2D, fill: FillT, width: i32) {

@@ -6,6 +6,10 @@ Branch `t3/lane-checks-continuation` (continues `t3/port-checks-lane`). Build di
 
 Newest first.
 
+### 2026-11-20 11:30, round 17 slice: time-domain length constraints (model `claude-sonnet-5-5`)
+
+(a) drc-misc: the `length` provider measures `totalDelay` for time-domain constraints (`checkLengths`, `checkSkews`), with TIME messages in ps and the net class of each item for the tuning profile. Fixtures `time-domain` and `time-domain-violations` equal (length 2/2, skew 1/1). Gates (release): `drc-rules` 29 fixtures equal; `drc-compare` 301 equal, 0 different, 6 without an oracle, 0 errors; engine tests 1,655 pass, 0 failed; `cargo xtask comments` 0 forbidden; reference tree clean. (b) drc-clearance: fixture `via-count` (too_many_vias 7/7) and `courtyard-cases` (the cases of the KiCad courtyard invalid and overlap tests; courtyards_overlap 2/2, malformed_courtyard 3/3, missing_courtyard 1/1) equal against `kicad-cli`; the `length` provider row is done. Also ported: the courtyard chaining and index tests (unit tests, `footprint_courtyard.rs`, `tests_clearance.rs`) and the silk rule area test (fixture `silk-rule-area`, equal). Engine tests 1,658 pass, 0 failed; `cargo xtask comments` 0 forbidden. No KiCad code reads `DRC_LENGTH_REPORT` outside the provider (its log lines go to the aux reporter only), so the `Length report` row has no observable output. Next: the other open rows of `06-drc.md` (DRC marker items, length report, interactive courtyard clearance) and `07-erc.md`.
+
 ### 2026-11-20 09:30, round 17 continued (model `claude-sonnet-5-5`)
 
 Heads: `ok/checks` at `372e7842` (check on engine, render, app, cli and xtask; tests: engine 1,555, app 152, render, cli and xtask pass, 0 failed; `cargo xtask comments` 0 forbidden; reference tree clean). Gates (release): `drc-compare` 301 equal, 0 different, 6 without an oracle, 0 errors; `drc-rules` 27 fixtures equal; `cli-jobs-compare "pcb drc"` 73 cases: 55 equal, 17 equal apart from the order, 1 different (the zone filler digit), 0 not run.

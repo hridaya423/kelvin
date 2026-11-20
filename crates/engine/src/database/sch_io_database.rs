@@ -333,11 +333,11 @@ impl SchIoDatabase {
             return;
         }
         let mut conn = if settings.source.connection_string.is_empty() {
-            DatabaseConnection::with_dsn(&settings.source.dsn, true)
+            DatabaseConnection::with_dsn(&settings.source.dsn, &settings.source.username, &settings.source.password, settings.source.timeout, true)
         } else {
             let base_path = Path::new(&settings.filename()).parent().map(|parent| parent.to_string_lossy().into_owned()).unwrap_or_default();
             let connection_string = settings.source.connection_string.replace("${CWD}", &base_path);
-            DatabaseConnection::new(&connection_string, true)
+            DatabaseConnection::new(&connection_string, settings.source.timeout, true)
         };
         if !conn.is_connected() {
             self.last_error = conn.last_error().to_string();

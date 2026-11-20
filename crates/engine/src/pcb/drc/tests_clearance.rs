@@ -278,3 +278,79 @@ fn solder_mask_track_to_pad() {
     assert!(violations.iter().any(|v| is_track(v.main_item()) || is_track(v.aux_item())));
 }
 
+
+fn courtyard_footprint(position: Option<(f64, f64)>, size: (f64, f64)) -> crate::pcb::footprint::Footprint {
+    use crate::geom::V2;
+    use crate::pcb::item::Drawing;
+    use crate::pcb::layer::F_CRTYD;
+    use crate::pcb::shape::{Shape, ShapeType};
+    use crate::pcb::units::mm_to_iu;
+
+    let mut footprint = crate::pcb::footprint::Footprint::default();
+    let Some((x, y)) = position else { return footprint };
+    let (hx, hy) = (size.0 / 2.0, size.1 / 2.0);
+    let corners = [(x - hx, y - hy), (x + hx, y - hy), (x + hx, y + hy), (x - hx, y + hy)];
+    for index in 0..4 {
+        let (from, to) = (corners[index], corners[(index + 1) % 4]);
+        let mut shape = Shape::new(ShapeType::Segment);
+        shape.layer = F_CRTYD;
+        shape.base.start = V2::new(mm_to_iu(from.0), mm_to_iu(from.1));
+        shape.base.end = V2::new(mm_to_iu(to.0), mm_to_iu(to.1));
+        shape.base.stroke.width = mm_to_iu(0.1);
+        footprint.drawings.push(Drawing::Shape(shape));
+    }
+    footprint
+}
+
+#[test]
+fn courtyard_index_matches_a_brute_force_scan() {
+    use std::collections::BTreeSet;
+
+    use crate::geom::box2::Box2I;
+    use crate::geom::V2;
+    use crate::pcb::layer::{B_CU, F_CU};
+    use crate::pcb::units::mm_to_iu;
+
+    let mut board = crate::pcb::board::Board::default();
+    for (position, size) in [
+        (Some((0.0, 0.0)), (2.0, 2.0)),
+        (Some((50.0, 0.0)), (2.0, 2.0)),
+        (Some((100.0, 100.0)), (2.0, 2.0)),
+        (Some((0.0, 50.0)), (60.0, 60.0)),
+        (None, (0.0, 0.0)),
+    ] {
+        board.footprints.push(courtyard_footprint(position, size));
+    }
+    let drc = DrcBoard::from_board(board);
+    let expr = drc.expr_board();
+    let query = |x: f64, y: f64, width: f64, height: f64| {
+        Box2I::from_size(V2::new(mm_to_iu(x), mm_to_iu(y)), V2::new(mm_to_iu(width), mm_to_iu(height)))
+    };
+    for bbox in [query(-5.0, -5.0, 10.0, 10.0), query(200.0, 200.0, 10.0, 10.0), query(20.0, 40.0, 5.0, 5.0), query(-50.0, -50.0, 250.0, 250.0)] {
+        let mut indexed = BTreeSet::new();
+        expr.query_courtyard_index(&bbox, |footprint| indexed.insert(footprint));
+        let mut scanned = BTreeSet::new();
+        for footprint in 0..expr.board.footprints.len() {
+            let mut merged: Option<Box2I> = None;
+            for side in [F_CU, B_CU] {
+                let courtyard = expr.courtyard(footprint, side);
+                if courtyard.outline_count() == 0 {
+                    continue;
+                }
+                match &mut merged {
+                    Some(merged) => {
+                        merged.merge(&courtyard.bbox(0));
+                    }
+                    None => merged = Some(courtyard.bbox(0)),
+                }
+            }
+            if merged.is_some_and(|merged| merged.intersects(&bbox)) {
+                scanned.insert(footprint);
+            }
+        }
+        assert_eq!(indexed, scanned);
+    }
+    let mut all = BTreeSet::new();
+    expr.query_courtyard_index(&query(-50.0, -50.0, 250.0, 250.0), |footprint| all.insert(footprint));
+    assert_eq!(all, BTreeSet::from([0, 1, 2, 3]));
+}

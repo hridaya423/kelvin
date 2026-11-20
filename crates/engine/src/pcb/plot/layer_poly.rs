@@ -8,6 +8,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::pcb::dimension_geom::dimension_to_polygon;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
+use crate::pcb::shape_hatch::transform_shape_to_poly_set;
 use crate::pcb::layer::*;
 use crate::pcb::text::{FieldId, Text};
 use crate::pcb::text_polygons::draw_rotation;
@@ -26,10 +27,7 @@ fn item_to_poly_set(ctx: &PlotBoard, item: &Drawing, footprint: Option<&Footprin
     let max_error = board.design.max_error;
     match item {
         Drawing::Shape(shape) => {
-            if shape.base.is_hatched_fill() {
-                todo!("PCB_SHAPE::TransformShapeToPolySet with hatching");
-            }
-            shape.base.transform_shape_to_polygon(buffer, clearance, max_error, ErrorLoc::Outside, false);
+            transform_shape_to_poly_set(board, shape, footprint, buffer, clearance, max_error, ErrorLoc::Outside);
         }
         Drawing::TextBox(textbox) => textbox.shape.transform_shape_to_polygon(buffer, clearance, max_error, ErrorLoc::Outside, false),
         Drawing::Table(table) if clearance <= 0 => table_graphic_items_to_poly_set(ctx, table, footprint, buffer, max_error, ErrorLoc::Outside, settings),
@@ -123,9 +121,9 @@ fn generate_layer_poly(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbLayerI
                 continue;
             }
             if inflate != 0 {
-                track_to_polygon(ctx, track, &mut exact_polys, layer, clearance, max_error, ErrorLoc::Outside);
+                track_to_polygon(board, track, &mut exact_polys, layer, clearance, max_error, ErrorLoc::Outside);
             }
-            track_to_polygon(ctx, track, &mut result, layer, clearance + inflate, max_error, ErrorLoc::Outside);
+            track_to_polygon(board, track, &mut result, layer, clearance + inflate, max_error, ErrorLoc::Outside);
         }
         for item in &board.drawings {
             if !item.layer_set().contains(layer) {

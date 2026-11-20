@@ -1,10 +1,15 @@
 pub mod connection;
 pub mod lib_settings;
+mod odbc;
 pub mod sch_io_database;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+mod tests_odbc;
 
 use std::fmt;
+
+pub(crate) use connection::format_double;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct IoError(pub String);

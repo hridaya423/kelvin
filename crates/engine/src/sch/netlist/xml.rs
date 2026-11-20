@@ -6,7 +6,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::common::unescape_string;
 use crate::sch::connectivity::graph::{ConnectionGraph, wx_cmp};
-use crate::sch::connectivity::items::{ItemType, expand_stacked_pin_notation, symbol_pins};
+use crate::sch::connectivity::items::{ItemType, expand_stacked_pin_notation};
 use crate::sch::field::{Field, FieldId, FieldParent};
 use crate::sch::label::Label;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, str_num_cmp, str_num_cmp_ignore_case};
@@ -189,10 +189,10 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     continue;
                 }
                 let symbol = s.2;
-                if ctl & GNL_OPT_BOM != 0 && (d.excluded_from_bom(sheet) || symbol.excluded_from_bom) {
+                if ctl & GNL_OPT_BOM != 0 && (d.excluded_from_bom(sheet) || self.n.resolve_excluded_from_bom(s, sheet)) {
                     continue;
                 }
-                if ctl & GNL_OPT_KICAD != 0 && (d.excluded_from_board(sheet) || symbol.excluded_from_board) {
+                if ctl & GNL_OPT_KICAD != 0 && (d.excluded_from_board(sheet) || self.n.resolve_excluded_from_board(s, sheet)) {
                     continue;
                 }
                 let lib = self.lib_symbol(s);
@@ -215,10 +215,10 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     comp.add(XNode::new("property", "")).attr("name", &name).attr("value", &d.field_shown_text(&value, sheet));
                 }
                 let flags: [(&str, bool); 4] = [
-                    ("exclude_from_bom", symbol.excluded_from_bom || d.excluded_from_bom(sheet)),
-                    ("exclude_from_board", symbol.excluded_from_board || d.excluded_from_board(sheet)),
+                    ("exclude_from_bom", self.n.resolve_excluded_from_bom(s, sheet) || d.excluded_from_bom(sheet)),
+                    ("exclude_from_board", self.n.resolve_excluded_from_board(s, sheet) || d.excluded_from_board(sheet)),
                     ("exclude_from_pos_files", symbol.excluded_from_pos_files),
-                    ("dnp", symbol.dnp || d.dnp(sheet)),
+                    ("dnp", self.n.resolve_dnp(s, sheet) || d.dnp(sheet)),
                 ];
                 for (name, set) in flags {
                     if set {
@@ -313,17 +313,23 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             let mut has_data = false;
             let variant = instance.and_then(|i| i.variants.get(name));
             let flags = [
-                ("dnp", symbol.dnp, variant.map_or(symbol.dnp, |v| v.dnp) || self.n.sheet_flag(sheet, name, |v| v.dnp, |s| s.dnp)),
+                (
+                    "dnp",
+                    symbol.dnp,
+                    variant.map_or(symbol.dnp, |v| v.dnp) || self.n.rule_area_flag(s, sheet, |a| a.dnp) || self.n.sheet_flag(sheet, name, |v| v.dnp, |s| s.dnp),
+                ),
                 (
                     "exclude_from_bom",
                     symbol.excluded_from_bom,
                     variant.map_or(symbol.excluded_from_bom, |v| v.excluded_from_bom)
+                        || self.n.rule_area_flag(s, sheet, |a| a.excluded_from_bom)
                         || self.n.sheet_flag(sheet, name, |v| v.excluded_from_bom, |s| s.excluded_from_bom),
                 ),
                 (
                     "exclude_from_sim",
                     symbol.excluded_from_sim,
                     variant.map_or(symbol.excluded_from_sim, |v| v.excluded_from_sim)
+                        || self.n.rule_area_flag(s, sheet, |a| a.excluded_from_sim)
                         || self.n.sheet_flag(sheet, name, |v| v.excluded_from_sim, |s| s.excluded_from_sim),
                 ),
                 (
@@ -386,11 +392,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
     }
 
     fn symbol_box(&self, s: SymbolRef<'a>, sheet: usize) -> (V2, V2) {
-        let graph = self.graph();
-        let pins = symbol_pins(&graph.table, self.n.design, s.0, s.1, s.2, sheet);
-        pins.iter().map(|&pin| graph.item(pin).position()).fold((s.2.position, s.2.position), |(min, max), p| {
-            (V2 { x: min.x.min(p.x), y: min.y.min(p.y) }, V2 { x: max.x.max(p.x), y: max.y.max(p.y) })
-        })
+        self.n.symbol_box(s, sheet)
     }
 
     fn label_component_classes(&self, label: &Label, sheet: usize) -> Vec<String> {
@@ -628,10 +630,11 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                         continue;
                     }
                     let symbol = d.symbol(g.screen, g.index);
-                    if ctl & GNL_OPT_BOM != 0 && (d.excluded_from_bom(sheet) || symbol.excluded_from_bom) {
+                    let symbol_ref = (g.screen, g.index, symbol);
+                    if ctl & GNL_OPT_BOM != 0 && (d.excluded_from_bom(sheet) || self.n.resolve_excluded_from_bom(symbol_ref, sheet)) {
                         continue;
                     }
-                    if ctl & GNL_OPT_KICAD != 0 && (d.excluded_from_board(sheet) || symbol.excluded_from_board) {
+                    if ctl & GNL_OPT_KICAD != 0 && (d.excluded_from_board(sheet) || self.n.resolve_excluded_from_board(symbol_ref, sheet)) {
                         continue;
                     }
                     record.nodes.push((item, sheet));

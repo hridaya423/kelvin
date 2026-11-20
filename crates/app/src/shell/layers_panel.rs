@@ -1,5 +1,6 @@
 pub mod appearance;
 pub mod colors;
+pub mod layer_menu;
 pub mod nets;
 mod objects;
 
@@ -294,12 +295,14 @@ pub fn view(s: &State, room: f32) -> El {
     };
     let room = room - space::CONTROL;
     let tall = rows_h + 4.0 > room;
+    let menu = s.appearance.tab == Tab::Layers;
     let list = col().key(match s.appearance.tab {
         Tab::Layers => "layers-list",
         Tab::Objects => "objects-list",
         Tab::Nets => "nets-tab",
     }).px(4.0).pb(4.0).child(body);
     let list = if tall { list.max_h(room).scroll(ScrollSpec { stick_bottom: false }) } else { list };
+    let list = if menu { list.on_secondary_press(|s: &mut State, at, _| layer_menu::open(s, [at.x, at.y])) } else { list };
     surface(c)
         .key("layers")
         .w(WIDTH)

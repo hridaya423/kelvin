@@ -6,6 +6,25 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 13:05, round 27 scenes
+
+- Add Row and Add Existing set `LibraryTables.reveal` in the state functions (`library_tables_add`, `library_tables_add_existing`); `poll` takes the flag and sends the scroll and the caret (`reveal_library_row`), so the click, the palette command, the key and the scene get it. The click handlers of the view are plain again. Judged: `D:/kelvin/snaps/libtables4/lt-symbol-libraries-bad-row.png` (row 224 in view, caret in its Nickname cell).
+- Scene `layer-menu` opens the menu under the active layer row: `D:/kelvin/snaps/layermenu/lm2-layer-menu.png`.
+
+### 2026-11-20 12:40, net names unescaped, Edit Text and Graphic Properties
+
+- Round 26 fault: net names show through `unescape_string` now (`NetEntry::label`): Nets tab rows, filter match, tooltips, palette `#` hits, zone card, zone status line. The inspector already did. Names that go to the engine or the project file stay as stored. Test `the_nets_tab_shows_and_filters_a_net_name_unescaped` (a `/VPP{slash}MCLR` name).
+- New: Edit Text and Graphic Properties (engine command `board.edit_text_and_graphics` and dialog); details and open items in `docs/progress/dialogs-pcb.md`, slice 3. Judged: `D:/kelvin/snaps/globaledit/ge-edit-text-graphics.png`, `ge-edit-text-graphics-defaults.png`. Tests: engine 1,521 lib tests pass, app 165.
+
+### 2026-11-20 11:50, round 25 faults
+
+- A. Add Row and Add Existing (Manage Libraries) scroll the new row into view and put the caret in its Nickname cell (`library_tables/view.rs::show_selected`; Add Existing only when the library was added, not when the nickname exists already). Judged: `D:/kelvin/snaps/libtables3/lt-add-row.png` (real click, script `D:/kelvin/shell/scripts/library_add_row.json`: row 224 in the picture, caret in the cell). Test line: `library_tables_selected_key` names the new row.
+- B. Update and Change Symbols: the two buttons are "Check all" and "Uncheck all", and the footer count stays on one line; the mode names have no colon. Judged: `D:/kelvin/snaps/libtables3/fx-update-symbols-match.png`.
+
+### 2026-11-20 11:20, layer context menu
+
+- New: right press in the Layers tab opens KiCad's layer menu (all copper, all but active, non copper, all, front assembly, front, inner, back, back assembly). Details: `docs/progress/ui-layers.md`, section "Layer context menu". Judged: `D:/kelvin/snaps/layermenu/lm-layer-menu.png`. Test: `the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does`. App tests 164 passed at the slice head.
+
 ### 2026-11-20 10:05, import layout shift (cause found), Manage Libraries round 22, Update and Change Symbols
 
 - Model `claude-sonnet-5-5`. Gates before the tag: app 161 tests passed, engine `sch_change_symbols` 3 passed, `cargo check --all-targets` clean, comments 0 forbidden.

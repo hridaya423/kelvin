@@ -1031,6 +1031,7 @@ impl State {
             Action::BoardSetup => self.open_setup(crate::setup::Kind::Board),
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
+            Action::EditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
@@ -1150,6 +1151,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let inspected = s.commit_blurred(tx);
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);
+    s.reveal_library_row(tx);
     if std::mem::take(&mut s.ui.focus_properties)
         && let Some(first) = s.editable().into_iter().next()
     {
@@ -1375,6 +1377,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             s.toggle_net_ratsnest(&name);
         }
     }),
+    ("layer-menu", |s| {
+        s.set_view(View::Board);
+        layers_panel::layer_menu::open(s, [110.0, 172.0]);
+    }),
     ("nets-filtered", |s| {
         s.set_view(View::Board);
         s.appearance.tab = layers_panel::appearance::Tab::Nets;
@@ -1398,6 +1404,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("create-array", |s| dialog_scene(s, Action::CreateArray, &[], &[])),
     ("create-array-circular", |s| dialog_scene(s, Action::CreateArray, &[("centre_x", "100"), ("centre_y", "80")], &["kind", "full_circle"])),
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
+    ("edit-text-graphics", |s| dialog_scene(s, Action::EditTextAndGraphics, &[("filter_reference", "U*"), ("text_height", "1.2")], &["selected_only"])),
+    ("edit-text-graphics-defaults", |s| dialog_scene(s, Action::EditTextAndGraphics, &[], &["action"])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
         s.show_footprint_editor();

@@ -15,6 +15,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::polyline::file_poly;
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType, Stroke};
+use crate::pcb::shape_hatch::shape_hatching;
 use crate::pcb::target::Target;
 use crate::plot::gerber_metadata::{GbrApertureAttrib, GbrMetadata, GBR_NETINFO_CMP, GBR_NETINFO_NET};
 use crate::plot::{FillT, PlotTextMode};
@@ -23,7 +24,7 @@ use super::brditems::{metadata, BrdItemsPlotter};
 use super::brditems_text::poly_set;
 use super::stroke::stroke;
 
-fn shape_solder_mask_expansion(shape: &Shape, board: &Board) -> i32 {
+pub(crate) fn shape_solder_mask_expansion(shape: &Shape, board: &Board) -> i32 {
     let mut margin = shape.local_solder_mask_margin.unwrap_or(board.design.solder_mask_expansion);
     if margin < 0 && !shape.base.is_solid_fill() {
         margin = margin.max(-shape.base.width() / 2);
@@ -164,11 +165,13 @@ impl BrdItemsPlotter<'_> {
         let on_copper_layer = Lset::all_cu().and(self.layer_mask).any();
         let on_solder_mask_layer = Lset::of(&[F_MASK, B_MASK]).and(self.layer_mask).any();
         let mut is_solid_fill = eda.is_solid_fill();
+        let mut is_hatched_fill = eda.is_hatched_fill();
         if on_solder_mask_layer && shape.has_solder_mask && shape.layer.is_external_copper() {
             margin += 2 * shape_solder_mask_expansion(shape, board);
             thickness = margin.max(0);
-            if eda.is_hatched_fill() {
+            if is_hatched_fill {
                 is_solid_fill = true;
+                is_hatched_fill = false;
             }
         }
         let color = self.get_color(shape.layer.0);
@@ -183,6 +186,7 @@ impl BrdItemsPlotter<'_> {
         if parent_fp.is_some() && parent_dnp && self.opts.sketch_dnp_fps_on_fab_layers && (shape.layer == F_FAB || shape.layer == B_FAB) {
             thickness = self.opts.sketch_pad_line_width;
             is_solid_fill = false;
+            is_hatched_fill = false;
         }
         if shape.layer == EDGE_CUTS {
             gbr_metadata.set_aperture_attrib(GbrApertureAttrib::EdgeCut);
@@ -291,6 +295,16 @@ impl BrdItemsPlotter<'_> {
             let out = &mut *self.out;
             for geom in &shapes {
                 stroke(geom, line_style, width, &settings, &mut |a, b| out.p().thick_segment(a, b, thickness, md));
+            }
+        }
+        if is_hatched_fill {
+            let hatching = shape_hatching(board, shape, parent_fp);
+            for index in 0..hatching.outline_count() {
+                if let Some(gerber) = self.out.gerber() {
+                    gerber.plot_poly_as_region(hatching.coutline(index), FillT::FilledShape, 0, Some(&gbr_metadata));
+                } else {
+                    self.out.p().plot_poly_chain(hatching.coutline(index), FillT::FilledShape, 0, md);
+                }
             }
         }
     }

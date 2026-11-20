@@ -61,6 +61,7 @@ pub mod roundrect;
 pub mod setup;
 pub mod shape;
 pub mod shape_geom;
+pub mod shape_hatch;
 pub mod sort;
 pub mod table;
 pub mod table_geom;

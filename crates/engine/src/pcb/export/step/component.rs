@@ -1,0 +1,218 @@
+// Port of KiCad 10.0.8 pcbnew/exporters/step/step_pcb_model.cpp (AddComponent, getModelLabel, getModelLocation) and pcbnew/exporters/step/exporter_step.cpp (the model loop of buildFootprint3DShapes).
+
+use std::path::{Path, PathBuf};
+
+use crate::geom::V2;
+use crate::jobs::ExportPcb3d;
+use crate::libeval::units::wild_compare_string;
+use crate::pcb::board::Board;
+use crate::pcb::footprint::{Footprint, Model3d, FP_SMD, FP_THROUGH_HOLE};
+use crate::pcb::layer::{B_CU, F_CU};
+use crate::pcb::model3d::cache::ModelCache;
+use crate::pcb::model3d::s3d_model::S3dModel;
+
+use super::mesh::{Point, Triangle};
+use std::rc::Rc;
+
+use super::model::{Body, Instance, Material, Part};
+use super::zplace::ZPlacement;
+
+const BOARD_OFFSET: f64 = 0.05;
+
+const SUBSTITUTE_EXTENSIONS: &[&str] = &["stp", "step", "STP", "STEP", "Stp", "Step", "stpz", "stpZ", "STPZ", "step.gz", "stp.gz", "iges", "IGES", "igs", "IGS"];
+
+pub type Affine = [[f64; 4]; 3];
+
+fn compose(a: &Affine, b: &Affine) -> Affine {
+    let mut out = [[0.0; 4]; 3];
+    for row in 0..3 {
+        for column in 0..4 {
+            out[row][column] = a[row][0] * b[0][column] + a[row][1] * b[1][column] + a[row][2] * b[2][column] + if column == 3 { a[row][3] } else { 0.0 };
+        }
+    }
+    out
+}
+
+fn translation(x: f64, y: f64, z: f64) -> Affine {
+    [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z]]
+}
+
+fn rotation_x(angle: f64) -> Affine {
+    let (s, c) = angle.sin_cos();
+    [[1.0, 0.0, 0.0, 0.0], [0.0, c, -s, 0.0], [0.0, s, c, 0.0]]
+}
+
+fn rotation_y(angle: f64) -> Affine {
+    let (s, c) = angle.sin_cos();
+    [[c, 0.0, s, 0.0], [0.0, 1.0, 0.0, 0.0], [-s, 0.0, c, 0.0]]
+}
+
+fn rotation_z(angle: f64) -> Affine {
+    let (s, c) = angle.sin_cos();
+    [[c, -s, 0.0, 0.0], [s, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+}
+
+fn apply(matrix: &Affine, point: Point) -> Point {
+    std::array::from_fn(|row| matrix[row][0] * point[0] + matrix[row][1] * point[1] + matrix[row][2] * point[2] + matrix[row][3])
+}
+
+pub fn model_location(z: &ZPlacement<'_>, bottom: bool, position: [f64; 2], rotation: f64, offset: [f64; 3], orientation: [f64; 3]) -> Affine {
+    let mut matrix = translation(position[0], -position[1], 0.0);
+    let mut offset = offset;
+    offset[2] += BOARD_OFFSET;
+    let (body_z, body_thickness, _) = z.board_body();
+    let mut top = body_z.max(body_z + body_thickness);
+    let mut low = body_z.min(body_z + body_thickness);
+    top += z.layer(F_CU).1;
+    low += z.layer(B_CU).1;
+    if bottom {
+        offset[2] -= low;
+        matrix = compose(&matrix, &rotation_z(rotation));
+        matrix = compose(&matrix, &rotation_x(std::f64::consts::PI));
+    } else {
+        offset[2] += top;
+        matrix = compose(&matrix, &rotation_z(rotation));
+    }
+    matrix = compose(&matrix, &translation(offset[0], offset[1], offset[2]));
+    matrix = compose(&matrix, &rotation_z(-orientation[2]));
+    matrix = compose(&matrix, &rotation_y(-orientation[1]));
+    compose(&matrix, &rotation_x(-orientation[0]))
+}
+
+fn base_name(file_name: &str) -> &str {
+    let after = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
+    after.rsplit_once('.').map_or(after, |(stem, _)| stem)
+}
+
+fn extension(path: &Path) -> String {
+    path.extension().map(|ext| ext.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn is_vrml(path: &Path) -> bool {
+    matches!(extension(path).to_lowercase().as_str(), "wrl" | "wrz")
+}
+
+fn substitute(path: &Path) -> Option<PathBuf> {
+    let directory = path.parent()?;
+    let stem = path.file_stem()?.to_string_lossy().into_owned();
+    SUBSTITUTE_EXTENSIONS.iter().map(|ext| directory.join(format!("{stem}.{ext}"))).find(|candidate| candidate.is_file())
+}
+
+fn srgb_to_linear(value: f32) -> f32 {
+    if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+}
+
+fn quantized(point: Point) -> [i64; 3] {
+    point.map(|value| (value * 1e4).round() as i64)
+}
+
+fn cyclic(a: [i64; 3], b: [i64; 3], c: [i64; 3]) -> [[i64; 3]; 3] {
+    [[a, b, c], [b, c, a], [c, a, b]].into_iter().min().expect("three rotations")
+}
+
+fn single_sided(triangles: Vec<Triangle>) -> Vec<Triangle> {
+    let mut seen: std::collections::HashSet<[[i64; 3]; 3]> = std::collections::HashSet::new();
+    let mut kept = Vec::with_capacity(triangles.len());
+    for triangle in triangles {
+        let [a, b, c] = triangle.map(quantized);
+        let forward = cyclic(a, b, c);
+        if seen.contains(&cyclic(a, c, b)) && !seen.contains(&forward) {
+            continue;
+        }
+        seen.insert(forward);
+        kept.push(triangle);
+    }
+    kept
+}
+
+fn local_parts(model: &S3dModel, scale: [f64; 3]) -> Vec<Part> {
+    let mut parts: Vec<Part> = Vec::new();
+    for mesh in &model.meshes {
+        let diffuse = model.materials.get(mesh.material_idx as usize).map_or(([0.6; 3], 0.0), |material| (material.diffuse, material.transparency));
+        let linear = diffuse.0.map(srgb_to_linear);
+        let material = Material { name: "component", color: [linear[0], linear[1], linear[2], 1.0 - diffuse.1], metallic: 0.0, roughness: 0.0 };
+        let corner = |index: u32| {
+            let position = mesh.positions[index as usize];
+            [f64::from(position[0]) * scale[0], f64::from(position[1]) * scale[1], f64::from(position[2]) * scale[2]]
+        };
+        let triangles = single_sided(mesh.face_idx.chunks_exact(3).map(|face| [corner(face[0]), corner(face[1]), corner(face[2])]).collect());
+        if triangles.is_empty() {
+            continue;
+        }
+        parts.push(Part { material, triangles });
+    }
+    parts
+}
+
+fn placed(parts: &[Part], matrix: &Affine) -> Vec<Part> {
+    parts.iter().map(|part| Part { material: part.material, triangles: part.triangles.iter().map(|triangle| triangle.map(|corner| apply(matrix, corner))).collect() }).collect()
+}
+
+pub struct ComponentSettings<'a> {
+    pub board: &'a Board,
+    pub params: &'a ExportPcb3d,
+    pub z: ZPlacement<'a>,
+    pub origin: V2,
+    pub mesh_format: bool,
+}
+
+pub fn add_components(settings: &ComponentSettings<'_>, cache: &mut ModelCache, footprint: &Footprint, bodies: &mut Vec<Body>, warnings: &mut Vec<String>) {
+    let params = settings.params;
+    if footprint.attributes & (FP_THROUGH_HOLE | FP_SMD) == 0 && !params.include_unspecified {
+        return;
+    }
+    if footprint.dnp_for_variant(&params.variant) && !params.include_dnp {
+        return;
+    }
+    if params.board_only || !params.export_components {
+        return;
+    }
+    if !params.component_filter.is_empty() {
+        let found = params.component_filter.split([',', ' ', '\t', '\r', '\n']).filter(|token| !token.is_empty()).any(|pattern| wild_compare_string(pattern, footprint.reference(), true));
+        if !found {
+            return;
+        }
+    }
+    let base_path = cache.footprint_library_path(footprint);
+    let reference = footprint.reference().to_string();
+    let position = [f64::from(footprint.pos.x.wrapping_sub(settings.origin.x)) / 1e6, f64::from(footprint.pos.y.wrapping_sub(settings.origin.y)) / 1e6];
+    for model in footprint.models.iter().filter(|model: &&Model3d| model.show && !model.filename.is_empty()) {
+        let Some(main_path) = cache.resolve(&model.filename, &base_path).filter(|path| path.is_file()) else {
+            warnings.push(format!("Could not add 3D model for {reference}.\nFile not found: {}\n", model.filename));
+            continue;
+        };
+        let mut file = main_path.clone();
+        let mut scale = model.scale;
+        if is_vrml(&main_path) {
+            let replacement = if params.subst_models { substitute(&main_path) } else { None };
+            match replacement {
+                Some(replacement) => {
+                    file = replacement;
+                    scale = [1.0; 3];
+                }
+                None if settings.mesh_format => {}
+                None => {
+                    warnings.push(format!("Cannot use VRML models when exporting to non-mesh formats.\nNo model for filename '{}'.\n", main_path.to_string_lossy()));
+                    continue;
+                }
+            }
+        }
+        let Some(loaded) = cache.get_model(&file.to_string_lossy(), "") else {
+            warnings.push(format!("readSTEP() failed on filename '{}'.\n", file.to_string_lossy()));
+            continue;
+        };
+        let rotation_radians = model.rotation.map(f64::to_radians);
+        let matrix = model_location(&settings.z, footprint.layer == B_CU, position, footprint.orient.as_radians(), model.offset, rotation_radians);
+        let key = format!("{}_{}_{}_{}", file.to_string_lossy(), scale[0], scale[1], scale[2]);
+        let local = match bodies.iter().find_map(|body| body.instance.as_ref().filter(|instance| instance.key == key)) {
+            Some(instance) => Rc::clone(&instance.parts),
+            None => Rc::new(local_parts(loaded, scale)),
+        };
+        let parts = placed(&local, &matrix);
+        if parts.is_empty() {
+            continue;
+        }
+        let name = if reference.is_empty() { base_name(&model.filename).to_string() } else { reference.clone() };
+        bodies.push(Body { name, product: base_name(&model.filename).to_string(), label: "Component", material: parts[0].material, solids: Vec::new(), parts, instance: Some(Instance { key, matrix, parts: local }) });
+    }
+}

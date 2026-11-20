@@ -19,6 +19,7 @@ pub mod odb;
 pub mod jobs;
 pub mod pad_compare;
 pub mod place_file_exporter;
+pub mod step;
 pub mod vrml;
 
 use std::fmt;

@@ -223,12 +223,6 @@ fn sch_export_hpgl_is_refused_before_the_input_is_checked() {
 }
 
 #[test]
-fn a_parsed_job_is_not_implemented_yet() {
-    let outcome = execute(&argv("pcb export step", EXISTING_FILE));
-    assert_eq!((outcome.code, outcome.stderr.as_str()), (70, "not implemented yet: pcb export step\n"));
-}
-
-#[test]
 fn every_job_command_has_a_schema_with_its_required_input() {
     let paths = job_command_paths();
     assert_eq!(paths.len(), 42, "the job commands are the 43 leaf commands without `version`");

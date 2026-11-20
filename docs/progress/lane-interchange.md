@@ -95,6 +95,16 @@ Two tool descriptions outside this lane lost their line continuations, as two vc
 
 ## Reports
 
+Build profile (decision of 2026-11-20, order of 10:00): one profile for everything, `release`. Commands: `cargo check --release -j 4`, `cargo test --release -j 4`, `cargo run -q -j 4 --release -p xtask -- <gate>`, `cargo build --release -j 4 -p kelvin-app`. The `debug` tree of `C:/kelvin-build/target-interchange` is deleted (1.6 GB) and the stale `release/deps` files (older builds of the same crate, 301 files, 1.9 GB) are pruned; drive C went from 40.8 GB to 50 GB free. Prune again after a `Cargo.lock` change and at the start of each slice (rule 15).
+
+Report of 2026-11-20, round 25 items and ODBC (branch `t3/altium-footprint-import`):
+
+- Item 1 (two title blocks): KiCad sets an empty drawing sheet after a non-KiCad schematic import (`files-io.cpp:1596` to `1600`). Ported in `core/project_import_sch.rs`; details, source lines and the deviation (file written at the import, not at the next save): `import-misc.md`, "Drawing sheet after a non-KiCad schematic import". Gate `import-project-sch`: two new checks; snapshot judged: one title block.
+- Item 2 (open link): the open one of "Remote" and "Preferences" has a filled chip with ink text (`section_link` in `crates/app/src/vcs/panel.rs`). Judged in `D:/kelvin/snaps/interchange-vcs4/vcs-remote-https-1440x900-1x.png` and `vcs-prefs-1440x900-1x.png`.
+- Item 3 (`import-easyeda sch` count): `import-easyeda.md` holds the numbers and the command.
+- ODBC slice: `database/odbc.rs` binds `odbc32` by hand (Windows). Every driver except `SQLite3`, and every data source name, goes to the manager; `database::` tests 13 passed, 4 of them on the text driver of this machine. Details: `import-misc.md`, "ODBC". New signatures: `DatabaseConnection::new(connection_string, timeout, connect_now)` and `with_dsn(dsn, user, password, timeout, connect_now)`.
+- For the orchestrator: `project.import_schematic` now also writes `empty.kicad_wks` in the project folder; a lane that lists the files of an imported project should expect it.
+
 Report of 2026-11-20, vcs round 4 (sign-in fields and Git preferences; branch `t3/altium-footprint-import`):
 
 - Rows 217 (done), 218 and 219 (partial) of `11-dialogs.md` and 411 to 413 of `14-unassigned.md`. The remote form of the version control panel has the connection type, the HTTPS user name and password or token, the SSH key file and key password; a Preferences section has `git.enableGit`, the update interval (which now drives a fetch), and the commit author. Details, gate numbers and the judged snapshots: `docs/progress/vcs.md`, "Round 4 result". Gates: `cargo xtask vcs` 21 of 21; app tests 155 passed; `cargo xtask comments` 0 forbidden.

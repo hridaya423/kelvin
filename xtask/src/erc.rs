@@ -279,7 +279,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         command.arg(work.join(design.file_name().expect("a design file has a name")));
         command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         if super::run_with_timeout(&mut command, std::time::Duration::from_secs(900)) && fresh.exists() {
-            super::publish(&fresh, &out);
+            super::publish_copy(&fresh, &out);
             stored += 1;
             println!("stored {name}");
         } else {
@@ -449,7 +449,7 @@ pub fn proof(args: &[&str]) -> ExitCode {
             eprintln!("kicad-cli run {run} failed on {name}");
             return ExitCode::FAILURE;
         }
-        super::publish(&out, &keep.join(format!("run{run}.json")));
+        super::publish_copy(&out, &keep.join(format!("run{run}.json")));
         let text = fs::read_to_string(&out).expect("read the kicad-cli report");
         reports.push(sheets(&serde_json::from_str(&text).expect("kicad-cli writes valid JSON"), &masks, &stored));
     }

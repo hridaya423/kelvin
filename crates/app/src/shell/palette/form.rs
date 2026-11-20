@@ -74,6 +74,7 @@ pub struct Form {
     pub messages: Vec<(String, String)>,
     pub filter: usize,
     pub changed: Option<usize>,
+    pub cursor: Option<usize>,
 }
 
 pub struct Export {
@@ -337,6 +338,7 @@ impl Form {
             messages: Vec::new(),
             filter: 0,
             changed: None,
+            cursor: None,
         }
     }
 
@@ -411,6 +413,13 @@ impl Form {
                         let names: std::collections::BTreeSet<_> = board.into_iter().flat_map(|board| board.groups.iter().map(|group| group.name.clone())).filter(|name| !name.is_empty()).collect();
                         field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
                     }
+                    Picker::Footprints(none) => {
+                        field.pick_empty = none;
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        let mut footprints: Vec<_> = board.into_iter().flat_map(|board| board.footprints.iter()).collect();
+                        footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
+                        field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.uuid.to_string(), color: None }).collect();
+                    }
                     Picker::Font(none) => {
                         field.pick_empty = none;
                         field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { label: value.clone(), value, color: None }).collect();
@@ -425,7 +434,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, messages: Vec::new(), filter: 0, changed: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, messages: Vec::new(), filter: 0, changed: None, cursor: None })
     }
 
     pub fn values(&self) -> Values {
@@ -912,13 +921,17 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         .children(error)
 }
 
-fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
+fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     let values = form.values();
     let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).px(12.0).py(10.0).gap(8.0);
     fields = fields.children(form_table::grid(form, c));
     let mut section = "";
+    let zones = crate::dialogs::pcb::zone_manager::order(form);
+    if !zones.is_empty() {
+        fields = fields.child(super::form_zone::toolbar(c)).children(zones.iter().map(|&at| super::form_zone::zone_row(s, form, at, c)));
+    }
     for (i, control) in dialog.controls.iter().enumerate() {
-        if !(dialog.shown)(&values, control.def.name) || dialog.controls.iter().any(|other| other.beside.is_some_and(|(_, name)| name == control.def.name)) {
+        if control.zone.is_some() || !(dialog.shown)(&values, control.def.name) || dialog.controls.iter().any(|other| other.beside.is_some_and(|(_, name)| name == control.def.name)) {
             continue;
         }
         if control.section != section {
@@ -929,7 +942,7 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
         }
         fields = fields.child(dialog_row(form, i, control.help, control.beside, c));
     }
-    fields
+    if dialog.report.is_empty() { fields } else { fields.shrink().min_h(0.0) }
 }
 
 fn footer(form: &Form, c: &Colors) -> El {
@@ -980,6 +993,8 @@ fn footer(form: &Form, c: &Colors) -> El {
     bar.children(others).child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run))
 }
 
+const ABOUT_H: f32 = 76.0;
+
 pub fn view(s: &State, form: &Form, room: f32) -> El {
     let c = &s.theme.c;
     let header = row()
@@ -994,11 +1009,11 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
     let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let fields = match form.dialog {
-        Some(dialog) => dialog_fields(form, dialog, room, c),
+        Some(dialog) => dialog_fields(s, form, dialog, room, c),
         None if reported => col().key("arg-fields"),
         None => {
             let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name))).map(|i| field_view(form, i, c)));
-            if form.export.is_some() { fields.max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }) } else { fields }
+            fields.max_h(room - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false })
         }
     };
     let empty = (form.fields.is_empty() && form.export.is_none()).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));

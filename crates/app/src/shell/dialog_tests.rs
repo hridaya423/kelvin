@@ -1411,4 +1411,118 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
     assert!(!edited.stroke_external && !edited.stroke_header_separator);
     assert_eq!(edited.border_stroke.width, -1);
     assert!(edited.stroke_rows, "the separators stay on");
+
+fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_and_update_applies_them_in_one_step() {
+    let Some(mut s) = board() else { return };
+    let track = json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 });
+    for _ in 0..2 {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: track.clone() });
+    }
+    let tracks = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map_or(0, |(_, board)| board.tracks.len());
+    let before = tracks(&s);
+    s.run(Action::CleanupTracks);
+    let values = args(&s);
+    for name in ["remove_shorting", "redundant_vias", "dangling_vias", "merge_collinear", "dangling_tracks", "tracks_in_pads"] {
+        assert_eq!(values[name].as_bool(), Some(true), "{name} starts on");
+    }
+    assert_eq!(values["selected_only"].as_bool(), Some(false));
+    (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(&mut s);
+    let messages = s.palette.form.as_ref().unwrap().messages.clone();
+    assert!(messages.iter().any(|(_, message)| message == "Remove duplicate track"), "{messages:?}");
+    assert!(messages.iter().any(|(_, message)| message == "Remove track not connected at both ends"), "{messages:?}");
+    assert_eq!(tracks(&s), before, "the preview changes nothing");
+    toggle(&mut s, "selected_only", true);
+    assert_eq!(args(&s)["selection"], json!([]), "without a selection the filter keeps every item out");
+    toggle(&mut s, "selected_only", false);
+    let added = |s: &State| {
+        s.engine.as_ref().unwrap().design().board.as_ref().map_or(0, |(_, board)| {
+            board.tracks.iter().filter(|track| matches!(track, kelvin_engine::pcb::track::BoardTrack::Track(track) if track.start.x == 100_000_000 && track.start.y == 90_000_000)).count()
+        })
+    };
+    assert_eq!(added(&s), 2);
+    form::apply(&mut s);
+    assert_eq!(added(&s), 0, "the duplicate and the dangling track are gone");
+    assert!(tracks(&s) <= before - 2);
+    s.run(Action::Undo);
+    assert_eq!(tracks(&s), before, "one undo step");
+}
+
+#[test]
+fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it_and_select_the_zone() {
+    let path = Path::new("D:/kelvin/ref/kicad/demos/stickhub/StickHub.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.run(Action::ZoneManager);
+    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s.palette.form.as_ref().unwrap());
+    let priorities = |s: &State| -> Vec<String> {
+        let form = s.palette.form.as_ref().unwrap();
+        order(s).iter().map(|at| match &form.fields[*at].input {
+            Input::Text(edit) => edit.text.clone(),
+            _ => String::new(),
+        }).collect()
+    };
+    assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "highest priority first");
+    let rows = order(&s);
+    assert_eq!(s.palette.form.as_ref().unwrap().cursor, Some(rows[0]), "the first row has the focus");
+    crate::dialogs::pcb::zone_manager::select(&mut s, rows[2]);
+    let zone = s.palette.form.as_ref().unwrap().fields[rows[2]].source.as_ref().unwrap().value.clone();
+    assert!(s.selected.iter().any(|id| id.to_string() == zone), "the zone of the row is selected on the canvas");
+    crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Up);
+    assert_eq!(order(&s)[1], rows[2], "Up moves the zone one row higher");
+    assert_eq!(priorities(&s), ["4", "3", "2", "1", "0"], "two zones of one priority are numbered apart when a zone moves");
+    crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Top);
+    assert_eq!(order(&s)[0], rows[2]);
+    crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Bottom);
+    assert_eq!(order(&s)[4], rows[2]);
+    assert_eq!(priorities(&s), ["4", "3", "2", "1", "0"]);
+    let sent = args(&s);
+    assert_eq!(sent["priorities"][&zone].as_u64(), Some(0), "the moved zone is last");
+    (crate::dialogs::pcb::ZONE_MANAGER.buttons[0].press)(&mut s);
+    assert_eq!(s.palette.form.as_ref().and_then(|f| f.dialog).map(|d| d.title), Some("Copper Zone Properties"), "the properties of the chosen zone open after the order is applied");
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    assert!(board.zones.iter().any(|zone| zone.priority == 4), "the order is applied");
+}
+
+#[test]
+fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_loads_the_current_offset() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1", "U2"]);
+    s.run(Action::PositionRelative);
+    let sent = args(&s);
+    assert_eq!((sent["reference"].as_str(), sent["ids"].as_array().map(Vec::len)), (Some("grid_origin"), Some(2)));
+    assert!(error(&s, "reference_item").is_none());
+    {
+        let form = s.palette.form.as_mut().unwrap();
+        form.choose("reference", "item");
+        let dialog = form.dialog.unwrap();
+        (dialog.changed)(form, "reference");
+    }
+    form::check(&mut s);
+    assert!(matches!(s.palette.form.as_ref().unwrap().outcome, Outcome::Invalid), "an item reference needs an item");
+    choose(&mut s, "reference", "point");
+    fill(&mut s, "reference_x", "10");
+    fill(&mut s, "reference_y", "20");
+    fill(&mut s, "x", "1");
+    fill(&mut s, "y", "2");
+    let sent = args(&s);
+    assert_eq!((sent["reference_x"].as_i64(), sent["reference_y"].as_i64(), sent["dx"].as_i64(), sent["dy"].as_i64()), (Some(10_000_000), Some(20_000_000), Some(1_000_000), Some(2_000_000)));
+    (crate::dialogs::pcb::POSITION_RELATIVE.buttons[0].press)(&mut s);
+    let anchor = {
+        let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+        let mut footprints: Vec<_> = board.footprints.iter().filter(|f| ["U1", "U2"].contains(&f.reference())).map(|f| f.pos).collect();
+        footprints.sort_by_key(|at| (at.x, at.y));
+        footprints[0]
+    };
+    let reset = args(&s);
+    assert_eq!((reset["dx"].as_i64(), reset["dy"].as_i64()), (Some(i64::from(anchor.x) - 10_000_000), Some(i64::from(anchor.y) - 20_000_000)), "Reset loads the offset of the anchor from the reference");
+    fill(&mut s, "x", "1");
+    fill(&mut s, "y", "2");
+    form::apply(&mut s);
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let moved: Vec<_> = board.footprints.iter().filter(|f| ["U1", "U2"].contains(&f.reference())).map(|f| (f.pos.x, f.pos.y)).collect();
+    assert!(moved.contains(&(11_000_000, 22_000_000)), "the top-left footprint lies at the reference plus the offset: {moved:?}");
+    assert!(s.engine.as_ref().unwrap().can_undo(), "one undo step");
 }

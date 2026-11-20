@@ -30,6 +30,7 @@ pub enum Picker {
     Font(&'static str),
     Sheets(&'static str),
     Groups(&'static str),
+    Footprints(&'static str),
 }
 
 #[derive(Clone, Copy)]

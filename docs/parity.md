@@ -29,7 +29,7 @@ State of the row files on 2026-11-20, computed by `cargo xtask parity 2026-11-20
 | File formats, importers, exporters, plotters, netlists | 96 | 694 | 51.3 % | 69.1 % | 54.2 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 99.4 % | 99.7 % | 99.4 % |
-| Dialogs and panels | 258 | 763 | 18.6 % | 30.9 % | 20.2 % |
+| Dialogs and panels | 258 | 763 | 18.6 % | 31.0 % | 20.2 % |
 | Other programs and services | 190 | 637 | 28.3 % | 46.2 % | 38.9 % |
 | Core libraries and engines | 137 | 653 | 43.8 % | 67.8 % | 62.8 % |
 <!-- weighted:end -->

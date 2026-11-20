@@ -252,6 +252,10 @@ pub fn unfold_scene(s: &mut State, chain: bool) {
     sheet_draw::scene_unfold(s, chain);
 }
 
+pub fn refresh_sheet_draw(s: &mut State) {
+    sheet_draw::refresh(s);
+}
+
 pub fn drag_scene(s: &mut State) {
     sheet_draw::scene_drag(s);
 }
@@ -310,7 +314,7 @@ pub fn sheet_drawing_kind(s: &State) -> Option<SheetDrawKind> {
 pub fn sheet_draw_scene(s: &mut State, kind: SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
     let to = |&(x, y): &(i32, i32)| V2::new(x, y);
     let points: Vec<V2> = points.iter().map(to).collect();
-    s.tools.active = Some(Active::SheetDraw(sheet_draw::Draw::rigged(kind, &points, to(&cursor), anchored)));
+    s.tools.active = Some(Active::SheetDraw(sheet_draw::Draw::rigged(kind, &points, to(&cursor), anchored, s.ui.eeschema.drawing_line_mode)));
 }
 
 pub fn drawing(s: &State) -> Option<SymbolDrawKind> {

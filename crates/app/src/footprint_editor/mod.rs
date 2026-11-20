@@ -62,6 +62,14 @@ impl State {
         }
     }
 
+    pub fn footprint_properties(&mut self) {
+        if self.ui.view != View::Footprint || self.footprint_editor.open.is_none() {
+            self.toast("Footprint Properties", "Open a footprint in the footprint editor first.", false);
+        } else {
+            crate::dialogs::open(self, &crate::dialogs::pcb::FOOTPRINT_PROPERTIES);
+        }
+    }
+
     pub fn show_footprint_editor(&mut self) {
         if self.ui.view == View::Footprint {
             self.set_view(View::Board);

@@ -998,6 +998,7 @@ impl State {
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
+            Action::FootprintProperties => self.footprint_properties(),
             Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
             Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
             Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
@@ -1354,6 +1355,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         let odd = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.first()).map(|pad| pad.uuid);
         s.selected = odd.into_iter().collect();
         s.run(Action::PushPadSettings);
+    }),
+    ("footprint-properties", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.run(Action::FootprintProperties);
     }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("update-pcb", |s| {

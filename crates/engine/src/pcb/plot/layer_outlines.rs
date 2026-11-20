@@ -59,10 +59,24 @@ pub(crate) fn track_to_polygon(board: &Board, track: &BoardTrack, buffer: &mut S
 
 pub(super) fn transform_pads_to_poly_set(ctx: &PlotBoard, fp_index: usize, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
     let board = ctx.board;
+    let flashed = |pad: usize| ctx.connectivity.flash_layer(board, ItemRef::Pad { footprint: fp_index as u32, pad: pad as u32 }, layer);
+    footprint_pads_to_poly_set(board, fp_index, buffer, layer, clearance, max_error, error_loc, flashed);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn footprint_pads_to_poly_set(
+    board: &Board,
+    fp_index: usize,
+    buffer: &mut ShapePolySet,
+    layer: PcbLayerId,
+    clearance: i32,
+    max_error: i32,
+    error_loc: ErrorLoc,
+    flashed: impl Fn(usize) -> bool,
+) {
     let footprint = &board.footprints[fp_index];
     for (pad_index, pad) in footprint.pads.iter().enumerate() {
-        let item = ItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 };
-        if !ctx.connectivity.flash_layer(board, item, layer) {
+        if !flashed(pad_index) {
             continue;
         }
         let mut pad_clearance = V2::new(clearance, clearance);
@@ -143,6 +157,13 @@ pub fn convert_brd_layer_to_polygonal_contours(ctx: &PlotBoard, layer: PcbLayerI
         }
     }
     for (fp_index, footprint) in board.footprints.iter().enumerate() {
+        for item in &footprint.drawings {
+            if let Drawing::Shape(shape) = item {
+                if shape.layer == layer && !footprint.private_layers.contains(shape.layer) && shape.base.is_hatched_fill() {
+                    todo!("EDA_SHAPE::TransformShapeToPolygon with the hatching of a footprint shape");
+                }
+            }
+        }
         transform_pads_to_poly_set(ctx, fp_index, outlines, layer, 0, max_error, ErrorLoc::Inside);
         transform_fp_shapes_to_poly_set(board, footprint, outlines, layer, max_error, ErrorLoc::Inside);
         for zone in &footprint.zones {

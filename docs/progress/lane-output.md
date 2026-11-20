@@ -225,6 +225,10 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### Merged dev-next twice, 2026-11-20 03:40
+
+`dev-next` merged at the start of the slice (no conflict) and again at `472c7dab` (the settings guard of lane shell `project::protect_user_settings`, and `c3bd6b22` of this lane; no conflict). `cargo test --release -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on both merge heads: 1,570 passed, 0 failed. `cargo xtask comments`: 0 forbidden. `ok/output` is on the head of the second merge. The lane runs no `kelvin-app` test and no `--snap`.
+
 ### Jobset DRC: the schematic comes from the job's own file name, 2026-11-20 01:50
 
 In a jobset run KiCad leaves the file name of a board job empty, and `PCBNEW_JOBS_HANDLER::JobExportDrc` builds the schematic path from `m_filename`. In a jobset it therefore finds no schematic, prints "Failed to fetch schematic netlist for parity tests." and runs no parity check. Kelvin filled the empty name with the project's board first and found the schematic, so it printed "Found N schematic parity issues". `PcbDrc` has a new plain field `input_was_empty`; `fill_input_file` sets it, and `job_export_drc` looks up the schematic from the empty name when it is set. A direct `kelvin pcb drc` does not go through `fill_input_file`: nothing changes for it.

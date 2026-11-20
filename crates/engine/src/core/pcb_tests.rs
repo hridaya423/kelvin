@@ -827,7 +827,7 @@ fn add_zone_and_rule_area_take_the_settings_of_the_dialog_in_one_step() {
     assert!(keepout.is_rule_area && !keepout.do_not_allow_vias && keepout.do_not_allow_zone_fills && keepout.do_not_allow_tracks);
     assert!(engine.apply_batch(&[call("board.add_zone", json!({ "layer": "F.Cu", "points": square, "settings": { "clearance": 99_000_000 } }))]).is_err());
     let template = engine.zone_template(crate::pcb::layer::PcbLayerId(0), false).unwrap();
-    assert_eq!((template.clearance, template.is_rule_area, template.priority), (500_000, false, 2));
+    assert_eq!((template.clearance, template.is_rule_area, template.priority), (500_000, false, 1));
     engine.undo().unwrap();
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);

@@ -118,6 +118,17 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 22:20, "Ray tracer port, sub-slices 1 and 2", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag
+  `ok/views` at the commit "docs: report of 22:20" (`dev` `de37a5b1` merged). Debug loop: `cargo te` 1,661 passed, 3 ignored;
+  `cargo ti` ok (12 programs); `cargo to` 262 passed; `cargo xtask comments` 0. Gate `render3d-compare-models`: 54 pictures, 54
+  within 2 % coverage, largest colour difference 132.9, 0 failed (unchanged; no picture changes in this slice, so no snapshots).
+  Done: `crates/render/src/model3d/raytracing/` with `ray`, `bbox_2d`, `bbox_3d`, `fastmath`, `perlin_noise`, `hit_info`,
+  `material` (Blinn-Phong and the normal generators), `object_3d`, `shapes_2d`, `shapes_3d/{dummy_block,plane,triangle,cylinder,
+  round_segment,layer_item}`, `container_2d` (BVH and CSG item), `container_3d`, `bvh_pbrt`; 33 unit tests. The slope test of the
+  box is derived from the signs of the direction and agrees with the slab test on 1,000+ rays. Also: `scan_directories` reads the
+  extra 3D search directories of the common settings. Open: the Perlin permutation follows libstdc++ and is unchecked against
+  the oracle. Next: sub-slice 3 (lights, `create_scene`, render loop).
+
 - 2026-11-20 20:15, "3D viewer: model substitution (wrl to step)", model `claude-sonnet-5-5`, branch
   `t3/resume-views-lane`, tag `ok/views` at the commit "3d-cache: wrl to step model substitution" (dev-next merged, nothing
   newer). Debug loop: `cargo te` 1,656 passed, 3 ignored; `cargo ti` ok; `cargo to` 230 passed; `cargo xtask comments` 0.

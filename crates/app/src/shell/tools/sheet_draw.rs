@@ -1343,7 +1343,10 @@ mod tests {
         crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::commit(&mut s);
-        assert_ne!(place(&s, id), before);
+        let after = place(&s, id).unwrap();
+        let before_at = before.unwrap();
+        assert_ne!(after, before_at);
+        assert!((after.x - before_at.x) % 12_700 == 0 && (after.y - before_at.y) % 12_700 == 0, "the move is a whole number of grid steps");
         assert_eq!(wires(&s), wires_before, "Move leaves the wires where they were");
         s.history_apply(false).unwrap();
         assert_eq!(place(&s, id), before);

@@ -59,6 +59,12 @@ impl<'a> Design<'a> {
         resolve_text_vars(text, Some(&resolver), &mut depth)
     }
 
+    pub fn lib_text_shown(&self, lib: &LibSymbol, text: &str, sheet: usize) -> String {
+        let resolver = |token: &mut String| resolve_lib_symbol_var(lib, token, 1) || self.resolve_path_var(sheet, token, 1);
+        let mut depth = 0;
+        restore_escaped_markers(&resolve_text_vars(&unescape_string(text), Some(&resolver), &mut depth))
+    }
+
     pub fn project_text(&self, text: &str) -> String {
         let resolver = |token: &mut String| self.resolve_project_var(token);
         expand_text_vars(text, Some(&resolver), ExpandFlags::default(), 0)

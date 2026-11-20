@@ -34,8 +34,8 @@ pub fn caps(c: &Colors, caps: &[String]) -> El {
 }
 
 pub fn weighted(content: &str, regular: TextStyle, strong: TextStyle, on: bool, color: Color) -> El {
-    el().child(text(content.to_owned()).font(strong).color(Color::TRANSPARENT).a11y_hidden())
-        .child(text(content.to_owned()).font(if on { strong } else { regular }).color(color).absolute(0.0, 0.0))
+    el().child(text(content.to_owned()).font(strong).color(Color::TRANSPARENT).truncate().a11y_hidden())
+        .child(text(content.to_owned()).font(if on { strong } else { regular }).color(color).truncate().pin(Some(0.0), Some(0.0), Some(0.0), None))
 }
 
 fn swap_face(glyph: &'static Icon, size: f32, color: Color, shown: bool) -> El {

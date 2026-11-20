@@ -97,7 +97,7 @@ fn body_row(p: &Preferences, index: usize, item: &Row, c: &Colors) -> El {
         }
         Row::Pick(label, path, options) => {
             let now = p.number_of(file, path);
-            labelled(c, label, col().gap(2.0).children(options.iter().map(|(value, name)| option(c, index, *value, name, *value == now))))
+            labelled(c, label, col().gap(2.0).children(options.iter().map(|(value, name)| option(c, index, *value, name, *value == now)))).pb(8.0)
         }
         Row::Number { label, unit, .. } => labelled(c, label, field(p, index, unit, FIELD_W, c)),
         Row::Text(label, _) => labelled(c, label, field(p, index, "", TEXT_W, c)),

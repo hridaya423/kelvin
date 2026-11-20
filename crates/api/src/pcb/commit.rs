@@ -4,7 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use kelvin_engine::core::pcb_item::{write_item_with_nets, BoardRef};
+use kelvin_engine::core::pcb_item::{BoardItem, BoardRef};
+use kelvin_engine::core::typed_items::{ADD_TYPED, REPLACE_TYPED};
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::import::common::render_cache::{fill_drawing_render_cache, fill_footprint_render_caches};
 use kelvin_engine::kiid::Kiid;
@@ -18,7 +19,7 @@ use kelvin_engine::pcb::pad::Pad;
 use kelvin_engine::pcb::point::Point;
 use kelvin_engine::pcb::text::{Field, FieldId, Text};
 use kelvin_engine::pcb::track::{BoardTrack, Via};
-use kelvin_engine::pcb::zone::{TeardropType, Zone};
+use kelvin_engine::pcb::zone::Zone;
 use prost_types::Any;
 use serde_json::json;
 
@@ -331,16 +332,21 @@ fn call(command: &str, args: serde_json::Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
-fn item_text(board: &Board, nets: &[String], item: &mut NewItem) -> Option<String> {
-    match item {
-        NewItem::Drawing(drawing) => fill_drawing_render_cache(board, drawing),
-        NewItem::Footprint(footprint) => fill_footprint_render_caches(board, footprint),
-        _ => {}
-    }
-    let text = write_item_with_nets(board, nets, item.board_ref()?);
+fn board_item(board: &Board, item: NewItem) -> Option<BoardItem> {
     Some(match item {
-        NewItem::Zone(zone) if zone.teardrop_type != TeardropType::None => text.replacen("(zone", &format!("(zone (uuid \"{}\")", zone.uuid), 1),
-        _ => text,
+        NewItem::Track(track) => BoardItem::Track(track),
+        NewItem::Drawing(mut drawing) => {
+            fill_drawing_render_cache(board, &mut drawing);
+            BoardItem::Drawing(drawing)
+        }
+        NewItem::Zone(zone) => BoardItem::Zone(zone),
+        NewItem::Point(point) => BoardItem::Point(point),
+        NewItem::Group(group) => BoardItem::Group(group),
+        NewItem::Footprint(mut footprint) => {
+            fill_footprint_render_caches(board, &mut footprint);
+            BoardItem::Footprint(footprint)
+        }
+        NewItem::Pad(_) | NewItem::Field(_) => return None,
     })
 }
 
@@ -431,8 +437,9 @@ impl PcbHandler {
                     }
                     Container::Board | Container::Table => {
                         let packed = item.item_ref(None).pack(&ctx);
-                        if let Some(text) = item_text(board, &nets, &mut item) {
-                            pending.calls.push(call("item.add", json!({ "document": document, "text": text })));
+                        if let Some(typed) = board_item(board, item) {
+                            pending.calls.push(call(ADD_TYPED, json!({ "index": pending.typed.len() })));
+                            pending.typed.push(typed);
                         }
                         results.push((ok, packed));
                     }
@@ -464,8 +471,9 @@ impl PcbHandler {
                 ItemRef::Board | ItemRef::Generator(_) => item.item_ref(None).pack(&ctx),
                 ItemRef::Track(_) | ItemRef::Drawing(_, None) | ItemRef::Zone(_, None) | ItemRef::Group(_, None) | ItemRef::Point(_, None) => {
                     let packed = item.item_ref(None).pack(&ctx);
-                    if let Some(text) = item_text(board, &nets, &mut item) {
-                        pending.calls.push(call("item.replace", json!({ "id": id.to_string(), "text": text })));
+                    if let Some(typed) = board_item(board, item) {
+                        pending.calls.push(call(REPLACE_TYPED, json!({ "index": pending.typed.len() })));
+                        pending.typed.push(typed);
                     }
                     packed
                 }

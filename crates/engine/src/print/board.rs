@@ -43,6 +43,7 @@ pub struct PcbnewPrintoutSettings {
     pub pagination: Pagination,
     pub print_edge_cuts_on_all_pages: bool,
     pub as_item_checkboxes: bool,
+    pub theme: Option<String>,
 }
 
 impl Default for PcbnewPrintoutSettings {
@@ -55,6 +56,7 @@ impl Default for PcbnewPrintoutSettings {
             pagination: Pagination::AllLayers,
             print_edge_cuts_on_all_pages: true,
             as_item_checkboxes: false,
+            theme: None,
         }
     }
 }
@@ -81,6 +83,16 @@ impl PcbnewPrintoutSettings {
         config.printing_pagination = self.pagination as i32;
         config.printing_edge_cuts_on_all_pages = self.print_edge_cuts_on_all_pages;
         config.printing_as_item_checkboxes = self.as_item_checkboxes;
+    }
+
+    pub fn set_background_and_theme(&mut self, config: &mut AppSettingsParams, background: bool, use_theme: bool, selected_theme: Option<&str>) {
+        config.printing_background = background;
+        self.base.background = background;
+        config.printing_use_theme = use_theme;
+        self.theme = selected_theme.filter(|_| use_theme).map(str::to_string);
+        if let Some(theme) = &self.theme {
+            config.printing_color_theme.clone_from(theme);
+        }
     }
 
     pub fn set_layer_set_from_list(&mut self, checked: &[PcbLayerId], page_per_layer: bool) -> usize {
@@ -118,6 +130,7 @@ pub struct BoardPage {
     pub print_drawing_sheet: bool,
     pub items: Vec<i32>,
     pub holes: Option<HoleLayers>,
+    pub theme: Option<String>,
 }
 
 pub fn page_size_iu(paper: PaperSize) -> (i32, i32) {
@@ -183,6 +196,7 @@ pub fn print_page(board: &Board, visibility: &BoardVisibility, settings: &mut Pc
         print_drawing_sheet: settings.base.title_block,
         items: page_items(visibility, settings, copper),
         holes,
+        theme: settings.theme.clone(),
     })
 }
 

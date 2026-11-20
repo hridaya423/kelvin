@@ -199,3 +199,24 @@ fn the_visible_items_of_the_project_override_the_defaults() {
     assert!(visibility.is_element_visible(LAYER_VIAS) && visibility.is_element_visible(LAYER_DRC_EXCLUSION));
     assert!(visibility.is_element_visible(LAYER_VIA_THROUGH));
 }
+
+#[test]
+fn the_dialog_choice_of_a_colour_theme_reaches_the_page_and_the_settings() {
+    let board = Board::default();
+    let mut config = AppSettingsParams::default();
+    let mut settings = PcbnewPrintoutSettings::default();
+    settings.set_layer_set_from_list(&[F_CU], false);
+    settings.base.black_white = false;
+
+    settings.set_background_and_theme(&mut config, true, true, Some("witchhazel"));
+    assert!(config.printing_background && config.printing_use_theme);
+    assert_eq!(config.printing_color_theme, "witchhazel");
+    let page = &board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER)[0];
+    assert_eq!(page.theme.as_deref(), Some("witchhazel"));
+    assert!(!page.background_white);
+
+    settings.set_background_and_theme(&mut config, false, false, Some("other"));
+    assert_eq!(config.printing_color_theme, "witchhazel");
+    let page = &board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER)[0];
+    assert!(page.theme.is_none() && page.background_white);
+}

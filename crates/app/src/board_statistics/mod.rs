@@ -46,7 +46,7 @@ impl State {
         let file = board.design().file(DocId::Board).to_path_buf();
         let name = file.file_stem().map(|stem| format!("{}_report.txt", stem.to_string_lossy())).unwrap_or_default();
         let output = file.with_file_name(name).to_string_lossy().into_owned();
-        self.board_statistics = Some(BoardStatistics { options: self.statistics_options, report: String::new(), output: TextEdit::new(output), status: None, kit: kit(&self.theme.c) });
+        self.board_statistics = Some(Box::new(BoardStatistics { options: self.statistics_options, report: String::new(), output: TextEdit::new(output), status: None, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.board_statistics_refresh();
     }

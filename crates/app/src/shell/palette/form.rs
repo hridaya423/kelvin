@@ -8,6 +8,7 @@ use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, 
 use serde_json::{Map, Value, json};
 
 use super::form_export;
+use super::form_report::{counts, report_panel, summary};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
 use super::super::{State, View};
@@ -57,6 +58,7 @@ pub struct Form {
     pub page: Option<String>,
     pub export: Option<Export>,
     pub messages: Vec<(String, String)>,
+    pub filter: usize,
     pub changed: Option<usize>,
 }
 
@@ -315,6 +317,7 @@ impl Form {
             page: None,
             export: None,
             messages: Vec::new(),
+            filter: 0,
             changed: None,
         }
     }
@@ -339,7 +342,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, messages: Vec::new(), changed: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, messages: Vec::new(), filter: 0, changed: None })
     }
 
     pub fn values(&self) -> Values {
@@ -561,6 +564,7 @@ pub fn record_messages(s: &mut State) {
     let messages: Vec<(String, String)> = rows
         .into_iter()
         .flatten()
+        .filter(|message| !message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().is_empty())
         .map(|message| (message["severity"].as_str().unwrap_or("info").to_owned(), message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().to_owned()))
         .collect();
     if let Some(form) = s.palette.form.as_mut().filter(|form| form.dialog.is_some_and(|d| !d.report.is_empty())) {
@@ -577,7 +581,7 @@ pub fn enter(s: &mut State) {
 
 pub fn close(s: &mut State) {
     crate::dialogs::remember(s);
-    if s.palette.form.take().is_some_and(|f| f.dialog.is_some()) {
+    if s.palette.form.take().is_some_and(|f| f.dialog.is_some() || f.export.as_ref().is_some_and(|export| export.log.is_some())) {
         s.ui.palette_open = false;
     }
 }
@@ -591,26 +595,6 @@ fn changed(s: &mut State, name: &'static str) {
     check(s);
 }
 
-fn summary(diff: &Diff, changed: Option<usize>) -> String {
-    match changed {
-        Some(0) => return "No reference changes.".into(),
-        Some(n) => return format!("{n} {} changed", if n == 1 { "symbol" } else { "symbols" }),
-        None => {}
-    }
-    let (added, removed, modified) = (diff.added.len(), diff.removed.len(), diff.modified.len());
-    if added + removed + modified == 0 {
-        return "No item changes.".into();
-    }
-    let parts: Vec<String> = [(added, "added"), (removed, "removed"), (modified, "changed")]
-        .into_iter()
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, verb)| format!("{n} {verb}"))
-        .collect();
-    let mut kinds: Vec<&str> = diff.added.iter().chain(&diff.removed).chain(&diff.modified).map(|c| c.kind).collect();
-    kinds.dedup();
-    let kinds = if kinds.len() <= 3 { format!(" \u{b7} {}", kinds.join(", ")) } else { String::new() };
-    format!("{}{kinds}", parts.join(", "))
-}
 
 fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
     let input = text_input(edit, ty::BODY)
@@ -801,35 +785,6 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     fields
 }
 
-fn report_panel(form: &Form, c: &Colors) -> Option<El> {
-    if let Some(log) = form.export.as_ref().and_then(|export| export.log.as_ref()) {
-        let title = form.export.as_ref().and_then(|export| export.spec.job).map_or("Report", |job| job.report);
-        let lines: Vec<El> = log.iter().map(|line| text(line.trim_end().to_owned()).font(ty::LABEL).color(c.ink).wrap().w_full()).collect();
-        let well = col().key("arg-messages").w_full().h(DIALOG_MESSAGES_H * 2.0).px(10.0).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
-        return Some(col().px(12.0).py(10.0).gap(6.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(well));
-    }
-    let title = form.dialog.map(|d| d.report).filter(|title| !title.is_empty())?;
-    let lines: Vec<El> = if form.messages.is_empty() {
-        vec![text(form.dialog.map_or("", |d| d.idle)).font(ty::LABEL).color(c.ink_muted)]
-    } else {
-        form.messages
-            .iter()
-            .map(|(severity, message)| {
-                let color = match severity.as_str() {
-                    "error" => c.error,
-                    "warning" => c.warning,
-                    _ => c.ink,
-                };
-                text(message.clone()).font(ty::LABEL).color(color).wrap().w_full()
-            })
-            .collect()
-    };
-    let well = col().key("arg-messages").w_full().h(DIALOG_MESSAGES_H).px(10.0).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
-    Some(col().px(12.0).pb(10.0).gap(6.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(well))
-}
-
-const DIALOG_MESSAGES_H: f32 = 120.0;
-
 fn footer(form: &Form, c: &Colors) -> El {
     let (words, color) = match &form.outcome {
         Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
@@ -841,6 +796,7 @@ fn footer(form: &Form, c: &Colors) -> El {
             },
             c.ink_muted,
         ),
+        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),
@@ -898,7 +854,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         }
     };
     let empty = (form.fields.is_empty() && form.export.is_none()).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
-    col().key("arg-form")
+    let card = col().key("arg-form")
         .w_full()
         .child(header)
         .children(about)
@@ -919,7 +875,8 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
                 true
             }
             _ => crate::dialogs::sch::find::on_key(s, ev, tx),
-        })
+        });
+    if form.dialog.is_some_and(|d| !d.report.is_empty()) { card.h(room) } else { card }
 }
 
 #[cfg(test)]

@@ -1,4 +1,6 @@
 mod board_statistics;
+mod configure_paths;
+mod library_tables;
 mod dialogs;
 mod fields_table;
 mod preferences;

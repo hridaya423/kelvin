@@ -1,6 +1,8 @@
 pub mod bbox_2d;
 pub mod bbox_3d;
+pub mod bvh_pbrt;
 pub mod container_2d;
+pub mod container_3d;
 pub mod fastmath;
 pub mod hit_info;
 pub mod material;

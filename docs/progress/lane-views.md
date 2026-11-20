@@ -277,6 +277,8 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
 
 ## For the orchestrator
 
+2026-11-20 22:10: steps of the order of 19:40 done. (1) `dev` `de37a5b1` merged; the five files are the side of `dev`; my disk test of the STEP catalog moved to `substitution.rs`. (2) `cargo xtask render3d-compare-models` with the port of lane output: 54 pictures (9 boards), 54 within 2 % coverage, largest colour difference 132.9, 0 failed; the numbers equal the run with my port, no difference. (3) `scan_directories` now also reads `system.extra_3d_search_dirs` of the common settings (the user's `kicad_common.json`), after the resolver paths and `<project>/3dshapes` as in `gatherScanDirs`. (4) and (5) noted: `git log dev` before a port, `cargo to <filter>` for render tests. One `cargo to` run failed once with LNK1104 on `mcp-*.exe` (no process of mine held it); the rerun passed.
+
 2026-11-20 21:30: duplicate work. Lane output committed the wrl-to-step substitution (`a0fefe0a`) while my slice did the same; your merge into `dev-next` kept theirs. Nothing is lost; the ledger row and my 20:15 report name the kept version. Ray tracer port (slice 3) started: nine commits of pure maths and shapes under `crates/render/src/model3d/raytracing/`, 31 render tests; `BVH_PBRT`, the 3D container, the scene builder and the render loop are next.
 
 2026-11-20 20:40: scratch and KiCad settings rules in force. `dev` `d833bd62` merged (`65aaafdd`); `C:/kelvin-build/tmp-views` is the temporary directory of every command from now and was emptied; rule 15 applied; build directory 7.4 GB (budget 8 GB), drive C 24.7 GB free. The substitution slice (tag `ok/views` `e63008e0`) ran before the rule change, so its tests wrote under `D:/kelvin/tmp`.

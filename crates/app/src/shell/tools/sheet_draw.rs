@@ -45,11 +45,13 @@ pub enum Kind {
     Circle,
     Arc,
     Sheet,
+    SheetPin,
     BusEntry,
 }
 
 pub struct Placing {
     pub lib_id: String,
+    pub unit_of: Option<Kiid>,
     pub angle: i32,
     pub mirror: &'static str,
 }
@@ -72,6 +74,7 @@ impl Kind {
             Kind::Circle => Action::SymbolCircle,
             Kind::Arc => Action::SymbolArc,
             Kind::Sheet => Action::DrawSheet,
+            Kind::SheetPin => Action::PlaceSheetPin,
             Kind::BusEntry => Action::PlaceBusEntry,
         }
     }
@@ -113,6 +116,13 @@ impl Kind {
     }
 }
 
+struct Unfold {
+    bus: Kiid,
+    member: String,
+    at: V2,
+    origin: V2,
+}
+
 pub struct Draw {
     kind: Kind,
     segments: Vec<(V2, V2)>,
@@ -120,15 +130,16 @@ pub struct Draw {
     pub placing: Option<Placing>,
     corners: Vec<V2>,
     entry: usize,
+    unfold: Option<Unfold>,
 }
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0 }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0 };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -152,13 +163,20 @@ impl Draw {
 
     pub fn hint(&self) -> String {
         if let Some(placing) = &self.placing {
+            if placing.unit_of.is_some() {
+                return format!("click to place the next unit of {}", placing.lib_id);
+            }
             return format!("click to place {}; R turns it, X and Y mirror it", placing.lib_id);
+        }
+        if self.unfold.is_some() {
+            return "click where the label goes; more clicks bend the wire; a pin, double-click or Enter ends it".to_owned();
         }
         let hint = match (self.kind, self.drawing()) {
             (Kind::Wire | Kind::Bus | Kind::Line, false) => "click where it starts",
             (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner",
             (Kind::Junction, _) => "click to place a junction",
             (Kind::Text, _) => "click where the text goes",
+            (Kind::SheetPin, _) => "click on the edge of a sheet",
             (Kind::BusEntry, _) => "click to place the entry; R turns it, X and Y mirror it",
             (Kind::Rectangle | Kind::Sheet, false) => "click the first corner",
             (Kind::Rectangle | Kind::Sheet, true) => "click the opposite corner",
@@ -190,6 +208,16 @@ impl Draw {
         };
         self.segments[n - 2].1 = corner;
         self.segments[n - 1] = (corner, at);
+    }
+
+    fn track(&mut self, at: V2) {
+        if self.segments.len() <= 2
+            && let Some(unfold) = &self.unfold
+        {
+            let start = unfold_start(unfold.origin, at);
+            self.segments = vec![(start, start), (start, start)];
+        }
+        self.follow(at);
     }
 
     fn click(&mut self, at: V2) {
@@ -238,6 +266,11 @@ impl Draw {
     }
 }
 
+fn unfold_start(origin: V2, toward: V2) -> V2 {
+    let delta = toward - origin;
+    V2::new(origin.x + if delta.x < 0 { -BUS_ENTRY } else { BUS_ENTRY }, origin.y + if delta.y < 0 { -BUS_ENTRY } else { BUS_ENTRY })
+}
+
 fn nm(p: V2) -> [i64; 2] {
     [i64::from(p.x) * 100, i64::from(p.y) * 100]
 }
@@ -283,7 +316,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     if let Some(d) = draw(s) {
         moved_to = d.cursor.map(|(p, _)| p) != Some(at);
         d.cursor = Some((at, anchored));
-        d.follow(at);
+        d.track(at);
     }
     if moved_to {
         ghost(s);
@@ -338,8 +371,13 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
 fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let Some(document) = sheet_of(s).0 else { return };
     if let Some(call) = place_call(s, at) {
+        let once = draw(s).and_then(|d| d.placing.as_ref()).is_some_and(|p| p.unit_of.is_some());
         s.engine_call(call);
-        ghost(s);
+        if once {
+            cancel(s);
+        } else {
+            ghost(s);
+        }
         return;
     }
     if kind == Kind::Text {
@@ -347,6 +385,10 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         if let Some(form) = s.palette.form.as_mut() {
             form.preset_point("at", nm(at));
         }
+        return;
+    }
+    if kind == Kind::SheetPin {
+        sheet_pin(s, at, tx);
         return;
     }
     if kind == Kind::BusEntry {
@@ -396,30 +438,202 @@ fn commit_shape(s: &mut State, kind: Kind, corners: Vec<V2>, document: &str) {
     s.engine_call(Call { command: "shape.add".into(), args: json!({ "document": document, "kind": name, "points": points }) });
 }
 
+fn sheet_edge(s: &State, at: V2) -> Option<(Kiid, &'static str, i64)> {
+    use kelvin_engine::sch::screen::SchItem;
+    let design = s.engine.as_ref()?.design();
+    let doc = design.document(&sheet_of(s).0?).ok()?;
+    let margin = (8.0 * super::per_point(s)).round() as i64;
+    design.screen(doc).items.iter().find_map(|item| {
+        let SchItem::Sheet(sheet) = item else { return None };
+        let (x, y) = (i64::from(at.x - sheet.position.x), i64::from(at.y - sheet.position.y));
+        let (w, h) = (i64::from(sheet.size.x), i64::from(sheet.size.y));
+        let along = |a: i64, b: i64| (0..=b).contains(&a).then_some(a);
+        let sides = [("left", x.abs(), along(y, h)), ("right", (x - w).abs(), along(y, h)), ("top", y.abs(), along(x, w)), ("bottom", (y - h).abs(), along(x, w))];
+        sides.into_iter().filter(|(_, gap, along)| *gap <= margin && along.is_some()).min_by_key(|(_, gap, _)| *gap).map(|(side, _, along)| (sheet.uuid, side, along.unwrap_or(0) * 100))
+    })
+}
+
+fn sheet_pin(s: &mut State, at: V2, tx: &mut Tx) {
+    let Some((sheet, side, offset)) = sheet_edge(s, at) else {
+        s.toast("No sheet here", "Click on the edge of a sheet to place its pin.", false);
+        return;
+    };
+    s.open_symbol_form("sheet_pin.add", tx);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.preset_text("sheet", &sheet.to_string());
+        form.preset_choice("side", side);
+        form.preset_length("offset", offset);
+    }
+}
+
 const ENTRIES: [&str; 4] = ["down_right", "up_right", "up_left", "down_left"];
 
 fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
     let placing = draw(s)?.placing.as_ref()?;
+    if let Some(id) = placing.unit_of {
+        return Some(Call { command: "symbol.place_unit".into(), args: json!({ "id": id.to_string(), "at": nm(at) }) });
+    }
     Some(Call {
         command: "symbol.place".into(),
         args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": true }),
     })
 }
 
+pub fn selected_symbol(s: &State) -> Option<(Kiid, String)> {
+    use kelvin_engine::sch::screen::SchItem;
+    let design = s.engine.as_ref()?.design();
+    let doc = design.document(&sheet_of(s).0?).ok()?;
+    let selected = s.shown_selection();
+    let mut symbols = design.screen(doc).items.iter().filter_map(|item| match item {
+        SchItem::Symbol(symbol) if selected.contains(&symbol.uuid) => Some((symbol.uuid, symbol.lib_id.format())),
+        _ => None,
+    });
+    let first = symbols.next()?;
+    (selected.len() == 1).then_some(first)
+}
+
+pub fn find_bus(s: &State) -> Option<(Kiid, V2)> {
+    use kelvin_engine::sch::items::{Line, LineLayer};
+    use kelvin_engine::sch::screen::SchItem;
+    let design = s.engine.as_ref()?.design();
+    let doc = design.document(&sheet_of(s).0?).ok()?;
+    let buses: Vec<&Line> = design.screen(doc).items.iter().filter_map(|item| match item {
+        SchItem::Line(line) if line.layer == LineLayer::Bus => Some(line),
+        _ => None,
+    }).collect();
+    let selected = s.shown_selection();
+    let pointer = s.ui.pointer.map(|point| world(s, point));
+    let margin = (8.0 * super::per_point(s)).round() as i32;
+    let chosen = match (selected.as_slice(), pointer) {
+        ([only], _) if buses.iter().any(|line| line.uuid == *only) => buses.iter().find(|line| line.uuid == *only),
+        (_, Some(at)) => buses.iter().find(|line| kelvin_engine::sch::wires::line_hit_test(line, at, margin)),
+        _ => None,
+    }?;
+    Some((chosen.uuid, pointer.unwrap_or(chosen.start)))
+}
+
+pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
+    use kelvin_engine::geom::seg::Seg;
+    use kelvin_engine::sch::items::LineLayer;
+    use kelvin_engine::sch::screen::SchItem;
+    if s.ui.view != View::Schematic || s.sheets.is_none() {
+        return;
+    }
+    let origin = {
+        let Some(engine) = s.engine.as_ref() else { return };
+        let design = engine.design();
+        let Some(doc) = sheet_of(s).0.and_then(|name| design.document(&name).ok()) else { return };
+        let line = design.screen(doc).items.iter().find_map(|item| match item {
+            SchItem::Line(line) if line.uuid == bus && line.layer == LineLayer::Bus => Some((line.start, line.end)),
+            _ => None,
+        });
+        let Some((start, end)) = line else { return };
+        Seg::new(start, end).nearest_point(at)
+    };
+    s.tools.select.cancel();
+    let mut tool = Draw::new(Kind::Wire);
+    tool.unfold = Some(Unfold { bus, member, at, origin });
+    tool.cursor = Some((at, false));
+    tool.track(at);
+    s.tools.active = Some(Active::SheetDraw(tool));
+}
+
+pub fn start_next_unit(s: &mut State) {
+    let Some((id, lib_id)) = selected_symbol(s) else { return };
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), angle: 0, mirror: "none" });
+}
+
 pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, angle: 0, mirror: "none" });
+}
+
+fn start_with(s: &mut State, kind: Kind, placing: Placing) {
     s.tools.select.cancel();
-    let mut tool = Draw::new(if power { Kind::Power } else { Kind::Symbol });
-    tool.placing = Some(Placing { lib_id, angle: 0, mirror: "none" });
+    let mut tool = Draw::new(kind);
+    tool.placing = Some(placing);
     if let Some(point) = s.ui.pointer {
         let at = world(s, point);
         tool.cursor = Some((at, false));
     }
     s.tools.active = Some(Active::SheetDraw(tool));
     ghost(s);
+}
+
+fn staged(s: &mut State, command: &str, args: serde_json::Value) {
+    s.engine_call(Call { command: command.into(), args });
+}
+
+pub fn scene_unfold(s: &mut State, chain: bool) {
+    use kelvin_engine::sch::items::LineLayer;
+    use kelvin_engine::sch::screen::SchItem;
+    s.set_view(View::Schematic);
+    let Some(document) = sheet_of(s).0 else { return };
+    let (start, end) = (V2::new(1_270_000, 1_016_000), V2::new(2_540_000, 1_016_000));
+    staged(s, "bus.add", json!({ "document": document, "points": [nm(start), nm(end)] }));
+    staged(s, "label.add", json!({ "document": document, "text": "D[0..7]", "at": nm(start) }));
+    let bus = {
+        let Some(engine) = s.engine.as_ref() else { return };
+        let design = engine.design();
+        let Ok(doc) = design.document(&document) else { return };
+        design.screen(doc).items.iter().find_map(|item| match item {
+            SchItem::Line(line) if line.layer == LineLayer::Bus && line.start == start => Some(line.uuid),
+            _ => None,
+        })
+    };
+    let Some(bus) = bus else { return };
+    s.set_selection([bus].into_iter().collect());
+    s.ui.pointer = None;
+    super::super::chooser::open_unfold(s);
+    if !chain {
+        return;
+    }
+    if let Some(chooser) = s.chooser.as_mut() {
+        chooser.filter = rune::TextEdit::new("d3");
+    }
+    super::super::chooser::search_again(s);
+    super::super::chooser::pick(s, None);
+    if let Some(d) = draw(s) {
+        let (first, cursor) = (V2::new(1_778_000, 762_000), V2::new(2_032_000, 508_000));
+        d.cursor = Some((first, false));
+        d.track(first);
+        d.click(first);
+        d.cursor = Some((cursor, false));
+        d.track(cursor);
+    }
+}
+
+pub fn scene_next_unit(s: &mut State) {
+    use kelvin_engine::sch::screen::SchItem;
+    s.set_view(View::Schematic);
+    let Some(document) = sheet_of(s).0 else { return };
+    let at = V2::new(1_270_000, 1_016_000);
+    staged(s, "symbol.place", json!({ "document": document, "lib_id": "Amplifier_Operational:LM358", "at": nm(at), "annotate": true }));
+    let placed = {
+        let Some(engine) = s.engine.as_ref() else { return };
+        let design = engine.design();
+        let Ok(doc) = design.document(&document) else { return };
+        design.screen(doc).items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.position == at => Some(symbol.uuid),
+            _ => None,
+        })
+    };
+    let Some(placed) = placed else { return };
+    s.set_selection([placed].into_iter().collect());
+    s.ui.pointer = None;
+    start_next_unit(s);
+    put_cursor(s, V2::new(2_032_000, 1_016_000));
+}
+
+pub fn scene_sheet_pin(s: &mut State, tx: &mut Tx) {
+    s.set_view(View::Schematic);
+    let Some(document) = sheet_of(s).0 else { return };
+    let at = V2::new(1_270_000, 1_016_000);
+    staged(s, "sheet.add", json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": nm(at), "size": nm(V2::new(1_016_000, 762_000)) }));
+    place(s, Kind::SheetPin, V2::new(at.x, at.y + 254_000), tx);
 }
 
 pub fn put_cursor(s: &mut State, at: V2) {
@@ -448,8 +662,20 @@ fn ghost(s: &mut State) {
 
 fn finish(s: &mut State) {
     let Some(d) = draw(s) else { return };
-    let (kind, points) = (d.kind, d.points());
+    let (kind, mut points) = (d.kind, d.points());
+    let start = d.segments.first().map(|segment| segment.0);
     d.segments.clear();
+    if let Some(unfold) = d.unfold.take() {
+        if points.first() == start.as_ref() {
+            points.remove(0);
+        }
+        s.tools.active = None;
+        if !points.is_empty() {
+            let points: Vec<[i64; 2]> = points.into_iter().map(nm).collect();
+            s.engine_call(Call { command: "bus.unfold".into(), args: json!({ "bus": unfold.bus.to_string(), "member": unfold.member, "at": nm(unfold.at), "points": points }) });
+        }
+        return;
+    }
     let (Some((_, command)), Some(document)) = (kind.chain(), sheet_of(s).0) else { return };
     if points.len() < 2 {
         return;
@@ -529,6 +755,9 @@ fn preview(s: &State, d: &Draw, cursor: V2) -> Shape {
     let mut shape = Shape::new();
     for &(a, b) in d.segments.iter().filter(|(a, b)| a != b) {
         shape = shape.line(screen(s, a), screen(s, b), width, LineCap::Round, color);
+    }
+    if let (Some(unfold), Some(&(start, _))) = (&d.unfold, d.segments.first()) {
+        shape = shape.line(screen(s, unfold.origin), screen(s, start), width, LineCap::Round, color);
     }
     let p = screen(s, cursor);
     match d.kind {
@@ -682,6 +911,85 @@ mod tests {
         assert_eq!(draw(&mut s).map(|d| d.entry), Some(1));
         s.engine_call(Call { command: "bus_entry.add".into(), args: json!({ "document": document, "at": nm(v(152_400, 152_400)), "direction": ENTRIES[1] }) });
         assert_eq!(items(&s).len(), before + 2);
+    }
+
+    #[test]
+    fn place_next_unit_places_the_lowest_missing_unit_once_and_the_tool_ends() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let document = sheet_of(&s).0.unwrap();
+        let symbols = |s: &State| items(s).into_iter().filter_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let before = symbols(&s).len();
+        s.engine_call(Call { command: "symbol.place".into(), args: json!({ "document": document, "lib_id": "Amplifier_Operational:LM358", "at": nm(v(50_800, 50_800)), "annotate": true }) });
+        let placed = symbols(&s).into_iter().find(|symbol| symbol.position == v(50_800, 50_800)).expect("the LM358 is placed");
+        s.set_selection([placed.uuid].into_iter().collect());
+        s.ui.pointer = Some([100.0, 100.0]);
+        s.run(Action::PlaceNextUnit);
+        assert!(draw(&mut s).is_some_and(|d| d.placing.is_some()));
+        let call = place_call(&mut s, v(127_000, 50_800)).expect("the tool places the next unit");
+        assert_eq!(call.command, "symbol.place_unit");
+        place(&mut s, Kind::Symbol, v(127_000, 50_800), &mut rune::Tx::default());
+        assert!(s.tools.active.is_none());
+        let after = symbols(&s);
+        assert_eq!(after.len(), before + 2);
+        let next = after.iter().find(|symbol| symbol.position == v(127_000, 50_800)).expect("the unit is at the click");
+        assert_ne!(next.unit, placed.unit);
+    }
+
+    #[test]
+    fn a_click_near_a_sheet_edge_finds_its_side_and_offset_and_opens_the_pin_form() {
+        let Some(mut s) = schematic() else { return };
+        let document = sheet_of(&s).0.unwrap();
+        s.canvases[SHEET].points_per_nm = 0.01;
+        s.engine_call(Call {
+            command: "sheet.add".into(),
+            args: json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": nm(v(127_000, 127_000)), "size": nm(v(254_000, 254_000)) }),
+        });
+        let (_, side, offset) = sheet_edge(&s, v(127_004, 190_000)).expect("the click is on the left edge");
+        assert_eq!((side, offset), ("left", 6_300_000));
+        assert_eq!(sheet_edge(&s, v(381_000, 200_000)).map(|(_, side, _)| side), Some("right"));
+        assert_eq!(sheet_edge(&s, v(200_000, 127_000)).map(|(_, side, offset)| (side, offset)), Some(("top", 7_300_000)));
+        assert!(sheet_edge(&s, v(250_000, 250_000)).is_none());
+        place(&mut s, Kind::SheetPin, v(127_004, 190_000), &mut rune::Tx::default());
+        assert!(s.palette.form.is_some());
+    }
+
+    #[test]
+    fn unfold_lists_the_bus_members_and_the_chain_becomes_one_bus_unfold_command() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let document = sheet_of(&s).0.unwrap();
+        s.canvases[SHEET].points_per_nm = 0.01;
+        s.engine_call(Call { command: "bus.add".into(), args: json!({ "document": document, "points": [nm(v(600_000, 600_000)), nm(v(900_000, 600_000))] }) });
+        s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "D[0..3]", "at": nm(v(600_000, 600_000)) }) });
+        let bus = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Line(line) if line.layer == kelvin_engine::sch::items::LineLayer::Bus && line.start == v(600_000, 600_000) => Some(line.uuid),
+            _ => None,
+        }).expect("the bus is placed");
+        s.set_selection([bus].into_iter().collect());
+        s.run(Action::UnfoldBus);
+        let names: Vec<String> = s.chooser.as_ref().expect("the member menu opens").hits.iter().map(|hit| hit.name.clone()).collect();
+        assert_eq!(names, ["D0", "D1", "D2", "D3"]);
+        s.chooser.as_mut().unwrap().filter = rune::TextEdit::new("d2");
+        crate::shell::chooser::search_again(&mut s);
+        crate::shell::chooser::pick(&mut s, None);
+        assert!(s.chooser.is_none() && draw(&mut s).is_some_and(|d| d.unfold.is_some()));
+        let d = draw(&mut s).unwrap();
+        d.track(v(700_000, 500_000));
+        d.click(v(700_000, 500_000));
+        d.track(v(700_000, 450_000));
+        let before = items(&s).len();
+        finish(&mut s);
+        assert!(s.tools.active.is_none());
+        let after = items(&s);
+        assert!(after.len() >= before + 3);
+        assert!(after.iter().any(|item| matches!(item, SchItem::Label(label) if label.text.text == "D2")));
+        assert!(after.iter().any(|item| matches!(item, SchItem::BusEntry(_))));
+        s.history_apply(false).unwrap();
+        assert_eq!(items(&s).len(), before);
     }
 
     #[test]

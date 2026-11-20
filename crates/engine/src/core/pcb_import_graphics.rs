@@ -52,6 +52,7 @@ pub struct Imported {
     pub items: Vec<Drawing>,
     pub group: bool,
     pub anchor: V2,
+    pub bounds: Box2I,
 }
 
 pub fn import_preview(design: &Design, json: &serde_json::Value) -> Result<Imported, CommandError> {
@@ -71,10 +72,10 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
     let path = Path::new(name);
     let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or("").to_ascii_lowercase();
     if extension != "svg" && extension != "dxf" {
-        return Err(CommandError::argument("file", "There is no plugin to handle this file type.".to_string()));
+        return Err(CommandError::argument("file", "There is no plugin to handle this file type: Kelvin imports SVG and DXF files.".to_string()));
     }
     let path = if path.is_absolute() { path.to_path_buf() } else { design.dir.join(path) };
-    let data = std::fs::read(&path).map_err(|_| CommandError::argument("file", format!("Could not read '{}'.", path.display())))?;
+    let data = std::fs::read(&path).map_err(|_| CommandError::argument("file", format!("Could not read '{name}'.")))?;
 
     let dxf = extension == "dxf";
     let mut importer = PcbImporter::new(layer);
@@ -122,11 +123,17 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
 
     let group = args.bool("group") && items.len() >= 2;
     let anchor = top_left_position(design, &items, group);
-    Ok(Imported { items, group, anchor })
+    let mut bounds = Box2I::default();
+    for item in &items {
+        if let Some(bbox) = drawing_bbox(design.pcb(), None, item) {
+            bounds.merge(&bbox);
+        }
+    }
+    Ok(Imported { items, group, anchor, bounds })
 }
 
 fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let Imported { mut items, group, anchor } = build(commit.design(), args)?;
+    let Imported { mut items, group, anchor, .. } = build(commit.design(), args)?;
     if let Some(at) = args.opt_point("at") {
         let delta = checked_point("at", at)? - anchor;
         for item in &mut items {

@@ -3,7 +3,9 @@
 
 use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::shape::{FillType, ShapeType};
+use kelvin_render::pcb::paint::text_polylines;
 use rune::{El, Shape, canvas};
 use serde_json::{Value, json};
 
@@ -11,14 +13,22 @@ use super::draw::{Draw, Kind, halo_stroke};
 use super::{Active, editor, screen};
 use crate::shell::State;
 
+const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="18mm" viewBox="0 0 30 18">
+  <rect x="0.5" y="0.5" width="29" height="17" fill="none" stroke="#000000" stroke-width="0.3"/>
+  <path d="M5 3 L7.2 8.6 L13 8.9 L8.4 12.6 L10 18 L5 14.9 L0 18 L1.6 12.6 L-3 8.9 L2.8 8.6 Z" transform="translate(5 -1) scale(0.9)" fill="#c0392b" stroke="none"/>
+  <path d="M16 15 C 18 3, 24 3, 27 15" fill="none" stroke="#2c3e50" stroke-width="0.4"/>
+  <circle cx="22" cy="12" r="2" fill="none" stroke="#2c3e50" stroke-width="0.3"/>
+</svg>
+"##;
+
+const OUTLINE: &str = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n\
+0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n0\n20\n0\n10\n24\n20\n0\n10\n24\n20\n14\n10\n0\n20\n14\n\
+0\nCIRCLE\n8\n0\n10\n12\n20\n7\n40\n3\n\
+0\nTEXT\n8\n0\n10\n2\n20\n2\n40\n2\n1\nKELVIN\n\
+0\nENDSEC\n0\nEOF\n";
+
 pub fn open_dialog(s: &mut State) -> bool {
     crate::shell::palette::open_form(s, "board.import_graphics");
-    s.ui.palette_open = true;
-    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone());
-    if let (Some(form), Some(layer)) = (s.palette.form.as_mut(), layer) {
-        form.fill("layer", &layer);
-    }
-    crate::shell::palette::form::check(s);
     true
 }
 
@@ -28,6 +38,16 @@ pub fn begin(s: &mut State, args: Value) {
     let mut d = Draw::new(Kind::ImportGraphics);
     d.import = Some((args, imported));
     s.tools.active = Some(Active::Draw(d));
+}
+
+pub fn start(s: &mut State, args: Value) {
+    if args.get("origin").is_none() {
+        begin(s, args);
+        return;
+    }
+    s.engine_call(Call { command: Kind::ImportGraphics.command().into(), args });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
 }
 
 pub fn place(s: &mut State) {
@@ -57,29 +77,61 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     let ink = rune::Color { a: 0.85, ..s.layer_color(ink_layer) };
     let body = rune::Color { a: 0.3, ..s.layer_color(ink_layer) };
     let mut shape = Shape::new();
-    for item in &imported.shapes {
-        let base = &item.base;
-        let width = (base.stroke.width as f32 * scale).max(1.0);
-        let (points, closed) = match base.shape {
-            ShapeType::Poly => (base.poly.iter().flatten().flat_map(|chain| chain.points.iter().copied()).collect::<Vec<_>>(), true),
-            ShapeType::Bezier => (base.bezier_points(max_error), false),
-            _ => (vec![base.start, base.end], false),
-        };
-        let points: Vec<[f32; 2]> = points.into_iter().map(to_screen).collect();
-        if closed && base.fill != FillType::NoFill {
-            shape = shape.fill(points.clone(), body);
+    for item in &imported.items {
+        match item {
+            Drawing::Shape(item) => {
+                let base = &item.base;
+                let width = (base.stroke.width as f32 * scale).max(1.0);
+                let (points, closed) = match base.shape {
+                    ShapeType::Poly => (base.poly.iter().flatten().flat_map(|chain| chain.points.iter().copied()).collect::<Vec<_>>(), true),
+                    ShapeType::Bezier => (base.bezier_points(max_error), false),
+                    _ => (vec![base.start, base.end], false),
+                };
+                let points: Vec<[f32; 2]> = points.into_iter().map(to_screen).collect();
+                if closed && base.fill != FillType::NoFill {
+                    shape = shape.fill(points.clone(), body);
+                }
+                shape = halo_stroke(shape, points, closed, width, ink, halo);
+            }
+            Drawing::Text(item) => {
+                let (strokes, thickness) = text_polylines(item);
+                let width = (thickness as f32 * scale).max(1.0);
+                for stroke in strokes {
+                    shape = halo_stroke(shape, stroke.into_iter().map(to_screen).collect(), false, width, ink, halo);
+                }
+            }
+            _ => {}
         }
-        shape = halo_stroke(shape, points, closed, width, ink, halo);
     }
     out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     out
 }
 
 pub fn scene(s: &mut State, state: &str) {
-    if state == "form" {
+    let Some(dir) = s.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+    for (name, body) in [("logo.svg", LOGO), ("outline.dxf", OUTLINE)] {
+        let _ = std::fs::write(dir.join(name), body);
+    }
+    if matches!(state, "form" | "dxf" | "error" | "browse" | "position") {
         open_dialog(s);
+        let file = match state {
+            "dxf" => "outline.dxf",
+            "error" => "missing.svg",
+            _ => "logo.svg",
+        };
         if let Some(form) = s.palette.form.as_mut() {
-            form.fill("file", "logo.svg");
+            form.fill("file", file);
+            form.fill("recent", "logo.svg\noutline.dxf");
+            if state == "position" {
+                form.choose("placement", "position");
+                form.fill("x", "40");
+                form.fill("y", "25");
+            }
+            if state == "browse"
+                && let Some(draft) = form.import.as_mut()
+            {
+                draft.browse = Some(draft.dir.clone());
+            }
         }
         crate::shell::palette::form::check(s);
         return;

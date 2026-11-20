@@ -8,6 +8,7 @@ use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, 
 use serde_json::{Map, Value, json};
 
 use super::form_export;
+use super::form_import::{self, ImportDraft};
 use super::form_report::{counts, report_panel, summary};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
@@ -15,8 +16,8 @@ use super::super::{State, View};
 use crate::dialogs::{Dialog, Picker, Values};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const FIELD_H: f32 = 32.0;
-const DIALOG_LABEL_W: f32 = 190.0;
+pub(super) const FIELD_H: f32 = 32.0;
+pub(super) const DIALOG_LABEL_W: f32 = 190.0;
 const DIALOG_INPUT_W: f32 = 180.0;
 const DIALOG_INLINE_W: f32 = 84.0;
 
@@ -66,6 +67,7 @@ pub struct Form {
     pub document: Option<String>,
     pub page: Option<String>,
     pub export: Option<Export>,
+    pub import: Option<ImportDraft>,
     pub messages: Vec<(String, String)>,
     pub filter: usize,
     pub changed: Option<usize>,
@@ -327,6 +329,7 @@ impl Form {
             document: None,
             page: None,
             export: None,
+            import: None,
             messages: Vec::new(),
             filter: 0,
             changed: None,
@@ -418,7 +421,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, messages: Vec::new(), filter: 0, changed: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, messages: Vec::new(), filter: 0, changed: None })
     }
 
     pub fn values(&self) -> Values {
@@ -574,6 +577,7 @@ pub fn check(s: &mut State) {
     for field in &mut form.fields {
         field.error = None;
     }
+    form_import::measure(form, engine);
     let missing = form.missing();
     if !missing.is_empty() {
         form.outcome = Outcome::Missing(missing);
@@ -620,7 +624,10 @@ pub fn apply(s: &mut State) {
         return;
     }
     let call = form.call();
-    if call.command == "board.import_graphics" && call.args.get("at").is_none() && call.args.get("origin").is_none() {
+    if call.command == "board.import_graphics" {
+        if let Some(form) = s.palette.form.as_mut() {
+            form_import::remember_file(form);
+        }
         crate::dialogs::remember(s);
         s.palette.form = None;
         s.ui.palette_open = false;
@@ -679,7 +686,8 @@ fn changed(s: &mut State, name: &'static str) {
 }
 
 
-fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
+pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Colors) -> El {
+    let name = field.def.name;
     let input = text_input(edit, ty::BODY)
         .key(format!("arg-{}", field.def.name))
         .label(field.label)
@@ -694,7 +702,7 @@ fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Units, c: &Co
             Some(Input::Text(edit)) => edit,
             _ => &mut s.palette.spare,
         }))
-        .on_input_change(|s: &mut State, _| check(s))
+        .on_input_change(move |s: &mut State, _| changed(s, name))
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {
                 tx.instant();
@@ -869,6 +877,9 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, c: &Col
 
 fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, c: &Colors) -> El {
     let field = &form.fields[index];
+    if let Some(file) = form_import::file_row(form, index, c) {
+        return file;
+    }
     let control = match &field.input {
         Input::Text(edit) if !field.pick_empty.is_empty() => picker_field(field, index, edit, text_field(field, index, edit, form.units, c), c),
         Input::Text(edit) if field.def.kind == kelvin_engine::core::ArgKind::Text => text_field(field, index, edit, form.units, c).grow(1.0).min_w(0.0),

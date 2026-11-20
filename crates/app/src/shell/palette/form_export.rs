@@ -77,6 +77,7 @@ impl Form {
             messages: Vec::new(),
             filter: 0,
             changed: None,
+            import: None,
             export: Some(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None }),
         };
         for (name, value) in spec.initial {

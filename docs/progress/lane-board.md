@@ -63,6 +63,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 11:40, head after `d6eeed14` (`ok/board`; `dev-next` merged at `2495716d`, one conflict in `shell/pcb.rs` resolved by keeping both sides):
+
+- Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean, no warning; app 185 passed, 0 failed; engine library filtered to `dimension` 5 passed; `cargo xtask comments` 0 forbidden.
+- Router menu: Continue Routing and Attempt Finish show only while the routed net has a ratsnest edge (`hasOtherEnd`); judged in `route-menu` on pic_programmer (no ratsnest line, both hidden). The positive case is not judged on a snapshot: the CM5 demo was not run this round.
+- Drawing tools, right-click menu (`draw_menu()`, from `DRAWING_TOOL::Init`): Cancel, Clear Net Highlighting, Close Outline, Delete Last Point, Switch Arc Posture, Switch Dimension Arrows, Grid, each by the tool in use. New actions `DrawCloseOutline` and `DrawDimensionArrows`; the dimension commands take `arrow_direction` (default `outward`, as KiCad's new dimension). Judged: `draw-menu-polygon`, `draw-menu-dim`, `dm-plain` against `dm-toggled`. Two ledger rows (Close Outline, Switch Dimension Arrows) are `done`.
+- Open in drawing tools: tables, Place Point (no engine command), zone cutout and similar zone (no command), leaders, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the inline text prompt, the via size submenu, the via DRC check. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup.
+- Disk: drive C 48.7 GB free; `debug` removed.
+
 Report, 2026-11-20 07:15, head `8d312091` (`ok/board`; `dev-next` merged at `e10bfd51`, with the orchestrator's `enable.rs` fix):
 
 - Tests, release only: app 165 passed, 0 failed; engine library filtered to `dimension` 5 passed and to `route` 135 passed; `cargo xtask comments` 0 forbidden. The merged tree was checked with `cargo check --release --all-targets` before the tag.

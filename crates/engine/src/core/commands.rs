@@ -412,6 +412,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_zone_priorities::SET_ZONE_PRIORITIES,
     super::pcb_cleanup_graphics::CLEANUP_GRAPHICS,
     super::pcb_cleanup_tracks::CLEANUP_TRACKS_AND_VIAS,
+    super::pcb_reannotate::REANNOTATE,
     super::pcb_position_relative::POSITION_RELATIVE,
     super::pcb_specctra::IMPORT_SPECCTRA_SESSION,
     super::pcb_swap_nets::SWAP_PAD_NETS,

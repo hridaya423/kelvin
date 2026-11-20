@@ -910,7 +910,11 @@ impl State {
                     Action::LayerPrev => self.step_layer(-1),
                     Action::LayerTop => self.doc.active_layer = LayerId::F_CU,
                     Action::LayerBottom => self.doc.active_layer = LayerId::B_CU,
-                    _ => self.doc.active_layer = if self.doc.active_layer == LayerId::F_CU { LayerId::B_CU } else { LayerId::F_CU },
+                    _ => {
+                        let pair = self.engine.as_ref().map(|engine| engine.route_layer_pairs().current_layer_pair());
+                        let (top, bottom) = pair.map_or((LayerId::F_CU, LayerId::B_CU), |pair| (LayerId(pair.layer_a.0 as u8), LayerId(pair.layer_b.0 as u8)));
+                        self.doc.active_layer = if self.doc.active_layer == top { bottom } else { top };
+                    }
                 }
                 self.show_layers();
             }
@@ -1372,6 +1376,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
+    ("route-pair", |s| tools::pair_scene(s, "open")),
+    ("route-pair-inner", |s| tools::pair_scene(s, "inner")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),

@@ -6,6 +6,7 @@
 mod board;
 mod clarify;
 mod draw;
+mod pair_card;
 mod size_card;
 mod zone_card;
 mod edit;
@@ -83,6 +84,7 @@ pub struct Tools {
     pub active: Option<Active>,
     zone_net: Option<i32>,
     sizes: Option<size_card::SizeCard>,
+    pair_card: bool,
     pub select: select::Select,
     router_mode: route::Mode,
     camera: Option<(usize, [f64; 2], f64)>,
@@ -186,6 +188,9 @@ pub fn moving(s: &State) -> bool {
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if size_card::on_key(s, ev, tx) {
+        return true;
+    }
+    if pair_card::on_key(s, ev, tx) {
         return true;
     }
     if s.tools.select.clarify.is_some() {
@@ -422,11 +427,16 @@ pub fn layer(s: &State) -> Vec<El> {
     if let Some(card) = &s.tools.sizes {
         out.extend(size_card::view(s, card));
     }
+    out.extend(pair_card::view(s));
     out
 }
 
 pub fn sizes_scene(s: &mut State, kind: &str) {
     size_card::scene(s, kind);
+}
+
+pub fn pair_scene(s: &mut State, kind: &str) {
+    pair_card::scene(s, kind);
 }
 
 pub fn status(s: &State) -> Option<String> {
@@ -446,8 +456,8 @@ pub fn status(s: &State) -> Option<String> {
     };
     let name = s.keymap.binding(action).name.clone();
     Some(match &s.tools.active {
-        Some(Active::Route(r)) if r.routing() => format!("{name} · {}", s.tools.router_mode.label()),
-        Some(Active::Route(_)) => format!("{name} · {} · click a pad, via or track to start", s.tools.router_mode.label()),
+        Some(Active::Route(r)) if r.routing() => format!("{name} · {}{}", s.tools.router_mode.label(), pair_card::suffix(s)),
+        Some(Active::Route(_)) => format!("{name} · {}{} · click a pad, via or track to start", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::SymbolDraw(d)) => format!("{name} · {}", d.hint()),
         Some(Active::SheetDraw(d)) => format!("{name} · {}", d.hint()),
         _ => name,

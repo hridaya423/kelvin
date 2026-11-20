@@ -388,7 +388,7 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         return;
     }
     if kind == Kind::SheetPin {
-        sheet_pin(s, at, tx);
+        sheet_pin(s, at);
         return;
     }
     if kind == Kind::BusEntry {
@@ -438,7 +438,15 @@ fn commit_shape(s: &mut State, kind: Kind, corners: Vec<V2>, document: &str) {
     s.engine_call(Call { command: "shape.add".into(), args: json!({ "document": document, "kind": name, "points": points }) });
 }
 
-fn sheet_edge(s: &State, at: V2) -> Option<(Kiid, &'static str, i64)> {
+struct SheetHit {
+    id: Kiid,
+    name: String,
+    side: &'static str,
+    offset: i64,
+    at: V2,
+}
+
+fn sheet_edge(s: &State, at: V2) -> Option<SheetHit> {
     use kelvin_engine::sch::screen::SchItem;
     let design = s.engine.as_ref()?.design();
     let doc = design.document(&sheet_of(s).0?).ok()?;
@@ -447,23 +455,28 @@ fn sheet_edge(s: &State, at: V2) -> Option<(Kiid, &'static str, i64)> {
         let SchItem::Sheet(sheet) = item else { return None };
         let (x, y) = (i64::from(at.x - sheet.position.x), i64::from(at.y - sheet.position.y));
         let (w, h) = (i64::from(sheet.size.x), i64::from(sheet.size.y));
-        let along = |a: i64, b: i64| (0..=b).contains(&a).then_some(a);
-        let sides = [("left", x.abs(), along(y, h)), ("right", (x - w).abs(), along(y, h)), ("top", y.abs(), along(x, w)), ("bottom", (y - h).abs(), along(x, w))];
-        sides.into_iter().filter(|(_, gap, along)| *gap <= margin && along.is_some()).min_by_key(|(_, gap, _)| *gap).map(|(side, _, along)| (sheet.uuid, side, along.unwrap_or(0) * 100))
+        if x < -margin || y < -margin || x > w + margin || y > h + margin {
+            return None;
+        }
+        let (down, across) = (y.clamp(0, h), x.clamp(0, w));
+        let sides = [("left", x.abs(), down), ("right", (x - w).abs(), down), ("top", y.abs(), across), ("bottom", (y - h).abs(), across)];
+        let (side, _, along) = sides.into_iter().min_by_key(|(_, gap, _)| *gap)?;
+        let edge = match side {
+            "left" => V2::new(sheet.position.x, sheet.position.y + along as i32),
+            "right" => V2::new(sheet.position.x + sheet.size.x, sheet.position.y + along as i32),
+            "top" => V2::new(sheet.position.x + along as i32, sheet.position.y),
+            _ => V2::new(sheet.position.x + along as i32, sheet.position.y + sheet.size.y),
+        };
+        Some(SheetHit { id: sheet.uuid, name: sheet.name().to_owned(), side, offset: along * 100, at: edge })
     })
 }
 
-fn sheet_pin(s: &mut State, at: V2, tx: &mut Tx) {
-    let Some((sheet, side, offset)) = sheet_edge(s, at) else {
-        s.toast("No sheet here", "Click on the edge of a sheet to place its pin.", false);
+fn sheet_pin(s: &mut State, at: V2) {
+    let Some(hit) = sheet_edge(s, at) else {
+        s.toast("No sheet here", "Click over a sheet.", false);
         return;
     };
-    s.open_symbol_form("sheet_pin.add", tx);
-    if let Some(form) = s.palette.form.as_mut() {
-        form.preset_text("sheet", &sheet.to_string());
-        form.preset_choice("side", side);
-        form.preset_length("offset", offset);
-    }
+    super::super::sheet_pin::open(s, hit.id, hit.name, hit.side, hit.offset);
 }
 
 const ENTRIES: [&str; 4] = ["down_right", "up_right", "up_left", "down_left"];
@@ -628,12 +641,37 @@ pub fn scene_next_unit(s: &mut State) {
     put_cursor(s, V2::new(2_032_000, 1_016_000));
 }
 
-pub fn scene_sheet_pin(s: &mut State, tx: &mut Tx) {
+pub fn scene_sheet_pin(s: &mut State, labelled: bool, typed: &str) {
+    use kelvin_engine::sch::screen::SchItem;
     s.set_view(View::Schematic);
     let Some(document) = sheet_of(s).0 else { return };
-    let at = V2::new(1_270_000, 1_016_000);
-    staged(s, "sheet.add", json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": nm(at), "size": nm(V2::new(1_016_000, 762_000)) }));
-    place(s, Kind::SheetPin, V2::new(at.x, at.y + 254_000), tx);
+    if !labelled {
+        let at = V2::new(1_270_000, 1_016_000);
+        staged(s, "sheet.add", json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": nm(at), "size": nm(V2::new(1_016_000, 762_000)) }));
+        let hit = sheet_edge(s, V2::new(at.x, at.y + 254_000));
+        if let Some(hit) = hit {
+            super::super::sheet_pin::open(s, hit.id, hit.name, hit.side, hit.offset);
+        }
+        if let Some(prompt) = s.sheet_pin.as_mut() {
+            prompt.filter = rune::TextEdit::new(typed);
+        }
+        return;
+    }
+    let found = {
+        let Some(engine) = s.engine.as_ref() else { return };
+        let design = engine.design();
+        let Ok(doc) = design.document(&document) else { return };
+        design.screen(doc).items.iter().find_map(|item| match item {
+            SchItem::Sheet(sheet) if !sheet.pins.is_empty() => Some((sheet.uuid, sheet.name().to_owned(), sheet.pins.iter().take(3).map(|pin| pin.uuid.to_string()).collect::<Vec<_>>())),
+            _ => None,
+        })
+    };
+    let Some((id, name, pins)) = found else { return };
+    staged(s, "item.delete", json!({ "ids": pins }));
+    super::super::sheet_pin::open(s, id, name, "left", 25_400_000);
+    if let Some(prompt) = s.sheet_pin.as_mut() {
+        prompt.filter = rune::TextEdit::new(typed);
+    }
 }
 
 pub fn put_cursor(s: &mut State, at: V2) {
@@ -775,6 +813,13 @@ fn preview(s: &State, d: &Draw, cursor: V2) -> Shape {
             let half = (NO_CONNECT_SIZE / 2.0 * per_unit).max(5.0) as f32;
             shape = shape.line([p[0] - half, p[1] - half], [p[0] + half, p[1] + half], width, LineCap::Round, color);
             shape = shape.line([p[0] - half, p[1] + half], [p[0] + half, p[1] - half], width, LineCap::Round, color);
+        }
+        Kind::SheetPin => {
+            if let Some(hit) = sheet_edge(s, cursor) {
+                let q = screen(s, hit.at);
+                let arm = 6.0;
+                shape = shape.fill(vec![[q[0] - arm, q[1]], [q[0], q[1] - arm], [q[0] + arm, q[1]], [q[0], q[1] + arm]], color);
+            }
         }
         Kind::BusEntry => {
             let (dx, dy) = [(1, 1), (1, -1), (-1, -1), (-1, 1)][d.entry];
@@ -947,7 +992,8 @@ mod tests {
     }
 
     #[test]
-    fn a_click_near_a_sheet_edge_finds_its_side_and_offset_and_opens_the_pin_form() {
+    fn a_click_on_a_sheet_finds_its_edge_and_the_prompt_adds_a_pin_there() {
+        use kelvin_engine::sch::screen::SchItem;
         let Some(mut s) = schematic() else { return };
         let document = sheet_of(&s).0.unwrap();
         s.canvases[SHEET].points_per_nm = 0.01;
@@ -955,13 +1001,24 @@ mod tests {
             command: "sheet.add".into(),
             args: json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": nm(v(127_000, 127_000)), "size": nm(v(254_000, 254_000)) }),
         });
-        let (_, side, offset) = sheet_edge(&s, v(127_004, 190_000)).expect("the click is on the left edge");
-        assert_eq!((side, offset), ("left", 6_300_000));
-        assert_eq!(sheet_edge(&s, v(381_000, 200_000)).map(|(_, side, _)| side), Some("right"));
-        assert_eq!(sheet_edge(&s, v(200_000, 127_000)).map(|(_, side, offset)| (side, offset)), Some(("top", 7_300_000)));
-        assert!(sheet_edge(&s, v(250_000, 250_000)).is_none());
+        let hit = sheet_edge(&s, v(127_004, 190_000)).expect("the click is on the left edge");
+        assert_eq!((hit.side, hit.offset, hit.name.as_str()), ("left", 6_300_000, "Power"));
+        assert_eq!(sheet_edge(&s, v(381_000, 200_000)).map(|hit| hit.side), Some("right"));
+        assert_eq!(sheet_edge(&s, v(200_000, 127_000)).map(|hit| (hit.side, hit.offset)), Some(("top", 7_300_000)));
+        let inside = sheet_edge(&s, v(150_000, 250_000)).expect("a click inside the sheet finds the nearest edge");
+        assert_eq!((inside.side, inside.at), ("left", v(127_000, 250_000)));
+        assert!(sheet_edge(&s, v(500_000, 500_000)).is_none());
         place(&mut s, Kind::SheetPin, v(127_004, 190_000), &mut rune::Tx::default());
-        assert!(s.palette.form.is_some());
+        let prompt = s.sheet_pin.as_ref().expect("the click opens the pin prompt");
+        assert!(prompt.labels.is_empty());
+        s.sheet_pin.as_mut().unwrap().filter = rune::TextEdit::new("CLK");
+        crate::shell::sheet_pin::pick(&mut s, None);
+        assert!(s.sheet_pin.is_none());
+        let pin = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Sheet(sheet) if sheet.name() == "Power" => sheet.pins.first().map(|pin| (pin.text.text.clone(), pin.text.pos)),
+            _ => None,
+        });
+        assert_eq!(pin, Some(("CLK".to_owned(), v(127_000, 190_000))));
     }
 
     #[test]

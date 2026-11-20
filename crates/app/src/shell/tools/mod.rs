@@ -236,8 +236,8 @@ pub fn next_unit_scene(s: &mut State) {
     sheet_draw::scene_next_unit(s);
 }
 
-pub fn sheet_pin_scene(s: &mut State, tx: &mut Tx) {
-    sheet_draw::scene_sheet_pin(s, tx);
+pub fn sheet_pin_scene(s: &mut State, labelled: bool, typed: &str) {
+    sheet_draw::scene_sheet_pin(s, labelled, typed);
 }
 
 pub fn find_bus(s: &State) -> Option<(Kiid, V2)> {

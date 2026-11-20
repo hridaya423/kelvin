@@ -33,6 +33,7 @@ mod pcb;
 mod probe;
 mod props;
 mod chooser;
+mod sheet_pin;
 mod sheet_strip;
 mod sheets;
 mod stage;
@@ -197,6 +198,7 @@ pub struct State {
     pub footprint_editor: footprint_editor::FootprintEditor,
     pub symbol_editor: symbol_editor::SymbolEditor,
     pub chooser: Option<chooser::Chooser>,
+    pub sheet_pin: Option<sheet_pin::Prompt>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: viewer3d::Viewer3d,
     pub rule_editor: Option<crate::setup::rule_editor::RuleEditor>,
@@ -332,6 +334,7 @@ impl State {
             footprint_editor: footprint_editor::FootprintEditor::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
             chooser: None,
+            sheet_pin: None,
             ds: None,
             viewer3d: viewer3d::Viewer3d::default(),
             rule_editor: None,
@@ -1219,6 +1222,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(chooser::view(s, window_h))
+        .children(sheet_pin::view(s, window_h))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
@@ -1559,7 +1563,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-unfold-menu", |s| tools::unfold_scene(s, false)),
     ("sheet-tool-unfold", |s| tools::unfold_scene(s, true)),
     ("sheet-tool-next-unit", tools::next_unit_scene),
-    ("sheet-pin-form", |s| tools::sheet_pin_scene(s, &mut rune::Tx::default())),
+    ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
+    ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
+    ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),
     ("sheet-group-inner", |s| groups::scene(s, true, false)),

@@ -304,7 +304,7 @@ impl<'a> Builder<'a> {
                             continue;
                         }
                         let Some(entry_block) = self.db.object_by_key(pointer_key) else { continue };
-                        if let Ok(items) = self.build_graphic_items(entry_block, super::shapes::Parent::Board) {
+                        if let Ok(items) = self.build_graphic_items(entry_block) {
                             new_items.extend(items);
                         }
                     }

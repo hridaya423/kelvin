@@ -24,11 +24,6 @@ use super::layers::layer_is_zone;
 use super::structs::LayerInfo;
 
 #[derive(Clone, Copy)]
-pub enum Parent {
-    Board,
-    Footprint(V2, PcbLayerId),
-}
-
 fn arc_mid_point(start: V2, end: V2, center: V2, clockwise: bool) -> V2 {
     let mut start_angle = GeomAngle::from_vector(start - center);
     let mut end_angle = GeomAngle::from_vector(end - center);
@@ -90,11 +85,8 @@ impl Builder<'_> {
         shape
     }
 
-    pub fn build_pcb_text(&mut self, wrapper: &StrWrapper, key: u32, parent: Parent) -> Option<Text> {
-        let mut text = match parent {
-            Parent::Board => Text::new_on_board(),
-            Parent::Footprint(position, layer) => Text::new_in_footprint(position, layer),
-        };
+    pub fn build_pcb_text(&mut self, wrapper: &StrWrapper, key: u32) -> Option<Text> {
+        let mut text = Text::new_on_board();
         text.layer = self.get_layer(wrapper.layer);
         let graphic = self.expect_block(wrapper.str_graphic_ptr, 0x31);
         let Some(graphic) = graphic else {
@@ -150,7 +142,7 @@ impl Builder<'_> {
         let layer = self.get_layer(pin.layer);
         let center = self.scale_point(pin.coords[0], pin.coords[1]);
         let size = self.scale_size(pin.size[0], pin.size[1]);
-        let half = V2::new(size.x / 2, size.y / 2);
+        let half = V2::new(ki_round(f64::from(size.x) / 2.0), ki_round(f64::from(size.y) / 2.0));
         let poly = |points: Vec<V2>| {
             let mut shape = Shape::new(ShapeType::Poly);
             let mut set = ShapePolySet::new();
@@ -213,7 +205,7 @@ impl Builder<'_> {
             .collect()
     }
 
-    pub fn build_graphic_items(&mut self, block: &Block, parent: Parent) -> R<Vec<Drawing>> {
+    pub fn build_graphic_items(&mut self, block: &Block) -> R<Vec<Drawing>> {
         let mut items = Vec::new();
         match block.block_type {
             0x0C => items = self.build_drill_marker(block),
@@ -237,7 +229,7 @@ impl Builder<'_> {
             }
             0x30 => {
                 let wrapper = data_as!(block, StrWrapper);
-                if let Some(text) = self.build_pcb_text(wrapper, block.key, parent) {
+                if let Some(text) = self.build_pcb_text(wrapper, block.key) {
                     items.push(Drawing::Text(text));
                 }
             }
@@ -486,7 +478,7 @@ impl Builder<'_> {
         let mut new_items: Vec<Drawing> = Vec::new();
         for block in self.walk(list.head, list.tail) {
             let Data::StrWrapper(wrapper) = &block.data else { continue };
-            let Some(text) = self.build_pcb_text(wrapper, block.key, Parent::Board) else { continue };
+            let Some(text) = self.build_pcb_text(wrapper, block.key) else { continue };
             if wrapper.group_ptr() != 0 {
                 continue;
             }

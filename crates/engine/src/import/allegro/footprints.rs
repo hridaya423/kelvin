@@ -12,7 +12,6 @@ use crate::pcb::trigo::ANGLE_180;
 use super::block_types::{Block, FootprintInst};
 use super::builder::{data_as, from_millidegrees, Builder, R};
 use super::layers::{layer_is_zone, try_layer_from_block};
-use super::shapes::Parent;
 use super::structs::{layer_class, subclass};
 use super::walker::WalkNext;
 
@@ -93,8 +92,6 @@ impl<'a> Builder<'a> {
             self.flip_left_right(&mut footprint);
         }
         rotate_footprint(&mut footprint, rotation, self.board.design.max_error);
-
-        let parent = Parent::Footprint(footprint.pos, footprint.layer);
         for graphics_block in self.walk(instance.graphic_ptr, block.key) {
             if graphics_block.block_type == 0x14 {
                 for shape in self.build_shapes(graphics_block)? {
@@ -111,7 +108,7 @@ impl<'a> Builder<'a> {
                 continue;
             }
             let wrapper = data_as!(text_block, StrWrapper);
-            let Some(mut text) = self.build_pcb_text(wrapper, text_block.key, parent) else { continue };
+            let Some(mut text) = self.build_pcb_text(wrapper, text_block.key) else { continue };
             let text_class = wrapper.layer.class;
             let text_subclass = wrapper.layer.subclass;
             let is_silk = text_subclass == subclass::SILKSCREEN_TOP || text_subclass == subclass::SILKSCREEN_BOTTOM;
@@ -148,7 +145,7 @@ impl<'a> Builder<'a> {
         }
 
         for assembly_block in self.walk(instance.assembly_ptr, block.key) {
-            footprint.drawings.extend(self.build_graphic_items(assembly_block, parent)?);
+            footprint.drawings.extend(self.build_graphic_items(assembly_block)?);
         }
 
         for area_block in self.walk(instance.areas_ptr, block.key) {
@@ -158,7 +155,7 @@ impl<'a> Builder<'a> {
                     footprint.zones.push(zone);
                 }
             } else {
-                for mut item in self.build_graphic_items(area_block, parent)? {
+                for mut item in self.build_graphic_items(area_block)? {
                     if let Drawing::Shape(shape) = &mut item {
                         if shape.layer != F_CRTYD && shape.layer != B_CRTYD {
                             shape.base.fill = FillType::FilledShape;

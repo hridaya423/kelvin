@@ -1,7 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/import_gfx/graphics_importer_pcbnew.cpp (MapCoordinate, MapLineWidth, MapStrokeParams,
 // AddPolygon, AddSpline) and common/import_gfx/graphics_importer.cpp (the importer state, setupSplineOrLine).
 
+use crate::geom::eda_angle::EdaAngle;
 use crate::geom::seg::Seg;
+use crate::geom::trigo::rotate_point_d_around;
 use crate::geom::shape::ARC_HIGH_DEF;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::{V2, V2D};
@@ -62,6 +64,50 @@ impl PcbImporter {
     fn map_stroke_params(&self, stroke: ImportedStroke) -> Stroke {
         let width = if stroke.width == -1.0 { 0 } else { self.map_line_width(stroke.width) };
         Stroke { width, style: stroke.style, color: stroke_color(stroke.color) }
+    }
+
+    pub fn add_line(&mut self, start: V2D, end: V2D, stroke: ImportedStroke) {
+        let mut line = Shape::new(ShapeType::Segment);
+        line.set_layer(self.layer);
+        line.base.stroke = self.map_stroke_params(stroke);
+        line.base.start = self.map_coordinate(start);
+        line.base.end = self.map_coordinate(end);
+        if line.base.start == line.base.end {
+            return;
+        }
+        self.items.push(line);
+    }
+
+    pub fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool) {
+        let mut circle = Shape::new(ShapeType::Circle);
+        if filled {
+            circle.base.fill = FillType::FilledShape;
+        }
+        circle.set_layer(self.layer);
+        circle.base.stroke = self.map_stroke_params(stroke);
+        circle.base.start = self.map_coordinate(center);
+        circle.base.end = self.map_coordinate(V2D::new(center.x + radius, center.y));
+        self.items.push(circle);
+    }
+
+    pub fn add_arc(&mut self, center: V2D, start: V2D, angle: EdaAngle, stroke: ImportedStroke) {
+        let mut end = start;
+        let mut mid = start;
+        rotate_point_d_around(&mut end, center, -angle);
+        rotate_point_d_around(&mut mid, center, -angle / 2.0);
+        let mapped_center = self.map_coordinate(center);
+        let delta = mapped_center - self.map_coordinate(start);
+        let radius = V2D::new(f64::from(delta.x), f64::from(delta.y)).euclidean_norm();
+        let max_value = f64::from(i32::MAX) / 2.0;
+        if radius >= max_value {
+            self.add_line(start, end, stroke);
+            return;
+        }
+        let mut arc = Shape::new(ShapeType::Arc);
+        arc.set_layer(self.layer);
+        arc.base.set_arc_geometry(self.map_coordinate(start), self.map_coordinate(mid), self.map_coordinate(end));
+        arc.base.stroke = self.map_stroke_params(stroke);
+        self.items.push(arc);
     }
 
     pub fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool) {

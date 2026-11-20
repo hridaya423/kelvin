@@ -6,6 +6,7 @@ use std::path::Path;
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::vector2d::V2D;
+use crate::import_gfx::dxf::{DXF_IMPORT_UNIT_CHOICES, DxfImportUnits};
 use crate::import_gfx::{self, pcb::PcbImporter};
 use crate::kiid::Kiid;
 use crate::pcb::fix_board_shape::connect_board_shapes;
@@ -25,15 +26,18 @@ use super::CommandError;
 pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
     name: "board.import_graphics",
     title: "Import Graphics",
-    description: "Imports the graphic shapes of an SVG file as board graphics on a layer, as KiCad's Import Graphics \
-                  does: the file is read in millimetres at 96 dpi and multiplied by the scale; open shapes that meet \
+    description: "Imports the graphic shapes of an SVG or DXF file as board graphics on a layer, as KiCad's Import \
+                  Graphics does: an SVG file is read in millimetres at 96 dpi, a DXF file in the units of its header \
+                  (or the `units` argument when it has none); the result is multiplied by the scale; open shapes that meet \
                   are joined within the tolerance; two items or more go in one group. With `at` the top left item \
                   lands on that point, as the interactive placement does; with `origin` the import offset is set, as \
                   the dialog's Place at does; with neither the file's own coordinates stay.",
     args: &[
-        ArgDef::new("file", ArgKind::Text, "The SVG file; a relative name is relative to the project folder.").required(),
+        ArgDef::new("file", ArgKind::Text, "The SVG or DXF file; a relative name is relative to the project folder.").required(),
         ArgDef::new("layer", ArgKind::Text, "The layer of the graphics: a layer name of the board, such as Dwgs.User.").required(),
         ArgDef::new("scale", ArgKind::Number, "The import scale, positive.").default("1.0"),
+        ArgDef::new("units", ArgKind::Text, "The unit of a DXF file without units in its header: inches, feet, millimeters, centimeter or mils.").default("inches"),
+        ArgDef::new("line_width", ArgKind::Number, "The line width in millimetres of DXF items that have none.").default("0.2"),
         ArgDef::new("at", ArgKind::Point, "The point of the cursor in nanometres: the top left item lands on it."),
         ArgDef::new("origin", ArgKind::Point, "The place at point in nanometres: it sets the import offset."),
         ArgDef::new("group", ArgKind::Bool, "Put the items in one group.").default("true"),
@@ -66,19 +70,33 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
     }
     let path = Path::new(name);
     let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or("").to_ascii_lowercase();
-    if extension != "svg" {
+    if extension != "svg" && extension != "dxf" {
         return Err(CommandError::argument("file", "There is no plugin to handle this file type.".to_string()));
     }
     let path = if path.is_absolute() { path.to_path_buf() } else { design.dir.join(path) };
     let data = std::fs::read(&path).map_err(|_| CommandError::argument("file", format!("Could not read '{}'.", path.display())))?;
 
+    let dxf = extension == "dxf";
     let mut importer = PcbImporter::new(layer);
     importer.line_width_mm = 0.0;
+    let mut unit = DxfImportUnits::Default;
+    if dxf {
+        let wanted = args.text("units");
+        let Some(choice) = DXF_IMPORT_UNIT_CHOICES.iter().find(|(_, name)| name.eq_ignore_ascii_case(wanted)) else {
+            return Err(CommandError::argument("units", format!("'{wanted}' is not a unit: Inches, Feet, Millimeters, Centimeter or Mils.")));
+        };
+        unit = choice.0;
+        importer.line_width_mm = (args.number("line_width") * 1.0e6).round() / 1.0e6;
+    }
     if let Some([x, y]) = args.opt_point("origin") {
         let iu_to_mm = 1.0 / importer.millimeter_to_iu;
         importer.import_offset_mm = V2D::new(x as f64 / scale * iu_to_mm, y as f64 / scale * iu_to_mm);
     }
-    import_gfx::import_svg(&data, scale, &mut importer);
+    if dxf {
+        import_gfx::import_dxf(&data, scale, &mut importer, unit);
+    } else {
+        import_gfx::import_svg(&data, scale, &mut importer);
+    }
     if importer.items.is_empty() {
         let mut message = String::new();
         for warning in &importer.messages {

@@ -233,7 +233,7 @@ fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
                 let text = String::from_utf8_lossy(&fs::read(&produced).map_err(|e| e.to_string())?).into_owned();
                 let temporary = out.with_extension(format!("{format}.tmp-{}", std::process::id()));
                 fs::write(&temporary, shared_paths(&text)).map_err(|e| e.to_string())?;
-                crate::publish(&temporary, &out).map_err(|e| e.to_string())?;
+                crate::publish_file(&temporary, &out).map_err(|e| e.to_string())?;
                 let _ = fs::remove_file(&produced);
             }
             other => {
@@ -243,7 +243,7 @@ fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
                 };
                 let temporary = failed.with_extension(format!("failed.tmp-{}", std::process::id()));
                 fs::write(&temporary, message).map_err(|e| e.to_string())?;
-                crate::publish(&temporary, &failed).map_err(|e| e.to_string())?;
+                crate::publish_file(&temporary, &failed).map_err(|e| e.to_string())?;
                 return Ok(None);
             }
         }

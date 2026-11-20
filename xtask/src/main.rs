@@ -252,7 +252,7 @@ fn oracle(kind: &str) -> ExitCode {
                     let Some(path) = pending.lock().expect("no worker panics while it holds the lock").pop() else { return };
                     let relative = path.strip_prefix(ref_root).expect("corpus files are under the reference root");
                     let out = out_root.join(kind).join(relative).with_extension("json");
-                    if out.exists() || run_kicad_check(kind, &path, &out, &out_root.join(format!("work-{kind}-{worker}"))) {
+                    if out.exists() || run_kicad_check(kind, &path, &out, &out_root.join(format!("work-{kind}-{}{worker}", std::process::id()))) {
                         stored.fetch_add(1, Ordering::Relaxed);
                     } else {
                         failed.fetch_add(1, Ordering::Relaxed);
@@ -280,15 +280,35 @@ fn run_kicad_check(kind: &str, design: &Path, out: &Path, work: &Path) -> bool {
     let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let mut command = Command::new(cli);
     command.args(if kind == "drc" { ["pcb", "drc"] } else { ["sch", "erc"] });
-    command.args(["--format", "json", "--severity-all", "--output"]).arg(out);
+    let report = work.join("oracle-report.json");
+    command.args(["--format", "json", "--severity-all", "--output"]).arg(&report);
     if kind == "drc" {
         command.arg("--schematic-parity");
     }
     command.arg(work.join(design.file_name().expect("a design file has a name")));
     command.stdout(Stdio::null()).stderr(Stdio::null());
     let finished = run_with_timeout(&mut command, Duration::from_secs(900));
+    let published = finished && report.exists();
+    if published {
+        publish(&report, out);
+    }
     let _ = fs::remove_dir_all(work);
-    finished && out.exists()
+    published
+}
+
+fn tmp_root() -> PathBuf {
+    PathBuf::from(env::var("TMP").unwrap_or_else(|_| "D:/kelvin/tmp".to_string()))
+}
+
+fn run_name(name: &str) -> String {
+    format!("{name}-{}", std::process::id())
+}
+
+fn publish(report: &Path, to: &Path) {
+    let temporary = to.with_file_name(format!("{}.{}.tmp", to.file_name().expect("a file has a name").to_string_lossy(), std::process::id()));
+    fs::create_dir_all(to.parent().expect("a file has a parent")).expect("create the cache directory");
+    fs::copy(report, &temporary).expect("copy the report beside its cache file");
+    fs::rename(&temporary, to).expect("publish the cache file");
 }
 
 fn run_with_timeout(command: &mut Command, limit: Duration) -> bool {

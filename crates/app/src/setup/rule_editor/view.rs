@@ -414,11 +414,11 @@ fn group_panel(s: &State, e: &RuleEditor, node: Option<TreeNode>) -> El {
     if rows.is_empty() {
         let message = match node {
             _ if e.tree.rules.is_empty() => format!(
-                "{} has no custom rules yet. Choose a constraint in the tree, then press New Rule below it.",
+                "{} has no custom rules yet. Choose a constraint in the tree, then press the plus button below the tree.",
                 if e.file.is_empty() { "The board" } else { e.file.as_str() }
             ),
-            Some(TreeNode { panel: Some(_), name, .. }) => format!("No {} rules yet. Press New Rule below the tree to add one.", name.to_lowercase()),
-            _ => "No rules in this group yet. Choose a constraint in the tree, then press New Rule below it.".to_string(),
+            Some(TreeNode { panel: Some(_), name, .. }) => format!("No {} rules yet. Press the plus button below the tree to add one.", name.to_lowercase()),
+            _ => "No rules in this group yet. Choose a constraint in the tree, then press the plus button below the tree.".to_string(),
         };
         return col()
             .gap(8.0)

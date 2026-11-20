@@ -78,6 +78,8 @@ pub fn open(s: &mut State) {
     let shown = |nm: i32| TextEdit::new(&length(i64::from(nm), units).0);
     let mut width = shown(sizes.custom_track_width);
     width.set_selection(0, width.text.len());
+    s.tools.pair_card = false;
+    s.tools.via_card = None;
     s.tools.sizes = Some(SizeCard { width, diameter: shown(sizes.custom_via_size.diameter), drill: shown(sizes.custom_via_size.drill), error: None, focus: true });
 }
 
@@ -95,7 +97,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn choose(s: &mut State, args: serde_json::Value) {
-    match route::set_sizes(s, args) {
+    match route::session_step(s, "route.set_sizes", args, "Track and via sizes") {
         Ok(()) => close(s),
         Err(error) => s.toast("Track and via sizes", error.to_string(), false),
     }
@@ -104,6 +106,9 @@ fn choose(s: &mut State, args: serde_json::Value) {
 fn apply(s: &mut State) {
     let units = s.doc.cursor.units;
     let Some(card) = s.tools.sizes.as_mut() else { return };
+    if card.error.is_some() {
+        return;
+    }
     let mut args = json!({ "choice": "custom" });
     for field in Field::ALL {
         match length_nm(&card.edit(field).text, units) {
@@ -114,7 +119,7 @@ fn apply(s: &mut State) {
             }
         }
     }
-    match route::set_sizes(s, args) {
+    match route::session_step(s, "route.set_sizes", args, "Track and via sizes") {
         Ok(()) => close(s),
         Err(CommandError::Argument { name, reason }) => {
             if let Some(card) = s.tools.sizes.as_mut() {
@@ -154,6 +159,10 @@ impl Rows<'_> {
 }
 
 fn entry(s: &State, key: String, label: String, on: bool, args: serde_json::Value) -> El {
+    menu_row(s, key, label, on, move |s: &mut State| choose(s, args.clone()))
+}
+
+pub(super) fn menu_row(s: &State, key: String, label: String, on: bool, press: impl Fn(&mut State) + 'static) -> El {
     let c = &s.theme.c;
     row()
         .key(key)
@@ -166,13 +175,13 @@ fn entry(s: &State, key: String, label: String, on: bool, args: serde_json::Valu
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
         .role("menuitem")
-        .on_press(move |s: &mut State| choose(s, args.clone()))
+        .on_press(press)
         .child(el().w(16.0).children(on.then(|| icon(&rune_kit::glyphs::CHECK, 14.0).color(c.ink))))
         .child(text(label).font(ty::LABEL).color(c.ink).truncate())
         .child(spacer())
 }
 
-fn heading(s: &State, label: &str) -> El {
+pub(super) fn heading(s: &State, label: &str) -> El {
     let c = &s.theme.c;
     row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(label.to_owned()).font(ty::MICRO).color(c.ink_muted))
 }
@@ -236,20 +245,22 @@ fn field_row(s: &State, card: &SizeCard, field: Field) -> El {
         .child(box_)
 }
 
-fn custom_button(s: &State) -> El {
+fn custom_button(s: &State, blocked: bool) -> El {
     let c = &s.theme.c;
-    row()
+    let button = row()
         .key("size-custom-apply")
         .h(FIELD_H)
         .px(12.0)
         .items_center()
         .justify_center()
         .radius(radius::ROW)
-        .fill(c.accent)
-        .cursor(Cursor::Pointer)
         .role("button")
-        .on_press(apply)
-        .child(text("Use custom values").font(ty::LABEL_STRONG).color(c.accent_ink))
+        .disabled(blocked);
+    if blocked {
+        button.fill(c.well).border(0.5, c.edge).child(text("Use custom values").font(ty::LABEL_STRONG).color(c.ink_muted))
+    } else {
+        button.fill(c.accent).cursor(Cursor::Pointer).on_press(apply).child(text("Use custom values").font(ty::LABEL_STRONG).color(c.accent_ink))
+    }
 }
 
 pub fn view(s: &State, card: &SizeCard) -> Option<El> {
@@ -284,7 +295,7 @@ pub fn view(s: &State, card: &SizeCard) -> Option<El> {
         .child(heading(s, if sizes.use_custom_track_via { "Custom values (in use)" } else { "Custom values" }))
         .children(Field::ALL.into_iter().map(|field| field_row(s, card, field)))
         .children(error)
-        .child(row().px(space::ROW_PAD).py(4.0).child(custom_button(s)));
+        .child(row().px(space::ROW_PAD).py(4.0).child(custom_button(s, card.error.is_some())));
     let panel = surface(c)
         .key("size-card")
         .w(CARD_W)

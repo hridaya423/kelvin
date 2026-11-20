@@ -1,3 +1,4 @@
+pub mod allegro;
 pub mod altium;
 pub mod cadstar;
 pub mod common;

@@ -920,7 +920,11 @@ impl State {
                     Action::LayerPrev => self.step_layer(-1),
                     Action::LayerTop => self.doc.active_layer = LayerId::F_CU,
                     Action::LayerBottom => self.doc.active_layer = LayerId::B_CU,
-                    _ => self.doc.active_layer = if self.doc.active_layer == LayerId::F_CU { LayerId::B_CU } else { LayerId::F_CU },
+                    _ => {
+                        let pair = self.engine.as_ref().map(|engine| engine.route_layer_pairs().current_layer_pair());
+                        let (top, bottom) = pair.map_or((LayerId::F_CU, LayerId::B_CU), |pair| (LayerId(pair.layer_a.0 as u8), LayerId(pair.layer_b.0 as u8)));
+                        self.doc.active_layer = if self.doc.active_layer == top { bottom } else { top };
+                    }
                 }
                 self.show_layers();
             }
@@ -998,6 +1002,7 @@ impl State {
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
+            Action::PushPadSettings => self.push_pad_settings(),
             Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
@@ -1342,6 +1347,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("create-array-circular", |s| dialog_scene(s, Action::CreateArray, &[("centre_x", "100"), ("centre_y", "80")], &["kind", "full_circle"])),
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
+    ("push-pad-properties", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let odd = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.first()).map(|pad| pad.uuid);
+        s.selected = odd.into_iter().collect();
+        s.run(Action::PushPadSettings);
+    }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
     ("annotate-messages", |s| {
@@ -1382,6 +1394,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
+    ("route-via-layer", tools::via_scene),
+    ("route-pair", |s| tools::pair_scene(s, "open")),
+    ("route-pair-inner", |s| tools::pair_scene(s, "inner")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
@@ -1455,6 +1470,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("hotkeys-capture", palette::hotkeys::scene_capture),
     ("hotkeys-changed", palette::hotkeys::scene_changed),
     ("context-menu", palette::scenes::context_menu),
+    ("route-menu", palette::scenes::route_menu),
+    ("route-menu-corners", palette::scenes::route_menu_corners),
     ("context-grid", palette::scenes::context_grid),
     ("palette-menus", palette::scenes::menus),
     ("palette-menus-search", palette::scenes::menus_search),
@@ -1794,6 +1811,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
+    ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
+    ("symbol-fields-table-export", crate::fields_table::scenes::export),
+    ("symbol-fields-table-export-tsv", crate::fields_table::scenes::export_tsv),
+    ("symbol-fields-table-export-name", crate::fields_table::scenes::export_naming),
     ("symbol-fields-table-filter", crate::fields_table::scenes::filter),
     ("symbol-fields-table-edit", crate::fields_table::scenes::edit),
     ("symbol-fields-table-edited", crate::fields_table::scenes::edited),

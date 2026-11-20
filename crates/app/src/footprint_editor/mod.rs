@@ -51,6 +51,17 @@ pub struct FootprintEditor {
 }
 
 impl State {
+    pub fn push_pad_settings(&mut self) {
+        let title = "Push Pad Properties";
+        if self.ui.view != View::Footprint {
+            self.toast(title, "Push Pad Properties works in the footprint editor.", false);
+        } else if self.shown_selection().len() != 1 {
+            self.toast(title, "Select a single pad first.", false);
+        } else {
+            crate::dialogs::open(self, &crate::dialogs::pcb::PUSH_PAD);
+        }
+    }
+
     pub fn show_footprint_editor(&mut self) {
         if self.ui.view == View::Footprint {
             self.set_view(View::Board);

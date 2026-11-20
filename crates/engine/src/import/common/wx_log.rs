@@ -7,9 +7,14 @@ use crate::pcb::export::Severity;
 #[derive(Debug, Default)]
 pub struct WxLog {
     pub lines: Vec<String>,
+    untimed: bool,
 }
 
 impl WxLog {
+    pub fn untimed() -> WxLog {
+        WxLog { lines: Vec::new(), untimed: true }
+    }
+
     pub fn message(&mut self, text: &str) {
         self.push("", text);
     }
@@ -32,7 +37,8 @@ impl WxLog {
 
     fn push(&mut self, prefix: &str, text: &str) {
         let line_feed = if text.ends_with('\n') { "" } else { "\n" };
-        self.lines.push(format!("{}: {prefix}{text}{line_feed}", timestamp()));
+        let time = if self.untimed { String::new() } else { format!("{}: ", timestamp()) };
+        self.lines.push(format!("{time}{prefix}{text}{line_feed}"));
     }
 }
 

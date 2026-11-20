@@ -4,6 +4,9 @@ mod plot;
 pub mod scenes;
 mod view;
 
+use std::path::PathBuf;
+
+use kelvin_engine::project::user_settings_dir;
 use rune::TextEdit;
 use rune_kit::Kit;
 use serde_json::{Value, json};
@@ -11,10 +14,20 @@ use serde_json::{Value, json};
 pub use plot::Look;
 pub use view::view;
 
+use crate::dialogs::session_only;
 use crate::shell::State;
 use crate::theme::kit;
 
 pub const TITLE: &str = "Simulator";
+pub const NOT_FOUND: &str = kelvin_engine::sim::simulator::ngspice::NOT_FOUND;
+
+fn path_file() -> Option<PathBuf> {
+    user_settings_dir().filter(|_| !session_only()).map(|dir| dir.join("ngspice_path.txt"))
+}
+
+fn saved_path() -> String {
+    path_file().and_then(|file| std::fs::read_to_string(file).ok()).map(|text| text.trim().to_owned()).unwrap_or_default()
+}
 pub const DEFAULT_TRACES: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +82,7 @@ pub struct Run {
     pub netlist: Vec<String>,
     pub points: Vec<(String, String)>,
     pub csv: Option<String>,
+    pub problems: Vec<String>,
 }
 
 fn magnitude_to_db(magnitude: f64) -> f64 {
@@ -129,6 +143,7 @@ impl Run {
         Run {
             titles: titles(kind, &traces),
             csv: reply["csv"].as_str().map(str::to_owned),
+            problems: reply["problems"].as_array().map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
             command: text("command"),
             analysis: text("analysis"),
             x_axis: text("x_axis"),
@@ -149,6 +164,9 @@ pub struct Simulator {
     pub chosen: Vec<String>,
     pub run: Option<Run>,
     pub error: Option<String>,
+    pub path: String,
+    pub path_input: TextEdit,
+    pub missing: Option<String>,
     pub bottom: Bottom,
     pub look: Look,
     pub side: bool,
@@ -166,8 +184,25 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, bottom: Bottom::Console, look: Look::default(), side: true, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { command: TextEdit::new(""), chosen: Vec::new(), run: None, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, look: Look::default(), side: true, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
+        self.simulator_check_ngspice();
+    }
+
+    pub fn simulator_check_ngspice(&mut self) {
+        let Some(simulator) = self.simulator.as_ref() else { return };
+        let reply = self.engine.as_ref().and_then(|engine| engine.query("sim.ngspice", &json!({ "path": simulator.path })).ok());
+        let missing = reply.filter(|reply| reply["found"] != json!(true)).map(|reply| reply["problem"].as_str().unwrap_or(NOT_FOUND).to_owned());
+        sim(self).missing = missing;
+    }
+
+    pub fn simulator_use_path(&mut self) {
+        let path = sim(self).path_input.text.trim().to_owned();
+        sim(self).path = path.clone();
+        if let Some(file) = path_file() {
+            let _ = std::fs::write(file, &path);
+        }
+        self.simulator_check_ngspice();
     }
 
     pub fn close_simulator(&mut self) {
@@ -175,7 +210,8 @@ impl State {
     }
 
     pub fn simulator_run(&mut self) {
-        let Some(simulator) = self.simulator.as_ref() else { return };
+        self.simulator_check_ngspice();
+        let Some(simulator) = self.simulator.as_ref().filter(|simulator| simulator.missing.is_none()) else { return };
         let (command, chosen) = (simulator.command.text.clone(), simulator.chosen.clone());
         let mut reply = self.simulator_query(&command, &chosen);
         if let Some(Ok(first)) = reply.as_ref()
@@ -206,7 +242,7 @@ impl State {
 
     fn simulator_query(&self, command: &str, signals: &[String]) -> Option<Result<Value, String>> {
         let engine = self.engine.as_ref()?;
-        Some(engine.query("sim.run", &json!({ "command": command, "signals": signals })).map_err(|error| error.to_string()))
+        Some(engine.query("sim.run", &json!({ "command": command, "signals": signals, "ngspice": self.simulator.as_ref().map(|simulator| simulator.path.as_str()).unwrap_or_default() })).map_err(|error| error.to_string()))
     }
 
     pub fn simulator_toggle(&mut self, signal: &str) {

@@ -1071,3 +1071,19 @@ fn the_nets_tab_shows_and_filters_a_net_name_unescaped() {
     s.net_filter = rune::TextEdit::new("{slash}");
     assert!(shown(&s).is_empty(), "the filter matches the shown name, not the stored one");
 }
+
+#[test]
+fn the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_text() {
+    use super::palette::form::Form;
+    let Some(s) = board() else { return };
+    let form = Form::of_dialog(&s, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS).expect("the form");
+    let field = |name: &str| form.fields.iter().find(|f| f.def.name == name).unwrap();
+    for name in ["filter_layer", "layer"] {
+        let offered: Vec<&str> = field(name).picks.iter().map(|pick| pick.value.as_str()).collect();
+        let board_layers: Vec<&str> = s.doc.layers.iter().map(|layer| layer.name.as_str()).collect();
+        assert_eq!(offered, board_layers, "{name} offers the layer names of the board");
+        assert!(field(name).picks.iter().all(|pick| pick.color.is_some()), "{name} shows a swatch for each layer");
+    }
+    assert_eq!(field("layer").pick_empty, "No change");
+    assert!(field("font").picks.iter().any(|pick| pick.value == "KiCad Font"));
+}

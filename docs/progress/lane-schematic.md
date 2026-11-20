@@ -116,6 +116,16 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 11:30, simulator window second pass (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev-next` (one conflict in `simulator/mod.rs`: kept the `Box` and both field sets). Gate on the merged head: comments 0 forbidden, check 0, app 186 passed, rest 0 failed. Tag `ok/schematic` set on it.
+Answers to the faults of the 10:17 relay:
+(a) The failure text has no internal prefix: the simulator queries return `Refused` errors, which print the cause only.
+(b) A run that ngspice finished but that cannot plot (the `.bogus` command) is a run now: `sim.run` returns `problems` with the log and netlist; the plot area says "Nothing could be plotted" and the cause once, the console shows what ngspice printed, the footer says the command and the count. A run that stops before ngspice (netlist errors) shows the cause once in the plot area and a plain line in the console. Snapshot `simulator-failed-1x.png` judged. Tests: `a_run_that_cannot_plot_reports_its_cause_once_and_keeps_the_ngspice_log`.
+(c) Without ngspice the window says "The simulator program is missing", where Kelvin looks, and a field with Use this path; the path is saved in `ngspice_path.txt` of the user settings directory. The engine query `sim.ngspice` and the `ngspice` argument of `sim.run` carry it; the search order adds the folders beside the executable. How a release build finds ngspice is in `docs/progress/sim.md` (open item: the installer layout). Snapshot `simulator-missing-1x.png` judged. Test: `a_path_that_names_no_file_shows_the_missing_program_state_and_a_real_path_clears_it`.
+(d) The plan for a window that stays beside the schematic (dock, Probe and Tune tools, worker thread) is in `docs/progress/sim.md`. It comes before the tools. Next slice: the dock.
+Also in this pass: side panel, console, legend, dotted phase and current, dark plot (window buttons) and Copy CSV (`sim.run` returns `csv`); snapshots `simulator-dark`, `simulator-focus` judged by the orchestrator at 10:17. Limits: legend, dotted and dark are not saved in the workbook; Copy CSV copies text, where KiCad writes a file.
+
 ### 2026-11-20 08:50, simulator window (scope sim, app), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev-next` (one conflict in `shell/mod.rs`, the `modal` line: both sides kept). Gate on the merged head: comments 0 forbidden, check 0, app 171 passed, rest 0 failed.

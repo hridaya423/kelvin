@@ -34,12 +34,15 @@ pub const SIM_ARGS: [ArgDef; 3] = [
     ArgDef::new("timeout", ArgKind::Integer, "Seconds to wait for ngspice.").default("600"),
 ];
 
-pub const RUN_ARGS: [ArgDef; 4] = [
+pub const RUN_ARGS: [ArgDef; 5] = [
     SIM_ARGS[0],
     SIM_ARGS[1],
     SIM_ARGS[2],
     ArgDef::new("signals", ArgKind::Texts, "Signals as sim.signals names them; each comes back in `traces` from the same run."),
+    ArgDef::new("ngspice", ArgKind::Text, "The ngspice program to run. Without it: the KELVIN_NGSPICE variable, the folders beside the application, then the PATH."),
 ];
+
+pub const NGSPICE_ARGS: [ArgDef; 1] = [ArgDef::new("path", ArgKind::Text, "A path to try. Without it: the places that sim.run searches.")];
 
 pub const TRACE_ARGS: [ArgDef; 4] = [
     SIM_ARGS[0],
@@ -55,13 +58,13 @@ fn loaded_schematic(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
     load_schematic_with(&root_file, |_, _| Ok(schematic.clone())).map_err(|error| CommandError::Text(error.to_string()))
 }
 
-fn run_simulation(engine: &Engine, args: &Args) -> Result<Simulation, CommandError> {
-    let ngspice = Ngspice::locate().map_err(|error| CommandError::Refused(error.0))?;
+fn run_simulation(engine: &Engine, args: &Args, named: Option<&str>) -> Result<Simulation, CommandError> {
+    let ngspice = Ngspice::locate_with(named).map_err(|error| CommandError::Refused(error.0))?;
     let loaded = loaded_schematic(engine)?;
     let options = u32::try_from(args.int("options")).map_err(|_| CommandError::argument("options", "must be a positive 32-bit number".to_string()))?;
     let timeout = Some(Duration::from_secs(args.int("timeout").max(1) as u64));
     with_loaded(&loaded, |netlist| simulate(netlist, &ngspice, args.text("command"), options, &RunExtras::default(), timeout).map_err(|error| error.0))
-        .map_err(CommandError::Text)
+        .map_err(CommandError::Refused)
 }
 
 fn op_point_json(point: &OpPoint) -> Value {
@@ -78,18 +81,36 @@ fn csv_of(simulation: &Simulation, signals: &[String]) -> Option<String> {
     export_csv(&simulation.results.get_x_axis(simulation.sim_type), &traces)
 }
 
+pub fn sim_ngspice(_: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let found = Ngspice::locate_with(args.opt_text("path"));
+    Ok(json!({ "found": found.is_ok(), "path": found.as_ref().ok().map(|ngspice| ngspice.executable().display().to_string()), "problem": found.err().map(|error| error.0) }))
+}
+
 pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let simulation = run_simulation(engine, args)?;
+    let simulation = run_simulation(engine, args, args.opt_text("ngspice"))?;
     let results = &simulation.results;
     let mut signals = simulation.signals.clone();
     sort_signals(&mut signals);
     let operating_points: Vec<Value> = if simulation.sim_type == super::SimType::Op { op_points(results).iter().map(op_point_json).collect() } else { Vec::new() };
     let plot = results.plot(&results.current_plot);
     let chosen = args.texts("signals");
-    let traces = chosen.iter().map(|signal| trace_json(&simulation, signal)).collect::<Result<Vec<_>, _>>()?;
+    let mut problems: Vec<String> = Vec::new();
+    let mut traces = Vec::new();
+    for signal in chosen {
+        match trace_json(&simulation, signal) {
+            Ok(trace) => traces.push(trace),
+            Err(error) => {
+                let problem = error.to_string();
+                if !problems.contains(&problem) {
+                    problems.push(problem);
+                }
+            }
+        }
+    }
     Ok(json!({
         "traces": traces,
         "csv": csv_of(&simulation, chosen),
+        "problems": problems,
         "command": simulation.command,
         "type": type_to_name(simulation.sim_type, true),
         "analysis": type_to_name(simulation.sim_type, false),
@@ -107,7 +128,7 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 pub fn sim_signals(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let simulation = run_simulation(engine, args)?;
+    let simulation = run_simulation(engine, args, None)?;
     let mut signals = simulation.signals.clone();
     sort_signals(&mut signals);
     Ok(json!({ "command": simulation.command, "type": type_to_name(simulation.sim_type, true), "signals": signals }))
@@ -198,7 +219,7 @@ pub fn sim_workbook(engine: &Engine, args: &Args) -> Result<Value, CommandError>
 
 fn trace_json(simulation: &Simulation, signal: &str) -> Result<Value, CommandError> {
     let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, &Default::default());
-    let data = trace_data(simulation, &vector, trace_type).map_err(|error| CommandError::Text(error.0))?;
+    let data = trace_data(simulation, &vector, trace_type).map_err(|error| CommandError::Refused(error.0))?;
     let y_unit = match data.trace_type & trace::Y_AXIS_MASK {
         t if t & trace::AC_PHASE != 0 => "rad",
         t if t & trace::VOLTAGE != 0 => "V",
@@ -221,6 +242,6 @@ fn trace_json(simulation: &Simulation, signal: &str) -> Result<Value, CommandErr
 }
 
 pub fn sim_trace(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let simulation = run_simulation(engine, args)?;
+    let simulation = run_simulation(engine, args, None)?;
     trace_json(&simulation, args.text("signal"))
 }

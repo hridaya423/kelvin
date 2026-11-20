@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged};
 use crate::shell::palette::form::Form;
 
 const LEAVE: &[&str] = &["leave", "on", "off"];
@@ -33,12 +33,12 @@ static CONTROLS: [Control; 25] = [
     scope("footprint_graphics", "Footprint graphic items"),
     scope("footprint_text", "Footprint text items"),
     scope("footprint_dimensions", "Footprint dimensions"),
-    Control::new(ArgDef::new("filter_layer", ArgKind::Text, ""), "By layer", "Filter Items").help("A layer name such as F.SilkS. Empty: every layer."),
+    Control::new(ArgDef::new("filter_layer", ArgKind::Text, ""), "By layer", "Filter Items").help("Type to narrow the list.").picker(Picker::Layer("Any layer")),
     Control::new(ArgDef::new("filter_reference", ArgKind::Text, ""), "By parent reference designator", "Filter Items").help("A pattern with * and ?. Empty: every footprint."),
     Control::new(ArgDef::new("filter_footprint", ArgKind::Text, ""), "By parent footprint library link", "Filter Items").help("A pattern with * and ?. Empty: every footprint."),
     Control::new(ArgDef::new("selected_only", ArgKind::Bool, "").default("false"), "Selected items only", "Filter Items"),
     Control::new(ArgDef::new("action", ArgKind::Text, "").values(&["specified", "defaults"]).default("\"specified\""), "Action", "Action").choices(&["Set to specified values", "Set to layer default values"]),
-    Control::new(ArgDef::new("layer", ArgKind::Text, ""), "Layer", "Set to Specified Values").help("A layer name such as F.SilkS. Empty: leave unchanged."),
+    Control::new(ArgDef::new("layer", ArgKind::Text, ""), "Layer", "Set to Specified Values").help("Type to narrow the list.").picker(Picker::Layer("No change")),
     length("line_width", "Line thickness"),
     length("text_width", "Text width"),
     length("text_height", "Text height"),
@@ -48,7 +48,7 @@ static CONTROLS: [Control; 25] = [
     tri("italic", "Italic"),
     tri("keep_upright", "Keep upright"),
     tri("visible", "Visible (fields only)"),
-    Control::new(ArgDef::new("font", ArgKind::Text, ""), "Font", "Set to Specified Values").help(EMPTY),
+    Control::new(ArgDef::new("font", ArgKind::Text, ""), "Font", "Set to Specified Values").help("Type to narrow the list.").picker(Picker::Font("No change")),
 ];
 
 pub static EDIT_TEXT_AND_GRAPHICS: Dialog = Dialog {

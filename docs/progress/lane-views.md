@@ -118,6 +118,18 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-20 22:45, "Use raytracing in the app; gate numbers for the round 41 verdict", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane`, tag `ok/views` (`dev` `c133b566` merged as `252b7f0c`). Before the merge: `cargo te` 1,693 passed;
+  `cargo ti` 100 passed; `cargo to` 284 passed; `cargo test -p kelvin-app` 215 passed; `cargo xtask comments` 0; the KiCad
+  reference folder is clean. On the merged tree (debug profile): `cargo xtask render3d-compare-models` 54 pictures, 54 within
+  2 % coverage (0.00 % on every picture), largest colour difference 0.9, 0 failed; `cargo xtask cli-jobs-compare "pcb render"`
+  13 of 13 equal. Render time of six pictures per board, kicad-cli against Kelvin (debug, models loading included):
+  ecc83-pp_v2 8.4 s / 29.4 s, ecc83-pp 6.7 / 33.7, video 17.3 / 121.9, backdrill 5.8 / 4.3, machining 23.8 / 5.2,
+  pic_programmer 6.8 / 16.4, kit-dev-coldfire 27.2 / 103.5, items 24.1 / 8.8, idf 5.4 / 5.5. The rule forbids release builds,
+  so Kelvin's figures are an upper bound. App: `Use raytracing` switches the 3D view to the ray tracer (scene, background
+  trace with quarter-size preview and cancel, picture through `Canvas3d::show_picture`); snapshots judged in
+  `D:/kelvin/snaps/3d-raytrace/`. Open: hover and click selection (needs a board-item tag on every 2D object, 96 call sites),
+  the raytracing options panel, the light configuration.
 - 2026-11-20 22:15, "Ray tracer open rows ported", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`
   at the commit "3d-viewer: ray tracer ports truncated cone, ..." (`dev` `544cf9f1` merged). Debug loop: `cargo te` 1,693
   passed; `cargo ti` 100 passed; `cargo to` 284 passed; `cargo xtask comments` 0; the KiCad reference folder is clean. Ported:

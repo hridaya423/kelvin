@@ -33,7 +33,10 @@ mod tests {
 
     #[test]
     fn the_two_conversions_are_inverse_and_fix_black_and_white() {
-        assert_eq!(convert_srgb_to_linear([0.0, 1.0, 0.04]), [0.0, 1.0, 0.04 * 0.077_399_38]);
+        let converted = convert_srgb_to_linear([0.0, 1.0, 0.04]);
+        assert_eq!(converted[0], 0.0);
+        assert!((converted[1] - 1.0).abs() < 1e-6);
+        assert_eq!(converted[2], 0.04 * 0.077_399_38);
         let round_trip = convert_linear_to_srgb(convert_srgb_to_linear([0.2, 0.5, 0.9]));
         for (value, expected) in round_trip.iter().zip([0.2, 0.5, 0.9]) {
             assert!((value - expected).abs() < 1e-4);

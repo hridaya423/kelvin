@@ -154,6 +154,7 @@ pub enum Pick {
     Grid(usize),
     Tree(crate::project_manager::files::TreePick),
     Check(crate::shell::checks::CheckPick),
+    Layer(crate::shell::layers_panel::layer_menu::LayerPick),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -264,6 +265,7 @@ fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         }
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),
+        Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
     }
 }
 

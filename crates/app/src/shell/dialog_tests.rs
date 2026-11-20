@@ -1023,3 +1023,32 @@ fn the_nets_tab_lists_the_nets_hides_the_ratsnest_of_one_and_keeps_it_in_the_pro
     assert!(!s.appearance.hidden_nets.contains(&named[2]));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does() {
+    use super::layers_panel::layer_menu::{LayerPick, pick};
+    use kelvin_engine::settings::layer_id::is_copper_layer;
+    let Some(mut s) = board() else { return };
+    let visible = |s: &State| s.doc.layers.iter().filter(|l| l.visible).map(|l| l.name.clone()).collect::<Vec<_>>();
+    pick(&mut s, LayerPick::HideAll);
+    assert!(visible(&s).is_empty());
+    pick(&mut s, LayerPick::ShowAllCopper);
+    assert!(s.doc.layers.iter().filter(|l| l.visible).all(|l| is_copper_layer(i32::from(l.id.0)) || l.name == "Edge.Cuts"));
+    assert!(visible(&s).contains(&"F.Cu".to_owned()) && visible(&s).contains(&"Edge.Cuts".to_owned()));
+    pick(&mut s, LayerPick::ShowAll);
+    assert_eq!(visible(&s).len(), s.doc.layers.len());
+    pick(&mut s, LayerPick::HideAllCopper);
+    assert!(s.doc.layers.iter().filter(|l| l.visible).all(|l| !is_copper_layer(i32::from(l.id.0)) && l.name != "Edge.Cuts"));
+    assert!(s.doc.layer(s.doc.active_layer).is_some_and(|l| l.visible), "the active layer moves to a layer that stays visible");
+    pick(&mut s, LayerPick::Front);
+    let front = visible(&s);
+    assert!(front.contains(&"F.Cu".to_owned()) && front.contains(&"F.Silkscreen".to_owned()) && front.contains(&"Edge.Cuts".to_owned()));
+    assert!(!front.contains(&"B.Cu".to_owned()) && !front.contains(&"B.Silkscreen".to_owned()));
+    pick(&mut s, LayerPick::BackAssembly);
+    let mut back = visible(&s);
+    back.sort();
+    assert_eq!(back, ["B.Courtyard", "B.Fab", "B.Mask", "B.Silkscreen", "Edge.Cuts"]);
+    s.doc.active_layer = s.doc.layers.iter().find(|l| l.name == "B.Fab").unwrap().id;
+    pick(&mut s, LayerPick::HideAllButActive);
+    assert_eq!(visible(&s), ["B.Fab"]);
+}

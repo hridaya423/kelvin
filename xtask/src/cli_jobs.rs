@@ -226,6 +226,9 @@ fn project_inputs(source: Source, filter: Option<&str>) -> Vec<Input> {
     fixture_names.sort();
     let mut directories: Vec<(String, PathBuf)> = names.iter().map(|name| (name.to_string(), demos.join(name))).collect();
     directories.extend(fixture_names.into_iter().map(|name| (name.clone(), fixtures.join(name))));
+    if source == Source::Sch {
+        directories.push(("variants".to_string(), demos.join("../qa/data/cli/variants")));
+    }
     let mut inputs = Vec::new();
     for (name, directory) in directories {
         let mut files: Vec<String> = fs::read_dir(&directory)

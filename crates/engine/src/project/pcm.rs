@@ -473,7 +473,7 @@ impl ContentManager {
             }
             reports.push(Report::Info(format!("Removing directory {}", d.display())));
             if keep.is_empty() {
-                if std::fs::remove_dir_all(&d).is_err() {
+                if crate::fs_retry::remove_dir_all(&d).is_err() {
                     reports.push(Report::Error(format!("Failed to remove directory {}", d.display())));
                 }
                 continue;
@@ -487,7 +487,7 @@ impl ContentManager {
             for file in &files {
                 let relative = file.get(prefix..).unwrap_or(file).replace('\\', "/");
                 if !keep.iter().any(|re| re.is_match(&relative)) {
-                    let _ = std::fs::remove_file(file);
+                    let _ = crate::fs_retry::remove_file(Path::new(file));
                 }
             }
             for empty in &dirs {

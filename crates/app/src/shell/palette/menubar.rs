@@ -560,6 +560,7 @@ pub const SYMBOL: &[Menu] = &[
             A("common.Interactive.findAndReplace"),
             Sep,
             A("eeschema.InteractiveEdit.pinTable"),
+            A("eeschema.SymbolLibraryControl.toggleSyncedPinsMode"),
             A("eeschema.SymbolLibraryControl.updateSymbolFields"),
         ],
     ),
@@ -581,6 +582,9 @@ pub const SYMBOL: &[Menu] = &[
             A("eeschema.SymbolLibraryControl.showElectricalTypes"),
             A("eeschema.SymbolLibraryControl.showPinNumbers"),
             A("eeschema.EditorControl.togglePinAltIcons"),
+            Sep,
+            A("eeschema.SymbolLibraryControl.previousSymbol"),
+            A("eeschema.SymbolLibraryControl.nextSymbol"),
         ],
     ),
     Menu(
@@ -773,6 +777,7 @@ const CHECKS: &[&str] = &[
     "eeschema.EditorControl.togglePinAltIcons",
     "eeschema.SymbolLibraryControl.showElectricalTypes",
     "eeschema.SymbolLibraryControl.showPinNumbers",
+    "eeschema.SymbolLibraryControl.toggleSyncedPinsMode",
 ];
 
 fn checked(s: &State, action: Action) -> Option<bool> {
@@ -783,6 +788,7 @@ fn checked(s: &State, action: Action) -> Option<bool> {
         Action::ToggleDesignBlocks => Some(s.design_blocks.is_some()),
         Action::SymbolShowElectricalTypes => Some(!s.symbol_editor.hide_electrical_types),
         Action::SymbolShowPinNumbers => Some(s.symbol_editor.pin_numbers_forced),
+        Action::SymbolSyncedPins => Some(s.synced_pins_on()),
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
         _ => s.checked(action),
@@ -937,6 +943,6 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (158, 126, 83, 64));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (158, 126, 83, 67));
     }
 }

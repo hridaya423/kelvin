@@ -98,7 +98,7 @@ fn load(s: &State, form: &mut Form) {
     form.choose("border_style", style_token(table.border_stroke.style));
     form.choose("separators_style", style_token(table.separators_stroke.style));
     let back = table.layer.is_back() || board.layer_type(table.layer) == LayerType::Back;
-    form.table = Some(TableDraft::new(table, back, |text| convert_kiids_to_cross_references(board, text)));
+    form.table = Some(Box::new(TableDraft::new(table, back, |text| convert_kiids_to_cross_references(board, text))));
 }
 
 fn args(values: &Values, form: &Form) -> Values {

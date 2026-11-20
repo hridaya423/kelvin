@@ -90,7 +90,7 @@ fn load(s: &State, form: &mut Form) {
         field.hint = Some(format!("Active layer ({active})"));
         field.picks_shown = LAYERS_SHOWN;
     }
-    form.import = Some(ImportDraft::new(dir, active));
+    form.import = Some(Box::new(ImportDraft::new(dir, active)));
     form.fill("x", "0");
     form.fill("y", "0");
 }

@@ -1676,6 +1676,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
     }),
     ("draw-import-form", |s| tools::import_scene(s, "form")),
+    ("draw-import-dxf", |s| tools::import_scene(s, "dxf")),
+    ("draw-import-error", |s| tools::import_scene(s, "error")),
+    ("draw-import-browse", |s| tools::import_scene(s, "browse")),
+    ("draw-import-position", |s| tools::import_scene(s, "position")),
     ("draw-import", |s| tools::import_scene(s, "started")),
     ("draw-import-commit", |s| tools::import_scene(s, "commit")),
     ("draw-table", |s| tools::draw_scene(s, "table", "started")),

@@ -6,13 +6,14 @@ use std::path::Path;
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::vector2d::V2D;
+use crate::import_gfx::dxf::{DXF_IMPORT_UNIT_CHOICES, DxfImportUnits};
 use crate::import_gfx::{self, pcb::PcbImporter};
 use crate::kiid::Kiid;
 use crate::pcb::fix_board_shape::connect_board_shapes;
 use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::drawing_bbox;
-use crate::pcb::shape::{EdaShape, Shape};
+use crate::pcb::shape::EdaShape;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -25,15 +26,18 @@ use super::CommandError;
 pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
     name: "board.import_graphics",
     title: "Import Graphics",
-    description: "Imports the graphic shapes of an SVG file as board graphics on a layer, as KiCad's Import Graphics \
-                  does: the file is read in millimetres at 96 dpi and multiplied by the scale; open shapes that meet \
+    description: "Imports the graphic shapes of an SVG or DXF file as board graphics on a layer, as KiCad's Import \
+                  Graphics does: an SVG file is read in millimetres at 96 dpi, a DXF file in the units of its header \
+                  (or the `units` argument when it has none); the result is multiplied by the scale; open shapes that meet \
                   are joined within the tolerance; two items or more go in one group. With `at` the top left item \
                   lands on that point, as the interactive placement does; with `origin` the import offset is set, as \
                   the dialog's Place at does; with neither the file's own coordinates stay.",
     args: &[
-        ArgDef::new("file", ArgKind::Text, "The SVG file; a relative name is relative to the project folder.").required(),
+        ArgDef::new("file", ArgKind::Text, "The SVG or DXF file; a relative name is relative to the project folder.").required(),
         ArgDef::new("layer", ArgKind::Text, "The layer of the graphics: a layer name of the board, such as Dwgs.User.").required(),
         ArgDef::new("scale", ArgKind::Number, "The import scale, positive.").default("1.0"),
+        ArgDef::new("units", ArgKind::Text, "The unit of a DXF file without units in its header: inches, feet, millimeters, centimeter or mils.").default("\"Inches\""),
+        ArgDef::new("line_width", ArgKind::Number, "The line width in millimetres of DXF items that have none.").default("0.2"),
         ArgDef::new("at", ArgKind::Point, "The point of the cursor in nanometres: the top left item lands on it."),
         ArgDef::new("origin", ArgKind::Point, "The place at point in nanometres: it sets the import offset."),
         ArgDef::new("group", ArgKind::Bool, "Put the items in one group.").default("true"),
@@ -45,9 +49,10 @@ pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
 };
 
 pub struct Imported {
-    pub shapes: Vec<Shape>,
+    pub items: Vec<Drawing>,
     pub group: bool,
     pub anchor: V2,
+    pub bounds: Box2I,
 }
 
 pub fn import_preview(design: &Design, json: &serde_json::Value) -> Result<Imported, CommandError> {
@@ -66,19 +71,33 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
     }
     let path = Path::new(name);
     let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or("").to_ascii_lowercase();
-    if extension != "svg" {
-        return Err(CommandError::argument("file", "There is no plugin to handle this file type.".to_string()));
+    if extension != "svg" && extension != "dxf" {
+        return Err(CommandError::argument("file", "There is no plugin to handle this file type: Kelvin imports SVG and DXF files.".to_string()));
     }
     let path = if path.is_absolute() { path.to_path_buf() } else { design.dir.join(path) };
-    let data = std::fs::read(&path).map_err(|_| CommandError::argument("file", format!("Could not read '{}'.", path.display())))?;
+    let data = std::fs::read(&path).map_err(|_| CommandError::argument("file", format!("Could not read '{name}'.")))?;
 
+    let dxf = extension == "dxf";
     let mut importer = PcbImporter::new(layer);
     importer.line_width_mm = 0.0;
+    let mut unit = DxfImportUnits::Default;
+    if dxf {
+        let wanted = args.text("units");
+        let Some(choice) = DXF_IMPORT_UNIT_CHOICES.iter().find(|(_, name)| name.eq_ignore_ascii_case(wanted)) else {
+            return Err(CommandError::argument("units", format!("'{wanted}' is not a unit: Inches, Feet, Millimeters, Centimeter or Mils.")));
+        };
+        unit = choice.0;
+        importer.line_width_mm = (args.number("line_width") * 1.0e6).round() / 1.0e6;
+    }
     if let Some([x, y]) = args.opt_point("origin") {
         let iu_to_mm = 1.0 / importer.millimeter_to_iu;
         importer.import_offset_mm = V2D::new(x as f64 / scale * iu_to_mm, y as f64 / scale * iu_to_mm);
     }
-    import_gfx::import_svg(&data, scale, &mut importer);
+    if dxf {
+        import_gfx::import_dxf(&data, scale, &mut importer, unit);
+    } else {
+        import_gfx::import_svg(&data, scale, &mut importer);
+    }
     if importer.items.is_empty() {
         let mut message = String::new();
         for warning in &importer.messages {
@@ -88,34 +107,47 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
         message.push_str("No graphic items found in file.");
         return Err(CommandError::argument("file", message));
     }
-    let mut shapes = importer.items;
+    let mut items = importer.items;
 
     if args.bool("fix_discontinuities") {
         let tolerance = i32::try_from(args.int("tolerance")).unwrap_or(i32::MAX);
-        let mut bases: Vec<EdaShape> = shapes.iter().map(|shape| shape.base.clone()).collect();
+        let mut bases: Vec<EdaShape> = items.iter().filter_map(|item| if let Drawing::Shape(shape) = item { Some(shape.base.clone()) } else { None }).collect();
         connect_board_shapes(&mut bases, tolerance);
-        for (shape, base) in shapes.iter_mut().zip(bases) {
-            shape.base = base;
+        let mut bases = bases.into_iter();
+        for item in &mut items {
+            if let (Drawing::Shape(shape), Some(base)) = (item, bases.next()) {
+                shape.base = base;
+            }
         }
     }
 
-    let group = args.bool("group") && shapes.len() >= 2;
-    let anchor = top_left_position(design, &shapes, group);
-    Ok(Imported { shapes, group, anchor })
+    let group = args.bool("group") && items.len() >= 2;
+    let anchor = top_left_position(design, &items, group);
+    let mut bounds = Box2I::default();
+    for item in &items {
+        if let Some(bbox) = drawing_bbox(design.pcb(), None, item) {
+            bounds.merge(&bbox);
+        }
+    }
+    Ok(Imported { items, group, anchor, bounds })
 }
 
 fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let Imported { mut shapes, group, anchor } = build(commit.design(), args)?;
+    let Imported { mut items, group, anchor, .. } = build(commit.design(), args)?;
     if let Some(at) = args.opt_point("at") {
         let delta = checked_point("at", at)? - anchor;
-        for shape in &mut shapes {
-            shape.base.move_by(delta);
+        for item in &mut items {
+            match item {
+                Drawing::Shape(shape) => shape.base.move_by(delta),
+                Drawing::Text(text) => text.base.pos += delta,
+                _ => {}
+            }
         }
     }
 
-    let members: Vec<Kiid> = shapes.iter().map(|shape| shape.uuid).collect();
-    for shape in shapes {
-        commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(shape))))?;
+    let members: Vec<Kiid> = items.iter().map(Drawing::uuid).collect();
+    for item in items {
+        commit.add(DocId::Board, Item::Board(BoardItem::Drawing(item)))?;
     }
     if group {
         let group = Group { name: String::new(), uuid: Kiid::random(), locked: false, lib_id: None, members };
@@ -124,20 +156,20 @@ fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     Ok(())
 }
 
-fn top_left_position(design: &Design, shapes: &[Shape], group: bool) -> V2 {
+fn top_left_position(design: &Design, items: &[Drawing], group: bool) -> V2 {
     let board = design.pcb();
     let mut candidates: Vec<V2> = Vec::new();
     if group {
         let mut bounds = Box2I::default();
-        for shape in shapes {
-            if let Some(bbox) = drawing_bbox(board, None, &Drawing::Shape(shape.clone())) {
+        for item in items {
+            if let Some(bbox) = drawing_bbox(board, None, item) {
                 bounds.merge(&bbox);
             }
         }
         candidates.push(bounds.centre());
     }
-    for shape in shapes {
-        if let Some(at) = position(BoardItem::Drawing(Drawing::Shape(shape.clone())).as_ref()) {
+    for item in items {
+        if let Some(at) = position(BoardItem::Drawing(item.clone()).as_ref()) {
             candidates.push(at);
         }
     }

@@ -78,6 +78,7 @@ impl Form {
             filter: 0,
             changed: None,
             cursor: None,
+            import: None,
             export: Some(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None }),
         };
         for (name, value) in spec.initial {

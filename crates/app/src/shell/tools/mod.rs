@@ -370,7 +370,7 @@ pub fn route_scene(s: &mut State, kind: &str) {
 }
 
 pub fn begin_import(s: &mut State, args: serde_json::Value) {
-    draw_import::begin(s, args);
+    draw_import::start(s, args);
 }
 
 pub fn draw_scene(s: &mut State, kind: &str, state: &str) {

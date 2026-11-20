@@ -2,6 +2,7 @@
 
 mod fields;
 mod panel;
+mod presets;
 pub mod scenes;
 mod view;
 
@@ -125,6 +126,11 @@ pub struct FieldsTable {
     pub new_error: Option<String>,
     pub status: Option<Status>,
     pub menu: bool,
+    pub presets: Vec<presets::Preset>,
+    pub preset_menu: bool,
+    pub naming: Option<TextEdit>,
+    pub preset_error: Option<String>,
+    opened_with: Option<Value>,
     pub kit: Kit,
 }
 
@@ -219,10 +225,18 @@ impl State {
             new_error: None,
             status: None,
             menu: false,
+            presets: Vec::new(),
+            preset_menu: false,
+            naming: None,
+            preset_error: None,
+            opened_with: None,
             kit: kit(&self.theme.c),
         });
         self.ui.palette_open = false;
+        self.fields_table_load_presets();
         self.fields_table_load();
+        let opened = table(self).view_json("");
+        table(self).opened_with = Some(opened);
         let t = table(self);
         t.active = (0, t.shown().first().map_or(0, |(at, _)| *at));
     }
@@ -295,6 +309,7 @@ impl State {
     }
 
     pub fn close_fields_table(&mut self) {
+        self.fields_table_persist_view();
         self.fields_table = None;
     }
 
@@ -519,6 +534,7 @@ impl State {
                     let names: Vec<&str> = natural["columns"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
                     t.columns.retain(|c| !c.user_field() || names.contains(&c.name.as_str()));
                 }
+                self.fields_table_load_presets();
                 self.fields_table_load();
             }
             Err(reason) => t.refuse(format!("{} {reason}", if redo { "Nothing to redo." } else { "Nothing to undo." })),

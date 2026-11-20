@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/files-io.cpp (SCH_EDIT_FRAME::importFile) and eeschema/sch_footprint_field_reconciler.cpp
 // for the schematic loaders of Eagle, CADSTAR and PADS, as a save leaves the result on disk.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -13,6 +13,8 @@ use crate::import::common::wx_log::WxLog;
 use crate::import::eagle::sch_io_eagle;
 use crate::import::easyeda::sch as easyeda_load;
 use crate::import::easyedapro::sch as easyedapro_load;
+use crate::import::geda;
+use crate::import::ltspice;
 use crate::import::pads::sch_load as pads_load;
 use crate::library::LibraryManager;
 use crate::project::library_table::LibraryTableType;
@@ -35,6 +37,8 @@ pub(super) enum SchematicFormat {
     Altium,
     Easyeda,
     Easyedapro,
+    Geda,
+    Ltspice,
 }
 
 impl SchematicFormat {
@@ -46,8 +50,14 @@ impl SchematicFormat {
             "altium" => Some(SchematicFormat::Altium),
             "easyeda" => Some(SchematicFormat::Easyeda),
             "easyedapro" => Some(SchematicFormat::Easyedapro),
+            "geda" => Some(SchematicFormat::Geda),
+            "ltspice" => Some(SchematicFormat::Ltspice),
             _ => None,
         }
+    }
+
+    pub(super) fn is_project_format(self) -> bool {
+        !matches!(self, SchematicFormat::Geda | SchematicFormat::Ltspice)
     }
 }
 
@@ -112,6 +122,36 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
                 sheet_names: vec![imported.root_name],
                 schematic: imported.schematic,
                 library: Some((imported.library_name, imported.library)),
+                text_variables: Vec::new(),
+                bus_aliases: Vec::new(),
+                subpart_id_separator: None,
+            })
+        }
+        SchematicFormat::Geda => {
+            let imported = geda::load_schematic_file(input, project_name, BTreeMap::new()).map_err(|error| error.0)?;
+            for report in &imported.reports {
+                log.message(report);
+            }
+            let mut schematic = imported.schematic;
+            super::project_import_geda::relocate_pages(&mut schematic, dir, project_name);
+            Ok(Loaded {
+                sheet_names: vec![String::new()],
+                schematic,
+                library: None,
+                text_variables: Vec::new(),
+                bus_aliases: Vec::new(),
+                subpart_id_separator: None,
+            })
+        }
+        SchematicFormat::Ltspice => {
+            let imported = ltspice::load_schematic_file(input, dir, project_name);
+            for report in &imported.reports {
+                log.message(report);
+            }
+            Ok(Loaded {
+                sheet_names: vec![String::new()],
+                schematic: imported.schematic,
+                library: None,
                 text_variables: Vec::new(),
                 bus_aliases: Vec::new(),
                 subpart_id_separator: None,

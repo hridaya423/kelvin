@@ -7,8 +7,10 @@ section `sch-scene-2`.
 ## State
 
 Slice 1 (the painter items) and slice 2 (the app: view toggles, ERC markers on the sheet, net cross-probe) are done,
-gated and judged. Slice 3 (group boxes in the app) is done. Open: the rule-area tokens of directive labels, and the symbol editor's two toggles
-(below, "Remains").
+gated and judged. Slice 3 (group boxes in the app) is done. The rule-area tokens of directive labels are done (2026-11-20: the painter's
+label resolver calls the engine's `directive_in_rule_area`; render test
+`a_directive_label_inside_a_rule_area_shows_the_attributes_of_the_area`; `kicad-cli sch export svg` of the same sheet gives the
+same texts). Open: the symbol editor's two toggles (below, "Remains").
 
 ## Slice 2: the painter's settings in the app (lane views, 2026-11-19)
 

@@ -193,3 +193,17 @@ The user's task:
 - Layout: the argument form of the command, one row for each option with a switch. Labels wrap at two lines in the label column.
 - Snapshot judged: `D:/kelvin/snaps/sheets/l-push-pad-properties.png`. No fault found: the options read as KiCad's four sentences, the apply button names the action, Esc closes.
 - Done: `dialogs/pcb/push_pad.rs`, `Action::PushPadSettings`, `footprint_editor::push_pad_settings`, scene `push-pad-properties`; test in `shell/dialog_tests.rs`.
+
+## Slice 3f: Board Statistics (2026-11-20, 06:15, dialogs-pcb, written before the code)
+
+The user's task:
+
+- Who: the board designer who checks the size, the copper area, the drill sizes and the part counts before they send the board to the fab.
+- How often: a few times for each board, before each release.
+- Shortest path: Inspect > Board Statistics, read the report, press "Generate Report File" to keep it.
+- States designed: options as KiCad remembers them for the session (exclude footprints with no pads, subtract holes from the board area, subtract holes from the copper areas); the report changes at once with each option; the file name is `<board>_report.txt` beside the board; an empty file name (footer error); written (footer sentence); a project with no board (toast).
+- Units follow the editor units (mm or mil, as the status bar).
+- Differences, deliberate: one monospace report view with the same text as the file, where KiCad shows a General tab with four grids and a Drill holes tab; Kelvin writes the file at once from the path in the field, where KiCad opens a save dialog.
+- Done: engine `board.statistics` takes `format` (`text` answers `text`); `board_statistics/` (state, view, scenes); `Action::BoardStatistics`; tests `board_statistics_answers_the_report_file_of_the_dialog_as_text` (engine) and `board_statistics_shows_the_report_follows_its_options_and_writes_the_file` (app).
+- Snapshots judged: `D:/kelvin/snaps/sheets/m-board-statistics.png`, `m-board-statistics-options.png`. Fault found by looking: the file name in the field was cut (sheet now wider).
+

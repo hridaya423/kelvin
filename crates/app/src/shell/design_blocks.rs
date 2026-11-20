@@ -12,7 +12,8 @@ use crate::theme::{motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = super::hierarchy::WIDTH;
 const VISIBLE_ROWS: f32 = 9.0;
-const BUTTON_W: f32 = (WIDTH - 2.0 * 8.0 - 4.0) / 2.0;
+const WIDE_W: f32 = WIDTH - 2.0 * 8.0;
+const BUTTON_W: f32 = (WIDE_W - 4.0) / 2.0;
 
 pub struct Panel {
     pub filter: TextEdit,
@@ -203,10 +204,14 @@ fn detail(s: &State, panel: &Panel) -> Option<El> {
 }
 
 fn button(s: &State, key: &str, label: &str, enabled: bool, press: impl Fn(&mut State) + 'static) -> El {
+    sized_button(s, key, label, enabled, BUTTON_W, press)
+}
+
+fn sized_button(s: &State, key: &str, label: &str, enabled: bool, width: f32, press: impl Fn(&mut State) + 'static) -> El {
     let c = &s.theme.c;
     let button = row()
         .key(format!("design-blocks-{key}"))
-        .w(BUTTON_W)
+        .w(width)
         .h(space::ROW_H + 4.0)
         .px(8.0)
         .items_center()
@@ -240,18 +245,13 @@ fn actions(s: &State, panel: &Panel) -> El {
             button(s, "save-sheet", "Save sheet", true, |s| save(s, "design_block.save_sheet")),
             button(s, "save-selection", "Save selection", !s.shown_selection().is_empty(), |s| save(s, "design_block.save_selection")),
         ))
-        .child(pair(
-            button(s, "update-sheet", "Update sheet", chosen, |s| update(s, "design_block.update_from_sheet")),
-            button(s, "update-selection", "Update selection", chosen && !s.shown_selection().is_empty(), |s| update(s, "design_block.update_from_selection")),
-        ))
+        .child(sized_button(s, "update-sheet", "Update from current sheet", chosen, WIDE_W, |s| update(s, "design_block.update_from_sheet")))
+        .child(sized_button(s, "update-selection", "Update from selection", chosen && !s.shown_selection().is_empty(), WIDE_W, |s| update(s, "design_block.update_from_selection")))
         .child(pair(
             button(s, "properties", "Properties", chosen, |s| act_on_block(s, "design_block.set_properties")),
             button(s, "delete", "Delete", chosen, |s| act_on_block(s, "design_block.delete")),
         ))
-        .child(pair(
-            button(s, "new-library", "New library", true, |s| open_command(s, "design_block.create_library", &[])),
-            spacer().w(BUTTON_W),
-        ))
+        .child(sized_button(s, "new-library", "New library", true, WIDE_W, |s| open_command(s, "design_block.create_library", &[])))
 }
 
 pub fn view(s: &State) -> Option<El> {

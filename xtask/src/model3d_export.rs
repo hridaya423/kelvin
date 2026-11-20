@@ -69,7 +69,6 @@ const CUTS_BOARDS: &[&str] = &[
     "../qa/data/pcbnew/issue19325/issue19325.kicad_pcb",
     "../qa/data/pcbnew/issue5093.kicad_pcb",
     "../qa/data/pcbnew/issue8909.kicad_pcb",
-    "royalblue54L_feather/RoyalBlue54L-Feather.kicad_pcb",
 ];
 const FIXTURE_BOARD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/model3d/dash-table.kicad_pcb");
 const BBOX_TOLERANCE_MM: f64 = 0.05;

@@ -87,10 +87,6 @@ fn add(entries: &mut Vec<Entry>, kind: Kind, condition: Condition, order: i32) {
     add_entry(entries, Entry { kind, condition, order });
 }
 
-fn routing(s: &State) -> bool {
-    tools::routing_now(s)
-}
-
 fn has_other_end(s: &State) -> bool {
     tools::route_has_other_end(s)
 }

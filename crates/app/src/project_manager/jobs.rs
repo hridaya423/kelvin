@@ -1,0 +1,81 @@
+// Port of KiCad 10.0.8 kicad/project_tree_pane.cpp (onRunSelectedJobsFile) and kicad/cli/command_jobset_run.cpp: Run Jobs on a jobset file of the project tree.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
+use kelvin_cli::cli::{Outcome, execute};
+
+use super::Prompt;
+use crate::shell::State;
+
+pub struct Run {
+    pub jobset: PathBuf,
+    pub done: Receiver<Outcome>,
+}
+
+pub fn run(s: &mut State, jobset: &Path) {
+    let Some(project) = s.manager.project().map(Path::to_path_buf) else { return };
+    if s.manager.jobs.is_some() {
+        return;
+    }
+    let words: Vec<String> = ["kicad-cli".to_owned(), "jobset".to_owned(), "run".to_owned(), "-f".to_owned(), jobset.to_string_lossy().into_owned(), project.to_string_lossy().into_owned()].into();
+    let (send, done) = channel();
+    s.manager.jobs = Some(Run { jobset: jobset.to_path_buf(), done });
+    s.toast("Run Jobs", format!("Running {}.", name(jobset)), false);
+    if rune::is_headless() || cfg!(test) {
+        let _ = send.send(execute(&words));
+        take(s);
+        return;
+    }
+    let waker = s.waker.clone();
+    std::thread::Builder::new()
+        .name("kelvin-jobset".into())
+        .spawn(move || {
+            let _ = send.send(execute(&words));
+            if let Some(waker) = waker {
+                waker();
+            }
+        })
+        .expect("the jobset thread starts");
+}
+
+fn name(jobset: &Path) -> String {
+    jobset.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+pub fn take(s: &mut State) -> bool {
+    let Some(run) = &s.manager.jobs else { return false };
+    let outcome = match run.done.try_recv() {
+        Ok(outcome) => outcome,
+        Err(TryRecvError::Empty) => return false,
+        Err(TryRecvError::Disconnected) => Outcome { code: 1, stdout: String::new(), stderr: "The jobset thread stopped.".to_owned() },
+    };
+    let jobset = run.jobset.clone();
+    s.manager.jobs = None;
+    let title = format!("Run Jobs: {}", name(&jobset));
+    let summary = outcome.stdout.lines().map(strip_colors).rev().find(|line| line.contains("jobs succeeded")).unwrap_or_default();
+    if outcome.code == 0 {
+        s.toast(title, summary, false);
+    } else {
+        let errors: Vec<String> = outcome.stderr.lines().map(strip_colors).filter(|line| !line.is_empty()).collect();
+        s.manager.prompt = Some(Prompt::Failed { title, message: [summary].into_iter().chain(errors).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n") });
+    }
+    true
+}
+
+fn strip_colors(line: &str) -> String {
+    let mut text = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            for c in chars.by_ref() {
+                if c == 'm' {
+                    break;
+                }
+            }
+        } else {
+            text.push(c);
+        }
+    }
+    text.trim().to_owned()
+}

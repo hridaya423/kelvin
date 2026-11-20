@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use kelvin_engine::import::schematic_format::{SchematicFileType, guess_schematic_file_type};
 use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
@@ -534,6 +535,21 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         std::fs::remove_dir_all(&each).unwrap();
     }
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_ltspice() {
+    let logic = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/plugins/pads/simple_schematic.txt");
+    let Some((directory, mut s)) = project_copy("pads-asc").filter(|_| logic.is_file()) else { return };
+    let asc = directory.join("logic.asc");
+    std::fs::copy(logic, &asc).unwrap();
+    assert_eq!(guess_schematic_file_type(&asc), Some(SchematicFileType::Ltspice), "KiCad's order sends the .asc file to LTspice");
+    let wrote = import_file(&mut s, &asc);
+    assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{wrote}");
+    std::fs::write(&asc, "Version 4\nSHEET 1 880 680\n").unwrap();
+    let ltspice = import_file(&mut s, &asc);
+    assert!(ltspice.starts_with("Kelvin has no loader for LTspice"), "{ltspice}");
+    std::fs::remove_dir_all(&directory).unwrap();
 }
 
 #[test]

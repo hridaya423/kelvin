@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use kelvin_engine::core::{ArgDef, ArgKind, Engine, project_op};
+use kelvin_engine::import::pads::sch_io::can_read_schematic_file as pads_can_read;
 use kelvin_engine::import::schematic_format::{SchematicFileType, guess_schematic_file_type};
 use serde_json::{Value, json};
 
@@ -54,7 +55,8 @@ fn run(engine: &Engine, args: &Value, source: &Path) -> Result<(Vec<String>, Vec
     if std::fs::File::open(&source).is_err() {
         return Err(format!("Insufficient permissions to read file '{}'.", source.display()));
     }
-    let kind = guess_schematic_file_type(&source).ok_or_else(|| format!("No loader can read the specified file: '{}'.", source.display()))?;
+    let guessed = guess_schematic_file_type(&source).ok_or_else(|| format!("No loader can read the specified file: '{}'.", source.display()))?;
+    let kind = if guessed == SchematicFileType::Ltspice && pads_can_read(&source) { SchematicFileType::Pads } else { guessed };
     match kind {
         SchematicFileType::Altium | SchematicFileType::CadstarArchive | SchematicFileType::Eagle | SchematicFileType::Pads => {}
         SchematicFileType::Kicad | SchematicFileType::Legacy => return Err("This is a KiCad schematic. Open it from the project tree; the import reads the schematics of other tools.".to_owned()),

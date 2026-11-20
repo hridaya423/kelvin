@@ -1,4 +1,5 @@
 pub mod files;
+mod jobs;
 mod new;
 pub mod tree_ops;
 mod view;
@@ -40,6 +41,7 @@ pub enum Prompt {
     Overwrite { project: PathBuf, files: Vec<String> },
     Missing { file: String },
     Failed { title: String, message: String },
+    ChooseEditor { files: Vec<PathBuf> },
     Name { kind: NameKind, path: PathBuf },
 }
 
@@ -56,6 +58,7 @@ enum Ask {
     Folder,
     Archive,
     Unarchive,
+    Editor,
 }
 
 pub struct Manager {
@@ -73,6 +76,8 @@ pub struct Manager {
     pub entry_extension_asked: bool,
     pub files: Option<Files>,
     pub prompt: Option<Prompt>,
+    jobs: Option<jobs::Run>,
+    editing: Vec<PathBuf>,
     ask: Option<Ask>,
     locks: Vec<Lockfile>,
 }
@@ -94,6 +99,8 @@ impl Default for Manager {
             entry_extension_asked: false,
             files: None,
             prompt: None,
+            jobs: None,
+            editing: Vec::new(),
             ask: None,
             locks: Vec::new(),
         }
@@ -306,9 +313,25 @@ fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_e
 }
 
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    let Some(ask) = s.manager.ask.take() else { return false };
+    let finished = jobs::take(s);
+    let Some(ask) = s.manager.ask.take() else { return finished };
     let project = s.manager.project().map(Path::to_path_buf);
     match ask {
+        Ask::Editor => {
+            let mask = if cfg!(target_os = "windows") { "exe" } else { "*" };
+            let options = FileDialogOptions { title: "Select Preferred Editor".into(), ..Default::default() }.filter("Executable file", &[mask]);
+            tx.open_file(options, |s: &mut State, result, _| {
+                let files = std::mem::take(&mut s.manager.editing);
+                match result {
+                    Ok(Some(editor)) => {
+                        let editor = editor.to_string_lossy().into_owned();
+                        tree_ops::set_text_editor(&editor);
+                        tree_ops::open_with(&editor, &files);
+                    }
+                    _ => s.manager.prompt = Some(Prompt::Failed { title: "Message".to_owned(), message: "No text editor selected in KiCad.  Please choose one.".to_owned() }),
+                }
+            });
+        }
         Ask::OpenProject | Ask::OpenDemo => {
             let directory = match ask {
                 Ask::OpenDemo => kelvin_engine::project::env_vars::stock_data_dir().map(|d| d.join("demos")),

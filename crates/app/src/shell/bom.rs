@@ -18,9 +18,9 @@ const ARGS: [ArgDef; 8] = [
     ArgDef::new("bom_format_preset_name", ArgKind::Text, "Sets the delimiters.").values(&["CSV", "TSV", "Semicolons"]).default("\"CSV\""),
     ArgDef::new("exclude_dnp", ArgKind::Bool, "").default("false"),
     ArgDef::new("variant_name", ArgKind::Text, "None chosen takes the current variant."),
-    ArgDef::new("field_delimiter", ArgKind::Text, "Empty keeps the delimiter of the format preset."),
-    ArgDef::new("string_delimiter", ArgKind::Text, "Empty keeps the delimiter of the format preset."),
-    ArgDef::new("ref_delimiter", ArgKind::Text, "Empty keeps the delimiter of the format preset."),
+    ArgDef::new("field_delimiter", ArgKind::Text, "Separates the fields of a line. Empty keeps the format preset's."),
+    ArgDef::new("string_delimiter", ArgKind::Text, "Wraps each field; one inside a field is doubled. Empty keeps the format preset's."),
+    ArgDef::new("ref_delimiter", ArgKind::Text, "Separates the references of one group. Empty keeps the format preset's."),
     ArgDef::new("ref_range_delimiter", ArgKind::Text, "A run of references becomes a range with this delimiter; empty lists them all."),
 ];
 

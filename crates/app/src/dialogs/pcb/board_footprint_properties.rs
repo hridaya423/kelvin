@@ -89,12 +89,18 @@ fn load(s: &State, form: &mut Form) {
         form.toggle(name, footprint.attributes & flag != 0);
     }
     for (name, value) in [("clearance", footprint.clearance), ("solder_mask_margin", footprint.solder_mask_margin), ("solder_paste_margin", footprint.solder_paste_margin)] {
-        if let Some(nm) = value {
-            form.fill_length(name, i64::from(nm));
+        match value {
+            Some(nm) => form.fill_length(name, i64::from(nm)),
+            None => {
+                form.fill(name, "");
+            }
         }
     }
-    if let Some(ratio) = footprint.solder_paste_margin_ratio {
-        form.fill_number("solder_paste_margin_ratio", ratio * 100.0);
+    match footprint.solder_paste_margin_ratio {
+        Some(ratio) => form.fill_number("solder_paste_margin_ratio", ratio * 100.0),
+        None => {
+            form.fill("solder_paste_margin_ratio", "");
+        }
     }
     form.toggle("allow_solder_mask_bridges", footprint.allow_solder_mask_bridges);
     form.choose("zone_connection", ["inherited", "none", "thermal", "full"][usize::try_from(footprint.zone_connection + 1).unwrap_or(0).min(3)]);

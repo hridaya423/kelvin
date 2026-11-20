@@ -56,7 +56,7 @@ pub fn place(s: &mut State) {
     let imported = imported.items.clone();
     args["at"] = json!([end.x, end.y]);
     s.tools.active = None;
-    commit(s, args, &imported.items);
+    commit(s, args, &imported);
 }
 
 fn commit(s: &mut State, args: Value, items: &[Drawing]) {

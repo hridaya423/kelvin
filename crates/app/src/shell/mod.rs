@@ -839,6 +839,8 @@ impl State {
                 self.rebuild_symbol(false);
             }
             Action::SymbolShowPinNumbers => self.symbol_editor.pin_numbers_forced = !self.symbol_editor.pin_numbers_forced,
+            Action::SymbolPreviousSymbol => self.step_symbol(-1),
+            Action::SymbolNextSymbol => self.step_symbol(1),
             Action::SymbolSyncedPins => self.symbol_editor.synced_pins = Some(!self.synced_pins_on()),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),

@@ -582,6 +582,9 @@ pub const SYMBOL: &[Menu] = &[
             A("eeschema.SymbolLibraryControl.showElectricalTypes"),
             A("eeschema.SymbolLibraryControl.showPinNumbers"),
             A("eeschema.EditorControl.togglePinAltIcons"),
+            Sep,
+            A("eeschema.SymbolLibraryControl.previousSymbol"),
+            A("eeschema.SymbolLibraryControl.nextSymbol"),
         ],
     ),
     Menu(
@@ -940,6 +943,6 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (158, 126, 83, 65));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (158, 126, 83, 67));
     }
 }

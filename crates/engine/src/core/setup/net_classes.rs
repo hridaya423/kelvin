@@ -218,7 +218,7 @@ pub(super) fn netclass_assign(commit: &mut Commit, args: &Args) -> Result<(), Co
     let class = args.text("netclass").to_string();
     commit.edit_project(|file| {
         let mut settings = file.net_settings();
-        if !settings.classes.iter().any(|known| known.name == class) {
+        if class != "Default" && !settings.classes.iter().any(|known| known.name == class) {
             return Err(CommandError::argument("netclass", format!("the project has no net class {class:?}")));
         }
         for pattern in args.texts("patterns") {

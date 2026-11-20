@@ -657,3 +657,34 @@ fn bom_presets_write_kicads_preset_form_and_keep_an_absent_list() {
     let error = engine.apply_batch(&[Call { command: "bom_presets.set".into(), args: json!({ "bom_presets": [{ "name": "Half" }] }) }]).unwrap_err();
     assert_eq!(error.error.to_string(), "argument `bom_presets`: the list holds presets in the form that the setup query returns");
 }
+
+#[test]
+fn the_assign_netclass_query_proposes_the_pattern_of_the_selected_nets_and_lists_the_matches() {
+    use crate::core::design::DocId;
+    use crate::sch::screen::SchItem;
+    let Some((mut engine, _, _)) = open_copy("pic_programmer", "assignquery") else { return };
+    apply(&mut engine, "net_classes.set", json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }));
+    let label = {
+        let design = engine.design();
+        design
+            .documents()
+            .into_iter()
+            .filter(|doc| matches!(doc, DocId::Screen(_)))
+            .find_map(|doc| {
+                design.screen(doc).items.iter().find_map(|item| match item {
+                    SchItem::Label(label) => Some(label.uuid),
+                    _ => None,
+                })
+            })
+            .expect("the demo has a label")
+    };
+    let answer = engine.query("schematic.netclass_assignment", &json!({ "ids": [label.to_string()] })).unwrap();
+    assert_eq!(answer["netclasses"], json!(["Default", "Power"]));
+    let proposed = answer["pattern"].as_str().unwrap().to_string();
+    assert!(!proposed.is_empty());
+    assert!(answer["matching"].as_array().unwrap().iter().any(|net| net.as_str().unwrap().len() > 0));
+    let none = engine.query("schematic.netclass_assignment", &json!({ "pattern": "no_such_net_*" })).unwrap();
+    assert_eq!(none["matching"], json!([]));
+    let wildcard = engine.query("schematic.netclass_assignment", &json!({ "pattern": "*" })).unwrap();
+    assert!(wildcard["matching"].as_array().unwrap().len() >= 2);
+}

@@ -82,8 +82,8 @@ Gate: `cargo xtask model3d-compare <case>`. The BREP gate has no OpenCASCADE rea
 | --- | --- | --- |
 | brep, xao | 10 of 10 | one solid; area within 0.2 %, volume within 0.8 % |
 | brep-layers | 10 of 10 | all copper, silkscreen and mask: up to 1,499 solids and faces |
-| xao-layers | see the next entry | |
-| xao-pads | see the next entry | pad groups |
+| xao-layers | 10 of 10 | groups and BREP |
+| xao-pads | 10 of 10 | pad groups: name and number of faces of every group equal to KiCad's (up to 266 groups on `StickHub`) |
 | brep-models | 2 of 3 | `kit-dev-coldfire-xilinx_5213`: the loader fault above; volume is not compared (model meshes are open shells) |
 
 Boards that the gate cannot use: `Connector_Dsub` models (and every folder after `Transformer_THT`) are missing from the partial KiCad install, so a board that needs them has no model in KiCad's output. The `-models` cases use the three boards whose models exist (`STEP_BOARDS`).

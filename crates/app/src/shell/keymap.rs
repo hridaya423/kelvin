@@ -93,6 +93,7 @@ pub enum Action {
     MoveExact,
     CreateArray,
     OutsetItems,
+    EditTextAndGraphics,
     PushPadSettings,
     FootprintProperties,
     ViewGerber,
@@ -316,6 +317,8 @@ pub enum Action {
     DrawWidthUp,
     DrawWidthDown,
     DrawDeleteLastPoint,
+    DrawCloseOutline,
+    DrawDimensionArrows,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -462,6 +465,8 @@ const ROWS: &[Row] = &[
     Row(Action::DrawWidthUp, "pcbnew.InteractiveDrawing.incWidth", "", "Place", Scope::Board, "bracketright"),
     Row(Action::DrawWidthDown, "pcbnew.InteractiveDrawing.decWidth", "", "Place", Scope::Board, "bracketleft"),
     Row(Action::DrawDeleteLastPoint, "pcbnew.InteractiveDrawing.deleteLastPoint", "", "Place", Scope::Board, "backspace"),
+    Row(Action::DrawCloseOutline, "pcbnew.InteractiveDrawing.closeOutline", "", "Place", Scope::Board, ""),
+    Row(Action::DrawDimensionArrows, "pcbnew.InteractiveDrawing.changeDimensionArrows", "", "Place", Scope::Board, ""),
     Row(Action::RouteModeShove, "pcbnew.InteractiveRouter.ShoveMode", "", "Route", Scope::Board, ""),
     Row(Action::RouteModeWalkaround, "pcbnew.InteractiveRouter.WalkaroundMode", "", "Route", Scope::Board, ""),
     Row(Action::RouteModeHighlight, "pcbnew.InteractiveRouter.HighlightMode", "", "Route", Scope::Board, ""),
@@ -521,6 +526,7 @@ const ROWS: &[Row] = &[
     Row(Action::ManagerCalculator, "kicad.Control.showCalculator", "", "Tools", Scope::Manager, ""),
     Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
     Row(Action::CreateArray, "pcbnew.Array.createArray", "", "Edit", Scope::Board, "mod+t"),
+    Row(Action::EditTextAndGraphics, "pcbnew.GlobalEdit.editTextAndGraphics", "", "Edit", Scope::Board, ""),
     Row(Action::OutsetItems, "pcbnew.Convert.outsetItems", "", "Edit", Scope::Board, ""),
     Row(Action::PushPadSettings, "pcbnew.PadTool.PushPadSettings", "", "Edit", Scope::Board, ""),
     Row(Action::ShowSimulator, "eeschema.EditorControl.showSimulator", "", "Tools", Scope::Schematic, ""),

@@ -3,7 +3,7 @@
 
 use crate::geom::V2;
 use crate::geom::geometry_utils::get_vector_snapped45;
-use crate::pcb::dimension::{Dimension, DimensionKind};
+use crate::pcb::dimension::{ArrowDirection, Dimension, DimensionKind};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::units::{mils_to_iu, mm_to_iu};
@@ -19,6 +19,8 @@ use super::pcb_item::BoardItem;
 use super::pcb_text::{is_back_layer, text_defaults};
 use super::CommandError;
 
+const ARROW_DOC: &str = "Where the arrow heads sit on the crossbar: outward, KiCad's default for a new dimension, or inward, as the Switch Dimension Arrows action sets it.";
+
 const LAYER_DOC: &str = "The layer of the dimension, KiCad's active layer: a layer name of the board, such as Cmts.User.";
 
 pub(super) const ADD_DIMENSION_ALIGNED: CommandDef = CommandDef {
@@ -33,6 +35,7 @@ pub(super) const ADD_DIMENSION_ALIGNED: CommandDef = CommandDef {
         ArgDef::new("end", ArgKind::Point, "The second measured point, [x, y] in nanometres.").required(),
         ArgDef::new("height", ArgKind::Integer, "The signed distance of the crossbar from the measured line, in nanometres.")
             .required(),
+        ArgDef::new("arrow_direction", ArgKind::Text, ARROW_DOC).default("\"outward\"").values(&["outward", "inward"]),
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.alignedDimension"],
     run: add_aligned,
@@ -51,6 +54,7 @@ pub(super) const ADD_DIMENSION_ORTHOGONAL: CommandDef = CommandDef {
         ArgDef::new("height", ArgKind::Integer, "The signed offset of the crossbar from the start, in nanometres.")
             .required(),
         ArgDef::new("vertical", ArgKind::Bool, "Measure the vertical distance; otherwise the horizontal one.").required(),
+        ArgDef::new("arrow_direction", ArgKind::Text, ARROW_DOC).default("\"outward\"").values(&["outward", "inward"]),
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.orthogonalDimension"],
     run: add_orthogonal,
@@ -80,6 +84,7 @@ pub(super) const ADD_DIMENSION_RADIAL: CommandDef = CommandDef {
         ArgDef::new("layer", ArgKind::Text, LAYER_DOC).required(),
         ArgDef::new("center", ArgKind::Point, "The centre, [x, y] in nanometres.").required(),
         ArgDef::new("end", ArgKind::Point, "The measured point on the radius, [x, y] in nanometres.").required(),
+        ArgDef::new("arrow_direction", ArgKind::Text, ARROW_DOC).default("\"outward\"").values(&["outward", "inward"]),
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.radialDimension"],
     run: add_radial,
@@ -164,6 +169,10 @@ fn measured_points(args: &Args, origin: &str) -> Result<(V2, V2), CommandError> 
     Ok((start, end))
 }
 
+fn set_arrow_direction(dimension: &mut Dimension, args: &Args) {
+    dimension.arrow_direction = if args.text("arrow_direction") == "inward" { ArrowDirection::Inward } else { ArrowDirection::Outward };
+}
+
 fn add_dimension(commit: &mut Commit, dimension: Dimension) -> Result<(), CommandError> {
     commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Dimension(dimension))))
 }
@@ -201,6 +210,7 @@ fn build_aligned(design: &Design, project: Option<&Project>, args: &Args) -> Res
     if let DimensionKind::Aligned { height: h, .. } = &mut dimension.kind {
         *h = height;
     }
+    set_arrow_direction(&mut dimension, args);
     dimension.update();
     Ok(dimension)
 }
@@ -220,6 +230,7 @@ fn build_orthogonal(design: &Design, project: Option<&Project>, args: &Args) -> 
     if let DimensionKind::Orthogonal { height: h, vertical, .. } = &mut dimension.kind {
         (*h, *vertical) = (height, args.bool("vertical"));
     }
+    set_arrow_direction(&mut dimension, args);
     dimension.update();
     Ok(dimension)
 }
@@ -252,6 +263,7 @@ fn build_radial(design: &Design, project: Option<&Project>, args: &Args) -> Resu
     let knee = end + (end - center).resize(leader_length);
     let offset = dimension.arrow_length * 10;
     dimension.text.base.pos = knee + V2::new(if end.x < center.x { -offset } else { offset }, 0);
+    set_arrow_direction(&mut dimension, args);
     dimension.update();
     Ok(dimension)
 }

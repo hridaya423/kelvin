@@ -186,6 +186,7 @@ pub struct State {
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
     pub net: Option<i32>,
+    pub net_filter: rune::TextEdit,
     probe_other: bool,
     pub cursor: LiveText,
     pub zoom: LiveText,
@@ -329,6 +330,7 @@ impl State {
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
+            net_filter: TextEdit::new(""),
             probe_other: false,
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
@@ -1029,6 +1031,7 @@ impl State {
             Action::BoardSetup => self.open_setup(crate::setup::Kind::Board),
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
+            Action::EditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
@@ -1148,6 +1151,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let inspected = s.commit_blurred(tx);
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);
+    s.reveal_library_row(tx);
     if std::mem::take(&mut s.ui.focus_properties)
         && let Some(first) = s.editable().into_iter().next()
     {
@@ -1365,6 +1369,23 @@ fn turned_3d(s: &mut State, actions: &[Action]) {
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
+    ("nets", |s| {
+        s.set_view(View::Board);
+        s.appearance.tab = layers_panel::appearance::Tab::Nets;
+        let hidden: Vec<String> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).map(|net| net.name.clone()).skip(2).take(3).collect();
+        for name in hidden {
+            s.toggle_net_ratsnest(&name);
+        }
+    }),
+    ("layer-menu", |s| {
+        s.set_view(View::Board);
+        layers_panel::layer_menu::open(s, [110.0, 172.0]);
+    }),
+    ("nets-filtered", |s| {
+        s.set_view(View::Board);
+        s.appearance.tab = layers_panel::appearance::Tab::Nets;
+        s.net_filter = TextEdit::new("v");
+    }),
     ("palette", |s| {
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("r1");
@@ -1383,6 +1404,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("create-array", |s| dialog_scene(s, Action::CreateArray, &[], &[])),
     ("create-array-circular", |s| dialog_scene(s, Action::CreateArray, &[("centre_x", "100"), ("centre_y", "80")], &["kind", "full_circle"])),
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
+    ("edit-text-graphics", |s| dialog_scene(s, Action::EditTextAndGraphics, &[("filter_reference", "U*"), ("text_height", "1.2")], &["selected_only"])),
+    ("edit-text-graphics-defaults", |s| dialog_scene(s, Action::EditTextAndGraphics, &[], &["action"])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
         s.show_footprint_editor();
@@ -1904,6 +1927,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-tran", crate::simulator::scenes::tran),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),
+    ("simulator-dark", crate::simulator::scenes::dark),
+    ("simulator-focus", crate::simulator::scenes::focus),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),

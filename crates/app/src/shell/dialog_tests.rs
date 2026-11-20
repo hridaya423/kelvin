@@ -848,6 +848,10 @@ fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table(
     assert!(first > 0, "the project of the demo has its own symbol library");
     s.library_tables_add();
     let added = first;
+    assert_eq!(s.library_tables_selected_key().map(|(row, _)| row), Some(format!("library-row-1-{added}")), "the new row is the row to scroll to and to type in");
+    assert!(s.library_tables.as_ref().unwrap().reveal, "adding a row, by any caller, asks the view to scroll to it");
+    s.reveal_library_row(&mut rune::Tx::default());
+    assert!(!s.library_tables.as_ref().unwrap().reveal, "the request is taken once");
     crate::library_tables::edit_of(&mut s, added, crate::library_tables::URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/extra.kicad_sym"));
     s.library_tables_ok();
     assert!(s.library_tables.is_some(), "a library without a nickname keeps the dialog open");
@@ -987,4 +991,83 @@ fn footprint_properties_shows_the_open_footprint_and_ok_sets_what_the_dialog_hol
     s.run(Action::FootprintProperties);
     assert_eq!(args(&s)["dnp"], json!(true), "the dialog reads the footprint again");
     assert_eq!(args(&s)["clearance"], json!(200_000));
+}
+
+#[test]
+fn the_nets_tab_lists_the_nets_hides_the_ratsnest_of_one_and_keeps_it_in_the_project_file() {
+    use super::layers_panel::{Appearance, nets, save_local};
+    let Some((directory, mut s)) = project_copy("nets-tab") else { return };
+    let named: Vec<String> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).map(|net| net.name.clone()).collect();
+    assert!(named.len() > 3, "the demo board has nets");
+    assert_eq!(nets::shown(&s).len(), named.len());
+    s.net_filter = rune::TextEdit::new("vcc");
+    let matching = nets::shown(&s);
+    assert!(!matching.is_empty() && matching.len() < named.len());
+    assert!(matching.iter().all(|&at| s.doc.nets[at].name.to_lowercase().contains("vcc")));
+    s.toggle_net_ratsnest(&named[0]);
+    s.toggle_net_ratsnest(&named[1]);
+    s.toggle_net_ratsnest(&named[1]);
+    assert_eq!(s.appearance.hidden_nets.iter().collect::<Vec<_>>(), [&named[0]]);
+    let layers = s.doc.layers.clone();
+    let active = i32::from(s.doc.active_layer.0);
+    save_local(s.engine.as_mut().unwrap(), &s.appearance, &layers, active).expect("the local settings are written");
+    assert_eq!(Appearance::from_engine(s.engine.as_ref().unwrap()).hidden_nets, s.appearance.hidden_nets, "the file keeps the hidden nets");
+    let class = s.doc.nets.iter().find(|net| net.name == named[0]).unwrap().class.clone();
+    s.toggle_netclass_ratsnest(&class);
+    save_local(s.engine.as_mut().unwrap(), &s.appearance, &layers, active).expect("the local settings are written");
+    assert_eq!(Appearance::from_engine(s.engine.as_ref().unwrap()).hidden_netclasses, s.appearance.hidden_netclasses);
+    assert!(s.appearance.hidden_netclasses.contains(&class));
+    s.show_all_nets();
+    assert!(s.appearance.hidden_nets.is_empty() && s.appearance.hidden_netclasses.is_empty());
+    s.hide_other_nets();
+    assert!(s.appearance.hidden_nets.is_empty(), "no net is selected: nothing is hidden");
+    s.travel_to_net(s.doc.nets.iter().find(|net| net.name == named[2]).unwrap().code);
+    s.hide_other_nets();
+    assert_eq!(s.appearance.hidden_nets.len(), named.len() - 1);
+    assert!(!s.appearance.hidden_nets.contains(&named[2]));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does() {
+    use super::layers_panel::layer_menu::{LayerPick, pick};
+    use kelvin_engine::pcb::layer::{B_CRTYD, B_CU, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CU, F_SILKS};
+    use kelvin_engine::settings::layer_id::is_copper_layer;
+    let Some(mut s) = board() else { return };
+    let visible = |s: &State| s.doc.layers.iter().filter(|l| l.visible).map(|l| i32::from(l.id.0)).collect::<Vec<_>>();
+    pick(&mut s, LayerPick::HideAll);
+    assert!(visible(&s).is_empty());
+    pick(&mut s, LayerPick::ShowAllCopper);
+    assert!(visible(&s).iter().all(|&id| is_copper_layer(id) || id == EDGE_CUTS.0));
+    assert!(visible(&s).contains(&F_CU.0) && visible(&s).contains(&EDGE_CUTS.0));
+    pick(&mut s, LayerPick::ShowAll);
+    assert_eq!(visible(&s).len(), s.doc.layers.len());
+    pick(&mut s, LayerPick::HideAllCopper);
+    assert!(visible(&s).iter().all(|&id| !is_copper_layer(id) && id != EDGE_CUTS.0));
+    assert!(visible(&s).contains(&i32::from(s.doc.active_layer.0)), "the active layer moves to a layer that stays visible");
+    pick(&mut s, LayerPick::Front);
+    let front = visible(&s);
+    assert!(front.contains(&F_CU.0) && front.contains(&F_SILKS.0) && front.contains(&EDGE_CUTS.0));
+    assert!(!front.contains(&B_CU.0) && !front.contains(&B_SILKS.0));
+    pick(&mut s, LayerPick::BackAssembly);
+    let mut back = visible(&s);
+    back.sort_unstable();
+    assert_eq!(back, [B_MASK.0, B_SILKS.0, EDGE_CUTS.0, B_CRTYD.0, B_FAB.0]);
+    s.doc.active_layer = super::model::LayerId(B_FAB.0 as u8);
+    pick(&mut s, LayerPick::HideAllButActive);
+    assert_eq!(visible(&s), [B_FAB.0]);
+}
+
+#[test]
+fn the_nets_tab_shows_and_filters_a_net_name_unescaped() {
+    use super::layers_panel::nets::shown;
+    let Some(mut s) = board() else { return };
+    let at = s.doc.nets.iter().position(|net| !net.name.is_empty()).expect("a named net");
+    s.doc.nets[at].name = "/VPP{slash}MCLR".to_owned();
+    assert_eq!(s.doc.nets[at].label(), "/VPP/MCLR");
+    s.net_filter = rune::TextEdit::new("vpp/mclr");
+    let listed = shown(&s);
+    assert!(listed.contains(&at) && listed.iter().all(|&net| s.doc.nets[net].label().to_lowercase().contains("vpp/mclr")));
+    s.net_filter = rune::TextEdit::new("{slash}");
+    assert!(shown(&s).is_empty(), "the filter matches the shown name, not the stored one");
 }

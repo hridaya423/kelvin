@@ -124,6 +124,7 @@ pub struct Draw {
     pub(super) vertical: bool,
     angle_snap: bool,
     pub(super) height: i32,
+    pub(super) inward: bool,
     segments: Vec<(V2, V2)>,
     clockwise: bool,
     locked: bool,
@@ -133,7 +134,7 @@ pub struct Draw {
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, height: 0, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None }
+        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, height: 0, inward: false, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None }
     }
 
     pub fn kind(&self) -> Kind {
@@ -152,6 +153,22 @@ impl Draw {
         self.net = net;
     }
 
+    pub fn can_close_outline(&self) -> bool {
+        matches!(self.kind, Kind::Polygon | Kind::Zone | Kind::RuleArea)
+    }
+
+    pub fn can_undo_point(&self) -> bool {
+        matches!(self.kind, Kind::Line | Kind::Arc | Kind::Bezier | Kind::Polygon | Kind::Zone | Kind::RuleArea)
+    }
+
+    pub fn is_arc(&self) -> bool {
+        self.kind == Kind::Arc
+    }
+
+    pub fn is_dimension(&self) -> bool {
+        self.kind.dimension()
+    }
+
     pub fn started(&self) -> bool {
         !self.points.is_empty()
     }
@@ -159,6 +176,7 @@ impl Draw {
     fn reset(&mut self) {
         self.points.clear();
         self.height = 0;
+        self.inward = false;
         self.segments.clear();
         self.clockwise = false;
         self.locked = false;
@@ -549,6 +567,17 @@ fn tool_action(s: &mut State, a: Action) -> bool {
     let (started, arc) = (d.started(), d.kind == Kind::Arc);
     match a {
         Action::DrawDeleteLastPoint | Action::RouteUndoSegment => delete_last_point(s),
+        Action::DrawCloseOutline if d.can_close_outline() => {
+            if started {
+                finish_outline(s);
+            }
+        }
+        Action::DrawCloseOutline => {}
+        Action::DrawDimensionArrows => {
+            if matches!(d.kind, Kind::DimAligned | Kind::DimOrthogonal | Kind::DimRadial) {
+                d.inward = !d.inward;
+            }
+        }
         Action::Undo if started => d.reset(),
         Action::DrawArcPosture | Action::RouteSwitchPosture if arc => {
             d.clockwise = !d.clockwise;
@@ -596,7 +625,7 @@ pub fn status(s: &State, d: &Draw) -> String {
         (Kind::Text | Kind::Via, _) => d.kind.first(),
     };
     if d.kind == Kind::Zone {
-        let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.name.clone());
+        let net = d.net.and_then(|code| s.doc.nets.iter().find(|n| n.code == code)).map_or("no net".to_owned(), |n| n.label());
         return format!("{name} · {net} · {next}");
     }
     if matches!(d.kind, Kind::RuleArea | Kind::Text | Kind::Via | Kind::TextBox) {

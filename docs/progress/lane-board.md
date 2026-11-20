@@ -63,6 +63,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 11:40, head after `d6eeed14` (`ok/board`; `dev-next` merged at `2495716d`, one conflict in `shell/pcb.rs` resolved by keeping both sides):
+
+- Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean, no warning; app 185 passed, 0 failed; engine library filtered to `dimension` 5 passed; `cargo xtask comments` 0 forbidden.
+- Router menu: Continue Routing and Attempt Finish show only while the routed net has a ratsnest edge (`hasOtherEnd`); judged in `route-menu` on pic_programmer (no ratsnest line, both hidden). The positive case is not judged on a snapshot: the CM5 demo was not run this round.
+- Drawing tools, right-click menu (`draw_menu()`, from `DRAWING_TOOL::Init`): Cancel, Clear Net Highlighting, Close Outline, Delete Last Point, Switch Arc Posture, Switch Dimension Arrows, Grid, each by the tool in use. New actions `DrawCloseOutline` and `DrawDimensionArrows`; the dimension commands take `arrow_direction` (default `outward`, as KiCad's new dimension). Judged: `draw-menu-polygon`, `draw-menu-dim`, `dm-plain` against `dm-toggled`. Two ledger rows (Close Outline, Switch Dimension Arrows) are `done`.
+- Open in drawing tools: tables, Place Point (no engine command), zone cutout and similar zone (no command), leaders, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the inline text prompt, the via size submenu, the via DRC check. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup.
+- Disk: drive C 48.7 GB free; `debug` removed.
+
 Report, 2026-11-20 07:15, head `8d312091` (`ok/board`; `dev-next` merged at `e10bfd51`, with the orchestrator's `enable.rs` fix):
 
 - Tests, release only: app 165 passed, 0 failed; engine library filtered to `dimension` 5 passed and to `route` 135 passed; `cargo xtask comments` 0 forbidden. The merged tree was checked with `cargo check --release --all-targets` before the tag.
@@ -76,7 +84,7 @@ Report, 2026-11-20 05:30, head `684eb6aa` (`ok/board`; `dev-next` merged, it hol
 - Tests, release only, on the merged head: `cargo check --release --all-targets -p kelvin-engine -p kelvin-app` clean; app 152 passed, 0 failed; engine library filtered to `route` 135 passed and to `layer_pair` 3 passed; `cargo xtask comments` 0 forbidden.
 - Two faults from the orchestrator's gate 4 are fixed. The size card button "Use custom values" is disabled, with the muted look, while a field shows an error, and Enter does nothing then (judged in `route-sizes-error`). The layer pair card shows the same-layer line once: the toast of `route.set_layer_pair` is dropped while the card is open, and KiCad's text "Warning: top and bottom layers are same." stays for the cycle key with no card open (judged in `route-pair-inner`).
 - Select Layer and Place Via (`tools/via_card.rs`) and the router right-click menu (`palette/menu.rs` `router_menu()`) are in: the entries of `ROUTER_TOOL::Init` in KiCad's order, a Track Corner Mode submenu with the check read from `RouteStep.corner_mode`. Judged: `route-menu`, `route-menu-corners`, `route-menu-sub`, `route-menu-corner-90` (a live right click, pick Track Corner Mode 90, the head ends in a right-angle corner). Notes in `router-board.md`.
-- Open in the menu: Continue Routing and Attempt Finish show without the `hasOtherEnd` test; Drag 45 and Drag Free are not built. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup after Shift+V.
+- Open in the menu: Continue Routing and Attempt Finish now follow `hasOtherEnd`; Drag 45 and Drag Free are not built. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup after Shift+V.
 - Next: drawing tools (vias, dimensions, Bezier, text boxes, tables, Place Point), then the router leftovers.
 
 Report, 2026-11-20 04:20, head `30e05fac` (`ok/board`; `dev-next` merged at `1d37b5ca`, which holds the merge fix `5f8e58d4`):

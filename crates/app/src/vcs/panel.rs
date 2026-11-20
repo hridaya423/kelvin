@@ -80,12 +80,18 @@ fn sync_line(info: &Info, c: &Colors) -> El {
     quiet(line, c)
 }
 
-fn section_link(key: &'static str, label: &'static str, help: &'static str, section: Section, c: &Colors) -> El {
+fn section_link(key: &'static str, label: &'static str, help: &'static str, section: Section, open: bool, c: &Colors) -> El {
     el().key(key)
+        .px(6.0)
+        .radius(radius::ROW)
+        .fill(if open { c.active } else { rune::Color::TRANSPARENT })
+        .hover(c.hover)
+        .press(c.active)
         .cursor(Cursor::Pointer)
+        .motion(motion::FAST)
         .help(help)
         .on_press(move |s: &mut State| if s.vcs.section == section { s.vcs.section = Section::Changes } else { s.vcs_open_section(section) })
-        .child(text(label).font(ty::LABEL_STRONG).color(c.accent))
+        .child(text(label).font(ty::LABEL_STRONG).color(if open { c.ink } else { c.accent }))
 }
 
 fn header(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
@@ -134,10 +140,10 @@ fn header(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         .child(row().h(space::CONTROL).gap(4.0).items_center().child(branch).child(spacer()).child(pull).child(push).child(hide_button(c)))
         .child(row().px(6.0).child(col().grow(1.0).min_w(0.0).child(sync_line(info, c))))
         .child(
-            row().px(6.0)
-                .gap(12.0)
-                .child(section_link("vcs-remote-open", if info.has_remote { "Remote" } else { "Set remote" }, "Set or change the default remote address and sign-in", Section::Remote, c))
-                .child(section_link("vcs-prefs-open", "Preferences", "Git tracking, update interval and commit author", Section::Preferences, c)),
+            row().px(0.0)
+                .gap(4.0)
+                .child(section_link("vcs-remote-open", if info.has_remote { "Remote" } else { "Set remote" }, "Set or change the default remote address and sign-in", Section::Remote, s.vcs.section == Section::Remote, c))
+                .child(section_link("vcs-prefs-open", "Preferences", "Git tracking, update interval and commit author", Section::Preferences, s.vcs.section == Section::Preferences, c)),
         )
 }
 

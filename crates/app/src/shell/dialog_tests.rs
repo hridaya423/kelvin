@@ -1328,3 +1328,23 @@ fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_prioritie
     (open.press)(&mut s);
     assert_eq!(s.palette.form.as_ref().and_then(|f| f.dialog).map(|d| d.title), Some("Zone Manager"));
 }
+
+#[test]
+fn the_cleanup_graphics_dialog_previews_the_changes_and_update_applies_them_in_one_step() {
+    let Some(mut s) = board() else { return };
+    let line = |at: i32| json!({ "start": [at * 1_000_000, 90_000_000], "end": [at * 1_000_000 + 5_000_000, 90_000_000], "layer": "F.Silkscreen" });
+    for _ in 0..2 {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_line".into(), args: line(1) });
+    }
+    s.run(Action::CleanupGraphics);
+    assert_eq!(args(&s)["delete_redundant"].as_bool(), Some(false), "no option is on at the start");
+    assert!(error(&s, "tolerance").is_none());
+    toggle(&mut s, "delete_redundant", true);
+    (crate::dialogs::pcb::CLEANUP_GRAPHICS.buttons[0].press)(&mut s);
+    let messages = &s.palette.form.as_ref().unwrap().messages;
+    assert!(messages.iter().any(|(_, message)| message == "Remove duplicated graphic"), "{messages:?}");
+    let drawings = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map_or(0, |(_, board)| board.drawings.len());
+    let before = drawings(&s);
+    form::apply(&mut s);
+    assert_eq!(drawings(&s), before - 1, "Update removes the duplicate");
+}

@@ -1532,7 +1532,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         dialog_scene(s, Action::UpdateFootprints, &[], &[]);
         palette::form::apply(s);
     }),
-    ("cleanup-graphics", |s| dialog_scene(s, Action::CleanupGraphics, &[], &["merge_rects", "delete_redundant"])),
+    ("cleanup-graphics", |s| {
+        for _ in 0..2 {
+            s.engine_call(Call { command: "board.add_line".into(), args: json!({ "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "layer": "F.Silkscreen" }) });
+        }
+        dialog_scene(s, Action::CleanupGraphics, &[], &["merge_rects", "delete_redundant"]);
+        (crate::dialogs::pcb::CLEANUP_GRAPHICS.buttons[0].press)(s);
+    }),
     ("zone-manager", |s| dialog_scene(s, Action::ZoneManager, &[], &[])),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),

@@ -52,5 +52,8 @@ fn preview(s: &mut State) {
         return;
     }
     form::record_messages(s);
+    if let Some(form) = s.palette.form.as_mut().filter(|form| form.messages.is_empty()) {
+        form.messages.push(("info".into(), "Nothing to clean up with these options.".into()));
+    }
     form::check(s);
 }

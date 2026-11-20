@@ -10,12 +10,17 @@ use crate::libeval::drc_rule::{
     DrcConstraint, DrcConstraintType, DrcImplicitSource, DrcRule, DrcRuleCondition, MinOptMax, Reporter, Severity,
     ZoneConnection, DRC_DISALLOW_FOOTPRINTS, DRC_DISALLOW_PADS, DRC_DISALLOW_TRACKS, DRC_DISALLOW_VIAS, DRC_DISALLOW_ZONES,
 };
+use crate::libeval::drc_rule::is_component_class_selector;
 use crate::libeval::drc_rules_parser::DrcRulesParser;
 use crate::libeval::dsn::DsnParseError;
 use crate::kiid::Kiid;
 use crate::libeval::layers::LayerSet;
 
+use crate::core::pcb_text::convert_cross_references_to_kiids;
+use crate::font::strings::{expand_text_vars, ExpandFlags};
+use super::super::board::Board;
 use super::super::design_settings::BoardDesignSettings;
+use super::super::text_vars::board_resolve;
 use super::super::expr::item::ItemId;
 use super::super::expr::{ExprBoard, PcbExpr, PcbExprHost};
 use super::super::layer::{Lset, PcbLayerId, B_SILKS, F_SILKS};
@@ -107,6 +112,11 @@ impl DrcEngine {
     }
 
     pub fn with_rules_text(board: &ExprBoard, rules: Option<&str>, source: &str) -> (DrcEngine, Option<RulesError>) {
+        let expanded = rules.map(|text| expand_rules_text(board.board, text));
+        DrcEngine::with_unexpanded_rules_text(board, expanded.as_deref(), source)
+    }
+
+    pub fn with_unexpanded_rules_text(board: &ExprBoard, rules: Option<&str>, source: &str) -> (DrcEngine, Option<RulesError>) {
         let mut engine = DrcEngine {
             rules: Vec::new(),
             constraint_map: (0..CONSTRAINT_TYPE_COUNT).map(|_| Vec::new()).collect(),
@@ -462,6 +472,17 @@ fn tuning_profile_rules(rules: &mut Vec<DrcRule<PcbExpr>>, nc: &NetClass, bds: &
             }
         }
     }
+}
+
+fn expand_rules_text(board: &Board, text: &str) -> String {
+    let resolver = |token: &mut String| !is_component_class_selector(token) && board_resolve(board, token, 0);
+    let mut expanded = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let converted = convert_cross_references_to_kiids(board, line);
+        expanded.push_str(&expand_text_vars(&converted, Some(&resolver), ExpandFlags::default(), 0));
+        expanded.push('\n');
+    }
+    expanded
 }
 
 #[derive(Default)]

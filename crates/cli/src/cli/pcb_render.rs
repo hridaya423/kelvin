@@ -336,8 +336,14 @@ mod tests {
         job.use_board_stackup_colors = false;
         job.appearance_preset = FOLLOW_PLOT_SETTINGS.to_string();
         let mut reporter = Reporter::default();
-        let (board, board_file) = get_board("D:/kelvin/ref/kicad/demos/pic_programmer/pic_programmer.kicad_pcb", &mut reporter).expect("the demo board loads");
+        let scratch = std::env::temp_dir().join(format!("kelvin-rt-{}", std::process::id()));
+        fs::create_dir_all(&scratch).unwrap();
+        for name in ["pic_programmer.kicad_pcb", "pic_programmer.kicad_pro"] {
+            fs::copy(Path::new("D:/kelvin/ref/kicad/demos/pic_programmer").join(name), scratch.join(name)).unwrap();
+        }
+        let (board, board_file) = get_board(scratch.join("pic_programmer.kicad_pcb").to_str().unwrap(), &mut reporter).expect("the demo board loads");
         let picture = trace_picture(&job, &board, &board_file, &mut reporter).expect("the ray tracer draws");
+        fs::remove_dir_all(&scratch).unwrap();
         let rgba = picture.top_down_rgba();
         assert_eq!(rgba.len(), picture.size[0] as usize * picture.size[1] as usize * 4);
         let mut colours: Vec<[u8; 4]> = rgba.chunks_exact(4).map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]]).collect();

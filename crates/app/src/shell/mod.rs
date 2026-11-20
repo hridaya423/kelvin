@@ -32,6 +32,8 @@ mod stack_tests;
 mod manager_tests;
 #[cfg(test)]
 mod simulator_tests;
+#[cfg(test)]
+mod assign_tests;
 pub mod model;
 pub mod open;
 pub(crate) mod palette;

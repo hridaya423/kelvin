@@ -590,7 +590,7 @@ fn run_in_copy(program: &Path, case: &Case, work: &Path, before: &BTreeMap<Strin
             let label = if *name == work_text { "<WORK>" } else { "<TEMP>" };
             text = text.replace(&name.replace('/', "\\"), label).replace(&name.replace('\\', "/"), label);
         }
-        mask_uuids(&text).split('\n').map(|line| if line.starts_with("Export time ") { "Export time <SECONDS> s" } else if line.starts_with("Reload time ") { "Reload time <SECONDS> s" } else { line }).collect::<Vec<_>>().join("\n")
+        mask_uuids(&text).split('\n').map(|line| if line.starts_with("Export time ") { "Export time <SECONDS> s" } else { line }).collect::<Vec<_>>().join("\n")
     };
     Some(Run { code, stdout: clean(stdout), stderr: clean(stderr), changed, deleted })
 }
@@ -834,7 +834,10 @@ fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks, reorderable: &dyn Fn(&s
     if kicad.code != kelvin.code {
         differences.push(format!("exit code: kicad {} kelvin {}", kicad.code, kelvin.code));
     }
-    let (kicad_stdout, kelvin_stdout) = (same_run_directory(&kicad.stdout), same_run_directory(&kelvin.stdout));
+    let without_render_times = |text: String| text.split('
+').map(|line| if line.starts_with("Reload time ") || line.starts_with("Rendering time ") { "<render time>" } else { line }).collect::<Vec<_>>().join("
+");
+    let (kicad_stdout, kelvin_stdout) = (without_render_times(same_run_directory(&kicad.stdout)), without_render_times(same_run_directory(&kelvin.stdout)));
     if kicad_stdout != kelvin_stdout {
         differences.push(format!("stdout: {}", first_difference(kicad_stdout.as_bytes(), kelvin_stdout.as_bytes())));
     }

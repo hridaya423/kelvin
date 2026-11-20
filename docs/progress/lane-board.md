@@ -64,6 +64,16 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-20 21:10, head `Via size note` (`dev-next` merged, up to date):
+
+- Tests, debug: `cargo te` 1,655 passed, 0 failed, 3 ignored; `cargo ti` pass; `cargo to` 198 app tests passed; `cargo xtask comments` 0 forbidden.
+- Done: the via size keys (`'`, `\`) in the Draw Via tool. The tool reads the size of the shared route session (`Engine::via_size`, `Engine::chosen_via_size`) and passes it to `board.add_via` (also from the net card). Ledger rows Increase and Decrease Via Size name the via tool. Test: `custom_sizes_are_checked_and_stay_after_the_route_ends` (extended).
+- Scenes: no new interface state; the live scripts run on the registered `draw-via`. Judged by eye: `via-size-1x`, `via-sizes-2-1x` (toast and smaller ring), `via-sizes-commit-1x` (a 1.0 / 0.5 mm via placed, history row, toast).
+- Checked: the refusal of a via on "PIC PROGRAMMER V03" is correct (the text is copper); recorded in `draw-board.md`.
+- Faults left: the toast names the track width too; no Select Via Size submenu or Q card in the via tool.
+- Loop times (debug, incremental): engine edit to `cargo te <filter>` 60 s; app-only edit to app build 12 s.
+- Next: table properties dialog, reference images, import graphics, then router leftovers.
+
 Report, 2026-11-20 20:40, head `Drawing tools: Add Board Characteristics and Add Stackup Table` (`dev-next` merged, up to date):
 
 - Tests, debug: `cargo te` 1,655 passed, 0 failed, 3 ignored; `cargo ti` pass; `cargo to` and `cargo test -p kelvin-app` 198 passed; `cargo xtask comments` 0 forbidden.

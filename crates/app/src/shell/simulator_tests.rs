@@ -45,3 +45,34 @@ fn running_the_schematic_plots_two_voltages_and_a_click_adds_and_removes_a_signa
     assert!(s.simulator.as_ref().unwrap().error.is_some());
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_run_that_cannot_plot_reports_its_cause_once_and_keeps_the_ngspice_log() {
+    let Some((directory, mut s)) = demo_copy("bogus") else { return };
+    s.open_simulator();
+    sim(&mut s).command = rune::TextEdit::new(".bogus");
+    s.simulator_run();
+    let simulator = s.simulator.as_ref().unwrap();
+    assert!(simulator.error.is_none() && simulator.missing.is_none());
+    let run = simulator.run.as_ref().unwrap();
+    assert_eq!(run.problems, vec!["A Custom analysis has no plot.".to_string()]);
+    assert!(!run.log.is_empty() && run.traces.is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_path_that_names_no_file_shows_the_missing_program_state_and_a_real_path_clears_it() {
+    let Some((directory, mut s)) = demo_copy("missing") else { return };
+    s.open_simulator();
+    sim(&mut s).path_input = rune::TextEdit::new("D:/kelvin/tmp/no-such-ngspice.exe");
+    s.simulator_use_path();
+    s.simulator_run();
+    let simulator = s.simulator.as_ref().unwrap();
+    assert_eq!(simulator.missing.as_deref(), Some("'D:/kelvin/tmp/no-such-ngspice.exe' is not a file."));
+    assert!(simulator.run.is_none());
+    let real = kelvin_engine::sim::simulator::ngspice::Ngspice::locate().unwrap().executable().display().to_string();
+    sim(&mut s).path_input = rune::TextEdit::new(&real);
+    s.simulator_use_path();
+    assert!(s.simulator.as_ref().unwrap().missing.is_none());
+    let _ = std::fs::remove_dir_all(&directory);
+}

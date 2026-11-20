@@ -860,6 +860,10 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
     if kind == Kind::Zone {
         d.net = super::zone_card::start_net(s);
     }
+    if matches!(kind, Kind::ZoneCutout | Kind::ZoneSimilar) {
+        d.source = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid));
+        s.set_selection(d.source.into_iter().collect());
+    }
     let centre = s.canvases[super::super::BOARD].center;
     let at = |x: f64, y: f64| V2::new((centre[0] + x * 1e6) as i32, (centre[1] + y * 1e6) as i32);
     match (state, kind) {

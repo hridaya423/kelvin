@@ -6,6 +6,7 @@
 mod board;
 mod clarify;
 mod draw;
+mod size_card;
 mod zone_card;
 mod edit;
 mod filter;
@@ -81,6 +82,7 @@ pub enum Active {
 pub struct Tools {
     pub active: Option<Active>,
     zone_net: Option<i32>,
+    sizes: Option<size_card::SizeCard>,
     pub select: select::Select,
     router_mode: route::Mode,
     camera: Option<(usize, [f64; 2], f64)>,
@@ -183,6 +185,9 @@ pub fn moving(s: &State) -> bool {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if size_card::on_key(s, ev, tx) {
+        return true;
+    }
     if s.tools.select.clarify.is_some() {
         tx.instant();
         return clarify::on_key(s, ev);
@@ -372,6 +377,7 @@ pub fn select_net(s: &mut State) {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    size_card::poll(s, tx);
     let expired = select::poll(s, now);
     if let Some(due) = s.tools.select.press_due() {
         tx.wake_at(due);
@@ -413,7 +419,14 @@ pub fn layer(s: &State) -> Vec<El> {
     if let Some(Active::Draw(d)) = &s.tools.active {
         out.extend(zone_card::view(s, d));
     }
+    if let Some(card) = &s.tools.sizes {
+        out.extend(size_card::view(s, card));
+    }
     out
+}
+
+pub fn sizes_scene(s: &mut State, kind: &str) {
+    size_card::scene(s, kind);
 }
 
 pub fn status(s: &State) -> Option<String> {

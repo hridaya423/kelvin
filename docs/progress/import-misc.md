@@ -96,7 +96,11 @@ Shared edits of this slice (all in this lane's scopes):
 - Legacy hierarchy: KiCad's legacy reader has no ancestor check (a sheet that names an ancestor's file reuses that screen); Kelvin's shared loader reports the recursion. No corpus file shows it.
 - Bus-to-bus entries (`Entry Bus Bus`) load as wire entries: Kelvin's model has one bus entry kind. No corpus file has one.
 - Legacy footprint library (`.mod`, `LP_CACHE`): not yet ported.
-- allegro, geda board (`pcbnew/pcb_io/geda`), ipc2581, odbpp, database, http_lib.
+- allegro, ipc2581, odbpp, database, http_lib.
+
+## gEDA board (2026-11-20)
+
+Done: `import/geda_pcb/` (`parameters.rs`: the line reader, `parseParameters`, `parseInt`, `testFlags`; `board.rs`: `LoadBoard` and the parsers), plugin "gEDA / Lepton EDA" in `PLUGINS` between Fabmaster and P-Cad (format `auto`: `kicad-cli pcb import` has no `geda` format name). `cargo xtask import-compare gedaleptoneda`: equal 6 of 6 (the six boards of `qa/data/pcbnew/io/geda`; `non_geda.pcb` is rejected). The 18 tests of `test_geda_pcb_import.cpp` pass. Two behaviours came from the oracle: `FOOTPRINT::Add` defaults to `ADD_MODE::INSERT`, so footprint pads and drawings go to the front of their lists (the first pad with a number in the netlist is the last one created); `SetLocalSolderMaskMargin` sets the front and the back margin (a flipped footprint prints it). KiCad's `Polygon` parser never reads a point (a point line starts with `[`, and `parseParameters` returns at once for a line that starts with a bracket), so no zone is made; Kelvin keeps that. Deviations: a byte above 0x7F in a file becomes the Latin-1 character of that byte (wxString::Append(char) rules on the oracle machine are not known); `GetImportedCachedLibraryFootprints` is `LoadedGedaBoard::cached_footprints` (the GUI import uses it; no Kelvin caller yet). The `.fp` footprint folder is done too (`library.rs`, `GPCB_FPL_CACHE`): the harness has no folder libraries, so a hand-made folder (12 elements of `scsi2sd.pcb`, one old-style `(` file, one `mm`-unit file with a zero-sized pad) went through `kicad-cli fp upgrade` and `kelvin fp upgrade`: 14 of 14 `.kicad_mod` files equal (UUIDs masked), the same 15 log lines, and a folder with an unknown token, an empty file and a short `Pad` fails alike (exit 2, "Unable to convert library"). Messages print the folder in native form followed by `/` and the file name, as KiCad does. A directory named `x.fp` inside the folder is not read (KiCad would try it and fail). Open: none.
 
 ## LTspice schematic (2026-11-20)
 

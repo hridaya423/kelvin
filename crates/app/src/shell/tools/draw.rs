@@ -241,7 +241,7 @@ fn place_text(s: &mut State, tx: &mut Tx) {
     s.open_symbol_form("board.add_text", tx);
     if let Some(form) = s.palette.form.as_mut() {
         form.preset_point("at", [i64::from(at.x), i64::from(at.y)]);
-        form.preset_text("layer", &layer);
+        form.fill("layer", &layer);
     }
     tx.focus_when_shown("arg-text".to_owned(), false);
 }

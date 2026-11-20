@@ -185,6 +185,7 @@ pub struct State {
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
     pending: Option<PathBuf>,
+    keep_view: Option<View>,
     first_frame: bool,
     pub palette: palette::Session,
     pub appearance: layers_panel::Appearance,
@@ -310,6 +311,7 @@ impl State {
             connecting: None,
             waker: None,
             pending: None,
+            keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
             appearance: layers_panel::Appearance::default(),
@@ -368,6 +370,9 @@ impl State {
         self.show_appearance();
         self.connecting = opened.connecting;
         self.ui.view = if self.board_drawn() || self.sheets.is_none() { View::Board } else { View::Schematic };
+        if let Some(view) = self.keep_view.take() {
+            self.ui.view = view;
+        }
         self.opening = Opening::Ready;
         self.fit(View::Board, false);
         self.fit(View::Schematic, false);
@@ -1655,6 +1660,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
+    ("import-non-kicad-unsupported", import::scenes::unsupported),
+    ("import-non-kicad-report", import::scenes::report),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-empty", export::scenes::empty),

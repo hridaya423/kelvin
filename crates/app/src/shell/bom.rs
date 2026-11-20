@@ -34,6 +34,7 @@ const JOB: JobSpec = JobSpec {
     notice,
     run,
     opens: false,
+    report: "",
     options: |engine| vec![super::plot::variants(engine, "variant_name")],
     file: true,
     verb: "Export",

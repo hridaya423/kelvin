@@ -1,28 +1,31 @@
-// Port of KiCad 10.0.8 eeschema/files-io.cpp (SCH_EDIT_FRAME::OnImportProject, importFile) and kicad/import_project.cpp (KICAD_MANAGER_FRAME::ImportNonKiCadProject): File > Import > Non-KiCad Schematic as the form of the project import, for the Eagle files that the engine reads.
+// Port of KiCad 10.0.8 eeschema/files-io.cpp (SCH_EDIT_FRAME::OnImportProject, importFile): File > Import > Non-KiCad Schematic as the form of the schematic import into the open project.
 
 use std::path::Path;
 
-use kelvin_engine::core::{Engine, project_op};
+use kelvin_engine::core::{ArgDef, ArgKind, Engine, project_op};
+use kelvin_engine::import::schematic_format::{SchematicFileType, guess_schematic_file_type};
 use serde_json::{Value, json};
 
 use super::palette::form::{ExportSpec, Form, JobSpec, always};
-use super::plot::unsaved;
 use super::{State, View};
+
+const ARGS: [ArgDef; 1] = [ArgDef::new("show_import_issues", ArgKind::Bool, "Shows the messages of the loader when the import is done.").default("true")];
 
 const JOB: JobSpec = JobSpec {
     title: "Import Non-KiCad Schematic",
-    name: "project.import",
-    args: &[],
+    name: "project.import_schematic",
+    args: &ARGS,
     output: "Schematic to import",
-    output_note: "An Eagle .sch file; its .brd of the same name comes with it.",
+    output_note: "",
     default_output: |_| Some(String::new()),
     notice,
     run,
     opens: true,
+    report: "Report",
     options: |_| Vec::new(),
     file: true,
     verb: "Import",
-    placeholder: "Path of the .sch file",
+    placeholder: "Path of the schematic file",
 };
 
 const SPEC: ExportSpec = ExportSpec {
@@ -31,25 +34,38 @@ const SPEC: ExportSpec = ExportSpec {
     query: "",
     files: &[],
     initial: &[],
-    about: "Reads an Eagle schematic, and its board if there is one, into a new project beside the file, and opens the project.",
-    labels: &[],
+    about: "Reads an Altium, CADSTAR, Eagle or PADS Logic schematic into the open project. The format comes from the file.",
+    labels: &[("show_import_issues", "Show import issues")],
     choices: &[],
 };
 
 fn notice(engine: &Engine) -> Option<String> {
-    unsaved(engine).then(|| "Unsaved changes of this project are lost when the new project opens.".to_owned())
+    let schematic = engine.design().schematic.as_ref()?;
+    let root = schematic.screens.first()?;
+    (!root.screen.items.is_empty()).then(|| "This operation replaces the contents of the current schematic, which will be permanently lost.".to_owned())
 }
 
-fn run(_: &Engine, _: &Value, source: &Path) -> Result<(Vec<String>, Vec<String>), String> {
-    if source.extension().is_none_or(|extension| !extension.eq_ignore_ascii_case("sch")) || !source.is_file() {
-        return Err("No loader can read the specified file. The import reads Eagle .sch files.".to_owned());
+fn run(engine: &Engine, args: &Value, source: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    let project = engine.project.as_ref().ok_or("Open a project first.")?.path.clone();
+    let source = std::path::absolute(source).map_err(|error| error.to_string())?;
+    if !source.is_file() {
+        return Err(format!("No loader can read the specified file: '{}'.", source.display()));
     }
-    let args = json!({ "format": "eagle", "input": source, "path": source.with_extension("kicad_pro"), "create_folder": false });
-    let result = project_op("project.import", &args).map_err(|error| error.to_string())?;
-    let project = result["project"].as_str().unwrap_or_default().to_owned();
-    let messages = result["log"].as_array().map_or(0, Vec::len);
-    let notes = if messages == 0 { Vec::new() } else { vec![format!("The import wrote {messages} messages to its log.")] };
-    Ok((vec![project], notes))
+    if std::fs::File::open(&source).is_err() {
+        return Err(format!("Insufficient permissions to read file '{}'.", source.display()));
+    }
+    let kind = guess_schematic_file_type(&source).ok_or_else(|| format!("No loader can read the specified file: '{}'.", source.display()))?;
+    match kind {
+        SchematicFileType::Altium | SchematicFileType::CadstarArchive | SchematicFileType::Eagle | SchematicFileType::Pads => {}
+        SchematicFileType::Kicad | SchematicFileType::Legacy => return Err("This is a KiCad schematic. Open it from the project tree; the import reads the schematics of other tools.".to_owned()),
+        SchematicFileType::Easyeda | SchematicFileType::EasyedaPro | SchematicFileType::Geda | SchematicFileType::Ltspice => {
+            return Err(format!("Kelvin has no loader for {} schematics yet.", kind.title()));
+        }
+    }
+    let result = project_op("project.import_schematic", &json!({ "project": project, "format": kind.name(), "input": source })).map_err(|error| error.to_string())?;
+    let shown = args["show_import_issues"].as_bool().unwrap_or(true);
+    let log = if shown { result["log"].as_array().into_iter().flatten().filter_map(|line| line.as_str().map(str::to_owned)).collect() } else { Vec::new() };
+    Ok((vec![project.to_string_lossy().into_owned()], log))
 }
 
 impl State {
@@ -78,12 +94,24 @@ pub mod scenes {
         s.import_non_kicad_schematic();
     }
 
-    pub fn refused(s: &mut State) {
+    fn enter_path(s: &mut State, path: &str) {
         open(s);
         if let Some(export) = s.palette.form.as_mut().and_then(|f| f.export.as_mut()) {
-            export.path = TextEdit::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+            export.path = TextEdit::new(path);
         }
         form::check(s);
         form::enter(s);
+    }
+
+    pub fn refused(s: &mut State) {
+        enter_path(s, "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    }
+
+    pub fn report(s: &mut State) {
+        enter_path(s, "D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc");
+    }
+
+    pub fn unsupported(s: &mut State) {
+        enter_path(s, "D:/kelvin/ref/kicad/qa/data/eeschema/io/geda/bezier_test.sch");
     }
 }

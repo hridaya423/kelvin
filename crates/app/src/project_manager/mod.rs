@@ -126,7 +126,7 @@ impl Manager {
             .collect();
     }
 
-    fn project(&self) -> Option<&Path> {
+    pub fn project(&self) -> Option<&Path> {
         self.files.as_ref().map(|f| f.project.as_path())
     }
 }

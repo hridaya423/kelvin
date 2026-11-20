@@ -6,6 +6,14 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 00:30, comment strip, `dev-next` `fe6a93d7`, and File > Import > Non-KiCad Schematic
+
+- Model `claude-sonnet-5-5`. Rule 20 steps: `comment-check` and `comment-strip` merged; `cargo xtask comments strip` removed 46 comments in 13 files of my own work (commit `a7502a4f`); `cargo xtask comments`: 0 forbidden in 0 files, again after the import slice. `dev-next` `fe6a93d7` merged with no conflict.
+- Import slice (order of 22:58): details in `docs/progress/dialogs-sch.md`, "File > Import > Non-KiCad Schematic, complete". The format comes from the file as KiCad finds it (`guess_schematic_file_type`, a new file `engine/import/schematic_format.rs`, my smallest engine edit); Altium, CADSTAR, Eagle and PADS Logic replace the schematic of the open project through `project.import_schematic`; KiCad's replace sentence shows under the field; the loader's messages show in a Report panel; the project reloads in the same view.
+- Gates: `cargo test -j 4 --release -p kelvin-app`: 134 passed, 0 failed. `cargo check -j 4 --release -p kelvin-app --all-targets`: no warnings. `cargo xtask comments`: 0 forbidden.
+- Snapshots judged: `D:/kelvin/snaps/import/k-import-non-kicad.png`, `n-import-non-kicad-unsupported.png`, `q-import-non-kicad-report.png`. `design-slop` audit: no decorative layer; five faults found by looking, listed in the slice note.
+- Surprise, with evidence: in KiCad 10.0.8 `SCH_IO_LTSPICE` has no `CanReadSchematicFile` of its own (`eeschema/sch_io/ltspice/`), so the base class accepts any `.asc` file, and `SCH_FILE_T_vector` lists `SCH_LTSPICE` before `SCH_PADS`. A PADS Logic `.asc` file therefore goes to the LTspice plugin in `OnImportProject`; only a `.txt` Logic file reaches the PADS plugin. `guess_schematic_file_type` keeps that order, so Kelvin answers "Kelvin has no loader for LTspice schematics yet." for a PADS `.asc` file. I did not work around it.
+
 ### 2026-11-19 22:25, Annotate messages panel and the true count
 
 - Model `claude-sonnet-5-5`. Details: `docs/progress/dialogs-sch.md`, "Annotate: the Annotation Messages panel and the true count". Older open items "Annotation Messages panel" and "annotate preview true count" are done.
@@ -201,7 +209,7 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 
 Needs of other lanes, and decisions to check.
 
-- Need of lane interchange (2026-11-19, `importNonKicadSchematic`): (1) `project.import` formats `cadstar`, `pads`, and the rest that `SCH_FILE_T` lists (the loaders `import::cadstar::sch_load::load_schematic_file`, `import::pads::sch_load::load_schematic_file` exist); (2) a command that replaces the open project's schematic with a loaded one, as `SCH_EDIT_FRAME::importFile` does when a project is open (the form then asks KiCad's "This operation replaces the contents of the current schematic" question); (3) the import log as text, for the report that KiCad shows.
+- Need of lane interchange (2026-11-20, `importNonKicadSchematic`), left after the shell's slice: loaders for EasyEDA (`SCH_EASYEDA`), EasyEDA Pro (`SCH_EASYEDAPRO`), LTspice and gEDA behind `project.import_schematic` (the form names them as missing; `guess_schematic_file_type` already finds them). Done: formats `eagle`, `cadstar`, `pads`, `altium`, the open-project replace, the log as text.
 - Need of lane schematic (2026-11-19, `dialog_plot_schematic`): the plot job reads the saved files, so the plot form warns when the schematic has unsaved changes. A plot from the in-memory design (as `SCH_PLOTTER` does) removes the warning. Also: a keymap action for Specctra DSN export (`pcbnew.EditorControl.exportSpecctraDSN`) has no row in `keymap.rs` of the shell; lane pcb owns it.
 - Need of lane schematic (2026-11-19, `dialog_symbol_properties`): (1) a command that sets the alternate of a placed pin (`SCH_PIN::SetAlt`, then `SyncOtherUnits`); (2) a command that adds, deletes and reorders the fields of one symbol and sets a field's text attributes (`TransferDataFromWindow`); (3) the simulation model parameters as a query and a command. Until then the inspector shows the pin table read-only and the fields' text only.
 - Order of lane interchange (the orchestrator, 2026-11-19 16:58), done after `dialog_symbol_fields_table`: File > Import > Non-KiCad Schematic through `import::cadstar::sch_load::load_schematic_file` and `import::eagle::sch_io_eagle::load_schematic_file`, as `SCH_EDIT_FRAME::importFile` does after the load.

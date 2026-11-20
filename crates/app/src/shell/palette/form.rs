@@ -62,6 +62,7 @@ pub struct Export {
     pub path: TextEdit,
     pub replace: bool,
     pub notice: Option<String>,
+    pub log: Option<Vec<String>>,
 }
 
 impl Export {
@@ -86,6 +87,7 @@ pub struct JobSpec {
     pub notice: fn(&Engine) -> Option<String>,
     pub run: fn(&Engine, &Value, &Path) -> Result<(Vec<String>, Vec<String>), String>,
     pub opens: bool,
+    pub report: &'static str,
     pub file: bool,
     pub options: fn(&Engine) -> Vec<JobOption>,
     pub verb: &'static str,
@@ -780,6 +782,12 @@ fn dialog_fields(form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
 }
 
 fn report_panel(form: &Form, c: &Colors) -> Option<El> {
+    if let Some(log) = form.export.as_ref().and_then(|export| export.log.as_ref()) {
+        let title = form.export.as_ref().and_then(|export| export.spec.job).map_or("Report", |job| job.report);
+        let lines: Vec<El> = log.iter().map(|line| text(line.trim_end().to_owned()).font(ty::LABEL).color(c.ink).wrap().w_full()).collect();
+        let well = col().key("arg-messages").w_full().h(DIALOG_MESSAGES_H * 2.0).px(10.0).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
+        return Some(col().px(12.0).py(10.0).gap(6.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(well));
+    }
     let title = form.dialog.map(|d| d.report).filter(|title| !title.is_empty())?;
     let lines: Vec<El> = if form.messages.is_empty() {
         vec![text("Annotate or Clear Annotation reports here.").font(ty::LABEL).color(c.ink_muted)]
@@ -831,7 +839,7 @@ fn footer(form: &Form, c: &Colors) -> El {
                 .items_center()
                 .opacity(if ready { 1.0 } else { 0.4 })
                 .child(caps(c, &["\u{21b5}".into()]))
-                .child(text(form.export.as_ref().map_or("Apply", |export| export.verb())).font(ty::LABEL).color(c.ink_muted)),
+                .child(text(form.export.as_ref().map_or("Apply", |export| if export.log.is_some() { "Close" } else { export.verb() })).font(ty::LABEL).color(c.ink_muted)),
         );
     };
     let enter_cap = || caps(c, &["\u{21b5}".into()]);
@@ -859,9 +867,11 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .child(text(form.name).font(ty::MONO).color(c.ink_muted))
         .child(spacer())
         .child(caps(c, &["Esc".into()]));
-    let about = form.dialog.is_none().then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
+    let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
+    let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let fields = match form.dialog {
         Some(dialog) => dialog_fields(form, dialog, room, c),
+        None if reported => col().key("arg-fields"),
         None => {
             let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name))).map(|i| field_view(form, i, c)));
             if form.export.is_some() { fields.max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }) } else { fields }

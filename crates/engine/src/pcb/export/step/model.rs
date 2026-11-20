@@ -20,6 +20,8 @@ const PAD_EXTRA_THICKNESS: f64 = 0.005;
 #[derive(Clone)]
 pub struct Solid {
     pub cuts: Vec<Rc<Cutout>>,
+    pub covered_above: Option<Rc<ShapePolySet>>,
+    pub covered_below: Option<Rc<ShapePolySet>>,
     pub polygons: ShapePolySet,
     pub z: f64,
     pub thickness: f64,
@@ -125,14 +127,14 @@ impl StepModel {
             if polygon.is_empty() {
                 continue;
             }
-            shapes.push(Solid { polygons: ShapePolySet::from_polygon(polygon), z, thickness, cuts: Vec::new() });
+            shapes.push(Solid { polygons: ShapePolySet::from_polygon(polygon), z, thickness, cuts: Vec::new(), covered_above: None, covered_below: None });
         }
     }
 
     fn thick_segment(&self, a: V2, b: V2, width: i32, thickness: f64, z: f64) -> Solid {
         let mut polygons = ShapePolySet::new();
         transform_oval_to_polygon(&mut polygons, a, b, width, self.max_error, ErrorLoc::Inside, 0);
-        Solid { polygons, z, thickness, cuts: Vec::new() }
+        Solid { polygons, z, thickness, cuts: Vec::new(), covered_above: None, covered_below: None }
     }
 
     pub fn add_polygon_shapes(&mut self, polygons: &ShapePolySet, layer: PcbLayerId, net: &str) {
@@ -365,9 +367,17 @@ fn fuse_solids(solids: &[&Solid]) -> Vec<Solid> {
             _ => slabs.push((low, high, union)),
         }
     }
+    let sets: Vec<Rc<ShapePolySet>> = slabs.iter().map(|slab| Rc::new(slab.2.clone())).collect();
     let mut fused = Vec::new();
-    for (low, high, polygons) in slabs {
-        StepModel::make_shapes(&mut fused, &polygons, high - low, low);
+    for (low, high, polygons) in &slabs {
+        let above = slabs.iter().position(|slab| (slab.0 - high).abs() < 1e-9).map(|index| sets[index].clone());
+        let below = slabs.iter().position(|slab| (slab.1 - low).abs() < 1e-9).map(|index| sets[index].clone());
+        let first = fused.len();
+        StepModel::make_shapes(&mut fused, polygons, high - low, *low);
+        for solid in &mut fused[first..] {
+            solid.covered_above = above.clone();
+            solid.covered_below = below.clone();
+        }
     }
     fused
 }

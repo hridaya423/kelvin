@@ -68,7 +68,14 @@ fn same_polygons(a: &ShapePolySet, b: &ShapePolySet) -> bool {
 pub fn slab_parts(solid: &Solid) -> Vec<SlabParts> {
     let (low, high) = (solid.z.min(solid.z + solid.thickness), solid.z.max(solid.z + solid.thickness));
     if solid.cuts.is_empty() {
-        return vec![SlabParts { low, high, polygons: solid.polygons.clone(), top: None, bottom: None }];
+        let exposed = |covered: &Option<Rc<ShapePolySet>>| {
+            covered.as_ref().map(|covered| {
+                let mut polygons = solid.polygons.clone();
+                polygons.boolean_subtract(covered);
+                polygons
+            })
+        };
+        return vec![SlabParts { low, high, polygons: solid.polygons.clone(), top: exposed(&solid.covered_above), bottom: exposed(&solid.covered_below) }];
     }
     let mut breaks = vec![low, high];
     for cut in &solid.cuts {
@@ -244,5 +251,5 @@ pub fn split_into_slabs(solid: &Solid) -> Vec<Solid> {
     if solid.cuts.is_empty() {
         return vec![solid.clone()];
     }
-    slab_parts(solid).into_iter().map(|slab| Solid { polygons: slab.polygons, z: slab.low, thickness: slab.high - slab.low, cuts: Vec::new() }).collect()
+    slab_parts(solid).into_iter().map(|slab| Solid { polygons: slab.polygons, z: slab.low, thickness: slab.high - slab.low, cuts: Vec::new(), covered_above: None, covered_below: None }).collect()
 }

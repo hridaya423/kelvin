@@ -141,6 +141,6 @@ pub fn make_shapes_checked(shapes: &mut Vec<Solid>, warnings: &mut Vec<String>, 
         if contours.is_empty() {
             continue;
         }
-        shapes.push(Solid { polygons: ShapePolySet::from_polygon(&contours), z, thickness, cuts: Vec::new() });
+        shapes.push(Solid { polygons: ShapePolySet::from_polygon(&contours), z, thickness, cuts: Vec::new(), covered_above: None, covered_below: None });
     }
 }

@@ -66,3 +66,6 @@ pub fn load_board_file(path: &Path, log: &mut WxLog) -> Result<Board, String> {
     load_board_from_data(&data, &mut board, log)?;
     Ok(board)
 }
+
+#[cfg(test)]
+mod tests;

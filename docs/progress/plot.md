@@ -38,6 +38,8 @@ Branch `t3/implement-schematic-plotters`. Build directory `D:/kelvin/target-plot
 
 ## Gate numbers
 
+These numbers and the list "Remaining" below are from the first stream. They are out of date: the plot order, the PNG bytes and the hop-overs are solved; the current numbers are in "Remaining (plot-2)" and in the last section of this file.
+
 `demos/` (34 roots), `nosheet` variant, at 8c08b17. SVG, PS and DXF count pages (152); PDF counts files (one per root).
 
 | Format | Equal | Pixels | Outline | Streams | Order | Different |

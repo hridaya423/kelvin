@@ -234,6 +234,17 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### 2026-11-20 22:25: IDF `.idf` models, CFF and embedded fonts (model `claude-sonnet-5-5`)
+
+Tested head `9b22519c` (merge of `dev` `544cf9f1`): `cargo te` 1,699 passed, 0 failed; `cargo ti` 100 passed; `cargo to` 284 passed; `cargo xtask comments` 0 forbidden in 0 files. Tag `ok/output` is set at this head.
+
+- IDF export of footprints with an `.idf` 3D model: ported (component outline read, `GetComponentOutline` and its UID rules, placement for the top and the bottom side, `.PLACEMENT` section, component outlines in the `.emp` file). `kicad-cli` has no IDF export, so no direct oracle. Seven unit tests in `export_idf::tests`: two hand-made `.idf` files, every expected number computed by hand from the rules in `idf_parser.cpp` and `export_idf.cpp`; the 16 outlines of KiCad's own `idf_examples/test_idf2.emp` read and survive a write and a read (that 2014 file has 3 decimals and loop number 1, so it is not a byte oracle). The mesh from an `.idf` model in the 3D viewer is the earlier plugin loader, pinned by `model3d::tests` (vertex and face counts, bounds, palette). `cargo xtask idf-check`: 304 boards, 0 failed. The query `board.export_idf` now builds a filename resolver from the project.
+- CFF and embedded fonts: `kicad-cli` comparison done with a fixture (Source Sans 3, OFL, in `D:/kelvin/ref/fonts` with source and licence): `board-plot-compare embedded-font` 9 of 9 byte-equal; `cli-jobs-compare` schematic plots 27 of 27 equal. `xtask` sets `KICAD_CACHE_HOME` for `kicad-cli` (scratch folder).
+- Hazard: `cargo xtask` does not rebuild `kelvin.exe`. Run `cargo to --no-run` before a `cli-jobs-compare`; a stale binary gave false differences.
+- The comparison masks the lines `Reload time` and `Rendering time` of `pcb render`.
+- Not measured on this head: the `cli-jobs-compare` BOM, python-bom and jobset numbers (measured on `299f6687`); `dev` `c133b566` is not merged yet (next slice).
+- All rows of my scopes are done. Open for other lanes (already routed): the "Simplifying" line in `cli/pcb_render.rs` (views), `B.Cu` zone fill (checks), `legacy_pot` (schematic).
+
 ### 2026-11-20 20:55: tag `ok/output` set at `299f6687`, connection graph tests, BOM variants, python-bom, pcb_render in the jobset gate (model `claude-sonnet-5-5`)
 
 Every number below was measured on `299f6687` (merge of `dev-next` `348209c3` and `dev` `0137be99`; the code of the gates is on it), debug profile. The `cargo xtask` gates ran on the earlier heads `9e0a0ccb` and the commits after it; the commits after those change only documents and `xtask/src/pcb_scene.rs`.

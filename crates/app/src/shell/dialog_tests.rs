@@ -474,7 +474,7 @@ fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_f
     form::apply(&mut s);
     assert!(s.palette.form.is_none(), "a written export closes the form");
     assert!(directory.join("board.emn").exists() && directory.join("board.emp").exists(), "IDF writes the board and the library");
-    std::fs::remove_dir_all(&directory).unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -520,7 +520,7 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     };
     assert_eq!(dxf_units(&mut s, None), "1", "the dialog plots a DXF in inches until the choice says otherwise");
     assert_eq!(dxf_units(&mut s, Some("mm")), "4");
-    std::fs::remove_dir_all(&directory).unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 fn project_copy(tag: &str) -> Option<(PathBuf, State)> {
@@ -587,7 +587,7 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{source:?}: {wrote}");
         assert!(s.pending.is_some(), "the project reloads after the import");
         assert_ne!(std::fs::read_to_string(each.join("pic_programmer.kicad_sch")).unwrap(), before, "{source:?} replaces the schematic");
-        std::fs::remove_dir_all(&each).unwrap();
+        let _ = std::fs::remove_dir_all(&each);
     }
     let cover = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc");
     if cover.is_file() {
@@ -597,7 +597,7 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         assert_eq!(log.len(), 14);
         form::apply(&mut s);
         assert!(s.palette.form.is_none(), "Enter closes the report");
-        std::fs::remove_dir_all(&each).unwrap();
+        let _ = std::fs::remove_dir_all(&each);
     }
     let _ = std::fs::remove_dir_all(&directory);
 }
@@ -616,8 +616,8 @@ fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_lts
     std::fs::write(&ltspice_file, "Version 4\nSHEET 1 880 680\n").unwrap();
     let ltspice = import_file(&mut s, &ltspice_file);
     assert!(ltspice.starts_with("Kelvin has no loader for LTspice"), "{ltspice}");
-    std::fs::remove_dir_all(&directory).unwrap();
-    std::fs::remove_dir_all(&other).unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
+    let _ = std::fs::remove_dir_all(&other);
 }
 
 #[test]

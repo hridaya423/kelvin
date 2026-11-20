@@ -6,6 +6,7 @@ pub mod component;
 pub mod mesh;
 pub mod mesh_formats;
 pub mod model;
+pub mod step_writer;
 pub mod zplace;
 
 use std::fs;
@@ -83,6 +84,7 @@ fn write_format(format: Export3dFormat, bodies: &[model::Body], origin: crate::g
         Export3dFormat::Stl => Ok(mesh_formats::write_stl(bodies, origin)),
         Export3dFormat::Ply => Ok(mesh_formats::write_ply(bodies, origin, name, GENERATOR)),
         Export3dFormat::Glb => Ok(mesh_formats::write_glb(bodies, origin, name, GENERATOR)),
+        Export3dFormat::Step => Ok(step_writer::write_step(bodies, origin, &step_writer::StepNames { file_name: name.file_name, product_name: name.stem }, GENERATOR)),
         _ => Err(format!("{} is not ported to Kelvin's 3D export", default_extension(format))),
     }
 }

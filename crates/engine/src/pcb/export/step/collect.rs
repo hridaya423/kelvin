@@ -95,6 +95,8 @@ pub fn build_board_3d_shapes(board: &Board, connectivity: &ConnectivityData, par
         [0.7, 0.61, 0.0],
         if params.export_components { [0.5, 0.5, 0.5] } else { [0.7, 0.61, 0.0] },
     );
+    let mut model = model;
+    model.fuse_shapes = params.fuse_shapes;
     let mut collector = Collector { board, connectivity, params, layers, model, poly_shapes: BTreeMap::new(), poly_holes: BTreeMap::new(), cache, components: Vec::new(), warnings: Vec::new(), mesh_format };
     for (index, footprint) in board.footprints.iter().enumerate() {
         collector.build_footprint_3d_shapes(index, footprint)?;

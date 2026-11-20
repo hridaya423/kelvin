@@ -52,6 +52,7 @@ pub struct StepModel {
     pub copper_color: [f32; 3],
     pub pad_color: [f32; 3],
     pub warnings: Vec<String>,
+    pub fuse_shapes: bool,
     board_outlines: Vec<Solid>,
     board_cutouts: ShapePolySet,
     copper_cutouts: ShapePolySet,
@@ -75,6 +76,7 @@ impl StepModel {
             copper_color,
             pad_color,
             warnings: Vec::new(),
+            fuse_shapes: false,
             board_outlines: Vec::new(),
             board_cutouts: ShapePolySet::new(),
             copper_cutouts: ShapePolySet::new(),
@@ -204,9 +206,20 @@ impl StepModel {
             bodies.push(Body { name: format!("{pcb_name}_{shape_name}"), label, material, solids, parts: Vec::new() });
         };
         let flatten = |map: &BTreeMap<String, Vec<Solid>>| map.values().flatten().cloned().collect::<Vec<Solid>>();
-        push_compound(&mut bodies, flatten(&self.copper), materials.copper, "copper", "Copper", &self.pcb_name);
-        push_compound(&mut bodies, flatten(&self.copper_pads), materials.pad, "pad", "Pads", &self.pcb_name);
-        push_compound(&mut bodies, flatten(&self.copper_vias), materials.copper, "via", "Via", &self.pcb_name);
+        if self.fuse_shapes {
+            let mut nets: BTreeMap<&String, Vec<&Solid>> = BTreeMap::new();
+            for map in [&self.copper, &self.copper_pads, &self.copper_vias] {
+                for (net, solids) in map {
+                    nets.entry(net).or_default().extend(solids.iter());
+                }
+            }
+            let fused: Vec<Solid> = nets.values().flat_map(|solids| fuse_solids(solids)).collect();
+            push_compound(&mut bodies, fused, materials.copper, "copper", "Copper", &self.pcb_name);
+        } else {
+            push_compound(&mut bodies, flatten(&self.copper), materials.copper, "copper", "Copper", &self.pcb_name);
+            push_compound(&mut bodies, flatten(&self.copper_pads), materials.pad, "pad", "Pads", &self.pcb_name);
+            push_compound(&mut bodies, flatten(&self.copper_vias), materials.copper, "via", "Via", &self.pcb_name);
+        }
         push_compound(&mut bodies, self.front_silk.clone(), materials.front_silk, "silkscreen", "Top Silkscreen", &self.pcb_name);
         push_compound(&mut bodies, self.back_silk.clone(), materials.back_silk, "silkscreen", "Bottom Silkscreen", &self.pcb_name);
         push_compound(&mut bodies, self.front_mask.clone(), materials.front_mask, "soldermask", "Top Soldermask", &self.pcb_name);
@@ -274,4 +287,41 @@ impl Materials {
             board: material("board", board, 0.0, 0.8),
         }
     }
+}
+
+fn fuse_solids(solids: &[&Solid]) -> Vec<Solid> {
+    let bounds = |solid: &Solid| (solid.z.min(solid.z + solid.thickness), solid.z.max(solid.z + solid.thickness));
+    let mut breaks: Vec<f64> = solids.iter().flat_map(|solid| [bounds(solid).0, bounds(solid).1]).collect();
+    breaks.sort_by(f64::total_cmp);
+    breaks.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let mut slabs: Vec<(f64, f64, ShapePolySet)> = Vec::new();
+    for pair in breaks.windows(2) {
+        let (low, high) = (pair[0], pair[1]);
+        let mut union = ShapePolySet::new();
+        for solid in solids {
+            let (solid_low, solid_high) = bounds(solid);
+            if solid_low <= low + 1e-9 && solid_high >= high - 1e-9 {
+                union.boolean_add(&solid.polygons);
+            }
+        }
+        if union.is_empty() {
+            continue;
+        }
+        union.simplify();
+        match slabs.last_mut() {
+            Some((_, previous_high, previous)) if (*previous_high - low).abs() < 1e-9 && same_polygons(previous, &union) => *previous_high = high,
+            _ => slabs.push((low, high, union)),
+        }
+    }
+    let mut fused = Vec::new();
+    for (low, high, polygons) in slabs {
+        StepModel::make_shapes(&mut fused, &polygons, high - low, low);
+    }
+    fused
+}
+
+fn same_polygons(a: &ShapePolySet, b: &ShapePolySet) -> bool {
+    let mut left = a.clone();
+    left.boolean_xor(b);
+    left.is_empty()
 }

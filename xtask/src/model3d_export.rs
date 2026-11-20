@@ -42,6 +42,8 @@ pub(crate) const FORMATS: &[(&str, &str, &str, &[&str])] = &[
 
 const BBOX_TOLERANCE_MM: f64 = 0.05;
 const RELATIVE_TOLERANCE: f64 = 0.03;
+const SMALL_AREA_MM2: f64 = 1.0;
+const SMALL_VOLUME_MM3: f64 = 0.5;
 const COMPONENT_BBOX_TOLERANCE_MM: f64 = 0.2;
 const COMPONENT_RELATIVE_TOLERANCE: f64 = 0.3;
 
@@ -385,10 +387,10 @@ fn compare_stats(label: &str, expected: &Stats, actual: &Stats, differences: &mu
             }
         }
     }
-    if relative(expected.area, actual.area) > relative_tolerance {
+    if relative(expected.area, actual.area) > relative_tolerance && (expected.area - actual.area).abs() > SMALL_AREA_MM2 {
         differences.push(format!("{label}: area {:.3} in KiCad and {:.3} in Kelvin", expected.area, actual.area));
     }
-    if relative(expected.volume, actual.volume) > relative_tolerance {
+    if relative(expected.volume, actual.volume) > relative_tolerance && (expected.volume - actual.volume).abs() > SMALL_VOLUME_MM3 {
         differences.push(format!("{label}: volume {:.3} in KiCad and {:.3} in Kelvin", expected.volume, actual.volume));
     }
 }

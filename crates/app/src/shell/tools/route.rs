@@ -63,6 +63,7 @@ pub struct Route {
     highlighting: bool,
     start_with_via: bool,
     preview: Preview,
+    corner_mode: String,
 }
 
 impl Route {
@@ -337,6 +338,14 @@ pub fn action(s: &mut State, a: Action) -> bool {
     true
 }
 
+pub fn corner_mode(s: &State) -> Option<String> {
+    match &s.tools.active {
+        Some(Active::Route(r)) if !r.corner_mode.is_empty() => Some(r.corner_mode.clone()),
+        Some(Active::Route(_)) => Some("mitered_45".to_owned()),
+        _ => None,
+    }
+}
+
 pub fn routing_now(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if r.routing)
 }
@@ -389,6 +398,7 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
             }
             if let Some(r) = route(s) {
                 r.routing = step.routing;
+                r.corner_mode = step.corner_mode.to_owned();
                 r.preview = preview;
             }
             highlight(s, &step.nets);

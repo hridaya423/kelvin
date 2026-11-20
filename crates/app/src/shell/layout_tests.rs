@@ -3,11 +3,15 @@ use std::path::Path;
 use rune::{AppSpec, Env};
 
 use super::open::Opening;
-use super::{State, open, space};
+use super::{State, inspector, open, space};
 use crate::theme;
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 const WIDTH: f32 = 1440.0;
+
+fn right_width(rt: &rune::Runtime<State>) -> Option<f32> {
+    rt.elements().iter().find(|e| e.key.as_deref() == Some("right")).map(|e| e.rect[2])
+}
 
 #[test]
 fn the_panels_stay_inside_the_window_while_a_project_opens() {
@@ -33,6 +37,7 @@ fn the_panels_stay_inside_the_window_while_a_project_opens() {
     rt.update(|s: &mut State, _| s.opening = Opening::Empty);
     for _ in 0..30 {
         rt.frame(1.0 / 60.0);
+        assert_eq!(right_width(&rt), Some(inspector::WIDTH), "the right column has its width before the Checks card mounts");
     }
     rt.update(|s: &mut State, _| s.opening = Opening::Ready);
     let mut seen = false;

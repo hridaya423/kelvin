@@ -31,6 +31,14 @@ impl FilenameResolver {
         FilenameResolver { environment, paths }
     }
 
+    pub fn search_paths(&self) -> Vec<String> {
+        self.paths.iter().filter(|path| !path.alias.starts_with("${") && !path.path_exp.is_empty()).map(|path| path.path_exp.clone()).collect()
+    }
+
+    pub fn project_path(&self) -> &str {
+        &self.paths[0].path_exp
+    }
+
     fn expand(&self, text: &str) -> String {
         self.environment.expand(text, false)
     }

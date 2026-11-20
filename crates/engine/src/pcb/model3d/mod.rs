@@ -10,6 +10,7 @@ pub mod s3d_model;
 pub mod sg;
 mod sg_cache;
 pub mod step;
+pub mod substitution;
 #[cfg(test)]
 mod tests;
 pub mod viewer;

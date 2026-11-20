@@ -823,6 +823,11 @@ impl State {
             Action::ToggleDesignBlocks => design_blocks::toggle(self),
             Action::SymbolPreviousUnit => self.step_symbol_unit(-1),
             Action::SymbolNextUnit => self.step_symbol_unit(1),
+            Action::SymbolShowElectricalTypes => {
+                self.symbol_editor.hide_electrical_types = !self.symbol_editor.hide_electrical_types;
+                self.rebuild_symbol(false);
+            }
+            Action::SymbolShowPinNumbers => self.symbol_editor.pin_numbers_forced = !self.symbol_editor.pin_numbers_forced,
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),

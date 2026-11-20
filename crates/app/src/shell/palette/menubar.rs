@@ -578,6 +578,8 @@ pub const SYMBOL: &[Menu] = &[
             Sep,
             A("eeschema.SymbolLibraryControl.showHiddenPins"),
             A("eeschema.SymbolLibraryControl.showHiddenFields"),
+            A("eeschema.SymbolLibraryControl.showElectricalTypes"),
+            A("eeschema.SymbolLibraryControl.showPinNumbers"),
             A("eeschema.EditorControl.togglePinAltIcons"),
         ],
     ),
@@ -769,6 +771,8 @@ const CHECKS: &[&str] = &[
     "eeschema.EditorControl.showOperatingPointVoltages",
     "eeschema.EditorControl.showOperatingPointCurrents",
     "eeschema.EditorControl.togglePinAltIcons",
+    "eeschema.SymbolLibraryControl.showElectricalTypes",
+    "eeschema.SymbolLibraryControl.showPinNumbers",
 ];
 
 fn checked(s: &State, action: Action) -> Option<bool> {
@@ -777,6 +781,8 @@ fn checked(s: &State, action: Action) -> Option<bool> {
         Action::ToggleLayers => Some(s.ui.layers_open),
         Action::ToggleHierarchy => Some(s.ui.hierarchy_open),
         Action::ToggleDesignBlocks => Some(s.design_blocks.is_some()),
+        Action::SymbolShowElectricalTypes => Some(!s.symbol_editor.hide_electrical_types),
+        Action::SymbolShowPinNumbers => Some(s.symbol_editor.pin_numbers_forced),
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
         _ => s.checked(action),

@@ -30,6 +30,11 @@ fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
     s.step_symbol_unit(-1);
     s.step_symbol_unit(-1);
     assert_eq!(s.symbol_editor.unit, 3);
+    let with_types = s.canvases[crate::shell::SYMBOL].scene.primitive_count();
+    s.run(crate::shell::keymap::Action::SymbolShowElectricalTypes);
+    assert!(s.canvases[crate::shell::SYMBOL].scene.primitive_count() < with_types, "the electrical types are not drawn when they are off");
+    s.run(crate::shell::keymap::Action::SymbolShowElectricalTypes);
+    assert_eq!(s.canvases[crate::shell::SYMBOL].scene.primitive_count(), with_types);
     s.run(crate::shell::keymap::Action::SymbolNextUnit);
     assert_eq!(s.symbol_editor.unit, 1);
     s.run(crate::shell::keymap::Action::SymbolPreviousUnit);

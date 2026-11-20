@@ -64,6 +64,10 @@ impl LineReader {
         true
     }
 
+    pub(super) fn line_number(&self) -> usize {
+        self.next
+    }
+
     fn line(&self) -> &[char] {
         self.current.map_or(&[], |index| &self.lines[index])
     }

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/geda/pcb_io_geda.cpp: the board importer of gEDA and Lepton EDA PCB files.
 
 mod board;
+mod library;
 mod parameters;
 #[cfg(test)]
 mod tests;
@@ -12,6 +13,8 @@ use crate::import::common::wx_log::WxLog;
 use crate::import::geda::wx::TextFile;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
+
+pub use library::{can_read_library, footprint_enumerate, footprint_load};
 
 const SCANNED_LINES: usize = 20;
 

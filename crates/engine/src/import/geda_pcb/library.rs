@@ -1,0 +1,163 @@
+// Port of KiCad 10.0.8 pcbnew/pcb_io/geda/pcb_io_geda.cpp: GPCB_FPL_CACHE (Load, parseFOOTPRINT) and the footprint
+// library entry points FootprintEnumerate and FootprintLoad of a gEDA footprint folder.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use crate::import::common::wx_log::WxLog;
+use crate::pcb::board::Board;
+use crate::pcb::footprint::{Footprint, LibId};
+use crate::pcb::item::Drawing;
+use crate::pcb::text::FieldId;
+
+use super::board::{element_arc, element_line, element_pad, element_pin, field_is_empty, is_keyword, set_field_text};
+use super::parameters::{parse_parameters, LineReader, NEW_GPCB_UNIT_CONV, OLD_GPCB_UNIT_CONV};
+
+const LIBRARY_EXTENSION: &str = "fp";
+
+type R<T> = Result<T, String>;
+
+fn has_footprint_extension(name: &str) -> bool {
+    Path::new(name).extension().is_some_and(|extension| extension.eq_ignore_ascii_case(LIBRARY_EXTENSION))
+}
+
+pub fn can_read_library(path: &Path) -> bool {
+    fs::read_dir(path).is_ok_and(|entries| {
+        entries.flatten().any(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && has_footprint_extension(&entry.file_name().to_string_lossy()))
+    })
+}
+
+fn parse_error(problem: &str, source: &str, reader: &LineReader) -> String {
+    format!("{problem} in '{source}', line {}, offset 0.", reader.line_number())
+}
+
+fn parse_footprint(bytes: &[u8], source: &str, log: &mut WxLog) -> R<Footprint> {
+    let board = Board::default();
+    let mut reader = LineReader::new(bytes);
+    let mut conv_unit = NEW_GPCB_UNIT_CONV;
+    let mut footprint = Footprint::new();
+    if !reader.read_line() {
+        return Err(format!("{source}: empty file"));
+    }
+    let parameters = parse_parameters(&mut reader);
+    let count = parameters.len();
+    if parameters.first().is_none_or(|keyword| !is_keyword(keyword, "Element")) {
+        let keyword = parameters.first().map_or("", String::as_str);
+        return Err(parse_error(&format!("Unknown token '{keyword}'"), source, &reader));
+    }
+    if !(10..=14).contains(&count) {
+        return Err(parse_error(&format!("Element token contains {count} parameters."), source, &reader));
+    }
+    if parameters[1] == "(" {
+        conv_unit = OLD_GPCB_UNIT_CONV;
+    }
+    if count > 10 {
+        footprint.lib_description = parameters[3].clone();
+        set_field_text(&mut footprint, FieldId::Reference, &parameters[4]);
+        set_field_text(&mut footprint, FieldId::Value, &parameters[5]);
+    } else {
+        footprint.lib_description = parameters[2].clone();
+        set_field_text(&mut footprint, FieldId::Reference, &parameters[3]);
+    }
+    if field_is_empty(&footprint, FieldId::Value) {
+        set_field_text(&mut footprint, FieldId::Value, "VAL**");
+    }
+    if field_is_empty(&footprint, FieldId::Reference) {
+        set_field_text(&mut footprint, FieldId::Reference, "REF**");
+    }
+    while reader.read_line() {
+        let parameters = parse_parameters(&mut reader);
+        if parameters.is_empty() || parameters[0] == "(" {
+            continue;
+        }
+        if parameters[0] == ")" {
+            break;
+        }
+        let count = parameters.len();
+        if count > 3 {
+            conv_unit = if parameters[1] == "(" { OLD_GPCB_UNIT_CONV } else { NEW_GPCB_UNIT_CONV };
+        }
+        let keyword = parameters[0].as_str();
+        let wrong_count = |name: &str, reader: &LineReader| parse_error(&format!("{name} token contains {count} parameters."), source, reader);
+        if is_keyword(keyword, "ElementLine") {
+            if count != 8 {
+                return Err(wrong_count("ElementLine", &reader));
+            }
+            footprint.drawings.insert(0, Drawing::Shape(element_line(&parameters, conv_unit, &footprint)?));
+        } else if is_keyword(keyword, "ElementArc") {
+            if count != 10 {
+                return Err(wrong_count("ElementArc", &reader));
+            }
+            footprint.drawings.insert(0, Drawing::Shape(element_arc(&parameters, conv_unit, &footprint)?));
+        } else if is_keyword(keyword, "Pad") {
+            if !(10..=13).contains(&count) {
+                return Err(wrong_count("Pad", &reader));
+            }
+            match element_pad(&board, &parameters, conv_unit, &footprint)? {
+                Some(pad) => footprint.pads.insert(0, pad),
+                None => log.error(&format!("Invalid zero-sized pad ignored in\nfile: {source}")),
+            }
+        } else if is_keyword(keyword, "Pin") {
+            if !(8..=12).contains(&count) {
+                return Err(wrong_count("Pin", &reader));
+            }
+            footprint.pads.insert(0, element_pin(&board, &parameters, conv_unit, &footprint)?);
+        }
+    }
+    crate::import::easyedapro::pcb_board::auto_position_fields(&board, &mut footprint);
+    Ok(footprint)
+}
+
+struct Cache {
+    footprints: BTreeMap<String, Footprint>,
+    error: String,
+}
+
+fn load_cache(path: &Path, log: &mut WxLog) -> R<Cache> {
+    let entries = fs::read_dir(path).map_err(|_| format!("Footprint library '{}' not found.", path.display()))?;
+    let mut files: Vec<_> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && has_footprint_extension(&entry.file_name().to_string_lossy()))
+        .map(|entry| entry.path())
+        .collect();
+    files.sort_by_key(|file| file.file_name().map(|name| name.to_string_lossy().to_lowercase()));
+    let mut cache = Cache { footprints: BTreeMap::new(), error: String::new() };
+    let folder = if cfg!(windows) { path.to_string_lossy().replace('/', "\\") } else { path.to_string_lossy().into_owned() };
+    for file in files {
+        let source = format!("{folder}/{}", file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+        let parsed = fs::read(&file)
+            .map_err(|_| format!("Unable to open filename '{source}' for reading"))
+            .and_then(|bytes| parse_footprint(&bytes, &source, log));
+        match parsed {
+            Ok(mut footprint) => {
+                let name = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+                footprint.fpid = LibId { library: String::new(), item: name.clone() };
+                cache.footprints.entry(name).or_insert(footprint);
+            }
+            Err(message) => {
+                if !cache.error.is_empty() {
+                    cache.error.push_str("\n\n");
+                }
+                cache.error.push_str(&message);
+            }
+        }
+    }
+    Ok(cache)
+}
+
+pub fn footprint_enumerate(path: &Path, log: &mut WxLog) -> R<Vec<String>> {
+    let cache = load_cache(path, log)?;
+    if !cache.error.is_empty() {
+        return Err(cache.error);
+    }
+    Ok(cache.footprints.into_keys().collect())
+}
+
+pub fn footprint_load(path: &Path, name: &str, log: &mut WxLog) -> R<Option<Footprint>> {
+    let mut cache = load_cache(path, log)?;
+    if !cache.error.is_empty() {
+        return Err(cache.error);
+    }
+    Ok(cache.footprints.remove(name))
+}

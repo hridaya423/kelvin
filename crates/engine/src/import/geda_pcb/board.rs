@@ -28,11 +28,11 @@ const TEXT_DEFAULT_SIZE: f64 = 40.0 * IU_PER_MILS;
 
 type R<T> = Result<T, String>;
 
-fn is_keyword(token: &str, keyword: &str) -> bool {
+pub(super) fn is_keyword(token: &str, keyword: &str) -> bool {
     token.eq_ignore_ascii_case(keyword)
 }
 
-fn unit_for(parameters: &[String], current: f64) -> f64 {
+pub(super) fn unit_for(parameters: &[String], current: f64) -> f64 {
     if parameters.len() > 3 {
         if parameters[1] == "(" { OLD_GPCB_UNIT_CONV } else { NEW_GPCB_UNIT_CONV }
     } else {
@@ -77,12 +77,12 @@ fn map_layer(geda_layer: i32, layer_name: &str) -> PcbLayerId {
     F_CU
 }
 
-fn set_field_text(footprint: &mut Footprint, id: FieldId, text: &str) {
+pub(super) fn set_field_text(footprint: &mut Footprint, id: FieldId, text: &str) {
     let field = footprint.fields.iter_mut().find(|field| field.id == id).expect("mandatory fields exist");
     field.text.base.text = text.to_string();
 }
 
-fn field_is_empty(footprint: &Footprint, id: FieldId) -> bool {
+pub(super) fn field_is_empty(footprint: &Footprint, id: FieldId) -> bool {
     footprint.field(id).text.base.text.is_empty()
 }
 
@@ -112,7 +112,7 @@ fn set_local_solder_mask_margin(pad: &mut Pad, margin: i32) {
     pad.padstack.back_solder_mask_margin = Some(margin);
 }
 
-fn element_line(parameters: &[String], conv_unit: f64, footprint: &mut Footprint) -> R<()> {
+pub(super) fn element_line(parameters: &[String], conv_unit: f64, footprint: &Footprint) -> R<Shape> {
     let mut shape = Shape::new(ShapeType::Segment);
     shape.set_layer(F_SILKS);
     shape.base.start = V2::new(parse_int(&parameters[2], conv_unit)?, parse_int(&parameters[3], conv_unit)?);
@@ -120,8 +120,7 @@ fn element_line(parameters: &[String], conv_unit: f64, footprint: &mut Footprint
     shape.base.stroke = Stroke::new(parse_int(&parameters[6], conv_unit)?, LineStyle::Solid);
     shape.base.rotate(V2::default(), footprint.orient, ARC_HIGH_DEF);
     shape.base.move_by(footprint.pos);
-    footprint.drawings.insert(0, Drawing::Shape(shape));
-    Ok(())
+    Ok(shape)
 }
 
 fn arc_geometry(shape: &mut Shape, centre: V2, radius: i32, start_tenths: i32, sweep_tenths: i32) {
@@ -139,7 +138,7 @@ fn arc_geometry(shape: &mut Shape, centre: V2, radius: i32, start_tenths: i32, s
     }
 }
 
-fn element_arc(parameters: &[String], conv_unit: f64, footprint: &mut Footprint) -> R<()> {
+pub(super) fn element_arc(parameters: &[String], conv_unit: f64, footprint: &Footprint) -> R<Shape> {
     let mut shape = Shape::new(ShapeType::Arc);
     shape.set_layer(F_SILKS);
     let width = parse_int(&parameters[4], conv_unit)?;
@@ -152,11 +151,10 @@ fn element_arc(parameters: &[String], conv_unit: f64, footprint: &mut Footprint)
     shape.base.stroke = Stroke::new(parse_int(&parameters[8], conv_unit)?, LineStyle::Solid);
     shape.base.rotate(V2::default(), footprint.orient, ARC_HIGH_DEF);
     shape.base.move_by(footprint.pos);
-    footprint.drawings.insert(0, Drawing::Shape(shape));
-    Ok(())
+    Ok(shape)
 }
 
-fn element_pad(board: &Board, parameters: &[String], conv_unit: f64, footprint: &mut Footprint) -> R<()> {
+pub(super) fn element_pad(board: &Board, parameters: &[String], conv_unit: f64, footprint: &Footprint) -> R<Option<Pad>> {
     let count = parameters.len();
     let mut pad = Pad::new(footprint.pos, board.copper_layer_count);
     pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Rectangle;
@@ -189,13 +187,10 @@ fn element_pad(board: &Board, parameters: &[String], conv_unit: f64, footprint: 
         pad.padstack.copper_layer_mut(F_CU).shape.shape = if size.x == size.y { PadShape::Circle } else { PadShape::Oval };
     }
     let size = pad.padstack.copper_layer(F_CU).shape.size;
-    if size.x > 0 && size.y > 0 {
-        footprint.pads.insert(0, pad);
-    }
-    Ok(())
+    Ok((size.x > 0 && size.y > 0).then_some(pad))
 }
 
-fn element_pin(board: &Board, parameters: &[String], conv_unit: f64, footprint: &mut Footprint) -> R<()> {
+pub(super) fn element_pin(board: &Board, parameters: &[String], conv_unit: f64, footprint: &Footprint) -> R<Pad> {
     let count = parameters.len();
     let mut pad = Pad::new(footprint.pos, board.copper_layer_count);
     pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Circle;
@@ -224,8 +219,7 @@ fn element_pin(board: &Board, parameters: &[String], conv_unit: f64, footprint: 
     if props.shape == PadShape::Circle && props.size.x != props.size.y {
         props.shape = PadShape::Oval;
     }
-    footprint.pads.insert(0, pad);
-    Ok(())
+    Ok(pad)
 }
 
 fn parse_element(board: &Board, parameters: &[String], reader: &mut LineReader, conv_unit: f64) -> R<Footprint> {
@@ -267,22 +261,24 @@ fn parse_element(board: &Board, parameters: &[String], reader: &mut LineReader, 
             if here != 8 {
                 continue;
             }
-            element_line(&parameters_here, conv_unit, &mut footprint)?;
+            footprint.drawings.insert(0, Drawing::Shape(element_line(&parameters_here, conv_unit, &footprint)?));
         } else if is_keyword(keyword, "ElementArc") {
             if here != 10 {
                 continue;
             }
-            element_arc(&parameters_here, conv_unit, &mut footprint)?;
+            footprint.drawings.insert(0, Drawing::Shape(element_arc(&parameters_here, conv_unit, &footprint)?));
         } else if is_keyword(keyword, "Pad") {
             if !(10..=13).contains(&here) {
                 continue;
             }
-            element_pad(board, &parameters_here, conv_unit, &mut footprint)?;
+            if let Some(pad) = element_pad(board, &parameters_here, conv_unit, &footprint)? {
+                footprint.pads.insert(0, pad);
+            }
         } else if is_keyword(keyword, "Pin") {
             if !(8..=12).contains(&here) {
                 continue;
             }
-            element_pin(board, &parameters_here, conv_unit, &mut footprint)?;
+            footprint.pads.insert(0, element_pin(board, &parameters_here, conv_unit, &footprint)?);
         }
     }
     if parameters[2].contains("onsolder") {

@@ -190,6 +190,12 @@ pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
         footprint_enumerate: |path, _| easyedapro::pcb::footprint_enumerate(path).map_err(|error| error.0),
         footprint_load: |path, name, _| easyedapro::pcb::footprint_load(path, name).map_err(|error| error.0),
     },
+    LibraryPlugin {
+        name: "gEDA / Lepton EDA",
+        can_read_library: geda_pcb::can_read_library,
+        footprint_enumerate: |path, log| geda_pcb::footprint_enumerate(path, log),
+        footprint_load: |path, name, log| geda_pcb::footprint_load(path, name, log),
+    },
 ];
 
 fn job_export_fp_upgrade(job: &FpUpgrade, plugin: &LibraryPlugin, reporter: &mut Reporter) -> i32 {

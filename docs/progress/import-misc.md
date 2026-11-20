@@ -96,7 +96,13 @@ Shared edits of this slice (all in this lane's scopes):
 - Legacy hierarchy: KiCad's legacy reader has no ancestor check (a sheet that names an ancestor's file reuses that screen); Kelvin's shared loader reports the recursion. No corpus file shows it.
 - Bus-to-bus entries (`Entry Bus Bus`) load as wire entries: Kelvin's model has one bus entry kind. No corpus file has one.
 - Legacy footprint library (`.mod`, `LP_CACHE`): not yet ported.
-- allegro, geda board (`pcbnew/pcb_io/geda`), ltspice, ipc2581, odbpp, database, http_lib.
+- allegro, geda board (`pcbnew/pcb_io/geda`), ipc2581, odbpp, database, http_lib.
+
+## LTspice schematic (2026-11-20)
+
+Done: `import/ltspice/` (`asc_parser.rs`, `schematic.rs`, `sch_parser.rs`, `sym_fields.rs`, `text_util.rs`, `model.rs`), behind `project.import_schematic` format `ltspice`. KiCad has no test or data for this importer, so `tests.rs` holds 9 fixture tests (two pages from a BLOCK symbol, references and simulation fields, ground and global labels, `.tran`, the `_X1` reference suffix, hierarchical labels, a missing symbol file, a bad number, the extension test). Engine tests 1515 pass (1506 before).
+
+Deviations from KiCad, kept on purpose: directory listings are sorted; Mac library paths are skipped; the cases that are undefined behaviour in C++ are errors; the intersheet-refs fixup is skipped; the bus entry position takes no origin offset (as KiCad). Open: no oracle and no real LTspice file in the corpus, so a drawing difference may remain.
 
 ## gEDA schematic (2026-11-20)
 

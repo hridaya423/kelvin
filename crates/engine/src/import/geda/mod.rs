@@ -15,7 +15,7 @@ mod sch_builtin_a;
 mod sch_builtin_b;
 pub mod sch_post;
 mod sch_symbols;
-mod wx;
+pub(crate) mod wx;
 #[cfg(test)]
 mod tests;
 

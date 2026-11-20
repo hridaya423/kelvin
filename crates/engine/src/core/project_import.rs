@@ -171,6 +171,7 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
         SchematicFormat::Altium => (existing(input.to_path_buf()), None, ".SchDoc"),
         SchematicFormat::Easyedapro => (existing(input.to_path_buf()), None, "EasyEDA Pro schematic"),
         SchematicFormat::Geda => (existing(input.to_path_buf()), None, "gEDA schematic"),
+        SchematicFormat::Ltspice => (existing(input.to_path_buf()), None, "LTspice schematic"),
     };
     if schematic.is_none() && board.is_none() {
         return Err(CommandError::Refused(format!("'{}' has no {kind} file of its name.", input.display())));

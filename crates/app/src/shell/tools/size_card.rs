@@ -76,7 +76,9 @@ pub fn open(s: &mut State) {
     let sizes = engine.route_sizes();
     let units = s.doc.cursor.units;
     let shown = |nm: i32| TextEdit::new(&length(i64::from(nm), units).0);
-    s.tools.sizes = Some(SizeCard { width: shown(sizes.custom_track_width), diameter: shown(sizes.custom_via_size.diameter), drill: shown(sizes.custom_via_size.drill), error: None, focus: true });
+    let mut width = shown(sizes.custom_track_width);
+    width.set_selection(0, width.text.len());
+    s.tools.sizes = Some(SizeCard { width, diameter: shown(sizes.custom_via_size.diameter), drill: shown(sizes.custom_via_size.drill), error: None, focus: true });
 }
 
 pub fn close(s: &mut State) {

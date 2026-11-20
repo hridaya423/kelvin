@@ -168,3 +168,11 @@ The routing tool of the app runs on the engine's routing steps; it adds no route
 - App: `tools/pair_card.rs`, built on the menu row of the size card. A preset row applies and closes; a click in a list applies and keeps the card open for the second list; the warning "Top and bottom layers are the same." shows under the lists. Escape and Done close.
 - Judged snapshots, on the CM5 demo (four inner layers, a private copy in `D:/kelvin/board-ui/cm5`): `cm5-route-pair` (the default pair as the Manual entry) and `cm5-route-pair-inner` (In1.Cu / B.Cu). Faults found: none that needed a change.
 - Open: add, remove, rename and enable presets and save them in the project file; the hotkey popup that shows the preset names after Shift+V; a test with a project that holds presets.
+
+### Select Layer and Place Via (2026-11-20)
+
+- Who and how often: a designer who routes on a board with inner layers and needs a via to a layer other than the opposite outer layer; a few times per board. The shortest path is the key (Shift+Comma, KiCad's `<`) while the route runs, then one click on the layer.
+- Engine: nothing new; `route.place_via` takes `layer` and the tool's `LayerEvent::Via { select_layer }` was ported with `handleLayerSwitch`.
+- App, `tools/via_card.rs`: a card with the copper layers; the current layer is left out for a blind or micro via (`not_allowed_ly.set( currentLayer )`), kept for a through via; a pick closes the card and runs the step through `route::place_via_on`. It opens only while a route runs (`currentLayer == UNDEFINED_LAYER` returns in KiCad); the palette disables the three actions otherwise ("Start the routing tool first."). Opening the size card or the layer pair card closes it.
+- Judged: `route-via-layer` (scene), `route-via-layer-live` (key while routing), `route-via-layer-done` (after the click on the second layer; the head ends in a via as after V). The script `D:/kelvin/board-ui/scripts/route_via_layer.json` uses the key name `,` with Shift.
+- Open: KiCad shows the list at the end point of the track; the card sits under the tool strip with the other router cards.

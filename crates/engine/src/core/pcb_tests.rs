@@ -31,6 +31,7 @@ pub(super) fn board(name: &str, text: &str) -> Engine {
     static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("kelvin-pcb-{name}-{}-{index}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
@@ -38,6 +39,7 @@ pub(super) fn board(name: &str, text: &str) -> Engine {
     if !text.is_empty() {
         engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))]).unwrap();
     }
+    let _ = std::fs::remove_dir_all(&dir);
     engine
 }
 

@@ -38,6 +38,7 @@ pub struct Field {
     pub hint: Option<String>,
     pub picks: Vec<Pick>,
     pub pick_empty: &'static str,
+    pub picks_shown: usize,
     pub source: Option<Pick>,
 }
 
@@ -131,7 +132,7 @@ pub struct ExportSpec {
 impl Field {
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", source: None };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -833,7 +834,7 @@ fn inline_input(form: &Form, name: &str, c: &Colors) -> El {
     text_field(field, at, edit, form.units, c).w(DIALOG_INLINE_W)
 }
 
-const PICKS_SHOWN: usize = 12;
+pub(super) const PICKS_SHOWN: usize = 12;
 
 fn picker_chip(key: String, label: &str, color: Option<Color>, on: bool, c: &Colors) -> El {
     let swatch = color.map(|color| el().size(10.0, 10.0).radius(2.0).fill(color).border(0.5, c.rule));
@@ -860,7 +861,7 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, c: &Col
     let name = field.def.name;
     let needle = edit.text.trim().to_lowercase();
     let matching: Vec<(usize, &Pick)> = field.picks.iter().enumerate().filter(|(_, pick)| needle.is_empty() || pick.label.to_lowercase().contains(&needle)).collect();
-    let more = matching.len().saturating_sub(PICKS_SHOWN);
+    let more = matching.len().saturating_sub(field.picks_shown);
     let set = move |value: String| {
         move |s: &mut State| {
             if let Some(Input::Text(edit)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
@@ -870,7 +871,7 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, c: &Col
         }
     };
     let empty = picker_chip(format!("pick-{name}-none"), field.pick_empty, None, edit.text.is_empty(), c).on_press(set(String::new()));
-    let chips = matching.into_iter().take(PICKS_SHOWN).map(|(at, pick)| picker_chip(format!("pick-{name}-{at}"), &pick.label, pick.color, edit.text == pick.value, c).on_press(set(pick.value.clone())));
+    let chips = matching.into_iter().take(field.picks_shown).map(|(at, pick)| picker_chip(format!("pick-{name}-{at}"), &pick.label, pick.color, edit.text == pick.value, c).on_press(set(pick.value.clone())));
     let tail = (more > 0).then(|| text(format!("{more} more: type to narrow")).font(ty::LABEL).color(c.ink_muted));
     col().gap(6.0).grow(1.0).min_w(0.0).child(input).child(row().flex_wrap().gap(6.0).items_center().child(empty).children(chips).children(tail))
 }
@@ -939,6 +940,7 @@ fn footer(form: &Form, c: &Colors) -> El {
             c.ink_muted,
         ),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
+        Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),

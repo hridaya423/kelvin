@@ -9,6 +9,7 @@ use crate::shell::palette::form::Form;
 use crate::shell::palette::form_import::{self, ImportDraft};
 
 const UNITS: [&str; 5] = ["Inches", "Feet", "Millimeters", "Centimeter", "Mils"];
+const LAYERS_SHOWN: usize = 7;
 const PLACEMENTS: [&str; 2] = ["pointer", "position"];
 
 static CONTROLS: [Control; 14] = [
@@ -85,6 +86,10 @@ fn changed(form: &mut Form, name: &str) {
 fn load(s: &State, form: &mut Form) {
     let active = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap_or_default();
     let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
+    if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == "layer") {
+        field.hint = Some(format!("Active layer ({active})"));
+        field.picks_shown = LAYERS_SHOWN;
+    }
     form.import = Some(ImportDraft::new(dir, active));
     form.fill("x", "0");
     form.fill("y", "0");

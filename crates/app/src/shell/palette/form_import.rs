@@ -60,7 +60,8 @@ fn refresh_size(form: &mut Form, skip: &str) {
     let Some(scale) = scale_of(form) else { return };
     for (name, native) in [("width", width), ("height", height)] {
         if name != skip {
-            form.fill_length(name, (native * scale).round() as i64);
+            let shown = trim(&length((native * scale).round() as i64, form.units).0);
+            form.fill(name, &shown);
         }
     }
 }
@@ -136,6 +137,23 @@ fn readout(form: &Form) -> Option<String> {
         held.push(plural(draft.texts, "text", "texts"));
     }
     Some(format!("{}, {} \u{d7} {} {unit} at scale {}", held.join(" and "), size(width), size(height), trim(&format!("{scale:.6}"))))
+}
+
+pub fn summary(form: &Form) -> String {
+    let Some(draft) = form.import.as_ref() else { return String::new() };
+    let items = draft.shapes + draft.texts;
+    let held = if draft.texts == 0 { format!("{} {}", draft.shapes, if draft.shapes == 1 { "shape" } else { "shapes" }) } else { format!("{items} items") };
+    let grouped = form.values().get("group").and_then(Value::as_bool).unwrap_or(false) && items >= 2;
+    let unit = match form.units {
+        Units::Mm => "mm",
+        Units::Mil => "mil",
+    };
+    let after = if form.values().get("placement").and_then(Value::as_str) == Some("position") {
+        format!("They land at X {} {unit}, Y {} {unit}.", text_of(form, "x").trim(), text_of(form, "y").trim())
+    } else {
+        "They follow the pointer until you click.".to_owned()
+    };
+    format!("Imports {held}{}. {after}", if grouped { " in one group" } else { "" })
 }
 
 fn recent(form: &Form) -> Vec<String> {
@@ -239,7 +257,7 @@ fn browse_panel(form: &Form, dir: &Path, c: &Colors) -> El {
         .w_full()
         .gap(4.0)
         .child(text(dir.to_string_lossy().into_owned()).font(ty::LABEL).color(c.ink_muted).truncate())
-        .child(col().key("import-browse-list").w_full().h(LIST_H).p(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).children(rows))
+        .child(col().key("import-browse-list").w_full().h(LIST_H).px(4.0).py(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).children(rows))
 }
 
 fn recent_chip(at: usize, file: &str, c: &Colors) -> El {

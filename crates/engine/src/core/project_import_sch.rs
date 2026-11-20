@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/files-io.cpp (SCH_EDIT_FRAME::importFile) and eeschema/sch_footprint_field_reconciler.cpp
 // for the schematic loaders of Eagle, CADSTAR and PADS, as a save leaves the result on disk.
+// Forced by KiCad's session: `importFile` sets an empty drawing sheet in memory only (`BASE_SCREEN::m_DrawingSheetFileName` is "empty.kicad_wks"); a reload
+// of the project must show the same, so the project names the file and the file holds `emptyDrawingSheet`, as the Schematic Setup dialog writes them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -17,6 +19,7 @@ use crate::import::geda;
 use crate::import::ltspice;
 use crate::import::pads::sch_load as pads_load;
 use crate::library::LibraryManager;
+use crate::project::drawing_sheet::EMPTY_DRAWING_SHEET;
 use crate::project::library_table::LibraryTableType;
 use crate::project::project_file::ProjectFile;
 use crate::sch::field::FieldId;
@@ -207,6 +210,8 @@ fn clean_up_hierarchy(schematic: Schematic, dir: &Path) -> Result<Schematic, Com
     Ok(design.schematic.take().expect("the design holds the schematic that it was made with"))
 }
 
+const EMPTY_DRAWING_SHEET_FILE: &str = "empty.kicad_wks";
+
 pub(super) struct SchematicResult {
     pub files: Vec<PathBuf>,
     pub library_file: Option<PathBuf>,
@@ -279,6 +284,11 @@ pub(super) fn import_schematic(
     if let Some(separator) = imported.subpart_id_separator {
         project.set("schematic.subpart_id_separator", json!(u32::from(separator)));
     }
+    let sheet_file = dir.join(EMPTY_DRAWING_SHEET_FILE);
+    if !sheet_file.exists() {
+        write(&sheet_file, EMPTY_DRAWING_SHEET)?;
+    }
+    project.set("schematic.page_layout_descr_file", json!(EMPTY_DRAWING_SHEET_FILE));
     write(project_file, &project.write())?;
     Ok(SchematicResult { files, library_file, relinked, log: log.lines })
 }

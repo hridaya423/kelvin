@@ -186,6 +186,12 @@ pub fn run(args: &[&str]) -> ExitCode {
         if !read_text(&project_file).contains("top_level_sheets") {
             problems.push("the project file has no top_level_sheets".to_string());
         }
+        if !read_text(&project_file).contains("\"page_layout_descr_file\": \"empty.kicad_wks\"") {
+            problems.push("the project does not name the empty drawing sheet".to_string());
+        }
+        if read_text(&project_file.with_file_name("empty.kicad_wks")) != kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET {
+            problems.push("empty.kicad_wks is not the empty drawing sheet".to_string());
+        }
         match Engine::open(&project_file) {
             Ok(engine) => problems.extend(engine.load_errors().into_iter().filter(|error| !refuses_own_page && !(harness_sheets && error.contains("cannot find the file"))).map(|error| format!("Kelvin opens the project with an error: {error}"))),
             Err(error) => problems.push(format!("Kelvin cannot open the project: {error}")),

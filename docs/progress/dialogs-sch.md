@@ -220,3 +220,16 @@ The user's task:
 - Test: `update_pcb_reports_a_dry_run_changes_nothing_and_update_pcb_keeps_the_dialog_open`. Snapshots judged: `D:/kelvin/snaps/sheets/n-update-pcb.png`, `n-update-pcb-report.png`. No fault found; the report well scrolls and cuts a row at its edge, as every scroll well does.
 - Round 17 feedback (06:25): Close of the Symbol Fields Table is the quiet (Outline) button now, as the Export button of its tab is the filled one; the Board Statistics panel follows the same rule.
 
+## Slice 3h: Update Symbols from Library and Change Symbols (2026-11-20, 09:30, task note)
+
+The user's task:
+
+- Who: the designer whose library changed (a new footprint, a fixed datasheet link) or who swaps a part (`R` for `R_Small`).
+- How often: now and then, on one symbol, a match, or the whole sheet.
+- Shortest path: palette (or menu), choose the scope, press Update. The footer previews the number of symbols that change before any press.
+- States designed: five scopes (the match field shows only for the scope that uses it); Change needs the new library identifier (footer names it); nine options with Check All / Uncheck All; the dry-run preview.
+- Done: `dialogs/sch/change_symbols.rs` (two `Dialog` statics over `symbol.update`), the engine argument `user_fields` (the names of the `fields` list update the named fields; `user_fields` updates every other field, as KiCad's checklist of user fields does), the two `Action` rows and scenes `update-symbols`, `update-symbols-match`, `change-symbols`.
+- Differences, deliberate: KiCad lists every user field of the schematic in the checklist; Kelvin has one toggle for them all. "Update symbol shape and pins", "Update keywords and footprint filters" and the pin name and number visibilities have no engine argument, so the dialog does not offer them. KiCad shows a report panel after the run; Kelvin shows the preview count and the diff of the change.
+- Test: `update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_needs_the_new_identifier`; engine test `fields_with_user_fields_updates_the_named_fields_and_every_user_field`. Snapshots judged: `D:/kelvin/snaps/changesymbols/cs-update-symbols.png`, `cs-update-symbols-match.png`, `cs-change-symbols.png`.
+- Faults seen in the pictures: the options list is longer than the sheet, so the last options sit below the fold of the scroll well (the form scrolls; no cue shows it); the footer text wraps to two lines next to the two long buttons. Both come from the shared form and are not fixed here.
+

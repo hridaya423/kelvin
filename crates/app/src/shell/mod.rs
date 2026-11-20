@@ -25,6 +25,8 @@ mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
 mod stack_tests;
 #[cfg(test)]
 mod manager_tests;
@@ -1029,7 +1031,10 @@ impl State {
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
+            Action::FootprintProperties => self.footprint_properties(),
             Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
+            Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
+            Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
@@ -1223,6 +1228,7 @@ fn right(s: &State, room: f32) -> El {
     if s.ui.view == View::Board3d {
         return column;
     }
+    column = column.w(inspector::WIDTH);
     if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
             inspector::view(s, sel)
@@ -1385,6 +1391,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.selected = odd.into_iter().collect();
         s.run(Action::PushPadSettings);
     }),
+    ("footprint-properties", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.run(Action::FootprintProperties);
+    }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("update-pcb", |s| {
         s.set_view(View::Board);
@@ -1396,6 +1407,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         (crate::dialogs::pcb::UPDATE_PCB.buttons[0].press)(s);
     }),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
+    ("update-symbols", |s| sch_dialog_scene(s, Action::UpdateSymbols, &[], &[])),
+    ("update-symbols-match", |s| {
+        sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("scope", "reference");
+            form.fill("reference", "R*");
+        }
+        palette::form::check(s);
+    }),
+    ("change-symbols", |s| sch_dialog_scene(s, Action::ChangeSymbols, &[("reference", "R*"), ("new_lib_id", "Device:R_Small")], &[])),
     ("annotate-messages", |s| {
         sch_dialog_scene(s, Action::Annotate, &[], &[]);
         palette::form::apply(s);
@@ -1871,6 +1892,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-libraries", crate::library_tables::scenes::symbols),
     ("symbol-libraries-project", crate::library_tables::scenes::project),
     ("symbol-libraries-error", crate::library_tables::scenes::error),
+    ("symbol-libraries-bad-row", crate::library_tables::scenes::bad_row),
+    ("symbol-libraries-filter", crate::library_tables::scenes::filter),
     ("footprint-libraries", crate::library_tables::scenes::footprints),
     ("configure-paths", crate::configure_paths::scenes::open),
     ("configure-paths-error", crate::configure_paths::scenes::error),

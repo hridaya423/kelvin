@@ -7,11 +7,13 @@ use std::collections::HashSet;
 
 use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::point_types::PT_END;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::Handle;
 use rune::{Drag, El, Mods, Phase};
 use serde_json::json;
 
+use super::super::palette::form::sheet_of;
 use super::super::{State, View};
 use super::grid::{self, Anchor, Snapper};
 use super::select::{self, Modifiers};
@@ -84,7 +86,7 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
         moving: set,
         handles: moving.handles,
         origin,
-        grip: origin - mouse,
+        grip: if s.ui.view == View::Schematic { V2::ZERO } else { origin - mouse },
         shown: V2::ZERO,
         eat_first_up: !from_drag,
         hover,
@@ -100,7 +102,20 @@ pub fn keep_connections(s: &mut State) {
     }
 }
 
+fn sheet_snap(s: &State, at: V2, mods: Mods, moving: &HashSet<Kiid>) -> Option<(V2, Option<Anchor>)> {
+    let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return None };
+    let skip: Vec<String> = moving.iter().map(Kiid::to_string).collect();
+    let args = json!({ "document": document, "at": [i64::from(at.x) * 100, i64::from(at.y) * 100], "snap_to_grid": !mods.cmd, "skip": skip });
+    let reply = engine.query("grid.snap", &args).ok()?;
+    let [x, y] = [0, 1].map(|k| reply["at"][k].as_i64().unwrap_or(0) as i32 / 100);
+    let pos = V2::new(x, y);
+    Some((pos, (reply["snapped_to"] == "anchor").then_some(Anchor { pos, types: PT_END })))
+}
+
 fn drag_origin(s: &State, handles: &[Handle], moving: &HashSet<Kiid>, mouse: V2) -> V2 {
+    if s.ui.view == View::Schematic {
+        return sheet_snap(s, mouse, Mods::default(), moving).map_or(mouse, |(pos, _)| pos);
+    }
     let scene = &s.canvases[editor(s).canvas()].scene;
     let Some((lo, hi)) = super::super::sheets::box_of(scene, handles) else { return mouse };
     let anchors = editor(s).anchors(s, lo, hi, &|id| moving.contains(&id));
@@ -113,7 +128,8 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let at = world(s, point) + m.grip;
     let mut snapper = m.snapper;
     let moving = m.moving.clone();
-    let (cursor, anchor) = grid::best_snap(s, at, mods, &mut snapper, &|id| !moving.contains(&id));
+    let sheet = if s.ui.view == View::Schematic { sheet_snap(s, at, mods, &moving) } else { None };
+    let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap(s, at, mods, &mut snapper, &|id| !moving.contains(&id)));
     let Some(Active::Move(m)) = &mut s.tools.active else { return false };
     m.snapper = snapper;
     m.cursor = Some((cursor, anchor));
@@ -121,7 +137,9 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let movement = cursor - m.origin;
     let by = movement - m.shown;
     m.shown = movement;
-    if by != V2::ZERO {
+    if by != V2::ZERO && m.keep_connections {
+        preview_drag(s);
+    } else if by != V2::ZERO {
         let handles = m.handles.clone();
         let index = editor(s).canvas();
         let scene = &mut s.canvases[index].scene;
@@ -158,7 +176,24 @@ pub fn cancel(s: &mut State) {
     }
 }
 
+fn offset(s: &State, m: &Move) -> (i64, i64) {
+    let moved = editor(s).mirror(s, m.shown);
+    let nm = editor(s).nm_per_iu();
+    ((f64::from(moved.x) * nm).round() as i64, (f64::from(moved.y) * nm).round() as i64)
+}
+
+fn preview_drag(s: &mut State) {
+    let Some(Active::Move(m)) = &s.tools.active else { return };
+    let (dx, dy) = offset(s, m);
+    let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
+    super::sheet_draw::show_preview(s, Call { command: "item.drag".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
+}
+
 fn restore(s: &mut State, m: &Move) {
+    if m.keep_connections {
+        s.rebuild_sheet();
+        return;
+    }
     let index = editor(s).canvas();
     let scene = &mut s.canvases[index].scene;
     for &h in &m.handles {
@@ -168,11 +203,11 @@ fn restore(s: &mut State, m: &Move) {
 
 pub(super) fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
-    restore(s, &m);
-    let nm = editor(s).nm_per_iu();
+    if !m.keep_connections {
+        restore(s, &m);
+    }
     if m.shown != V2::ZERO {
-        let moved = editor(s).mirror(s, m.shown);
-        let (dx, dy) = ((f64::from(moved.x) * nm).round() as i64, (f64::from(moved.y) * nm).round() as i64);
+        let (dx, dy) = offset(s, &m);
         if s.ui.view == View::Symbol {
             s.symbol_edit_parts("lib_item.move", &m.ids, json!({ "dx": dx, "dy": dy }));
         } else {

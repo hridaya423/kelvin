@@ -147,15 +147,22 @@ pub struct Draw {
     entry: usize,
     unfold: Option<Unfold>,
     block: Option<String>,
+    mode: i32,
+    posture: bool,
+    pins: Vec<(V2, bool)>,
+    grid: i32,
 }
+
+const LINE_MODE_FREE: i32 = 0;
+const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false, pins: Vec::new(), grid: 0 }
     }
 
-    pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None };
+    pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode, posture: false, pins: Vec::new(), grid: 0 };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -192,7 +199,7 @@ impl Draw {
         }
         let hint = match (self.kind, self.drawing()) {
             (Kind::Wire | Kind::Bus | Kind::Line, false) => "click where it starts",
-            (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner",
+            (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner; Shift+Space changes the line mode",
             (Kind::Junction, _) => "click to place a junction",
             (Kind::Text, _) => "click where the text goes",
             (Kind::SheetPin, _) => "click on the edge of a sheet",
@@ -222,18 +229,56 @@ impl Draw {
             return;
         }
         let (start, end) = self.segments[n - 2];
-        let (dx, dy) = (at.x - start.x, at.y - start.y);
-        let (prefer_horizontal, prefer_vertical) = (end.x != start.x, end.y != start.y);
-        let vertical = V2::new(start.x, at.y);
-        let horizontal = V2::new(at.x, start.y);
-        let corner = match (prefer_vertical, prefer_horizontal) {
-            (true, _) => vertical,
-            (false, true) => horizontal,
-            _ if dx.abs() < dy.abs() => vertical,
-            _ => horizontal,
+        if self.mode == LINE_MODE_FREE {
+            self.segments[n - 2].1 = at;
+            self.segments[n - 1] = (at, at);
+            return;
+        }
+        let forced_side = self.pins.iter().find(|(position, _)| *position == start).map(|&(_, left)| left);
+        let mut at = at;
+        let forty_five = self.mode == LINE_MODE_45;
+        let posture = self.posture;
+        let delta = at - start;
+        let (x_dir, y_dir) = (if delta.x > 0 { 1 } else { -1 }, if delta.y > 0 { 1 } else { -1 });
+        let (next_start, next_end) = self.segments[n - 1];
+        let (mut prefer_horizontal, mut prefer_vertical) = if forty_five && posture {
+            (next_end.x != next_start.x, next_end.y != next_start.y)
+        } else {
+            (end.x != start.x, end.y != start.y)
         };
-        self.segments[n - 2].1 = corner;
-        self.segments[n - 1] = (corner, at);
+        if let Some(left) = forced_side {
+            if at.x == start.x {
+                at.x += if left { -self.grid } else { self.grid };
+            }
+            (prefer_horizontal, prefer_vertical) = (true, false);
+        }
+        let break_vertical = || match (forty_five, posture) {
+            (true, false) => V2::new(start.x, at.y - y_dir * delta.x.abs()),
+            (true, true) => V2::new(at.x, start.y + y_dir * delta.x.abs()),
+            _ => V2::new(start.x, at.y),
+        };
+        let break_horizontal = || match (forty_five, posture) {
+            (true, false) => V2::new(at.x - x_dir * delta.y.abs(), start.y),
+            (true, true) => V2::new(start.x + x_dir * delta.y.abs(), at.y),
+            _ => V2::new(at.x, start.y),
+        };
+        let mut mid = V2::ZERO;
+        if prefer_vertical {
+            mid = break_vertical();
+        } else if prefer_horizontal {
+            mid = break_horizontal();
+        }
+        let from_mid = mid - start;
+        if forty_five && !posture && ((from_mid.x < 0) != (delta.x < 0) || (from_mid.y < 0) != (delta.y < 0)) {
+            (prefer_vertical, prefer_horizontal) = (false, false);
+        } else if forty_five && posture && (from_mid.x.abs() > delta.x.abs() || from_mid.y.abs() > delta.y.abs()) {
+            (prefer_vertical, prefer_horizontal) = (false, false);
+        }
+        if !prefer_horizontal && !prefer_vertical {
+            mid = if delta.x.abs() < delta.y.abs() { break_vertical() } else { break_horizontal() };
+        }
+        self.segments[n - 2].1 = mid;
+        self.segments[n - 1] = (mid, at);
     }
 
     fn track(&mut self, at: V2) {
@@ -256,6 +301,9 @@ impl Draw {
         if !null(self.segments[n - 1]) || !null(self.segments[n - 2]) {
             self.segments[n - 1].1 = at;
             self.segments.push((at, at));
+            if self.mode == LINE_MODE_45 {
+                self.segments.push((at, at));
+            }
         }
     }
 
@@ -275,6 +323,11 @@ impl Draw {
             return false;
         }
         self.segments.pop();
+        if self.mode == LINE_MODE_FREE {
+            self.segments.pop();
+            let end = self.segments[self.segments.len() - 1].1;
+            self.segments.push((end, end));
+        }
         let at = self.segments[self.segments.len() - 1].1;
         self.follow(at);
         true
@@ -283,6 +336,12 @@ impl Draw {
     fn switch_posture(&mut self) {
         let n = self.segments.len();
         if n < 2 {
+            return;
+        }
+        if self.mode == LINE_MODE_45 {
+            self.posture = !self.posture;
+            let at = self.segments[n - 1].1;
+            self.follow(at);
             return;
         }
         let (second, first) = (self.segments[n - 1], self.segments[n - 2]);
@@ -335,7 +394,50 @@ fn terminal(s: &State, layer: &str, at: V2) -> bool {
     engine.query("terminal.point", &json!({ "document": document, "at": nm(at), "layer": layer })).is_ok_and(|reply| reply["terminal"] == true)
 }
 
+pub fn refresh(s: &mut State) {
+    sync_line_mode(s);
+    if let Some(d) = draw(s)
+        && let Some((at, _)) = d.cursor
+    {
+        d.track(at);
+    }
+}
+
+fn sheet_pins(s: &State) -> Vec<(V2, bool)> {
+    use kelvin_engine::sch::screen::SchItem;
+    use kelvin_engine::sch::sheet::SheetSide;
+    let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return Vec::new() };
+    let Some(doc) = sheet_of(s).0.and_then(|document| design.document(&document).ok()) else { return Vec::new() };
+    design
+        .screen(doc)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Sheet(sheet) => Some(sheet),
+            _ => None,
+        })
+        .flat_map(|sheet| sheet.pins.iter())
+        .filter(|pin| matches!(pin.side, SheetSide::Left | SheetSide::Right))
+        .map(|pin| (pin.text.pos, pin.side == SheetSide::Left))
+        .collect()
+}
+
+fn sync_line_mode(s: &mut State) {
+    let mode = s.ui.eeschema.drawing_line_mode;
+    let grid = (s.grid() / 100) as i32;
+    let kind = draw(s).map(|d| d.kind);
+    let pins = if kind.is_some_and(|kind| kind.chain().is_some()) && draw(s).is_some_and(|d| d.pins.is_empty() && d.segments.len() <= 2) { sheet_pins(s) } else { Vec::new() };
+    if let Some(d) = draw(s) {
+        d.mode = mode;
+        d.grid = grid;
+        if !pins.is_empty() {
+            d.pins = pins;
+        }
+    }
+}
+
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    sync_line_mode(s);
     let Some(kind) = draw(s).map(|d| d.kind) else { return false };
     let (at, anchored) = snap(s, kind, point, mods);
     let mut moved_to = false;
@@ -351,6 +453,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    sync_line_mode(s);
     let Some(kind) = draw(s).map(|d| d.kind) else { return };
     let (at, anchored) = snap(s, kind, [d.x, d.y], tx.mods());
     if let Some(draw) = draw(s) {
@@ -719,6 +822,27 @@ pub fn scene_next_unit(s: &mut State) {
     put_cursor(s, V2::new(2_032_000, 1_016_000));
 }
 
+pub fn scene_drag(s: &mut State) {
+    use kelvin_engine::sch::screen::SchItem;
+    s.set_view(View::Schematic);
+    let Some(document) = sheet_of(s).0 else { return };
+    let symbol = {
+        let Some(engine) = s.engine.as_ref() else { return };
+        let design = engine.design();
+        let Ok(doc) = design.document(&document) else { return };
+        design.screen(doc).items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        })
+    };
+    let Some(symbol) = symbol else { return };
+    s.set_selection([symbol].into_iter().collect());
+    s.ui.pointer = Some([700.0, 450.0]);
+    s.run(Action::DragKeep);
+    super::edit::moved(s, [700.0, 450.0], rune::Mods::default());
+    super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
+}
+
 pub fn scene_sheet_pin(s: &mut State, labelled: bool, typed: &str) {
     use kelvin_engine::sch::screen::SchItem;
     s.set_view(View::Schematic);
@@ -762,6 +886,10 @@ pub fn put_cursor(s: &mut State, at: V2) {
 fn ghost(s: &mut State) {
     let Some(cursor) = draw(s).and_then(|d| d.cursor).map(|(at, _)| at) else { return };
     let Some(call) = place_call(s, cursor) else { return };
+    show_preview(s, call);
+}
+
+pub(super) fn show_preview(s: &mut State, call: Call) {
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
     let (Some(engine), Some(sheets)) = (s.engine.as_mut(), s.sheets.as_ref()) else { return };
     let built = engine.preview_batch_with(&[call], |design, diff| {
@@ -841,6 +969,7 @@ pub fn cancel(s: &mut State) {
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {
+    sync_line_mode(s);
     let Some(d) = draw(s) else { return false };
     if d.kind == Kind::BusEntry {
         match a {
@@ -1272,8 +1401,15 @@ mod tests {
         let (before, wires_before) = (symbol.position, wires(&s));
         s.set_selection([symbol.uuid].into_iter().collect());
         s.ui.pointer = Some([100.0, 100.0]);
+        let primitives = s.canvases[SHEET].scene.primitive_count();
         s.run(Action::DragKeep);
         assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        assert_eq!(wires(&s), wires_before, "the preview does not change the design");
+        crate::shell::tools::edit::cancel(&mut s);
+        assert_eq!(s.canvases[SHEET].scene.primitive_count(), primitives, "cancel puts the scene back");
+        s.run(Action::DragKeep);
         crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::commit(&mut s);
@@ -1285,6 +1421,39 @@ mod tests {
         assert_ne!(wires(&s), wires_before);
         s.history_apply(false).unwrap();
         assert_eq!(wires(&s), wires_before);
+    }
+
+    #[test]
+    fn move_carries_the_selected_symbol_alone_and_undo_puts_it_back() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
+            SchItem::Line(line) => Some((line.start, line.end)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let place = |s: &State, id| items(s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.position),
+            _ => None,
+        });
+        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        }) else { return };
+        let (before, wires_before) = (place(&s, id), wires(&s));
+        s.set_selection([id].into_iter().collect());
+        s.ui.pointer = Some([100.0, 100.0]);
+        s.run(Action::Move);
+        assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::commit(&mut s);
+        let after = place(&s, id).unwrap();
+        let before_at = before.unwrap();
+        assert_ne!(after, before_at);
+        assert!((after.x - before_at.x) % 12_700 == 0 && (after.y - before_at.y) % 12_700 == 0, "the move is a whole number of grid steps");
+        assert_eq!(wires(&s), wires_before, "Move leaves the wires where they were");
+        s.history_apply(false).unwrap();
+        assert_eq!(place(&s, id), before);
     }
 
     #[test]
@@ -1318,6 +1487,66 @@ mod tests {
         assert_eq!(d.segments, vec![(v(0, 0), v(60, 0)), (v(60, 0), v(60, 90))]);
         d.follow(v(30, 0));
         assert_eq!(d.points(), vec![v(0, 0), v(30, 0)]);
+    }
+
+    #[test]
+    fn a_wire_from_a_sheet_pin_leaves_horizontally_and_steps_off_the_edge() {
+        let mut d = Draw::new(Kind::Wire);
+        d.pins = vec![(v(0, 0), false)];
+        d.grid = 10;
+        d.click(v(0, 0));
+        d.follow(v(0, 50));
+        assert_eq!(d.points(), vec![v(0, 0), v(10, 0), v(10, 50)]);
+        let mut left = Draw::new(Kind::Wire);
+        left.pins = vec![(v(0, 0), true)];
+        left.grid = 10;
+        left.click(v(0, 0));
+        left.follow(v(0, 50));
+        assert_eq!(left.points(), vec![v(0, 0), v(-10, 0), v(-10, 50)]);
+    }
+
+    #[test]
+    fn free_mode_draws_one_diagonal_segment_per_click() {
+        let mut d = Draw::new(Kind::Wire);
+        d.mode = LINE_MODE_FREE;
+        d.click(v(0, 0));
+        d.follow(v(100, 40));
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)]);
+        d.click(v(100, 40));
+        d.follow(v(150, 90));
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40), v(150, 90)]);
+        assert!(d.undo_last_segment());
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)]);
+    }
+
+    #[test]
+    fn forty_five_mode_bends_at_forty_five_degrees_and_places_both_segments_at_a_click() {
+        let mut d = Draw::new(Kind::Wire);
+        d.mode = LINE_MODE_45;
+        d.click(v(0, 0));
+        d.follow(v(100, 40));
+        assert_eq!(d.points(), vec![v(0, 0), v(60, 0), v(100, 40)]);
+        d.posture = true;
+        d.follow(v(100, 40));
+        assert_eq!(d.points(), vec![v(0, 0), v(40, 40), v(100, 40)]);
+        d.click(v(100, 40));
+        assert_eq!(d.segments.len(), 4);
+        d.follow(v(100, 90));
+        assert_eq!(d.points().first(), Some(&v(0, 0)));
+        assert_eq!(d.points().last(), Some(&v(100, 90)));
+    }
+
+    #[test]
+    fn the_line_mode_actions_set_the_setting_and_next_goes_round() {
+        let Some(mut s) = schematic() else { return };
+        s.run(Action::LineModeFree);
+        assert_eq!(s.ui.eeschema.drawing_line_mode, 0);
+        s.run(Action::LineModeNext);
+        assert_eq!(s.ui.eeschema.drawing_line_mode, 1);
+        s.run(Action::LineMode45);
+        assert_eq!(s.checked(Action::LineMode45), Some(true));
+        s.run(Action::LineModeNext);
+        assert_eq!(s.ui.eeschema.drawing_line_mode, 0);
     }
 
     #[test]

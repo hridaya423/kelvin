@@ -4,6 +4,7 @@
 mod assembly;
 mod clamp;
 mod colours;
+mod fill;
 mod guard;
 
 use std::collections::BTreeMap;
@@ -18,12 +19,13 @@ use truck_stepio::r#in::ruststep::{
     tables::PlaceHolder,
 };
 use truck_stepio::r#in::{ShellHolder, Table};
-use truck_topology::compress::CompressedShell;
+use truck_topology::compress::{CompressedEdgeIndex, CompressedShell};
 
 use super::sg::{calc_triangle_normals, Appearance, FaceSet, Link, Scene, Shape, Transform};
 use assembly::{apply, Placements};
-use clamp::clamp_surface;
+use clamp::{clamp_curve, clamp_surface};
 use colours::{Colours, Rgb};
+use fill::fill;
 use guard::Guard;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -37,7 +39,7 @@ pub enum StepError {
 
 const TOLERANCE_PER_DIAMETER: f64 = 0.001;
 const MINIMUM_TOLERANCE: f64 = 1e-4;
-const BOUNDARY_SAMPLES: u32 = 4;
+const RANGE_SLACK: f64 = 4.0;
 const BOUNDARY_LIMIT_PER_TOLERANCE: f64 = 10.0;
 const SEARCH_ITERATIONS: usize = 100;
 
@@ -144,6 +146,12 @@ fn finite(point: Point3) -> bool {
     point.x.is_finite() && point.y.is_finite() && point.z.is_finite()
 }
 
+fn clamp_edges(shell: &mut Compressed) {
+    for edge in &mut shell.edges {
+        clamp_curve(&mut edge.curve);
+    }
+}
+
 fn check_finite(shell: &Compressed) -> Result<(), StepError> {
     if !shell.vertices.iter().all(|vertex| finite(*vertex)) {
         return Err(StepError::NonFinite);
@@ -170,17 +178,58 @@ fn tolerance(shell: &Compressed) -> f64 {
     (diameter * TOLERANCE_PER_DIAMETER).max(MINIMUM_TOLERANCE)
 }
 
-fn boundary_on_surface(piece: &Compressed, limit: f64) -> bool {
-    let surface = &piece.faces[0].surface;
-    piece.edges.iter().all(|edge| {
-        let (start, end) = edge.curve.range_tuple();
-        (0..=BOUNDARY_SAMPLES).all(|step| {
-            let point = edge.curve.subs(start + (end - start) * f64::from(step) / f64::from(BOUNDARY_SAMPLES));
-            surface
-                .search_parameter(point, None, SEARCH_ITERATIONS)
-                .or_else(|| surface.search_nearest_parameter(point, None, SEARCH_ITERATIONS))
-                .is_some_and(|(u, v)| surface.subs(u, v).distance(point) <= limit)
-        })
+fn project(surface: &Surface, point: Point3, hint: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    surface
+        .search_parameter(point, hint, SEARCH_ITERATIONS)
+        .or_else(|| surface.search_parameter(point, None, SEARCH_ITERATIONS))
+        .or_else(|| surface.search_nearest_parameter(point, hint, SEARCH_ITERATIONS))
+        .or_else(|| surface.search_nearest_parameter(point, None, SEARCH_ITERATIONS))
+}
+
+fn in_range(value: f64, range: Option<(f64, f64)>, period: Option<f64>) -> bool {
+    match (range, period) {
+        (Some((low, high)), None) => {
+            let slack = (high - low) * RANGE_SLACK;
+            (low - slack..=high + slack).contains(&value)
+        }
+        _ => true,
+    }
+}
+
+fn boundary_points(piece: &Compressed, tolerance: f64, wire: &[CompressedEdgeIndex]) -> Vec<Point3> {
+    let mut points = Vec::new();
+    for index in wire {
+        let curve = &piece.edges[index.index].curve;
+        let mut positions: Vec<Point3> = PolylineCurve::from_curve(curve, curve.range_tuple(), tolerance).into_iter().collect();
+        if !index.orientation {
+            positions.reverse();
+        }
+        positions.pop();
+        points.extend(positions);
+    }
+    points
+}
+
+fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64) -> bool {
+    let face = &piece.faces[0];
+    let surface = &face.surface;
+    let bounded = matches!(surface, Surface::BSplineSurface(_) | Surface::NurbsSurface(_));
+    let (u_range, v_range) = surface.try_range_tuple();
+    face.boundaries.iter().all(|wire| {
+        let mut points = boundary_points(piece, tolerance, wire);
+        if let Some(&first) = points.first() {
+            points.push(first);
+        }
+        let mut previous = None;
+        for point in points {
+            let Some((u, v)) = project(surface, point, previous) else { return false };
+            let outside = bounded && !(in_range(u, u_range, surface.u_period()) && in_range(v, v_range, surface.v_period()));
+            if outside || surface.subs(u, v).distance(point) > limit {
+                return false;
+            }
+            previous = Some((u, v));
+        }
+        true
     })
 }
 
@@ -198,7 +247,8 @@ fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHol
 fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &Guard, shell_id: u64, shell: &ShellHolder, scale: f64, meshes: &mut Meshes) -> Result<(), StepError> {
     let kept = shell.cfs_faces.iter().filter(|entry| !face_entity(table, entry).is_some_and(|face| guard.drops(face))).cloned().collect();
     let shell = &ShellHolder { label: shell.label.clone(), cfs_faces: kept };
-    let Ok(whole) = table.to_compressed_shell(shell) else { return Ok(()) };
+    let Ok(mut whole) = table.to_compressed_shell(shell) else { return Ok(()) };
+    clamp_edges(&mut whole);
     check_finite(&whole)?;
     let tolerance = tolerance(&whole);
     let both_sides = !colours.is_solid(shell_id);
@@ -209,16 +259,20 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         if piece.faces.len() != 1 {
             continue;
         }
-        if !boundary_on_surface(&piece, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
-            continue;
-        }
+        clamp_edges(&mut piece);
         clamp_surface(&mut piece.faces[0].surface);
-        let polygon = piece.robust_triangulation(tolerance).to_polygon();
+        let (corners, triangles) = if boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
+            let polygon = piece.robust_triangulation(tolerance).to_polygon();
+            let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
+            (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
+        } else {
+            let Some(filled) = fill(&piece, tolerance) else { continue };
+            (filled.positions, filled.triangles)
+        };
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         let mesh = meshes.mesh(colour);
-        let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
         for matrix in &matrices {
-            let positions: Vec<[f64; 3]> = polygon.positions().iter().map(|p| apply(matrix, [p.x, p.y, p.z]).map(|c| c * scale)).collect();
+            let positions: Vec<[f64; 3]> = corners.iter().map(|p| apply(matrix, *p).map(|c| c * scale)).collect();
             let first = mesh.coords.len() as i32;
             mesh.coords.extend(&positions);
             for [a, b, c] in &triangles {

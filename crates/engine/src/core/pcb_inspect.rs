@@ -34,6 +34,7 @@ pub(super) const STATISTICS: QueryDef = QueryDef {
         ArgDef::new("exclude_footprints_without_pads", ArgKind::Bool, "Leave out footprints that have no pad.").default("false"),
         ArgDef::new("subtract_holes_from_board", ArgKind::Bool, "Subtract the holes from the board area.").default("false"),
         ArgDef::new("subtract_holes_from_copper", ArgKind::Bool, "Subtract the holes from the copper areas.").default("false"),
+        ArgDef::new("format", ArgKind::Text, "json answers the values; text answers `text`, the report file of the dialog.").default("\"json\"").values(&["json", "text"]),
     ],
     run: statistics,
 };
@@ -57,8 +58,12 @@ fn statistics(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
         .and_then(|project| project.file.net_settings().classes.into_iter().find(|class| class.name == "Default"))
         .and_then(|class| class.clearance)
         .unwrap_or(0.2);
-    let report = board_statistics(design.pcb(), &options, mm_to_iu(default_clearance), units, true, &project_name, &board_name);
-    Ok(serde_json::from_str(&report).expect("the statistics writer writes JSON"))
+    let json = args.text("format") == "json";
+    let report = board_statistics(design.pcb(), &options, mm_to_iu(default_clearance), units, json, &project_name, &board_name);
+    if json {
+        return Ok(serde_json::from_str(&report).expect("the statistics writer writes JSON"));
+    }
+    Ok(json!({ "text": report }))
 }
 
 pub(super) const HYPERLYNX: QueryDef = QueryDef {

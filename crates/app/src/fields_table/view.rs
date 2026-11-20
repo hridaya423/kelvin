@@ -5,6 +5,8 @@ use std::borrow::Cow;
 use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, spacer, text, text_input};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Select, SelectAppearance, TextInput};
 
+use super::export::Tab;
+use super::export_view::{self, tabs};
 use super::panel::{SIDE_W, controls};
 use super::{Column, FieldsTable, Scope, Step, TITLE, cell_key, row_key, table};
 use crate::shell::chrome::caps;
@@ -240,7 +242,7 @@ fn footer(t: &FieldsTable, c: &Colors) -> El {
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .children(undo)
         .child(spacer())
-        .child(Button::new("Close").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.close_fields_table()).build(&t.kit))
+        .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_fields_table()).build(&t.kit))
 }
 
 pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {
@@ -249,8 +251,11 @@ pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {
     let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
     let room = h - FOOTER_H - HEADER_H;
     let mut layer = Vec::new();
-    let title = row().h(HEADER_H).px(16.0).gap(8.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
-    let body = col().grow(1.0).min_w(0.0).h(room).child(toolbar(t, c, &mut layer)).child(grid(s, t, c));
+    let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(tabs(t, c)).child(spacer()).child(caps(c, &["Esc".into()]));
+    let (side, body) = match t.tab {
+        Tab::Edit => (controls(t, c), col().grow(1.0).min_w(0.0).h(room).child(toolbar(t, c, &mut layer)).child(grid(s, t, c))),
+        Tab::Export => (export_view::side(t, c), export_view::body(t, c).h(room)),
+    };
     let sheet = col()
         .key("fields-table")
         .w(w)
@@ -263,7 +268,7 @@ pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {
         .role("dialog")
         .label(TITLE)
         .child(title)
-        .child(row().h(room).child(controls(t, c).h(room).w(SIDE_W)).child(body))
+        .child(row().h(room).child(side.h(room).w(SIDE_W)).child(body))
         .child(footer(t, c));
     el().key("fields-table-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

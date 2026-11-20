@@ -104,6 +104,9 @@ Next: (a) ui-checks slice 2, (b) `FootprintNeedsUpdate`, (c) layer limits of tra
 
 ## For the orchestrator
 
+- Debug loop times (2026-11-20, after the merge of `ca4b6b51`, `C:/kelvin-build/target-checks`, 8 jobs): first build after the merge plus `cargo te pcb::drc::tests_clearance::interactive`: 177 s. Edit of `sch/erc/tests.rs` to a one-test result: 36 s. Edit of `pcb/drc/matched_length.rs` to a one-test result: 35 s. The two short loops used a file touch, not a content edit.
+- Full runs on the merged tree: `cargo te` 267 s (1,649 passed, 2 ignored), `cargo ti` 180 s, `cargo to` 165 s (app 191, cli 17), `cargo xtask comments` 17 s. Drive C 60 GB free, build directory 3.6 GB.
+
 - `ToolBase: Send` (order e): done in `libeval`, `pcb/expr`, `pcb/drc` (see Report 2 of 19:50). The `unsafe impl` stays; its comment now names what it still relies on (the references into the owner) and what the compiler now checks (`pcb/drc/cache.rs`). If the 11 % longer `drc-compare` shows again on a quiet machine, the `Mutex` in `libeval/value.rs` is the place to look (an atomic for the number and a flag for "no deferred closure" would remove most of the locks).
 - `shell/props.rs` (lane `shell`) has its own `copper_only`; `properties::layer_limit` is the same table for the engine and can replace it.
 - Shared files changed with the smallest edit: `palette/menu.rs` (menu width from its labels), `shell/mod.rs` (scene names), `pcb/footprint.rs` (`cmp_drawings` and `cmp_pads` are `pub(crate)`), `core/pcb_transform.rs` and `pcb/shape.rs` (`EdaShape::normalize`), `router/pns_tool_base.rs` (the SAFETY text only).

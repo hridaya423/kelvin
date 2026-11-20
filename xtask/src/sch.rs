@@ -490,7 +490,7 @@ fn upgraded_schematic(path: &Path) -> Result<String, String> {
         let result = if output.status.success() {
             fs::create_dir_all(expected.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
             let temporary = expected.with_extension(format!("expected.tmp-{}", std::process::id()));
-            fs::copy(&work, &temporary).map_err(|e| e.to_string()).and_then(|_| crate::publish(&temporary, &expected).map_err(|e| e.to_string()))
+            fs::copy(&work, &temporary).map_err(|e| e.to_string()).and_then(|_| crate::publish_file(&temporary, &expected).map_err(|e| e.to_string()))
         } else {
             Err(format!("kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr).trim()))
         };

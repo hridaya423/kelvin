@@ -208,6 +208,13 @@ fn teardrops_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             target.on_pads_in_zones = !value;
         }
     }
+    commit.edit_project(|file| {
+        store_teardrops(file, &list);
+        Ok(())
+    })
+}
+
+fn store_teardrops(file: &mut ProjectFile, list: &Teardrops) {
     let options: Map<String, Value> = list.options.iter().map(|(key, value)| ((*key).to_string(), json!(value))).collect();
     let parameters: Vec<Value> = TEARDROP_TARGETS
         .iter()
@@ -227,11 +234,45 @@ fn teardrops_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             })
         })
         .collect();
-    commit.edit_project(|file| {
-        file.set(&format!("{DESIGN_SETTINGS}.teardrop_options"), json!([options]));
-        file.set(&format!("{DESIGN_SETTINGS}.teardrop_parameters"), Value::Array(parameters));
-        Ok(())
-    })
+    file.set(&format!("{DESIGN_SETTINGS}.teardrop_options"), json!([options]));
+    file.set(&format!("{DESIGN_SETTINGS}.teardrop_parameters"), Value::Array(parameters));
+}
+
+pub struct GlobalTargets {
+    pub vias: bool,
+    pub pth_pads: bool,
+    pub smd_pads: bool,
+    pub track_to_track: bool,
+    pub round_shapes_only: bool,
+}
+
+pub fn global_targets(file: &ProjectFile) -> GlobalTargets {
+    let [vias, pth_pads, smd_pads, track_to_track, round_shapes_only] = load_teardrops(file).options.map(|(_, on)| on);
+    GlobalTargets { vias, pth_pads, smd_pads, track_to_track, round_shapes_only }
+}
+
+pub fn set_global_targets(file: &mut ProjectFile, targets: &GlobalTargets, track_enabled: Option<bool>) {
+    let mut list = load_teardrops(file);
+    list.options = [("td_onvia", targets.vias), ("td_onpthpad", targets.pth_pads), ("td_onsmdpad", targets.smd_pads), ("td_ontrackend", targets.track_to_track), ("td_onroundshapesonly", targets.round_shapes_only)];
+    if let Some(enabled) = track_enabled {
+        list.targets[2].enabled = enabled;
+    }
+    store_teardrops(file, &list);
+}
+
+pub fn pad_defaults(file: &ProjectFile, round: bool) -> crate::pcb::padstack::Teardrop {
+    let target = load_teardrops(file).targets[usize::from(!round)];
+    crate::pcb::padstack::Teardrop {
+        max_len: target.max_length as i32,
+        max_width: target.max_width as i32,
+        best_length_ratio: target.length_ratio,
+        best_width_ratio: target.width_ratio,
+        filter_ratio: target.filter_ratio,
+        curved_edges: target.curved_edges,
+        enabled: target.enabled,
+        allow_two_tracks: target.allow_two_tracks,
+        on_pads_in_zones: target.on_pads_in_zones,
+    }
 }
 
 pub const TUNING_KINDS: [(&str, &str, i64); 3] =

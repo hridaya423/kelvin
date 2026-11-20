@@ -309,6 +309,10 @@ fn custom_sizes_are_checked_and_stay_after_the_route_ends() {
     let too_small = engine.route_step("route.set_sizes", &json!({ "choice": "custom", "width": 5_000 }));
     assert!(matches!(too_small, Err(CommandError::Argument { ref name, .. }) if name == "width"));
     assert_eq!(engine.route_sizes().custom_via_size.drill, 500_000);
+    assert_eq!(engine.chosen_via_size(), Some((900_000, 500_000)));
+    assert_eq!(engine.via_size(), (900_000, 500_000));
+    step(&mut engine, "route.set_sizes", json!({ "choice": "net_class" }));
+    assert_eq!(engine.chosen_via_size(), None);
 }
 
 #[test]

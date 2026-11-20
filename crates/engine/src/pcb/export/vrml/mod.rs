@@ -47,6 +47,7 @@ pub fn board_vrml_text(
     project: Option<&Project>,
     job: &ExportPcb3d,
     out_path: &Path,
+    substitute_missing_wrl: bool,
     reporter: &mut Reporter,
 ) -> Result<Option<String>, ExportError> {
     let scale = match job.vrml_units {
@@ -61,8 +62,10 @@ pub fn board_vrml_text(
     let board_dir = board_path.parent().unwrap_or(Path::new("")).to_path_buf();
     let environment = project.map_or_else(Environment::from_process, |project| project.environment.clone());
     let out_dir = out_path.parent().unwrap_or(Path::new("")).to_path_buf();
+    let mut resolver = FilenameResolver::new(environment, Some(&board_dir));
+    resolver.substitute_missing_wrl = substitute_missing_wrl;
     let models = ModelOptions {
-        resolver: FilenameResolver::new(environment, Some(&board_dir)),
+        resolver,
         footprint_libraries: project
             .map(|project| project.footprint_libraries().into_iter().map(|library| (library.nickname, library.path)).collect())
             .unwrap_or_default(),
@@ -94,7 +97,7 @@ pub fn job_export_vrml(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
-    let written = board_vrml_text(&board, &board_file.path, project.as_ref(), job, &out_path, reporter)
+    let written = board_vrml_text(&board, &board_file.path, project.as_ref(), job, &out_path, true, reporter)
         .map(|text| text.is_some_and(|text| fs::write(&out_path, text).is_ok()));
     match written {
         Ok(true) => {

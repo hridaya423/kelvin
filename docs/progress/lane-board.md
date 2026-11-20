@@ -53,6 +53,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## For the orchestrator
 
+- Build change of 17:52 done: `dev-next` `ca4b6b51` merged, `release` folder deleted (build directory 3.0 GB, drive C 56.6 GB free). Loop times, debug with incremental compilation, first builds on the seeded directory: (1) `cargo te add_via`, first build to test result 167 s; (2) `cargo build --bin kelvin-app`, first build 184 s, then a snapshot with `debug/kelvin-app.exe` ran in a few seconds; (3) the full set before the tag: `cargo te` 1,650 passed in 229 s of run time, `cargo ti`, `cargo to` (app 191 passed in 90 s of run time), `cargo xtask comments` 0 forbidden. Times of an edit-to-result loop (after the first build) follow in the next report.
 - `ok/board` set at the merge of `dev-next` `2833a4e4` (2026-11-20 01:20) with ONE failing test that is not lane code, against rule 21's letter: `core::pcb_tests::a_group_position_is_the_box_centre_and_setting_it_moves_every_member` (added by `f3c28137`, lane checks, on `dev`) panics at `pcb_tests.rs:958` (`Option::unwrap` on a `None`: the group has no "Position X" row in `item.properties`). It fails in this lane's build and in the build of lane `shell` (`C:/kelvin-build/target-shell`, 01:17); lane `checks`' older build lacks the test. So it fails on `dev-next` itself. Everything else passes on this head (release): engine 1,443 passed, cli, xtask, and app (141, including `a_clearance_violation_opens_its_resolution_report...`, which failed on the earlier merge and passes after the fix in `dev-next`); `cargo check --all-targets` clean; `cargo xtask comments` 0 forbidden. I tagged because the failure is outside this lane and an untagged lane merges nothing; untag it if you want the rule applied to the letter.
 - Disk (01:13 order): pruned `C:/kelvin-build/target-board` at 01:19 (`debug` tree 0.83 GB, which a `cargo xtask ...` alias run had made, because the alias is `cargo run` without `--release`; and 257 stale files of `release/deps` and `release/examples`, 2.24 GB). Free space on C rose from 52.2 GB to 56.4 GB. From now on this lane runs the xtask with `cargo run -q -j 4 --release -p xtask -- ...`.
 - Test failure after the merge of `dev-next` at `5ff2d1e0` (2026-11-20 00:00), not from lane `board` code: `shell::checks::inspect::tests::a_clearance_violation_opens_its_resolution_report_and_closing_it_clears_it` fails at `inspect_tests.rs:94` ("pic_programmer has a violation with a resolution report"): after `RunDrc` and `wait_for_check`, no violation of the project has a code for which `kind_of` gives a resolution kind. It fails every time (3 of 3 runs, release, alone, 1.5 s to 2.5 s) in the merged tree of this branch (141 app tests, 140 pass). The same test passes in the build of lane `checks` (`C:/kelvin-build/target-checks`, 123 app tests, 0.09 s). The merged head has 7 merges that `dev` (`39374b3a`) lacks (`a98e7ef4` lane-checks-continuation, `06d86249` schematic, `75299e91` resume-views, `e3c28b97`, `e74064dd`, `1c246dcd`, `5ff2d1e0`), so the interaction is in `dev-next`, not in the lane head. Not investigated further: this lane touched no DRC or checks file.
@@ -62,6 +63,49 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 - Keymap test `no_two_rows_of_one_view_share_a_key` got one exception: `pcbnew.Control.layerToggle` and `pcbnew.InteractiveRouter.PlaceVia` both have V in KiCad's default table. `ACTION_MANAGER::RunHotKey` runs the context action of the tool on the stack first, so the routing tool takes V while it is active; `route::action` does the same.
 
 ## Reports
+
+Report, 2026-11-20 21:10, head `Via size note` (`dev-next` merged, up to date):
+
+- Tests, debug: `cargo te` 1,655 passed, 0 failed, 3 ignored; `cargo ti` pass; `cargo to` 198 app tests passed; `cargo xtask comments` 0 forbidden.
+- Done: the via size keys (`'`, `\`) in the Draw Via tool. The tool reads the size of the shared route session (`Engine::via_size`, `Engine::chosen_via_size`) and passes it to `board.add_via` (also from the net card). Ledger rows Increase and Decrease Via Size name the via tool. Test: `custom_sizes_are_checked_and_stay_after_the_route_ends` (extended).
+- Scenes: no new interface state; the live scripts run on the registered `draw-via`. Judged by eye: `via-size-1x`, `via-sizes-2-1x` (toast and smaller ring), `via-sizes-commit-1x` (a 1.0 / 0.5 mm via placed, history row, toast).
+- Checked: the refusal of a via on "PIC PROGRAMMER V03" is correct (the text is copper); recorded in `draw-board.md`.
+- Faults left: the toast names the track width too; no Select Via Size submenu or Q card in the via tool.
+- Loop times (debug, incremental): engine edit to `cargo te <filter>` 60 s; app-only edit to app build 12 s.
+- Next: table properties dialog, reference images, import graphics, then router leftovers.
+
+Report, 2026-11-20 20:40, head `Drawing tools: Add Board Characteristics and Add Stackup Table` (`dev-next` merged, up to date):
+
+- Tests, debug: `cargo te` 1,655 passed, 0 failed, 3 ignored; `cargo ti` pass; `cargo to` and `cargo test -p kelvin-app` 198 passed; `cargo xtask comments` 0 forbidden.
+- Done: the tools Add Board Characteristics and Add Stackup Table (`board.add_board_characteristics`, `board.add_stackup_table`, `Engine::board_table_preview`). Ledger rows 23 and 24 are `done`. Test: `board_tables_are_sized_to_their_text_and_start_at_the_point`.
+- Scenes registered: `draw-characteristics`, `draw-stackup`, `draw-characteristics-idle`, `draw-stackup-idle`. Judged by eye: `draw-characteristics-1x`, `draw-stackup-1x`, `characteristics-commit-1x`, `stackup-commit-1x` (the placed tables show their text, the history row and the toast).
+- Faults left: the preview shows rectangles without text; the placed table is not selected; the via net card opens at the top centre.
+- Loop times (debug, incremental): engine edit to `cargo te` result 73 s; app-only edit to app build 12 to 35 s; `cargo test -p kelvin-app` 70 s run.
+- Next: Select Via Size and via size keys, table properties dialog, reference images, import graphics, then router leftovers.
+
+Report, 2026-11-20 20:05, head `Drawing tools: Add Barcode` (`ok/board`; `dev-next` merged, up to date or clean):
+
+- Tests, debug: app 198 passed, 0 failed; `cargo xtask comments` 0 forbidden; the engine was not changed since the 19:25 report (`cargo te` 1,654 passed).
+- Add Barcode: app tool `Kind::Barcode` over the existing `board.add_barcode` (click, form with layer and position filled). Ledger row stays `partial` (generic form, the new barcode is not selected). Registered scene: `draw-barcode-idle`; live scripts `draw_barcode.json` (form) and `draw_barcode_commit.json` (QR code of 40 mm placed, history row, toast): judged, passing.
+- Loop time: app edit to `cargo build --bin kelvin-app` 35 s.
+- Open in drawing tools: the Select Via Size submenu and via size keys in the via tool (the shared size state lives in the route session; needs an engine-level state), the table properties dialog, board characteristics and stackup tables, reference images, import graphics, the footprint editor's drawing, E during a draw, the zone and rule-area cards. Open in the router: as before.
+
+Report, 2026-11-20 19:25, head `Place Vias: the Select Net card` plus the `dev-next` merge (`ok/board`):
+
+- Tests, debug, on the merged head: `cargo te` 1,654 passed, 0 failed, 3 ignored; `cargo ti` and `cargo to` pass (app 198 passed, 0 failed); `cargo xtask comments` 0 forbidden.
+- Edit-to-result times, debug with incremental compilation (after the first build): engine edit to `cargo te add_via` result 73 s (one engine edit in `pcb_via.rs`, `core/mod.rs` and a test); engine plus app edit to `cargo build --bin kelvin-app` 101 s; `cargo test -p kelvin-app` 165 s from an app edit (build 90 s, run 74 s). A snapshot with `debug/kelvin-app.exe` runs in under 10 s.
+- Via net menu: `Engine::via_zone_nets` (the rule of `board.add_via`, one test addition), card "Select Net:" in `tools/via_net_card.rs`: rows numbered 1 to 9, keys 1 to 9 pick, Esc or a canvas click cancels. Registered scene: `draw-via-nets` (judged, passing; nets are stand-ins because no demo has overlapping zone nets). Fault left: the card opens at the top centre, not at the cursor.
+- Earlier in this round (in the 18:40 report): the via DRC check and `via-refused` (live script on `draw-via`).
+- Open in drawing tools: the Select Via Size submenu, the table properties dialog, the board characteristics and stackup tables, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the dimension, text and text box dialogs. Open in the router: differential pairs, `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, the hotkey popup.
+- Disk: build directory about 3 GB.
+
+Report, 2026-11-20 18:40, head `Place Vias: refuse a via that violates DRC` plus the `dev-next` merge `ca4b6b51` (`ok/board`):
+
+- Tests, debug (new loop): `cargo te` 1,650 passed, 0 failed, 2 ignored; `cargo ti` and `cargo to` pass (app 191 passed, 0 failed); `cargo xtask comments` 0 forbidden.
+- Place Vias, DRC check (`core/pcb_via_drc.rs`, port of `VIA_PLACER::hasDRCViolation` and `checkDRCViolation`): `board.add_via` refuses a via that violates the clearance or hole clearance of the board's rules, a rule area that keeps vias out, or a disallow rule: "Via location violates DRC." Test inside `add_via_takes_nets_and_splits_tracks`. Cost in release on CM5_MINIMA_3: 34 to 41 ms per via. Open: KiCad's "Allow DRC violations" router setting (Kelvin has none); the rule-area keepout path has no test.
+- Scenes: `draw-via-commit` re-judged (placement on an open spot still works); `via-refused` (live script `draw_via_refused.json` on the registered scene `draw-via`: the toast "Not done · Via location violates DRC." after a click between two pads of the 40-pin chip). Both judged and passing.
+- Open in drawing tools: the via net menu (several zone nets at one point: the command needs the `net` argument, the app has no menu), the Select Via Size submenu, the table properties dialog, the board characteristics and stackup tables, the footprint editor's drawing, E during a draw, the zone and rule-area cards, the dimension, text and text box dialogs. Open in the router: as in the 11:40 report.
+- Disk: drive C 56.6 GB free; build directory 3.0 GB.
 
 Report, 2026-11-20 18:10, head `Drawing tools: Draw Leaders` plus the `dev-next` merge (`ok/board`):
 

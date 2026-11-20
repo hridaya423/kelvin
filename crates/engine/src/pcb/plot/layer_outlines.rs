@@ -8,6 +8,7 @@ use crate::geom::shape::{ErrorLoc, Shape as GeomShape};
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
+use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::dimension::Dimension;
 use crate::pcb::dimension_geom::dimension_to_polygon;
@@ -37,7 +38,7 @@ use super::stroke::stroke;
 
 const SMALL_DRILL_MARK_SIZE_MM: f64 = 0.35;
 
-pub(super) fn track_to_polygon(ctx: &PlotBoard, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error: i32, error_loc: ErrorLoc) {
+pub(crate) fn track_to_polygon(board: &Board, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error: i32, error_loc: ErrorLoc) {
     match track {
         BoardTrack::Via(via) => {
             let radius = via.width(layer) / 2 + clearance;
@@ -46,7 +47,7 @@ pub(super) fn track_to_polygon(ctx: &PlotBoard, track: &BoardTrack, buffer: &mut
         BoardTrack::Track(track) => {
             let mut width = track.width + 2 * clearance;
             if is_solder_mask_layer(layer) {
-                width += 2 * track.solder_mask_expansion(ctx.board);
+                width += 2 * track.solder_mask_expansion(board);
             }
             match track.mid {
                 Some(mid) => transform_arc_to_polygon(buffer, track.start, mid, track.end, width, error, error_loc),
@@ -89,8 +90,7 @@ pub(super) fn transform_pads_to_poly_set(ctx: &PlotBoard, fp_index: usize, buffe
     }
 }
 
-fn transform_fp_shapes_to_poly_set(ctx: &PlotBoard, footprint: &Footprint, buffer: &mut ShapePolySet, layer: PcbLayerId, error: i32, error_loc: ErrorLoc) {
-    let board = ctx.board;
+pub(crate) fn transform_fp_shapes_to_poly_set(board: &Board, footprint: &Footprint, buffer: &mut ShapePolySet, layer: PcbLayerId, error: i32, error_loc: ErrorLoc) {
     for item in &footprint.drawings {
         if footprint.private_layers.contains(item.layer()) {
             continue;
@@ -139,12 +139,12 @@ pub fn convert_brd_layer_to_polygonal_contours(ctx: &PlotBoard, layer: PcbLayerI
             BoardTrack::Track(track) => track.is_on_layer(layer),
         };
         if on_layer {
-            track_to_polygon(ctx, track, outlines, layer, 0, max_error, ErrorLoc::Inside);
+            track_to_polygon(board, track, outlines, layer, 0, max_error, ErrorLoc::Inside);
         }
     }
     for (fp_index, footprint) in board.footprints.iter().enumerate() {
         transform_pads_to_poly_set(ctx, fp_index, outlines, layer, 0, max_error, ErrorLoc::Inside);
-        transform_fp_shapes_to_poly_set(ctx, footprint, outlines, layer, max_error, ErrorLoc::Inside);
+        transform_fp_shapes_to_poly_set(board, footprint, outlines, layer, max_error, ErrorLoc::Inside);
         for zone in &footprint.zones {
             if zone.layers.contains(layer) {
                 outlines.append_set(&zone.fill_poly_set(layer));

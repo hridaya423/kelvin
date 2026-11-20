@@ -1,0 +1,73 @@
+// Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportStep for the OpenCASCADE formats) and pcbnew/exporters/step/exporter_step.cpp (Export).
+
+pub mod collect;
+pub mod colors;
+pub mod mesh;
+pub mod model;
+pub mod zplace;
+
+use std::fs;
+
+use crate::jobs::{Export3dFormat, ExportPcb3d};
+use crate::pcb::connectivity::ConnectivityData;
+use crate::project::Project;
+
+use super::jobs::{ensure_path_exists, full_output_path, get_board, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
+use super::vrml::loaded_board;
+use super::{Reporter, Severity};
+
+fn default_extension(format: Export3dFormat) -> &'static str {
+    match format {
+        Export3dFormat::Step => "step",
+        Export3dFormat::Stpz => "stpz",
+        Export3dFormat::Brep => "brep",
+        Export3dFormat::Xao => "xao",
+        Export3dFormat::Glb => "glb",
+        Export3dFormat::Ply => "ply",
+        Export3dFormat::Stl => "stl",
+        Export3dFormat::U3d => "u3d",
+        _ => "pdf",
+    }
+}
+
+pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
+    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let mut base = job.base.clone();
+    if base.output_path.is_empty() {
+        base.working_output_path = format!("{}.{}", board_file.name(), default_extension(job.format));
+    }
+    let out_path = full_output_path(&base);
+    if !ensure_path_exists(&out_path, true) {
+        reporter.report("Failed to create output directory\n", Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
+    let (board, connectivity): (_, ConnectivityData) = loaded_board(&board, project.as_ref().map(|project| &project.file));
+    let built = match collect::build_board_3d_shapes(&board, &connectivity, job, &board_file.name()) {
+        Ok(built) => built,
+        Err(error) => {
+            reporter.report(format!("{}\n", error.message), Severity::Error);
+            return ERR_UNKNOWN;
+        }
+    };
+    for warning in &built.warnings {
+        reporter.report(warning.clone(), Severity::Warning);
+    }
+    let origin = collect::origin_for(&board, job);
+    let bytes = match write_format(job.format, &built.bodies, origin, &board_file.name()) {
+        Ok(bytes) => bytes,
+        Err(message) => {
+            reporter.report(format!("{message}\n"), Severity::Error);
+            return ERR_UNKNOWN;
+        }
+    };
+    if fs::write(&out_path, bytes).is_err() {
+        reporter.report(format!("Could not write {}\n", out_path.to_string_lossy()), Severity::Error);
+        return ERR_UNKNOWN;
+    }
+    OK
+}
+
+fn write_format(format: Export3dFormat, _bodies: &[model::Body], _origin: crate::geom::V2, _name: &str) -> Result<Vec<u8>, String> {
+    Err(format!("{} is not ported to Kelvin's 3D export", default_extension(format)))
+}

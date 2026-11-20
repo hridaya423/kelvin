@@ -121,9 +121,9 @@ fn generate_layer_poly(out: &mut BoardPlotter, ctx: &PlotBoard, layer: PcbLayerI
                 continue;
             }
             if inflate != 0 {
-                track_to_polygon(ctx, track, &mut exact_polys, layer, clearance, max_error, ErrorLoc::Outside);
+                track_to_polygon(board, track, &mut exact_polys, layer, clearance, max_error, ErrorLoc::Outside);
             }
-            track_to_polygon(ctx, track, &mut result, layer, clearance + inflate, max_error, ErrorLoc::Outside);
+            track_to_polygon(board, track, &mut result, layer, clearance + inflate, max_error, ErrorLoc::Outside);
         }
         for item in &board.drawings {
             if !item.layer_set().contains(layer) {

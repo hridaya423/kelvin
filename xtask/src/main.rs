@@ -57,6 +57,7 @@ mod font;
 mod pcb_edit;
 mod pns;
 mod model3d;
+mod model3d_export;
 mod hyperlynx;
 mod idf;
 mod step;

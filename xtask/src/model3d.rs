@@ -216,7 +216,7 @@ fn project_vrml_names(text: &str) -> Vec<String> {
     names
 }
 
-fn run_with_timeout(command: &mut Command) -> Option<i32> {
+pub(crate) fn run_with_timeout(command: &mut Command) -> Option<i32> {
     let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     let started = Instant::now();
     loop {
@@ -618,6 +618,9 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         [format] => (*format, None),
         [format, filter, ..] => (*format, Some(*filter)),
     };
+    if crate::model3d_export::FORMATS.iter().any(|(name, _, _)| *name == format) {
+        return crate::model3d_export::compare(format, filter);
+    }
     let Some(&(_, models, options)) = FORMATS.iter().find(|(name, _, _)| *name == format) else {
         let names: Vec<&str> = FORMATS.iter().map(|(name, _, _)| *name).collect();
         eprintln!("model3d-compare: the formats are: {}", names.join(", "));

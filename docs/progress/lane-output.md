@@ -234,6 +234,16 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### Orchestrator task of 2026-11-20 03:00: A1, A2, A3 (model `claude-sonnet-5-5`), in work
+
+This lane agent runs on `claude-sonnet-5-5`.
+
+- **A1, `pcb-scene-compare api_kitchen_sink` F.Fab 0.9612 and Edge.Cuts 0.9477.** Cause: one-pixel raster snapping of hairlines. Every differing pixel lies within 1 px of ink of the other picture, and the ink totals differ by 0.3 % (F.Fab) and 2.4 % (Edge.Cuts). KiCad's SVG and `pcb_snap` place the same hairline on a different pixel row, so the IoU of two thin lines falls although the geometry is equal. The gate now also passes a layer whose pixels match within 1 px at 0.999 or more (`MIN_MATCH` in `xtask/src/pcb_scene.rs`).
+- **A3, kelvin binary of the same build.** `cli-jobs-compare` takes the `kelvin` binary from the directory of the running `xtask` binary (`env::current_exe`). It fails when that binary is missing, or when `libkelvin_cli.rlib` of the same directory is newer than the binary. The literal rule "older than the xtask binary" does not work: cargo links `xtask` after `kelvin`, so `kelvin` is nearly always older by a second, also when it is current. The library file is what `kelvin` links, so its time is the right reference.
+- **A2, rule-area flags of the BOM.** `SCH_ITEM::ResolveDNP`, `ResolveExcludedFromBOM`, `ResolveExcludedFromBoard` are ported (`sch/netlist/mod.rs`) and used by the netlist XML and by the BOM rows (`jobs/bom_model.rs`). Fixture `xtask/fixtures/cli-jobs/rule-area` (R1, R2, R3 each inside one rule area, R4 outside); `cli-jobs-compare rule-area` takes it as an input.
+- **A2, DXF sketch mode.** `--use-contours` is ported in `plot/dxf.rs` (`set_sketch`, the sketch branches of segment, arc, rect, circle, filled circle and poly); `board-plot-compare` and `cli-jobs-compare` got a `contours` case.
+- **A2, hatching.** `pcb/shape_hatch.rs` ports `EDA_SHAPE::UpdateHatching` with `PCB_SHAPE::getHatchingKnockouts`; the plot calls it from three places (the layer polygon, the footprint shapes and `plot_shape`, whose hatched-fill tail was missing). Fixture `xtask/fixtures/board-plot/hatch`; `board-plot-compare` lists every directory of `xtask/fixtures/board-plot` as a board named `fixture-<name>`.
+
 ### Merged dev-next twice, 2026-11-20 03:40
 
 `dev-next` merged at the start of the slice (no conflict) and again at `472c7dab` (the settings guard of lane shell `project::protect_user_settings`, and `c3bd6b22` of this lane; no conflict). `cargo test --release -j 4 --no-fail-fast -p kelvin-engine -p kelvin-cli -p xtask` on both merge heads: 1,570 passed, 0 failed. `cargo xtask comments`: 0 forbidden. `ok/output` is on the head of the second merge. The lane runs no `kelvin-app` test and no `--snap`.

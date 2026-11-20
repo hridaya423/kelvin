@@ -24,7 +24,7 @@ use super::brditems::{metadata, BrdItemsPlotter};
 use super::brditems_text::poly_set;
 use super::stroke::stroke;
 
-fn shape_solder_mask_expansion(shape: &Shape, board: &Board) -> i32 {
+pub(crate) fn shape_solder_mask_expansion(shape: &Shape, board: &Board) -> i32 {
     let mut margin = shape.local_solder_mask_margin.unwrap_or(board.design.solder_mask_expansion);
     if margin < 0 && !shape.base.is_solid_fill() {
         margin = margin.max(-shape.base.width() / 2);

@@ -9,24 +9,24 @@ The orchestrator uses this file to brief port streams and to report progress. Th
 The count of rows misleads: a property row and the interactive router are one row each. Since 2026-11-18 each row of the files `parity/01` to `parity/13` has a size and a surface, and `cargo xtask parity <date>` computes the table below from the row files and writes it here.
 
 <!-- weighted:begin -->
-State of the row files on 2026-11-19, computed by `cargo xtask parity 2026-11-19`.
+State of the row files on 2026-11-20, computed by `cargo xtask parity 2026-11-20`.
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1488 | 3181 | 58.2 % | 69.0 % | 67.3 % |
-| app | 811 | 1959 | 17.9 % | 36.1 % | 25.4 % |
-| **both** | 2299 | 5140 | 42.8 % | 56.5 % | 52.5 % |
+| engine | 1486 | 3179 | 58.6 % | 69.5 % | 67.6 % |
+| app | 813 | 1961 | 21.2 % | 37.9 % | 27.8 % |
+| **both** | 2299 | 5140 | 44.3 % | 57.4 % | 53.5 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 35.7 % | 57.1 % | 35.7 % |
-| Actions: PCB editor and footprint editor | 353 | 590 | 21.2 % | 35.8 % | 24.4 % |
-| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 35.0 % | 58.5 % | 46.9 % |
+| Actions: PCB editor and footprint editor | 353 | 590 | 23.6 % | 37.2 % | 26.1 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 50.7 % | 66.6 % | 54.0 % |
 | Actions: shared framework | 189 | 218 | 16.5 % | 24.1 % | 15.9 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 75.4 % | 78.4 % | 73.4 % |
 | Design rule checks | 186 | 275 | 73.8 % | 85.1 % | 79.0 % |
 | Electrical rule checks | 79 | 135 | 88.9 % | 94.4 % | 91.1 % |
-| File formats, importers, exporters, plotters, netlists | 96 | 694 | 48.6 % | 63.3 % | 51.0 % |
+| File formats, importers, exporters, plotters, netlists | 96 | 694 | 49.7 % | 65.1 % | 52.1 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 98.3 % | 99.2 % | 98.3 % |
 | Dialogs and panels | 258 | 763 | 15.7 % | 23.9 % | 18.6 % |

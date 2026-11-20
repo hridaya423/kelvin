@@ -23,7 +23,7 @@ use truck_topology::compress::{CompressedEdgeIndex, CompressedShell};
 
 use super::sg::{calc_triangle_normals, Appearance, FaceSet, Link, Scene, Shape, Transform};
 use assembly::{apply, Placements};
-use clamp::clamp_surface;
+use clamp::{clamp_curve, clamp_surface};
 use colours::{Colours, Rgb};
 use fill::fill;
 use guard::Guard;
@@ -146,6 +146,12 @@ fn finite(point: Point3) -> bool {
     point.x.is_finite() && point.y.is_finite() && point.z.is_finite()
 }
 
+fn clamp_edges(shell: &mut Compressed) {
+    for edge in &mut shell.edges {
+        clamp_curve(&mut edge.curve);
+    }
+}
+
 fn check_finite(shell: &Compressed) -> Result<(), StepError> {
     if !shell.vertices.iter().all(|vertex| finite(*vertex)) {
         return Err(StepError::NonFinite);
@@ -241,7 +247,8 @@ fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHol
 fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &Guard, shell_id: u64, shell: &ShellHolder, scale: f64, meshes: &mut Meshes) -> Result<(), StepError> {
     let kept = shell.cfs_faces.iter().filter(|entry| !face_entity(table, entry).is_some_and(|face| guard.drops(face))).cloned().collect();
     let shell = &ShellHolder { label: shell.label.clone(), cfs_faces: kept };
-    let Ok(whole) = table.to_compressed_shell(shell) else { return Ok(()) };
+    let Ok(mut whole) = table.to_compressed_shell(shell) else { return Ok(()) };
+    clamp_edges(&mut whole);
     check_finite(&whole)?;
     let tolerance = tolerance(&whole);
     let both_sides = !colours.is_solid(shell_id);
@@ -252,6 +259,7 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         if piece.faces.len() != 1 {
             continue;
         }
+        clamp_edges(&mut piece);
         clamp_surface(&mut piece.faces[0].surface);
         let (corners, triangles) = if boundary_projects_onto_surface(&piece, tolerance, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE) {
             let polygon = piece.robust_triangulation(tolerance).to_polygon();

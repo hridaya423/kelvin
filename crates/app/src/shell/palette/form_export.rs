@@ -79,6 +79,7 @@ impl Form {
             changed: None,
             import: None,
             table: None,
+            creating: None,
             cursor: None,
             export: Some(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None }),
         };

@@ -430,6 +430,30 @@ pub fn scene(s: &mut State, name: &str) {
                 menu.open = menu.rows.iter().position(|r| matches!(r, crate::shell::palette::menu::Row::Submenu { .. }));
             }
         }
+        "tree-select" | "tree-jobs" | "tree-editor" => {
+            s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
+            let find = |s: &State, ext: &str| s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| r.item.path.extension().is_some_and(|e| e == ext)).map(|r| r.item.path.clone()));
+            let ctrl = rune::Mods { cmd: true, ctrl: true, ..Default::default() };
+            match name {
+                "tree-select" => {
+                    for (ext, mods) in [("txt", rune::Mods::default()), ("csv", ctrl)] {
+                        if let Some(path) = find(s, ext) {
+                            files::press(s, &path, mods);
+                        }
+                    }
+                    if let Some(path) = find(s, "csv") {
+                        files::context_menu(s, &path, [560.0, 280.0]);
+                    }
+                }
+                "tree-jobs" => {
+                    if let Some(path) = find(s, "kicad_jobset") {
+                        files::press(s, &path, rune::Mods::default());
+                        files::context_menu(s, &path, [560.0, 280.0]);
+                    }
+                }
+                _ => s.manager.prompt = find(s, "txt").map(|file| Prompt::ChooseEditor { files: vec![file] }),
+            }
+        }
         "tree-menu" | "tree-rename" | "tree-folder" => {
             s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
             let wanted = |kind| if name == "tree-folder" { kind == kelvin_engine::project::tree::FileKind::Directory } else { tree_ops::can_change(kind) };

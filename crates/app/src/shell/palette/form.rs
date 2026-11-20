@@ -840,6 +840,7 @@ fn report_panel(form: &Form, c: &Colors) -> Option<El> {
 }
 
 const DIALOG_MESSAGES_H: f32 = 120.0;
+const REPORT_CHROME_H: f32 = 56.0;
 
 fn footer(form: &Form, c: &Colors) -> El {
     let (words, color) = match &form.outcome {
@@ -889,6 +890,7 @@ fn footer(form: &Form, c: &Colors) -> El {
 
 pub fn view(s: &State, form: &Form, room: f32) -> El {
     let c = &s.theme.c;
+    let room = if form.dialog.is_some_and(|d| !d.report.is_empty()) { room - DIALOG_MESSAGES_H - REPORT_CHROME_H } else { room };
     let header = row()
         .h(44.0)
         .px(12.0)

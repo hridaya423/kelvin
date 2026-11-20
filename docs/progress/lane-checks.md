@@ -6,6 +6,10 @@ Branch `t3/lane-checks-continuation` (continues `t3/port-checks-lane`). Build di
 
 Newest first.
 
+### 2026-11-20 11:30, round 17 slice: time-domain length constraints (model `claude-sonnet-5-5`)
+
+(a) drc-misc: the `length` provider measures `totalDelay` for time-domain constraints (`checkLengths`, `checkSkews`), with TIME messages in ps and the net class of each item for the tuning profile. Fixtures `time-domain` and `time-domain-violations` equal (length 2/2, skew 1/1). Gates (release): `drc-rules` 29 fixtures equal; `drc-compare` 301 equal, 0 different, 6 without an oracle, 0 errors; engine tests 1,655 pass, 0 failed; `cargo xtask comments` 0 forbidden; reference tree clean. Next: the other open rows of `06-drc.md` (DRC marker items, length report, interactive courtyard clearance) and `07-erc.md`.
+
 ### 2026-11-20 09:30, round 17 continued (model `claude-sonnet-5-5`)
 
 Heads: `ok/checks` at `372e7842` (check on engine, render, app, cli and xtask; tests: engine 1,555, app 152, render, cli and xtask pass, 0 failed; `cargo xtask comments` 0 forbidden; reference tree clean). Gates (release): `drc-compare` 301 equal, 0 different, 6 without an oracle, 0 errors; `drc-rules` 27 fixtures equal; `cli-jobs-compare "pcb drc"` 73 cases: 55 equal, 17 equal apart from the order, 1 different (the zone filler digit), 0 not run.

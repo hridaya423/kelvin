@@ -608,6 +608,7 @@ impl Engine {
         Ok(RouteStep {
             applied,
             routing: status.routing,
+            corner_mode: route_steps::corner_mode_name(status.corner_mode),
             nets,
             layer: self.design.pcb().layer_name(status.active_layer).to_string(),
             start: [status.start.x, status.start.y],

@@ -7,6 +7,7 @@ mod board;
 mod clarify;
 mod draw;
 mod pair_card;
+mod via_card;
 mod size_card;
 mod zone_card;
 mod edit;
@@ -85,6 +86,7 @@ pub struct Tools {
     zone_net: Option<i32>,
     sizes: Option<size_card::SizeCard>,
     pair_card: bool,
+    via_card: Option<&'static str>,
     pub select: select::Select,
     router_mode: route::Mode,
     camera: Option<(usize, [f64; 2], f64)>,
@@ -143,6 +145,9 @@ pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
         select::secondary(s, [e.x, e.y]);
         let at = e.window();
         super::palette::menu::open(s, [at.x, at.y]);
+    } else if routing_tool(s) {
+        let at = e.window();
+        super::palette::menu::open(s, [at.x, at.y]);
     }
 }
 
@@ -191,6 +196,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if pair_card::on_key(s, ev, tx) {
+        return true;
+    }
+    if via_card::on_key(s, ev, tx) {
         return true;
     }
     if s.tools.select.clarify.is_some() {
@@ -347,6 +355,14 @@ pub fn routing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if r.routing())
 }
 
+pub fn routing_now(s: &State) -> bool {
+    route::routing_now(s)
+}
+
+pub fn route_corner_mode(s: &State) -> Option<String> {
+    route::corner_mode(s)
+}
+
 pub fn routing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Route(_)))
 }
@@ -428,11 +444,17 @@ pub fn layer(s: &State) -> Vec<El> {
         out.extend(size_card::view(s, card));
     }
     out.extend(pair_card::view(s));
+    out.extend(via_card::view(s));
     out
 }
 
 pub fn sizes_scene(s: &mut State, kind: &str) {
     size_card::scene(s, kind);
+}
+
+pub fn via_scene(s: &mut State) {
+    route_scene(s, "head");
+    via_card::open(s, "through");
 }
 
 pub fn pair_scene(s: &mut State, kind: &str) {

@@ -36,6 +36,7 @@ use prost_types::Any;
 
 mod common_script;
 mod expected;
+mod geometry_script;
 
 use expected::{deserialized, footprint_without_render_caches, without_render_caches};
 
@@ -210,6 +211,8 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         run_script(&mut tally, &mut client, &name, &snapshot, board_uuid, &token);
         common_script::run_read_only(&mut tally, &mut client, &name, &snapshot, &token);
         common_script::run_board_settings(&mut tally, &mut client, &name, &snapshot, &token);
+        let geometry = with_server(&shared, |api| geometry_script::expectations(&api.engine, &snapshot, &token));
+        geometry_script::send(&mut tally, &mut client, &name, geometry);
         common_script::run_stackup(&mut tally, &mut client, &name, &snapshot, &token);
         common_script::run_set_variables(&mut tally, &name, &copy, &set_variables_scratch);
         eprintln!("{name}: commit script at {:.1} s", started.elapsed().as_secs_f64());

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp, with the document checks of common/api/api_handler_editor.cpp.
 
 mod commit;
+mod geometry;
 mod info;
 mod items;
 mod stackup;
@@ -36,9 +37,6 @@ const NOT_PORTED: &[&str] = &[
     "kiapi.board.commands.GetEmbeddedFiles",
     "kiapi.board.commands.AddEmbeddedFiles",
     "kiapi.board.commands.SetEmbeddedFiles",
-    "kiapi.common.commands.GetBoundingBox",
-    "kiapi.board.commands.GetPadShapeAsPolygon",
-    "kiapi.board.commands.CheckPadstackPresenceOnLayers",
     "kiapi.common.commands.SetTitleBlockInfo",
     "kiapi.board.commands.SetBoardOrigin",
     "kiapi.board.commands.InteractiveMoveItems",
@@ -90,6 +88,9 @@ impl PcbHandler {
             "kiapi.common.commands.GetItems" => run(request, |_, request| self.handle_get_items(engine, &request)),
             "kiapi.common.commands.GetItemsById" => run(request, |_, request| self.handle_get_items_by_id(engine, &request)),
             "kiapi.common.commands.GetTitleBlockInfo" => run(request, |_, request| self.handle_get_title_block_info(engine, &request)),
+            "kiapi.common.commands.GetBoundingBox" => run(request, |_, request| self.handle_get_bounding_box(engine, &request)),
+            "kiapi.board.commands.GetPadShapeAsPolygon" => run(request, |_, request| self.handle_get_pad_shape_as_polygon(engine, &request)),
+            "kiapi.board.commands.CheckPadstackPresenceOnLayers" => run(request, |_, request| self.handle_check_padstack_presence(engine, &request)),
             "kiapi.board.commands.GetBoardStackup" => run(request, |_, request: bc::GetBoardStackup| self.handle_get_stackup(engine, &request)),
             "kiapi.board.commands.GetGraphicsDefaults" => run(request, |_, request: bc::GetGraphicsDefaults| self.handle_get_graphics_defaults(engine, &request)),
             "kiapi.common.commands.ExpandTextVariables" => run(request, |_, request| self.handle_expand_text_variables(engine, &request)),

@@ -242,7 +242,7 @@ impl ExprBoard<'_> {
         self.footprint_bbox(index, false).center()
     }
 
-    fn footprint_bbox(&self, index: usize, include_text: bool) -> Box2I {
+    pub fn footprint_bbox(&self, index: usize, include_text: bool) -> Box2I {
         let board = self.board;
         let fp = &board.footprints[index];
         let mut bbox = Box2I::new(fp.pos, V2L::new(0, 0));

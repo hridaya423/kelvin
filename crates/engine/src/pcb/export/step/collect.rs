@@ -375,7 +375,7 @@ impl Collector<'_> {
                     continue;
                 }
                 let mut polygons = ShapePolySet::new();
-                transform_circle_to_polygon(&mut polygons, via.pos, via.width(layer) / 2, max_error, ErrorLoc::Inside);
+                transform_circle_to_polygon(&mut polygons, via.pos, via.effective_shape(layer, true, board).radius(), max_error, ErrorLoc::Inside);
                 self.shapes(layer, net).append_set(&polygons);
                 self.holes(layer).append_set(&hole_poly);
             }

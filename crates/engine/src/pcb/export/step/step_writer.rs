@@ -308,7 +308,7 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
         writer.add(&format!("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({}),#{context})", styles.iter().map(|s| format!("#{s}")).collect::<Vec<_>>().join(",")));
         children.push((body.name.clone(), made, items));
     }
-    let root = product(&mut writer, names.product_name, Vec::new(), false);
+    let root = product(&mut writer, &format!("{} 1", names.product_name), Vec::new(), false);
     for (index, (name, child, _)) in children.iter().enumerate() {
         let usage = writer.add(&format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{0}','{1}','{1}',#{2},#{3},$)", index + 1, quote(name), root.definition, child.definition));
         let shape = writer.add(&format!("PRODUCT_DEFINITION_SHAPE('','',#{usage})"));
@@ -323,4 +323,11 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
         quote(generator)
     );
     format!("{header}{}ENDSEC;\nEND-ISO-10303-21;\n", writer.text).into_bytes()
+}
+
+pub fn gzip(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(bytes).expect("a vector accepts bytes");
+    encoder.finish().expect("a vector accepts bytes")
 }

@@ -33,7 +33,9 @@ pub(crate) const FORMATS: &[(&str, &str, &str, &[&str])] = &[
     ("ply", "ply", "ply", &[]),
     ("ply-layers", "ply", "ply", BOARD_LAYERS),
     ("step", "step", "step", &[]),
+    ("step-layers", "step", "step", BOARD_LAYERS),
     ("stpz", "stpz", "stpz", &[]),
+    ("step-models", "step", "step", &[]),
     ("brep", "brep", "brep", &[]),
     ("xao", "xao", "xao", &[]),
     ("u3d", "u3d", "u3d", &[]),
@@ -364,12 +366,91 @@ fn read_glb(bytes: &[u8]) -> Result<Vec<Piece>, String> {
     Ok(merged.into_iter().map(|(_, piece)| piece).collect())
 }
 
+fn inflate_gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    if bytes.get(..2) != Some(&[0x1f, 0x8b]) {
+        return Ok(bytes.to_vec());
+    }
+    let flags = bytes[3];
+    let mut at = 10;
+    if flags & 4 != 0 {
+        at += 2 + usize::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]));
+    }
+    for bit in [8, 16] {
+        if flags & bit != 0 {
+            while bytes[at] != 0 {
+                at += 1;
+            }
+            at += 1;
+        }
+    }
+    if flags & 2 != 0 {
+        at += 2;
+    }
+    miniz_oxide::inflate::decompress_to_vec(&bytes[at..bytes.len() - 8]).map_err(|error| format!("gzip: {error:?}"))
+}
+
+fn step_products(text: &str) -> Vec<String> {
+    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut names = Vec::new();
+    let mut rest = flat.as_str();
+    while let Some(at) = rest.find("= PRODUCT('").or_else(|| rest.find("=PRODUCT('")) {
+        let after = &rest[at..];
+        let start = after.find(''').expect("a quote") + 1;
+        let end = after[start..].find("','").map_or(0, |e| e) + start;
+        names.push(after[start..end].to_string());
+        rest = &after[end..];
+    }
+    names
+}
+
+fn step_colours(text: &str) -> Vec<[f64; 3]> {
+    let mut colours: Vec<[f64; 3]> = Vec::new();
+    for part in text.split("COLOUR_RGB('',").skip(1) {
+        let numbers: Vec<f64> = part.split(')').next().unwrap_or("").split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        if let [r, g, b] = numbers[..] {
+            if !colours.iter().any(|c| (c[0] - r).abs() < 0.005 && (c[1] - g).abs() < 0.005 && (c[2] - b).abs() < 0.005) {
+                colours.push([r, g, b]);
+            }
+        }
+    }
+    colours.sort_by(f64_triplet_order);
+    colours
+}
+
+fn f64_triplet_order(a: &[f64; 3], b: &[f64; 3]) -> std::cmp::Ordering {
+    a.iter().zip(b).map(|(x, y)| x.total_cmp(y)).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal)
+}
+
+fn read_step(bytes: &[u8], scratch: &Path) -> Result<Vec<Piece>, String> {
+    let text = String::from_utf8_lossy(&inflate_gzip(bytes)?).into_owned();
+    fs::write(scratch, &text).map_err(|error| error.to_string())?;
+    let scene = kelvin_engine::pcb::model3d::step::load_step(scratch).map_err(|error| format!("the STEP loader: {error:?}"))?;
+    let model = scene.get_model().ok_or("the STEP file has no meshes")?;
+    let mut triangles = Vec::new();
+    for mesh in &model.meshes {
+        for face in mesh.face_idx.chunks_exact(3) {
+            let point = |i: u32| mesh.positions[i as usize].map(f64::from);
+            triangles.push([point(face[0]), point(face[1]), point(face[2])]);
+        }
+    }
+    Ok(vec![Piece { name: "step".into(), colour: None, mixed_colours: false, triangles }])
+}
+
+fn step_meta(path: &Path) -> Result<(Vec<String>, Vec<[f64; 3]>), String> {
+    let bytes = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let text = String::from_utf8_lossy(&inflate_gzip(&bytes)?).into_owned();
+    let mut names = step_products(&text);
+    names.sort();
+    Ok((names, step_colours(&text)))
+}
+
 fn read_pieces(format: &str, path: &Path) -> Result<Vec<Piece>, String> {
     let bytes = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     match format {
         "glb" => read_glb(&bytes),
         "stl" => read_stl(&bytes),
         "ply" => read_ply(&bytes),
+        "step" | "stpz" => read_step(&bytes, &path.with_extension("scratch.step")),
         other => Err(format!("{other} has no reader in the gate yet")),
     }
 }
@@ -471,7 +552,21 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
                 continue;
             }
         };
-        let differences = compare_pieces(format, &expected, &actual);
+        let mut differences = compare_pieces(format, &expected, &actual);
+        if matches!(format, "step" | "stpz") {
+            match (step_meta(&expected_path), step_meta(&actual_path)) {
+                (Ok((expected_names, expected_colours)), Ok((actual_names, actual_colours))) => {
+                    if expected_names != actual_names {
+                        differences.push(format!("product names {expected_names:?} in KiCad and {actual_names:?} in Kelvin"));
+                    }
+                    let missing = |from: &[[f64; 3]], into: &[[f64; 3]]| from.iter().filter(|c| !into.iter().any(|d| (0..3).all(|i| (c[i] - d[i]).abs() < 0.01))).count();
+                    if missing(&expected_colours, &actual_colours) > 0 || missing(&actual_colours, &expected_colours) > 0 {
+                        differences.push(format!("colours {expected_colours:?} in KiCad and {actual_colours:?} in Kelvin"));
+                    }
+                }
+                (Err(error), _) | (_, Err(error)) => differences.push(error),
+            }
+        }
         let total = stats(&expected.iter().flat_map(|piece| piece.triangles.iter().copied()).collect::<Vec<_>>());
         let ours = stats(&actual.iter().flat_map(|piece| piece.triangles.iter().copied()).collect::<Vec<_>>());
         if differences.is_empty() {

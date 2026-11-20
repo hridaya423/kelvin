@@ -6,6 +6,11 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-20 14:10, layer and font pickers, Delete Items
+
+- Round 28 fault: "By layer", "Layer" and "Font" of Edit Text and Graphic Properties are pickers now (swatch and board layer name, type to narrow, "No change" or "Any layer" first). The other value fields there were checked: bold, italic, keep upright and visible are choices (Leave unchanged, Yes, No); lengths are number fields. Judged `D:/kelvin/snaps/globaledit/pk2-edit-text-graphics.png`.
+- New: Delete Items (engine command `board.delete_items`, dialog). Judged `D:/kelvin/snaps/globaledit/pk-delete-items.png`. Details: `docs/progress/dialogs-pcb.md`, slice 4. Tests: engine delete test, app 166 pass.
+
 ### 2026-11-20 13:05, round 27 scenes
 
 - Add Row and Add Existing set `LibraryTables.reveal` in the state functions (`library_tables_add`, `library_tables_add_existing`); `poll` takes the flag and sends the scroll and the caret (`reveal_library_row`), so the click, the palette command, the key and the scene get it. The click handlers of the view are plain again. Judged: `D:/kelvin/snaps/libtables4/lt-symbol-libraries-bad-row.png` (row 224 in view, caret in its Nickname cell).

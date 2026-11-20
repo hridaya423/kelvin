@@ -330,6 +330,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_draw::ADD_BEZIER,
     pcb_text::ADD_TEXT,
     super::pcb_global_edit::EDIT_TEXT_AND_GRAPHICS,
+    super::pcb_global_delete::DELETE_ITEMS,
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
     pcb_track::ADD_TRACK,

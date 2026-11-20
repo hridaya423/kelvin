@@ -1014,3 +1014,42 @@ fn edit_text_and_graphics_sets_values_by_scope_and_filter_and_falls_back_to_the_
     assert_eq!(size_of(&engine, 1), (V2::new(1_000_000, 1_000_000), 150_000), "fab defaults of the board setup");
     assert_eq!(width_of(&engine), 100_000);
 }
+
+#[test]
+fn delete_items_removes_by_kind_state_and_layer() {
+    let line = |layer: &str, locked: &str, uuid: &str| format!("(gr_line (start 0 0) (end 5 0) (stroke (width 0.1) (type solid)) (layer \"{layer}\") {locked} (uuid \"cccccccc-0000-4000-8000-0000000000{uuid}\"))");
+    let text = "(gr_text \"A\" (at 0 0) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-000000000041\") (effects (font (size 1 1) (thickness 0.15))))";
+    let build = || {
+        let mut engine = board("global-delete", &footprint(""));
+        for item in [track(), line("F.SilkS", "", "42"), line("F.SilkS", "(locked yes)", "43"), line("B.SilkS", "", "44"), line("Edge.Cuts", "", "45"), text.to_string()] {
+            engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": item }))]).unwrap();
+        }
+        engine
+    };
+    let counts = |engine: &Engine| {
+        let board = engine.design().pcb();
+        (board.drawings.len(), board.tracks.len(), board.footprints.len())
+    };
+    let run = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board.delete_items", args)]).unwrap();
+    let mut engine = build();
+    assert_eq!(counts(&engine), (5, 1, 1));
+    run(&mut engine, json!({}));
+    assert_eq!(counts(&engine), (5, 1, 1), "nothing is chosen");
+    run(&mut engine, json!({ "graphics": true }));
+    assert_eq!(counts(&engine), (3, 1, 1), "the unlocked graphics go; the locked one, the board edge and the text stay");
+    run(&mut engine, json!({ "graphics": true, "locked_graphics": true, "board_edges": true }));
+    assert_eq!(counts(&engine), (1, 1, 1), "only the text is left");
+    let mut engine = build();
+    run(&mut engine, json!({ "graphics": true, "layer": "B.SilkS" }));
+    assert_eq!(counts(&engine), (4, 1, 1), "one layer");
+    run(&mut engine, json!({ "tracks": true, "footprints": true, "layer": "B.Cu" }));
+    assert_eq!(counts(&engine), (4, 1, 1), "the track and the footprint are on F.Cu");
+    run(&mut engine, json!({ "text": true, "graphics": true, "locked_graphics": true, "board_edges": true }));
+    assert_eq!(counts(&engine).0, 1, "every shape went and the text stays: graphics win over text, as in KiCad");
+    run(&mut engine, json!({ "tracks": true, "footprints": true }));
+    assert_eq!(counts(&engine), (1, 0, 0));
+    run(&mut engine, json!({ "all": true }));
+    assert_eq!(counts(&engine), (0, 0, 0));
+    engine.undo().unwrap();
+    assert_eq!(counts(&engine), (1, 0, 0));
+}

@@ -367,6 +367,10 @@ pub fn drawing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Draw(_)))
 }
 
+pub fn selected_zone(s: &State) -> Option<kelvin_engine::kiid::Kiid> {
+    draw::selected_zone(s)
+}
+
 pub fn draw_tool(s: &State) -> Option<&draw::Draw> {
     match &s.tools.active {
         Some(Active::Draw(d)) => Some(d),

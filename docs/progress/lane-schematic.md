@@ -346,6 +346,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+19:30: scratch and KiCad settings rules in force (merge of `dev` at `d833bd62` is in the head; `TMP` and `TEMP` are `C:/kelvin-build/tmp-schematic`, the gate script is `C:/kelvin-build/gate-schematic.sh`).
+
 Loop times in the debug profile (lane `schematic`, 2026-11-20): (1) first build and `cargo test -p kelvin-app simulator` from the seeded directory 240 s; (2) edit of one app file, `cargo build --bin kelvin-app` and `--snap` of two scenes: build 96 s (the merge had changed the engine, so the engine and its dependents rebuilt), snapshots 15 s; (3) the gate on the merged head: `cargo xtask comments` 19 s, `cargo te` 174 s (compile plus 105 s of tests), `cargo ti` 5 s, `cargo to` 114 s.
 
 For lane `views` and every lane that edits `crates/app/src/shell/mod.rs` (01:15): `State.canvases` has a sixth canvas, `PREVIEW` (index 5), for the preview in the symbol chooser; its slot exists only while the chooser shows a drawn symbol. `kelvin_render::library::symbol_preview` takes a fifth argument, a style closure for `SchRenderSettings` (the CLI passes `|_| {}`).

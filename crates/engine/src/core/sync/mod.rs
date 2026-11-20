@@ -4,6 +4,7 @@
 
 mod board_netlist_updater;
 mod exchange;
+mod exchange_footprints;
 mod similarity;
 mod updater_nets;
 mod updater_parameters;
@@ -36,6 +37,7 @@ use super::pcb_text::text_defaults;
 use super::sch_annotate::all_references;
 use super::CommandError;
 
+pub(super) use exchange_footprints::EXCHANGE_FOOTPRINTS;
 pub use board_netlist_updater::{ReportRow, Severity, UpdateOptions};
 use board_netlist_updater::Updater;
 

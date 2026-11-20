@@ -1073,6 +1073,8 @@ impl State {
             Action::EditTracksAndVias => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS),
             Action::EditTeardrops => crate::dialogs::open(self, &crate::dialogs::pcb::TEARDROPS),
             Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
+            Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
+            Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
@@ -1395,6 +1397,24 @@ fn zone_scene(s: &mut State, hatched: bool) {
     }
 }
 
+pub(crate) fn rule_area_scene(s: &mut State, placement: bool) {
+    s.set_view(View::Board);
+    let Some(at) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|f| f.pos)) else { return };
+    let corner = |dx: i32, dy: i32| json!([at.x + dx, at.y + dy]);
+    let points = json!([corner(-6_000_000, -6_000_000), corner(6_000_000, -6_000_000), corner(6_000_000, 6_000_000), corner(-6_000_000, 6_000_000)]);
+    s.engine_call(Call { command: "board.add_rule_area".into(), args: json!({ "layer": "F.Cu", "points": points, "name": "Keepout" }) });
+    let Some(area) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| board.zones.iter().rev().find(|zone| zone.is_rule_area).map(|zone| zone.uuid)) else { return };
+    s.set_selection(std::iter::once(area).collect());
+    s.zoom_to_selection(false);
+    s.item_action(model::ItemAction::RuleAreaProperties);
+    if let (true, Some(form)) = (placement, s.palette.form.as_mut()) {
+        form.choose("placement", "sheet");
+        let dialog = form.dialog.expect("a dialog form");
+        (dialog.changed)(form, "placement");
+        palette::form::check(s);
+    }
+}
+
 fn sch_dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     s.set_view(View::Schematic);
     fill_dialog(s, action, typed, switched);
@@ -1499,11 +1519,19 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("zone-properties", |s| zone_scene(s, false)),
     ("zone-properties-hatched", |s| zone_scene(s, true)),
+    ("rule-area-properties", |s| rule_area_scene(s, false)),
+    ("rule-area-properties-placement", |s| rule_area_scene(s, true)),
     ("board-footprint-properties", |s| {
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);
     }),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
+    ("update-footprints", |s| dialog_scene(s, Action::UpdateFootprints, &[], &[])),
+    ("update-footprints-report", |s| {
+        dialog_scene(s, Action::UpdateFootprints, &[], &[]);
+        palette::form::apply(s);
+    }),
+    ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
         s.show_footprint_editor();

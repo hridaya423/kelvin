@@ -58,7 +58,7 @@ impl Form {
                 Some(option) => {
                     match &option.ticked {
                         Some(ticked) => {
-                            let picks = option.values.iter().map(|value| Pick { value: value.clone(), label: value.clone(), color: s.doc.layers.iter().find(|layer| layer.name == *value).map(|layer| s.layer_color(layer.id)) }).collect();
+                            let picks = option.values.iter().map(|value| Pick { value: value.clone(), label: value.clone(), color: kelvin_engine::pcb::layer::PcbLayerId::name_to_layer(value).map(|layer| s.layer_color(super::super::LayerId(layer.0 as u8))) }).collect();
                             field.set_many(picks, ticked.clone());
                         }
                         None => field.set_choices(&option.values, option.chosen),

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
+use kelvin_engine::core::{ArgDef, ArgKind, Engine};
 use kelvin_engine::jobs::{ExportPcbDrill, ExportPcbPos, Job};
 use kelvin_engine::pcb::export::jobs::run as run_export_job;
 use kelvin_engine::pcb::plot::jobs::run as run_plot_job;
@@ -102,7 +102,7 @@ const POS_JOB: JobSpec = JobSpec {
     opens: false,
     report: "",
     file: false,
-    options: no_options,
+    options: position_options,
     verb: "Generate",
     placeholder: "Path of the directory to write",
     preview: position_preview,
@@ -133,6 +133,11 @@ const POSITION: ExportSpec = ExportSpec {
 
 fn no_options(_: &Engine) -> Vec<super::palette::form::JobOption> {
     Vec::new()
+}
+
+fn position_options(engine: &Engine) -> Vec<super::palette::form::JobOption> {
+    let variants = engine.design().board.as_ref().map(|(_, board)| board.variants.iter().map(|variant| variant.name.clone()).collect()).unwrap_or_default();
+    vec![super::palette::form::JobOption { arg: "variant", values: variants, chosen: None, follows: Vec::new(), ticked: None }]
 }
 
 fn board_of(engine: &Engine) -> Option<&Path> {

@@ -1447,7 +1447,7 @@ fn fill_dialog(s: &mut State, action: Action, typed: &[(&str, &str)], switched: 
             match &mut field.input {
                 palette::form::Input::Toggle(on) => *on = Some(true),
                 palette::form::Input::Choice(index) => *index = Some(1),
-                palette::form::Input::Text(_) => {}
+                palette::form::Input::Text(_) | palette::form::Input::Many(_) => {}
             }
             let dialog = form.dialog.expect("a dialog form");
             (dialog.changed)(form, name);

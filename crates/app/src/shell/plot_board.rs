@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
+use kelvin_engine::core::{ArgDef, ArgKind, Engine};
 use kelvin_engine::jobs::{ExportPcbDxf, ExportPcbGerbers, ExportPcbPdf, ExportPcbPs, ExportPcbSvg, Job};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::plot::jobs::run as run_plot_job;
@@ -18,15 +18,6 @@ use super::State;
 const ARGS: [ArgDef; 33] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["gerber", "post", "svg", "dxf", "pdf"]).default("\"gerber\""),
     ArgDef::new("layers", ArgKind::Texts, "").required(),
-    ArgDef::new("plot_drawing_sheet", ArgKind::Bool, "").default("false"),
-    ArgDef::new("subtract_solder_mask_from_silk", ArgKind::Bool, "Remove silkscreen from areas without soldermask").default("false"),
-    ArgDef::new("dnp", ArgKind::Text, "Hide or cross out do-not-populate footprints on the fabrication layers").values(&["show", "hide", "crossout"]).default("\"show\""),
-    ArgDef::new("sketch_pads_on_fab_layers", ArgKind::Bool, "Include pad outlines on F.Fab and B.Fab").default("false"),
-    ArgDef::new("plot_pad_numbers", ArgKind::Bool, "").default("false"),
-    ArgDef::new("check_zones", ArgKind::Bool, "").default("false"),
-    ArgDef::new("drill_shape", ArgKind::Text, "").values(&["none", "small", "full"]).default("\"full\""),
-    ArgDef::new("scale", ArgKind::Text, "").values(&["0", "1", "1.5", "2", "3"]).default("\"1\""),
-    ArgDef::new("use_drill_origin", ArgKind::Bool, "Use the drill and place file origin as the origin of the plotted files").default("false"),
     ArgDef::new("mirror", ArgKind::Bool, "").default("false"),
     ArgDef::new("negative", ArgKind::Bool, "").default("false"),
     ArgDef::new("black_and_white", ArgKind::Bool, "").default("false"),
@@ -34,8 +25,9 @@ const ARGS: [ArgDef; 33] = [
     ArgDef::new("include_netlist_attributes", ArgKind::Bool, "Netlist metadata and aperture attributes, to check connectivity in CAM tools").default("true"),
     ArgDef::new("use_protel_file_extension", ArgKind::Bool, "Use .GTL, .GBL and the like. The official extension is .gbr").default("false"),
     ArgDef::new("create_gerber_job_file", ArgKind::Bool, "A job file with the board and the list of the Gerber files").default("true"),
-    ArgDef::new("disable_aperture_macros", ArgKind::Bool, "Use only for broken Gerber viewers").default("false"),
-    ArgDef::new("gerber_precision", ArgKind::Text, "").values(&["5", "6"]).default("\"5\""),
+    ArgDef::new("drill_shape", ArgKind::Text, "").values(&["none", "small", "full"]).default("\"full\""),
+    ArgDef::new("scale", ArgKind::Text, "").values(&["0", "1", "1.5", "2", "3"]).default("\"1\""),
+    ArgDef::new("use_drill_origin", ArgKind::Bool, "Use the drill and place file origin as the origin of the plotted files").default("false"),
     ArgDef::new("svg_precision", ArgKind::Integer, "How many digits below 1 mm are exported. Choose 4 if you are not sure").default("4"),
     ArgDef::new("fit_page_to_board", ArgKind::Bool, "").default("false"),
     ArgDef::new("dxf_units", ArgKind::Text, "").values(&["in", "mm"]).default("\"in\""),
@@ -48,6 +40,14 @@ const ARGS: [ArgDef; 33] = [
     ArgDef::new("y_scale_factor", ArgKind::Number, "Global Y scale adjust for exact scale PostScript output").default("1.0"),
     ArgDef::new("track_width_correction", ArgKind::Number, "Compensates the size of tracks, pads and vias for exact width PostScript output").default("0.0"),
     ArgDef::new("force_a4", ArgKind::Bool, "").default("false"),
+    ArgDef::new("plot_drawing_sheet", ArgKind::Bool, "").default("false"),
+    ArgDef::new("subtract_solder_mask_from_silk", ArgKind::Bool, "Remove silkscreen from areas without soldermask").default("false"),
+    ArgDef::new("dnp", ArgKind::Text, "Hide or cross out do-not-populate footprints on the fabrication layers").values(&["show", "hide", "crossout"]).default("\"show\""),
+    ArgDef::new("sketch_pads_on_fab_layers", ArgKind::Bool, "Include pad outlines on F.Fab and B.Fab").default("false"),
+    ArgDef::new("plot_pad_numbers", ArgKind::Bool, "").default("false"),
+    ArgDef::new("check_zones", ArgKind::Bool, "").default("false"),
+    ArgDef::new("disable_aperture_macros", ArgKind::Bool, "Use only for broken Gerber viewers").default("false"),
+    ArgDef::new("gerber_precision", ArgKind::Text, "").values(&["5", "6"]).default("\"5\""),
     ArgDef::new("variant", ArgKind::Text, "None chosen plots the default variant."),
 ];
 
@@ -154,7 +154,7 @@ fn options(engine: &Engine) -> Vec<JobOption> {
     let ticked = layers.iter().map(|layer| board.plot_params.layer_selection.contains(*layer)).collect();
     let variants: Vec<String> = board.variants.iter().map(|variant| variant.name.clone()).collect();
     vec![
-        JobOption { arg: "layers", values: layers.iter().map(PcbLayerId::name).collect(), chosen: None, follows: Vec::new(), ticked: Some(ticked) },
+        JobOption { arg: "layers", values: layers.iter().map(|layer| layer.name()).collect(), chosen: None, follows: Vec::new(), ticked: Some(ticked) },
         JobOption { arg: "variant", values: variants, chosen: None, follows: Vec::new(), ticked: None },
     ]
 }

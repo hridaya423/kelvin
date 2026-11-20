@@ -51,7 +51,7 @@ fn item(key: String, label: &str, swatch: Option<Color>, on: bool, c: &Colors) -
         .label(label.to_owned())
         .motion(motion::FAST)
         .child(mark)
-        .children(swatch.map(|color| el().size(8.0, 8.0).radius(4.0).fill(color)))
+        .child(el().size(8.0, 8.0).radius(4.0).fill(swatch.unwrap_or(Color::TRANSPARENT)))
         .child(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
 }
 

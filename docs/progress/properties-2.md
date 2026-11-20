@@ -71,3 +71,8 @@ Gate numbers of slice 2 were not recorded on the branch. The checks lane records
 - `SCH_TEXT.Text Size`, `SCH_FIELD.Text Size`: `SetSchTextSize` makes the size square. Known change.
 - `SCH_SYMBOL.Reference` and `Unit`: a symbol with no instance for the sheet path gets one (`SetRef`, `SetUnitSelection`). The sweep loads a sheet alone, so this happens often. Known only when the saved text gains a `(path` line.
 - `SchShape Corner Radius`: counted as rejections.
+
+## Round 10 (2026-11-20)
+
+- `PCB_GROUP` has no Position property: KiCad masks Position X, Position Y and Layer for it (`pcb_group.cpp:543`). The accessor stays off; the test that expected it was removed. Rule: read the property mask of the class before adding an accessor.
+- `Position X` and `Position Y` rows done in `10-properties.md`. Number Box and Thermal Spoke Template wait for the pad edit mode of the footprint editor (lane board).

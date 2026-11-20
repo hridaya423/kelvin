@@ -96,6 +96,12 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
     }));
 }
 
+impl Move {
+    pub fn keeps_connections(&self) -> bool {
+        self.keep_connections
+    }
+}
+
 pub fn keep_connections(s: &mut State) {
     if let Some(Active::Move(m)) = &mut s.tools.active {
         m.keep_connections = true;

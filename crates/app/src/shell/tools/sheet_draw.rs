@@ -1418,14 +1418,15 @@ mod tests {
         let primitives = s.canvases[SHEET].scene.primitive_count();
         s.run(Action::DragKeep);
         assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Drag"));
         crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
-        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [101.0, 100.0], rune::Mods::default());
         assert_eq!(wires(&s), wires_before, "the preview does not change the design");
         crate::shell::tools::edit::cancel(&mut s);
         assert_eq!(s.canvases[SHEET].scene.primitive_count(), primitives, "cancel puts the scene back");
         s.run(Action::DragKeep);
         crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
-        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [101.0, 100.0], rune::Mods::default());
         crate::shell::tools::edit::commit(&mut s);
         let moved = items(&s).into_iter().find_map(|item| match item {
             SchItem::Symbol(other) if other.uuid == symbol.uuid => Some(other.position),

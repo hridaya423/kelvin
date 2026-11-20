@@ -233,3 +233,15 @@ The user's task:
 - Test: `update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_needs_the_new_identifier`; engine test `fields_with_user_fields_updates_the_named_fields_and_every_user_field`. Snapshots judged: `D:/kelvin/snaps/changesymbols/cs-update-symbols.png`, `cs-update-symbols-match.png`, `cs-change-symbols.png`.
 - Faults seen in the pictures: the options list is longer than the sheet, so the last options sit below the fold of the scroll well (the form scrolls; no cue shows it); the footer text wraps to two lines next to the two long buttons. Both come from the shared form and are not fixed here.
 
+## Slice 3i: Footprint Properties of the footprint editor (2026-11-20, 10:40, dialogs-pcb, task note)
+
+The user's task:
+
+- Who: the librarian who fixes a library footprint (a description, an attribute, an override) after drawing it.
+- How often: once per footprint, often several fields in a row.
+- Shortest path: open the footprint, then the menu or the palette (`Footprint Properties`), change the fields, OK.
+- States designed: no footprint open (toast says to open one); every control loaded from the open footprint (blank override means "netclass value" and sends null); the dry-run count in the footer.
+- Done: `dialogs/pcb/footprint_properties.rs`, the action `FootprintProperties` (`pcbnew.ModuleEditor.footprintProperties`), scene `footprint-properties`. Text controls of every dialog now fill the row (the description of a library footprint does not fit 180 px); the numeric controls keep their width. Judged: `D:/kelvin/snaps/fpprops/f-footprint-properties.png`, `f-find-replace.png` (wider Search field), `f-update-symbols-match.png`.
+- Not offered, with the reason: the Fields tab and the footprint name (the footprint editor renames through its own command), custom layers, private layers and the 3D models tab (the engine command has the arguments; the controls need a layer list and a model grid).
+- Fault seen: the footer says `1 changed` as soon as the dialog opens, because the engine rewrites the footprint with the values it holds; the shared form shows the dry run of every command at once.
+

@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+use kelvin_api::kiapi::board::commands as bc;
+use kelvin_api::kiapi::board::{BoardLayerClass, BoardLayerGraphicsDefaults, GraphicsDefaults};
 use kelvin_api::kiapi::common::commands as cmd;
 use kelvin_api::kiapi::common::project as cp;
 use kelvin_api::kiapi::common::types as ct;
@@ -170,4 +172,71 @@ pub fn run_set_variables(tally: &mut Tally, name: &str, copy: &Path, scratch: &P
     let saved = saved_variables(&project_file);
     tally.check(name, "SetTextVariables (replace, saved file)", saved.as_ref() == Some(&expected), || format!("saved {saved:?}, expected {expected:?}"));
     let _ = fs::remove_dir_all(scratch);
+}
+
+struct ClassKeys {
+    class: BoardLayerClass,
+    line: (&'static str, f64),
+    text: Option<(&'static str, f64, f64)>,
+}
+
+const CLASSES: [ClassKeys; 6] = [
+    ClassKeys { class: BoardLayerClass::BlcSilkscreen, line: ("silk_line_width", 0.1), text: Some(("silk", 1.0, 0.1)) },
+    ClassKeys { class: BoardLayerClass::BlcCopper, line: ("copper_line_width", 0.2), text: Some(("copper", 1.5, 0.3)) },
+    ClassKeys { class: BoardLayerClass::BlcEdges, line: ("board_outline_line_width", 0.05), text: None },
+    ClassKeys { class: BoardLayerClass::BlcCourtyard, line: ("courtyard_line_width", 0.05), text: None },
+    ClassKeys { class: BoardLayerClass::BlcFabrication, line: ("fab_line_width", 0.1), text: Some(("fab", 1.0, 0.15)) },
+    ClassKeys { class: BoardLayerClass::BlcOther, line: ("other_line_width", 0.1), text: Some(("other", 1.0, 0.15)) },
+];
+
+fn graphics_defaults_expected(project_file: &Path) -> GraphicsDefaults {
+    let json: Option<serde_json::Value> = fs::read_to_string(project_file).ok().and_then(|text| serde_json::from_str(&text).ok());
+    let defaults = json.as_ref().and_then(|json| json.pointer("/board/design_settings/defaults"));
+    let number = |key: &str, default: f64| defaults.and_then(|defaults| defaults.get(key)).and_then(serde_json::Value::as_f64).unwrap_or(default);
+    let flag = |key: &str, default: bool| defaults.and_then(|defaults| defaults.get(key)).and_then(serde_json::Value::as_bool).unwrap_or(default);
+    let nanometres = |mm: f64| ct::Distance { value_nm: (mm * 1e6).round() as i64 };
+    let layers = CLASSES
+        .iter()
+        .map(|keys| {
+            let (size_h, size_v, thickness, italic, upright) = match keys.text {
+                Some((prefix, size, thickness)) => (
+                    number(&format!("{prefix}_text_size_h"), size),
+                    number(&format!("{prefix}_text_size_v"), size),
+                    number(&format!("{prefix}_text_thickness"), thickness),
+                    flag(&format!("{prefix}_text_italic"), false),
+                    flag(&format!("{prefix}_text_upright"), true),
+                ),
+                None => (1.0, 1.0, 0.15, false, false),
+            };
+            BoardLayerGraphicsDefaults {
+                layer: keys.class as i32,
+                line_thickness: Some(nanometres(number(keys.line.0, keys.line.1))),
+                text: Some(ct::TextAttributes {
+                    size: Some(ct::Vector2 { x_nm: nanometres(size_h).value_nm, y_nm: nanometres(size_v).value_nm }),
+                    stroke_width: Some(nanometres(thickness)),
+                    italic,
+                    keep_upright: upright,
+                    ..Default::default()
+                }),
+            }
+        })
+        .collect();
+    GraphicsDefaults { layers }
+}
+
+pub fn run_board_settings(tally: &mut Tally, client: &mut RequestClient, name: &str, snapshot: &Snapshot, token: &str) {
+    let mut send = |label: &str, bytes: Vec<u8>, expected| {
+        let got = client.request(&bytes).unwrap_or_else(|e| panic!("{name}: {label}: {e}"));
+        tally.response(name, label, &got, &expected);
+    };
+    let expected = graphics_defaults_expected(&snapshot.path.with_extension("kicad_pro"));
+    let get = bc::GetGraphicsDefaults { board: Some(pcb_document(snapshot)) };
+    send("GetGraphicsDefaults", request(token, &get), ok(token, &bc::GraphicsDefaultsResponse { defaults: Some(expected) }));
+    let other = ct::DocumentSpecifier {
+        r#type: ct::DocumentType::DoctypePcb as i32,
+        project: None,
+        identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())),
+    };
+    let get_other = bc::GetGraphicsDefaults { board: Some(other) };
+    send("GetGraphicsDefaults (other board)", request(token, &get_other), error(token, ApiStatusCode::AsBadRequest, "the requested document other.kicad_pcb is not open"));
 }

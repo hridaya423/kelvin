@@ -209,6 +209,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         eprintln!("{name}: request script at {:.1} s", started.elapsed().as_secs_f64());
         run_script(&mut tally, &mut client, &name, &snapshot, board_uuid, &token);
         common_script::run_read_only(&mut tally, &mut client, &name, &snapshot, &token);
+        common_script::run_board_settings(&mut tally, &mut client, &name, &snapshot, &token);
         common_script::run_set_variables(&mut tally, &name, &copy, &set_variables_scratch);
         eprintln!("{name}: commit script at {:.1} s", started.elapsed().as_secs_f64());
         run_commit_script(&mut tally, &mut client, &socket, &shared, &name, &snapshot, board_uuid, &token);

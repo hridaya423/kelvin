@@ -116,6 +116,13 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-20 22:30, footprint equivalence files command (scope footprint-assignment), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Merged `dev` (already contained). Gate on this head, debug profile, `TMP` on drive C, builds started with at least 21 GB free (64 GB): comments 0 forbidden in 0 files, `cargo te` 1,695 passed 0 failed 3 ignored, `cargo ti` 0 failed, `cargo to` 0 failed. Tag `ok/schematic` set on this head.
+1. New command `footprint.set_equivalence_files` (`files`: list of .equ names) writes `cvpcb.equivalence_files` of the project file through `edit_project`, so it is one undo entry. `footprint.auto_associate` and `symbol.auto_assign_footprints` read the list. Test `footprint_equivalence_files_replace_the_project_list` (set, saved text contains the key, clear). It is reachable from the command palette form; the dialog of `DIALOG_CONFIG_EQUFILES` (list with add, remove, reorder, path substitutions) is open. Ledger: `11-dialogs.md` and `14-unassigned.md` rows set to partial.
+2. Checked and left: Edit Library Symbol (Ctrl+Shift+E) is already in the app (`edit_library_symbol`); Edit with Symbol Editor (Ctrl+E, edits the schematic's own copy of the symbol) needs a from-schematic mode of the symbol editor engine and stays open.
+Next: cursors in the workbook, Rescue and Remap symbols, the equivalence files dialog.
+
 ### 2026-11-20 22:05, round 40 corrections, Synchronized Pins Mode, previous and next symbol (scopes footprint-assignment, sim, symbol-editor), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev` (`544cf9f1`). Gate on this head, debug profile, `TMP` on drive C, each build started with at least 21 GB free (64 GB): comments 0 forbidden in 0 files, `cargo te` 1,694 passed 0 failed 3 ignored, `cargo ti` 0 failed, `cargo to` 0 failed; `cargo test -p kelvin-app` 217 passed. Tag `ok/schematic` set on this head.

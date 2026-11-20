@@ -73,3 +73,22 @@ fn a_path_that_names_no_file_shows_the_missing_program_state_and_a_real_path_cle
     assert!(s.simulator.as_ref().unwrap().missing.is_none());
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_probe_click_on_a_wire_plots_its_voltage_and_a_click_on_nothing_plots_nothing() {
+    let Some((directory, mut s)) = demo_copy("probe") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let before = s.simulator.as_ref().unwrap().chosen.clone();
+    let on_wire = s.engine.as_ref().unwrap().query("sim.probe", &serde_json::json!({ "x": 1_708_150, "y": 1_092_200, "threshold": 100 })).unwrap();
+    let signal = on_wire["signal"].as_str().expect("the wire names a net").to_owned();
+    assert!(signal.starts_with("V("), "{signal}");
+    let nowhere = s.engine.as_ref().unwrap().query("sim.probe", &serde_json::json!({ "x": 1, "y": 1, "threshold": 100 })).unwrap();
+    assert!(nowhere["signal"].is_null());
+    s.simulator_probe(&signal);
+    let simulator = s.simulator.as_ref().unwrap();
+    let wanted = simulator.run.as_ref().unwrap().signals.iter().filter(|name| name.starts_with(&signal)).count();
+    assert!(wanted > 0 && simulator.chosen.len() >= before.len());
+    assert!(simulator.chosen.iter().any(|name| name.starts_with(&signal)));
+    let _ = std::fs::remove_dir_all(&directory);
+}

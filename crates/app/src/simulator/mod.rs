@@ -278,6 +278,25 @@ impl State {
         }
     }
 
+    pub fn simulator_probe(&mut self, signal: &str) {
+        if sim(self).run.is_none() {
+            self.simulator_run();
+        }
+        let simulator = sim(self);
+        let Some(run) = simulator.run.as_ref() else { return };
+        let offered: Vec<String> = run.signals.iter().filter(|name| name.as_str() == signal || name.strip_prefix(signal).is_some_and(|rest| rest.starts_with(" ("))).cloned().collect();
+        if offered.is_empty() {
+            self.toast(TITLE, &format!("{signal} is not a signal of this analysis."), false);
+            return;
+        }
+        let added: Vec<String> = offered.into_iter().filter(|name| !simulator.chosen.contains(name)).collect();
+        if added.is_empty() {
+            return;
+        }
+        simulator.chosen.extend(added);
+        self.simulator_run();
+    }
+
     pub fn simulator_bottom(&mut self, bottom: Bottom) {
         sim(self).bottom = bottom;
     }

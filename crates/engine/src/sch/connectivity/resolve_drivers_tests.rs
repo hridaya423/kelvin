@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 qa/tests/eeschema/test_resolve_drivers.cpp.
-// Forced by Kelvin's graph: the subgraph is built by the connection graph from a loaded schematic, so each case writes the items of the C++ fixture into one small schematic and reads the driver of the subgraph that holds them.
+// Forced by Kelvin's graph: the subgraph is built by the connection graph from a loaded schematic, so each case writes the items of the C++ fixture into one small schematic and reads the driver of the subgraph that holds them. The C++ cases configure each label connection from its text before ResolveDrivers; the graph does so only after the first pass, so each case does it and resolves again.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -36,7 +36,11 @@ fn symbol(lib: &str, reference: &str, x: i32, uuid: u32) -> String {
 
 fn wire(kind: &str, from: i32, to: i32) -> String {
     let uuid = if kind == "bus" { "02" } else { "03" };
-    format!("({kind} (pts (xy {from} 100) (xy {to} 100)) (stroke (width 0) (type default)) (uuid \"00000000-0000-4000-8000-00000000{uuid}00\"))")
+    format!("({kind} (pts (xy {from} 100) (xy {to} 100)) (stroke (width 0) (type default)) (uuid \"00000000-0000-4000-8000-0000000{uuid}{from:03}\"))")
+}
+
+fn wires() -> String {
+    format!("{} {}", wire("wire", 100, 110), wire("wire", 110, 120))
 }
 
 fn label(text: &str, x: i32, uuid: u32) -> String {
@@ -64,8 +68,8 @@ fn driver_of(name: &str, text: &str) -> String {
     fs::write(&path, text).expect("write the schematic");
     let loaded = load_schematic(&path).expect("the schematic loads");
     let design = Design::new(&loaded.schematic, loaded.top_names.clone(), BTreeMap::new());
-    let netlist = Netlist::new(&loaded, &design);
-    let graph = &netlist.graph;
+    let mut netlist = Netlist::new(&loaded, &design);
+    let graph = &mut netlist.graph;
     let mut largest: Option<usize> = None;
     for sg in 0..graph.subgraphs.len() {
         if graph.subgraphs[sg].driver.is_some() && largest.is_none_or(|best| graph.subgraphs[sg].items.len() > graph.subgraphs[best].items.len()) {
@@ -73,8 +77,16 @@ fn driver_of(name: &str, text: &str) -> String {
         }
     }
     let sg = largest.expect("a subgraph has a driver");
-    let driver = graph.item(graph.subgraphs[sg].driver.expect("the subgraph has a driver"));
     let sheet = graph.subgraphs[sg].sheet;
+    for item in graph.subgraphs[sg].items.clone() {
+        if graph.item(item).is_label() {
+            let conn = graph.get_or_init_connection(item, sheet).expect("a label has a connection");
+            let text = graph.item(item).text.clone();
+            graph.conns.configure_from_label(conn, &text);
+        }
+    }
+    graph.resolve_drivers(sg);
+    let driver = graph.item(graph.subgraphs[sg].driver.expect("the subgraph has a driver"));
     let described = match driver.ty {
         ItemType::Pin => design.symbol_ref(driver.screen, design.symbol(driver.screen, driver.index), sheet, false),
         _ => driver.text.clone(),
@@ -101,11 +113,11 @@ fn power_symbol_pin_precedence() {
     let regular = symbol("REG", "U1", 100, 1);
     let local = symbol("L_PWR", "PWR2", 110, 2);
     let global = symbol("G_PWR", "PWR1", 120, 3);
-    let text = header(&libs, &format!("{} {regular}", wire("wire", 100, 120)));
+    let text = header(&libs, &format!("{} {regular}", wires()));
     assert_eq!(driver_of("pin_regular", &text), "U1");
-    let text = header(&libs, &format!("{} {regular} {local}", wire("wire", 100, 120)));
+    let text = header(&libs, &format!("{} {regular} {local}", wires()));
     assert_eq!(driver_of("pin_local", &text), "PWR2");
-    let text = header(&libs, &format!("{} {regular} {local} {global}", wire("wire", 100, 120)));
+    let text = header(&libs, &format!("{} {regular} {local} {global}", wires()));
     assert_eq!(driver_of("pin_global", &text), "PWR1");
 }
 

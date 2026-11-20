@@ -141,3 +141,11 @@ How the gate works without a server.
 Decisions: `DatabaseConnection` caches as KiCad does (`SelectOne`, `SelectAll`, `max_size`, `max_age`); KiCad's background refresh thread becomes a refresh on access when the cache is older than `max_age` (same visible result: data at most `max_age` seconds old, no thread). A `.kicad_dbl` row in `sym-lib-table` has type `Database`; an `.kicad_httplib` row has type `HTTP`.
 
 Open: ODBC for other drivers (the platform manager through FFI: `odbc32` on Windows, `libodbc` elsewhere) and TLS for `https://`. Neither can be checked by the QA data; the local ODBC drivers for text and Excel files could test the first.
+
+### Done (2026-11-20)
+
+Ported as `database/` (`lib_settings.rs`, `connection.rs`, `sch_io_database.rs`) and `http_lib/` (`settings.rs`, `transport.rs`, `connection.rs`, `sch_io_http_lib.rs`). `SymbolLibrary::load` dispatches the `Database` and `HTTP` rows of `sym-lib-table`. Tests: 9 in `database::` (the 2 cases of `test_database.cpp`, 4 of `test_sch_io_database*.cpp`, a field-mapping case, and a library-manager case that reads 584 symbols and resolves the `Device:R` source symbols) and about 30 in `http_lib::` (the connection, plugin, issue 23023 and issue 24477 cases with an injected retriever, the `sym upgrade` refusal of issue 24297, and two cases against a local `TcpListener` on port 0 with redirects and a chunked body). `cargo test --release -p kelvin-engine --lib -- database:: http_lib:: library::`: 62 passed, 0 failed.
+
+Kept deviations: the background refresh threads become a refresh on access when the cache is older than `max_age` (HTTP: the larger of `timeout_categories` and `timeout_parts`, at least 1 s); `m_autoAdded` is not modelled; the manager is synchronous, so the pending-library logic is dropped; a thread-local in-progress set stops the cycle through the library manager (KiCad's `s_inProgressLoads`).
+
+Open: ODBC drivers other than SQLite3 (no binding to the platform ODBC manager); `https://` reaches `native-tls` but only its refusal path is tested; the column-type mapping of the Windows SQLite3 ODBC driver is approximated (declared numeric types print with `%G`).

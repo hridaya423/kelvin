@@ -834,9 +834,7 @@ fn compare(kicad: &Run, kelvin: &Run, masks: &mut Masks, reorderable: &dyn Fn(&s
     if kicad.code != kelvin.code {
         differences.push(format!("exit code: kicad {} kelvin {}", kicad.code, kelvin.code));
     }
-    let without_render_times = |text: String| text.split('
-').map(|line| if line.starts_with("Reload time ") || line.starts_with("Rendering time ") { "<render time>" } else { line }).collect::<Vec<_>>().join("
-");
+    let without_render_times = |text: String| text.split('\n').map(|line| if line.starts_with("Reload time ") || line.starts_with("Rendering time ") { "<render time>" } else { line }).collect::<Vec<_>>().join("\n");
     let (kicad_stdout, kelvin_stdout) = (without_render_times(same_run_directory(&kicad.stdout)), without_render_times(same_run_directory(&kelvin.stdout)));
     if kicad_stdout != kelvin_stdout {
         differences.push(format!("stdout: {}", first_difference(kicad_stdout.as_bytes(), kelvin_stdout.as_bytes())));

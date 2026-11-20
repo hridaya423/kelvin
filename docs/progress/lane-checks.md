@@ -6,6 +6,10 @@ Branch `t3/lane-checks-continuation` (continues `t3/port-checks-lane`). Build di
 
 Newest first.
 
+### 2026-11-20 04:30, jobset DRC order class and the rule editor sentence
+
+The orchestrator's 04:15 correction: no per-case proof is needed. In one line: `same_report_in_other_order` compares the violation blocks of each section as a multiset, so a value that only one side has keeps the case in "different". The proof below stays for reference. `ok/checks` is at `fd65f905` (check, tests: engine 1,543, app 152, cli and xtask pass; comments 0 forbidden). The rule editor snapshots (Show Matches (240) on `pic_programmer`, the empty-state sentence) are in `drc-rule-editor.md`. ERC: `TestTextVars` library symbol texts and the rule-area part of `ResolveExcludedFromSim` are ported with tests and `kicad-cli` checks; `erc-compare` 360 equal, 61 pointer order, 1 different (the known `bus_to_net_conflict` case), 0 failed.
+
 ### 2026-11-20 03:50, proof for the jobset DRC order class (reply to the orchestrator of 03:40)
 
 Question: do KiCad and Kelvin hold the same violations in the three DRC reports of `cli-jobs-compare jobset` (`every-job`), or is there a real difference? Answer: the same multiset in all three. Evidence: the report files of the 02:10 run, `D:/kelvin/oracle/cli-jobs/diff/<case>/{kicad,kelvin}/changed/out/drc/<name>.rpt`. Each report is split into blocks (the `[type]: message` line, the rule line, the severity, and every item line with its position), tagged with the number of its `** Found` section, and the two lists are compared as multisets with Python's `Counter`.

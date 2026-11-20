@@ -145,3 +145,14 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 
 - `draw-menu` (the right-click menu of a polygon in work: Cancel, Close Outline, Delete Last Point, Grid), `draw-zone-cutout` (the preview over the selected GND zone), `draw-zone-cutout-commit` (history row "Add a zone cutout", toast, tool ended), `draw-zone-similar` (the preview of a similar zone), `draw-point` (the Place Point cross at the cursor; the commit is the live script `draw_point.json` on this scene). Scene helpers: `palette::scenes::draw_menu`, `tools::draw_scene` kinds `zone-cutout` and `zone-similar` (they select the first zone of the board). Judged with `snap.sh` on pic_programmer: all five pass; no fault found beyond those listed in the sections above.
 - Rule 13 step d from now on: every slice that adds an interface state registers a scene for it and names it in the report.
+
+## Draw Tables (2026-11-20)
+
+- Who and how often: the designer who adds a revision or notes table to the fab layers: rare, one or two per board. The path is the Draw menu or the palette, then the first corner, then the opposite corner; the tool stays active, Esc leaves. The action is shared with the schematic editor (`DrawTable`), which has its own tool.
+- Port: `DRAWING_TOOL::DrawTable`. Engine: `board.add_table` (layer, `start`, `end`, `grid`) builds the cell grid as KiCad does: the column count is the width over 15 text heights, the row count the height over 3 text heights, the cell size is at least 5 by 3 text sizes and rounds to the grid; the border and the row and column separators are on, with the default line width of the layer. `Engine::table_preview` runs the same builder, so the preview is the committed table. Test `add_table_sizes_its_cells_from_the_text_size_and_the_second_corner`.
+- Judged: `draw-table` (the cell grid follows the cursor in the colour of the active layer, the strip "Draw Tables · click the opposite corner"), `draw-table-commit` (history row "Draw a table", toast "1 item changed", the tool back at the first corner).
+- Open: the table properties dialog that KiCad opens after the second corner (cell text grid, border and separator options); the cell text is edited in the properties panel afterwards. The Add Board Characteristics and Add Stackup Table actions are not built.
+
+## Registered scenes for Draw Tables (2026-11-20)
+
+- `draw-table`, `draw-table-commit`.

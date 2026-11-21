@@ -354,3 +354,93 @@ fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook()
     assert!(simulator.cursor_formats.len() == 4 && simulator.cursor_formats[3][0].starts_with('6'));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_analysis_form_writes_the_command_of_each_page_and_reads_it_back() {
+    let Some((directory, mut s)) = demo_copy("analysis") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_analysis_open(false);
+    let form = sim(&mut s).analysis.as_mut().unwrap();
+    assert_eq!((form.page.as_str(), form.text("ac.points")), ("ac", "10"));
+    form.texts.insert("ac.points".to_owned(), rune::TextEdit::new("5"));
+    s.simulator_analysis_apply();
+    assert!(sim(&mut s).command.text.starts_with(".ac dec 5 "), "{}", sim(&mut s).command.text);
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("dc");
+    s.simulator_analysis_apply();
+    assert_eq!(sim(&mut s).analysis.as_ref().unwrap().error.as_deref(), Some("A DC source must be specified."));
+    s.simulator_analysis_choose("dc.source1", "V1");
+    for (key, value) in [("dc.start1", "0"), ("dc.stop1", "5"), ("dc.incr1", "0.5")] {
+        sim(&mut s).analysis.as_mut().unwrap().texts.insert(key.to_owned(), rune::TextEdit::new(value));
+    }
+    s.simulator_analysis_flip("dc.enable2");
+    s.simulator_analysis_choose("dc.source2", "V1");
+    for (key, value) in [("dc.start2", "0"), ("dc.stop2", "1"), ("dc.incr2", "1")] {
+        sim(&mut s).analysis.as_mut().unwrap().texts.insert(key.to_owned(), rune::TextEdit::new(value));
+    }
+    s.simulator_analysis_apply();
+    assert_eq!(sim(&mut s).analysis.as_ref().unwrap().error.as_deref(), Some("Source 1 and Source 2 must be different."));
+    s.simulator_analysis_flip("dc.enable2");
+    s.simulator_analysis_apply();
+    assert!(sim(&mut s).analysis.is_none() && sim(&mut s).tabs.len() == 2);
+    assert_eq!(sim(&mut s).command.text, ".dc V1 0 5 500m");
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("tran");
+    for (key, value) in [("tran.step", "1u"), ("tran.final", "10m")] {
+        sim(&mut s).analysis.as_mut().unwrap().texts.insert(key.to_owned(), rune::TextEdit::new(value));
+    }
+    s.simulator_analysis_flip("tran.uic");
+    s.simulator_analysis_apply();
+    assert_eq!(sim(&mut s).command.text, ".tran 1u 10m 0 1u uic");
+    s.simulator_analysis_open(false);
+    let form = sim(&mut s).analysis.as_ref().unwrap();
+    assert_eq!((form.page.as_str(), form.text("tran.initial"), form.text("tran.max_step"), form.flag("tran.uic")), ("tran", "0", "1u", true));
+    s.simulator_analysis_cancel();
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_analysis_form_writes_the_noise_pole_zero_fft_and_sparameter_commands() {
+    let Some((directory, mut s)) = demo_copy("analysis-pages") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_analysis_open(true);
+    let nets = sim(&mut s).analysis.as_ref().unwrap().nets.clone();
+    assert!(nets.len() >= 2, "{nets:?}");
+    let fill = |s: &mut State, values: &[(&str, &str)]| {
+        for (key, value) in values {
+            sim(s).analysis.as_mut().unwrap().texts.insert((*key).to_owned(), rune::TextEdit::new(*value));
+        }
+    };
+    let command = |s: &mut State| {
+        s.simulator_analysis_apply();
+        sim(s).command.text.clone()
+    };
+    s.simulator_analysis_page("noise");
+    fill(&mut s, &[("noise.points", "10"), ("noise.start", "10"), ("noise.stop", "100k")]);
+    s.simulator_analysis_choose("noise.measured", &nets[0]);
+    s.simulator_analysis_choose("noise.source", "V1");
+    assert_eq!(command(&mut s), format!(".noise v({}) V1 dec 10 10 100k 1", nets[0]));
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("pz");
+    s.simulator_analysis_choose("pz.input", &nets[0]);
+    s.simulator_analysis_choose("pz.input_ref", &nets[1]);
+    s.simulator_analysis_choose("pz.output", &nets[0]);
+    s.simulator_analysis_choose("pz.output_ref", &nets[1]);
+    s.simulator_analysis_choose("pz.find", "poles");
+    assert_eq!(command(&mut s), format!(".pz {} {} {} {} vol pol", nets[0], nets[1], nets[0], nets[1]));
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("sp");
+    fill(&mut s, &[("sp.points", "20"), ("sp.start", "1k"), ("sp.stop", "1Meg")]);
+    s.simulator_analysis_choose("sp.scale", "oct");
+    assert_eq!(command(&mut s), ".sp oct 20 1k 1Meg");
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("fft");
+    let signal = sim(&mut s).analysis.as_ref().unwrap().signals.first().cloned();
+    if let Some(signal) = signal {
+        s.simulator_analysis_signal(&signal);
+        assert_eq!(command(&mut s), format!("linearize {signal}\nfft {signal}"));
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}

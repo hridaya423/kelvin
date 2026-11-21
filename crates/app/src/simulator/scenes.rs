@@ -183,3 +183,20 @@ pub fn format(s: &mut State) {
         s.simulator_format_open(0);
     }
 }
+
+pub fn analysis(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_analysis_open(false);
+    }
+}
+
+pub fn analysis_new(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_analysis_open(true);
+        s.simulator_analysis_page("dc");
+        s.simulator_analysis_choose("dc.source1", "V1");
+        s.simulator_analysis_flip("dc.enable2");
+    }
+}

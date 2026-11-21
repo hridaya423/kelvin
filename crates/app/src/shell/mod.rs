@@ -1106,6 +1106,8 @@ impl State {
             Action::ShowSimulator => self.open_simulator(),
             Action::SimProbe => tools::start_probe(self),
             Action::SimTune => tools::start_tune(self),
+            Action::SimNewTab => self.simulator_analysis_open(true),
+            Action::SimEditAnalysis => self.simulator_analysis_open(false),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -2429,6 +2431,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-focus", crate::simulator::scenes::focus),
     ("simulator-measure", crate::simulator::scenes::measure),
     ("simulator-cursor-format", crate::simulator::scenes::cursor_format),
+    ("simulator-analysis", crate::simulator::scenes::analysis),
+    ("simulator-analysis-new", crate::simulator::scenes::analysis_new),
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),

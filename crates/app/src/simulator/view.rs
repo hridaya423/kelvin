@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
+use super::analysis_view;
 use super::plot::{self, plot, trace_color};
 use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
 
@@ -121,7 +122,8 @@ fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
         Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run")
     };
     let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
-    row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(run)
+    let edit = Button::new("Edit analysis").control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_analysis_open(false)).build(k).key("sim-analysis-edit");
+    row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(edit).child(run)
 }
 
 fn analysis_tabs(s: &State, c: &Colors) -> El {
@@ -155,7 +157,7 @@ fn analysis_tabs(s: &State, c: &Colors) -> El {
         .items_center()
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
         .children((0..simulator.tabs.len()).map(tab))
-        .child(pill(c, "tab-new", "+", false, |s: &mut State| s.simulator_new_tab()).w(24.0).px(0.0).justify_center())
+        .child(pill(c, "tab-new", "+", false, |s: &mut State| s.simulator_analysis_open(true)).w(24.0).px(0.0).justify_center())
         .child(spacer())
         .child(pill(c, "workbook-open", "Open workbook", false, |s: &mut State| s.simulator_open_workbook()))
         .child(pill(c, "workbook-save", "Save workbook", false, |s: &mut State| s.simulator_save_workbook()))
@@ -384,7 +386,7 @@ fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
     col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
 }
 
-fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
+pub(super) fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
     el().key(format!("sim-view-{key}"))
         .h(22.0)
         .px(10.0)
@@ -588,6 +590,10 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
         .child(pill(c, "probe", "Probe", s.probing(), |s: &mut State| s.run(crate::shell::keymap::Action::SimProbe)))
         .child(pill(c, "expand", "Expand", false, |s: &mut State| s.simulator_expand(true)))
         .child(pill(c, "close", "Close", false, |s: &mut State| s.close_simulator()));
+    if simulator.analysis.is_some() {
+        let panel = analysis_view::panel(s, c, DOCK_W, room - (HEADER_H - 8.0) - TOOLBAR_H - STRIP_H);
+        return Some(surface(c).key("simulator-dock").w(DOCK_W).h(room).clip_rounded(radius::PANEL).role("region").label(TITLE).child(head).child(toolbar(s, c, true)).child(analysis_tabs(s, c)).child(panel));
+    }
     let console = simulator.console && room >= DOCK_CONSOLE_FROM;
     let plot_h = (room * 0.3).clamp(DOCK_PLOT_MIN, DOCK_PLOT_MAX);
     let tuner_rows = simulator.tuners.len() as f32 * (ROW_H + 4.0);
@@ -648,14 +654,18 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .child(title)
         .child(toolbar(s, c, false))
         .child(analysis_tabs(s, c))
-        .child(row().h(room).child(center).children(side.then(|| signals(s, c, SIDE_W, true, None).h(room))))
+        .child(if s.simulator.as_ref().is_some_and(|simulator| simulator.analysis.is_some()) { row().h(room).child(analysis_view::panel(s, c, w, room)) } else { row().h(room).child(center).children(side.then(|| signals(s, c, SIDE_W, true, None).h(room))) })
         .child(footer(s, c));
     el().key("simulator-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.scrim)
         .modal_tx(false, |s: &mut State, tx| {
             tx.instant();
-            s.close_simulator();
+            if s.simulator.as_ref().is_some_and(|simulator| simulator.analysis.is_some()) {
+                s.simulator_analysis_cancel();
+            } else {
+                s.close_simulator();
+            }
         })
         .center()
         .child(sheet)

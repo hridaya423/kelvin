@@ -98,7 +98,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::AssignFootprints if s.ui.view != View::Schematic => Some("The schematic editor assigns footprints."),
         Action::ToggleDesignBlocks if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and the board editors show this panel."),
         Action::SimProbe | Action::SimTune if s.ui.view != View::Schematic => Some("The schematic editor probes and tunes."),
-        Action::SimProbe | Action::SimTune if s.simulator.is_none() => Some("Open the simulator first."),
+        Action::SimProbe | Action::SimTune | Action::SimNewTab | Action::SimEditAnalysis if s.simulator.is_none() => Some("Open the simulator first."),
         Action::UnfoldBus if super::super::tools::find_bus(s).is_none() => Some("Select a bus, or point at one."),
         Action::PlaceNextUnit if !super::super::tools::selected_sheet_symbol(s) => Some("Select one symbol first."),
         Action::SheetUndoSegment | Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline if !super::super::tools::sheet_drawing(s) => Some("Start the wire tool first."),

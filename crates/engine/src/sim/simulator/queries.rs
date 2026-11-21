@@ -72,7 +72,7 @@ pub const TRACE_ARGS: [ArgDef; 4] = [
     ArgDef::new("signal", ArgKind::Text, "A signal as sim.signals names it, such as 'V(/out)' or 'V(/out) (gain)'.").required(),
 ];
 
-fn loaded_schematic(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
+pub(super) fn loaded_schematic(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
     let design = engine.design();
     let schematic = design.schematic.as_ref().ok_or_else(|| CommandError::Refused("the project has no schematic".to_string()))?;
     let root_file = schematic.screens[schematic.top_levels[0].screen].file.clone();

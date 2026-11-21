@@ -53,5 +53,5 @@ Project-scope rows: 498, 22 missing on disk. They are absolute paths from other 
 - Schema migration of a project file from version 1 or 2 to 3 (`board.layer_presets` rewrite: `MigrateToV9Layers`, `MigrateToNamedRenderLayers`) and of the nested net settings (versions 0 to 5). No oracle exists to check the result, so they are not written.
 - Filling default values for params that a file lacks (KiCad writes every param on save). Needs the full default table of `board_design_settings.cpp`; no oracle.
 - Typed access for `component_class_settings`, `tuning_profiles`, `time_domain_parameters`, viewports and 3D viewports: kept as raw JSON through `ProjectFile::get`.
-- `pngdata` legacy bitmaps and an `end` keyword without parentheses in drawing-sheet items: no corpus file uses them, so they return an error.
+- `pngdata` legacy bitmaps read (test `a_legacy_pngdata_bitmap_reads_its_hex_bytes_and_writes_them_as_base64_data`). An `end` keyword without parentheses in drawing-sheet items: no corpus file uses it, so it returns an error.
 - Font faces in drawing sheets are stored as the file names them. KiCad replaces a missing font by its default font; that belongs to the font module.

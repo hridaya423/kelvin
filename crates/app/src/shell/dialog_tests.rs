@@ -2310,3 +2310,36 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
     }
     assert!(resistor_fields > 0 && other_fields > 0, "{resistor_fields} {other_fields}");
 }
+
+#[test]
+fn the_footprint_editor_inspector_offers_the_pad_form_and_it_edits_the_library_pad() {
+    use super::model::ItemAction;
+    let Some(mut s) = board() else { return };
+    super::footprint_editor::scene(&mut s, "pad-selected");
+    let selection = s.doc.selection.clone().expect("the pad of the open footprint is described");
+    assert!(selection.groups.iter().flat_map(|g| &g.props).any(|p| p.name == "Pad Type"));
+    assert_eq!(selection.actions, [ItemAction::PadProperties]);
+    s.item_action(ItemAction::PadProperties);
+    let form = s.palette.form.as_ref().expect("the pad form is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Pad Properties of a Library Footprint"));
+    choose(&mut s, "shape", "oval");
+    s.engine_call(kelvin_engine::core::Call { command: "footprint.set_pad_properties".into(), args: args(&s) });
+    let id = s.shown_selection()[0].to_string();
+    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Pad Number", "value": "9" }) });
+    let number = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].pads[0].number.clone());
+    assert_eq!(number.as_deref(), Some("9"), "an inspector row edits the library pad");
+    let shape = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].pads[0].padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.shape);
+    assert_eq!(shape, Some(kelvin_engine::pcb::padstack::PadShape::Oval));
+}
+
+#[test]
+fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
+    let Some(mut s) = board() else { return };
+    super::footprint_editor::scene(&mut s, "edited");
+    assert!(s.doc.dirty, "the status bar shows Edited after a footprint edit");
+    let Some(mut s) = board() else { return };
+    super::footprint_editor::scene(&mut s, "open");
+    let document = s.footprint_editor.open.clone().unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [1_000_000, 1_000_000] }) });
+    assert!(s.doc.dirty, "the status bar shows Edited after the anchor edit");
+}

@@ -35,6 +35,11 @@ mod pcb_modify_lines;
 mod pcb_polygon_boolean;
 mod pcb_delete;
 mod pcb_fillet_tracks;
+mod ar_autoplacer;
+mod ar_matrix;
+mod pcb_autoplace;
+#[cfg(test)]
+mod pcb_autoplace_tests;
 mod pcb_clipboard;
 mod pcb_outset;
 mod pcb_convert;

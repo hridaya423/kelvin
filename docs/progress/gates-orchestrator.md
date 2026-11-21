@@ -10,8 +10,15 @@ Each gate compares Kelvin's output with the stored output of `kicad-cli` 10.0.8 
 | 2026-11-21 05:50, `505bf8a1` | `pcb-roundtrip stock/` with `KELVIN_PCB_LIBRARIES=D:/KiCad/share/kicad/footprints` (861 s) | identical 15,467, equal to the re-save only 1 (`Symbol.pretty/Smolhaj_Scale_0.1.kicad_mod`), rejected 0, different 0, error 0 | `Footprint file .kicad_mod` (L) |
 | 2026-11-21 05:50, `505bf8a1` | `netlist-read` (32 s) | 239 of 239 oracle netlists equal, 24 of 24 netlists of `qa/data/eeschema/netlists`, 6 of 6 legacy and Cvpcb netlists; 0 different | `Netlist reader` (L) |
 | 2026-11-21 05:54, `505bf8a1` | `netlist-compare` (278 s) | kicadsexpr, kicadxml, orcadpcb2, cadstar, pads, allegro, pythonbom: 239 equal, 0 different, `kicad-cli` fails on 2; spice and spicemodel: 235 equal, 0 different, `kicad-cli` fails on 6; Kelvin fails on 0 | `Connection graph` (XL), `Simulator: ngspice device models` (XL) |
+| 2026-11-21 06:12, `505bf8a1` | `render3d-compare` (24 s) | 60 of 60 pictures within 2 % coverage, largest colour difference 3.0, 0 failed | `Board 3D geometry builder` (XL), `3D render to PNG or JPEG` (L) |
+| 2026-11-21 06:13, `505bf8a1` | `render3d-compare-models` (62 s) | 54 of 54 pictures within 2 % coverage, largest colour difference 0.9, 0 failed | `3D model scene graph and model substitution` (L), `Board 3D geometry builder` (XL), `3D render to PNG or JPEG` (L) |
+| 2026-11-21 06:17, `505bf8a1` | `render3d-compare-quality` (247 s) | 27 of 27 pictures within 2 % coverage, largest colour difference 2.2, 0 failed | `3D render to PNG or JPEG` (L) |
+| 2026-11-21 06:17, `505bf8a1` | `render3d-compare-presets` (13 s) | 18 of 18 pictures within 2 % coverage, largest colour difference 0.1, 0 failed | `3D render to PNG or JPEG` (L) |
+| 2026-11-21 06:17, `505bf8a1` | `model3d-compare glb` and `model3d-compare stl` (4 s each) | 10 of 10 boards equal in each format (vertex positions equal to 7 significant digits), 0 failed | `Board 3D geometry builder` (XL) |
 
-Confirmed by the round itself (tests on the merged head, snapshots that I judged): `Track and graphics cleanup` (L, the test reads the corpus), `Create Array` (L), `3D Export` (L).
+Confirmed by the round itself (tests on the merged head, snapshots that I judged): `Track and graphics cleanup` (L, the test reads the corpus), `Create Array` (L), `3D Export` (L), `Copper Zone Properties` (L, round 59), `Export 3D Model` (L, round 59).
+
+Not confirmed and set back to `partial`: `Project manager: Project tree` (L, round 59: the snapshots `manager-tree-menu` and `manager-tree-select` show no menu and no selection).
 
 ## The 47 boards that equal only KiCad's re-save
 

@@ -11,7 +11,7 @@ use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::settings_manager::SettingsManager;
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, no_preview, Runner};
 use super::{State, View};
 
 const IU_PER_MM: f64 = 10_000.0;
@@ -40,13 +40,14 @@ const JOB: JobSpec = JobSpec {
     output_note: "A PDF takes the name of the project.",
     default_output: output_directory,
     notice,
-    run,
+    run: Runner::Now(run),
     opens: false,
     report: "",
     file: false,
     options,
     verb: "Plot",
     placeholder: "Path of the directory to write",
+    preview: no_preview,
     suffix: |_| None,
     asks_before_replacing: None,
 };
@@ -87,14 +88,14 @@ fn options(engine: &Engine) -> Vec<JobOption> {
     let themes = manager.get_color_settings_list();
     let chosen = themes.iter().position(|theme| theme.filename == current);
     vec![
-        JobOption { arg: "color_theme", values: themes.iter().map(|theme| theme.values.name().to_owned()).collect(), chosen, follows: Vec::new() },
+        JobOption { arg: "color_theme", values: themes.iter().map(|theme| theme.values.name().to_owned()).collect(), chosen, follows: Vec::new(), ticked: None },
         variants(engine, "variant_name"),
     ]
 }
 
 pub(super) fn variants(engine: &Engine, arg: &'static str) -> JobOption {
     let values = engine.design().schematic.as_ref().map(|_| engine.design().schematic().variants.names.iter().cloned().collect()).unwrap_or_default();
-    JobOption { arg, values, chosen: None, follows: Vec::new() }
+    JobOption { arg, values, chosen: None, follows: Vec::new(), ticked: None }
 }
 
 fn shown(values: &Value, name: &str) -> bool {
@@ -149,8 +150,12 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, 
 
 impl State {
     pub(super) fn plot(&mut self) {
+        if self.ui.view == View::Board {
+            self.plot_board();
+            return;
+        }
         if self.ui.view != View::Schematic {
-            self.toast("Plot", "Plot works on the schematic here; the board plot is not in the shell yet.", false);
+            self.toast("Plot", "Open the schematic or the board to plot it.", false);
             return;
         }
         let Some(form) = Form::of_export(self, &SPEC) else {

@@ -9,7 +9,7 @@ use kelvin_engine::settings::bom_settings::BomFmtPreset;
 use kelvin_engine::settings::params::ParamValue;
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, always};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, always, no_preview, Runner};
 use super::plot::unsaved;
 use super::{State, View};
 
@@ -32,13 +32,14 @@ const JOB: JobSpec = JobSpec {
     output_note: "",
     default_output: output_file,
     notice,
-    run,
+    run: Runner::Now(run),
     opens: false,
     report: "",
     options,
     file: true,
     verb: "Export",
     placeholder: "Path of the file to write",
+    preview: no_preview,
     suffix: |_| None,
     asks_before_replacing: None,
 };
@@ -71,7 +72,7 @@ fn presets(engine: &Engine, arg: &'static str, list: &str, built_in: &[&str], ch
             values.push(name.to_owned());
         }
     }
-    JobOption { arg, values, chosen: Some(chosen), follows: Vec::new() }
+    JobOption { arg, values, chosen: Some(chosen), follows: Vec::new(), ticked: None }
 }
 
 fn delimiter_hints(engine: &Engine, option: &mut JobOption) {

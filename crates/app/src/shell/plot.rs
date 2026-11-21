@@ -1,10 +1,11 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_plot_schematic.cpp (DIALOG_PLOT_SCHEMATIC, plotSchematic) and eeschema/sch_plotter.cpp: File > Plot of the schematic view as the argument form of the plot job, whose parameters are the dialog's controls.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
 use kelvin_engine::jobs::{ExportSchPlot, SchPlotFormat};
-use kelvin_engine::project::{env_vars::stock_data_dir, user_settings_dir};
+use kelvin_engine::project::{Project, env_vars::stock_data_dir, user_settings_dir};
 use kelvin_engine::plot::dxf::DxfUnits;
 use kelvin_engine::sch::plot::job::run_export_in;
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
@@ -16,7 +17,7 @@ use super::{State, View};
 
 const IU_PER_MM: f64 = 10_000.0;
 
-const ARGS: [ArgDef; 13] = [
+const ARGS: [ArgDef; 14] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["pdf", "svg", "dxf", "post"]).default("\"pdf\""),
     ArgDef::new("plot_all", ArgKind::Bool, "").default("true"),
     ArgDef::new("plot_drawing_sheet", ArgKind::Bool, "").default("true"),
@@ -30,6 +31,7 @@ const ARGS: [ArgDef; 13] = [
     ArgDef::new("pdf_property_popups", ArgKind::Bool, "").default("true"),
     ArgDef::new("pdf_hierarchical_links", ArgKind::Bool, "").default("true"),
     ArgDef::new("pdf_metadata", ArgKind::Bool, "").default("true"),
+    ArgDef::new("open_file_after_plot", ArgKind::Bool, "Open the output file with its associated application after the plot.").default("false"),
 ];
 
 const JOB: JobSpec = JobSpec {
@@ -39,7 +41,7 @@ const JOB: JobSpec = JobSpec {
     output: "Output directory",
     output_note: "A PDF takes the name of the project.",
     default_output: output_directory,
-    notice,
+    notice: |_| None,
     run: Runner::Now(run),
     opens: false,
     report: "",
@@ -73,6 +75,7 @@ const SPEC: ExportSpec = ExportSpec {
         ("pdf_property_popups", "Generate property popups"),
         ("pdf_hierarchical_links", "Generate clickable links for hierarchical elements"),
         ("pdf_metadata", "Generate metadata from AUTHOR and SUBJECT variables"),
+        ("open_file_after_plot", "Open file after plot"),
     ],
     choices: &[("format", &["PDF", "SVG", "DXF", "PostScript"]), ("page_size", &["Each sheet's size", "A4", "A"]), ("dxf_units", &["Inches", "Millimeters"])],
 };
@@ -102,6 +105,7 @@ fn shown(values: &Value, name: &str) -> bool {
     let format = values["format"].as_str().unwrap_or("pdf");
     match name {
         "dxf_units" => format == "dxf",
+        "open_file_after_plot" => format == "pdf",
         _ => !name.starts_with("pdf_") || format == "pdf",
     }
 }
@@ -119,8 +123,57 @@ pub(super) fn unsaved(engine: &Engine) -> bool {
     engine.query("summary", &json!({})).ok().is_some_and(|summary| summary["documents"].as_array().is_some_and(|documents| documents.iter().any(|d| d["modified"].as_bool() == Some(true))))
 }
 
-fn notice(engine: &Engine) -> Option<String> {
-    unsaved(engine).then(|| "Unsaved changes are not in the plot: save first.".to_owned())
+struct Snapshot {
+    directory: PathBuf,
+    root: PathBuf,
+}
+
+impl Drop for Snapshot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
+
+impl Snapshot {
+    fn of(engine: &Engine, root: &Path) -> Result<Self, String> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let design = engine.design();
+        let screens: Vec<PathBuf> = (0..design.schematic().screens.len()).map(|index| design.file(DocId::Screen(index)).to_path_buf()).collect();
+        let mut base = root.parent().ok_or("The schematic has no folder.")?.to_path_buf();
+        for file in &screens {
+            base = base.ancestors().find(|ancestor| file.starts_with(ancestor)).ok_or("The sheets are on different drives.")?.to_path_buf();
+        }
+        let directory = std::env::temp_dir().join(format!("kelvin-plot-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let snapshot = Snapshot { root: directory.join(root.strip_prefix(&base).map_err(|error| error.to_string())?), directory };
+        let write = |relative: &Path, text: &[u8]| -> Result<(), String> {
+            let target = snapshot.directory.join(relative);
+            std::fs::create_dir_all(target.parent().unwrap_or(&snapshot.directory)).map_err(|error| error.to_string())?;
+            std::fs::write(&target, text).map_err(|error| format!("Failed to write the copy of {}: {error}", relative.display()))
+        };
+        for (index, file) in screens.iter().enumerate() {
+            write(file.strip_prefix(&base).map_err(|error| error.to_string())?, design.render(DocId::Screen(index)).as_bytes())?;
+        }
+        let project = root.with_extension("kicad_pro");
+        if let Ok(text) = std::fs::read(&project) {
+            write(project.strip_prefix(&base).map_err(|error| error.to_string())?, &text)?;
+        }
+        Ok(snapshot)
+    }
+}
+
+fn project_drawing_sheet(root: &Path) -> String {
+    let Ok(project) = Project::open(&root.with_extension("kicad_pro")) else { return String::new() };
+    let name = project.file.schematic_drawing_sheet_file();
+    if name.is_empty() {
+        return name;
+    }
+    let expanded = project.environment.expand(&name, true);
+    root.parent().unwrap_or(Path::new("")).join(expanded).to_string_lossy().into_owned()
+}
+
+pub(super) fn to_open(args: &Value, files: &[String]) -> Option<PathBuf> {
+    let wanted = args["format"].as_str().unwrap_or("pdf") == "pdf" && args["open_file_after_plot"].as_bool() == Some(true);
+    wanted.then(|| files.first().map(PathBuf::from)).flatten()
 }
 
 fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, Vec<String>), String> {
@@ -136,7 +189,11 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, 
     settings["min_pen_width"] = json!((args["min_pen_width"].as_f64().unwrap_or(0.0847) * IU_PER_MM).round() as i64);
     let mut job = ExportSchPlot::new(plot_format);
     job.plot.read_params(&settings).map_err(|error| error.to_string())?;
-    job.plot.filename = root.to_string_lossy().into_owned();
+    let snapshot = if unsaved(engine) { Some(Snapshot::of(engine, &root)?) } else { None };
+    job.plot.filename = snapshot.as_ref().map_or(&root, |snapshot| &snapshot.root).to_string_lossy().into_owned();
+    if snapshot.is_some() {
+        job.plot.drawing_sheet = project_drawing_sheet(&root);
+    }
     let variant = args["variant_name"].as_str().unwrap_or_default();
     job.plot.variant_names = if variant.is_empty() { Vec::new() } else { vec![variant.to_owned()] };
     if !job.plot.plot_all {
@@ -145,7 +202,11 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, 
     let output = if plot_format == SchPlotFormat::Pdf { directory.join(root.with_extension("pdf").file_name().unwrap_or_default()) } else { directory.to_path_buf() };
     job.base.output_path = output.to_string_lossy().into_owned();
     let units = if args["dxf_units"].as_str() == Some("mm") { DxfUnits::Mm } else { DxfUnits::Inch };
-    run_export_in(&job, units).map_err(|error| error.to_string())
+    let (files, notes) = run_export_in(&job, units).map_err(|error| error.to_string())?;
+    if let Some(file) = to_open(args, &files) {
+        crate::project_manager::files::launch(&file);
+    }
+    Ok((files, notes))
 }
 
 impl State {

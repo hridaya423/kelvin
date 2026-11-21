@@ -1,6 +1,9 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_bom.cpp (the list of generator scripts, their nickname and command line, and the run of a generator over the intermediate netlist).
 
+mod help;
 pub mod scenes;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -19,6 +22,9 @@ use crate::theme::kit;
 
 pub const TITLE: &str = "Bill of Materials";
 const MISSING: &str = "(file missing)";
+const FAILED: &str = "Failed to create file.";
+const NOT_ANNOTATED: &str = "Generating BOM requires a fully annotated schematic.";
+pub const DUPLICATE_SHEETS: &str = "Error: duplicate sheet names. Continue?";
 
 pub struct Entry {
     pub generator: BomGenerator,
@@ -38,6 +44,9 @@ pub struct BomDialog {
     pub messages: String,
     pub adding: Option<Adding>,
     pub error: Option<String>,
+    pub help: bool,
+    pub asking: bool,
+    pub needs_annotation: bool,
     pub kit: Kit,
 }
 
@@ -117,7 +126,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        let mut dialog = BomDialog { entries: Vec::new(), selected: None, name: TextEdit::new(""), command: TextEdit::new(""), messages: String::new(), adding: None, error: None, kit: kit(&self.theme.c) };
+        let mut dialog = BomDialog { entries: Vec::new(), selected: None, name: TextEdit::new(""), command: TextEdit::new(""), messages: String::new(), adding: None, error: None, help: false, asking: false, needs_annotation: false, kit: kit(&self.theme.c) };
         dialog.install(&self.ui.eeschema.bom_plugins, &self.ui.eeschema.bom_selected_plugin);
         self.bom_dialog = Some(Box::new(dialog));
         self.ui.palette_open = false;
@@ -195,23 +204,55 @@ impl State {
         dialog.init_selected();
     }
 
+    pub fn bom_dialog_annotate(&mut self) {
+        self.close_bom_dialog();
+        crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE);
+    }
+
+    pub fn bom_dialog_toggle_help(&mut self) {
+        let dialog = panel(self);
+        dialog.help = !dialog.help;
+    }
+
+    pub fn bom_dialog_continue(&mut self, go_on: bool) {
+        let dialog = panel(self);
+        dialog.asking = false;
+        if go_on {
+            self.bom_dialog_run(true);
+        } else {
+            dialog.error = Some(FAILED.to_owned());
+        }
+    }
+
     pub fn bom_dialog_generate(&mut self) {
+        self.bom_dialog_run(false);
+    }
+
+    fn bom_dialog_run(&mut self, duplicates_accepted: bool) {
         let command = panel(self).command.text.clone();
         let netlist = self.engine.as_ref().map(|engine| engine.query("sch.bom_netlist", &json!({})));
         let dialog = panel(self);
         dialog.error = None;
+        dialog.asking = false;
+        dialog.needs_annotation = false;
         let reply = match netlist {
             Some(Ok(reply)) => reply,
             Some(Err(error)) => {
-                dialog.error = Some(match error {
+                let reason = match error {
                     kelvin_engine::core::CommandError::Refused(reason) => reason,
                     other => other.to_string(),
-                });
+                };
                 dialog.messages.clear();
+                dialog.needs_annotation = reason == NOT_ANNOTATED;
+                dialog.error = Some(reason);
                 return;
             }
             None => return,
         };
+        if reply["duplicate_sheet_names"].as_bool() == Some(true) && !duplicates_accepted {
+            dialog.asking = true;
+            return;
+        }
         let base = PathBuf::from(reply["base"].as_str().unwrap_or_default());
         let intermediate = PathBuf::from(format!("{}.xml", base.to_string_lossy()));
         let mut messages = Vec::new();
@@ -232,7 +273,7 @@ impl State {
         }
         dialog.messages = messages.iter().map(|line| format!("{line}\n")).collect();
         if !done {
-            dialog.error = Some("Failed to create file.".to_owned());
+            dialog.error = Some(FAILED.to_owned());
         }
     }
 }

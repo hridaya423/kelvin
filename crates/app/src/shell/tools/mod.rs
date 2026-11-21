@@ -430,6 +430,10 @@ pub fn tune_scene(s: &mut State, state: &str) {
     meander::scene(s, state);
 }
 
+pub fn finish_failed_autoroute(s: &mut State) {
+    route::finish_by_hand(s);
+}
+
 pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
 }

@@ -69,6 +69,8 @@ mod footprint_to_board_tests;
 mod footprint_properties_tests;
 #[cfg(test)]
 mod route_drag_tests;
+#[cfg(test)]
+mod route_autoroute_tests;
 mod design_blocks;
 mod board_strip;
 mod sheet_pin;
@@ -1991,6 +1993,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),
+    ("route-autoroute-failed", |s| tools::route_scene(s, "autoroute")),
     ("route-shove", |s| tools::route_scene(s, "shove")),
     ("route-pair", |s| tools::route_scene(s, "pair")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),

@@ -1710,6 +1710,7 @@ dependencies = [
  "prost-build",
  "prost-types",
  "protox",
+ "regex",
  "serde_json",
  "windows-sys 0.61.2",
 ]

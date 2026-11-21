@@ -36,7 +36,7 @@ pub fn ask(s: &mut State) {
         (false, true) => &crate::dialogs::pcb::COPPER_ZONE_PROPERTIES,
         (false, false) => &crate::dialogs::pcb::NON_COPPER_ZONE_PROPERTIES,
     };
-    crate::dialogs::open_new(s, dialog, Creating { command, base, layer, net });
+    crate::dialogs::open_new(s, dialog, Creating { command, base, layer, net, flat: false });
 }
 
 pub fn settled(s: &mut State, settings: Value) {

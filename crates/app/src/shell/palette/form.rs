@@ -62,6 +62,7 @@ pub struct Creating {
     pub base: Value,
     pub layer: kelvin_engine::pcb::layer::PcbLayerId,
     pub net: i32,
+    pub flat: bool,
 }
 
 pub struct Form {
@@ -536,7 +537,11 @@ impl Form {
                 let mut args = args;
                 args.remove("selection");
                 let mut call = creating.base.clone();
-                call["settings"] = Value::Object(args);
+                if creating.flat {
+                    call.as_object_mut().expect("the base is an object").extend(args);
+                } else {
+                    call["settings"] = Value::Object(args);
+                }
                 Call { command: creating.command.to_owned(), args: call }
             }
             None => Call { command: self.name.to_owned(), args: Value::Object(args) },
@@ -674,12 +679,17 @@ pub fn apply(s: &mut State) {
         crate::shell::tools::begin_import(s, call.args);
         return;
     }
-    if form.creating.is_some() {
-        let settings = call.args["settings"].clone();
+    if let Some(creating) = &form.creating {
+        let command = creating.command;
+        let settings = if creating.flat { call.args.clone() } else { call.args["settings"].clone() };
         crate::dialogs::remember(s);
         s.palette.form = None;
         s.ui.palette_open = false;
-        crate::shell::tools::zone_settings::settled(s, settings);
+        if command == "footprint.renumber_pads" {
+            crate::shell::tools::pad_tool::settled(s, settings);
+        } else {
+            crate::shell::tools::zone_settings::settled(s, settings);
+        }
         return;
     }
     let target = super::Target::Engine(form.name);

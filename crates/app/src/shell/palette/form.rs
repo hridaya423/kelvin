@@ -845,7 +845,7 @@ pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Un
         .children(field.unit(units).map(|u| text(u).font(ty::LABEL).color(c.ink_muted)))
 }
 
-fn chip(key: String, label: String, on: bool, c: &Colors) -> El {
+pub(crate) fn chip(key: String, label: String, on: bool, c: &Colors) -> El {
     el().key(key)
         .h(28.0)
         .px(10.0)

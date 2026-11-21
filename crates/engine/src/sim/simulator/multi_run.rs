@@ -116,9 +116,14 @@ impl MultiRun {
     }
 
     pub fn trace(&self, vector: &str, trace_type: u32) -> Result<PlotTrace, SimError> {
+        let (data, multi_run_labels) = self.combined(vector, trace_type)?;
+        Ok(PlotTrace { multi_run_labels, ..set_trace_data(self.last().sim_type, data) })
+    }
+
+    pub fn combined(&self, vector: &str, trace_type: u32) -> Result<(Trace, Vec<String>), SimError> {
         let last = self.last();
         if self.steps.is_empty() {
-            return Ok(set_trace_data(last.sim_type, trace_data(last, vector, trace_type)?));
+            return Ok((trace_data(last, vector, trace_type)?, Vec::new()));
         }
         let mut recorded: Option<(Trace, Vec<Vec<f64>>)> = None;
         for run in &self.runs {
@@ -133,7 +138,7 @@ impl MultiRun {
             }
         }
         let Some((mut data, y_values)) = recorded else {
-            return Ok(set_trace_data(last.sim_type, trace_data(last, vector, trace_type)?));
+            return Ok((trace_data(last, vector, trace_type)?, Vec::new()));
         };
         let sweep_size = data.x.len();
         let runs: Vec<Vec<f64>> = y_values.into_iter().filter(|run_y| run_y.len() == sweep_size).collect();
@@ -145,7 +150,7 @@ impl MultiRun {
         data.sweep_count = runs.len();
         data.sweep_size = sweep_size;
         let multi_run_labels = self.steps.iter().take(runs.len()).map(|step| step_label(step)).collect();
-        Ok(PlotTrace { multi_run_labels, ..set_trace_data(last.sim_type, data) })
+        Ok((data, multi_run_labels))
     }
 }
 

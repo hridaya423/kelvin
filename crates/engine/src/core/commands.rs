@@ -12,7 +12,7 @@ use super::pcb_item::BoardItem;
 use super::pcb_transform::FlipContext;
 use super::{
     CommandError, design_block, drawing_sheet, drc_rules, item_effects, item_properties, pcb_align, pcb_array, pcb_barcode, pcb_corner, pcb_image, pcb_import_graphics,
-    pcb_create, pcb_delete, pcb_dimension, pcb_table_board, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item,
+    pcb_convert, pcb_convert_polys, pcb_create, pcb_delete, pcb_dimension, pcb_table_board, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item,
     pcb_embedded, pcb_modify_lines, pcb_origin, pcb_outset, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text,
     pcb_point, pcb_table_create, pcb_table_edit, pcb_track, pcb_via, pcb_zone_create, pcb_zone_derived, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw,
     sch_edit, sch_fields, sch_find, sch_increment, sch_item, sch_justify, sch_label, sch_properties, sch_repeat, sch_sheet,
@@ -326,6 +326,12 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_delete::DELETE,
     pcb_fillet_tracks::FILLET_TRACKS,
     pcb_outset::OUTSET,
+    pcb_convert::CONVERT_TO_ARC,
+    pcb_convert::CONVERT_TO_LINES,
+    pcb_convert::CONVERT_TO_TRACKS,
+    pcb_convert_polys::CONVERT_TO_POLYGON,
+    pcb_convert_polys::CONVERT_TO_ZONE,
+    pcb_convert_polys::CONVERT_TO_RULE_AREA,
     pcb_array::CREATE_ARRAY,
     pcb_pack::PACK_FOOTPRINTS,
     pcb_create::PLACE_FOOTPRINT,
@@ -435,6 +441,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::footprint_edit::CHECKER,
     super::pcb_find::BOARD_FIND,
     super::pcb_find::FIND_FOOTPRINT,
+    super::footprint_edit::EXPORT_FOOTPRINTS,
     super::footprint_edit::NEW,
     super::footprint_edit::EDIT,
     super::footprint_edit::CLOSE,
@@ -456,6 +463,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::footprint_edit::ITEM_DUPLICATE,
     super::footprint_edit::PLACE_PAD,
     super::footprint_edit::EXPLODE_PAD,
+    super::footprint_edit::SET_ANCHOR,
     super::footprint_edit::RECOMBINE_PAD,
     super::footprint_edit::RENUMBER_PADS,
     super::footprint_edit::COPY_PAD_SETTINGS,
@@ -642,7 +650,7 @@ pub(super) fn set_item_property(commit: &mut Commit, id: Kiid, field: Option<&st
     item_effects::apply(commit, doc, holder, effects)
 }
 
-fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
+pub(super) fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     let Some((path, board)) = &commit.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };

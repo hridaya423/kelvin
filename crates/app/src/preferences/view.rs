@@ -96,6 +96,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::Number { label, unit, .. } => labelled(c, label, field(p, at, unit, FIELD_W, c)),
         Row::Text(label, _) => labelled(c, label, field(p, at, "", TEXT_W, c)),
+        Row::Preset(label, _) => row().px(space::ROW_PAD).py(2.0).child(chip(format!("preferences-preset-{page}-{index}"), (*label).to_owned(), false, c).on_press(move |s: &mut State| s.preferences_preset(page, index))),
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
             let swatch = color::swatch(&current, 24.0, c)

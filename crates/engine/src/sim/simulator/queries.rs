@@ -13,9 +13,9 @@ use crate::sch::netlist::with_loaded;
 use crate::sim::generator::SpiceGenerator;
 
 use super::frame::{OpPoint, Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
-use super::measure::RunExtras;
+use super::measure::{RunExtras, measurement_text, parse_measurement};
 use super::multi_run::new_multi_run_tuner;
-use crate::sim::spice_value::SpiceValue;
+use crate::sim::spice_value::{SpiceValue, SpiceValueFormat};
 use crate::sim::value;
 use super::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
 use super::ngspice::{CancelFlag, Ngspice};
@@ -42,12 +42,14 @@ pub const SIM_ARGS: [ArgDef; 3] = [
     ArgDef::new("timeout", ArgKind::Integer, "Seconds to wait for ngspice.").default("600"),
 ];
 
-pub const RUN_ARGS: [ArgDef; 6] = [
+pub const RUN_ARGS: [ArgDef; 8] = [
     SIM_ARGS[0],
     SIM_ARGS[1],
     SIM_ARGS[2],
     ArgDef::new("signals", ArgKind::Texts, "Signals as sim.signals names them; each comes back in `traces` from the same run."),
     ArgDef::new("tuners", ArgKind::Texts, "Tuned values as REF=VALUE, such as R1=4.7k; the run applies them to the symbols as the simulator's tuner does."),
+    ArgDef::new("measurements", ArgKind::Texts, "Measurements as the simulator's Add Measurement writes them, such as 'RMS V(/out)' or 'MAX V(/out)'; the reply lists a value for each."),
+    ArgDef::new("user_signals", ArgKind::Texts, "User-defined signals as expressions, such as 'V(/out) / V(/in)'; list one in `signals` to get its trace."),
     ArgDef::new("ngspice", ArgKind::Text, "The ngspice program to run. Without it: the KELVIN_NGSPICE variable, the folders beside the application, then the PATH."),
 ];
 
@@ -82,8 +84,14 @@ pub struct RunRequest {
     pub timeout: u64,
     pub signals: Vec<String>,
     pub tuners: Vec<(String, f64)>,
+    pub measurements: Vec<String>,
+    pub user_signals: Vec<String>,
     pub ngspice: Option<String>,
     pub cancel: CancelFlag,
+}
+
+fn user_signal_map(request: &RunRequest) -> BTreeMap<i32, String> {
+    request.user_signals.iter().enumerate().map(|(id, signal)| (id as i32, signal.clone())).collect()
 }
 
 pub fn simulation_input(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
@@ -93,7 +101,7 @@ pub fn simulation_input(engine: &Engine) -> Result<LoadedSchematic, CommandError
 fn run_simulation_of(loaded: &LoadedSchematic, request: &RunRequest) -> Result<Simulation, CommandError> {
     let ngspice = Ngspice::locate_with(request.ngspice.as_deref()).map_err(|error| CommandError::Refused(error.0))?;
     let timeout = Some(Duration::from_secs(request.timeout.max(1)));
-    let extras = RunExtras { tuners: request.tuners.clone(), cancel: request.cancel.clone(), ..RunExtras::default() };
+    let extras = RunExtras { user_defined_signals: user_signal_map(request), measurements: request.measurements.clone(), tuners: request.tuners.clone(), cancel: request.cancel.clone(), ..RunExtras::default() };
     with_loaded(loaded, |netlist| simulate(netlist, &ngspice, &request.command, request.options, &extras, timeout).map_err(|error| error.0)).map_err(CommandError::Refused)
 }
 
@@ -113,10 +121,10 @@ fn op_point_json(point: &OpPoint) -> Value {
     json!({ "signal": point.signal, "key": key, "vector": point.vector, "value": point.value, "text": op_point_text(point) })
 }
 
-fn csv_of(simulation: &Simulation, signals: &[String]) -> Option<String> {
+fn csv_of(simulation: &Simulation, signals: &[String], user_signals: &BTreeMap<i32, String>) -> Option<String> {
     let mut traces: BTreeMap<String, PlotTrace> = BTreeMap::new();
     for signal in signals {
-        let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, &Default::default());
+        let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, user_signals);
         let data = set_trace_data(simulation.sim_type, trace_data(simulation, &vector, trace_type).ok()?);
         traces.insert(trace_id(&vector, data.trace_type), data);
     }
@@ -195,6 +203,8 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         timeout: args.int("timeout").max(1) as u64,
         signals: args.texts("signals").to_vec(),
         tuners,
+        measurements: args.texts("measurements").to_vec(),
+        user_signals: args.texts("user_signals").to_vec(),
         ngspice: args.opt_text("ngspice").map(str::to_owned),
         cancel: CancelFlag::default(),
     };
@@ -203,10 +213,30 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 
 pub fn run_request(loaded: &LoadedSchematic, request: &RunRequest) -> Result<Value, CommandError> {
     let simulation = run_simulation_of(loaded, request)?;
-    Ok(run_reply(&simulation, &request.signals))
+    Ok(run_reply(&simulation, request))
 }
 
-fn run_reply(simulation: &Simulation, chosen: &[String]) -> Value {
+fn measurements_json(simulation: &Simulation, request: &RunRequest) -> Vec<Value> {
+    request
+        .measurements
+        .iter()
+        .enumerate()
+        .filter(|(_, expr)| !expr.is_empty())
+        .map(|(row, expr)| {
+            let value = simulation.measurements.get(row).copied().flatten();
+            let mut format = SpiceValueFormat::from_string("");
+            let units = parse_measurement(simulation.sim_type, expr).1;
+            if let Some(units) = &units {
+                format.update_units(units);
+            }
+            json!({ "row": row, "expr": expr, "units": units, "value": value, "text": measurement_text(value, &format) })
+        })
+        .collect()
+}
+
+fn run_reply(simulation: &Simulation, request: &RunRequest) -> Value {
+    let chosen = &request.signals;
+    let user_signals = user_signal_map(request);
     let results = &simulation.results;
     let mut signals = simulation.signals.clone();
     sort_signals(&mut signals);
@@ -215,7 +245,7 @@ fn run_reply(simulation: &Simulation, chosen: &[String]) -> Value {
     let mut problems: Vec<String> = Vec::new();
     let mut traces = Vec::new();
     for signal in chosen {
-        match trace_json(simulation, signal) {
+        match trace_json(simulation, signal, &user_signals) {
             Ok(trace) => traces.push(trace),
             Err(error) => {
                 let problem = error.to_string();
@@ -227,7 +257,8 @@ fn run_reply(simulation: &Simulation, chosen: &[String]) -> Value {
     }
     json!({
         "traces": traces,
-        "csv": csv_of(simulation, chosen),
+        "csv": csv_of(simulation, chosen, &user_signals),
+        "measurements": measurements_json(simulation, request),
         "problems": problems,
         "tuner_messages": simulation.tuner_messages,
         "command": simulation.command,
@@ -259,16 +290,21 @@ pub const WORKBOOK_ARGS: [ArgDef; 3] = [
     SIM_ARGS[2],
 ];
 
-pub const WORKBOOK_TEXT_ARGS: [ArgDef; 1] = [ArgDef::new(
-    "tabs",
-    ArgKind::Json,
-    "A list of {command, signals, cursors}: the analysis tabs of the workbook, each with its simulation command, the signals it plots, as sim.signals names them, and the x positions of cursor 1 and cursor 2 (null for a cursor that is not set).",
-)
-.required()];
+pub const WORKBOOK_TEXT_ARGS: [ArgDef; 2] = [
+    ArgDef::new(
+        "tabs",
+        ArgKind::Json,
+        "A list of {command, signals, cursors, measurements}: the analysis tabs of the workbook, each with its simulation command, the signals it plots, as sim.signals names them, the x positions of cursor 1 and cursor 2 (null for a cursor that is not set), and its measurements as Add Measurement writes them.",
+    )
+    .required(),
+    ArgDef::new("user_signals", ArgKind::Texts, "The user-defined signals of the workbook, as expressions."),
+];
 
 pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let tabs = args.json("tabs").as_array().ok_or_else(|| CommandError::argument("tabs", "a list of tabs is expected".to_string()))?;
     let mut workbook = Workbook::default();
+    let user_signals: BTreeMap<i32, String> = args.texts("user_signals").iter().enumerate().map(|(id, signal)| (id as i32, signal.clone())).collect();
+    workbook.user_defined_signals = user_signals.clone();
     for tab in tabs {
         let command = tab["command"].as_str().unwrap_or_default();
         let signals = tab["signals"].as_array().into_iter().flatten().filter_map(Value::as_str);
@@ -277,12 +313,13 @@ pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, Command
         let cursors: Vec<(i64, f64)> = tab["cursors"].as_array().into_iter().flatten().enumerate().filter_map(|(at, x)| Some((at as i64 + 1, x.as_f64()?))).collect();
         if let Some(plot) = new.plot.as_mut() {
             for signal in signals {
-                let (vector, trace_type) = vector_name_from_signal_name(signal, sim_type, command, &Default::default());
+                let (vector, trace_type) = vector_name_from_signal_name(signal, sim_type, command, &user_signals);
                 plot.get_or_add_trace(sim_type, command, &vector, trace_type);
             }
             for trace in plot.traces.values_mut() {
                 trace.cursors.extend(cursors.iter().copied());
             }
+            plot.measurements.extend(tab["measurements"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|expr| (expr.to_owned(), String::new())));
         }
     }
     Ok(json!({ "workbook": workbook.save() }))
@@ -367,8 +404,8 @@ pub fn sim_workbook(engine: &Engine, args: &Args) -> Result<Value, CommandError>
     .map_err(CommandError::Text)
 }
 
-fn trace_json(simulation: &Simulation, signal: &str) -> Result<Value, CommandError> {
-    let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, &Default::default());
+fn trace_json(simulation: &Simulation, signal: &str, user_signals: &BTreeMap<i32, String>) -> Result<Value, CommandError> {
+    let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, user_signals);
     let data = trace_data(simulation, &vector, trace_type).map_err(|error| CommandError::Refused(error.0))?;
     let y_unit = match data.trace_type & trace::Y_AXIS_MASK {
         t if t & trace::AC_PHASE != 0 => "rad",
@@ -393,5 +430,5 @@ fn trace_json(simulation: &Simulation, signal: &str) -> Result<Value, CommandErr
 
 pub fn sim_trace(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let simulation = run_simulation(engine, args, None, &[])?;
-    trace_json(&simulation, args.text("signal"))
+    trace_json(&simulation, args.text("signal"), &BTreeMap::new())
 }

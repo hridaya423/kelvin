@@ -137,3 +137,25 @@ pub fn cursors(s: &mut State) {
         s.simulator_cursor_set(2.0e4);
     }
 }
+
+pub fn measure(s: &mut State) {
+    tran(s);
+    if s.simulator.is_some() {
+        s.simulator_bottom(super::Bottom::Measurements);
+        for function in ["MAX", "RMS"] {
+            s.simulator_suggest_measurement(function);
+            s.simulator_add_measurement();
+        }
+        s.simulator_suggest_measurement("PP");
+    }
+}
+
+pub fn user_signal(s: &mut State) {
+    tran(s);
+    if s.simulator.is_some() {
+        s.simulator_bottom(super::Bottom::UserSignals);
+        let signal = sim(s).chosen[0].clone();
+        sim(s).signal_input = rune::TextEdit::new(&format!("{signal} * 2"));
+        s.simulator_add_user_signal();
+    }
+}

@@ -11,7 +11,8 @@ const fn action(name: &'static str, label: &'static str) -> Control {
     Control::new(ArgDef::new(name, ArgKind::Bool, "").default("true"), label, "Actions")
 }
 
-static CONTROLS: [Control; 10] = [
+static CONTROLS: [Control; 11] = [
+    Control::new(ArgDef::new("refill_zones", ArgKind::Bool, "").default("false"), "Refill zones before and after cleanup", "Actions"),
     action("remove_shorting", "Delete tracks connecting different nets"),
     action("redundant_vias", "Delete redundant vias"),
     action("dangling_vias", "Delete vias connected on only one layer"),

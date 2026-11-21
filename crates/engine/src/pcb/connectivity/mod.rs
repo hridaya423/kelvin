@@ -535,6 +535,10 @@ impl ConnectivityData {
     }
 
     pub fn test_track_endpoint_dangling(&self, board: &Board, track: ItemRef, ignore_tracks_in_pads: bool) -> Option<V2> {
+        self.test_track_endpoint_dangling_without(board, track, ignore_tracks_in_pads, &|_| false)
+    }
+
+    pub fn test_track_endpoint_dangling_without(&self, board: &Board, track: ItemRef, ignore_tracks_in_pads: bool, is_deleted: &dyn Fn(ItemRef) -> bool) -> Option<V2> {
         let entry = self.algo.item_entry(track);
         let &citem = entry.first()?;
         let items = &self.algo.list.items;
@@ -549,6 +553,9 @@ impl ConnectivityData {
                 for &c in items[citem].connected_items() {
                     let connected = &items[c];
                     let parent = connected.parent;
+                    if is_deleted(parent) {
+                        continue;
+                    }
                     let (hit_start, hit_end) = if let ItemRef::Zone(zi) = parent {
                         let fill = board.zones[zi as usize].fill_poly_set(layer);
                         let shape = ShapeRef::PolySet(&fill);
@@ -588,9 +595,13 @@ impl ConnectivityData {
                 if connected.is_empty() {
                     return if via.net <= 0 { None } else { Some(via.pos) };
                 }
-                let first_layer = items[connected[0]].layer();
-                if connected.iter().any(|&c| items[c].layer() != first_layer) {
-                    return None;
+                let mut first_layer = None;
+                for &c in connected.iter().filter(|&&c| !is_deleted(items[c].parent)) {
+                    match first_layer {
+                        None => first_layer = Some(items[c].layer()),
+                        Some(layer) if items[c].layer() != layer => return None,
+                        Some(_) => {}
+                    }
                 }
                 Some(via.pos)
             }

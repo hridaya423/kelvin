@@ -15,6 +15,11 @@ pub fn mouse(s: &mut State) {
     page(s, 1);
 }
 
+pub fn mouse_resets(s: &mut State) {
+    page(s, 1);
+    s.preferences.as_mut().expect("open").filter = TextEdit::new("reset to");
+}
+
 pub fn pcb(s: &mut State) {
     page(s, 6);
 }
@@ -41,26 +46,38 @@ pub fn invalid(s: &mut State) {
     s.preferences_edited(5, 15);
 }
 
-pub fn viewer3d_general(s: &mut State) {
+pub fn pcb_display(s: &mut State) {
     page(s, 7);
 }
 
-pub fn viewer3d_opengl(s: &mut State) {
+pub fn pcb_origin(s: &mut State) {
     page(s, 8);
 }
 
-pub fn viewer3d_raytracing(s: &mut State) {
+pub fn plugins(s: &mut State) {
+    page(s, 12);
+}
+
+pub fn viewer3d_general(s: &mut State) {
     page(s, 9);
 }
 
+pub fn viewer3d_opengl(s: &mut State) {
+    page(s, 10);
+}
+
+pub fn viewer3d_raytracing(s: &mut State) {
+    page(s, 11);
+}
+
 pub fn viewer3d_lights(s: &mut State) {
-    page(s, 9);
+    page(s, 11);
     s.preferences.as_mut().expect("open").filter = TextEdit::new("light 1");
 }
 
 pub fn viewer3d_swatch(s: &mut State) {
-    page(s, 8);
-    s.press_preference_swatch(8, 5);
+    page(s, 10);
+    s.press_preference_swatch(10, 5);
 }
 
 pub fn search(s: &mut State) {

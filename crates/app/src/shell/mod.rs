@@ -1173,7 +1173,7 @@ impl State {
             Action::SymbolRelatedLibraryFieldsTable => self.open_lib_fields(true),
             Action::GroupProperties => crate::dialogs::pcb::group_properties::open(self),
             Action::SymbolExportView => self.export_symbol_view(),
-            Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
+            Action::FindAndReplace => find_bar::open_replacing(self),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
@@ -1355,7 +1355,11 @@ fn left(s: &State, room: f32) -> Option<El> {
         return None;
     }
     match (s.ui.view, &s.sheets) {
-        (View::Board, _) if !s.doc.layers.is_empty() => Some(if s.ui.layers_open { layers_panel::view(s, room) } else { layers_panel::collapsed(s) }),
+        (View::Board, _) if !s.doc.layers.is_empty() => Some(match design_blocks::view(s) {
+            Some(blocks) => col().gap(8.0).child(layers_panel::collapsed(s)).child(blocks),
+            None if s.ui.layers_open => layers_panel::view(s, room),
+            None => layers_panel::collapsed(s),
+        }),
         (View::Schematic, Some(sheets)) => {
             let sheets = if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) };
             Some(col().gap(8.0).child(sheets).children(design_blocks::view(s)))
@@ -1543,6 +1547,31 @@ fn sch_dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switc
     fill_dialog(s, action, typed, switched);
 }
 
+fn pick_scene(s: &mut State, done: bool) {
+    s.set_view(View::Board);
+    dialog_scene(s, Action::CreateArray, &[], &["kind", "full_circle"]);
+    let Some(at) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|f| f.reference() == "U1").map(|f| f.pos)) else { return };
+    (crate::dialogs::pcb::CREATE_ARRAY.buttons[0].press)(s);
+    tools::pick_hover(s, at);
+    if done {
+        tools::pick_click(s, at);
+    }
+}
+
+fn find_replace_scene(s: &mut State, find: &str, step: &str) {
+    s.set_view(View::Schematic);
+    s.run(Action::FindAndReplace);
+    if let Some(bar) = s.find_bar.as_mut() {
+        bar.edit = TextEdit::new(find);
+        bar.replace = TextEdit::new("BAT54");
+    }
+    match step {
+        "idle" => {}
+        "found" => find_bar::search(s, true),
+        _ => find_bar::replace(s, true),
+    }
+}
+
 fn fill_dialog(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     s.run(action);
     let Some(form) = s.palette.form.as_mut() else { return };
@@ -1640,6 +1669,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("move-exact-error", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54 +"), ("y", "-1")], &[])),
     ("create-array", |s| dialog_scene(s, Action::CreateArray, &[], &[])),
     ("create-array-circular", |s| dialog_scene(s, Action::CreateArray, &[("centre_x", "100"), ("centre_y", "80")], &["kind", "full_circle"])),
+    ("pick-tool", |s| pick_scene(s, false)),
+    ("pick-tool-done", |s| pick_scene(s, true)),
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
     ("edit-text-graphics", |s| dialog_scene(s, Action::EditTextAndGraphics, &[("filter_reference", "U*"), ("text_height", "1.2")], &["selected_only"])),
     ("edit-text-graphics-defaults", |s| dialog_scene(s, Action::EditTextAndGraphics, &[], &["action"])),
@@ -1809,15 +1840,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("assign-netclass", crate::dialogs::sch::assign_netclass::scene),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
-    ("find-replace", |s| sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43"), ("replace", "BAT54")], &[])),
-    ("find-replace-found", |s| {
-        sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43")], &[]);
-        palette::form::enter(s);
-    }),
-    ("find-replace-none", |s| {
-        sch_dialog_scene(s, Action::FindAndReplace, &[("find", "QQQ")], &[]);
-        palette::form::enter(s);
-    }),
+    ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),
+    ("find-replace-found", |s| find_replace_scene(s, "BAT43", "found")),
+    ("find-replace-done", |s| find_replace_scene(s, "BAT43", "all")),
+    ("find-replace-none", |s| find_replace_scene(s, "QQQ", "found")),
     ("proposal", propose_move),
     ("collapsed", |s| {
         s.ui.hierarchy_open = false;
@@ -2091,6 +2117,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
     ("sheet-chooser-blocks", chooser::blocks_scene),
     ("sheet-design-blocks", design_blocks::scene),
+    ("board-design-blocks", design_blocks::board_scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
@@ -2349,6 +2376,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("preferences", crate::preferences::scenes::open),
     ("preferences-mouse", crate::preferences::scenes::mouse),
+    ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
@@ -2356,6 +2384,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-symbol-editing", crate::preferences::scenes::symbol_editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
     ("preferences-search", crate::preferences::scenes::search),
+    ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
+    ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
+    ("preferences-plugins", crate::preferences::scenes::plugins),
     ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
     ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),
     ("preferences-3d-raytracing", crate::preferences::scenes::viewer3d_raytracing),
@@ -2391,6 +2422,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-dark", crate::simulator::scenes::dark),
     ("simulator-missing", crate::simulator::scenes::missing),
     ("simulator-focus", crate::simulator::scenes::focus),
+    ("simulator-measure", crate::simulator::scenes::measure),
+    ("simulator-user-signal", crate::simulator::scenes::user_signal),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
@@ -2522,6 +2555,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-edit", |s| {
         footprint_editor::scene(s, "open");
         tools::pad_scene(s, "edit");
+    }),
+    ("footprint-anchor", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "anchor");
     }),
     ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];

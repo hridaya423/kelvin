@@ -15,6 +15,7 @@ use crate::pcb::shape::{FillType, Shape, ShapeType, Stroke, StrokeColor};
 use crate::pcb::units::mm_to_iu;
 
 use super::buffer::{Color4, ImportedStroke};
+use super::importer::GraphicsImporter;
 
 pub struct PcbImporter {
     pub layer: PcbLayerId,
@@ -191,4 +192,50 @@ fn setup_spline_or_line(spline: &mut Shape, accuracy: i32) -> bool {
         }
     }
     true
+}
+
+impl GraphicsImporter for PcbImporter {
+    fn scale(&self) -> V2D {
+        self.scale
+    }
+
+    fn import_offset_mm(&self) -> V2D {
+        self.import_offset_mm
+    }
+
+    fn set_import_offset_mm(&mut self, offset: V2D) {
+        self.import_offset_mm = offset;
+    }
+
+    fn millimeter_to_iu(&self) -> f64 {
+        self.millimeter_to_iu
+    }
+
+    fn report_msg(&mut self, message: String) {
+        PcbImporter::report_msg(self, message);
+    }
+
+    fn add_line(&mut self, start: V2D, end: V2D, stroke: ImportedStroke) {
+        PcbImporter::add_line(self, start, end, stroke);
+    }
+
+    fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, _fill_color: Color4) {
+        PcbImporter::add_circle(self, center, radius, stroke, filled);
+    }
+
+    fn add_arc(&mut self, center: V2D, start: V2D, angle: EdaAngle, stroke: ImportedStroke) {
+        PcbImporter::add_arc(self, center, start, angle, stroke);
+    }
+
+    fn add_text(&mut self, origin: V2D, text: &str, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: HAlign, v_justify: VAlign) {
+        PcbImporter::add_text(self, origin, text, height, width, thickness, orientation, h_justify, v_justify);
+    }
+
+    fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, _fill_color: Color4) {
+        PcbImporter::add_polygon(self, vertices, stroke, filled);
+    }
+
+    fn add_spline(&mut self, start: V2D, control1: V2D, control2: V2D, end: V2D, stroke: ImportedStroke) {
+        PcbImporter::add_spline(self, start, control1, control2, end, stroke);
+    }
 }

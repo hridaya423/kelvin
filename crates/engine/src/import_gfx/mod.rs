@@ -1,8 +1,10 @@
 pub mod buffer;
 pub mod dxf;
 pub mod dxflib;
+pub mod importer;
 pub mod nanosvg;
 pub mod pcb;
+pub mod sch;
 pub mod svg;
 pub mod tinyspline;
 

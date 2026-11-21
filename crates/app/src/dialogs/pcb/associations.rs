@@ -1,13 +1,15 @@
-// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_associations.cpp (the library association and the schematic association of one footprint).
+// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_associations.cpp (the library link and the schematic link of one footprint).
 
 use serde_json::json;
 
-use crate::dialogs::{Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
-use crate::shell::palette::form::Form;
+use crate::dialogs::{Button, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::shell::palette::form::{self, Form};
+
+static BUTTONS: [Button; 1] = [Button { label: "Close", press: form::close }];
 
 pub static FOOTPRINT_ASSOCIATIONS: Dialog = Dialog {
     report: "Associations",
-    idle: "Select a footprint first.",
+    idle: "",
     title: "Footprint Associations",
     command: "board.footprint_associations",
     controls: &[],
@@ -17,9 +19,9 @@ pub static FOOTPRINT_ASSOCIATIONS: Dialog = Dialog {
     changed: unchanged,
     key: title_key,
     check: no_check,
-    apply: "Refresh",
-    buttons: &[],
-    default: None,
+    apply: "",
+    buttons: &BUTTONS,
+    default: Some(0),
     modeless: true,
     selection: true,
     load: no_load,

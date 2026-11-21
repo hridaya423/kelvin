@@ -7,6 +7,9 @@ use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::footprint_editor::checker::run_checks;
 
 use super::super::args::{ArgDef, ArgKind, Args};
+use super::super::commands::CommandDef;
+use super::super::commit::Commit;
+use super::super::design::{Design, DocId};
 use super::super::queries::QueryDef;
 use super::super::{CommandError, Engine};
 use super::footprint_document;
@@ -24,10 +27,13 @@ pub(in super::super) const CHECK: QueryDef = QueryDef {
 fn check(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
     let doc = footprint_document(design, args.text("document"))?;
-    let entry = design.library_footprint(doc);
-    let original = entry.on_disk.as_ref().map(|(_, saved)| saved);
+    Ok(json!({ "document": design.library_footprint(doc).lib_id(), "markers": markers(design, doc) }))
+}
+
+fn markers(design: &Design, doc: DocId) -> Vec<Value> {
+    let original = design.library_footprint(doc).on_disk.as_ref().map(|(_, saved)| saved);
     let severities = BoardDesignSettings::load(None, &crate::pcb::board::Board::default());
-    let markers: Vec<Value> = run_checks(design.footprint(doc), original, &design.footprint_editor.settings)
+    run_checks(design.footprint(doc), original, &design.footprint_editor.settings)
         .into_iter()
         .map(|marker| {
             json!({
@@ -39,6 +45,36 @@ fn check(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 "position": [marker.position.x, marker.position.y],
             })
         })
+        .collect()
+}
+
+pub(in super::super) const CHECKER: CommandDef = CommandDef {
+    name: "footprint.checker",
+    title: "Footprint checker",
+    description: "Runs the footprint editor's checker on a library footprint as the Footprint Checker window does. The output                   report has one row for each marker with its severity and its title, detail and position in millimetres,                   and the library footprint does not change.",
+    args: &[ArgDef::new("document", ArgKind::Text, "The footprint document, as Nickname:Name.").required()],
+    kicad_actions: &["pcbnew.ModuleEditor.checkFootprint"],
+    run: checker,
+};
+
+fn checker(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let design = commit.design();
+    let doc = footprint_document(design, args.text("document"))?;
+    let rows: Vec<Value> = markers(design, doc)
+        .into_iter()
+        .map(|marker| {
+            let text = |key: &str| marker[key].as_str().unwrap_or_default().to_owned();
+            let (x, y) = (marker["position"][0].as_i64().unwrap_or(0), marker["position"][1].as_i64().unwrap_or(0));
+            let severity = match text("severity").as_str() {
+                "error" => "error",
+                "warning" => "warning",
+                _ => "info",
+            };
+            let detail = text("detail");
+            let message = format!("{}{} at {:.4}, {:.4} mm", text("title"), if detail.is_empty() { String::new() } else { format!(" ({detail})") }, x as f64 / 1e6, y as f64 / 1e6);
+            json!({ "severity": severity, "message": message })
+        })
         .collect();
-    Ok(json!({ "document": entry.lib_id(), "markers": markers }))
+    commit.output(json!({ "report": rows }));
+    Ok(())
 }

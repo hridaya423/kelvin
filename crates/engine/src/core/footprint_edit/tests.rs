@@ -187,6 +187,18 @@ fn checker_reports_shorting_pads_and_type_mismatch() {
 }
 
 #[test]
+fn the_checker_command_reports_each_marker_as_a_row_and_changes_nothing() {
+    let (mut engine, _) = project("checker-report");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint_item.move", json!({ "ids": [PAD_2], "dx": -1_500_000 }));
+    let checked = engine.query("footprint.check", &json!({ "document": "Test:R" })).unwrap();
+    let applied = engine.apply_batch(&[call("footprint.checker", json!({ "document": "Test:R" }))]).unwrap();
+    let rows = applied.output[0]["report"].as_array().unwrap();
+    assert_eq!(rows.len(), checked["markers"].as_array().unwrap().len());
+    assert!(rows.iter().any(|row| row["severity"] == "error" && row["message"].as_str().unwrap().contains(" mm")), "{rows:?}");
+}
+
+#[test]
 fn an_opened_footprint_is_not_modified_until_an_edit_and_saves_alone() {
     let (mut engine, library) = project("modified");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));

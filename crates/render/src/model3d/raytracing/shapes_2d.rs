@@ -2,6 +2,7 @@
 // 4pt_polygon_2d, triangle_2d: the ray, point and box tests) and of RAYSEG2D::IntersectSegment and IntersectCircle of
 // raytracing/ray.cpp. The shapes are the objects of the viewer layers (`Object2d` of the engine).
 
+use kelvin_engine::pcb::model3d::viewer::board_item_ref::BoardItemRef;
 use kelvin_engine::pcb::model3d::viewer::object_2d::{Object2d, RaySeg2d, RoundSegment2d};
 
 use super::bbox_2d::BoundingBox2d;
@@ -116,6 +117,7 @@ pub struct Object2dTraced {
     pub shape: Shape2d,
     pub bbox: BoundingBox2d,
     pub centroid: Vec2,
+    pub board_item: Option<BoardItemRef>,
 }
 
 impl Object2dTraced {
@@ -125,7 +127,7 @@ impl Object2dTraced {
                 let mut bbox = BoundingBox2d::new([center[0] - radius, center[1] - radius], [center[0] + radius, center[1] + radius]);
                 bbox.scale_next_up();
                 let centroid = bbox.center();
-                Object2dTraced { shape: Shape2d::FilledCircle { center: *center, radius: *radius, radius_squared: radius * radius }, bbox, centroid }
+                Object2dTraced { shape: Shape2d::FilledCircle { center: *center, radius: *radius, radius_squared: radius * radius }, bbox, centroid, board_item: None }
             }
             Object2d::Ring { center, inner_radius, outer_radius } => {
                 let mut bbox = BoundingBox2d::new([center[0] - outer_radius, center[1] - outer_radius], [center[0] + outer_radius, center[1] + outer_radius]);
@@ -138,7 +140,7 @@ impl Object2dTraced {
                     inner_radius_squared: inner_radius * inner_radius,
                     outer_radius_squared: outer_radius * outer_radius,
                 };
-                Object2dTraced { shape, bbox, centroid }
+                Object2dTraced { shape, bbox, centroid, board_item: None }
             }
             Object2d::RoundSegment(segment) => Object2dTraced::from_round_segment(segment),
             Object2d::Polygon4pt([v1, v2, v3, v4]) => {
@@ -160,7 +162,7 @@ impl Object2dTraced {
                     bbox.scale_next_up();
                 }
                 let centroid = bbox.center();
-                Object2dTraced { shape: Shape2d::Polygon4pt { segments, precalc_slope, seg_normal }, bbox, centroid }
+                Object2dTraced { shape: Shape2d::Polygon4pt { segments, precalc_slope, seg_normal }, bbox, centroid, board_item: None }
             }
             Object2d::Triangle([p1, p2, p3]) => {
                 let inv_denominator = 1.0 / ((p2[1] - p3[1]) * (p1[0] - p3[0]) + (p3[0] - p2[0]) * (p1[1] - p3[1]));
@@ -180,7 +182,7 @@ impl Object2dTraced {
                     p3y_minus_p1y: p3[1] - p1[1],
                     p1x_minus_p3x: p1[0] - p3[0],
                 };
-                Object2dTraced { shape, bbox, centroid }
+                Object2dTraced { shape, bbox, centroid, board_item: None }
             }
         }
     }
@@ -211,7 +213,7 @@ impl Object2dTraced {
             right_end_minus_start,
             right_dir: normalize(right_end_minus_start),
         };
-        Object2dTraced { shape: Shape2d::RoundSegment(Box::new(shape)), bbox, centroid }
+        Object2dTraced { shape: Shape2d::RoundSegment(Box::new(shape)), bbox, centroid, board_item: None }
     }
 
     pub fn intersects(&self, bbox: &BoundingBox2d) -> bool {

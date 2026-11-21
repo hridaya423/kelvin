@@ -40,6 +40,7 @@ use crate::pcb::zone::Zone;
 use crate::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VALUES};
 
 use super::board_adapter::{BoardAdapter, DimensionShape, LayerFlags};
+use super::board_item_ref::{BoardItemRef, ItemRuns};
 use super::object_2d::{add_filled_circle_2d, add_ring_2d, add_round_segment_2d, convert_polygon_to_triangles, Object2d, Sfvec2f};
 use super::ViewerError;
 
@@ -199,11 +200,14 @@ impl BoardAdapter {
 
     pub fn add_footprint_shapes(
         &self,
-        footprint: &Footprint,
+        fp_index: usize,
         container: &mut Vec<Object2d>,
         layer: PcbLayerId,
         flags: &LayerFlags,
+        runs: &mut ItemRuns,
     ) -> Result<(), ViewerError> {
+        let footprint = &self.board.footprints[fp_index];
+        runs.mark(container.len(), BoardItemRef::Field(fp_index as u32));
         for field in &footprint.fields {
             if !flags.test(LAYER_FP_TEXT) {
                 continue;
@@ -218,6 +222,7 @@ impl BoardAdapter {
                 self.add_text(&field.text, Some(footprint), container);
             }
         }
+        runs.mark(container.len(), BoardItemRef::Other);
         for item in &footprint.drawings {
             match item {
                 Drawing::Text(text) => {
@@ -377,7 +382,7 @@ impl BoardAdapter {
         );
     }
 
-    pub fn add_pads(&self, fp_index: usize, container: &mut Vec<Object2d>, layer: PcbLayerId) {
+    pub fn add_pads(&self, fp_index: usize, container: &mut Vec<Object2d>, layer: PcbLayerId, runs: &mut ItemRuns) {
         let footprint = &self.board.footprints[fp_index];
         for (pad_index, pad) in footprint.pads.iter().enumerate() {
             if !pad.is_on_layer(layer) {
@@ -400,6 +405,7 @@ impl BoardAdapter {
                 F_PASTE | B_PASTE => pad.solder_paste_margin(&self.board, Some(footprint), layer),
                 _ => V2::new(0, 0),
             };
+            runs.mark(container.len(), BoardItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 });
             self.create_pad_with_margin(fp_index, pad_index, container, layer, margin);
         }
     }

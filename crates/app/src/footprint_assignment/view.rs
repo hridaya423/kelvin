@@ -74,7 +74,34 @@ fn move_cursor(s: &mut State, down: bool, symbols: bool) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Pane {
+    Library,
+    Symbols,
+    Footprints,
+}
+
+fn change_focus(s: &State, tx: &mut Tx, from: Pane, right: bool) {
+    let Some(a) = assign(s) else { return };
+    let order = [Pane::Library, Pane::Symbols, Pane::Footprints];
+    let at = order.iter().position(|pane| *pane == from).unwrap_or(0);
+    let to = order[if right { (at + 1) % order.len() } else { (at + order.len() - 1) % order.len() }];
+    let key = match to {
+        Pane::Library if a.library.is_empty() => a.libraries.first().map(|(name, _)| format!("fp-library-{name}")),
+        Pane::Library => Some(format!("fp-library-{}", a.library)),
+        Pane::Symbols => Some(symbol_row_key(a, a.cursor)),
+        Pane::Footprints => Some(candidate_row_key(a, a.chosen)),
+    };
+    if let Some(key) = key {
+        tx.focus_when_shown(key, false);
+    }
+}
+
 fn list_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx, symbols: bool) -> bool {
+    if ev.key == Key::Tab {
+        change_focus(s, tx, if symbols { Pane::Symbols } else { Pane::Footprints }, !ev.mods.shift);
+        return true;
+    }
     match ev.key {
         Key::Down | Key::Up => move_cursor(s, ev.key == Key::Down, symbols),
         Key::Enter => s.fp_assign(),
@@ -170,6 +197,16 @@ fn library_line(s: &State, a: &Assign, index: usize) -> El {
         .role("row")
         .checked(on)
         .label(format!("Library {name}"))
+        .focusable(true)
+        .on_key(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            match ev.key {
+                Key::Tab => change_focus(s, tx, Pane::Library, !ev.mods.shift),
+                Key::Down | Key::Up => s.fp_step_library(ev.key == Key::Down),
+                _ => return false,
+            }
+            tx.instant();
+            true
+        })
         .on_press(move |s: &mut State| s.fp_pick_library(&pick))
         .child(text(name.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate().min_w(0.0).grow(1.0))
         .child(text(count.to_string()).font(ty::FIGURE).color(c.ink_muted))

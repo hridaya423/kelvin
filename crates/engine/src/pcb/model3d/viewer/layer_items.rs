@@ -33,6 +33,7 @@ use crate::settings::layer_ids::{
 };
 
 use super::board_adapter::{BoardAdapter, DimensionShape, LayerFlags};
+use super::board_item_ref::{BoardItemRef, ItemRuns};
 use super::brd_items::has_hole;
 use super::object_2d::{convert_polygon_to_triangles, Object2d};
 use super::post_machining::ViaCenter;
@@ -42,6 +43,7 @@ use super::ViewerError;
 pub struct Layers {
     pub layer_map: BTreeMap<PcbLayerId, Vec<Object2d>>,
     pub layer_hole_map: BTreeMap<PcbLayerId, Vec<Object2d>>,
+    pub layer_item_runs: BTreeMap<PcbLayerId, ItemRuns>,
     pub layers_poly: BTreeMap<PcbLayerId, ShapePolySet>,
     pub layer_hole_od_polys: BTreeMap<PcbLayerId, ShapePolySet>,
     pub layer_hole_id_polys: BTreeMap<PcbLayerId, ShapePolySet>,
@@ -353,6 +355,7 @@ impl BoardAdapter {
 
         for &layer in &layer_ids {
             let mut container = std::mem::take(layers.layer_map.get_mut(&layer).expect("a copper layer container"));
+            let mut runs = ItemRuns::default();
             for &(index, track) in &track_list {
                 if !self.track_is_on_layer(track, layer) {
                     continue;
@@ -360,9 +363,11 @@ impl BoardAdapter {
                 if matches!(track, BoardTrack::Via(_)) && !self.via_flash_layer(index, layer) {
                     continue;
                 }
+                runs.mark(container.len(), BoardItemRef::Track(index as u32));
                 self.create_track_with_margin(track, &mut container, layer, 0);
             }
             layers.layer_map.insert(layer, container);
+            layers.layer_item_runs.insert(layer, runs);
         }
 
         for &layer in &layer_ids {
@@ -497,9 +502,10 @@ impl BoardAdapter {
 
         for &layer in &layer_ids {
             let mut container = layers.layer_map.remove(&layer).expect("a copper layer container");
+            let mut runs = layers.layer_item_runs.remove(&layer).unwrap_or_default();
             for fp_index in 0..self.board.footprints.len() {
-                self.add_pads(fp_index, &mut container, layer);
-                self.add_footprint_shapes(&self.board.footprints[fp_index], &mut container, layer, &visibility_flags)?;
+                self.add_pads(fp_index, &mut container, layer, &mut runs);
+                self.add_footprint_shapes(fp_index, &mut container, layer, &visibility_flags, &mut runs)?;
                 if differentiate && is_external_copper_layer(layer) {
                     let polys = if layer == F_CU { &mut layers.front_plated_copper_polys } else { &mut layers.back_plated_copper_polys };
                     self.footprint_contours(fp_index, layer, &visibility_flags, polys.as_mut().expect("plated polygons"))?;
@@ -509,14 +515,17 @@ impl BoardAdapter {
                 }
             }
             layers.layer_map.insert(layer, container);
+            layers.layer_item_runs.insert(layer, runs);
         }
 
         for &layer in &layer_ids {
             let mut container = layers.layer_map.remove(&layer).expect("a copper layer container");
+            let mut runs = layers.layer_item_runs.remove(&layer).unwrap_or_default();
             for (index, item) in self.board.drawings.iter().enumerate() {
                 if !self.drawing_is_on_layer(index, layer) {
                     continue;
                 }
+                runs.mark(container.len(), BoardItemRef::Other);
                 self.add_drawing(item, &mut container, layer)?;
                 if differentiate && is_external_copper_layer(layer) {
                     let polys = if layer == F_CU { &mut layers.front_plated_copper_polys } else { &mut layers.back_plated_copper_polys };
@@ -527,6 +536,7 @@ impl BoardAdapter {
                 }
             }
             layers.layer_map.insert(layer, container);
+            layers.layer_item_runs.insert(layer, runs);
         }
 
         if self.cfg.render_show_zones {
@@ -539,9 +549,10 @@ impl BoardAdapter {
                     }
                 }
             }
-            for zone in &self.board.zones {
+            for (zone_index, zone) in self.board.zones.iter().enumerate() {
                 for layer in zone.layers.seq() {
                     if let Some(mut container) = layers.layer_map.remove(&layer) {
+                        layers.layer_item_runs.entry(layer).or_default().mark(container.len(), BoardItemRef::Zone(zone_index as u32));
                         self.add_solid_areas_shapes(zone, &mut container, layer);
                         layers.layer_map.insert(layer, container);
                     }
@@ -572,10 +583,12 @@ impl BoardAdapter {
                 continue;
             }
             let mut container = Vec::new();
+            let mut runs = ItemRuns::default();
             let mut layer_poly = ShapePolySet::new();
             if self.is_3d_layer_enabled(layer, &visibility_flags) {
                 for (index, item) in self.board.drawings.iter().enumerate() {
                     if self.drawing_is_on_layer(index, layer) {
+                        runs.mark(container.len(), BoardItemRef::Other);
                         self.add_drawing(item, &mut container, layer)?;
                     }
                 }
@@ -593,24 +606,27 @@ impl BoardAdapter {
                             }
                             BoardTrack::Track(t) => t.solder_mask_expansion(&self.board),
                         };
+                        runs.mark(container.len(), BoardItemRef::Track(index as u32));
                         self.create_track_with_margin(track, &mut container, layer, mask_expansion);
                     }
                 }
                 for (fp_index, footprint) in self.board.footprints.iter().enumerate() {
                     if layer == F_SILKS || layer == B_SILKS {
-                        for pad in &footprint.pads {
+                        for (pad_index, pad) in footprint.pads.iter().enumerate() {
                             if pad.is_on_layer(layer) {
+                                runs.mark(container.len(), BoardItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 });
                                 self.build_pad_outline_as_segments(pad, layer, &mut container, silk_line_width);
                             }
                         }
                     } else {
-                        self.add_pads(fp_index, &mut container, layer);
+                        self.add_pads(fp_index, &mut container, layer, &mut runs);
                     }
-                    self.add_footprint_shapes(footprint, &mut container, layer, &visibility_flags)?;
+                    self.add_footprint_shapes(fp_index, &mut container, layer, &visibility_flags, &mut runs)?;
                 }
                 if self.cfg.render_show_zones {
-                    for zone in &self.board.zones {
+                    for (zone_index, zone) in self.board.zones.iter().enumerate() {
                         if zone.layers.contains(layer) {
+                            runs.mark(container.len(), BoardItemRef::Zone(zone_index as u32));
                             self.add_solid_areas_shapes(zone, &mut container, layer);
                         }
                     }
@@ -678,6 +694,7 @@ impl BoardAdapter {
                 layer_poly.simplify();
             }
             layers.layer_map.insert(layer, container);
+            layers.layer_item_runs.insert(layer, runs);
             layers.layers_poly.insert(layer, layer_poly);
         }
 
@@ -690,7 +707,7 @@ impl BoardAdapter {
                     } else {
                         (layers.offboard_pads_front.as_mut(), F_CU)
                     };
-                    self.add_pads(fp_index, pads.expect("off-board pads"), layer);
+                    self.add_pads(fp_index, pads.expect("off-board pads"), layer, &mut ItemRuns::default());
                 }
             }
         }

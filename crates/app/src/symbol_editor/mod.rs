@@ -448,9 +448,13 @@ impl State {
         }).max().map_or(1, |largest| largest + 1).to_string();
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
         let appearance = &self.ui.eeschema;
+        let symbol_prefs = &self.ui.symbol_editor;
         let electrical_types = !self.symbol_editor.hide_electrical_types;
         let shown = symbol_editor_scene(&symbol, unit, body_style, |render| {
             render.apply_appearance(appearance);
+            render.show_hidden_pins = symbol_prefs.show_hidden_lib_pins;
+            render.show_hidden_fields = symbol_prefs.show_hidden_lib_fields;
+            render.show_pin_alt_icons = symbol_prefs.show_pin_alt_icons;
             render.show_pins_electrical_type = electrical_types;
             render.layer_colors = colors.into_iter().collect();
         });

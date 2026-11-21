@@ -64,6 +64,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
+use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
 use kelvin_render::Scene;
 use kelvin_render::pcb::{ViewOptions, Visibility};
 use rune::{Color, Cursor, Cx, El, HelpLook, Icon, KeyEvent, LiveText, Shadow, TextEdit, Tx, Waker, col, color, el, icon, row, text};
@@ -174,6 +175,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: EeschemaSettings,
+    pub symbol_editor: SymbolEditorSettings,
     pub annotate_auto: bool,
 }
 
@@ -258,6 +260,8 @@ pub fn init() -> State {
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
+    s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
+    s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
             canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
@@ -328,6 +332,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: EeschemaSettings::default(),
+                symbol_editor: SymbolEditorSettings::default(),
                 annotate_auto: true,
             },
             doc: Document::default(),
@@ -840,6 +845,8 @@ impl State {
             Action::SymbolNextUnit => self.step_symbol_unit(1),
             Action::SymbolShowElectricalTypes => {
                 self.symbol_editor.hide_electrical_types = !self.symbol_editor.hide_electrical_types;
+                self.ui.symbol_editor.show_pin_electrical_type = !self.symbol_editor.hide_electrical_types;
+                crate::dialogs::save_app_settings(new_symbol_editor_settings, &self.ui.symbol_editor);
                 self.rebuild_symbol(false);
             }
             Action::SymbolShowPinNumbers => self.symbol_editor.pin_numbers_forced = !self.symbol_editor.pin_numbers_forced,
@@ -2186,6 +2193,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
+    ("preferences-symbol-display", crate::preferences::scenes::symbol_display),
+    ("preferences-symbol-editing", crate::preferences::scenes::symbol_editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
     ("preferences-search", crate::preferences::scenes::search),
     ("symbol-libraries", crate::library_tables::scenes::symbols),

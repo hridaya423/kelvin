@@ -1,10 +1,11 @@
-// Port of KiCad 10.0.8 common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp and eeschema/dialogs/panel_eeschema_editing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
+// Port of KiCad 10.0.8 common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp and eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_sym_display_options.cpp and eeschema/dialogs/panel_sym_editing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum File {
     Common,
     Pcbnew,
     Eeschema,
+    SymbolEditor,
 }
 
 pub type Options = &'static [(i64, &'static str)];
@@ -176,12 +177,36 @@ static SCH_EDITING: [Row; 21] = [
     Row::Check("Never show Rescue Symbols tool", "system.never_show_rescue_dialog"),
 ];
 
-pub static PAGES: [Page; 5] = [
+static SYM_DISPLAY: [Row; 5] = [
+    Row::Group("Appearance"),
+    Row::Check("Show hidden pins", "show_hidden_lib_pins"),
+    Row::Check("Show hidden fields", "show_hidden_lib_fields"),
+    Row::Check("Show pin electrical type", "show_pin_electrical_type"),
+    Row::Check("Show pin alternate mode indicator icons", "show_pin_alt_icons"),
+];
+
+static SYM_EDITING: [Row; 11] = [
+    Row::Group("Defaults for New Objects"),
+    whole("Default line width", "defaults.line_width", "mils"),
+    whole("Default text size", "defaults.text_size", "mils"),
+    whole("Default pin length", "defaults.pin_length", "mils"),
+    whole("Default pin name size", "defaults.pin_name_size", "mils"),
+    whole("Default pin number size", "defaults.pin_num_size", "mils"),
+    Row::Group("Repeated Items"),
+    whole("Pin pitch", "repeat.pin_step", "mils"),
+    whole("Label increment", "repeat.label_delta", ""),
+    Row::Group("Editing"),
+    Row::Check("Drag pins along with edges of rectangle", "drag_pins_along_with_edges"),
+];
+
+pub static PAGES: [Page; 7] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "PCB Editor", title: "Editing Options", file: File::Pcbnew, rows: &PCB_EDITING },
     Page { group: "Schematic Editor", title: "Display Options", file: File::Eeschema, rows: &SCH_DISPLAY },
     Page { group: "Schematic Editor", title: "Editing Options", file: File::Eeschema, rows: &SCH_EDITING },
+    Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
+    Page { group: "Symbol Editor", title: "Editing Options", file: File::SymbolEditor, rows: &SYM_EDITING },
 ];
 
 impl Row {

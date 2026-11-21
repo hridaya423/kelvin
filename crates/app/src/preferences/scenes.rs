@@ -27,6 +27,14 @@ pub fn editing(s: &mut State) {
     page(s, 4);
 }
 
+pub fn symbol_display(s: &mut State) {
+    page(s, 5);
+}
+
+pub fn symbol_editing(s: &mut State) {
+    page(s, 6);
+}
+
 pub fn invalid(s: &mut State) {
     page(s, 0);
     s.preferences.as_mut().expect("open").edits[4][15] = TextEdit::new("wide");

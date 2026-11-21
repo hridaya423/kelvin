@@ -10,6 +10,7 @@ use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_
 use kelvin_engine::settings::json_settings::JsonSettings;
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
+use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
 use rune::TextEdit;
 use rune_kit::Kit;
 use serde_json::Value;
@@ -28,7 +29,8 @@ pub struct Preferences {
     pub common: JsonSettings<CommonSettings>,
     pub pcbnew: JsonSettings<PcbnewSettings>,
     pub eeschema: JsonSettings<EeschemaSettings>,
-    pub touched: [bool; 3],
+    pub symbol_editor: JsonSettings<SymbolEditorSettings>,
+    pub touched: [bool; 4],
     pub edits: Vec<Vec<TextEdit>>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
@@ -64,6 +66,7 @@ impl Preferences {
             File::Common => self.common.doc.get_json(path),
             File::Pcbnew => self.pcbnew.doc.get_json(path),
             File::Eeschema => self.eeschema.doc.get_json(path),
+            File::SymbolEditor => self.symbol_editor.doc.get_json(path),
         }
     }
 
@@ -80,6 +83,10 @@ impl Preferences {
             File::Eeschema => {
                 self.eeschema.doc.set(path, value);
                 self.eeschema.load();
+            }
+            File::SymbolEditor => {
+                self.symbol_editor.doc.set(path, value);
+                self.symbol_editor.load();
             }
         }
         self.touched[file as usize] = true;
@@ -155,7 +162,8 @@ impl State {
             common: loaded(new_common_settings),
             pcbnew: loaded(new_pcbnew_settings),
             eeschema: loaded(new_eeschema_settings),
-            touched: [false; 3],
+            symbol_editor: loaded(new_symbol_editor_settings),
+            touched: [false; 4],
             edits: Vec::new(),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
@@ -251,9 +259,19 @@ impl State {
             if preferences.touched[File::Eeschema as usize] {
                 preferences.eeschema.save_to_file(Some(&dir), false);
             }
+            if preferences.touched[File::SymbolEditor as usize] {
+                preferences.symbol_editor.save_to_file(Some(&dir), false);
+            }
         }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = preferences.eeschema.values.clone();
+        }
+        if preferences.touched[File::SymbolEditor as usize] {
+            self.ui.symbol_editor = preferences.symbol_editor.values.clone();
+            self.symbol_editor.hide_electrical_types = !self.ui.symbol_editor.show_pin_electrical_type;
+            if self.symbol_editor.open.is_some() {
+                self.rebuild_symbol(false);
+            }
         }
     }
 }

@@ -837,6 +837,25 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 }
 
 #[test]
+fn symbol_editor_preferences_reach_the_session_on_ok() {
+    let mut s = State::blank();
+    let (hidden, types, length) = (s.ui.symbol_editor.show_hidden_lib_pins, s.ui.symbol_editor.show_pin_electrical_type, s.ui.symbol_editor.defaults_pin_length);
+    s.open_preferences();
+    s.preferences_page(5);
+    s.preferences_toggle(5, 1);
+    s.preferences_toggle(5, 3);
+    s.preferences_page(6);
+    s.preferences.as_mut().unwrap().edits[6][3] = rune::TextEdit::new("150");
+    s.preferences_edited(6, 3);
+    s.preferences_ok();
+    assert!(s.preferences.is_none());
+    let settings = &s.ui.symbol_editor;
+    assert_eq!((settings.show_hidden_lib_pins, settings.show_pin_electrical_type, settings.defaults_pin_length), (!hidden, !types, 150));
+    assert_ne!(length, 150);
+    assert_eq!(s.symbol_editor.hide_electrical_types, types);
+}
+
+#[test]
 fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table() {
     use kelvin_engine::library::LibraryKind;
     use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};

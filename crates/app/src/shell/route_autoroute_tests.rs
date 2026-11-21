@@ -37,3 +37,76 @@ fn a_connection_that_autoroute_could_not_finish_is_handed_to_the_router_and_esca
     tools::cancel(&mut s);
     assert!(s.tools.active.is_none(), "Escape ends the hand over");
 }
+
+fn board_with_one_open_connection() -> (State, kelvin_engine::geom::V2) {
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.ui.view = super::View::Board;
+    let track = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        board
+            .tracks
+            .iter()
+            .find_map(|t| match t {
+                BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
+                _ => None,
+            })
+            .expect("the board has a horizontal track")
+    };
+    s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [track.to_string()] }) }).unwrap();
+    let at = s.engine.as_ref().unwrap().design().connectivity().unwrap().unconnected_edges().into_iter().next().expect("the deleted track left a connection").source_pos;
+    (s, at)
+}
+
+#[test]
+fn the_result_of_an_autoroute_run_with_failures_is_a_card_that_names_each_failed_connection_and_reaches_it() {
+    if !Path::new(PIC).is_file() {
+        return;
+    }
+    let (mut s, at) = board_with_one_open_connection();
+    let failed = [json!({ "net": "RX_CE", "at": [at.x, at.y], "reason": "no way" }), json!({ "net": "GND", "at": [0, 0], "reason": "" })];
+    tools::autoroute_card_report(&mut s, 3, &failed);
+    let (head, rows) = tools::autoroute_summary(&s).expect("the failures are shown");
+    assert_eq!(head, "Autoroute: 3 routed, 2 failed");
+    assert_eq!(rows, ["RX_CE · no way", "GND · no route found"]);
+
+    tools::reach_failed_connection(&mut s, 0);
+    assert!(matches!(&s.tools.active, Some(Active::Route(route)) if route.looping() && route.routing()), "a row hands its connection to the router");
+    assert!(tools::autoroute_summary(&s).is_some(), "the card stays while the hand works");
+    tools::cancel(&mut s);
+    assert!(s.tools.active.is_none() && tools::autoroute_summary(&s).is_some(), "the first Escape ends the hand over and keeps the card");
+    tools::cancel(&mut s);
+    assert!(tools::autoroute_summary(&s).is_none(), "the next Escape closes the card");
+}
+
+#[test]
+fn a_real_run_that_fails_shows_the_failed_connection_in_the_card_and_a_run_without_failure_clears_it() {
+    if !Path::new(PIC).is_file() {
+        return;
+    }
+    let (mut s, _) = board_with_one_open_connection();
+    let pad = {
+        let design = s.engine.as_ref().unwrap().design();
+        let board = design.board.as_ref().map(|(_, board)| board).unwrap();
+        board.item_uuid(design.connectivity().unwrap().unconnected_edges()[0].source)
+    };
+    s.set_selection(std::iter::once(pad).collect());
+    tools::autoroute_selected(&mut s);
+    assert_eq!(s.last_output["routed"].as_u64(), Some(0), "{}", s.last_output);
+    let (head, rows) = tools::autoroute_summary(&s).expect("the failure is shown where the user looks");
+    assert_eq!(head, "Autoroute: 0 routed, 1 failed");
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].starts_with("VCC"), "{rows:?}");
+    assert!(matches!(&s.tools.active, Some(Active::Route(route)) if route.looping()), "the failed connection waits for the hand");
+
+    tools::cancel(&mut s);
+    tools::cancel(&mut s);
+    assert!(s.tools.active.is_none() && tools::autoroute_summary(&s).is_none());
+    tools::autoroute_card_report(&mut s, 0, &[json!({ "net": "A", "at": [0, 0], "reason": "no way" })]);
+    s.set_selection(Default::default());
+    tools::autoroute_selected(&mut s);
+    assert!(tools::autoroute_summary(&s).is_some(), "a run with nothing selected does not start and keeps the card");
+    s.set_selection(std::iter::once(pad).collect());
+    tools::autoroute_selected(&mut s);
+    assert!(tools::autoroute_summary(&s).is_some_and(|(head, _)| head == "Autoroute: 0 routed, 1 failed"), "a new run replaces the old card");
+}

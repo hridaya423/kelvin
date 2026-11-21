@@ -94,6 +94,13 @@ Written 2026-11-21 for the order of 11:16 (item 4). I do not close these rows my
 
 ## Reports
 
+Report, 2026-11-21 (order of 14:48: Attempt Finish Selected must show its failures), tagged `ok/board` after the gates below.
+
+- Attempt Finish Selected (Autoroute): the failures of a run now show in a result card (`shell/tools/autoroute_card.rs`) under the tool strip: `Autoroute: N routed, M failed`, one row per failed connection (net and the router's reason; `no route found` when it gives none), a close button. A row flies the board to the connection and, with no tool active, hands it to the router. Escape closes the card when no tool is active; Escape in the hand over ends the run and keeps the card; a new run clears it. Two new app tests in `shell/route_autoroute_tests.rs`, one on the real engine command (a real failure on `pic_programmer` with one open connection: net `VCC`, empty reason). Scene `route-autoroute-failed` re-rendered and judged by eye (`D:/kelvin/snaps/board/route-autoroute-failed.png`); the reason text in the scene is scene data. The row keeps READY FOR CONFIRMATION (rule 14, size L).
+- Finding: the router returns an empty `reason` for a failed connection on `pic_programmer` (the VCC connection). The card says `no route found`. A reason from the router (the PNS failure text) is open work in `board.autoroute_selected`, not in the card.
+- Gates, debug, on this code: `cargo test -p kelvin-app` 429 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files. Only `crates/app` changed since the merge of `dev` `2ce90974`, so I ran no engine gate.
+- Drive C: free space was 20.7 GB at 14:50 and 22.6 GB after the scratch cleanup; the builds ran under the new floor. The build guard printed a Python `SyntaxError` in my one test run at 14:50 (the fault the relay named in 14:54 item 4); no build of mine failed.
+
 Report, 2026-11-21 (closing order: courtyard conflicts while footprints move, Clipboard formats; rulings of 13:51 and 14:06), tagged `ok/board` after the gates below on the code of `17551216` (`dev` `fc61a779` is merged)
 
 - Gates (debug build, `C:/kelvin-build/target-board`): `cargo xtask comments` 0 forbidden in 0 files; `cargo te` 2,107 passed, 0 failed, 3 ignored; `cargo ti` and `cargo to` 596 passed, 0 failed; `cargo test -p kelvin-app` 414 passed, 0 failed; `cargo xtask parity 2026-11-21` validates the ledger.

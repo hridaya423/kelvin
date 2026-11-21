@@ -3,6 +3,7 @@
 // the tool loops of common/tool/selection_tool.cpp and pcbnew/tools/pcb_viewer_tools.cpp do them, and the tool name
 // in the status bar (`EDA_DRAW_FRAME::PushTool`).
 
+mod autoroute_card;
 mod block;
 mod board;
 mod clarify;
@@ -109,6 +110,7 @@ pub struct Tools {
     pair_card: bool,
     via_card: Option<&'static str>,
     via_nets: Option<via_net_card::ViaNets>,
+    autoroute_card: Option<autoroute_card::AutorouteCard>,
     pub select: select::Select,
     router_mode: route::Mode,
     tuning: Option<Box<serde_json::Value>>,
@@ -218,6 +220,7 @@ pub fn cancel(s: &mut State) {
         Some(Active::Draw(_)) => draw::cancel(s),
         Some(Active::Pick(_)) => pick::cancel(s),
         Some(_) => s.tools.active = None,
+        None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None if s.sheets.as_ref().is_some_and(|x| x.entered.is_some()) => s.leave_group(false),
         None => s.set_net(None),
@@ -442,6 +445,12 @@ pub fn tune_scene(s: &mut State, state: &str) {
 }
 
 #[cfg(test)]
+pub use autoroute_card::{reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary};
+
+#[cfg(test)]
+pub use route::autoroute_selected;
+
+#[cfg(test)]
 pub fn finish_failed_autoroute(s: &mut State) {
     route::finish_by_hand(s);
 }
@@ -663,6 +672,7 @@ pub fn layer(s: &State) -> Vec<El> {
     out.extend(pair_card::view(s));
     out.extend(via_card::view(s));
     out.extend(via_net_card::view(s));
+    out.extend(autoroute_card::view(s));
     out
 }
 

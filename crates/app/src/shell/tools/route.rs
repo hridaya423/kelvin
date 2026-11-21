@@ -22,7 +22,7 @@ use super::{Active, editor, screen, world};
 
 mod autoroute;
 
-pub use autoroute::{autoroute_selected, finish_by_hand};
+pub use autoroute::{autoroute_selected, finish_by_hand, hand_over};
 use crate::shell::palette::form::Creating;
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -373,7 +373,14 @@ fn scene_autoroute(s: &mut State) {
     let anchor = s.engine.as_ref().and_then(|engine| engine.query("board.route_selected_anchors", &json!({ "items": [id.to_string()] })).ok());
     let Some(anchor) = anchor else { return };
     let (at, other) = (anchor["anchors"][0]["at"].clone(), anchor["anchors"][0]["other"].clone());
-    s.last_output = json!({ "routed": 0, "failed": [{ "net": "", "at": at, "reason": "" }] });
+    let net = s.engine.as_ref().and_then(|engine| {
+        let design = engine.design();
+        let edge = design.connectivity()?.unconnected_edges().into_iter().next()?;
+        design.pcb().nets.get(edge.net as usize).cloned()
+    });
+    let failed = json!([{ "net": net.unwrap_or_default(), "at": at, "reason": "the track cannot reach the pad" }]);
+    s.last_output = json!({ "routed": 3, "failed": failed });
+    super::autoroute_card::report(s, 3, failed.as_array().map_or(&[], Vec::as_slice));
     finish_by_hand(s);
     if other.is_array() {
         step(s, "route.move", json!({ "at": other }));

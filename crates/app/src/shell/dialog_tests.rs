@@ -2481,6 +2481,21 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
             kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
         }
     }
+    crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 0);
+    fill(&mut s, "net", "");
+    assert_eq!(args(&s)["net"], json!(""), "a blank net on items that share it clears the net");
+    assert!(args(&s).get("solder_mask_margin").is_some_and(Value::is_null), "a blank expansion on one track clears the override: {:?}", args(&s));
+    crate::dialogs::pcb::track_via_properties::scene(&mut s, 0, 1);
+    s.palette.form.as_mut().unwrap().choose("protection", "vii");
+    assert_eq!(args(&s)["protection"], json!("vii"));
+    form::apply(&mut s);
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let id = s.shown_selection()[0];
+    let via = board.tracks.iter().find_map(|track| match track {
+        kelvin_engine::pcb::track::BoardTrack::Via(via) if via.uuid == id => Some(via),
+        _ => None,
+    });
+    assert_eq!(via.map(kelvin_engine::pcb::via_protection::preset_of), Some("vii"));
 }
 
 #[test]

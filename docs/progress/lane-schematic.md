@@ -801,3 +801,11 @@ Answered at 07:14, and done:
 - Tests: `cargo te connectivity::xref_tests` 6 passed (the cases of `sch/plot/xref_tests.rs`, same texts). `cargo xtask netlist-compare`: kicadsexpr, kicadxml, orcadpcb2, cadstar 239 equal, 0 different, 2 KiCad failed.
 - Decision: item 3 (one resolver) stays open: the two resolvers read different models (a `PlotContext` snapshot against a `Design`); their equal texts on the same cases are tested. The ledger row names this.
 - Next: gates and tag, then the Simulation Model Editor remainder.
+
+## 2026-11-22 01:00 Simulation Model Editor: IBIS models and embedded library files
+
+- IBIS: `core/sim_model_editor/ibis.rs` (edits `set_ibis_pin`, `set_ibis_model`, `set_ibis_diff`, `choose_waveform`; the view `ibis` is an object or null). The app shows the IBIS block above the parameters: Pin and Pin model lists, Waveform buttons, the Differential check box. Scene `sim-model-editor-ibis` judged; the code preview of an IBIS model is 56 px high so the parameters keep room.
+- Embedded library files: `SimLibMgr::with_embedded_files` and `add_embedded_file` resolve `kicad-embed://name`; the SPICE netlist export and the ERC simulation check pass the schematic's embedded files; `Commit::edit_schematic_embedded_files` (new picker `SchEmbeddedFiles`) stores the file on OK. Browse has the check box Embed the file in the schematic. Scene `sim-model-editor-embedded` judged.
+- Orchestrator items of 21:26: `resize_unit_names` and `lib_properties_unit_count` are wired (the Number of units input calls them on change). The half rows at the end of the Device and Device type lists stay open for a later slice.
+- Tests: `cargo te sim_model_editor` 9 passed; `cargo test -p kelvin-app --bin kelvin-app simulation_model_editor` 4 passed.
+- The row Simulation Model Editor keeps 4 [S] items in its remainder.

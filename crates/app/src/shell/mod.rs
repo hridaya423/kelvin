@@ -2751,6 +2751,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sim-model-editor", crate::sim_model_dialog::scenes::open),
     ("sim-model-editor-bjt", crate::sim_model_dialog::scenes::transistor),
     ("sim-model-editor-library", crate::sim_model_dialog::scenes::library),
+    ("sim-model-editor-ibis", crate::sim_model_dialog::scenes::ibis),
+    ("sim-model-editor-embedded", crate::sim_model_dialog::scenes::embedded),
     ("configure-paths-error", crate::configure_paths::scenes::error),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),

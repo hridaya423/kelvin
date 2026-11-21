@@ -18,6 +18,19 @@ pub(in crate::shell) fn editor() -> Option<State> {
 }
 
 #[test]
+fn hidden_pins_and_fields_leave_the_drawing_when_their_toggles_turn_off() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("74xx:74LS280".into(), true);
+    let drawn = |s: &crate::shell::State| s.canvases[crate::shell::SYMBOL].scene.primitive_count();
+    let shown = drawn(&s);
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
+    let without_pins = drawn(&s);
+    assert!(without_pins < shown, "the hidden pin 3 is not drawn when hidden pins are off");
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
+    assert!(drawn(&s) < without_pins, "the hidden fields are not drawn when hidden fields are off");
+}
+
+#[test]
 fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
     let Some(mut s) = editor() else { return };
     assert_eq!(s.ui.view, View::Symbol);
@@ -35,6 +48,17 @@ fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
     assert!(s.canvases[crate::shell::SYMBOL].scene.primitive_count() < with_types, "the electrical types are not drawn when they are off");
     s.run(crate::shell::keymap::Action::SymbolShowElectricalTypes);
     assert_eq!(s.canvases[crate::shell::SYMBOL].scene.primitive_count(), with_types);
+    let hidden_pins = s.ui.symbol_editor.show_hidden_lib_pins;
+    let before = s.canvases[crate::shell::SYMBOL].scene.primitive_count();
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
+    assert_eq!(s.ui.symbol_editor.show_hidden_lib_pins, !hidden_pins);
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
+    assert_eq!(s.canvases[crate::shell::SYMBOL].scene.primitive_count(), before);
+    let hidden_fields = s.ui.symbol_editor.show_hidden_lib_fields;
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
+    assert_eq!(s.ui.symbol_editor.show_hidden_lib_fields, !hidden_fields);
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
+    assert_eq!(s.ui.symbol_editor.show_hidden_lib_fields, hidden_fields);
     s.run(crate::shell::keymap::Action::SymbolShowPinNumbers);
     assert!(s.symbol_editor.pin_numbers_forced);
     let synced = s.synced_pins_on();

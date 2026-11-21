@@ -399,7 +399,7 @@ fn zone_hatch_offsets_write_zone_defaults_for_the_layers_with_an_offset() {
 
 #[test]
 fn plot_settings_change_the_board_plot_options_and_undo_restores_them() {
-    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "plotsettings") else { return };
+    let Some((mut engine, pro, pro_before)) = open_copy("pic_programmer", "plotsettings") else { return };
     let pcb = pro.with_extension("kicad_pcb");
     let before = std::fs::read_to_string(&pcb).unwrap();
     let args = json!({
@@ -422,11 +422,13 @@ fn plot_settings_change_the_board_plot_options_and_undo_restores_them() {
     ] {
         assert!(written.contains(line), "{line}");
     }
+    let project: Value = serde_json::from_str(&std::fs::read_to_string(&pro).unwrap()).unwrap();
+    assert_eq!(project["pcbnew"]["last_paths"]["plot"], "gerbers/out", "the dialog also keeps the last plot path in the project");
     let error = engine.apply_batch(&[Call { command: "plot_settings.set".to_string(), args: json!({ "layers": ["Nowhere"] }) }]).unwrap_err();
     assert_eq!(error.error.to_string(), "argument `layers`: `Nowhere` is not a layer name");
     engine.undo().unwrap();
     engine.save().unwrap();
-    assert_eq!(std::fs::read_to_string(&pcb).unwrap(), before);
+    assert_eq!((std::fs::read_to_string(&pcb).unwrap(), std::fs::read_to_string(&pro).unwrap()), (before, pro_before));
 }
 
 #[test]

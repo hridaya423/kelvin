@@ -88,6 +88,9 @@ fn plotting_writes_the_plot_settings_into_the_board_and_undo_takes_them_back() {
     assert!(!plot.use_gerber_x2_format && plot.plot_pad_numbers, "the options of the form are in the board");
     assert_eq!(plot.output_directory, "fab-out", "an output directory below the board file is written relative to it");
     assert!(plot.plot_on_all_layers.contains(kelvin_engine::pcb::layer::EDGE_CUTS) && plot.plot_on_all_layers_sequence == [kelvin_engine::pcb::layer::EDGE_CUTS]);
+    s.plot_board();
+    assert_eq!(s.palette.form.as_ref().unwrap().export.as_ref().unwrap().path.text, out.to_string_lossy(), "the next dialog starts in the last plot path of the project");
+    form::close(&mut s);
     s.engine.as_mut().unwrap().undo().unwrap();
     let plot = &s.engine.as_ref().unwrap().design().pcb().plot_params;
     assert!(plot.use_gerber_x2_format && plot.output_directory.is_empty() && plot.plot_on_all_layers_sequence.is_empty(), "undo restores the plot settings");
@@ -131,5 +134,31 @@ fn generate_drill_files_writes_the_plot_settings_first_and_opens_the_drill_form_
     let form = s.palette.form.as_ref().expect("the drill form opens");
     assert_ne!(form.name, "pcb.plot");
     assert_eq!(form.export.as_ref().unwrap().path.text, directory.join("gen").to_string_lossy());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_pdf_background_colour_shows_for_a_colour_pdf_only_and_goes_to_the_plot() {
+    let Some((directory, mut s)) = board_copy("background") else { return };
+    s.plot_board();
+    let values = |s: &State| s.palette.form.as_ref().unwrap().values();
+    let shown = |s: &State| plot_board::shown(&serde_json::Value::Object(values(s)), "background_color");
+    assert!(!shown(&s), "the Gerber format has no background colour");
+    let form = s.palette.form.as_mut().unwrap();
+    form.choose("format", "pdf");
+    form.choose("black_and_white", "Color");
+    assert!(shown(&s));
+    s.palette.form.as_mut().unwrap().choose("black_and_white", "Black and white");
+    assert!(!shown(&s), "a black and white plot has no background");
+    let out = directory.join("pdf-out");
+    let form = s.palette.form.as_mut().unwrap();
+    form.choose("black_and_white", "Color");
+    form.fill("background_color", "rgba(255,255,255,1)");
+    form.export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
+    assert_eq!(values(&s)["background_color"], "rgba(255,255,255,1)");
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "the plot ran and closed the form");
+    assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "pdf")), "the PDF files are written");
     let _ = std::fs::remove_dir_all(&directory);
 }

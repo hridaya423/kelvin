@@ -80,8 +80,6 @@ fn boards() -> Vec<Board> {
     boards
 }
 
-const PDF_ONLY_FIXTURE: &str = "fixture-phantom-text";
-
 struct Coverage {
     board: &'static str,
     case: &'static str,
@@ -190,9 +188,6 @@ pub fn compare(args: &[&str]) -> ExitCode {
     for board in &boards {
         for case in &cases {
             if case.boards.is_some_and(|only| !only.contains(&board.key.as_str())) {
-                continue;
-            }
-            if board.key == PDF_ONLY_FIXTURE && case.command != "pdf" {
                 continue;
             }
             let label = format!("{} {}-{}", board.key, case.command, case.name);

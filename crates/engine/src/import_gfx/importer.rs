@@ -1,5 +1,4 @@
-// Port of KiCad 10.0.8 common/import_gfx/graphics_importer.h (GRAPHICS_IMPORTER: the scale, the import offset and the
-// pure virtual Add functions that the buffer calls).
+// Port of KiCad 10.0.8 common/import_gfx/graphics_importer.h (the interface that the importer buffer replays into).
 
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::vector2d::V2D;
@@ -9,9 +8,11 @@ use super::buffer::{Color4, ImportedStroke};
 
 pub trait GraphicsImporter {
     fn scale(&self) -> V2D;
+    fn set_scale(&mut self, scale: V2D);
     fn import_offset_mm(&self) -> V2D;
     fn set_import_offset_mm(&mut self, offset: V2D);
     fn millimeter_to_iu(&self) -> f64;
+    fn line_width_mm(&self) -> f64;
     fn report_msg(&mut self, message: String);
     fn add_line(&mut self, start: V2D, end: V2D, stroke: ImportedStroke);
     fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, fill_color: Color4);

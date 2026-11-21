@@ -32,3 +32,7 @@ All seven edit the shared files `shell/mod.rs`, `model.rs`, `chrome.rs`, `keymap
 6. **setup-panels**. Brief `ui.md`, section `setup-panels`. It created `crates/app/src/setup/`; lane `checks` adds `setup/rule_editor/` there.
 7. **project-manager**. Brief `ui.md`, section `project-manager`. The version control UI of lane `interchange` gives it one function for the status mark and the menu rows of a path.
 8. **dialogs-pcb** and 9. **dialogs-sch** (new; start when slice 1 of ui-palette is in your lane). Brief `ui.md`, section "dialogs-pcb and dialogs-sch".
+
+## Scope move of 2026-11-21 08:30
+
+The orchestrator moved three scopes away from this lane, because it held about 770 of the 1,969 open ledger weight: `project-manager` goes to lane `output`; `dialogs-sch` and `ui-layers` go to lane `views`. Finish and tag the slice that you have in flight in one of them, name it in your report, and start no further row of those scopes. Your scopes are now `app-wire`, `ui-palette`, `app-tools`, `ui-inspector`, `setup-panels` and `dialogs-pcb`. A shared part of the shell that a moved scope needs (the form system, the palette, the inspector) stays yours: the other lane writes the need in its report.

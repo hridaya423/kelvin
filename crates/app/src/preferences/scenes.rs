@@ -21,7 +21,7 @@ pub fn mouse_resets(s: &mut State) {
 }
 
 pub fn pcb(s: &mut State) {
-    page(s, 6);
+    page(s, 7);
 }
 
 pub fn display(s: &mut State) {
@@ -47,45 +47,45 @@ pub fn invalid(s: &mut State) {
 }
 
 pub fn pcb_display(s: &mut State) {
-    page(s, 7);
-}
-
-pub fn pcb_origin(s: &mut State) {
     page(s, 8);
 }
 
-pub fn plugins(s: &mut State) {
-    page(s, 12);
-}
-
-pub fn gerbview_excellon(s: &mut State) {
-    page(s, 13);
-}
-
-pub fn gerbview_display(s: &mut State) {
-    page(s, 14);
-}
-
-pub fn viewer3d_general(s: &mut State) {
+pub fn pcb_origin(s: &mut State) {
     page(s, 9);
 }
 
-pub fn viewer3d_opengl(s: &mut State) {
+pub fn plugins(s: &mut State) {
+    page(s, 13);
+}
+
+pub fn gerbview_excellon(s: &mut State) {
+    page(s, 14);
+}
+
+pub fn gerbview_display(s: &mut State) {
+    page(s, 15);
+}
+
+pub fn viewer3d_general(s: &mut State) {
     page(s, 10);
 }
 
-pub fn viewer3d_raytracing(s: &mut State) {
+pub fn viewer3d_opengl(s: &mut State) {
     page(s, 11);
 }
 
+pub fn viewer3d_raytracing(s: &mut State) {
+    page(s, 12);
+}
+
 pub fn viewer3d_lights(s: &mut State) {
-    page(s, 11);
+    page(s, 12);
     s.preferences.as_mut().expect("open").filter = TextEdit::new("light 1");
 }
 
 pub fn viewer3d_swatch(s: &mut State) {
-    page(s, 10);
-    s.press_preference_swatch(10, 5);
+    page(s, 11);
+    s.press_preference_swatch(11, 5);
 }
 
 pub fn search(s: &mut State) {
@@ -94,5 +94,5 @@ pub fn search(s: &mut State) {
 }
 
 pub fn simulator(s: &mut State) {
-    page(s, 15);
+    page(s, 6);
 }

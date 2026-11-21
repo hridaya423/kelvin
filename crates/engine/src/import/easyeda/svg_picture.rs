@@ -8,7 +8,7 @@ use regex::Regex;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
 use crate::import_gfx::nanosvg;
-use crate::import_gfx::sch::{SchImporter, Target};
+use crate::import_gfx::sch::{SchGraphic, SchImporter};
 use crate::import_gfx::svg;
 use crate::sch::format::IU_PER_MM;
 use crate::sch::lib_symbol::LibItem;
@@ -35,11 +35,27 @@ fn import(data: &[u8], size: V2D, offset: V2D, flip_y: bool, mut importer: SchIm
 }
 
 pub fn symbol_items(data: &[u8], size: V2D, offset: V2D, upside_down: bool) -> Vec<LibItem> {
-    import(data, size, offset, upside_down, SchImporter::new(Target::Symbol { unit: 0 })).map(SchImporter::into_symbol_items).unwrap_or_default()
+    let imported = import(data, size, offset, upside_down, SchImporter::new(Some(0))).map(|importer| importer.items).unwrap_or_default();
+    imported
+        .into_iter()
+        .filter_map(|item| match item {
+            SchGraphic::Shape(shape) => Some(LibItem::Shape(shape)),
+            SchGraphic::Text(text) => Some(LibItem::Text(text)),
+            SchGraphic::Line(_) => None,
+        })
+        .collect()
 }
 
 pub fn sheet_items(data: &[u8], size: V2D, offset: V2D) -> Vec<SchItem> {
-    import(data, size, offset, false, SchImporter::new(Target::Sheet)).map(SchImporter::into_sheet_items).unwrap_or_default()
+    let imported = import(data, size, offset, false, SchImporter::new(None)).map(|importer| importer.items).unwrap_or_default();
+    imported
+        .into_iter()
+        .map(|item| match item {
+            SchGraphic::Line(line) => SchItem::Line(line),
+            SchGraphic::Shape(shape) => SchItem::Shape(shape),
+            SchGraphic::Text(text) => SchItem::Text(text),
+        })
+        .collect()
 }
 
 pub fn rotate_clockwise(item: &mut SchItem, centre: V2) {

@@ -304,7 +304,8 @@ fn collides_with_area(
     if item_type == PCB_ZONE_T {
         if for_keepout {
             let ItemRef::Zone(zone) = item.view(board.board) else { unreachable!("a zone item is a zone") };
-            return zone.is_filled && board.zone_fill_collides(item, layer, &area_bbox, &area_outline);
+            let untriangulated = board.untriangulated_teardrops && zone.is_teardrop_area();
+            return zone.is_filled && !untriangulated && board.zone_fill_collides(item, layer, &area_bbox, &area_outline);
         }
         return collides(ShapeRef::PolySet(&board.zone_outline(item)));
     }

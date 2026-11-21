@@ -318,10 +318,19 @@ pub(crate) fn normalize(text: &str, root: &Path) -> String {
         if trimmed.starts_with("(date ") || trimmed.starts_with("(tool ") || trimmed.starts_with("<date>") || trimmed.starts_with("<tool>") {
             line = format!("{}<run>", &line[..line.len() - trimmed.len()]);
         }
-        out.push_str(&mask_timestamps(&line));
+        out.push_str(&mask_timestamps(&mask_cache_folder(&line)));
         out.push('\n');
     }
     out
+}
+
+fn mask_cache_folder(line: &str) -> String {
+    const MARK: &str = "/KiCad/10.0/ibis/";
+    let slashed = line.replace('\\', "/");
+    match (slashed.find(MARK), slashed.find('"')) {
+        (Some(at), Some(quote)) if quote < at => format!("{}<CACHE>{}", &slashed[..=quote], &slashed[at..]),
+        _ => line.to_string(),
+    }
 }
 
 fn replace_ignore_ascii_case(text: &str, from: &str, to: &str) -> String {

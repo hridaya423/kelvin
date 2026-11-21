@@ -73,6 +73,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-21 05:25 (round 56 verdict, rule 24), tagged `ok/board` at `cfc5e9e6` (`dev` `1bd66844` merged) after the gates below:
+
+- Rule 24 done: `dev` kept its Convert port (`core/pcb_convert.rs`, `core/pcb_convert_polys.rs`, commands `board_item.convert_to_*`); my second port (`pcb_convert_chain.rs`, `board.convert_to_polygons`, `board.convert_to_lines`, `board.segment_to_arc`) is deleted. `SegmentToArc` of `dev` equals mine line for line (the arc surprise of the setters stands in both; no change). Moved into the files of `dev`, each with a test in `core/pcb_convert_tests.rs`: items of a footprint (shapes, texts, fields, zones, barcodes) as sources with the polygon going into the footprint of the first item (`an_item_of_a_footprint_converts_into_that_footprint_and_leaves_it`); barcodes as sources; polygons with arcs in `convert_to_lines` and `convert_to_tracks` (`a_polygon_with_an_arc_becomes_segments_and_one_arc`; `dev` refused them). My other five tests pass on the code of `dev` unchanged: the two ports agree. The six rows are `partial` again (remainder: the footprint editor frame); `Create Arc` is `done`.
+- Board clipboard (new, no copy in `dev`; checked with `git grep` before the start): query `clipboard.copy` and command `clipboard.paste` take board ids and a board `document` (`core/pcb_clipboard.rs`, port of `CLIPBOARD_IO::SaveSelection` and `PCB_CONTROL::Paste` with `placeBoardItems` and `pruneItemLayers`); Paste Special modes `keep`, `unique`, `remove` and `clear_nets`; four tests in `core/pcb_clipboard_tests.rs`. The remainder is five testable items in `04-actions-common.md` (pad or field selection, footprint editor branch, table cells, image, component classes). The app has no Copy, Cut or Paste action for the board yet.
+- Gates on the merged head, debug: `cargo te` 1,799 passed, 0 failed, 3 ignored; `cargo ti` and `cargo to` 454 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files. Incremental folders of `kelvin_engine` in `target-board`: 2 (the two oldest are deleted).
+- Not built, as ordered: `route_selected_anchors`, the load-from-board command, a second `footprint.set_anchor`.
+- Next: the footprint editor inspector with the Pad properties button (the pad edit panel), then the app side of Copy, Cut and Paste on the board.
+
 Report, 2026-11-21 04:50 (follow-up to the report of 04:30), tagged `ok/board` at `6d4620d7` after the gates below:
 
 - Gates on the clean head, debug: `cargo te` 1,766 passed, 0 failed, 3 ignored; `cargo ti` 0 failed (12 binaries); `cargo to` 0 failed (app 268, cli 18, 45, 6, others); `cargo xtask comments` 0 forbidden in 0 files.

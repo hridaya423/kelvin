@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/teardrop/teardrop.cpp.
 
 mod polygon;
+#[cfg(test)]
+mod tests;
 mod utils;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};

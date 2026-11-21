@@ -413,6 +413,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_zone_tools::MOVE_PRIORITY,
     super::pcb_zone_tools::UNFILL,
     super::pcb_zone_tools::FILL_SELECTED,
+    super::pcb_zone_tools::FILL_DIRTY,
     super::pcb_zone_priorities::SET_ZONE_PRIORITIES,
     super::pcb_cleanup_graphics::CLEANUP_GRAPHICS,
     super::pcb_cleanup_tracks::CLEANUP_TRACKS_AND_VIAS,

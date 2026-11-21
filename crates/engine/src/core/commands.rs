@@ -671,6 +671,7 @@ pub(super) fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), Command
 }
 
 pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Board) -> Result<(), CommandError> {
+    commit.skip_teardrops();
     let Some((_, board)) = &commit.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };

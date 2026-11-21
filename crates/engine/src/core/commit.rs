@@ -144,6 +144,8 @@ pub struct Commit<'a> {
     outputs: Vec<serde_json::Value>,
     files: Vec<FileOp>,
     typed: Option<super::typed_items::Typed>,
+    teardrop_anchors: Option<std::collections::BTreeMap<Kiid, crate::pcb::teardrop::ZoneAnchors>>,
+    skip_teardrops: bool,
 }
 
 pub(super) struct Finished {
@@ -155,12 +157,36 @@ pub(super) struct Finished {
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, skip_teardrops: false }
     }
 
     pub(super) fn with_typed(mut self, typed: super::typed_items::Typed) -> Commit<'a> {
         self.typed = Some(typed);
         self
+    }
+
+    pub(super) fn skip_teardrops(&mut self) {
+        self.skip_teardrops = true;
+    }
+
+    pub(super) fn skips_teardrops(&self) -> bool {
+        self.skip_teardrops
+    }
+
+    pub(super) fn teardrop_anchors(&self) -> Option<&std::collections::BTreeMap<Kiid, crate::pcb::teardrop::ZoneAnchors>> {
+        self.teardrop_anchors.as_ref()
+    }
+
+    fn watch_board(&mut self, doc: DocId) {
+        if doc != DocId::Board || self.teardrop_anchors.is_some() {
+            return;
+        }
+        let Some((_, board)) = &self.design.board else { return };
+        let anchors = match self.design.connectivity() {
+            Some(connectivity) => crate::pcb::teardrop::teardrop_anchors(board, connectivity),
+            None => Default::default(),
+        };
+        self.teardrop_anchors = Some(anchors);
     }
 
     pub(super) fn typed(&self) -> Option<&super::typed_items::Typed> {
@@ -245,6 +271,7 @@ impl<'a> Commit<'a> {
     }
 
     pub fn add(&mut self, doc: DocId, item: Item) -> Result<(), CommandError> {
+        self.watch_board(doc);
         let id = item.uuid();
         let new_ids = item.ids();
         let taken = self.design.reader_ids(doc);
@@ -269,6 +296,7 @@ impl<'a> Commit<'a> {
     }
 
     pub fn remove(&mut self, doc: DocId, id: Kiid) -> Result<(), CommandError> {
+        self.watch_board(doc);
         if let Some(group) = self.design.parent_group(doc, id) {
             self.modify(doc, group, |item| {
                 if let Some(members) = item.members_mut() {
@@ -299,6 +327,7 @@ impl<'a> Commit<'a> {
     }
 
     fn modify_with(&mut self, doc: DocId, id: Kiid, only_if_changed: bool, change: impl FnOnce(&mut Item)) -> Result<(), CommandError> {
+        self.watch_board(doc);
         let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
         let mut item = self.design.get(doc, slot);
         let (kind, old_lib, old_ids) = (item.kind(), lib_name(&item), item.ids());

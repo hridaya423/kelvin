@@ -359,7 +359,7 @@ fn the_signal_menu_adds_measurements_and_a_fourier_analysis_and_the_format_chang
     let signal = s.simulator.as_ref().unwrap().chosen[0].clone();
     s.simulator_signal_menu(&signal, [10.0, 10.0]);
     let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| if let Row::Item { label, .. } = row { Some(label.clone()) } else { None }).collect();
-    assert_eq!(labels, ["Measure Min", "Measure Max", "Measure Average", "Measure RMS", "Measure Peak-to-peak", "Measure Time of Min", "Measure Time of Max", "Measure Integral", "Perform Fourier Analysis...", "Copy Signal Name"]);
+    assert_eq!(labels, ["Cursor 1", "Cursor 2", "Measure Min", "Measure Max", "Measure Average", "Measure RMS", "Measure Peak-to-peak", "Measure Time of Min", "Measure Time of Max", "Measure Integral", "Perform Fourier Analysis...", "Copy Signal Name"]);
     let rms = s.palette.menu.as_ref().unwrap().rows.iter().find_map(|row| match row {
         Row::Item { label, pick: Pick::Simulator(pick), .. } if label == "Measure RMS" => Some(pick.clone()),
         _ => None,
@@ -396,7 +396,7 @@ fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook()
     s.simulator_cursor_set(at);
     let texts = |s: &mut State| {
         let simulator = sim(s);
-        crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_formats).into_iter().map(|line| (line.label, line.value)).collect::<Vec<_>>()
+        crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats).into_iter().map(|line| (line.label, line.value)).collect::<Vec<_>>()
     };
     let before = texts(&mut s);
     assert_eq!(sim(&mut s).cursors.len(), 3);
@@ -415,6 +415,45 @@ fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook()
     let simulator = sim(&mut s);
     assert_eq!(simulator.cursors, vec![None, None, Some(at)]);
     assert!(simulator.cursor_formats.len() == 4 && simulator.cursor_formats[3][0].starts_with('6'));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_cursor_sits_on_one_signal_and_the_workbook_keeps_its_signal_and_the_units_of_its_formats() {
+    use crate::simulator::menu::SimPick;
+    let Some((directory, mut s)) = demo_copy("cursor-signal") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let signals: Vec<String> = sim(&mut s).run.as_ref().unwrap().traces.iter().map(|trace| trace.signal.clone()).collect();
+    assert!(signals.len() >= 2, "{signals:?}");
+    let mut tx = rune::Tx::default();
+    s.simulator_pick(&SimPick::CursorOn(0, signals[1].clone()), &mut tx);
+    let simulator = sim(&mut s);
+    assert_eq!(simulator.cursor_signals[0].as_deref(), Some(signals[1].as_str()));
+    let x = simulator.cursors[0].expect("the cursor takes its place on the plot");
+    let rows = crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats);
+    assert_eq!(rows.len(), 2, "one line for the position and one for the one signal that it sits on");
+    assert!(rows[1].label.contains(signals[1].as_str()) && !rows.iter().any(|row| row.label.contains(signals[0].as_str())));
+    s.simulator_pick(&SimPick::CursorOn(1, signals[0].clone()), &mut tx);
+    let simulator = sim(&mut s);
+    let units_differ = crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats);
+    assert!(!units_differ.iter().any(|row| row.label == "Difference"), "a gain and a phase have no difference");
+    s.simulator_pick(&SimPick::CursorOn(1, signals[1].clone()), &mut tx);
+    let simulator = sim(&mut s);
+    let rows = crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats);
+    assert!(rows.iter().any(|row| row.label == "Difference"), "two cursors on signals of one unit have a difference");
+    s.simulator_save_workbook();
+    let text = std::fs::read_to_string(directory.join("sallen_key.wbk")).unwrap();
+    assert_eq!(text.matches("\"cursor1\"").count(), 1, "cursor 1 is saved on its one trace");
+    assert!(text.contains("\"x_format\": \"3~Hz\"") || text.contains("\"x_format\":\"3~Hz\""), "the saved format of the x axis carries the unit of the axis: {text}");
+    s.simulator_pick(&SimPick::CursorOn(0, signals[1].clone()), &mut tx);
+    assert_eq!((sim(&mut s).cursors[0], sim(&mut s).cursor_signals[0].clone()), (None, None), "choosing the signal again removes the cursor");
+    sim(&mut s).cursors[1] = None;
+    s.simulator_open_workbook();
+    let simulator = sim(&mut s);
+    assert_eq!(simulator.cursor_signals[0].as_deref(), Some(signals[1].as_str()));
+    assert_eq!(simulator.cursor_signals[1].as_deref(), Some(signals[1].as_str()));
+    assert_eq!(simulator.cursors[0].map(|loaded| (loaded - x).abs() < x.abs() * 1e-6 + 1e-12), Some(true));
     let _ = std::fs::remove_dir_all(&directory);
 }
 

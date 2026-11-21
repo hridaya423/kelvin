@@ -218,8 +218,10 @@ impl Workbook {
         if temp_custom_cursors_cnt > self.custom_cursors_cnt && self.custom_cursors_cnt > 2 {
             temp_custom_cursors_cnt = 2 * temp_custom_cursors_cnt - self.custom_cursors_cnt;
         }
-        for _ in 0..(temp_custom_cursors_cnt - self.custom_cursors_cnt + 1).max(0) {
+        let mut created = 0;
+        while created <= temp_custom_cursors_cnt - self.custom_cursors_cnt {
             self.create_new_cursor();
+            created += 1;
         }
 
         for (tab_index, traces_js) in trace_info {

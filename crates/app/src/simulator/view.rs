@@ -10,7 +10,7 @@ use super::tuner::{ESeries, TunerField};
 use super::plot::{self, plot, trace_color};
 use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
 
-use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, Tuner, default_cursor_format, format, format_slot, sim};
+use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, Trace, Tuner, default_cursor_format, format, format_slot, sim};
 use crate::shell::State;
 use crate::shell::chrome::{caps, surface};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -223,27 +223,71 @@ fn quantity_label(title: &str) -> String {
     title.split(" (").next().unwrap_or(title).to_owned()
 }
 
-pub(crate) fn cursor_rows(run: &Run, cursors: &[Option<f64>], formats: &[[String; 2]]) -> Vec<CursorLine> {
+struct Placed<'r> {
+    number: usize,
+    x: f64,
+    trace: &'r Trace,
+}
+
+fn placed<'r>(run: &'r Run, cursors: &[Option<f64>], signals: &[Option<String>]) -> Vec<Placed<'r>> {
+    cursors
+        .iter()
+        .enumerate()
+        .filter_map(|(index, at)| {
+            let signal = signals.get(index)?.as_ref()?;
+            Some(Placed { number: index + 1, x: (*at)?, trace: run.traces.iter().find(|trace| &trace.signal == signal)? })
+        })
+        .collect()
+}
+
+pub(crate) fn updated_formats(run: &Run, cursors: &[Option<f64>], signals: &[Option<String>], formats: &[[String; 2]]) -> Vec<[String; 2]> {
+    let mut updated = formats.to_vec();
+    let x_unit = unit_of(&run.titles.x);
+    let y_unit = |trace: &Trace| unit_of(&run.titles.y[trace.axis.min(1)]);
+    let mut update = |slot: usize, units: [&str; 2]| {
+        if let Some(format) = updated.get_mut(slot) {
+            for axis in 0..2 {
+                let mut parsed = SpiceValueFormat::from_string(&format[axis]);
+                parsed.update_units(units[axis]);
+                format[axis] = parsed.to_format_string();
+            }
+        }
+    };
+    let cursors = placed(run, cursors, signals);
+    for cursor in &cursors {
+        update(format_slot(cursor.number), [x_unit, y_unit(cursor.trace)]);
+    }
+    if let (Some(first), Some(second)) = (cursors.iter().find(|c| c.number == 1), cursors.iter().find(|c| c.number == 2))
+        && y_unit(first.trace) == y_unit(second.trace)
+    {
+        update(2, [x_unit, y_unit(first.trace)]);
+    }
+    updated
+}
+
+pub(crate) fn cursor_rows(run: &Run, cursors: &[Option<f64>], signals: &[Option<String>], formats: &[[String; 2]]) -> Vec<CursorLine> {
     let mut rows = Vec::new();
     let x_unit = unit_of(&run.titles.x);
     let x_label = quantity_label(&run.titles.x);
-    let y_unit = |axis: usize| unit_of(&run.titles.y[axis.min(1)]);
+    let y_unit = |trace: &Trace| unit_of(&run.titles.y[trace.axis.min(1)]);
+    let y_label = |trace: &Trace| quantity_label(&run.titles.y[trace.axis.min(1)]);
     let format_of = |slot: usize, axis: usize| formats.get(slot).map_or_else(|| default_cursor_format()[axis].clone(), |slot| slot[axis].clone());
     let line = |label: String, value: String, axis: usize, kind: String| CursorLine { label, value, format: Some((axis, kind)) };
-    for (index, at) in cursors.iter().enumerate().filter_map(|(index, at)| Some((index, (*at)?))) {
-        let slot = format_slot(index + 1);
-        rows.push(line(format!("Cursor {}", index + 1), shown(at, &format_of(slot, 0), x_unit), 0, x_label.clone()));
-        for trace in &run.traces {
-            let value = plot::value_at(trace, at).map_or_else(|| "outside the data".to_owned(), |y| shown(y, &format_of(slot, 1), y_unit(trace.axis)));
-            rows.push(line(format!("  {}", trace.name()), value, 1, quantity_label(&run.titles.y[trace.axis.min(1)])));
-        }
+    let cursors = placed(run, cursors, signals);
+    for cursor in &cursors {
+        let slot = format_slot(cursor.number);
+        rows.push(line(format!("Cursor {}", cursor.number), shown(cursor.x, &format_of(slot, 0), x_unit), 0, x_label.clone()));
+        let value = plot::value_at(cursor.trace, cursor.x).map_or_else(|| "outside the data".to_owned(), |y| shown(y, &format_of(slot, 1), y_unit(cursor.trace)));
+        rows.push(line(format!("  {}", cursor.trace.name()), value, 1, y_label(cursor.trace)));
     }
-    if let [Some(first), Some(second), ..] = cursors {
-        rows.push(line("Difference".to_owned(), shown(second - first, &format_of(2, 0), x_unit), 0, x_label));
-        for trace in &run.traces {
-            if let (Some(a), Some(b)) = (plot::value_at(trace, *first), plot::value_at(trace, *second)) {
-                rows.push(line(format!("  {}", trace.name()), shown(b - a, &format_of(2, 1), y_unit(trace.axis)), 1, quantity_label(&run.titles.y[trace.axis.min(1)])));
-            }
+    if let (Some(first), Some(second)) = (cursors.iter().find(|c| c.number == 1), cursors.iter().find(|c| c.number == 2))
+        && y_unit(first.trace) == y_unit(second.trace)
+    {
+        rows.push(line("Difference".to_owned(), shown(second.x - first.x, &format_of(2, 0), x_unit), 0, x_label));
+        if let (Some(a), Some(b)) = (plot::value_at(first.trace, first.x), plot::value_at(second.trace, second.x)) {
+            let (one, two) = (first.trace.name(), second.trace.name());
+            let signal = if one == two { format!("{two}[2 - 1]") } else { format!("{two} - {one}") };
+            rows.push(line(format!("  {signal}"), shown(b - a, &format_of(2, 1), y_unit(first.trace)), 1, y_label(first.trace)));
         }
     }
     rows
@@ -381,7 +425,7 @@ fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
         if simulator.format_form.is_some() {
             return format_form(s, c);
         }
-        let rows = simulator.run.as_ref().map(|run| cursor_rows(run, &simulator.cursors, &simulator.cursor_formats)).unwrap_or_default();
+        let rows = simulator.run.as_ref().map(|run| cursor_rows(run, &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats)).unwrap_or_default();
         return col().grow(1.0).min_h(0.0).child(cursor_table(c, rows, h));
     }
     let lines = bottom_lines(s);

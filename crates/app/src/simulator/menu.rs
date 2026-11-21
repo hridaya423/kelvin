@@ -14,6 +14,7 @@ pub enum SimPick {
     FormatMeasurement(usize),
     DeleteMeasurement(usize),
     FormatCursor(usize),
+    CursorOn(usize, String),
 }
 
 fn item(label: &str, pick: SimPick) -> Row {
@@ -24,8 +25,18 @@ fn offered(analysis: &str) -> bool {
     matches!(analysis, "TRAN" | "AC" | "DC" | "SP")
 }
 
-pub fn signal_rows(analysis: &str, signal: &str) -> Vec<Row> {
+pub fn signal_rows(analysis: &str, signal: &str, cursors: &[Option<String>]) -> Vec<Row> {
     let mut rows = Vec::new();
+    if offered(analysis) {
+        rows.extend(cursors.iter().enumerate().map(|(at, on)| Row::Item {
+            label: format!("Cursor {}", at + 1),
+            keys: Vec::new(),
+            pick: Pick::Simulator(SimPick::CursorOn(at, signal.to_owned())),
+            disabled: None,
+            checked: Some(on.as_deref() == Some(signal)),
+        }));
+        rows.push(Row::Separator);
+    }
     if offered(analysis) {
         let frequency = matches!(analysis, "AC" | "SP");
         let measures: [(&str, &'static str); 8] = [
@@ -59,8 +70,10 @@ pub fn measurement_rows(row: usize) -> Vec<Row> {
 
 impl State {
     pub fn simulator_signal_menu(&mut self, signal: &str, at: [f32; 2]) {
-        let analysis = sim(self).run.as_ref().map(|run| run.kind.clone()).unwrap_or_default();
-        self.palette.menu = Some(Menu { at, rows: signal_rows(&analysis, signal), open: None, clear: None });
+        let simulator = sim(self);
+        let analysis = simulator.run.as_ref().map(|run| run.kind.clone()).unwrap_or_default();
+        let rows = signal_rows(&analysis, signal, &simulator.cursor_signals);
+        self.palette.menu = Some(Menu { at, rows, open: None, clear: None });
     }
 
     pub fn simulator_measurement_menu(&mut self, row: usize, at: [f32; 2]) {
@@ -83,6 +96,7 @@ impl State {
             SimPick::FormatMeasurement(row) => self.simulator_format_open(*row),
             SimPick::DeleteMeasurement(row) => self.simulator_remove_measurement(*row),
             SimPick::FormatCursor(axis) => self.simulator_format_open_cursor(*axis),
+            SimPick::CursorOn(number, signal) => self.simulator_cursor_on(*number, signal),
         }
     }
 }

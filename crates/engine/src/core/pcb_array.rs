@@ -198,7 +198,7 @@ fn reference_and_position(commit: &Commit, id: Kiid) -> (String, V2) {
     (footprint.reference().to_string(), footprint.pos)
 }
 
-fn reannotate_duplicates(commit: &mut Commit, board_footprints: &[Kiid], selection: &[Kiid], additional: &[Kiid]) -> Result<(), CommandError> {
+pub(super) fn reannotate_duplicates(commit: &mut Commit, board_footprints: &[Kiid], selection: &[Kiid], additional: &[Kiid]) -> Result<(), CommandError> {
     if selection.is_empty() {
         return Ok(());
     }

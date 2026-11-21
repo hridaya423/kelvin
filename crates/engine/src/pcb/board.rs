@@ -751,6 +751,14 @@ impl Out<'_> {
         self.format_setup(&board.design, &board.plot_params);
     }
 
+    pub fn format_clipboard_header(&mut self, board: &Board) {
+        self.print(&format!(
+            "(kicad_pcb (version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version {})",
+            quote(MAJOR_MINOR_VERSION)
+        ));
+        self.format_board_layers(board);
+    }
+
     fn format_general(&mut self, board: &Board) {
         self.print("(general");
         self.print(&format!("(thickness {})", iu(board.design.board_thickness)));

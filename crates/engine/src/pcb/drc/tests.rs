@@ -14,7 +14,7 @@ use super::super::item::{
     PCB_TABLE_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T,
 };
 use super::super::units::mm_to_iu;
-use super::super::zone_fill::{fill, with_board_rules};
+use super::super::zone_fill::{fill, with_board_rules, FillRules};
 use super::code::DrcCode;
 use super::describe::item_map;
 use super::job::DrcBoard;
@@ -29,8 +29,14 @@ pub(super) fn qa_board(name: &str) -> DrcBoard {
 }
 
 pub(super) fn fill_zones(drc: &mut DrcBoard) {
+    fill_zones_with(drc, true);
+}
+
+pub(super) fn fill_zones_with(drc: &mut DrcBoard, iterative_refill: bool) {
     let path = std::path::absolute(&drc.path).expect("a test board path is absolute");
-    with_board_rules(&mut drc.board, &path, |board, rules| fill(board, rules, &(0..board.zones.len() as u32).collect::<Vec<_>>()));
+    with_board_rules(&mut drc.board, &path, |board, rules| {
+        fill(board, &FillRules { iterative_refill, ..*rules }, &(0..board.zones.len() as u32).collect::<Vec<_>>())
+    });
 }
 
 pub(super) fn run(drc: &mut DrcBoard) -> Vec<Violation> {

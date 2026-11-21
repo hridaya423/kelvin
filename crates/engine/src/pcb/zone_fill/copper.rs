@@ -394,7 +394,7 @@ impl Filler<'_, '_> {
         allowed
     }
 
-    fn build_copper_item_clearances(&self, zone: usize, layer: PcbLayerId, no_connection_pads: &[ItemId], holes: &mut ShapePolySet) {
+    fn build_copper_item_clearances(&self, zone: usize, layer: PcbLayerId, no_connection_pads: &[ItemId], holes: &mut ShapePolySet, include_zone_clearances: bool) {
         let board = self.board();
         let info = &self.zones[zone];
         let mut zone_boundingbox = info.bbox;
@@ -469,6 +469,28 @@ impl Filler<'_, '_> {
         for d in 0..board.drawings.len() {
             self.knockout_graphic_clearance(zone, ItemId::Drawing(d as u32), layer, &zone_boundingbox, holes);
         }
+        if include_zone_clearances {
+            for knockout in 0..self.zones.len() {
+                let k = &self.zones[knockout];
+                if !k.zone.layers.contains(layer) {
+                    continue;
+                }
+                if k.zone.is_rule_area {
+                    if k.bbox.intersects(&zone_boundingbox) && k.zone.do_not_allow_zone_fills && !info.zone.is_teardrop_area() {
+                        self.transform_smoothed_outline_to_polygon(knockout, holes, 0, ErrorLoc::Outside);
+                    }
+                } else if higher_priority(k.zone, info.zone) && k.zone.net != info.zone.net && self.zone_knockout_may_interact(zone, knockout) {
+                    let mut gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, info.item, k.item, layer).max(0);
+                    gap = gap.max(self.eval_rules_for_items(DrcConstraintType::Clearance, info.item, k.item, layer));
+                    if gap < 0 {
+                        continue;
+                    }
+                    let mut poly = ShapePolySet::new();
+                    self.transform_zone_to_polygon(knockout, &mut poly, layer, gap + EXTRA_CLEARANCE, ErrorLoc::Outside);
+                    holes.append_set(&poly);
+                }
+            }
+        }
         holes.simplify();
     }
 
@@ -484,6 +506,9 @@ impl Filler<'_, '_> {
             }
             let mut gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, info.item, k.item, layer).max(0);
             gap = gap.max(self.eval_rules_for_items(DrcConstraintType::Clearance, info.item, k.item, layer));
+            if gap < 0 {
+                continue;
+            }
             let mut poly = ShapePolySet::new();
             self.transform_zone_to_polygon(knockout, &mut poly, layer, gap + EXTRA_CLEARANCE, ErrorLoc::Outside);
             holes.append_set(&poly);
@@ -545,8 +570,9 @@ impl Filler<'_, '_> {
         }
 
         let mut clearance_holes = ShapePolySet::new();
-        self.build_copper_item_clearances(zone, layer, &connections.no_connection_pads, &mut clearance_holes);
-        if !z.is_teardrop_area() {
+        let iterative = self.iterative_refill;
+        self.build_copper_item_clearances(zone, layer, &connections.no_connection_pads, &mut clearance_holes, !iterative);
+        if iterative && !z.is_teardrop_area() {
             let zone_boundingbox = self.zones[zone].bbox;
             let mut added_keepout_holes = false;
             for candidate in 0..self.zones.len() {
@@ -564,9 +590,11 @@ impl Filler<'_, '_> {
         let mut test_areas = fill.clone_drop_triangulation();
         test_areas.boolean_subtract(&clearance_holes);
         let mut zone_clearances = ShapePolySet::new();
-        self.build_different_net_zone_clearances(zone, layer, &mut zone_clearances);
-        if zone_clearances.outline_count() > 0 {
-            test_areas.boolean_subtract(&zone_clearances);
+        if iterative {
+            self.build_different_net_zone_clearances(zone, layer, &mut zone_clearances);
+            if zone_clearances.outline_count() > 0 {
+                test_areas.boolean_subtract(&zone_clearances);
+            }
         }
         if half_min_width - epsilon > epsilon {
             test_areas.deflate(half_min_width - epsilon, fast_corner_strategy, max_error);
@@ -610,13 +638,15 @@ impl Filler<'_, '_> {
                 disc.boolean_intersection(smoothed_outline);
                 rings_to_protect.boolean_add(&disc);
             }
-            let mut solid = fill.clone_drop_triangulation();
-            if half_min_width - epsilon > epsilon {
-                solid.inflate(half_min_width - epsilon, corner_strategy, max_error, true);
+            if iterative {
+                let mut solid = fill.clone_drop_triangulation();
+                if half_min_width - epsilon > epsilon {
+                    solid.inflate(half_min_width - epsilon, corner_strategy, max_error, true);
+                }
+                solid.boolean_intersection(max_extents);
+                solid.boolean_subtract(&clearance_holes);
+                self.state.pre_hatch_solid_fill.insert((zone, layer), solid);
             }
-            solid.boolean_intersection(max_extents);
-            solid.boolean_subtract(&clearance_holes);
-            self.state.pre_hatch_solid_fill.insert((zone, layer), solid);
             self.add_hatch_fill_type_on_zone(zone, layer, &mut fill, &rings_to_protect);
         } else {
             fill.fracture(true);
@@ -637,16 +667,19 @@ impl Filler<'_, '_> {
         fill.boolean_intersection(max_extents);
         fill.boolean_subtract(&clearance_holes);
 
-        let mut same_net_apron = smoothed_outline.clone_drop_triangulation();
-        same_net_apron.boolean_subtract(max_extents);
-        same_net_apron.boolean_subtract(&clearance_holes);
-        self.state.pre_knockout_fill.insert((zone, layer), fill.clone());
-        self.state.same_net_apron.insert((zone, layer), same_net_apron.clone());
+        let mut same_net_apron = ShapePolySet::new();
         let mut knockouts_applied = false;
-        if zone_clearances.outline_count() > 0 {
-            fill.boolean_subtract(&zone_clearances);
-            same_net_apron.boolean_subtract(&zone_clearances);
-            knockouts_applied = true;
+        if iterative {
+            same_net_apron = smoothed_outline.clone_drop_triangulation();
+            same_net_apron.boolean_subtract(max_extents);
+            same_net_apron.boolean_subtract(&clearance_holes);
+            self.state.pre_knockout_fill.insert((zone, layer), fill.clone());
+            self.state.same_net_apron.insert((zone, layer), same_net_apron.clone());
+            if zone_clearances.outline_count() > 0 {
+                fill.boolean_subtract(&zone_clearances);
+                same_net_apron.boolean_subtract(&zone_clearances);
+                knockouts_applied = true;
+            }
         }
         if knockouts_applied {
             self.post_knockout_min_width_prune(zone, &mut fill, &same_net_apron);

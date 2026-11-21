@@ -145,6 +145,7 @@ pub struct Commit<'a> {
     files: Vec<FileOp>,
     typed: Option<super::typed_items::Typed>,
     teardrop_anchors: Option<std::collections::BTreeMap<Kiid, crate::pcb::teardrop::ZoneAnchors>>,
+    track_links: std::collections::BTreeMap<Kiid, std::collections::BTreeSet<Kiid>>,
     skip_teardrops: bool,
 }
 
@@ -157,7 +158,7 @@ pub(super) struct Finished {
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, skip_teardrops: false }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false }
     }
 
     pub(super) fn with_typed(mut self, typed: super::typed_items::Typed) -> Commit<'a> {
@@ -173,6 +174,10 @@ impl<'a> Commit<'a> {
         self.skip_teardrops
     }
 
+    pub(super) fn track_links(&self, track: &Kiid) -> impl Iterator<Item = &Kiid> {
+        self.track_links.get(track).into_iter().flatten()
+    }
+
     pub(super) fn teardrop_anchors(&self) -> Option<&std::collections::BTreeMap<Kiid, crate::pcb::teardrop::ZoneAnchors>> {
         self.teardrop_anchors.as_ref()
     }
@@ -182,11 +187,12 @@ impl<'a> Commit<'a> {
             return;
         }
         let Some((_, board)) = &self.design.board else { return };
-        let anchors = match self.design.connectivity() {
-            Some(connectivity) => crate::pcb::teardrop::teardrop_anchors(board, connectivity),
+        let (anchors, links) = match self.design.connectivity() {
+            Some(connectivity) => (crate::pcb::teardrop::teardrop_anchors(board, connectivity), crate::pcb::teardrop::track_links(board, connectivity)),
             None => Default::default(),
         };
         self.teardrop_anchors = Some(anchors);
+        self.track_links = links;
     }
 
     pub(super) fn typed(&self) -> Option<&super::typed_items::Typed> {

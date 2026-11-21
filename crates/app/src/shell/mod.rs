@@ -2446,6 +2446,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
     ("manager-template", |s| crate::project_manager::scene(s, "template")),
+    ("manager-template-recent", |s| crate::project_manager::scene(s, "template-recent")),
+    ("manager-template-search", |s| crate::project_manager::scene(s, "template-search")),
     ("manager-calculator", |s| crate::project_manager::scene(s, "calculator")),
     ("manager-vcs-menu", |s| crate::project_manager::scene(s, "vcs-menu")),
     ("manager-clone", |s| crate::project_manager::scene(s, "clone")),

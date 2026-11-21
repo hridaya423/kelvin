@@ -7,6 +7,9 @@ mod jobset_tests;
 #[cfg(test)]
 mod lock_tests;
 mod new;
+mod template_list;
+#[cfg(test)]
+mod template_list_tests;
 pub(crate) mod repository;
 pub mod tree_ops;
 mod view;
@@ -18,7 +21,7 @@ use kelvin_engine::project::backup::{self, AutoBackup};
 use kelvin_engine::project::history::ManagerSettings;
 use kelvin_engine::project::lockfile::Lockfile;
 use kelvin_engine::project::platform::{LocalTime, default_user_projects_path};
-use kelvin_engine::project::template::ProjectTemplate;
+use kelvin_engine::project::template::{ProjectTemplate, TemplateFolders};
 use rune::{FileDialogOptions, TextEdit, Tx};
 use serde_json::json;
 
@@ -66,6 +69,7 @@ enum Ask {
     OpenProject,
     OpenDemo,
     Folder,
+    TemplateFolder,
     Archive,
     Unarchive,
     Editor,
@@ -77,6 +81,11 @@ pub struct Manager {
     pub recent: Vec<Recent>,
     pub templates: Vec<ProjectTemplate>,
     pub template: Option<usize>,
+    pub template_folders: TemplateFolders,
+    pub template_filter: template_list::Filter,
+    pub template_search: TextEdit,
+    pub template_browsed: Option<PathBuf>,
+    pub template_recent: Vec<PathBuf>,
     pub name: TextEdit,
     pub folder: TextEdit,
     pub new_folder: bool,
@@ -102,6 +111,11 @@ impl Default for Manager {
             recent: Vec::new(),
             templates: Vec::new(),
             template: None,
+            template_folders: TemplateFolders::default(),
+            template_filter: template_list::Filter::All,
+            template_search: TextEdit::new(""),
+            template_browsed: None,
+            template_recent: Vec::new(),
             name: TextEdit::new(""),
             folder: TextEdit::new(""),
             new_folder: true,
@@ -330,6 +344,10 @@ pub fn ask_folder(s: &mut State) {
     s.manager.ask = Some(Ask::Folder);
 }
 
+pub fn ask_template_folder(s: &mut State) {
+    s.manager.ask = Some(Ask::TemplateFolder);
+}
+
 fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_engine::core::CommandError>, done: impl FnOnce(&serde_json::Value) -> String) {
     match result {
         Ok(value) => {
@@ -383,6 +401,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             tx.open_folder(options, |s: &mut State, result, _| {
                 if let Ok(Some(path)) = result {
                     s.manager.folder = TextEdit::new(path.display().to_string());
+                }
+            });
+        }
+        Ask::TemplateFolder => {
+            let directory = s.manager.template_browsed.clone().or_else(|| s.manager.template_folders.user.clone());
+            let options = FileDialogOptions { title: "Select Templates Directory".into(), directory, ..Default::default() };
+            tx.open_folder(options, |s: &mut State, result, _| {
+                if let Ok(Some(path)) = result {
+                    template_list::browse_to(s, &path);
                 }
             });
         }
@@ -476,6 +503,20 @@ pub fn scene(s: &mut State, name: &str) {
         "template" => {
             new::select_template(s, "Arduino_Uno");
             s.manager.name = TextEdit::new("shield-rev-b");
+        }
+        "template-recent" => {
+            new::select_template(s, "Arduino_Uno");
+            s.manager.name = TextEdit::new("shield-rev-b");
+            let named = |name: &str| s.manager.templates.iter().find(|t| t.title == name).map(|t| t.base_path.clone());
+            s.manager.template_recent = ["Arduino_Uno", "RaspberryPi-HAT", "default"].iter().filter_map(|name| named(name)).collect();
+            s.manager.template_browsed = Some(std::env::temp_dir().join("my-templates"));
+            s.manager.template_search = TextEdit::new("");
+        }
+        "template-search" => {
+            new::select_template(s, "Arduino_Uno");
+            s.manager.name = TextEdit::new("shield-rev-b");
+            s.manager.template_search = TextEdit::new("arduino");
+            template_list::refilter(s);
         }
         "calculator" => s.run(Action::ManagerCalculator),
         "vcs-menu" => {

@@ -9,6 +9,10 @@ mod pcb_items;
 pub mod sch;
 pub mod sch_parser;
 pub mod structs;
+pub mod svg_picture;
+
+#[cfg(test)]
+mod svg_picture_tests;
 pub mod zip;
 
 #[derive(Debug, Clone, PartialEq)]

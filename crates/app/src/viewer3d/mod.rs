@@ -8,6 +8,7 @@
 pub mod appearance;
 mod export;
 pub mod export_dialog;
+pub mod models_panel;
 mod gpu;
 mod raytrace;
 mod stage;
@@ -94,6 +95,7 @@ pub struct Viewer3d {
     hovered: Option<BoardItemRef>,
     export: Option<export::Request>,
     pub export_dialog: Option<Box<export_dialog::ExportDialog>>,
+    pub models_panel: Option<Box<models_panel::ModelsPanel>>,
     pub scene_aim: Option<(bool, &'static str)>,
     pub scene_viewports: bool,
     moving: Option<Moving>,
@@ -130,6 +132,7 @@ impl Default for Viewer3d {
             hovered: None,
             export: None,
             export_dialog: None,
+            models_panel: None,
             scene_aim: None,
             scene_viewports: false,
             moving: None,

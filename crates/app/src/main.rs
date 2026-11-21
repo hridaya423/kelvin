@@ -5,6 +5,7 @@ mod pcm_dialog;
 mod check_job;
 mod destination_dialog;
 mod job_settings;
+mod remote_panel;
 mod remote_symbols;
 mod render_job;
 mod sim_model_dialog;
@@ -25,6 +26,7 @@ mod setup;
 mod project_manager;
 mod shell;
 mod simulator;
+mod start_wizard;
 mod theme;
 mod vcs;
 
@@ -62,6 +64,8 @@ impl Compositor<State> for ShellCompositor {
             viewer3d.composite(device, queue, pass, site);
         });
         shell::frame_drawn(&mut f.rt.state);
+        #[cfg(windows)]
+        remote_panel::host::frame(f.rt);
     }
 }
 
@@ -80,5 +84,12 @@ fn main() {
         on_key: Some(shell::on_key),
         ..AppSpec::new("Kelvin", (1440.0, 900.0), shell::init, shell::view)
     };
-    rune::App::new(spec).compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases), viewer3d: Viewer3dGpu::default() }).run();
+    let app = rune::App::new(spec);
+    #[cfg(windows)]
+    let app = {
+        let handle = app.handle();
+        remote_panel::host::connect(std::rc::Rc::new(move || handle.wake()));
+        app.on_window(remote_panel::host::on_window)
+    };
+    app.compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases), viewer3d: Viewer3dGpu::default() }).run();
 }

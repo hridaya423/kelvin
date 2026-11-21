@@ -75,6 +75,15 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-21 (Route Selected, Insert footprint into PCB, Export Current Footprint), tagged `ok/board` after the gates below.
+
+- Route Selected and Route Selected From Other End (`shift+x`, `shift+e`) and Cancel Current Item: `tools/route.rs` (queue of unrouted pads, loop that advances when a route ends, cancel clears the loop). Tests `route_selected_routes_each_selected_pad_in_turn` and its cancel companion in `shell/tools`; scene `route-selected` (self-contained on a copy of `pic_programmer`). Rows stay `partial`.
+- Insert footprint into PCB: command `footprint.save_to_board` (`core/footprint_edit/to_board.rs`); the board gets a new footprint, or the footprint loaded from the board is exchanged and keeps position, reference, value, nets and properties. App `Action::InsertFootprint`; saving a footprint opened from the board updates the board. Tests in `core/footprint_edit/tests.rs` and `shell/footprint_to_board_tests.rs` (2 tests). Gate command: `cargo te`.
+- Export Current Footprint: query `footprint.export_file` and `Action::ExportFootprint` (save dialog from `poll`). Test in `core/footprint_edit/tests.rs`.
+- Repair Footprint: not built; `footprint.edit` refuses duplicate child ids, so the case cannot arise (see the note under For the orchestrator).
+- Gates, debug, on the head: `cargo te` 1,875 passed, 0 failed, 3 ignored; `cargo ti` and `cargo to` 0 failed; `cargo test -p kelvin-app` 302 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.
+- Next: Graphics import for the schematic and footprint editors, then the router app remainders.
+
 Report, 2026-11-21 (round 59 verdict; Pad Table, board clipboard in the app, autoplacer split), tagged `ok/board` after the gates below (`dev` `4a95647d` merged; conflicts only in the router rows of `02-actions-pcb.md`, taken from `dev`, and one test seam in `shell/dialog_tests.rs`, both tests kept):
 
 - Autoplacer: two commands, one for each KiCad action: `board.autoplace_selected` (`ids`, `override_locks`) and `board.autoplace_offboard`; the menu entries route by `kicad_actions`. Gate command for the three rows (still `partial`, the remainder is the progress reporter and the refresh overlay): `cargo te autoplace` (4 tests in `core/pcb_autoplace_tests.rs`, pass). No oracle exists, so the cost sums follow the source and are not compared with KiCad.

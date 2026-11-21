@@ -2,7 +2,9 @@
 // pcbnew/footprint_libraries_utils.cpp: the footprint editor's document, a library footprint that the editor holds on
 // its own board and stages as a whole for every change of a child (BOARD_COMMIT in the footprint editor).
 
+mod anchor;
 mod check;
+mod from_board;
 mod items;
 mod library;
 mod pad_edit;
@@ -29,7 +31,9 @@ use super::design::{Design, DocId, Item};
 use super::pcb_item::{BoardItem, BoardRef};
 use super::{CommandError, Diff, ItemChange};
 
+pub(super) use anchor::SET_ANCHOR;
 pub(super) use check::{CHECK, CHECKER};
+pub(super) use from_board::LOAD_FROM_BOARD;
 pub(super) use items::{ITEM_ADD, ITEM_DELETE, ITEM_DUPLICATE, ITEM_FLIP, ITEM_MIRROR, ITEM_MOVE, ITEM_REPLACE, ITEM_ROTATE};
 pub(super) use library::{CLOSE, DELETE, DUPLICATE, EDIT, IMPORT, NEW, PASTE, RENAME, REVERT, SAVE_AS};
 pub(super) use pad_edit::{EXPLODE_PAD, RECOMBINE_PAD};

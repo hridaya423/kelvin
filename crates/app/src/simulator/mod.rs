@@ -8,7 +8,7 @@ mod plot;
 pub mod menu;
 pub mod scenes;
 mod tabs;
-mod view;
+pub(crate) mod view;
 
 use std::path::PathBuf;
 
@@ -33,6 +33,18 @@ pub const NOT_FOUND: &str = kelvin_engine::sim::simulator::ngspice::NOT_FOUND;
 
 fn path_file() -> Option<PathBuf> {
     user_settings_dir().filter(|_| !session_only()).map(|dir| dir.join("ngspice_path.txt"))
+}
+
+pub fn default_cursor_format() -> [String; 2] {
+    ["3~s".to_owned(), "3~V".to_owned()]
+}
+
+pub fn default_cursor_formats() -> Vec<[String; 2]> {
+    vec![default_cursor_format(); 3]
+}
+
+pub fn format_slot(number: usize) -> usize {
+    if number <= 2 { number - 1 } else { number }
 }
 
 fn saved_path() -> String {
@@ -215,7 +227,8 @@ pub struct Simulator {
     pub path_input: TextEdit,
     pub missing: Option<String>,
     pub bottom: Bottom,
-    pub cursors: [Option<f64>; 2],
+    pub cursors: Vec<Option<f64>>,
+    pub cursor_formats: Vec<[String; 2]>,
     pub cursor: usize,
     pub look: Look,
     pub legend_docked: bool,
@@ -241,7 +254,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, cursors: [None; 2], cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, cursors: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -461,9 +474,32 @@ impl State {
         simulator.bottom = Bottom::Cursors;
     }
 
+    pub fn simulator_cursor_add(&mut self) {
+        let simulator = sim(self);
+        simulator.cursors.push(None);
+        for tab in &mut simulator.tabs {
+            tab.cursors.push(None);
+        }
+        simulator.cursor_formats.push(default_cursor_format());
+        simulator.cursor = simulator.cursors.len() - 1;
+    }
+
+    pub fn simulator_cursor_remove_last(&mut self) {
+        let simulator = sim(self);
+        if simulator.cursors.len() <= 2 {
+            return;
+        }
+        simulator.cursors.pop();
+        for tab in &mut simulator.tabs {
+            tab.cursors.pop();
+        }
+        simulator.cursor_formats.pop();
+        simulator.cursor = simulator.cursor.min(simulator.cursors.len() - 1);
+    }
+
     pub fn simulator_cursors_clear(&mut self) {
         let simulator = sim(self);
-        simulator.cursors = [None; 2];
+        simulator.cursors = vec![None; simulator.cursors.len()];
         if simulator.bottom == Bottom::Cursors {
             simulator.bottom = Bottom::Console;
         }

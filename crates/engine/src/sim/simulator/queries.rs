@@ -301,7 +301,7 @@ pub const WORKBOOK_ARGS: [ArgDef; 3] = [
     SIM_ARGS[2],
 ];
 
-pub const WORKBOOK_TEXT_ARGS: [ArgDef; 2] = [
+pub const WORKBOOK_TEXT_ARGS: [ArgDef; 3] = [
     ArgDef::new(
         "tabs",
         ArgKind::Json,
@@ -309,6 +309,7 @@ pub const WORKBOOK_TEXT_ARGS: [ArgDef; 2] = [
     )
     .required(),
     ArgDef::new("user_signals", ArgKind::Texts, "The user-defined signals of the workbook, as expressions."),
+    ArgDef::new("cursor_formats", ArgKind::Json, "A list of {x, y} value formats, one for each cursor slot of the workbook: cursor 1, cursor 2, the difference, then cursor 3 and the next ones. A format is the digits and the range, as the Format value dialog writes it, for example 3~V."),
 ];
 
 pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, CommandError> {
@@ -316,6 +317,19 @@ pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, Command
     let mut workbook = Workbook::default();
     let user_signals: BTreeMap<i32, String> = args.texts("user_signals").iter().enumerate().map(|(id, signal)| (id as i32, signal.clone())).collect();
     workbook.user_defined_signals = user_signals.clone();
+    let cursor_count = tabs.iter().map(|tab| tab["cursors"].as_array().map_or(0, Vec::len)).max().unwrap_or(0).max(2) as i32;
+    while workbook.custom_cursors_cnt <= cursor_count {
+        workbook.create_new_cursor();
+    }
+    for (slot, formats) in args.opt_json("cursor_formats").and_then(Value::as_array).into_iter().flatten().enumerate() {
+        if let Some(target) = workbook.cursor_formats.get_mut(slot) {
+            for (axis, key) in ["x", "y"].into_iter().enumerate() {
+                if let Some(format) = formats[key].as_str() {
+                    target[axis] = SpiceValueFormat::from_string(format);
+                }
+            }
+        }
+    }
     for tab in tabs {
         let command = tab["command"].as_str().unwrap_or_default();
         let signals = tab["signals"].as_array().into_iter().flatten().filter_map(Value::as_str);
@@ -370,7 +384,7 @@ fn tab_json(workbook: &Workbook, index: usize, run: Option<&TabRun>) -> Value {
             })
             .collect();
         let saved = |number: i64| plot.traces.values().find_map(|trace| trace.cursors.get(&number).copied());
-        tab_js["saved_cursors"] = json!([saved(1), saved(2)]);
+        tab_js["saved_cursors"] = json!((1..i64::from(workbook.custom_cursors_cnt.max(3))).map(saved).collect::<Vec<_>>());
         tab_js["traces"] = json!(traces);
         tab_js["measurements"] = json!(measurements);
     }
@@ -409,6 +423,7 @@ pub fn sim_workbook(engine: &Engine, args: &Args) -> Result<Value, CommandError>
             "message": message,
             "tabs": tabs,
             "user_defined_signals": workbook.user_defined_signals.values().collect::<Vec<_>>(),
+            "cursor_formats": workbook.cursor_formats.iter().map(|[x, y]| json!({ "x": x.to_format_string(), "y": y.to_format_string() })).collect::<Vec<_>>(),
             "workbook": workbook.save(),
         }))
     })

@@ -135,6 +135,15 @@ pub fn cursors(s: &mut State) {
         s.simulator_cursor_set(1.0e3);
         s.simulator_cursor_pick(1);
         s.simulator_cursor_set(2.0e4);
+        s.simulator_cursor_add();
+        s.simulator_cursor_set(5.0e3);
+    }
+}
+
+pub fn cursor_format(s: &mut State) {
+    cursors(s);
+    if s.simulator.is_some() {
+        s.simulator_format_open_cursor(1);
     }
 }
 

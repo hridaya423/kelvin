@@ -187,7 +187,7 @@ pub struct Drawing {
     pub labels: Vec<Label>,
 }
 
-pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: f32, h: f32) -> Drawing {
+pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f32, h: f32) -> Drawing {
     let (x0, y0, x1, y1) = (LEFT, TOP, w - RIGHT, h - BOTTOM);
     let (pw, ph) = (x1 - x0, y1 - y0);
     let log_x = run.x_axis.to_lowercase().contains("freq");
@@ -250,7 +250,7 @@ pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: 
     Drawing { well: look.dark.then_some([x0, y0, x1, y1]), strokes, labels }
 }
 
-pub fn plot(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: f32, h: f32) -> El {
+pub fn plot(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f32, h: f32) -> El {
     let Drawing { well, strokes, labels } = drawing(c, run, look, cursors, w, h);
     let mut shape = Shape::new().view_box(w, h);
     for stroke in strokes {

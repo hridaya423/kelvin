@@ -155,7 +155,7 @@ fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
     assert_eq!(sim(&mut s).run.as_ref().unwrap().analysis, "Small-Signal Analysis");
     s.simulator_select_tab(0);
     assert_eq!(sim(&mut s).run.as_ref().unwrap().command, first);
-    sim(&mut s).cursors = [Some(1.0e-3), None];
+    sim(&mut s).cursors = vec![Some(1.0e-3), None];
     s.simulator_save_workbook();
     let file = directory.join("sallen_key.wbk");
     let saved = std::fs::read_to_string(&file).unwrap();
@@ -167,7 +167,7 @@ fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
     assert_eq!((simulator.tabs.len(), simulator.active), (2, 0));
     assert_eq!(simulator.tabs[1].command, ".ac dec 10 1 1meg");
     assert_eq!(simulator.run.as_ref().unwrap().command, first);
-    assert_eq!(simulator.cursors, [Some(1.0e-3), None]);
+    assert_eq!(simulator.cursors, vec![Some(1.0e-3), None]);
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -320,5 +320,37 @@ fn the_signal_menu_adds_measurements_and_a_fourier_analysis_and_the_format_chang
     assert!(s.simulator.as_ref().unwrap().measurements[0].format.starts_with('6'));
     s.simulator_remove_fourier(0);
     assert!(s.simulator.as_ref().unwrap().fourier.is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook() {
+    let Some((directory, mut s)) = demo_copy("cursors-three") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let at = sim(&mut s).run.as_ref().unwrap().traces[0].x[10];
+    s.simulator_cursor_add();
+    s.simulator_cursor_set(at);
+    let texts = |s: &mut State| {
+        let simulator = sim(s);
+        crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_formats).into_iter().map(|line| (line.label, line.value)).collect::<Vec<_>>()
+    };
+    let before = texts(&mut s);
+    assert_eq!(sim(&mut s).cursors.len(), 3);
+    assert_eq!(before[0].0, "Cursor 3");
+    s.simulator_format_open_cursor(0);
+    sim(&mut s).format_form.as_mut().unwrap().digits = rune::TextEdit::new("6");
+    s.simulator_format_apply();
+    let after = texts(&mut s);
+    assert!(after[0].1.chars().filter(char::is_ascii_digit).count() > before[0].1.chars().filter(char::is_ascii_digit).count(), "{} then {}", before[0].1, after[0].1);
+    assert_eq!(after[1].1, before[1].1, "the format of the time axis leaves the values of the signal as they were");
+    assert!(sim(&mut s).cursor_formats.iter().all(|slot| slot[0].starts_with('6')));
+    s.simulator_save_workbook();
+    s.simulator_cursor_remove_last();
+    assert_eq!((sim(&mut s).cursors.len(), sim(&mut s).cursor_formats.len()), (2, 3));
+    s.simulator_open_workbook();
+    let simulator = sim(&mut s);
+    assert_eq!(simulator.cursors, vec![None, None, Some(at)]);
+    assert!(simulator.cursor_formats.len() == 4 && simulator.cursor_formats[3][0].starts_with('6'));
     let _ = std::fs::remove_dir_all(&directory);
 }

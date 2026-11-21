@@ -6,7 +6,7 @@ use kelvin_engine::core::DocId;
 use rune::TextEdit;
 use serde_json::{Value, json};
 
-use super::{Measurement, Run, TITLE, Tuner, sim};
+use super::{Measurement, Run, TITLE, Tuner, default_cursor_formats, sim};
 use crate::shell::State;
 
 pub struct Tab {
@@ -16,12 +16,12 @@ pub struct Tab {
     pub measurements: Vec<Measurement>,
     pub fourier: Vec<(String, String)>,
     pub run: Option<Run>,
-    pub cursors: [Option<f64>; 2],
+    pub cursors: Vec<Option<f64>>,
 }
 
 impl Tab {
     pub fn new(command: &str) -> Tab {
-        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), run: None, cursors: [None; 2] }
+        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), run: None, cursors: vec![None; 2] }
     }
 }
 
@@ -53,6 +53,8 @@ impl State {
         simulator.active = at;
         let tab = std::mem::replace(&mut simulator.tabs[at], Tab::new(""));
         simulator.cursors = tab.cursors;
+        simulator.cursors.resize(simulator.cursor_formats.len() - 1, None);
+        simulator.cursor = simulator.cursor.min(simulator.cursors.len() - 1);
         simulator.command = TextEdit::new(&tab.command);
         (simulator.chosen, simulator.tuners, simulator.measurements, simulator.fourier, simulator.run) = (tab.chosen, tab.tuners, tab.measurements, tab.fourier, tab.run);
         simulator.format_form = None;
@@ -112,19 +114,20 @@ impl State {
         let Some(file) = self.workbook_file() else { return };
         let simulator = sim(self);
         let user_signals = simulator.user_signals.clone();
+        let cursor_formats: Vec<Value> = simulator.cursor_formats.iter().map(|[x, y]| json!({ "x": x, "y": y })).collect();
         let tabs: Vec<Value> = (0..simulator.tabs.len())
             .map(|at| {
                 let (command, chosen, run, cursors, measurements) = if at == simulator.active {
-                    (&simulator.command.text, &simulator.chosen, simulator.run.as_ref(), simulator.cursors, &simulator.measurements)
+                    (&simulator.command.text, &simulator.chosen, simulator.run.as_ref(), &simulator.cursors, &simulator.measurements)
                 } else {
                     let tab = &simulator.tabs[at];
-                    (&tab.command, &tab.chosen, tab.run.as_ref(), tab.cursors, &tab.measurements)
+                    (&tab.command, &tab.chosen, tab.run.as_ref(), &tab.cursors, &tab.measurements)
                 };
                 json!({ "command": run.map_or(command.as_str(), |run| run.command.as_str()), "signals": chosen, "cursors": cursors, "measurements": measurements.iter().map(|measurement| json!({ "expr": measurement.expr, "format": measurement.format })).collect::<Vec<_>>() })
             })
             .filter(|tab| !tab["command"].as_str().unwrap_or_default().is_empty())
             .collect();
-        let saved = self.engine.as_ref().ok_or("No project is open.".to_owned()).and_then(|engine| engine.query("sim.workbook_text", &json!({ "tabs": tabs, "user_signals": user_signals })).map_err(|error| error.to_string())).and_then(|reply| {
+        let saved = self.engine.as_ref().ok_or("No project is open.".to_owned()).and_then(|engine| engine.query("sim.workbook_text", &json!({ "tabs": tabs, "user_signals": user_signals, "cursor_formats": cursor_formats })).map_err(|error| error.to_string())).and_then(|reply| {
             std::fs::write(&file, reply["workbook"].as_str().unwrap_or_default()).map_err(|error| format!("{}: {error}", file.display()))
         });
         match saved {
@@ -145,6 +148,7 @@ impl State {
             Some(Err(error)) => return self.toast(TITLE, error.to_string(), false),
             None => return,
         };
+        let formats: Vec<[String; 2]> = reply["cursor_formats"].as_array().into_iter().flatten().map(|slot| [slot["x"].as_str(), slot["y"].as_str()].map(|format| format.unwrap_or("3~V").to_owned())).collect();
         let tabs: Vec<Tab> = reply["tabs"]
             .as_array()
             .into_iter()
@@ -152,7 +156,7 @@ impl State {
             .map(|tab| {
                 let mut opened = Tab::new(tab["command"].as_str().unwrap_or_default());
                 opened.chosen = tab["traces"].as_array().into_iter().flatten().filter_map(|trace| trace["signal"].as_str().map(str::to_owned)).collect();
-                opened.cursors = [0, 1].map(|at| tab["saved_cursors"][at].as_f64());
+                opened.cursors = tab["saved_cursors"].as_array().into_iter().flatten().map(Value::as_f64).collect();
                 opened.measurements = tab["measurements"].as_array().into_iter().flatten().filter_map(|measurement| Some(Measurement { expr: measurement["expr"].as_str()?.to_owned(), format: measurement["format"].as_str().unwrap_or_default().to_owned() })).collect();
                 opened
             })
@@ -163,6 +167,7 @@ impl State {
         self.simulator_settle();
         let simulator = sim(self);
         simulator.user_signals = reply["user_defined_signals"].as_array().into_iter().flatten().filter_map(|signal| signal.as_str().map(str::to_owned)).collect();
+        simulator.cursor_formats = if formats.len() >= 3 { formats } else { default_cursor_formats() };
         simulator.tabs = tabs;
         self.simulator_unpark(0);
         self.simulator_run();

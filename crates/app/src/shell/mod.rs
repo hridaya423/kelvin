@@ -2428,6 +2428,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-missing", crate::simulator::scenes::missing),
     ("simulator-focus", crate::simulator::scenes::focus),
     ("simulator-measure", crate::simulator::scenes::measure),
+    ("simulator-cursor-format", crate::simulator::scenes::cursor_format),
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),

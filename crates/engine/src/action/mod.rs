@@ -1,6 +1,9 @@
 pub mod action_manager;
+pub mod grid_helper;
 pub mod hotkey_store;
 pub mod hotkeys_basic;
+pub mod pcb_grid_helper;
+pub mod snap_line_manager;
 pub mod table;
 pub mod tool_action;
 pub mod tool_dispatcher;

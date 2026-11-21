@@ -408,6 +408,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::TUNING_PATTERNS,
     super::setup::MASK_PASTE,
     super::setup::FORMATTING,
+    super::setup::PLOT_SETTINGS,
     super::setup::COMPONENT_CLASSES,
     super::setup::CUSTOM_RULES,
     super::setup::LAYERS,

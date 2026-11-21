@@ -3,6 +3,8 @@ pub mod color;
 mod edit;
 #[cfg(test)]
 mod gate;
+#[cfg(test)]
+mod item_dialog_tests;
 mod scenes;
 mod symbol;
 mod value;

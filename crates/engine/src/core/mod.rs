@@ -118,6 +118,7 @@ pub mod sch_clipboard;
 pub mod sch_bom;
 pub mod sch_connection;
 pub mod sch_netclass_assign;
+pub mod sch_net_navigator;
 pub mod sch_copy_text;
 pub mod sch_create;
 pub mod sch_cvpcb;
@@ -229,6 +230,8 @@ mod sch_import_graphics_tests;
 #[cfg(test)]
 mod sch_text_tests;
 #[cfg(test)]
+mod sch_net_navigator_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod variant_tests;
@@ -244,6 +247,8 @@ use serde_json::Value;
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::connectivity::{ConnectivityData, RnDynamicLine};
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::pcb::lexer::PcbError;
 use crate::library::LibraryManager;
@@ -827,20 +832,59 @@ impl Engine {
         Ok(checks::DrcInput::new(self)?.footprint_move_conflicts(moved, offset))
     }
 
+    pub fn route_dynamic_ratsnest(&mut self) -> Vec<RnDynamicLine> {
+        let dragged = self.route.tool.as_ref().and_then(|tool| tool.footprint_drag()).map(|(moved, offset)| (moved.to_vec(), offset));
+        let Some((moved, offset)) = dragged else {
+            self.clear_route_ratsnest();
+            return Vec::new();
+        };
+        let Some((board, connectivity)) = self.design.board_and_connectivity_mut() else { return Vec::new() };
+        let pads: Vec<ItemRef> = board
+            .footprints
+            .iter()
+            .enumerate()
+            .filter(|(_, footprint)| moved.contains(&footprint.uuid))
+            .flat_map(|(footprint, moving)| (0..moving.pads.len()).map(move |pad| ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 }))
+            .filter(|&pad| !connectivity.ratsnest_for_pad(board, pad).is_empty())
+            .collect();
+        if pads.is_empty() {
+            return Vec::new();
+        }
+        let mut dynamic = ConnectivityData::local_build(board, &pads);
+        dynamic.move_by(offset);
+        connectivity.block_ratsnest_items(&pads);
+        connectivity.compute_local_ratsnest(board, &pads, &dynamic, offset);
+        self.route.ratsnest_blocked = true;
+        connectivity.local_ratsnest().to_vec()
+    }
+
+    fn clear_route_ratsnest(&mut self) {
+        if std::mem::take(&mut self.route.ratsnest_blocked)
+            && let Some((_, connectivity)) = self.design.board_and_connectivity_mut()
+        {
+            connectivity.clear_local_ratsnest();
+        }
+    }
+
+    fn drop_route_tool(&mut self) {
+        self.route.drop_tool();
+        self.clear_route_ratsnest();
+    }
+
     fn end_route(&mut self) {
         let Some(tool) = self.route.tool.as_mut() else { return };
         if tool.routing_in_progress() {
             tool.cancel();
         }
         let changes = tool.take_changes();
-        self.route.drop_tool();
+        self.drop_route_tool();
         if !changes.is_empty() {
             self.commit_route(changes).expect("the router's changes name items of the board it was made from");
         }
     }
 
     fn commit_route(&mut self, changes: Vec<crate::router::pns_kicad_iface::BoardChange>) -> Result<Applied, CommandError> {
-        self.route.drop_tool();
+        self.drop_route_tool();
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         if let Err(error) = pcb_route::apply(&mut commit, changes).and_then(|()| pcb_teardrops::push_hook(&mut commit)) {
             commit.revert();

@@ -616,3 +616,44 @@ fn a_dragged_footprint_reports_the_footprints_whose_courtyards_it_overlaps() {
     step(&mut engine, "route.cancel", json!({}));
     assert!(engine.route_courtyard_conflicts().unwrap().is_empty());
 }
+
+#[test]
+fn a_dragged_footprint_shows_the_ratsnest_between_its_pad_and_the_rest_of_its_net() {
+    let pad = |index: u32, at: (f64, f64)| {
+        footprint(index, at, &format!("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-00000000050{index}\"))"))
+    };
+    let mut engine = board("route-drag-ratsnest", &format!("{} {}", pad(1, (10.0, 10.0)), pad(2, (30.0, 10.0))));
+    assert!(engine.route_dynamic_ratsnest().is_empty());
+    step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT] }));
+    step(&mut engine, "route.move", json!({ "at": mm(15.0, 20.0) }));
+    let lines = engine.route_dynamic_ratsnest();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let ends = [lines[0].a, lines[0].b];
+    assert!(ends.contains(&V2::new(30_000_000, 10_000_000)) && ends.contains(&V2::new(15_000_000, 20_000_000)), "{ends:?}");
+    step(&mut engine, "route.cancel", json!({}));
+    assert!(engine.route_dynamic_ratsnest().is_empty());
+    let connectivity = engine.design().connectivity().unwrap();
+    assert!(connectivity.local_ratsnest().is_empty());
+    let pad = ItemRef::Pad { footprint: 0, pad: 0 };
+    assert_eq!(connectivity.ratsnest_for_pad(engine.design().pcb(), pad).len(), 1, "the pad is back in the static ratsnest");
+}
+
+#[test]
+fn a_selection_of_several_vias_drags_the_first_via_only() {
+    let via = |index: u32, at: (f64, f64)| {
+        format!("(via (at {} {}) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-00000000060{index}\"))", at.0, at.1)
+    };
+    let mut engine = board("route-drag-vias", &format!("{} {}", via(1, (10.0, 10.0)), via(2, (30.0, 10.0))));
+    let (first, second) = ("dddddddd-0000-4000-8000-000000000601", "dddddddd-0000-4000-8000-000000000602");
+    step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [first, second] }));
+    step(&mut engine, "route.move", json!({ "at": mm(10.0, 16.0) }));
+    step(&mut engine, "route.drag_fix", json!({ "at": mm(10.0, 16.0) }));
+    let position = |id: &str| {
+        engine.design().pcb().tracks.iter().find_map(|track| match track {
+            BoardTrack::Via(via) if via.uuid.to_string() == id => Some((via.pos.x, via.pos.y)),
+            _ => None,
+        })
+    };
+    assert_eq!(position(first), Some((10_000_000, 16_000_000)));
+    assert_eq!(position(second), Some((30_000_000, 10_000_000)));
+}

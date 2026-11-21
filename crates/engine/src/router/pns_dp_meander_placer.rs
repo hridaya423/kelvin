@@ -452,7 +452,7 @@ impl DpMeanderPlacer {
     pub fn fix_route(&mut self, ctx: &mut AlgoCtx<'_, '_>, _p: V2, _end_item: Option<ItemId>, _force_finish: bool) -> bool {
         let mut l_p = Line::from_base(self.origin_pair.pline(), self.final_shape_p.clone());
         let mut l_n = Line::from_base(self.origin_pair.nline(), self.final_shape_n.clone());
-        let node = self.current_node.expect("dp meander placer fixes without a current node");
+        let Some(node) = self.current_node else { return false };
         ctx.world.add_line(node, &mut l_p, false);
         ctx.world.add_line(node, &mut l_n, false);
         self.commit_placement(ctx);

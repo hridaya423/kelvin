@@ -1719,6 +1719,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-shove", |s| tools::route_scene(s, "shove")),
+    ("route-pair", |s| tools::route_scene(s, "pair")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
@@ -1784,6 +1785,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-hover", |s| tools::tune_scene(s, "hover")),
     ("tune-preview", |s| tools::tune_scene(s, "preview")),
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
+    ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
+    ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
     ("draw-rule-area-settings", |s| tools::draw_scene(s, "rule-area", "settings")),
     ("technical", |s| {
@@ -2350,6 +2353,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         footprint_editor::scene(s, "open");
         tools::pad_scene(s, "renumber");
     }),
+    ("route-settings", |s| tools::route_settings_scene(s, "walkaround")),
+    ("route-settings-shove", |s| tools::route_settings_scene(s, "shove")),
     ("footprint-pad-edit", |s| {
         footprint_editor::scene(s, "open");
         tools::pad_scene(s, "edit");

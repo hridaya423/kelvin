@@ -38,6 +38,31 @@ fn the_rotate_and_flip_forms_start_from_the_editing_options() {
 }
 
 #[test]
+fn the_repeat_form_starts_from_the_offsets_and_the_label_step_of_the_schematic_editing_options() {
+    let mut s = State::blank();
+    let args = |s: &State| Form::new(s, find_command("item.repeat").unwrap()).call().args;
+    let stock = args(&s);
+    assert_eq!((stock["dx"].as_i64(), stock["dy"].as_i64(), stock["increment"].as_i64()), (Some(0), Some(2_540_000), Some(1)), "the stock offset is 0 and 100 mils, the stock step 1");
+    s.ui.eeschema.drawing_default_repeat_offset_x = 50;
+    s.ui.eeschema.drawing_default_repeat_offset_y = 200;
+    s.ui.eeschema.drawing_repeat_label_increment = -2;
+    let set = args(&s);
+    assert_eq!((set["dx"].as_i64(), set["dy"].as_i64(), set["increment"].as_i64()), (Some(1_270_000), Some(5_080_000), Some(-2)), "the options give the offset in mils and the step");
+}
+
+#[test]
+fn the_autoplace_form_starts_from_the_autoplace_options_of_the_schematic_editor() {
+    let mut s = State::blank();
+    let args = |s: &State| Form::new(s, find_command("item.autoplace_fields").unwrap()).call().args;
+    let stock = args(&s);
+    assert_eq!((stock["allow_rejustify"].as_bool(), stock["align_to_grid"].as_bool()), (Some(true), Some(true)));
+    s.ui.eeschema.autoplace_fields_allow_rejustify = false;
+    s.ui.eeschema.autoplace_fields_align_to_grid = false;
+    let off = args(&s);
+    assert_eq!((off["allow_rejustify"].as_bool(), off["align_to_grid"].as_bool()), (Some(false), Some(false)));
+}
+
+#[test]
 fn ctrl_click_highlights_the_net_only_when_the_option_is_on() {
     let ctrl = Mods { cmd: true, ..Mods::default() };
     let off = Modifiers::of(ctrl, false);

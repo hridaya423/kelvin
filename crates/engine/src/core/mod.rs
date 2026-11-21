@@ -87,6 +87,8 @@ pub(crate) mod pcb_text;
 mod pcb_track;
 mod pcb_point;
 mod pcb_table_create;
+mod pcb_table_cells;
+mod pcb_table_cells_tests;
 mod pcb_table_edit;
 mod pcb_zone_create;
 mod pcb_zone_derived;

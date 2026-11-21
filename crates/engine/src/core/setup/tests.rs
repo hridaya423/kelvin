@@ -714,3 +714,26 @@ fn the_assign_netclass_query_proposes_the_pattern_of_the_selected_nets_and_lists
     let wildcard = engine.query("schematic.netclass_assignment", &json!({ "pattern": "*" })).unwrap();
     assert!(wildcard["matching"].as_array().unwrap().len() >= 2);
 }
+
+#[test]
+fn board_stackup_report_lists_the_items_and_the_finish_as_export_to_clipboard_does() {
+    let Some((mut engine, _, _)) = open_copy("pic_programmer", "report") else { return };
+    apply(&mut engine, "board_finish.set", json!({ "finish": "ENIG", "edge_connector": "bevelled", "edge_plating": true }));
+    let sublayers = json!([{ "thickness": 1_510_000, "locked": true }, { "material": "PTFE", "thickness": 100_000, "epsilon_r": 2.1, "loss_tangent": 0.0002, "color": "PTFE natural" }]);
+    let report = engine.query("board_stackup.report", &json!({ "impedance_controlled": true, "items": [{ "dielectric_id": 1, "sublayers": sublayers }] })).unwrap();
+    let text = report["report"].as_str().unwrap();
+    let expected = [
+        "layer \"F.Silkscreen\" type \"Top Silk Screen\" Color \"White\" Material \"Not specified\"",
+        "layer \"F.Paste\" type \"Top Solder Paste\"",
+        "layer \"F.Mask\" type \"Top Solder Mask\" Color \"Green\" Thickness 0.01 mm Material \"Not specified\" EpsilonR 3.3 LossTg 0",
+        "layer \"top_layer\" type \"copper\" Thickness 0.035 mm",
+        "layer \"Dielectric 1\" type \"core\"",
+        "  sublayer \"1/2\" Color \"Not specified\" Thickness 1.51 mm Locked Material \"FR4\" EpsilonR 4.5 LossTg 0.02",
+        "  sublayer \"2/2\" Thickness 0.1 mm Material \"PTFE\" EpsilonR 2.1 LossTg 0.0002",
+    ];
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(&lines[..expected.len()], expected, "the items, in the order of the panel");
+    assert_eq!(lines.last(), Some(&"Finish \"ENIG\" Option \"Impedance Controlled\" Option \"Plated edges\" EdgeConnector \"yes,bevelled\""));
+    let in_mils = engine.query("board_stackup.report", &json!({ "units": "mils" })).unwrap();
+    assert!(in_mils["report"].as_str().unwrap().contains("Thickness 1.37795 mils"), "the unit of the dialog: {}", in_mils["report"]);
+}

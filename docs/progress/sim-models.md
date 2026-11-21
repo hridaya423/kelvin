@@ -124,10 +124,7 @@ All files are under `crates/engine/src/sim/` unless a path says otherwise.
   `writeInclude`.
 - Rule areas that are excluded from simulation (`SCH_RULE_AREA::ResolveExcludedFromSim`) are not checked in
   `ReadDirectives`. No corpus file uses one.
-- `migrate.rs` gaps:
-  - It reads the raw subtype text where KiCad uses `GetShownText`.
-  - It does not offset the new `Sim.Params` field by the bounding box of the name. No gate reads field positions after
-    migration; the roundtrip does not migrate.
+- `migrate.rs`: the subtype is read as `GetShownText` does (a text variable in `Sim.Type` resolves before the `POT`, `RAND` and `MUTUAL` checks; test `a_potentiometer_subtype_is_found_after_the_text_variable_is_resolved`). The new `Sim.Params` field is offset by the bounding box of the name.
 - Tests that need ngspice, which belong to the simulator stream:
   - `test_netlist_exporter_spice.cpp`: every case runs ngspice and compares vectors, not text. The netlist text of those
     schematics is in the netlist-compare gate.

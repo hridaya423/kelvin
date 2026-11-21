@@ -301,7 +301,7 @@ impl State {
             Action::LineModeFree => cfg.drawing_line_mode == 0,
             Action::LineMode90 => cfg.drawing_line_mode == 1,
             Action::LineMode45 => cfg.drawing_line_mode == 2,
-            _ => return self.gerbview_checked(action).or_else(|| self.viewer3d_checked(action)),
+            _ => return self.gerbview_checked(action).or_else(|| self.viewer3d_checked(action)).or_else(|| self.board_display_checked(action)),
         })
     }
 

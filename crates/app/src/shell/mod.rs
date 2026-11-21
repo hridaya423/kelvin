@@ -44,6 +44,8 @@ mod zone_properties_tests;
 #[cfg(test)]
 mod editing_options_tests;
 #[cfg(test)]
+mod stackup_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -72,7 +74,12 @@ mod footprint_draw_tests;
 mod models_panel_tests;
 #[cfg(test)]
 mod fields_table_tests;
+#[cfg(test)]
 mod symbol_properties_tests;
+#[cfg(test)]
+mod sch_edit_text_tests;
+#[cfg(test)]
+mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
 #[cfg(test)]
@@ -87,6 +94,7 @@ mod footprint_chooser_tests;
 mod route_autoroute_tests;
 mod design_blocks;
 mod board_strip;
+mod board_display;
 mod sheet_pin;
 mod sheet_strip;
 mod sheets;
@@ -109,6 +117,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
+use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
 use kelvin_render::Scene;
@@ -223,6 +232,7 @@ pub struct Ui {
     pub eeschema: Box<EeschemaSettings>,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
+    pub footprint_editor: Box<FootprintEditorSettings>,
     pub annotate_auto: bool,
 }
 
@@ -269,6 +279,7 @@ pub struct State {
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
+    pub kept_form: Option<Box<palette::form::Form>>,
     pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
@@ -327,6 +338,7 @@ pub fn init() -> State {
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
+    *s.ui.footprint_editor = crate::dialogs::app_settings(new_footprint_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
@@ -405,6 +417,7 @@ impl State {
                 eeschema: Box::default(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
+                footprint_editor: Box::default(),
                 annotate_auto: true,
             },
             doc: Document::default(),
@@ -446,6 +459,7 @@ impl State {
             pin_table: None,
             pad_table: None,
             fp_fields: None,
+            kept_form: None,
             lib_links: None,
             lib_fields: None,
             simulator: None,
@@ -549,6 +563,7 @@ impl State {
             theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
             eeschema: (*self.ui.eeschema).clone(),
+            display: self.board_display_options(),
         }
     }
 
@@ -663,7 +678,7 @@ impl State {
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.clone() };
         let active_layer = i32::from(self.doc.active_layer.0);
-        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, opacity: a.opacities(), theme: self.board_theme(), ..ViewOptions::default() };
+        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), theme: self.board_theme(), ..ViewOptions::default() };
         let canvas = &mut self.canvases[BOARD];
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
@@ -818,9 +833,22 @@ impl State {
     }
 
     pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
+        self.engine_apply_calls(&[call], false)
+    }
+
+    pub(crate) fn engine_apply_with(&mut self, call: Call, append_undo: bool) -> Result<Option<(String, usize)>, String> {
+        self.engine_apply_calls(&[call], append_undo)
+    }
+
+    pub(crate) fn engine_apply_all(&mut self, calls: &[Call]) -> Result<Option<(String, usize)>, String> {
+        self.engine_apply_calls(calls, false)
+    }
+
+    fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         self.last_added.clear();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
-        match engine.apply_batch(&[call]) {
+        let applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
+        match applied {
             Ok(applied) if applied.diff.is_empty() => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
                 Ok(None)
@@ -1235,6 +1263,17 @@ impl State {
             Action::HighContrastToggle => self.toggle_high_contrast(),
             Action::HighContrastCycle => self.cycle_high_contrast(),
             Action::FlipBoard => self.flip_board(),
+            Action::SketchPads
+            | Action::SketchVias
+            | Action::SketchTracks
+            | Action::SketchGraphics
+            | Action::SketchText
+            | Action::ShowPadNumbers
+            | Action::ZoneFilled
+            | Action::ZoneOutline
+            | Action::ZoneFractured
+            | Action::ZoneTriangulated
+            | Action::ZoneToggle => self.display_mode(a),
             Action::BoardSetup => self.open_setup(crate::setup::Kind::Board),
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::PositionRelative => crate::dialogs::open(self, &crate::dialogs::pcb::POSITION_RELATIVE),
@@ -2242,6 +2281,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-setup-rules", |s| setup_page(s, Action::BoardSetup, "Custom Rules")),
     ("board-setup-defaults", |s| setup_page(s, Action::BoardSetup, "Defaults")),
     ("board-setup-stackup", |s| setup_page(s, Action::BoardSetup, "Physical Stackup")),
+    ("board-setup-stackup-color", |s| {
+        setup_page(s, Action::BoardSetup, "Physical Stackup");
+        s.press_stackup_user_color(4, 0, "#336699D4", "#808080D4");
+    }),
     ("board-setup-finish", |s| setup_page(s, Action::BoardSetup, "Board Finish")),
     ("board-setup-hatch", |s| setup_page(s, Action::BoardSetup, "Zone Hatch Offsets")),
     ("board-setup-profiles", |s| setup_page(s, Action::BoardSetup, "Tuning Profiles")),
@@ -2497,6 +2540,21 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::GerbShowDCodes);
     }),
     ("gerber-xor", |s| s.run(Action::GerbXor)),
+    ("board-sketch-all", |s| {
+        s.set_view(View::Board);
+        for action in [Action::SketchPads, Action::SketchVias, Action::SketchTracks, Action::SketchGraphics, Action::SketchText, Action::ZoneOutline] {
+            s.run(action);
+        }
+    }),
+    ("board-sketch-none", |s| s.set_view(View::Board)),
+    ("board-zone-fractured", |s| {
+        s.set_view(View::Board);
+        s.run(Action::ZoneFractured);
+    }),
+    ("board-zone-triangulated", |s| {
+        s.set_view(View::Board);
+        s.run(Action::ZoneTriangulated);
+    }),
     ("gerber-sketch-lines", |s| s.run(Action::GerbSketchLines)),
     ("gerber-sketch-flashed", |s| s.run(Action::GerbSketchFlashed)),
     ("gerber-sketch-polygons", |s| s.run(Action::GerbSketchPolygons)),
@@ -2661,6 +2719,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-cursors", crate::simulator::scenes::cursors),
     ("simulator-probe", crate::simulator::scenes::probe),
     ("simulator-tune", crate::simulator::scenes::tune),
+    ("simulator-tune-multi", crate::simulator::scenes::tune_multi),
+    ("simulator-tune-wide", crate::simulator::scenes::tune_wide),
     ("simulator-tran", crate::simulator::scenes::tran),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),

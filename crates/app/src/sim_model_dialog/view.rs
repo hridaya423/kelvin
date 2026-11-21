@@ -39,7 +39,7 @@ fn choice_row(c: &Colors, key: String, label: String, on: bool, edit: Value) -> 
 }
 
 fn scroll_list(key: &'static str, rows: Vec<El>) -> El {
-    col().key(key).grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows)
+    col().key(key).grow(rows.len().max(1) as f32).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows)
 }
 
 fn source_switch(d: &SimModelDialog) -> El {
@@ -256,7 +256,8 @@ fn pins(d: &SimModelDialog, c: &Colors) -> El {
                 .child(row().gap(4.0).items_center().children(pills))
         })
         .collect();
-    col().h(PINS_H).shrink().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(group_label(c, "Pin assignments")).child(col().key("sim-pins").grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(lines))
+    let height = (ROW_H + 8.0 + lines.len() as f32 * (ROW_H + 4.0)).min(PINS_H);
+    col().h(height).shrink().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(group_label(c, "Pin assignments")).child(col().key("sim-pins").grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(lines))
 }
 
 fn code(d: &SimModelDialog, c: &Colors) -> El {

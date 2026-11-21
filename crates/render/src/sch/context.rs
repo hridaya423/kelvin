@@ -410,7 +410,7 @@ mod tests {
         let text = text.expect("the sheet holds a text item");
         assert_eq!(
             context.text_shown(&text.text.text, Owner::Page),
-            "X:10K|R1|24Cxx|<Unresolved: NOPE>|Resistor_THT:R_Axial_DIN0207|<Unresolved: R1:NOFIELD>|24Cxx"
+            "X:10K|R1|24Cxx|<Unresolved: NOPE>|Resistor_THT:R_Axial_DIN0207|<Unresolved: R1:NOFIELD>|24Cxx|<Unknown reference: aaaaaaaa-0000-4000-8000-000000000003>"
         );
         std::fs::remove_dir_all(&directory).unwrap();
     }

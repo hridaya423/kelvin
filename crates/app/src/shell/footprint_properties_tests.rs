@@ -86,3 +86,19 @@ fn the_3d_models_button_edits_the_models_of_the_open_footprint_in_one_undo_step(
     s.run(Action::Undo);
     assert_eq!(footprint(&s).models.len(), before);
 }
+
+#[test]
+fn the_values_typed_in_the_dialog_survive_the_fields_and_3d_models_pages() {
+    let Some(mut s) = editor() else { return };
+    fill(&mut s, "description", "typed before the pages");
+    s.open_fp_fields();
+    assert!(s.palette.form.is_none() && s.fp_fields.is_some(), "the Fields page takes the place of the dialog");
+    s.close_fp_fields();
+    assert_eq!(args(&s)["description"], json!("typed before the pages"), "the dialog comes back with its values");
+    s.open_document_models();
+    assert!(s.palette.form.is_none() && s.viewer3d.models_panel.is_some());
+    s.close_footprint_models();
+    assert_eq!(args(&s)["description"], json!("typed before the pages"));
+    form::apply(&mut s);
+    assert_eq!(footprint(&s).lib_description, "typed before the pages");
+}

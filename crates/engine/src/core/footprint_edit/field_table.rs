@@ -1,5 +1,6 @@
-// Port of KiCad 10.0.8 pcbnew/pcb_fields_grid_table.cpp (the columns of a field row) and
-// pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp (Validate and TransferDataFromWindow for the fields, OnAddField, OnDeleteField).
+// Port of KiCad 10.0.8 pcbnew/pcb_fields_grid_table.cpp (the columns of a field row),
+// pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp (Validate and TransferDataFromWindow for the fields, OnAddField, OnDeleteField) and
+// common/validators.cpp (GetFieldValidationErrorMessage for the Reference, Value and Datasheet cells).
 
 use serde_json::{Value, json};
 
@@ -12,6 +13,7 @@ use crate::pcb::text::{Field, FieldId, Text};
 use crate::pcb::trigo::{EdaAngle, rotate_point};
 use crate::pcb::units::mm_to_iu;
 use crate::sch::common::{TEXT_MAX_SIZE_MM, TEXT_MIN_SIZE_MM};
+use crate::sch::connectivity::design::ref_des_prefix;
 
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
@@ -95,6 +97,50 @@ fn flag(row: &Value, key: &str) -> Result<bool, CommandError> {
     row[key].as_bool().ok_or_else(|| bad(format!("`{key}` is not true or false")))
 }
 
+fn bad_characters(found: &[&str]) -> String {
+    let mut joined = String::new();
+    for (index, name) in found.iter().enumerate() {
+        if !joined.is_empty() {
+            joined.push_str(if found.len() == 2 {
+                " or "
+            } else if index + 2 < found.len() {
+                ", or "
+            } else {
+                ", "
+            });
+        }
+        joined.push_str(name);
+    }
+    joined
+}
+
+fn field_validation_error(id: FieldId, value: &str) -> Option<String> {
+    let reference = id == FieldId::Reference;
+    if reference && value.is_empty() {
+        return Some("The value of the field cannot be empty.".to_string());
+    }
+    let mut excluded = vec![('\r', "carriage return"), ('\n', "line feed"), ('\t', "tab")];
+    if reference {
+        excluded.push((' ', "space"));
+    }
+    let found: Vec<&str> = excluded.iter().filter(|(character, _)| value.contains(*character)).map(|(_, name)| *name).collect();
+    if !found.is_empty() {
+        let characters = bad_characters(&found);
+        return Some(match id {
+            FieldId::Reference => format!("The reference designator cannot contain {characters} character(s)."),
+            FieldId::Value => format!("The value field cannot contain {characters} character(s)."),
+            _ => format!("The field cannot contain {characters} character(s)."),
+        });
+    }
+    if reference && value.contains("${") {
+        return Some("The reference designator cannot contain text variable references".to_string());
+    }
+    if reference && ref_des_prefix(value).is_empty() {
+        return Some("References must start with a letter.".to_string());
+    }
+    None
+}
+
 fn set_row(footprint: &Footprint, field: &mut Field, row: &Value) -> Result<(), CommandError> {
     let name = row["name"].as_str().unwrap_or_default().trim();
     if name.is_empty() {
@@ -105,7 +151,14 @@ fn set_row(footprint: &Footprint, field: &mut Field, row: &Value) -> Result<(), 
     }
     let layer = row["layer"].as_str().and_then(PcbLayerId::name_to_layer).ok_or_else(|| bad("`layer` is not a layer name"))?;
     let base = &mut field.text.base;
-    base.text = row["text"].as_str().unwrap_or_default().to_string();
+    let text = row["text"].as_str().unwrap_or_default();
+    if text != base.text
+        && matches!(field.id, FieldId::Reference | FieldId::Value | FieldId::Datasheet)
+        && let Some(message) = field_validation_error(field.id, text)
+    {
+        return Err(CommandError::Refused(message));
+    }
+    base.text = text.to_string();
     base.visible = flag(row, "shown")?;
     base.size = V2 { x: length(row, "width")?, y: length(row, "height")? };
     base.stroke_width = length(row, "thickness")?;

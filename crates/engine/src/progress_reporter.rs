@@ -25,6 +25,10 @@ impl ProgressReporter {
         *self.message.lock().expect("the message lock is not poisoned") = message.to_string();
     }
 
+    pub fn report(&self, message: &str) {
+        *self.message.lock().expect("the message lock is not poisoned") = message.to_string();
+    }
+
     pub fn set_current_progress(&self, progress: f64) {
         self.max_progress.store(1000, Ordering::Relaxed);
         self.progress.store((progress * 1000.0) as i32, Ordering::Relaxed);

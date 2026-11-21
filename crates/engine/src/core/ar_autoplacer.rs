@@ -1,4 +1,6 @@
-// Port of KiCad 10.0.8 pcbnew/autorouter/ar_autoplacer.cpp. The overlay, the refresh callback, the progress reporter and the free-area polygons of the overlay are left out: nothing reads them for the result.
+// Port of KiCad 10.0.8 pcbnew/autorouter/ar_autoplacer.cpp. The overlay and the free-area polygons of the overlay are left out: they only draw into a view.
+
+use std::sync::Arc;
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -13,6 +15,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::footprint_bbox;
 use crate::pcb::layer::{B_CU, EDGE_CUTS, F_CU, Lset};
 use crate::pcb::units::mm_to_iu;
+use crate::progress_reporter::ProgressReporter;
 
 use super::ar_matrix::{ArMatrix, AR_SIDE_BOTTOM, AR_SIDE_TOP, CellOp};
 use super::pcb_item::move_footprint;
@@ -32,6 +35,7 @@ const CELL_IS_ZONE: u8 = 0x80;
 pub enum ArResult {
     Completed,
     Failure,
+    Cancelled,
 }
 
 pub struct ArAutoplacer {
@@ -43,11 +47,26 @@ pub struct ArAutoplacer {
     flags: Vec<usize>,
     cur_position: V2,
     grid_size: i32,
+    hooks: AutoplaceHooks,
 }
 
 pub struct Placement {
     pub footprint: Kiid,
     pub position: V2,
+}
+
+pub type RefreshCallback = Arc<dyn Fn(Option<&Placement>) + Send + Sync>;
+
+#[derive(Clone, Default)]
+pub struct AutoplaceHooks {
+    pub progress: Option<Arc<ProgressReporter>>,
+    pub refresh: Option<RefreshCallback>,
+}
+
+impl std::fmt::Debug for AutoplaceHooks {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("AutoplaceHooks").field("progress", &self.progress).field("refresh", &self.refresh.is_some()).finish()
+    }
 }
 
 fn pad_refs(board: &Board, footprint: usize) -> impl Iterator<Item = ItemRef> + use<> {
@@ -70,7 +89,12 @@ impl ArAutoplacer {
             flags: vec![0; count],
             cur_position: V2::default(),
             grid_size: mm_to_iu(1.0),
+            hooks: AutoplaceHooks::default(),
         }
+    }
+
+    pub fn set_hooks(&mut self, hooks: AutoplaceHooks) {
+        self.hooks = hooks;
     }
 
     fn update_connectivity(&mut self, footprint: usize) {
@@ -432,16 +456,37 @@ impl ArAutoplacer {
                 self.gen_module_on_routing_matrix(footprint);
             }
         }
+        let placed_count = self.needs_placed.iter().filter(|flag| **flag).count();
+        if let Some(reporter) = &self.hooks.progress {
+            reporter.report("Autoplacing components...");
+        }
         let mut placements = Vec::new();
+        let mut cancelled = false;
+        if let Some(refresh) = &self.hooks.refresh {
+            refresh(None);
+        }
         while let Some(footprint) = self.pick_footprint() {
+            if let Some(reporter) = &self.hooks.progress {
+                reporter.report(&format!("Autoplacing {}", self.board.footprints[footprint].reference()));
+            }
             self.get_optimal_fp_placement(footprint);
             let position = self.cur_position;
             self.place_footprint(footprint, position);
             self.gen_module_on_routing_matrix(footprint);
             self.needs_placed[footprint] = false;
             placements.push(Placement { footprint: self.board.footprints[footprint].uuid, position });
+            if let Some(refresh) = &self.hooks.refresh {
+                refresh(placements.last());
+            }
+            if let Some(reporter) = &self.hooks.progress {
+                reporter.set_current_progress(placements.len() as f64 / placed_count as f64);
+                if !reporter.keep_refreshing() {
+                    cancelled = true;
+                    break;
+                }
+            }
         }
         self.matrix.un_init_routing_matrix();
-        (ArResult::Completed, placements)
+        (if cancelled { ArResult::Cancelled } else { ArResult::Completed }, placements)
     }
 }

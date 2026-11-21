@@ -47,7 +47,7 @@ pub use enabled_layers::SET_ENABLED_LAYERS;
 pub use defaults::{DEFAULTS, LAYER_CLASSES, LINE_WIDTH_RANGE, TEXT_SIZE_RANGE, check_layer_class};
 pub use hatch::HATCH_OFFSETS;
 pub use layers::LAYERS;
-pub use stackup::{EDGE_CONNECTORS, FINISH, FINISHES, STACKUP};
+pub use stackup::{EDGE_CONNECTORS, FINISH, FINISHES, REPORT, STACKUP};
 pub use tuning::{CALCULATE as TUNING_CALCULATE, TUNING_PROFILES};
 pub use rules::{CHECK_RULES, CUSTOM_RULES};
 pub use field_names::FIELD_NAME_TEMPLATES;

@@ -66,6 +66,9 @@ pub(super) fn apply(commit: &mut Commit, args: &Args, connected: &[Kiid], name: 
         .position(|net| net == name)
         .map(|at| at as i32)
         .ok_or_else(|| CommandError::argument("net", format!("{name} is not a net of the board")))?;
+    let differs = |id: &Kiid| board.tracks.iter().position(|track| track.uuid() == *id).is_some_and(|at| board.item_net(ItemRef::Track(at as u32)) != new_net);
+    let connected: Vec<Kiid> = connected.iter().copied().filter(differs).collect();
+    let connected = connected.as_slice();
     let mut shorting: BTreeSet<i32> = BTreeSet::new();
     let mut changing: BTreeSet<PadAt> = BTreeSet::new();
     {

@@ -151,7 +151,7 @@ pub fn open_new(s: &mut State, dialog: &'static Dialog, creating: crate::shell::
     show(s, dialog, form);
 }
 
-fn show(s: &mut State, dialog: &'static Dialog, mut form: Form) {
+pub(crate) fn show(s: &mut State, dialog: &'static Dialog, mut form: Form) {
     (dialog.changed)(&mut form, "");
     let key = (dialog.key)(&form);
     if let Some(saved) = memory(s).get(&key) {

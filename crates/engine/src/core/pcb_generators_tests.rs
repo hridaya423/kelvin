@@ -9,7 +9,7 @@ use crate::pcb::track::{BoardTrack, Track};
 
 use super::design::DocId;
 use super::Engine;
-use super::pcb_connectivity_tests::corpus_board;
+use super::pcb_connectivity_tests::{corpus_board, corpus_board_with};
 use super::pcb_tests::call;
 
 const ISSUE_17971: &str = "qa/data/pcbnew/issue17971/issue17971.kicad_pcb";
@@ -212,7 +212,10 @@ fn place_where_deleted(relative: &str, pattern: &str, mode: &str, steps: (i64, i
 }
 
 fn place_with(relative: &str, pattern: &str, mode: &str, extra: serde_json::Value) -> (Engine, Generator, Kiid) {
-    let mut engine = corpus_board(relative);
+    place_in(corpus_board(relative), pattern, mode, extra)
+}
+
+fn place_in(mut engine: Engine, pattern: &str, mode: &str, extra: serde_json::Value) -> (Engine, Generator, Kiid) {
     let uuid = Kiid::parse(pattern).expect("a pattern uuid");
     let deleted = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the board has the pattern").clone();
     engine.apply_batch(&[call("board_item.delete", json!({ "ids": [pattern] }))]).unwrap();
@@ -321,4 +324,52 @@ fn a_placed_skew_pattern_regenerates_to_the_same_tracks() {
     let placed = assert_placed_and_stable(&mut engine, &deleted, uuid, TuningMode::DiffPairSkew);
     assert_eq!(engine.design().pcb().generators.len(), 3);
     assert_eq!(placed.pattern.last_net_name, "/net3_P");
+}
+
+const TIME_DOMAIN_PROJECT: &str = r#"{
+    "net_settings": {"classes": [{"name": "Default", "tuning_profile": "Stripline"}]},
+    "tuning_profiles": {"tuning_profiles_impedance_geometric": [
+        {"profile_name": "Stripline", "type": 0, "target_impedance": 50.0, "enable_time_domain_tuning": true,
+         "via_prop_delay": 0, "layer_entries": [
+            {"signal_layer": "F.Cu", "top_reference_layer": "B.Cu", "bottom_reference_layer": "B.Cu", "width": 0, "diff_pair_gap": 0, "delay": 6000},
+            {"signal_layer": "B.Cu", "top_reference_layer": "F.Cu", "bottom_reference_layer": "F.Cu", "width": 0, "diff_pair_gap": 0, "delay": 6000}],
+         "via_overrides": []}
+    ]}
+}"#;
+
+#[test]
+fn a_time_domain_length_rule_gives_the_pattern_a_target_delay() {
+    let relative = "qa/data/pcbnew/tuning_generators_load_save.kicad_pcb";
+    let pattern = "4f22a815-3048-42b3-86fa-eb71720d35ae";
+    let rule = "(version 1)
+(rule \"delay\" (constraint length (min 1000ps) (opt 1500ps) (max 2000ps)))
+";
+    let engine = corpus_board_with(relative, &[("kicad_pro", TIME_DOMAIN_PROJECT), ("kicad_dru", rule)]);
+    let (engine, _, uuid) = place_in(engine, pattern, "single", json!({}));
+    let placed = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern.clone();
+    assert!(placed.is_time_domain);
+    assert_eq!((placed.target_delay.min, placed.target_delay.opt, placed.target_delay.max), (1_000_000_000, 1_500_000_000, 2_000_000_000));
+
+    let without_rule = corpus_board_with(relative, &[("kicad_pro", TIME_DOMAIN_PROJECT)]);
+    let (engine, _, uuid) = place_in(without_rule, pattern, "single", json!({}));
+    let placed = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern.clone();
+    assert!(placed.is_time_domain, "a net class with a time domain profile tunes in the time domain");
+}
+
+#[test]
+fn the_time_domain_settings_become_the_settings_of_the_placed_pattern() {
+    let relative = "qa/data/pcbnew/tuning_generators_load_save.kicad_pcb";
+    let pattern = "4f22a815-3048-42b3-86fa-eb71720d35ae";
+    let given = json!({ "override_custom_rules": true, "time_domain": true, "target_delay": 1500, "target_skew": 120_000, "target_skew_delay": 7 });
+    let (engine, _, uuid) = place_with(relative, pattern, "single", given);
+    let placed = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern.clone();
+    assert!(placed.is_time_domain);
+    assert_eq!(placed.target_delay.opt, 1_500_000_000);
+    assert_eq!((placed.target_skew.opt, placed.target_skew_delay.opt), (120_000, 7_000_000));
+
+    let mut engine = corpus_board(relative);
+    let track = engine.design().pcb().tracks.iter().find_map(|t| match t { BoardTrack::Track(t) => Some(t.uuid), _ => None }).unwrap();
+    let origin = engine.design().pcb().generators[0].pattern.origin;
+    let place = json!({ "track": track.to_string(), "at": [origin.x, origin.y], "to": [origin.x, origin.y + 500_000], "target_delay": 1500 });
+    assert!(engine.apply_batch(&[call("board.place_tuning_pattern", place)]).is_err(), "a target delay needs the override");
 }

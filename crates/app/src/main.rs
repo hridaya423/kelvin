@@ -5,6 +5,7 @@ mod library_tables;
 mod dialogs;
 mod fields_table;
 mod pin_table;
+mod lib_links;
 mod preferences;
 mod calculator;
 mod setup;

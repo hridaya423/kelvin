@@ -353,6 +353,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_global_delete::DELETE_ITEMS,
     super::pcb_swap_layers::SWAP_LAYERS,
     super::pcb_global_tracks::EDIT_TRACKS_AND_VIAS,
+    super::pcb_track_via_properties::SET_TRACK_VIA_PROPERTIES,
     super::pcb_step_sizes::STEP_SIZES,
     super::pcb_unused_pad_layers::REMOVE_UNUSED_PAD_LAYERS,
     super::pcb_zone_edit::EDIT_ZONE,

@@ -234,6 +234,8 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+- 2026-11-21 04:35, part "output forms 2 and worker jobs", head after merging `dev` `b9deff05`: `cargo te` 1,755 pass, `cargo ti` 100 pass, `cargo to` 339 pass, `cargo xtask comments` 0 forbidden. `plot-compare svg default` 433 equal, 0 different (192 roots, 2 KiCad failed: issue24543 and issue24544, as before); `sym-compare` 1,734 equal, 0 different. The plot gates of 03:30 to 03:59 on head `0f6ec808` stay valid (no engine file changed since): `plot-compare` pdf default 147 equal, pdf nosheet 34, ps default 380, ps nosheet 152, dxf default 380, dxf nosheet 152, svg bw, classic, hopover, nobg, nosheet 152 each, svg pages 34; `fab-export-compare` ipc2581 133 equal, odb 132 equal, 3 KiCad failed each. New: jobset panel, IPC-2581, ODB++, 3D model and Export Netlist forms, jobs on a worker thread, `execute_in_reference` on a scratch copy (copies the parent of the parent folder when the sheet names `../`). Snapshots in `docs/progress/output-dialogs.md` (Round 2).
+
 ### 2026-11-21 03:55: state (model `claude-sonnet-5-5`)
 
 What the uncommitted files are (all in `crates/app`, none built yet; commit follows the first green `cargo build --bin kelvin-app`):

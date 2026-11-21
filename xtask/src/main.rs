@@ -239,10 +239,12 @@ fn execute_in_reference(argv: &[String]) -> thread::Result<kelvin_cli::cli::Outc
         .map(|word| {
             let design = Path::new(word);
             let is_design = design.extension().is_some_and(|extension| extension == "kicad_sch" || extension == "kicad_pcb");
-            match (is_design, design.parent(), design.file_name()) {
-                (true, Some(project), Some(name)) if !copied && cli_jobs::copy_tree(project, &scratch).is_ok() => {
+            let reaches_sibling = is_design && fs::read_to_string(design).is_ok_and(|text| text.contains("\"../"));
+            let root = if reaches_sibling { design.parent().and_then(Path::parent) } else { design.parent() };
+            match (is_design, root) {
+                (true, Some(root)) if !copied && cli_jobs::copy_tree(root, &scratch).is_ok() => {
                     copied = true;
-                    scratch.join(name).to_string_lossy().into_owned()
+                    scratch.join(design.strip_prefix(root).unwrap_or(design)).to_string_lossy().into_owned()
                 }
                 _ => word.clone(),
             }

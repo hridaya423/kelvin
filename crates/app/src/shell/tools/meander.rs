@@ -331,7 +331,7 @@ fn click(s: &mut State, at: V2) {
                 Some(Ok(pattern)) => Some((pattern.length, pattern.status)),
                 _ => None,
             };
-            let tuned = tuning.map(|(length, status)| format!("{}, {}.", dimension_label("", length as f64, units(s), true), status_word(status)));
+            let tuned = tuning.map(|(length, status)| format!("{}, {}.", length_text(s, length as f64), status_word(status)));
             let call = place_call(mode, track, first, at, &options(s));
             match s.engine_apply(call) {
                 Ok(Some((description, count))) => s.toast(description, tuned.unwrap_or_else(|| format!("{count} items changed.")), true),
@@ -382,10 +382,18 @@ pub fn overlay(s: &State, m: &Meander) -> Vec<El> {
     }
     out.push(canvas(shape).key("tune").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     if let (Some((_, first)), Some(Ok(pattern))) = (m.picked, &m.preview) {
-        let lines = vec![dimension_label("", pattern.length as f64, units(s), true), status_word(pattern.status).to_owned()];
+        let lines = vec![length_text(s, pattern.length as f64), status_word(pattern.status).to_owned()];
         out.push(readout(s, lines, first, m.cursor, to_screen(m.cursor)));
     }
     out
+}
+
+fn length_text(s: &State, length: f64) -> String {
+    let text = dimension_label("", length, units(s), true);
+    match text.strip_prefix('-') {
+        Some(rest) if rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').all(|c| c == '0' || c == '.') => rest.to_owned(),
+        _ => text,
+    }
 }
 
 fn status_word(status: TuningStatus) -> &'static str {

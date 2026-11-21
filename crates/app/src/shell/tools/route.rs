@@ -271,23 +271,9 @@ fn scene_pairs(s: &State, across: bool) -> Vec<(V2, V2)> {
 }
 
 fn scene_pair(s: &mut State, layer: &str, mode: &str) {
-    super::pair_fixture::add(s);
-    let starts: Vec<V2> = s
-        .engine
-        .as_ref()
-        .and_then(|e| e.design().board.as_ref())
-        .map(|(_, board)| board.footprints.iter().flat_map(|f| f.pads.iter()).filter(|p| p.net > 0).map(|p| p.pos).collect())
-        .unwrap_or_default();
-    let call = |start: V2| json!({ "at": [start.x, start.y], "layer": layer, "mode": mode, "diff_pair": true });
-    let pair_starts = |s: &mut State, start: V2| {
-        let Some(engine) = s.engine.as_mut() else { return false };
-        let started = engine.route_step("route.start", &call(start)).is_ok();
-        let _ = engine.route_step("route.cancel", &json!({}));
-        started
-    };
-    let Some(start) = starts.into_iter().find(|&start| pair_starts(s, start)) else { return };
-    if step(s, "route.start", call(start)) {
-        step(s, "route.move", json!({ "at": [start.x + 6_000_000, start.y + 2_000_000] }));
+    let Some(start) = super::pair_fixture::add_pads(s) else { return };
+    if step(s, "route.start", json!({ "at": [start.x, start.y], "layer": layer, "mode": mode, "diff_pair": true })) {
+        step(s, "route.move", json!({ "at": [start.x + 14_000_000, start.y + 400_000] }));
     }
 }
 

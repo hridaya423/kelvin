@@ -326,6 +326,8 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_fillet_tracks::FILLET_TRACKS,
     pcb_outset::OUTSET,
     pcb_convert::CONVERT_TO_ARC,
+    pcb_convert::CONVERT_TO_LINES,
+    pcb_convert::CONVERT_TO_TRACKS,
     pcb_array::CREATE_ARRAY,
     pcb_pack::PACK_FOOTPRINTS,
     pcb_create::PLACE_FOOTPRINT,

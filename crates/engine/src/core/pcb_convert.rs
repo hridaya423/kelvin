@@ -1,20 +1,61 @@
-// Port of KiCad 10.0.8 pcbnew/tools/convert_tool.cpp (SegmentToArc, getStartEndPoints) as a command.
+// Port of KiCad 10.0.8 pcbnew/tools/convert_tool.cpp (SegmentToArc, getStartEndPoints, CreateLines) as commands.
 
+use crate::geom::roundrect::RoundRect;
 use crate::geom::seg::Seg;
+use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_rect::ShapeRect;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::PcbLayerId;
+use crate::pcb::polyline::LineChain;
 use crate::pcb::shape::{Shape, ShapeType};
+use crate::pcb::shape_geom::geom_chain;
 use crate::pcb::track::{BoardTrack, Track};
 use crate::pcb::trigo::calc_arc_center;
+use crate::pcb::zone::Zone;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
+use super::pcb_draw::drawing_layer;
 use super::pcb_item::BoardItem;
+use super::pcb_outset::board_item_width;
 use super::CommandError;
+
+pub(super) const CONVERT_TO_LINES: CommandDef = CommandDef {
+    name: "board_item.convert_to_lines",
+    title: "Create lines from selection",
+    description: "Converts graphic rectangles, polygons and zones into graphic lines on a layer, as KiCad's Create \
+                  Lines from Selection in the board editor: one line per polygon edge, holes included, each with the \
+                  line width of its item (the default width when the item has none). A graphic segment or arc among \
+                  the ids is made into a track or an arc track on the layer, as KiCad's tool does. Other items among \
+                  the ids are left out. A polygon with arcs is refused.",
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The graphic segments, arcs, rectangles, polygons and zones of the board.").required(),
+        ArgDef::new("layer", ArgKind::Text, "The layer of the new items.").default("\"F.Cu\""),
+        ArgDef::new("delete_originals", ArgKind::Bool, "Delete the selected items.").default("true"),
+    ],
+    kicad_actions: &["pcbnew.Convert.convertToLines"],
+    run: convert_to_lines,
+};
+
+pub(super) const CONVERT_TO_TRACKS: CommandDef = CommandDef {
+    name: "board_item.convert_to_tracks",
+    title: "Create tracks from selection",
+    description: "Converts graphic segments, arcs, rectangles, polygons and zones into tracks and arc tracks on a copper \
+                  layer, as KiCad's Create Tracks from Selection in the board editor: one track per polygon edge, \
+                  holes included, with the net of the item and the line width of the item (0.2 mm when it has none). \
+                  The selected items are deleted. A polygon with arcs is refused.",
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The graphic segments, arcs, rectangles, polygons and zones of the board.").required(),
+        ArgDef::new("layer", ArgKind::Text, "The copper layer of the new tracks.").default("\"F.Cu\""),
+    ],
+    kicad_actions: &["pcbnew.Convert.convertToTracks"],
+    run: convert_to_tracks,
+};
 
 pub(super) const CONVERT_TO_ARC: CommandDef = CommandDef {
     name: "board_item.convert_to_arc",
@@ -111,4 +152,190 @@ fn convert_to_arc(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         }
     };
     commit.add(DocId::Board, Item::Board(item))
+}
+
+const DEFAULT_TRACK_WIDTH: i32 = 200_000;
+
+enum Selected {
+    Shape(Shape),
+    Zone(Zone),
+}
+
+impl Selected {
+    fn uuid(&self) -> Kiid {
+        match self {
+            Selected::Shape(shape) => shape.uuid,
+            Selected::Zone(zone) => zone.uuid,
+        }
+    }
+
+    fn net(&self) -> i32 {
+        match self {
+            Selected::Shape(shape) => shape.net,
+            Selected::Zone(zone) => zone.net,
+        }
+    }
+}
+
+fn selected_for_lines(commit: &Commit, ids: &[Kiid]) -> Vec<Selected> {
+    let board = commit.design().pcb();
+    let mut found: Vec<Selected> = Vec::new();
+    for &id in ids {
+        if found.iter().any(|item| item.uuid() == id) {
+            continue;
+        }
+        let shape = board.drawings.iter().find_map(|drawing| match drawing {
+            Drawing::Shape(shape)
+                if shape.uuid == id
+                    && matches!(shape.base.shape, ShapeType::Segment | ShapeType::Arc | ShapeType::Poly | ShapeType::Rectangle) =>
+            {
+                Some(Selected::Shape(shape.clone()))
+            }
+            _ => None,
+        });
+        let zone = || board.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(zone.clone()));
+        if let Some(item) = shape.or_else(zone) {
+            found.push(item);
+        }
+    }
+    found
+}
+
+struct Converter {
+    layer: PcbLayerId,
+    to_tracks: bool,
+    items: Vec<BoardItem>,
+}
+
+impl Converter {
+    fn process_chain(&mut self, chain: &ShapeLineChain, width: Option<i32>, net: i32) {
+        if chain.segment_count() == 0 && chain.arc_count() == 0 {
+            return;
+        }
+        let width = width.filter(|&width| width > 0);
+        for index in 0..chain.segment_count() {
+            let seg = chain.segment(index);
+            if seg.length() == 0 || chain.is_arc_segment(index as usize) {
+                continue;
+            }
+            self.add_segment(seg.a, seg.b, width, net);
+        }
+        for index in 0..chain.arc_count() {
+            let arc = chain.arc(index);
+            if arc.p0() != arc.p1() {
+                self.add_arc(arc.p0(), arc.arc_mid(), arc.p1(), width, net);
+            }
+        }
+    }
+
+    fn add_segment(&mut self, start: V2, end: V2, width: Option<i32>, net: i32) {
+        if self.to_tracks {
+            self.items.push(BoardItem::Track(BoardTrack::Track(Track {
+                start,
+                mid: None,
+                end,
+                width: width.unwrap_or(DEFAULT_TRACK_WIDTH),
+                layer: self.layer,
+                has_solder_mask: false,
+                local_solder_mask_margin: None,
+                net,
+                locked: false,
+                uuid: Kiid::random(),
+            })));
+            return;
+        }
+        let mut shape = Shape::new(ShapeType::Segment);
+        shape.set_layer(self.layer);
+        (shape.base.start, shape.base.end) = (start, end);
+        if let Some(width) = width {
+            shape.base.stroke.width = width;
+        }
+        self.items.push(BoardItem::Drawing(Drawing::Shape(shape)));
+    }
+
+    fn add_arc(&mut self, start: V2, mid: V2, end: V2, width: Option<i32>, net: i32) {
+        if self.to_tracks {
+            self.items.push(new_arc_track(start, mid, end, width.unwrap_or(DEFAULT_TRACK_WIDTH), self.layer, net));
+            return;
+        }
+        let mut shape = Shape::new(ShapeType::Arc);
+        shape.set_layer(self.layer);
+        shape.base.set_arc_geometry(start, mid, end);
+        if let Some(width) = width {
+            shape.base.stroke.width = width;
+        }
+        self.items.push(BoardItem::Drawing(Drawing::Shape(shape)));
+    }
+}
+
+fn closed_chain(chain: &LineChain) -> Result<ShapeLineChain, CommandError> {
+    if !chain.arcs.is_empty() {
+        return Err(CommandError::Refused("a polygon with arcs is not converted".to_string()));
+    }
+    let mut chain = geom_chain(chain);
+    chain.set_closed(true);
+    Ok(chain)
+}
+
+fn convert_lines(commit: &mut Commit, args: &Args, to_tracks: bool) -> Result<(), CommandError> {
+    let layer = drawing_layer(commit, args)?;
+    if to_tracks && !layer.is_copper() {
+        return Err(CommandError::argument("layer", "tracks go on a copper layer".to_string()));
+    }
+    let selected = selected_for_lines(commit, args.ids("ids"));
+    if selected.is_empty() {
+        return Err(CommandError::Refused("select graphic segments, arcs, rectangles, polygons or zones".to_string()));
+    }
+    let max_error = commit.design().pcb().design.max_error;
+    let mut converter = Converter { layer, to_tracks, items: Vec::new() };
+    for item in &selected {
+        let net = item.net();
+        let shape = match item {
+            Selected::Shape(shape) => shape,
+            Selected::Zone(zone) => {
+                for chain in &zone.outline {
+                    converter.process_chain(&closed_chain(chain)?, None, net);
+                }
+                continue;
+            }
+        };
+        let width = board_item_width(shape);
+        match shape.base.shape {
+            ShapeType::Segment => converter.add_segment(shape.base.start, shape.base.end, Some(shape.base.width()), net),
+            ShapeType::Arc => converter.add_arc(shape.base.start, shape.base.arc_mid(), shape.base.end, Some(shape.base.width()), net),
+            ShapeType::Rectangle => {
+                let rect = ShapeRect::from_corners(shape.base.start, shape.base.end);
+                let mut poly = ShapePolySet::new();
+                RoundRect::new(rect, shape.base.corner_radius, true).transform_to_polygon(&mut poly, max_error);
+                for outline in 0..poly.outline_count() {
+                    converter.process_chain(poly.coutline(outline), width, net);
+                    for hole in 0..poly.hole_count(outline) {
+                        converter.process_chain(poly.chole(outline, hole), width, net);
+                    }
+                }
+            }
+            _ => {
+                for chain in shape.base.poly.iter().flatten() {
+                    converter.process_chain(&closed_chain(chain)?, width, net);
+                }
+            }
+        }
+    }
+    for item in converter.items {
+        commit.add(DocId::Board, Item::Board(item))?;
+    }
+    if to_tracks || args.bool("delete_originals") {
+        for item in &selected {
+            commit.remove(DocId::Board, item.uuid())?;
+        }
+    }
+    Ok(())
+}
+
+fn convert_to_lines(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    convert_lines(commit, args, false)
+}
+
+fn convert_to_tracks(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    convert_lines(commit, args, true)
 }

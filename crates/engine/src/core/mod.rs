@@ -35,6 +35,8 @@ mod pcb_modify_lines;
 mod pcb_polygon_boolean;
 mod pcb_delete;
 mod pcb_fillet_tracks;
+mod pcb_convert;
+mod pcb_convert_chain;
 mod pcb_outset;
 mod pcb_array;
 mod pcb_pack;
@@ -151,6 +153,8 @@ mod pcb_generators_tests;
 mod pcb_array_tests;
 #[cfg(test)]
 mod pcb_cleanup_tracks_tests;
+#[cfg(test)]
+mod pcb_convert_tests;
 #[cfg(test)]
 mod pcb_position_relative_tests;
 #[cfg(test)]

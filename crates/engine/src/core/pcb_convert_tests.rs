@@ -1,0 +1,156 @@
+use serde_json::{Value, json};
+
+use crate::geom::V2;
+use crate::pcb::item::Drawing;
+use crate::pcb::layer::F_CU;
+use crate::pcb::shape::{FillType, ShapeType};
+use crate::pcb::track::BoardTrack;
+
+use super::design::DocId;
+use super::pcb_tests::{board, call};
+use super::Engine;
+
+fn uuid(n: u32) -> String {
+    format!("dddddddd-0000-4000-8000-{n:012}")
+}
+
+fn line(n: u32, (x1, y1): (f64, f64), (x2, y2): (f64, f64)) -> String {
+    format!("(gr_line (start {x1} {y1}) (end {x2} {y2}) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") (uuid \"{}\"))", uuid(n))
+}
+
+fn square(first: u32) -> Vec<String> {
+    vec![
+        line(first, (0.0, 0.0), (10.0, 0.0)),
+        line(first + 1, (10.0, 0.0), (10.0, 10.0)),
+        line(first + 2, (10.0, 10.0), (0.0, 10.0)),
+        line(first + 3, (0.0, 10.0), (0.0, 0.0)),
+    ]
+}
+
+fn run(engine: &mut Engine, command: &str, args: Value) -> Result<(), String> {
+    engine.apply_batch(&[call(command, args)]).map(|_| ()).map_err(|error| format!("{error:?}"))
+}
+
+fn shapes(engine: &Engine) -> Vec<&crate::pcb::shape::Shape> {
+    engine
+        .design()
+        .pcb()
+        .drawings
+        .iter()
+        .filter_map(|drawing| match drawing {
+            Drawing::Shape(shape) => Some(shape),
+            _ => None,
+        })
+        .collect()
+}
+
+fn ids(range: std::ops::Range<u32>) -> Vec<String> {
+    range.map(uuid).collect()
+}
+
+#[test]
+fn four_lines_that_close_become_one_filled_polygon_and_the_lines_go_in_one_undo_step() {
+    let mut engine = board("convert-chain", &square(1).join("\n"));
+    let before = engine.design().render(DocId::Board);
+    run(&mut engine, "board.convert_to_polygons", json!({ "ids": ids(1..5), "kind": "polygon", "layer": "F.SilkS" })).unwrap();
+    let all = shapes(&engine);
+    assert_eq!(all.len(), 1);
+    let poly = all[0];
+    assert_eq!((poly.base.shape, poly.base.fill), (ShapeType::Poly, FillType::FilledShape));
+    assert_eq!(poly.base.poly.len(), 1);
+    assert_eq!(poly.base.poly[0][0].points.len(), 4);
+    assert_eq!(poly.base.poly[0][0].points.iter().map(|p| (p.x, p.y)).min(), Some((0, 0)));
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+    run(&mut engine, "board.convert_to_polygons", json!({ "ids": ids(1..5), "kind": "polygon", "layer": "F.SilkS", "delete_originals": false })).unwrap();
+    assert_eq!(shapes(&engine).len(), 5);
+}
+
+#[test]
+fn lines_that_do_not_close_are_refused_and_a_bounding_hull_takes_them() {
+    let open = [line(1, (0.0, 0.0), (10.0, 0.0)), line(2, (10.0, 0.0), (10.0, 10.0))].join("\n");
+    let mut engine = board("convert-open", &open);
+    let args = json!({ "ids": ids(1..3), "kind": "polygon", "layer": "F.SilkS" });
+    let error = run(&mut engine, "board.convert_to_polygons", args).unwrap_err();
+    assert!(error.contains("Objects must form a closed shape"), "{error}");
+    assert_eq!(shapes(&engine).len(), 2);
+    let hull = json!({ "ids": ids(1..3), "kind": "polygon", "layer": "F.SilkS", "strategy": "bounding_hull", "gap": 500_000 });
+    run(&mut engine, "board.convert_to_polygons", hull).unwrap();
+    let all = shapes(&engine);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].base.fill, FillType::NoFill, "a hull is drawn as an outline");
+    let width = all[0].base.stroke.width;
+    let bbox = all[0].base.poly[0][0].points.iter().fold((i32::MAX, i32::MAX, i32::MIN, i32::MIN), |b, p| (b.0.min(p.x), b.1.min(p.y), b.2.max(p.x), b.3.max(p.y)));
+    let reach = 500_000 + width / 2 + 100_000;
+    assert!(bbox.0 <= -reach / 2 && bbox.2 >= 10_000_000 + reach / 2, "the hull stands outside the lines: {bbox:?}");
+}
+
+#[test]
+fn a_circle_becomes_one_polygon_with_an_arc_and_a_zone_takes_the_same_outline() {
+    let circle = format!("(gr_circle (center 5 5) (end 8 5) (stroke (width 0.2) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\"))", uuid(1));
+    let mut engine = board("convert-circle", &circle);
+    run(&mut engine, "board.convert_to_polygons", json!({ "ids": ids(1..2), "kind": "polygon", "layer": "F.SilkS", "delete_originals": false })).unwrap();
+    let poly = shapes(&engine).into_iter().find(|shape| shape.base.shape == ShapeType::Poly).unwrap().clone();
+    assert_eq!(poly.base.poly[0][0].arcs.len(), 1, "the outline keeps the circle as an arc");
+    run(&mut engine, "board.convert_to_polygons", json!({ "ids": ids(1..2), "kind": "zone", "layer": "F.Cu", "delete_originals": false })).unwrap();
+    run(&mut engine, "board.convert_to_polygons", json!({ "ids": ids(1..2), "kind": "rule_area", "layer": "F.Cu" })).unwrap();
+    let zones = &engine.design().pcb().zones;
+    assert_eq!(zones.len(), 2);
+    assert!(!zones[0].is_rule_area && zones[0].layers.contains(F_CU) && zones[0].priority == 0 && zones[0].outline[0].arcs.len() == 1);
+    assert!(zones[1].is_rule_area);
+    assert!(shapes(&engine).iter().all(|shape| shape.base.shape == ShapeType::Poly), "the circle went with the last conversion");
+}
+
+#[test]
+fn polygons_and_rectangles_become_tracks_on_a_copper_layer_and_graphic_lines_otherwise() {
+    let poly = format!(
+        "(gr_poly (pts (xy 0 0) (xy 10 0) (xy 5 8)) (stroke (width 0.3) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\"))",
+        uuid(1)
+    );
+    let rect = format!("(gr_rect (start 20 0) (end 30 5) (stroke (width 0.2) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\"))", uuid(2));
+    let mut engine = board("convert-lines", &[poly, rect].join("\n"));
+    let before = engine.design().render(DocId::Board);
+    let error = run(&mut engine, "board.convert_to_lines", json!({ "ids": ids(1..3), "kind": "tracks", "layer": "F.SilkS" })).unwrap_err();
+    assert!(error.contains("copper"), "{error}");
+    run(&mut engine, "board.convert_to_lines", json!({ "ids": ids(1..3), "kind": "tracks", "layer": "F.Cu" })).unwrap();
+    assert!(shapes(&engine).is_empty());
+    let tracks: Vec<_> = engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            BoardTrack::Track(track) => Some(track),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tracks.len(), 7, "three sides of the triangle and four of the rectangle");
+    assert!(tracks.iter().all(|track| track.layer == F_CU && track.mid.is_none()));
+    assert_eq!(tracks.iter().filter(|track| track.width == 300_000).count(), 3, "the polygon keeps its line width");
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+    run(&mut engine, "board.convert_to_lines", json!({ "ids": ids(1..3), "kind": "lines", "layer": "F.Fab", "delete_originals": false })).unwrap();
+    assert_eq!(shapes(&engine).iter().filter(|shape| shape.base.shape == ShapeType::Segment).count(), 7);
+}
+
+#[test]
+fn a_segment_becomes_an_arc_bent_a_tenth_of_its_length_and_an_arc_becomes_a_track() {
+    let items = [line(1, (0.0, 0.0), (10.0, 0.0))].join("\n");
+    let mut engine = board("convert-arc", &items);
+    run(&mut engine, "board.segment_to_arc", json!({ "ids": [uuid(1)] })).unwrap();
+    let arc = shapes(&engine).into_iter().find(|shape| shape.base.shape == ShapeType::Arc).unwrap().clone();
+    assert_eq!((arc.base.start, arc.base.end), (V2::new(0, 0), V2::new(10_000_000, 0)));
+    assert_eq!(arc.base.stroke.width, 200_000);
+    let mid = arc.base.arc_mid();
+    assert_eq!(mid.x, 5_000_000);
+    assert_eq!(mid.y.abs(), 1_000_000, "the middle stands a tenth of the length off the chord: {mid:?}");
+    let id = arc.uuid;
+    run(&mut engine, "board.segment_to_arc", json!({ "ids": [id.to_string()] })).unwrap();
+    let BoardTrack::Track(track) = &engine.design().pcb().tracks[0] else { panic!("a track") };
+    assert_eq!((track.start, track.end, track.width), (V2::new(0, 0), V2::new(10_000_000, 0), 200_000));
+    assert_eq!(track.mid, Some(mid));
+    let track_id = track.uuid;
+    run(&mut engine, "board.segment_to_arc", json!({ "ids": [track_id.to_string()] })).unwrap();
+    assert_eq!(engine.design().pcb().tracks.len(), 1, "an arc track gives a graphic arc and the source stays");
+    assert_eq!(shapes(&engine).iter().filter(|shape| shape.base.shape == ShapeType::Arc).count(), 2);
+}

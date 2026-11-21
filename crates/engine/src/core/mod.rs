@@ -36,6 +36,7 @@ mod pcb_modify_lines;
 mod pcb_polygon_boolean;
 mod pcb_delete;
 mod pcb_fillet_tracks;
+mod pcb_clipboard;
 mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
@@ -117,6 +118,7 @@ pub mod sch_grid;
 pub mod sch_terminal;
 pub mod sch_increment;
 pub mod sch_item;
+pub mod sch_global_edit;
 pub mod sch_justify;
 pub mod sch_label;
 pub mod sch_point_editor;
@@ -155,6 +157,10 @@ mod pcb_array_tests;
 #[cfg(test)]
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
+mod pcb_clipboard_tests;
+#[cfg(test)]
+mod pcb_convert_tests;
+#[cfg(test)]
 mod pcb_position_relative_tests;
 #[cfg(test)]
 mod pcb_find_tests;
@@ -184,6 +190,8 @@ mod sch_clipboard_tests;
 mod sch_page_tests;
 #[cfg(test)]
 mod sch_import_tests;
+#[cfg(test)]
+mod sch_global_edit_tests;
 #[cfg(test)]
 mod sch_text_tests;
 #[cfg(test)]

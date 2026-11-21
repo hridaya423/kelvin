@@ -29,7 +29,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::queries::QueryDef;
 use super::sch_edit::Work;
-use super::{CommandError, Engine, design_block, sch_annotate, sch_change_symbols, sch_create, sch_item};
+use super::{CommandError, Engine, design_block, pcb_clipboard, sch_annotate, sch_change_symbols, sch_create, sch_item};
 
 const PAGE: ArgDef = ArgDef::new(
     "page",
@@ -49,8 +49,12 @@ pub(super) const CLIPBOARD_COPY: QueryDef = QueryDef {
     description: "Returns the text that KiCad's Copy puts on the clipboard for schematic items: the cached library \
                   symbols of the selected symbols, then the items with every member of a selected group. A symbol \
                   keeps all its instances, with paths relative to the current sheet, and shows the reference and \
-                  the unit of the current sheet. Cut is this copy followed by item.delete.",
-    args: &[ArgDef::new("ids", ArgKind::Ids, "The items, all on one schematic document.").required(), PAGE],
+                  the unit of the current sheet. Cut is this copy followed by item.delete. For board items it returns                   what CLIPBOARD_IO::SaveSelection writes: one selected footprint alone, without nets and unlocked,                   else a board file with its layers and the items, with every member of a selected group, unlocked;                   with `reference` the items move so that this point lands at the origin.",
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The items, all on one document.").required(),
+        PAGE,
+        ArgDef::new("reference", ArgKind::Point, "Board only: the reference point of the selection, in nanometres."),
+    ],
     run: clipboard_copy,
 };
 
@@ -72,6 +76,8 @@ pub(super) const CLIPBOARD_PASTE: CommandDef = CommandDef {
         ArgDef::new("mode", ArgKind::Text, "The choice of the Paste Special dialog; left out, a plain paste.").values(&["unique", "keep", "remove"]),
         AUTO_ANNOTATE,
         ArgDef::new("at", ArgKind::Point, "Where the anchor lands, in nanometres; left out, the items keep their coordinates."),
+        ArgDef::new("clear_nets", ArgKind::Bool, "Board only: the Paste Special option; the pasted items have no net.").default("false"),
+        ArgDef::new("layer", ArgKind::Text, "Board only: the layer of the text item that text without items becomes.").default("\"F.Cu\""),
     ],
     kicad_actions: &["common.Interactive.paste", "common.Interactive.pasteSpecial"],
     run: clipboard_paste,
@@ -165,11 +171,19 @@ fn copy_text(design: &Design, ids: &[Kiid], page: Option<&str>) -> Result<(DocId
 }
 
 fn clipboard_copy(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    if let Some(&first) = args.ids("ids").first()
+        && engine.design().find_one(first)?.0 == DocId::Board
+    {
+        return Ok(json!({ "text": pcb_clipboard::copy(engine.design(), args.ids("ids"), args.opt_point("reference"))? }));
+    }
     let (_, _, text) = copy_text(engine.design(), args.ids("ids"), args.opt_text("page"))?;
     Ok(json!({ "text": text }))
 }
 
 fn clipboard_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if commit.design().document(args.text("document"))? == DocId::Board {
+        return pcb_clipboard::paste(commit, args);
+    }
     let doc = sch_create::screen_document(commit.design(), args.text("document"))?;
     let current = current_sheet(commit.design(), doc, args.opt_text("page"))?;
     let special = args.opt_text("mode").map(|mode| match mode {

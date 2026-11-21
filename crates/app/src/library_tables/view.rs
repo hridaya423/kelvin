@@ -171,8 +171,16 @@ fn ok(s: &mut State, tx: &mut Tx) {
     }
 }
 
+fn question(p: &LibraryTables, c: &Colors, words: &str) -> El {
+    let button = |key: &'static str, title: &'static str, yes: bool| {
+        Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(move |s: &mut State| s.library_tables_answer(yes)).build(&p.kit).key(key)
+    };
+    row().gap(8.0).items_center().min_w(0.0).shrink().child(text(words.to_owned()).font(ty::LABEL).color(c.ink).truncate().min_w(0.0).shrink()).child(button("library-answer-yes", "Yes", true)).child(button("library-answer-no", "No", false))
+}
+
 fn footer(p: &LibraryTables, c: &Colors) -> El {
     let message = p.status.clone().unwrap_or_default();
+    let migrate = Button::new("Migrate Libraries").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.library_tables_migrate()).build(&p.kit).key("library-migrate");
     let reset = Button::new("Reset Libraries").variant(ButtonVariant::Outline).disabled(p.tab != 0).on_press(|s: &mut State| s.library_tables_reset()).build(&p.kit).key("library-reset");
     row().h(FOOTER_H)
         .px(16.0)
@@ -180,7 +188,11 @@ fn footer(p: &LibraryTables, c: &Colors) -> El {
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(reset)
-        .child(text(message).font(ty::LABEL).color(c.error).truncate().min_w(0.0).shrink())
+        .child(migrate)
+        .child(match &p.migration {
+            Some(migration) => question(p, c, &migration.question),
+            None => text(message).font(ty::LABEL).color(c.error).truncate().min_w(0.0).shrink(),
+        })
         .child(spacer())
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_library_tables()).build(&p.kit).key("library-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press_tx(ok).build(&p.kit).key("library-ok"))

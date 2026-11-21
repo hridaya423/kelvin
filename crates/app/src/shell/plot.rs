@@ -48,6 +48,7 @@ const JOB: JobSpec = JobSpec {
     verb: "Plot",
     placeholder: "Path of the directory to write",
     suffix: |_| None,
+    asks_before_replacing: None,
 };
 
 const SPEC: ExportSpec = ExportSpec {

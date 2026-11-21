@@ -72,9 +72,12 @@ pub fn scene(s: &mut State, state: &str) {
         return;
     }
     if let Some(chooser) = s.chooser.as_mut() {
-        chooser.filter = TextEdit::new("r_0603");
+        chooser.filter = TextEdit::new(if state == "chooser3d" { "TO-92_Inline" } else { "r_0603" });
     }
     super::super::chooser::search_again(s);
+    if state == "chooser3d" {
+        super::super::chooser::show_3d(s, true);
+    }
     if state == "follow" {
         let [x, y] = s.canvases[super::super::BOARD].center;
         s.canvases[super::super::BOARD].points_per_nm *= 4.0;

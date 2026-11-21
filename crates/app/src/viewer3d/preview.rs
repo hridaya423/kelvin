@@ -1,0 +1,180 @@
+// Port of KiCad 10.0.8 pcbnew/footprint_chooser_frame.cpp (the 3D page of the footprint chooser: the footprint with its models
+// on a board of its own, drawn by the scene of the 3D viewer with a camera that the user turns by hand).
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU8;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::{Arc, Mutex};
+
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::model3d::cache::ModelCache;
+use kelvin_engine::pcb::model3d::viewer::board_adapter::RANGE_SCALE_3D;
+use kelvin_render::model3d::camera::TrackBall;
+use kelvin_render::model3d::spheres_gizmo::SpheresGizmo;
+use rune::{Drag, El, Phase, Tx, WheelEvent, effect};
+
+use super::{Built, WHEEL_ZOOM, appearance, build};
+use crate::shell::{HEADLESS_OPEN_AT, State};
+
+pub const PREVIEW_MARK: u32 = 0x6B34;
+const TILT: f32 = -0.7;
+const TURN: f32 = 0.6;
+const FRAMING: f32 = 0.45;
+
+pub struct Preview3d {
+    pub lib_id: String,
+    pub built: Option<Built>,
+    pub failed: Option<String>,
+    pub camera: TrackBall,
+    pub gizmo: SpheresGizmo,
+    pub generation: u64,
+    pub scale: f32,
+    pub moving: bool,
+    running: Option<Receiver<Result<Built, String>>>,
+    cache: Option<(PathBuf, Arc<Mutex<ModelCache>>)>,
+}
+
+impl Default for Preview3d {
+    fn default() -> Preview3d {
+        Preview3d {
+            lib_id: String::new(),
+            built: None,
+            failed: None,
+            camera: TrackBall::new(2.0 * RANGE_SCALE_3D),
+            gizmo: SpheresGizmo::default(),
+            generation: 0,
+            scale: 1.0,
+            moving: false,
+            running: None,
+            cache: None,
+        }
+    }
+}
+
+impl Preview3d {
+    pub fn building(&self) -> bool {
+        self.running.is_some()
+    }
+
+    fn native(&self, x: f32, y: f32) -> [i32; 2] {
+        [(x * self.scale).round() as i32, (y * self.scale).round() as i32]
+    }
+
+    pub fn drag(&mut self, drag: &Drag) {
+        if self.built.is_none() || self.camera.window_size[0] <= 0 {
+            return;
+        }
+        let native = self.native(drag.x, drag.y);
+        match drag.phase {
+            Phase::Down => self.moving = false,
+            Phase::Move => {
+                self.camera.drag(native);
+                self.moving = true;
+            }
+            Phase::Up => self.moving = false,
+        }
+        self.camera.set_cur_mouse_position(native);
+    }
+
+    pub fn wheel(&mut self, e: &WheelEvent) -> bool {
+        if self.built.is_none() || self.camera.window_size[0] <= 0 {
+            return false;
+        }
+        let rotation = if e.dy != 0.0 { e.dy } else { e.dx };
+        self.camera.zoom(if rotation > 0.0 { WHEEL_ZOOM } else { 1.0 / WHEEL_ZOOM })
+    }
+}
+
+pub fn slot() -> El {
+    effect(PREVIEW_MARK)
+        .key("footprint-3d")
+        .w_full()
+        .h_full()
+        .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            s.viewer3d.preview.drag(d);
+            tx.live_only();
+        })
+        .on_wheel(|s: &mut State, e: WheelEvent, tx: &mut Tx| {
+            let moved = s.viewer3d.preview.wheel(&e);
+            tx.live_only();
+            moved
+        })
+}
+
+impl State {
+    pub fn start_footprint_3d(&mut self, lib_id: &str) {
+        let preview = &self.viewer3d.preview;
+        if preview.lib_id == lib_id && (preview.built.is_some() || preview.running.is_some() || preview.failed.is_some()) {
+            return;
+        }
+        let viewer = &mut self.viewer3d;
+        viewer.preview.running = None;
+        viewer.preview.built = None;
+        viewer.preview.failed = None;
+        viewer.preview.lib_id = lib_id.to_owned();
+        if !viewer.settings_loaded {
+            viewer.cfg = appearance::load_settings();
+            viewer.settings_loaded = true;
+        }
+        let Some(engine) = &self.engine else { return };
+        let footprint = match engine.libraries().footprint(lib_id) {
+            Ok(footprint) => footprint,
+            Err(error) => {
+                viewer.preview.failed = Some(error.to_string());
+                return;
+            }
+        };
+        let mut board = Board::default();
+        board.footprints.push(footprint);
+        let board_dir = engine.design().board.as_ref().and_then(|(path, _)| path.parent().map(Path::to_path_buf)).unwrap_or_default();
+        if viewer.preview.cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
+            let cache = ModelCache::new(engine.project.as_ref(), &board_dir);
+            viewer.preview.cache = Some((board_dir, Arc::new(Mutex::new(cache))));
+        }
+        let cache = viewer.preview.cache.as_ref().map(|(_, cache)| cache.clone()).expect("the model cache was just set");
+        let (project, cfg, colors) = (engine.project.as_ref().map(|project| project.file.clone()), viewer.cfg.clone(), viewer.color_settings.clone());
+        let (send, result) = channel();
+        let waker = self.waker.clone();
+        std::thread::Builder::new()
+            .name("kelvin-footprint-3d".into())
+            .spawn(move || {
+                let _ = send.send(build(board, project, cfg, colors, &cache, &AtomicU8::new(0)));
+                if let Some(waker) = waker {
+                    waker();
+                }
+            })
+            .expect("the footprint 3D thread starts");
+        self.viewer3d.preview.running = Some(result);
+    }
+
+    pub fn take_footprint_3d(&mut self, now: f64) -> bool {
+        let cfg = self.viewer3d.cfg.clone();
+        let preview = &mut self.viewer3d.preview;
+        let Some(running) = &preview.running else { return false };
+        let received = match (rune::is_headless(), now >= HEADLESS_OPEN_AT) {
+            (true, false) => return false,
+            (true, true) => running.recv().map_err(|_| TryRecvError::Disconnected),
+            (false, _) => running.try_recv(),
+        };
+        let result = match received {
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err("The 3D view stopped before it finished.".to_owned()),
+            Ok(result) => result,
+        };
+        preview.running = None;
+        match result {
+            Ok(mut built) => {
+                built.adapter.cfg = cfg;
+                preview.camera = TrackBall::new(2.0 * RANGE_SCALE_3D);
+                preview.camera.set_board_look_at_pos(built.adapter.board_center);
+                preview.camera.rotate_x(TILT);
+                preview.camera.rotate_z(TURN);
+                preview.camera.zoom(FRAMING);
+                preview.generation += 1;
+                preview.built = Some(built);
+            }
+            Err(message) => preview.failed = Some(message),
+        }
+        true
+    }
+}

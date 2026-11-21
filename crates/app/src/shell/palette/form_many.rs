@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_plot.cpp (the layer list of DIALOG_PLOT, m_layerCheckListBox, with its Select all and Deselect all buttons): a field that holds a tick for each of its picks.
 
-use rune::{Color, Cursor, El, col, el, icon, row, text};
+use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
+use kelvin_engine::pcb::plot::layers::seq_stackup_for_plotting;
+use rune::{Color, Cursor, El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::glyphs;
 
 use super::super::State;
@@ -67,6 +69,73 @@ fn set_all(s: &mut State, index: usize, name: &'static str, on: impl Fn(&str) ->
     changed(s, name);
 }
 
+pub fn arrange(field: &mut Field, order: &[String]) {
+    let Input::Many(ticked) = &mut field.input else { return };
+    let mut entries: Vec<_> = std::mem::take(&mut field.picks).into_iter().zip(ticked.drain(..)).collect();
+    let mut sorted = Vec::with_capacity(entries.len());
+    for value in order {
+        if let Some(at) = entries.iter().position(|(pick, _)| pick.value == *value) {
+            sorted.push(entries.remove(at));
+        }
+    }
+    sorted.extend(entries);
+    let (picks, marks): (Vec<_>, Vec<_>) = sorted.into_iter().unzip();
+    field.picks = picks;
+    *ticked = marks;
+}
+
+fn flip(s: &mut State, index: usize, name: &'static str, at: usize) {
+    if let Some(Input::Many(ticked)) = s.palette.form.as_mut().map(|form| &mut form.fields[index].input) {
+        ticked[at] = !ticked[at];
+    }
+    changed(s, name);
+}
+
+fn remember_order(s: &mut State, index: usize, name: &'static str) {
+    if let Some(form) = s.palette.form.as_ref() {
+        s.palette.list_orders.insert(name, form.fields[index].picks.iter().map(|pick| pick.value.clone()).collect());
+    }
+    changed(s, name);
+}
+
+pub fn shift(s: &mut State, index: usize, name: &'static str, at: usize, up: bool) {
+    if let Some(form) = s.palette.form.as_mut() {
+        let field = &mut form.fields[index];
+        let Some(to) = (if up { at.checked_sub(1) } else { Some(at + 1) }).filter(|to| *to < field.picks.len()) else { return };
+        field.picks.swap(at, to);
+        if let Input::Many(ticked) = &mut field.input {
+            ticked.swap(at, to);
+        }
+    }
+    remember_order(s, index, name);
+}
+
+pub fn stackup_order(s: &mut State, index: usize, name: &'static str) {
+    if let Some(form) = s.palette.form.as_mut() {
+        let field = &mut form.fields[index];
+        let layers: Vec<PcbLayerId> = field.picks.iter().filter_map(|pick| PcbLayerId::name_to_layer(&pick.value)).collect();
+        let order: Vec<String> = seq_stackup_for_plotting(Lset::of(&layers)).iter().map(|layer| layer.name().to_owned()).collect();
+        arrange(field, &order);
+    }
+    remember_order(s, index, name);
+}
+
+fn arrow(key: String, glyph: &'static rune::Icon, help: &'static str, enabled: bool, c: &Colors) -> El {
+    el().key(key)
+        .size(24.0, 24.0)
+        .center()
+        .radius(radius::ROW)
+        .hover(c.hover)
+        .press(c.active)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("button")
+        .label(help)
+        .help(help)
+        .motion(motion::FAST)
+        .child(icon(glyph, 14.0).color(if enabled { c.ink_muted } else { c.rule }))
+}
+
 pub fn many_field(field: &Field, index: usize, ticked: &[bool], c: &Colors) -> El {
     let name = field.def.name;
     let count = ticked.iter().filter(|on| **on).count();
@@ -78,17 +147,22 @@ pub fn many_field(field: &Field, index: usize, ticked: &[bool], c: &Colors) -> E
         .gap(6.0)
         .items_center()
         .child(quick(format!("arg-{name}-all"), "All", all, c).on_press(move |s: &mut State| set_all(s, index, name, |_| true)))
-        .children(has_copper.then(|| quick(format!("arg-{name}-copper"), "Copper", copper_only, c).on_press(move |s: &mut State| set_all(s, index, name, |value| value.ends_with(".Cu")))))
+        .children((has_copper && !field.movable).then(|| quick(format!("arg-{name}-copper"), "Copper", copper_only, c).on_press(move |s: &mut State| set_all(s, index, name, |value| value.ends_with(".Cu")))))
         .child(quick(format!("arg-{name}-none"), "None", none, c).on_press(move |s: &mut State| set_all(s, index, name, |_| false)))
+        .children(field.movable.then(|| quick(format!("arg-{name}-stackup"), "Stackup order", false, c).on_press(move |s: &mut State| stackup_order(s, index, name))))
         .child(el().grow(1.0))
-        .child(text(format!("{count} of {}", ticked.len())).font(ty::FIGURE).color(if none { c.warning } else { c.ink_muted }));
+        .child(text(format!("{count} of {}", ticked.len())).font(ty::FIGURE).color(if none && !field.movable { c.warning } else { c.ink_muted }));
+    if field.movable {
+        let last = field.picks.len().saturating_sub(1);
+        let rows = field.picks.iter().zip(ticked).enumerate().map(|(i, (pick, on))| {
+            row().items_center().gap(2.0).child(item(format!("arg-{name}-{i}"), &pick.label, pick.color, *on, c).on_press(move |s: &mut State| flip(s, index, name, i)))
+            .child(arrow(format!("arg-{name}-up-{i}"), &glyphs::CHEVRON_UP, "Move up", i > 0, c).on_press(move |s: &mut State| shift(s, index, name, i, true)))
+            .child(arrow(format!("arg-{name}-down-{i}"), &glyphs::CHEVRON_DOWN, "Move down", i < last, c).on_press(move |s: &mut State| shift(s, index, name, i, false)))
+        });
+        return col().role("group").label(field.label).gap(8.0).w_full().child(quick_row).child(col().key(format!("arg-{name}-list")).max_h(196.0).scroll(ScrollSpec { stick_bottom: false }).children(rows));
+    }
     let items = field.picks.iter().zip(ticked).enumerate().map(|(i, (pick, on))| {
-        item(format!("arg-{name}-{i}"), &pick.label, pick.color, *on, c).on_press(move |s: &mut State| {
-            if let Some(Input::Many(ticked)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
-                ticked[i] = !ticked[i];
-            }
-            changed(s, name);
-        })
+        item(format!("arg-{name}-{i}"), &pick.label, pick.color, *on, c).on_press(move |s: &mut State| flip(s, index, name, i))
     });
     col().role("group").label(field.label).gap(8.0).w_full().child(quick_row).child(row().flex_wrap().gap(2.0).children(items))
 }

@@ -34,7 +34,7 @@ const DRILL_JOB: JobSpec = JobSpec {
     args: &DRILL_ARGS,
     output: "Output folder",
     output_note: "Absolute, or relative to the board file. Created when it does not exist.",
-    default_output: output_directory,
+    default_output: super::plot_board::output_directory,
     notice,
     run: Runner::Worker(run_drill),
     opens: false,
@@ -46,6 +46,7 @@ const DRILL_JOB: JobSpec = JobSpec {
     preview: drill_preview,
     suffix: |_| None,
     asks_before_replacing: None,
+    extras: None,
 };
 
 const DRILL: ExportSpec = ExportSpec {
@@ -110,6 +111,7 @@ const POS_JOB: JobSpec = JobSpec {
     preview: position_preview,
     suffix: |_| None,
     asks_before_replacing: None,
+    extras: None,
 };
 
 const POSITION: ExportSpec = ExportSpec {

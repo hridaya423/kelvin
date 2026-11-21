@@ -13,6 +13,15 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 14:45 Speed items split from their parents (rule 28 g; ledger text only)
+
+- `Select item(s)` (04-actions-common.md): item 5 (click frame, 12.7 to 27.7 ms against 8.33 ms) is now the row `Select item(s): click frame time` (L) directly below.
+- `Rendering abstraction` (13-core.md): items 1 (GPU culling, L) and 2 (level of detail, M) are now the rows `Rendering: GPU culling for the UHD 770` and `Rendering: level of detail for the whole-board view` directly below; the remainder list is renumbered 1 to 5. Item 5 (present mode, Rune) stays with its size [S] and is not a speed item.
+- `Board painter`: item 3 (`BoardScene::build` 2.5 to 3.2 s on jetson-agx-thor-baseboard, L) is now the row `Board painter: scene build time` directly below. Item 1 (thin lines, [M], not a speed item) stays; its criterion is a comparison by stroke width with the layers judged by eye.
+- Each parent note ends its remainder with `Moved, nothing dropped`. The four new rows are `partial` with the measured numbers; the GPU that sets the target is with the user (rule 28 j), so I start no work on them.
+- `Rows that cannot close` rewritten (Select item(s) and Board painter leave it).
+- Gate: `cargo xtask parity 2026-11-21` ran; rows 359 → 148 of Core libraries (three rows added: 145 → 148); Select item(s) is in Actions: shared framework.
+
 ### 2026-11-21 14:20 Track & Via footer, Tool framework gates (orders of 13:34 and 14:07)
 
 - Footer of `Track & Via Properties`: "No changes." until a field differs, then the count of items that OK changes. Cause: `set_track_via_properties` recorded every selected item (as KiCad's commit does). `Commit::record_changes_only` (new, set by this command only) makes `modify` record an item only when its value differs. A general change in the preview diff failed the pinned test `annotation_records_every_symbol_as_kicad_and_counts_the_changed_ones`, so I reverted it. Tests: app `the_footer_says_no_changes_until_a_field_differs_and_then_counts_only_the_items_ok_changes` (replaces the test of the selected-items count), engine `a_preview_lists_an_item_as_modified_only_when_its_value_differs_from_before`. The row keeps the mark of rule 14.
@@ -678,14 +687,14 @@ Needs of other lanes, and decisions to check.
 
 ## Rows that cannot close
 
-One line each: row, cause, proposed closing criterion. I do not close these rows myself.
+One line each: row, cause, proposed closing criterion. I do not close these rows myself. Rewritten 2026-11-21 after the relay's rulings of 13:55 (rule 28 g, j).
 
-- `Select item(s)` (L): speed target on this GPU. The click frame on jetson is 12.7 to 27.7 ms against 8.33 ms. Criterion: the frame is under 8.33 ms on the RTX 4070 Ti and the UHD 770 value is recorded as a measured limit, or the orchestrator sets the target for the UHD 770.
-- `Rendering abstraction` (XL): speed target on this GPU (items 1 and 2, UHD 770 at about 17 ms for the whole board) and Rune outside this repository (item 7, present mode `AutoVsync`). Criterion: 120 fps on the RTX 4070 Ti is met now; the row closes when the UHD 770 target is met by culling and level of detail, or the orchestrator waives the target for the integrated GPU; the present mode needs a Rune change that the orchestrator decides.
-- `Board painter` (XL): speed target (`BoardScene::build` 2.5 to 3.2 s on jetson-agx-thor-baseboard) and the oracle by eye (47 of 210 thin-line layers fail on IoU only). Criterion: a build time target set by the orchestrator, and a comparison by stroke width for thin-line layers instead of IoU.
-- `Application settings JSON` (L): the input corpus lacks legacy settings files (item 1, migrations). Criterion: the corpus gets one legacy file per settings class and version, written by an older `kicad-cli`, or the orchestrator waives the migrations.
-- `Tool framework` (XL): item 1 needs user key bindings in the shell (the Hotkeys page of the preferences); item 2 needs key-up state and a repeat flag in Rune's `KeyEvent` (Rune is outside this repository). Criterion: the Hotkeys page row is done and wires the user bindings into `Keymap`, and Rune carries the key-up state; or the orchestrator waives the two wires and closes the row on the ported functions and their tests.
+- `Rendering abstraction` (XL): item 5, the present mode `AutoVsync`, is a Rune change outside this repository (a function of the window, not a speed item). Criterion: Rune offers a present-mode setting and Kelvin sets it; or the orchestrator waives the item.
+- `Application settings JSON` (L): the input corpus lacks legacy settings files (item 1, migrations). Criterion: the corpus gets one legacy file per settings class and version, written by an older `kicad-cli`, or the orchestrator waives item 1.
 - `Common settings` (L): item 4, icon scaling for fonts, is GTK only: no effect on Windows and macOS. Criterion: the row closes with that item marked not applicable on this platform.
+- `Tool framework` (XL): item 1 needs user key bindings in the shell (the Hotkeys page of the preferences); item 2 needs key-up state and a repeat flag in Rune's `KeyEvent` (Rune is outside this repository). Criterion: the Hotkeys page row is done and wires the user bindings into `Keymap`, and Rune carries the key-up state; or the orchestrator waives the two wires and closes the row on the ported functions and their tests.
+
+Speed rows, with the user (rule 28 j: the GPU of the target): `Select item(s): click frame time`, `Rendering: GPU culling for the UHD 770`, `Rendering: level of detail for the whole-board view`, `Board painter: scene build time`. Split from their parents on 2026-11-21; the parents close on function. No work on them until the answer.
 
 ## Polish phase
 

@@ -234,6 +234,20 @@ passed; plot-2 slice, head `bf000b86`.
 
 Newest first.
 
+### 2026-11-21 03:55: state (model `claude-sonnet-5-5`)
+
+What the uncommitted files are (all in `crates/app`, none built yet; commit follows the first green `cargo build --bin kelvin-app`):
+
+- Async output jobs. `shell/palette/form.rs`: `Runner::{Now, Worker}`, `Task`, `Running` (a job runs on a worker thread; the form shows "Working" and polls). `form_export.rs`: `poll`, `conclude`, the worker spawn (inline under test and headless). `bom.rs`, `import.rs`, `plot.rs`: `Runner::Now`. This answers section 1 of `docs/design-bar.md` (work over 100 ms leaves the interface thread). Open: no cancel (the files of a stopped dialog are still written; the footer says so).
+- Output dialogs: `shell/plot_board.rs` (Plot), `fab_board.rs` (Generate Drill Files, Generate Placement Files), `board_files.rs` (Export IPC-2581, Export ODB++, Export 3D Model), `netlist.rs` (Export Netlist), `job_run.rs`, `palette/form_many.rs` (layer list with All, Copper, None). Scenes: `plot-board`, `plot-board-pdf`, `plot-board-none`, `drill-files`, `drill-files-gerber`, `placement-files` (judged, `D:/kelvin/snaps/output/`), and new unjudged `export-ipc2581`, `export-odb`, `export-3d-model`, `export-netlist`, `manager-jobset`.
+- Jobset editor panel: `project_manager/jobset.rs` (open from the tree: Edit Jobs, or Enter on a `.kicad_jobset`; add, order, remove jobs, save, Run all, Generate per destination), `jobs.rs` (`start` with an optional destination).
+- Test: `the_fab_forms_write_...` and `the_jobset_panel_adds_orders_removes_and_saves_...` in `dialog_tests.rs`.
+- Engine patch, held outside the tree until the gates stop (`C:/kelvin-build/tmp-output/hold/engine_todo.patch`): removes the four `todo!` of the plot code (target on silk or mask, DNP cross-out without a courtyard, footprint hatch guard, library footprint off the origin).
+
+Gate numbers on head `0f6ec808` (debug build, merge of `dev` `711bce76`... as of 22:56 `dev`): `cargo te` 1,721 passed, 0 failed; `cargo ti` and `cargo to` 0 failed (297 in `to`); `cargo test -p kelvin-app` 226 passed. `fp-svg-compare` 3,525 equal, 0 different. `sch-roundtrip` 689 identical, 0 different, 0 error. `pcb-roundtrip` 602 identical, 47 equal to the `kicad-cli` re-save only, 3 rejected by both, 0 different, 0 error. `cli-jobs-compare` `jobset` 76 equal, 4 equal apart from the violation order, 0 different; `sch export` 351 equal (bom 104, dxf 39, netlist 52, pdf 39, ps 39, python-bom 39, svg 39); `pcb export` 240 equal (drill 23, dxf 33, gencad 23, gerbers 23, ipcd356 23, pdf 23, pos 23, ps 23, stats 23, svg 23). `fab-export-compare` drill 581, pos 269, ipcd356 46, gencad 90, stats 91, ipc2581 133, odb 132 equal, 0 different (KiCad failed: 3 ipc2581 on jetson, 3 odb on tinytapeout). `plot-compare`: svg default 433 equal; ps default 380; dxf default 380; pdf default 147; svg, ps, dxf nosheet 152 each. Still running or queued: `plot-compare` pdf nosheet and the svg variants, `sym-compare`, `board-plot-compare` (it passed 54 cases before it was stopped twice, no difference; jetson takes 100 s a case).
+
+Remains: build and commit the app work; merge `dev`; judge the new scenes; the engine patch plus a fixture for each of its cases; the ledger rows of the six L plot rows after `board-plot-compare`; print, image converter, job option dialogs.
+
 ### 2026-11-20 22:25: IDF `.idf` models, CFF and embedded fonts (model `claude-sonnet-5-5`)
 
 Tested head `9b22519c` (merge of `dev` `544cf9f1`): `cargo te` 1,699 passed, 0 failed; `cargo ti` 100 passed; `cargo to` 284 passed; `cargo xtask comments` 0 forbidden in 0 files. Tag `ok/output` is set at this head.

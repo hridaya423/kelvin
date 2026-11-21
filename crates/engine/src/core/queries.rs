@@ -479,6 +479,8 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NETS,
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
+    super::pcb_select_unconnected::SELECT_UNCONNECTED,
+    super::pcb_select_unconnected::GRAB_UNCONNECTED,
     super::pcb_net_inspector::NET_INSPECTOR,
     super::setup::SETUP_QUERY,
     super::setup::REPORT,

@@ -27,6 +27,7 @@ mod pcb_property;
 mod pcb_filter_selection;
 mod pcb_select;
 mod pcb_select_point;
+mod pcb_select_unconnected;
 mod pcb_corner;
 mod pcb_embedded;
 mod pcb_origin;
@@ -206,6 +207,8 @@ mod pcb_find_tests;
 mod pcb_reannotate_tests;
 #[cfg(test)]
 mod pcb_select_point_tests;
+#[cfg(test)]
+mod pcb_select_unconnected_tests;
 #[cfg(test)]
 mod pcb_corner_tests;
 #[cfg(test)]

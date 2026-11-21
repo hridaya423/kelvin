@@ -68,7 +68,15 @@ pub enum ItemAction {
 
 impl ItemAction {
     pub fn is_properties_dialog(self) -> bool {
-        !matches!(self, ItemAction::UpdateFromLibrary | ItemAction::Change | ItemAction::SimulationModel)
+        matches!(
+            self,
+            ItemAction::ZoneProperties
+                | ItemAction::FootprintProperties
+                | ItemAction::RuleAreaProperties
+                | ItemAction::PadProperties
+                | ItemAction::TableProperties
+                | ItemAction::TrackViaProperties
+        )
     }
 
     pub fn label(self) -> &'static str {

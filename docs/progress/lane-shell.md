@@ -13,6 +13,19 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 12:30 Build directory pruned (orchestrator order of 12:20)
+
+- `C:/kelvin-build/target-shell`: 11,884 MB (`du -sm`) before, 5,813 MB after; drive C 45 GB free after. Kept the 2 newest variants of each crate in `debug/deps` and `debug/incremental` (11.2 GB of files removed, by Python `os.remove` and `shutil.rmtree` with absolute paths). `C:/kelvin-build/tmp-shell`: 885 MB (`du -sm`) before, 2 MB after (kept `pp2` and three small scripts). The orchestrator measured 22 GB and 1.7 GB; `du` in my shell gives the smaller numbers (NTFS compression on).
+
+### 2026-11-21 Track & Via Properties: the three items of the 11:36 review
+
+- Layer names: done in the slice below (all layer rows and the Edit layer choice).
+- Count: the net step of the command wrote the dialog's net into the 40 tracks that touch a track although they had it already. It now skips every track that has the net. An unedited dialog changes the selection only (one track: "1 changed", one via: "1 changed \u00b7 via").
+- Refusal text: the dialog shows "Choose Change nets or Leave nets at Pads on the old net." and "Choose Apply anyway at If the net shorts other nets." The command keeps the argument words for agents; `dialogs::refusal_words` maps them for the dialog.
+- `ItemAction::is_properties_dialog` is now a positive list (the six properties dialogs), as the orchestrator asked.
+- Gates: `cargo te` 1,991 passed, 3 ignored; `cargo ti` all ok (a first `ti` failed in `font_oracle` because an earlier background `cargo ti` of mine ran at the same time in the same build directory; alone it passes); `cargo to` 361 app tests ok; `cargo xtask comments` 0 forbidden; `cargo xtask parity 2026-11-21` ran. New tests: `a_dialog_that_opens_and_closes_with_ok_changes_only_the_selected_items`; extended: the engine net-change test and `a_net_change_names_what_it_shorts_and_the_two_choices_let_it_through`. Snapshots judged: `D:/kelvin/snaps/padstack/via-properties.png`, `track-net-change.png`.
+- Row `Track & Via Properties`: list empty, READY FOR CONFIRMATION (rule 14) again.
+
 ### 2026-11-21 Track & Via Properties: the board's own layer names
 
 - The Edit layer choice, the Start and End layer rows, the track Layer row and the backdrill layer rows show `board.layer_name` (KiCad `board->GetLayerName`). The dialog keeps the list of copper names in the hidden `copper` row and turns each name back into the layer id before it calls the command. The engine property setter (`item_properties.rs` `choices`) still accepts only standard names; I did not change it (see For the orchestrator).

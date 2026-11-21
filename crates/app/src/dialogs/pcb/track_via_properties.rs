@@ -352,6 +352,18 @@ fn args(values: &Values, form: &Form) -> Values {
     args
 }
 
+pub fn refusal_words(message: &str) -> String {
+    for (cut, advice) in [
+        (" Pass shorting_nets", "Choose Apply anyway at If the net shorts other nets."),
+        (" Pass connected_pads", "Choose Change nets or Leave nets at Pads on the old net."),
+    ] {
+        if let Some((reason, _)) = message.split_once(cut) {
+            return format!("{reason} {advice}");
+        }
+    }
+    message.to_owned()
+}
+
 fn standard_layer_name(copper: &str, label: &str) -> Option<String> {
     let names: Vec<&str> = copper.split(',').collect();
     let at = names.iter().position(|name| *name == label)?;

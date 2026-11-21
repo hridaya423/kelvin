@@ -42,15 +42,14 @@ impl Viewer3dGpu {
         viewer.camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
         viewer.gizmo.set_viewport(0, 0, size.0 as i32, size.1 as i32);
         if viewer.cfg.render_engine != 0 {
-            if let Some(input) = &built.raytrace {
-                viewer.tracing.advance(input, &viewer.camera, [size.0, size.1], viewer.generation, waker);
-                if let Some(picture) = &viewer.tracing.picture {
-                    gpu.canvas.show_picture(device, queue, &picture.rgba, (picture.size[0], picture.size[1]));
-                    return;
-                }
+            viewer.tracing.advance(&built.raytrace, &viewer.camera, [size.0, size.1], viewer.generation, waker);
+            if let Some(picture) = &viewer.tracing.picture {
+                gpu.canvas.show_picture(device, queue, &picture.rgba, (picture.size[0], picture.size[1]));
+                return;
             }
         }
-        gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &viewer.camera, &viewer.gizmo, size);
+        let highlighted = viewer.highlighted_footprints(built, &f.rt.state.selected);
+        gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &viewer.camera, &viewer.gizmo, &highlighted, size);
     }
 
     pub fn composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, site: &EffectSite<'_>) -> bool {

@@ -19,7 +19,7 @@ mod hierarchy;
 mod history;
 mod hud;
 pub(crate) mod icons;
-mod inspector;
+pub(crate) mod inspector;
 pub mod keymap;
 mod layers_panel;
 #[cfg(test)]
@@ -1392,6 +1392,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(crate::preferences::picker_overlay(s))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2184,6 +2185,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
     ("preferences-search", crate::preferences::scenes::search),
+    ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
+    ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),
+    ("preferences-3d-raytracing", crate::preferences::scenes::viewer3d_raytracing),
+    ("preferences-3d-lights", crate::preferences::scenes::viewer3d_lights),
+    ("preferences-3d-swatch", crate::preferences::scenes::viewer3d_swatch),
     ("symbol-libraries", crate::library_tables::scenes::symbols),
     ("symbol-libraries-project", crate::library_tables::scenes::project),
     ("symbol-libraries-error", crate::library_tables::scenes::error),

@@ -17,6 +17,7 @@ use super::post_shader::PostShaderSsao;
 use super::ray::Ray;
 use super::scene::RaytraceScene;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
+use kelvin_engine::pcb::model3d::viewer::board_item_ref::BoardItemRef;
 use crate::model3d::camera::{ProjectionType, TrackBall};
 use crate::model3d::glm::{add, dot, normalize, scale, sub, Vec3};
 use crate::model3d::raytrace_buffer::real_buffer;
@@ -525,7 +526,7 @@ pub fn render_picture(scene: &RaytraceScene, camera: &TrackBall, settings: &Trac
     Some(TracedPicture { size: real_size, offset, rgba })
 }
 
-pub fn intersect_board_item(scene: &RaytraceScene, ray: &Ray) -> Option<usize> {
+pub fn intersect_board_item(scene: &RaytraceScene, ray: &Ray) -> Option<BoardItemRef> {
     let mut hit_info = HitInfo { t_hit: f32::INFINITY, ..HitInfo::default() };
     if scene.accelerator.intersect(&scene.container.objects, ray, &mut hit_info) {
         return hit_info.hit_object.and_then(|index| scene.container.objects[index].board_item);

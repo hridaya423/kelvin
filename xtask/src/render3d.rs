@@ -15,12 +15,19 @@ const PRESETS: [(&str, &[&str]); 3] = [("Blue mask", &[]), ("Bare copper", &[]),
 
 const PRESET_SIDES: [&str; 2] = ["top", "bottom"];
 
+const QUALITY_PICTURES: [(&str, &[&str]); 3] = [
+    ("high-top", &["--quality", "high"]),
+    ("high-bottom", &["--quality", "high", "--side", "bottom"]),
+    ("high-iso", &["--quality", "high", "--perspective", "--rotate", "-45,0,45"]),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Gate {
     Plain,
     Models,
     Step,
     Presets,
+    Quality,
 }
 
 const FIXTURE_BOARDS: &[&str] = &["idf/idf.kicad_pcb", "items/items.kicad_pcb", "backdrill/backdrill.kicad_pcb", "machining/machining.kicad_pcb"];
@@ -189,6 +196,7 @@ fn with_preset_settings(oracle: &Path, args: &[&str]) -> Option<ExitCode> {
 fn pictures_of(gate: Gate) -> Vec<(String, Vec<&'static str>)> {
     match gate {
         Gate::Plain | Gate::Models | Gate::Step => SIDES.iter().map(|&side| (side.to_owned(), vec!["--side", side])).collect(),
+        Gate::Quality => QUALITY_PICTURES.iter().map(|&(name, options)| (name.to_owned(), options.to_vec())).collect(),
         Gate::Presets => PRESETS
             .iter()
             .flat_map(|&(preset, flags)| {
@@ -207,9 +215,10 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
         Gate::Step => ("render3d-compare-step", "3d-render-step", STEP_BOARDS.to_vec(), Models::Library),
         Gate::Plain => ("render3d-compare", "3d-render", BOARDS.to_vec(), Models::None),
         Gate::Presets => ("render3d-compare-presets", "3d-render-presets", PRESET_BOARDS.to_vec(), Models::None),
+        Gate::Quality => ("render3d-compare-quality", "3d-render-quality", [MODEL_BOARDS, FIXTURE_BOARDS].concat(), Models::Project),
     };
-    let models = gate == Gate::Models || gate == Gate::Step;
-    let dropping = gate == Gate::Models;
+    let models = matches!(gate, Gate::Models | Gate::Step | Gate::Quality);
+    let dropping = matches!(gate, Gate::Models | Gate::Quality);
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
     if gate == Gate::Presets {
         let args: Vec<&str> = [command].into_iter().chain(filter).collect();

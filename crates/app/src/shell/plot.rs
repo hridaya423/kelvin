@@ -16,7 +16,7 @@ use super::{State, View};
 
 const IU_PER_MM: f64 = 10_000.0;
 
-const ARGS: [ArgDef; 13] = [
+const ARGS: [ArgDef; 14] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["pdf", "svg", "dxf", "post"]).default("\"pdf\""),
     ArgDef::new("plot_all", ArgKind::Bool, "").default("true"),
     ArgDef::new("plot_drawing_sheet", ArgKind::Bool, "").default("true"),
@@ -30,6 +30,7 @@ const ARGS: [ArgDef; 13] = [
     ArgDef::new("pdf_property_popups", ArgKind::Bool, "").default("true"),
     ArgDef::new("pdf_hierarchical_links", ArgKind::Bool, "").default("true"),
     ArgDef::new("pdf_metadata", ArgKind::Bool, "").default("true"),
+    ArgDef::new("pdf_open_after_plot", ArgKind::Bool, "").default("false"),
 ];
 
 const JOB: JobSpec = JobSpec {
@@ -73,6 +74,7 @@ const SPEC: ExportSpec = ExportSpec {
         ("pdf_property_popups", "Generate property popups"),
         ("pdf_hierarchical_links", "Generate clickable links for hierarchical elements"),
         ("pdf_metadata", "Generate metadata from AUTHOR and SUBJECT variables"),
+        ("pdf_open_after_plot", "Open file after plot"),
     ],
     choices: &[("format", &["PDF", "SVG", "DXF", "PostScript"]), ("page_size", &["Each sheet's size", "A4", "A"]), ("dxf_units", &["Inches", "Millimeters"])],
 };
@@ -145,7 +147,18 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, 
     let output = if plot_format == SchPlotFormat::Pdf { directory.join(root.with_extension("pdf").file_name().unwrap_or_default()) } else { directory.to_path_buf() };
     job.base.output_path = output.to_string_lossy().into_owned();
     let units = if args["dxf_units"].as_str() == Some("mm") { DxfUnits::Mm } else { DxfUnits::Inch };
-    run_export_in(&job, units).map_err(|error| error.to_string())
+    let written = run_export_in(&job, units).map_err(|error| error.to_string())?;
+    if let Some(file) = file_to_open(args, &written.0)
+        && !cfg!(test)
+    {
+        crate::project_manager::files::launch(&file);
+    }
+    Ok(written)
+}
+
+fn file_to_open(args: &Value, written: &[String]) -> Option<PathBuf> {
+    let opens = args["format"].as_str().unwrap_or("pdf") == "pdf" && args["pdf_open_after_plot"].as_bool() == Some(true);
+    opens.then(|| written.first().map(PathBuf::from)).flatten()
 }
 
 impl State {
@@ -182,5 +195,21 @@ pub mod scenes {
             form.choose("format", "svg");
         }
         super::super::palette::form::check(s);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_to_open;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    #[test]
+    fn the_written_pdf_opens_only_when_the_pdf_is_the_format_and_the_box_is_ticked() {
+        let written = vec!["out/project.pdf".to_owned()];
+        assert_eq!(file_to_open(&json!({ "format": "pdf", "pdf_open_after_plot": true }), &written), Some(PathBuf::from("out/project.pdf")));
+        assert_eq!(file_to_open(&json!({ "format": "pdf", "pdf_open_after_plot": false }), &written), None);
+        assert_eq!(file_to_open(&json!({ "format": "svg", "pdf_open_after_plot": true }), &written), None);
+        assert_eq!(file_to_open(&json!({ "pdf_open_after_plot": true }), &[]), None);
     }
 }

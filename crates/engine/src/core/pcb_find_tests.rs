@@ -10,6 +10,15 @@ fn hits(engine: &mut super::Engine, args: Value) -> Vec<(String, String)> {
 }
 
 #[test]
+fn find_footprint_matches_the_reference_in_any_case_and_refuses_an_unknown_one() {
+    let mut engine = board("find-footprint", &footprint(""));
+    let found = engine.apply_batch(&[call("board.find_footprint", json!({ "reference": " r1 " }))]).unwrap().output[0].clone();
+    assert_eq!((found["id"].as_str(), found["reference"].as_str()), (Some(super::pcb_tests::FOOTPRINT), Some("R1")));
+    assert!(engine.apply_batch(&[call("board.find_footprint", json!({ "reference": "R9" }))]).is_err());
+    assert!(engine.apply_batch(&[call("board.find_footprint", json!({ "reference": "  " }))]).is_err());
+}
+
+#[test]
 fn find_lists_the_footprint_then_the_board_text_in_kicads_order_and_honors_the_search_options() {
     let mut engine = board("find", &format!("{}\n{NOTE}", footprint("")));
     let undoable = engine.can_undo();

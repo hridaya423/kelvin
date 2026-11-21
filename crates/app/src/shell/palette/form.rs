@@ -441,6 +441,13 @@ impl Form {
                         footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
                         field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.uuid.to_string(), color: None }).collect();
                     }
+                    Picker::References(none) => {
+                        field.pick_empty = none;
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        let mut footprints: Vec<_> = board.into_iter().flat_map(|board| board.footprints.iter()).collect();
+                        footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
+                        field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.reference().to_owned(), color: None }).collect();
+                    }
                     Picker::Generators(none) => {
                         field.pick_empty = none;
                         field.by_label = true;
@@ -1048,6 +1055,7 @@ fn footer(form: &Form, c: &Colors) -> El {
             c.ink_muted,
         ),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
+        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.apply.is_empty()) => (String::new(), c.ink),
         Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),

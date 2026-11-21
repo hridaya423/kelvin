@@ -264,6 +264,11 @@ pub fn start_move(s: &mut State) {
     }
 }
 
+pub fn start_move_at_origin(s: &mut State) {
+    start_move(s);
+    edit::carry_by_origin(s);
+}
+
 pub fn start_symbol_draw(s: &mut State, kind: SymbolDrawKind) {
     symbol_draw::start(s, kind);
 }

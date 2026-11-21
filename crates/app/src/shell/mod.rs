@@ -735,6 +735,10 @@ impl State {
         }
     }
 
+    pub(crate) fn start_move_at_origin(&mut self) {
+        tools::start_move_at_origin(self);
+    }
+
     pub(crate) fn engine_call(&mut self, call: Call) {
         let blocks = call.command.starts_with("design_block.");
         let applied = self.engine_apply(call);
@@ -1110,6 +1114,7 @@ impl State {
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
             Action::FootprintChecker => self.footprint_checker(),
+            Action::GetAndMoveFootprint => crate::dialogs::open(self, &crate::dialogs::pcb::GET_FOOTPRINT),
             Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
             Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
             Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
@@ -1628,6 +1633,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         if let Some(press) = s.palette.form.as_ref().and_then(|form| form.dialog).map(|dialog| dialog.buttons[2].press) {
             press(s);
         }
+    }),
+    ("get-footprint", |s| {
+        s.set_view(View::Board);
+        s.run(Action::GetAndMoveFootprint);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("reference", "R1");
+            form.picker = Some(0);
+        }
+        palette::form::check(s);
     }),
     ("generators-empty", |s| {
         s.set_view(View::Board);

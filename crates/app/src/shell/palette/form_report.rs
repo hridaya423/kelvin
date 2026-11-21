@@ -80,7 +80,14 @@ pub(super) fn report_panel(form: &Form, c: &Colors) -> Option<El> {
                     "warning" => c.warning,
                     _ => c.ink,
                 };
-                text(message.clone()).font(ty::LABEL).color(color).wrap().w_full()
+                let line = text(message.clone()).font(ty::LABEL).color(color).wrap().w_full();
+                match form.targets.iter().find(|(shown, _, _)| shown == message) {
+                    Some((_, at, items)) => {
+                        let (at, items) = (*at, items.clone());
+                        row().key(format!("marker-{message}")).w_full().hover(c.hover).cursor(Cursor::Pointer).focusable(true).role("button").label(message.clone()).child(line).on_press(move |s: &mut State| s.go_to_marker(at, &items))
+                    }
+                    None => line,
+                }
             })
             .collect()
     };

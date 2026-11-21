@@ -1771,3 +1771,43 @@ fn the_board_find_dialog_walks_the_hits_forward_and_back_wraps_and_changes_nothi
     assert_eq!(find_status(&s), "'no such text on the board' not found");
     assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "a search changes nothing");
 }
+
+#[test]
+fn get_and_move_footprint_selects_the_footprint_by_its_reference_in_any_case_and_carries_it() {
+    let Some(mut s) = board() else { return };
+    s.ui.pointer = Some([700.0, 400.0]);
+    s.run(Action::GetAndMoveFootprint);
+    assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog).map(|dialog| dialog.title), Some("Get and Move Footprint"));
+    fill(&mut s, "reference", "u1");
+    press_find(&mut s, 0);
+    let expected = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|footprint| footprint.reference() == "U1").map(|footprint| footprint.uuid).expect("the board has U1");
+    assert!(s.selected.contains(&expected), "the footprint U1 is selected");
+    assert!(s.palette.form.is_none(), "the dialog closes");
+    assert!(super::tools::moving(&s), "the move tool carries the footprint");
+    s.palette.form = None;
+    s.run(Action::GetAndMoveFootprint);
+    fill(&mut s, "reference", "U99");
+    press_find(&mut s, 0);
+    assert!(s.palette.form.is_some(), "an unknown reference keeps the dialog open");
+}
+
+#[test]
+fn a_press_on_a_footprint_checker_marker_selects_its_items_and_brings_its_place_into_view() {
+    let Some(mut s) = schematic() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
+    s.engine_call(kelvin_engine::core::Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+    s.run(Action::FootprintChecker);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    let (message, at, items) = form.targets.first().cloned().expect("a marker row has a place");
+    assert!(form.messages.iter().any(|(_, shown)| *shown == message));
+    assert!(!items.is_empty(), "the shorting marker names its pads");
+    s.set_selection(std::collections::HashSet::new());
+    let canvas = &mut s.canvases[super::FOOTPRINT];
+    canvas.center = [at[0] as f64 + 40_000_000.0, at[1] as f64 + 40_000_000.0];
+    s.go_to_marker(at, &items);
+    assert!(items.iter().filter_map(|id| Kiid::parse(id)).all(|id| s.selected.contains(&id)), "the items of the marker are selected");
+    let center = s.canvases[super::FOOTPRINT].center;
+    assert!((center[0] - at[0] as f64).abs() < 40_000_000.0 && (center[1] - at[1] as f64).abs() < 40_000_000.0, "the view moved toward the marker: {center:?} for {at:?}");
+}

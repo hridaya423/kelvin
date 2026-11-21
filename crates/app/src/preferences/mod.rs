@@ -32,9 +32,9 @@ pub struct Preferences {
     pub common: JsonSettings<CommonSettings>,
     pub pcbnew: JsonSettings<PcbnewSettings>,
     pub eeschema: JsonSettings<EeschemaSettings>,
-    pub symbol_editor: JsonSettings<SymbolEditorSettings>,
     pub viewer3d: JsonSettings<Eda3dViewerSettings>,
     pub changed_viewer3d: Vec<&'static str>,
+    pub symbol_editor: JsonSettings<SymbolEditorSettings>,
     pub touched: [bool; 5],
     pub edits: Vec<Vec<TextEdit>>,
     pub filter: TextEdit,
@@ -71,8 +71,8 @@ impl Preferences {
             File::Common => self.common.doc.get_json(path),
             File::Pcbnew => self.pcbnew.doc.get_json(path),
             File::Eeschema => self.eeschema.doc.get_json(path),
-            File::SymbolEditor => self.symbol_editor.doc.get_json(path),
             File::Viewer3d => self.viewer3d.doc.get_json(path),
+            File::SymbolEditor => self.symbol_editor.doc.get_json(path),
         }
     }
 
@@ -90,16 +90,16 @@ impl Preferences {
                 self.eeschema.doc.set(path, value);
                 self.eeschema.load();
             }
-            File::SymbolEditor => {
-                self.symbol_editor.doc.set(path, value);
-                self.symbol_editor.load();
-            }
             File::Viewer3d => {
                 self.viewer3d.doc.set(path, value);
                 self.viewer3d.load();
                 if !self.changed_viewer3d.contains(&path) {
                     self.changed_viewer3d.push(path);
                 }
+            }
+            File::SymbolEditor => {
+                self.symbol_editor.doc.set(path, value);
+                self.symbol_editor.load();
             }
         }
         self.touched[file as usize] = true;
@@ -186,9 +186,9 @@ impl State {
             common: loaded(new_common_settings),
             pcbnew: loaded(new_pcbnew_settings),
             eeschema: loaded(new_eeschema_settings),
-            symbol_editor: loaded(new_symbol_editor_settings),
             viewer3d: self.viewer3d_for_preferences(),
             changed_viewer3d: Vec::new(),
+            symbol_editor: loaded(new_symbol_editor_settings),
             touched: [false; 5],
             edits: Vec::new(),
             filter: TextEdit::new(""),

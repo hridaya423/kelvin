@@ -96,6 +96,12 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
     }));
 }
 
+pub fn carry_by_origin(s: &mut State) {
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.grip = V2::ZERO;
+    }
+}
+
 impl Move {
     pub fn keeps_connections(&self) -> bool {
         self.keep_connections

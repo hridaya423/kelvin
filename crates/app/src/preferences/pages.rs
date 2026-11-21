@@ -209,7 +209,6 @@ static SYM_EDITING: [Row; 11] = [
     Row::Check("Drag pins along with edges of rectangle", "drag_pins_along_with_edges"),
 ];
 
-
 static VIEWER3D_GENERAL: [Row; 10] = [
     Row::Group("Render Options"),
     Row::Check("Clip silkscreen at via annuli", "render.clip_silk_on_via_annulus"),

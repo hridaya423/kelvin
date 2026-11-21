@@ -12,7 +12,7 @@ impl State {
     pub(crate) fn simulator_plot_png(&self) -> Option<Vec<u8>> {
         let simulator = self.simulator.as_ref()?;
         let run = simulator.run.as_ref().filter(|run| !run.traces.is_empty())?;
-        Some(image::png(&self.theme.c, run, simulator.shown_look(), simulator.cursors))
+        Some(image::png(&self.theme.c, run, simulator.shown_look(), &simulator.cursors))
     }
 
     fn export_directory(&self) -> Option<PathBuf> {

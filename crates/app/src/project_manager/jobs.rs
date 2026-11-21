@@ -14,11 +14,20 @@ pub struct Run {
 }
 
 pub fn run(s: &mut State, jobset: &Path) {
+    start(s, jobset, None);
+}
+
+pub fn start(s: &mut State, jobset: &Path, destination: Option<&str>) {
     let Some(project) = s.manager.project().map(Path::to_path_buf) else { return };
     if s.manager.jobs.is_some() {
         return;
     }
-    let words: Vec<String> = ["kicad-cli".to_owned(), "jobset".to_owned(), "run".to_owned(), "-f".to_owned(), jobset.to_string_lossy().into_owned(), project.to_string_lossy().into_owned()].into();
+    let mut words: Vec<String> = ["kicad-cli", "jobset", "run", "-f"].map(str::to_owned).into();
+    words.push(jobset.to_string_lossy().into_owned());
+    if let Some(destination) = destination {
+        words.extend(["--output".to_owned(), destination.to_owned()]);
+    }
+    words.push(project.to_string_lossy().into_owned());
     let (send, done) = channel();
     s.manager.jobs = Some(Run { jobset: jobset.to_path_buf(), done });
     s.toast("Run Jobs", format!("Running {}.", name(jobset)), false);

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
+use kelvin_engine::core::{ArgDef, ArgKind, Call, DocId, Engine};
 use kelvin_engine::jobs::{Export3dFormat, ExportPcb3d, Job, MillimetresInFile};
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::pcb::board::Board;
@@ -14,7 +14,7 @@ use kelvin_engine::pcb::footprint_bbox::{BoardVisibility, compute_bounding_box};
 use serde_json::{Value, json};
 
 use super::keymap::Action;
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, no_preview};
 use super::State;
 
 const FORMATS: [(&str, &str, Export3dFormat); 9] = [
@@ -74,7 +74,7 @@ const JOB: JobSpec = JobSpec {
     output_note: "",
     default_output,
     notice,
-    run,
+    run: Runner::Now(run),
     opens: false,
     report: "Export log",
     options,
@@ -83,6 +83,7 @@ const JOB: JobSpec = JobSpec {
     placeholder: "Path of the file to write",
     suffix,
     asks_before_replacing: Some("overwrite"),
+    preview: no_preview,
 };
 
 const SPEC: ExportSpec = ExportSpec {
@@ -184,7 +185,7 @@ fn outline_error(board: &Board, tolerance: f64) -> Option<String> {
 }
 
 fn choice(arg: &'static str, values: &[&str], chosen: usize) -> JobOption {
-    JobOption { arg, values: values.iter().map(|value| (*value).to_owned()).collect(), chosen: Some(chosen), follows: Vec::new() }
+    JobOption { arg, values: values.iter().map(|value| (*value).to_owned()).collect(), chosen: Some(chosen), follows: Vec::new(), ticked: None }
 }
 
 fn options(engine: &Engine) -> Vec<JobOption> {
@@ -193,7 +194,7 @@ fn options(engine: &Engine) -> Vec<JobOption> {
     let variants = engine.design().board.as_ref().map(|_| engine.design().pcb().get_variant_names_for_ui()).unwrap_or_default();
     vec![
         choice("format", &formats, 0),
-        JobOption { arg: "variant", values: variants, chosen: Some(0), follows: Vec::new() },
+        JobOption { arg: "variant", values: variants, chosen: Some(0), follows: Vec::new(), ticked: None },
         choice("component_mode", &[ALL_COMPONENTS, ONLY_SELECTED, FILTERED], 0),
         choice("origin", &ORIGINS, 0),
         choice("tolerance", &tolerances, 0),
@@ -320,6 +321,16 @@ impl State {
         };
         self.ui.palette_open = true;
         self.palette.form = Some(form);
+    }
+
+    pub(super) fn collect_3d_models(&mut self) {
+        match self.engine_apply(Call { command: "board.collect_3d_models".into(), args: json!({}) }) {
+            Ok(_) => {
+                let message = self.last_output["message"].as_str().unwrap_or("No 3D model file was found to embed.").to_owned();
+                self.toast("Embed 3D Models", message, true);
+            }
+            Err(message) => self.toast("Embed 3D Models", message, false),
+        }
     }
 }
 

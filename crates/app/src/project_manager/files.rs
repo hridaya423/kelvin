@@ -36,11 +36,13 @@ const WATCH_INTERVAL: f64 = 1.0;
 
 impl Files {
     pub fn load(project: &Path) -> Files {
+        let project = std::path::absolute(project).unwrap_or_else(|_| project.to_path_buf());
+        let show_all_schematics = in_git_repository(&project);
         let mut files = Files {
-            project: project.to_path_buf(),
+            project,
             root: String::new(),
             exists: false,
-            show_all_schematics: in_git_repository(project),
+            show_all_schematics,
             open: HashSet::new(),
             rows: Vec::new(),
             selected: Vec::new(),
@@ -185,6 +187,7 @@ pub fn activate(s: &mut State, path: &Path) {
         FileKind::SexprSchematic | FileKind::LegacySchematic if own => show(s, Action::ViewSchematic),
         FileKind::SexprPcb | FileKind::LegacyPcb if own => show(s, Action::ViewBoard),
         FileKind::SexprSchematic | FileKind::SexprPcb => super::open(s, &path, false),
+        FileKind::JobsetFile => super::jobset::open(s, &path),
         _ => launch(&path),
     }
 }

@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/dialogs/panel_display_options.cpp, common/dialogs/panel_gal_options.cpp, pcbnew/dialogs/panel_pcbnew_display_origin.cpp, common/dialogs/panel_plugin_settings.cpp, common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp, eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_sym_display_options.cpp, eeschema/dialogs/panel_sym_editing_options.cpp, 3d-viewer/dialogs/panel_3D_display_options.cpp, 3d-viewer/dialogs/panel_3D_opengl_options.cpp and 3d-viewer/dialogs/panel_3D_raytracing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
+// Port of KiCad 10.0.8 pcbnew/dialogs/panel_display_options.cpp, common/dialogs/panel_gal_options.cpp, pcbnew/dialogs/panel_pcbnew_display_origin.cpp, common/dialogs/panel_plugin_settings.cpp, common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp, eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_simulator_preferences.cpp, eeschema/dialogs/panel_sym_display_options.cpp, eeschema/dialogs/panel_sym_editing_options.cpp, 3d-viewer/dialogs/panel_3D_display_options.cpp, 3d-viewer/dialogs/panel_3D_opengl_options.cpp and 3d-viewer/dialogs/panel_3D_raytracing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum File {
@@ -7,6 +7,7 @@ pub enum File {
     Eeschema,
     SymbolEditor,
     Viewer3d,
+    Gerbview,
 }
 
 pub type Options = &'static [(i64, &'static str)];
@@ -271,6 +272,38 @@ static PCB_ORIGIN: [Row; 5] = [
     Row::Check("Y axis increases up", "pcb_display.origin_invert_y_axis"),
 ];
 
+const SIM_VERTICAL: Options = &[(0, "No action"), (1, "Pan left/right"), (2, "Pan right/left"), (3, "Pan up/down"), (4, "Zoom"), (5, "Zoom horizontally"), (6, "Zoom vertically")];
+
+const SIM_HORIZONTAL: Options = &[(0, "No action"), (1, "Pan left/right"), (5, "Zoom horizontally")];
+
+const SIM_MOUSE_DEFAULTS: &[(&str, i64)] = &[
+    ("simulator.mouse_wheel_actions.vertical_unmodified", 4),
+    ("simulator.mouse_wheel_actions.vertical_with_ctrl", 1),
+    ("simulator.mouse_wheel_actions.vertical_with_shift", 3),
+    ("simulator.mouse_wheel_actions.vertical_with_alt", 0),
+    ("simulator.mouse_wheel_actions.horizontal", 0),
+];
+
+const SIM_TRACKPAD_DEFAULTS: &[(&str, i64)] = &[
+    ("simulator.mouse_wheel_actions.vertical_unmodified", 3),
+    ("simulator.mouse_wheel_actions.vertical_with_ctrl", 4),
+    ("simulator.mouse_wheel_actions.vertical_with_shift", 1),
+    ("simulator.mouse_wheel_actions.vertical_with_alt", 0),
+    ("simulator.mouse_wheel_actions.horizontal", 1),
+];
+
+static SIMULATOR: [Row; 9] = [
+    Row::Group("Vertical Touchpad or Scroll Wheel Movement"),
+    Row::Pick("No modifier", "simulator.mouse_wheel_actions.vertical_unmodified", SIM_VERTICAL),
+    Row::Pick("Ctrl", "simulator.mouse_wheel_actions.vertical_with_ctrl", SIM_VERTICAL),
+    Row::Pick("Shift", "simulator.mouse_wheel_actions.vertical_with_shift", SIM_VERTICAL),
+    Row::Pick("Alt", "simulator.mouse_wheel_actions.vertical_with_alt", SIM_VERTICAL),
+    Row::Group("Horizontal Touchpad Movement"),
+    Row::Pick("Any", "simulator.mouse_wheel_actions.horizontal", SIM_HORIZONTAL),
+    Row::Preset("Reset to Mouse Defaults", SIM_MOUSE_DEFAULTS),
+    Row::Preset("Reset to Trackpad Defaults", SIM_TRACKPAD_DEFAULTS),
+];
+
 static PLUGINS: [Row; 4] = [
     Row::Group("KiCad API"),
     Row::Check("Enable KiCad API", "api.enable_server"),
@@ -355,7 +388,27 @@ static VIEWER3D_RAYTRACING: [Row; 45] = [
     whole("Light 8 azimuth", "render.raytrace_lightAzimuth.7", "deg"),
 ];
 
-pub static PAGES: [Page; 13] = [
+const DIGITS: Options = &[(2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6")];
+
+static GERBVIEW_EXCELLON: [Row; 8] = [
+    Row::Group("File Format"),
+    Row::Pick("File units", "excellon_defaults.unit_mm", &[(0, "Inches"), (1, "mm")]),
+    Row::Pick("Zero format", "excellon_defaults.lz_format", &[(0, "No leading zeros (TZ format)"), (1, "No trailing zeros (LZ format)")]),
+    Row::Group("Coordinates Format"),
+    Row::Pick("Format for mm, integer digits", "excellon_defaults.mm_integer_len", DIGITS),
+    Row::Pick("Format for mm, mantissa digits", "excellon_defaults.mm_mantissa_len", DIGITS),
+    Row::Pick("Format for inches, integer digits", "excellon_defaults.inch_integer_len", DIGITS),
+    Row::Pick("Format for inches, mantissa digits", "excellon_defaults.inch_mantissa_len", DIGITS),
+];
+
+static GERBVIEW_DISPLAY: [Row; 4] = [
+    Row::Group("Display Options"),
+    Row::Check("Show D codes", "appearance.show_dcodes"),
+    Row::Check("Show page limits", "appearance.show_page_limit"),
+    ranged_real("Forced opacity", "appearance.mode_opacity_value", "", 0.0, 1.0),
+];
+
+pub static PAGES: [Page; 16] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
@@ -369,6 +422,9 @@ pub static PAGES: [Page; 13] = [
     Page { group: "3D Viewer", title: "Realtime Renderer", file: File::Viewer3d, rows: &VIEWER3D_OPENGL },
     Page { group: "3D Viewer", title: "Raytracing Renderer", file: File::Viewer3d, rows: &VIEWER3D_RAYTRACING },
     Page { group: "Plugins", title: "KiCad API", file: File::Common, rows: &PLUGINS },
+    Page { group: "Gerber Viewer", title: "Excellon Settings", file: File::Gerbview, rows: &GERBVIEW_EXCELLON },
+    Page { group: "Gerber Viewer", title: "Display Options", file: File::Gerbview, rows: &GERBVIEW_DISPLAY },
+    Page { group: "Schematic Editor", title: "Simulator", file: File::Eeschema, rows: &SIMULATOR },
 ];
 
 impl Row {

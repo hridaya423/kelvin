@@ -789,3 +789,8 @@ Answered at 07:14, and done:
 - App: `sim_model_dialog` has a `SimTarget` (instance or library symbol); the button `Edit Simulation Model…` on the Fields tab of Symbol Properties opens it. When the grid holds changes, the button sets a status line that asks for OK first (decision: the editor reads the symbol as the library holds it, so a pending grid edit would be lost or stale). After OK the grid reloads its fields.
 - Tests: engine `the_simulation_model_editor_of_a_library_symbol_reads_its_fields_and_writes_hidden_sim_fields` (passes), app `the_symbol_properties_dialog_edits_the_simulation_model_of_a_library_symbol` (passes). Scene `symbol-properties-sim-model` judged by eye; snapshot in `D:/kelvin/snaps/schematic/`.
 - The row Library Symbol Properties carries the READY mark (rule 14, size L); its remainder is empty.
+
+## 2026-11-21 23:00 Gates and tag after Edit Simulation Model for a library symbol
+
+- Merged `dev` (`eac8bff5`) before the gates (rule 27). `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo te` 2,268 passed, 0 failed, 4 ignored; `cargo ti` and `cargo to` 0 failed (526 app tests passed); `cargo xtask network-check` `0 attempts, guard active` (rule 30).
+- The tag `ok/schematic` is set to the commit of this entry. Next: Text variables (3 [M]).

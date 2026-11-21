@@ -616,3 +616,24 @@ fn a_dragged_footprint_reports_the_footprints_whose_courtyards_it_overlaps() {
     step(&mut engine, "route.cancel", json!({}));
     assert!(engine.route_courtyard_conflicts().unwrap().is_empty());
 }
+
+#[test]
+fn a_dragged_footprint_shows_the_ratsnest_between_its_pad_and_the_rest_of_its_net() {
+    let pad = |index: u32, at: (f64, f64)| {
+        footprint(index, at, &format!("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-00000000050{index}\"))"))
+    };
+    let mut engine = board("route-drag-ratsnest", &format!("{} {}", pad(1, (10.0, 10.0)), pad(2, (30.0, 10.0))));
+    assert!(engine.route_dynamic_ratsnest().is_empty());
+    step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT] }));
+    step(&mut engine, "route.move", json!({ "at": mm(15.0, 20.0) }));
+    let lines = engine.route_dynamic_ratsnest();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let ends = [lines[0].a, lines[0].b];
+    assert!(ends.contains(&V2::new(30_000_000, 10_000_000)) && ends.contains(&V2::new(15_000_000, 20_000_000)), "{ends:?}");
+    step(&mut engine, "route.cancel", json!({}));
+    assert!(engine.route_dynamic_ratsnest().is_empty());
+    let connectivity = engine.design().connectivity().unwrap();
+    assert!(connectivity.local_ratsnest().is_empty());
+    let pad = ItemRef::Pad { footprint: 0, pad: 0 };
+    assert_eq!(connectivity.ratsnest_for_pad(engine.design().pcb(), pad).len(), 1, "the pad is back in the static ratsnest");
+}

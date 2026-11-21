@@ -786,6 +786,9 @@ impl State {
             return;
         }
         let view = self.ui.view.canvas();
+        if self.ui.view == View::Footprint && tools::pad_action(self, a) {
+            return;
+        }
         if self.ui.view == View::Board && (tools::draw_action(self, a) || tools::route_action(self, a)) {
             return;
         }
@@ -2314,6 +2317,22 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-de-morgan", |s| symbol_editor::scene(s, "de-morgan")),
     ("symbol-derived", |s| symbol_editor::scene(s, "derived")),
     ("symbol-many-pins", |s| symbol_editor::scene(s, "many-pins")),
+    ("footprint-pad-place", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "place");
+    }),
+    ("footprint-pad-renumber-dialog", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "dialog");
+    }),
+    ("footprint-pad-renumber", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "renumber");
+    }),
+    ("footprint-pad-edit", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "edit");
+    }),
     ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];
 

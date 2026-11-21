@@ -243,6 +243,10 @@ pub enum Action {
     SymbolEditor,
     EditLibFpInFpEditor,
     RouteSingleTrack,
+    PlacePad,
+    EnumeratePads,
+    ExplodePad,
+    RecombinePad,
     TuneSingleTrack,
     TuneDiffPair,
     TuneDiffPairSkew,
@@ -466,6 +470,8 @@ const ROWS: &[Row] = &[
     Row(Action::GridNext, "common.Control.gridNext", "", "View", Scope::Everywhere, "n"),
     Row(Action::GridPrev, "common.Control.gridPrev", "", "View", Scope::Everywhere, "shift+n"),
     Row(Action::RouteSingleTrack, "pcbnew.InteractiveRouter.SingleTrack", "", "Route", Scope::Board, "x"),
+    Row(Action::PlacePad, "pcbnew.PadTool.placePad", "", "Place", Scope::Board, ""),
+    Row(Action::EnumeratePads, "pcbnew.PadTool.enumeratePads", "", "Place", Scope::Board, ""),
     Row(Action::TuneSingleTrack, "pcbnew.LengthTuner.TuneSingleTrack", "", "Route", Scope::Board, "7"),
     Row(Action::TuneDiffPair, "pcbnew.LengthTuner.TuneDiffPair", "", "Route", Scope::Board, "8"),
     Row(Action::TuneDiffPairSkew, "pcbnew.LengthTuner.TuneDiffPairSkew", "", "Route", Scope::Board, "9"),
@@ -484,6 +490,8 @@ const ROWS: &[Row] = &[
     Row(Action::RouteUndoSegment, "pcbnew.InteractiveRouter.UndoLastSegment", "", "Route", Scope::Board, "backspace"),
     Row(Action::RouteAttemptFinish, "pcbnew.InteractiveRouter.AttemptFinish", "", "Route", Scope::Board, "f"),
     Row(Action::RouteContinueFromEnd, "pcbnew.InteractiveRouter.ContinueFromEnd", "", "Route", Scope::Board, "mod+e"),
+    Row(Action::ExplodePad, "pcbnew.PadTool.explodePad", "", "Edit", Scope::Board, ""),
+    Row(Action::RecombinePad, "pcbnew.PadTool.recombinePad", "", "Edit", Scope::Board, ""),
     Row(Action::RouteFinish, "common.Interactive.finish", "", "Route", Scope::Board, "end"),
     Row(Action::DragTrack45, "pcbnew.InteractiveRouter.Drag45Degree", "", "Edit", Scope::Board, "d"),
     Row(Action::DragTrackFree, "pcbnew.InteractiveRouter.DragFreeAngle", "", "Edit", Scope::Board, "g"),
@@ -949,7 +957,12 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [&str; 2] = ["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"];
+        const DOUBLE_BOUND: [[&str; 2]; 4] = [
+            ["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
+            ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad"],
+            ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.recombinePad"],
+            ["pcbnew.PadTool.explodePad", "pcbnew.PadTool.recombinePad"],
+        ];
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);
             for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
@@ -963,7 +976,7 @@ mod tests {
                             {
                                 continue;
                             }
-                            if DOUBLE_BOUND.contains(&a.id) && DOUBLE_BOUND.contains(&b.id) {
+                            if DOUBLE_BOUND.iter().any(|pair| pair.contains(&a.id) && pair.contains(&b.id)) {
                                 continue;
                             }
                             if (a.scope == Scope::Everywhere) != (b.scope == Scope::Everywhere) {

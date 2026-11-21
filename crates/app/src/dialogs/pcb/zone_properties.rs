@@ -265,7 +265,8 @@ fn shown(values: &Values, name: &str) -> bool {
         "copper_layers" => false,
         "corner_radius" => text(values, "corner_smoothing") != "none",
         "hatch_orientation" | "hatch_width" | "hatch_gap" | "smoothing_level" | "smoothing_value" | "hatch_offsets" => text(values, "fill_mode") == "hatched",
-        "min_island_area" => text(values, "island_removal") == "area",
+        "island_removal" => !text(values, "net").is_empty(),
+        "min_island_area" => !text(values, "net").is_empty() && text(values, "island_removal") == "area",
         "gap" => text(values, "strategy") == "bounding_hull",
         "outline_hatch_pitch" => text(values, "outline_style") != "none",
         _ => true,
@@ -361,6 +362,7 @@ fn args(values: &Values, form: &Form) -> Values {
     }
     if copper && !args.contains_key("net") {
         args.insert("net".into(), json!(""));
+        args.insert("island_removal".into(), json!("never"));
     }
     args
 }

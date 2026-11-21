@@ -368,7 +368,7 @@ fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog(
     };
     s.set_selection(std::collections::HashSet::from([symbol]));
     let selection = s.doc.selection.clone().expect("the symbol is described");
-    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::SimulationModel]);
+    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel]);
     let pins = selection.groups.iter().find(|g| g.title == "Pins").expect("a Pins group");
     let numbers: Vec<&str> = pins.props.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(numbers, ["Pin 1", "Pin 2", "Pin 3", "Pin 4", "Pin 5", "Pin 6", "Pin 7", "Pin 8", "Pin 9"]);

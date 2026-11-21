@@ -7,6 +7,7 @@ use rune::{El, FileDialogOptions, Key, TextEdit, Tx, col, el, row, spacer, text}
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
 use serde_json::json;
 
+use super::preview;
 use crate::shell::State;
 use crate::shell::chrome::group_label;
 use crate::shell::palette::form::chip;
@@ -154,6 +155,28 @@ impl State {
         self.ui.palette_open = false;
     }
 
+    fn models_preview_key(&self) -> Option<String> {
+        self.viewer3d.models_panel.as_ref()?.models().map(|models| format!("models:{models:?}"))
+    }
+
+    pub(super) fn refresh_models_preview(&mut self) {
+        let Some(panel) = self.viewer3d.models_panel.as_ref() else { return };
+        let (Some(key), false) = (self.models_preview_key(), self.viewer3d.preview.building()) else { return };
+        if self.viewer3d.preview.covers(&key) {
+            return;
+        }
+        let Some(models) = panel.models() else { return };
+        let found = match &panel.document {
+            Some(_) => self.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()),
+            None => self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|footprint| footprint.uuid == panel.footprint)),
+        };
+        let footprint = found.cloned().map(|mut footprint| {
+            footprint.models = models;
+            Ok(footprint)
+        });
+        self.start_preview(&key, footprint, true);
+    }
+
     pub fn close_footprint_models(&mut self) {
         self.viewer3d.models_panel = None;
         self.restore_kept_form();
@@ -243,6 +266,30 @@ fn model_line(p: &ModelsPanel, c: &Colors, index: usize) -> El {
         .child(remove)
 }
 
+const PREVIEW_H: f32 = 220.0;
+
+fn preview_well(s: &State, c: &Colors) -> El {
+    let preview = &s.viewer3d.preview;
+    let shows = s.models_preview_key().is_some_and(|key| preview.lib_id == key && preview.built.is_some());
+    let note = (!shows).then(|| {
+        let words = match (&preview.failed, s.models_preview_key().is_some()) {
+            (Some(message), _) => message.clone(),
+            (None, true) => "Building the 3D view".to_owned(),
+            (None, false) => "A value of a model is not a number: the preview waits for it.".to_owned(),
+        };
+        text(words).font(ty::LABEL).color(c.ink_muted).wrap()
+    });
+    el().key("models-preview")
+        .h(PREVIEW_H)
+        .mx(space::ROW_PAD)
+        .radius(radius::ROW)
+        .fill(c.well)
+        .clip_rounded(radius::ROW)
+        .center()
+        .children(shows.then(preview::slot))
+        .children(note)
+}
+
 pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
     let p = s.viewer3d.models_panel.as_ref()?;
     let c = &s.theme.c;
@@ -294,6 +341,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         .role("dialog")
         .label(TITLE)
         .child(row().px(16.0).h(40.0).items_center().child(text(title).font(ty::BODY_STRONG).color(c.ink)))
+        .child(preview_well(s, c))
         .child(models)
         .children(detail)
         .child(footer)

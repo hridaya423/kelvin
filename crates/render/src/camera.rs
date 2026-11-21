@@ -1,6 +1,8 @@
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::geom::V2;
 
+use crate::scene::Scene;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub center: [f64; 2],
@@ -31,7 +33,7 @@ impl Camera {
         self.center = [self.center[0] + fixed[0] - moved[0], self.center[1] + fixed[1] - moved[1]];
     }
 
-    pub(crate) fn view(&self, size: (u32, u32), dim_normal: bool) -> View {
+    pub(crate) fn view(&self, size: (u32, u32), scene: &Scene) -> View {
         let limit = |v: f64| v.floor().clamp(f64::from(i32::MIN), f64::from(i32::MAX));
         let whole = [limit(self.center[0]), limit(self.center[1])];
         let frac = [self.center[0] - whole[0], self.center[1] - whole[1]];
@@ -43,7 +45,9 @@ impl Camera {
             ],
             size: [size.0 as f32, size.1 as f32],
             scale: self.pixels_per_nm as f32,
-            dim_normal: u32::from(dim_normal),
+            dim_normal: u32::from(scene.dim_normal),
+            lod_scale: scene.lod_scale,
+            faint_alpha: scene.faint_alpha,
         }
     }
 }
@@ -56,4 +60,6 @@ pub(crate) struct View {
     pub size: [f32; 2],
     pub scale: f32,
     pub dim_normal: u32,
+    pub lod_scale: f32,
+    pub faint_alpha: f32,
 }

@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_lib_edit_pin_table.cpp (DIALOG_LIB_EDIT_PIN_TABLE: the grid of pins, the filters, the summary, Add and Delete, OK and Cancel) for the symbol editor.
 
+pub mod rows;
 pub mod scenes;
+pub mod transfer;
 mod view;
 
 use std::collections::HashSet;
@@ -56,11 +58,12 @@ pub const COLUMNS: [Column; 13] = [
     Column { label: "Body Style", arg: "body_style", kind: Kind::Body },
 ];
 
-const NUMBER: usize = 0;
+pub const NUMBER: usize = 0;
+pub const NAME: usize = 1;
 const X: usize = 8;
 const Y: usize = 9;
 const UNIT: usize = 11;
-const BODY: usize = 12;
+pub const BODY: usize = 12;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft {
@@ -80,6 +83,8 @@ pub struct PinTable {
     pub library: String,
     pub symbol: String,
     pub rows: Vec<Draft>,
+    pub layout: Vec<Vec<usize>>,
+    pub marked: HashSet<usize>,
     pub removed: Vec<String>,
     pub units: usize,
     pub body_styles: usize,
@@ -89,6 +94,12 @@ pub struct PinTable {
     pub by_unit: bool,
     pub by_body: bool,
     pub by_selection: bool,
+    pub by_name: bool,
+    pub counted: bool,
+    pub export_shown_only: bool,
+    pub import_replace: bool,
+    pub pending: Option<transfer::Pending>,
+    pub pin_step: i64,
     pub active: (usize, usize),
     pub cell: Option<(usize, usize)>,
     pub edit: TextEdit,
@@ -106,26 +117,10 @@ pub fn cell_key(row: usize, column: usize) -> String {
 }
 
 pub fn row_key(t: &PinTable, at: usize) -> String {
-    format!("pins-row-{}", t.shown().get(at).copied().unwrap_or(usize::MAX))
+    format!("pins-row-{}", t.layout.get(at).and_then(|row| row.first()).copied().unwrap_or(usize::MAX))
 }
 
 impl PinTable {
-    pub fn shown(&self) -> Vec<usize> {
-        let ids = |wanted: &HashSet<String>, draft: &Draft| draft.id.as_ref().is_some_and(|id| wanted.contains(id));
-        self.rows
-            .iter()
-            .enumerate()
-            .filter(|(_, draft)| {
-                let number = |at: usize| draft.cells[at].parse::<i32>().unwrap_or(0);
-                draft.id.is_none()
-                    || ((!self.by_unit || [0, self.current_unit].contains(&number(UNIT)))
-                        && (!self.by_body || [0, 1].contains(&number(BODY)))
-                        && (!self.by_selection || ids(&self.selection, draft)))
-            })
-            .map(|(at, _)| at)
-            .collect()
-    }
-
     pub fn numbers(&self) -> PinNumbers {
         let mut numbers = PinNumbers::default();
         for draft in &self.rows {
@@ -192,34 +187,32 @@ pub fn choice_label(column: usize, token: &str) -> String {
     })
 }
 
+pub(super) fn draft_of(pin: &Value, keep_original: bool) -> Draft {
+    let text = |key: &str| pin[key].as_str().unwrap_or_default().to_owned();
+    let number = |key: &str| pin[key].as_i64().unwrap_or_default().to_string();
+    let cells = vec![
+        text("number"),
+        text("name"),
+        text("type"),
+        text("shape"),
+        text("orientation"),
+        number("number_size"),
+        number("name_size"),
+        number("length"),
+        pin["at"][0].as_i64().unwrap_or_default().to_string(),
+        pin["at"][1].as_i64().unwrap_or_default().to_string(),
+        pin["visible"].as_bool().unwrap_or(true).to_string(),
+        number("unit"),
+        number("body_style"),
+    ];
+    let id = pin["id"].as_str().map(str::to_owned);
+    Draft { original: if keep_original { cells.clone() } else { Vec::new() }, id, cells }
+}
+
 fn load(s: &State, library: &str, symbol: &str) -> Result<Vec<Draft>, String> {
     let engine = s.engine.as_ref().ok_or_else(|| "No project is open.".to_owned())?;
     let answer = engine.query("lib_symbol.pin_table", &json!({ "library": library, "symbol": symbol })).map_err(|error| error.to_string())?;
-    let text = |pin: &Value, key: &str| pin[key].as_str().unwrap_or_default().to_owned();
-    let number = |pin: &Value, key: &str| pin[key].as_i64().unwrap_or_default().to_string();
-    Ok(answer["pins"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|pin| {
-            let cells = vec![
-                text(pin, "number"),
-                text(pin, "name"),
-                text(pin, "type"),
-                text(pin, "shape"),
-                text(pin, "orientation"),
-                number(pin, "number_size"),
-                number(pin, "name_size"),
-                number(pin, "length"),
-                pin["at"][0].as_i64().unwrap_or_default().to_string(),
-                pin["at"][1].as_i64().unwrap_or_default().to_string(),
-                pin["visible"].as_bool().unwrap_or(true).to_string(),
-                number(pin, "unit"),
-                number(pin, "body_style"),
-            ];
-            Draft { id: pin["id"].as_str().map(str::to_owned), original: cells.clone(), cells }
-        })
-        .collect())
+    Ok(answer["pins"].as_array().into_iter().flatten().map(|pin| draft_of(pin, true)).collect())
 }
 
 impl State {
@@ -242,10 +235,13 @@ impl State {
         let selection = self.selected.iter().map(ToString::to_string).collect();
         let view = &editor.view;
         let unit_names = (1..=editor.units).map(|unit| view.unit_display_names.get(&unit).cloned().unwrap_or_else(|| format!("Unit {}", view.unit_display_name(unit)))).collect();
-        self.pin_table = Some(Box::new(PinTable {
+        let pin_step = i64::from(self.ui.symbol_editor.repeat_pin_step);
+        let mut table = PinTable {
             library,
             symbol,
             rows,
+            layout: Vec::new(),
+            marked: HashSet::new(),
             removed: Vec::new(),
             units: editor.units as usize,
             body_styles: editor.body_styles as usize,
@@ -255,13 +251,21 @@ impl State {
             by_unit: false,
             by_body: false,
             by_selection: false,
+            by_name: false,
+            counted: false,
+            export_shown_only: false,
+            import_replace: true,
+            pending: None,
+            pin_step,
             active: (0, 0),
             cell: None,
             edit: TextEdit::new(""),
             status: None,
             display: self.doc.cursor.units,
             kit: kit(&self.theme.c),
-        }));
+        };
+        table.rebuild(false, None);
+        self.pin_table = Some(Box::new(table));
         self.ui.palette_open = false;
     }
 
@@ -276,6 +280,36 @@ impl State {
             Filter::Body => t.by_body = !t.by_body,
             Filter::Selection => t.by_selection = !t.by_selection,
         }
+        t.rebuild(t.by_name, None);
+        t.counted |= t.by_name;
+        t.active = (0, t.active.1);
+    }
+
+    pub fn pin_table_group_by_name(&mut self) {
+        let t = table(self);
+        t.by_name = !t.by_name;
+        t.rebuild(t.by_name, None);
+        t.counted |= t.by_name;
+        t.active = (0, t.active.1);
+    }
+
+    pub fn pin_table_mark(&mut self, row: usize) {
+        let t = table(self);
+        if !t.marked.remove(&row) {
+            t.marked.insert(row);
+        }
+    }
+
+    pub fn pin_table_group_selected(&mut self) {
+        let t = table(self);
+        let mut rows: Vec<usize> = t.marked.iter().copied().filter(|&row| row < t.layout.len()).collect();
+        if rows.len() < 2 {
+            return;
+        }
+        rows.sort_unstable();
+        t.by_name = false;
+        t.rebuild(false, Some(&rows));
+        t.counted = true;
         t.active = (0, t.active.1);
     }
 
@@ -287,7 +321,7 @@ impl State {
 
     pub fn pin_table_step(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
         let t = table(self);
-        let count = t.shown().len();
+        let count = t.layout.len();
         if count == 0 {
             return;
         }
@@ -298,26 +332,37 @@ impl State {
         tx.focus_when_shown(cell_key(row, column), true);
     }
 
+    pub fn pin_table_extend(&mut self, rows: isize, tx: &mut Tx) {
+        let before = table(self).active.0;
+        self.pin_table_step(rows, 0, tx);
+        let t = table(self);
+        t.marked.insert(before);
+        t.marked.insert(t.active.0);
+    }
+
     pub fn pin_table_begin(&mut self, row: usize, column: usize, typed: Option<&str>, tx: &mut Tx) {
         let t = table(self);
-        let Some(&at) = t.shown().get(row) else { return };
+        if row >= t.layout.len() {
+            return;
+        }
         t.active = (row, column);
+        let raw = t.row_value(row, column).0;
         match COLUMNS[column].kind {
             Kind::Choice(tokens) => {
-                let next = tokens.iter().position(|token| *token == t.rows[at].cells[column]).map_or(0, |i| (i + 1) % tokens.len());
-                self.pin_table_set(at, column, tokens[next]);
+                let next = tokens.iter().position(|token| *token == raw).map_or(0, |i| (i + 1) % tokens.len());
+                self.pin_table_set(row, column, tokens[next]);
             }
             Kind::Flag => {
-                let value = if t.rows[at].cells[column] == "true" { "false" } else { "true" };
-                self.pin_table_set(at, column, value);
+                let value = if raw == "true" { "false" } else { "true" };
+                self.pin_table_set(row, column, value);
             }
             Kind::Unit | Kind::Body => {
                 let limit = if COLUMNS[column].kind == Kind::Unit { t.units } else { t.body_styles };
-                let next = (t.rows[at].cells[column].parse::<usize>().unwrap_or(0) + 1) % (limit + 1);
-                self.pin_table_set(at, column, &next.to_string());
+                let next = (raw.parse::<usize>().unwrap_or(0) + 1) % (limit + 1);
+                self.pin_table_set(row, column, &next.to_string());
             }
             Kind::Text | Kind::Length => {
-                let shown = t.shown_text(column, &t.rows[at].cells[column]);
+                let shown = t.row_text(row, column);
                 let mut edit = TextEdit::new(typed.unwrap_or(&shown));
                 if typed.is_none() {
                     edit.set_selection(0, edit.text.len());
@@ -335,7 +380,7 @@ impl State {
         let t = table(self);
         let Some((row, column)) = t.cell.take() else { return };
         let value = t.edit.text.trim().to_owned();
-        if let Some(&at) = t.shown().get(row) {
+        if row < t.layout.len() && value != rows::MIXED {
             let raw = match COLUMNS[column].kind {
                 Kind::Length => match length_nm(&value, t.display) {
                     Some(nm) => Some(nm.to_string()),
@@ -346,8 +391,9 @@ impl State {
                 },
                 _ => Some(value),
             };
-            if let Some(raw) = raw.filter(|raw| *raw != t.rows[at].cells[column] && t.shown_text(column, raw) != t.shown_text(column, &t.rows[at].cells[column])) {
-                self.pin_table_set(at, column, &raw);
+            let (current, mixed) = t.row_value(row, column);
+            if let Some(raw) = raw.filter(|raw| mixed || (*raw != current && t.shown_text(column, raw) != t.shown_text(column, &current))) {
+                self.pin_table_set(row, column, &raw);
             }
         }
         self.pin_table_step(rows, columns, tx);
@@ -360,43 +406,35 @@ impl State {
         }
     }
 
-    fn pin_table_set(&mut self, at: usize, column: usize, value: &str) {
+    fn pin_table_set(&mut self, row: usize, column: usize, value: &str) {
         let t = table(self);
-        t.rows[at].cells[column] = value.to_owned();
+        if column == NUMBER && t.by_name {
+            t.renumber_row(row, value);
+        } else {
+            t.set_row(row, column, value);
+        }
         t.status = None;
     }
 
     pub fn pin_table_add(&mut self) {
         let t = table(self);
-        let next = t.rows.iter().filter_map(|draft| draft.cells[NUMBER].parse::<u32>().ok()).max().map_or(1, |largest| largest + 1);
-        let unit = if t.units > 1 { t.current_unit.to_string() } else { "1".to_owned() };
-        let cells = vec![
-            next.to_string(),
-            String::new(),
-            "input".to_owned(),
-            "line".to_owned(),
-            "right".to_owned(),
-            "1270000".to_owned(),
-            "1270000".to_owned(),
-            "2540000".to_owned(),
-            "0".to_owned(),
-            "0".to_owned(),
-            "true".to_owned(),
-            unit,
-            "1".to_owned(),
-        ];
-        t.rows.push(Draft { id: None, cells, original: Vec::new() });
-        let shown = t.shown().len();
-        t.active = (shown.saturating_sub(1), 0);
+        let draft = t.new_draft();
+        t.rows.push(draft);
+        t.layout.push(vec![t.rows.len() - 1]);
+        t.marked.clear();
+        t.active = (t.layout.len() - 1, 0);
     }
 
     pub fn pin_table_delete(&mut self) {
         let t = table(self);
-        let Some(&at) = t.shown().get(t.active.0) else { return };
-        if let Some(id) = t.rows.remove(at).id {
-            t.removed.push(id);
+        let mut rows: Vec<usize> = t.marked.iter().copied().filter(|&row| row < t.layout.len()).collect();
+        if rows.is_empty() {
+            rows.push(t.active.0);
         }
-        t.active.0 = t.active.0.min(t.shown().len().saturating_sub(1));
+        if rows.iter().any(|&row| row >= t.layout.len()) {
+            return;
+        }
+        t.remove_rows(&rows);
     }
 
     fn pin_table_calls(&self) -> Vec<(&'static str, Value)> {
@@ -469,13 +507,6 @@ impl State {
     pub fn pin_table_ok(&mut self) {
         if self.pin_table_apply() {
             self.close_pin_table();
-        }
-    }
-
-    pub fn pin_table_transfer(&mut self, command: &'static str, tx: &mut Tx) {
-        if self.pin_table_apply() {
-            self.close_pin_table();
-            self.open_symbol_form(command, tx);
         }
     }
 }

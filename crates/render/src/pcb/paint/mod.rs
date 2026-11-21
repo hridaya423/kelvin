@@ -124,14 +124,12 @@ pub struct PaintState<'a> {
     pub visibility: &'a Visibility,
     pub active_layer: i32,
     pub high_contrast: HighContrastMode,
-    pub pixels_per_nm: f64,
     pub flipped: bool,
 }
 
 pub mod deps {
     pub const ACTIVE_LAYER: u8 = 1;
     pub const VISIBILITY: u8 = 2;
-    pub const ZOOM: u8 = 4;
 }
 
 pub fn view_scale(pixels_per_nm: f64) -> f64 {
@@ -178,7 +176,7 @@ impl<'a> Painter<'a> {
 
     pub fn on(&mut self, layer: i32, color_layer: i32, lod: f64) {
         self.gal.layer = layer;
-        self.gal.paint = Paint { layer: color_layer, class: self.class, inactive: false, opaque: false, faint: false };
+        self.gal.paint = Paint { layer: color_layer, class: self.class, inactive: false, opaque: false };
         self.gal.lod = lod;
         self.gal.fade = 0.0;
     }
@@ -186,7 +184,6 @@ impl<'a> Painter<'a> {
     pub fn fade_text(&mut self, height: i32) {
         let height = f64::from(height.abs());
         if height > 0.0 {
-            self.gal.paint.faint = height * self.st.pixels_per_nm < super::kelvin::READABLE_TEXT_POINTS;
             self.gal.fade = view_scale(super::kelvin::READABLE_TEXT_POINTS / height);
         }
     }

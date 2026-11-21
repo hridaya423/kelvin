@@ -295,3 +295,335 @@ fn the_text_box_tool_opens_its_form_between_two_corners_and_the_anchor_tool_move
     let values = form.values();
     assert_eq!((values["start"].clone(), values["end"].clone()), (serde_json::json!([1_524_000, -1_270_000]), serde_json::json!([3_556_000, 1_270_000])));
 }
+
+fn pin_names(s: &State) -> Vec<(String, String)> {
+    let answer = s.engine.as_ref().unwrap().query("lib_symbol.pin_table", &serde_json::json!({ "library": "Amplifier_Operational", "symbol": "LM2904" })).unwrap();
+    let mut pins: Vec<(String, String)> = answer["pins"].as_array().unwrap().iter().map(|pin| (pin["number"].as_str().unwrap().to_owned(), pin["name"].as_str().unwrap().to_owned())).collect();
+    pins.sort();
+    pins
+}
+
+#[test]
+fn the_pin_table_groups_pins_by_name_edits_a_group_as_one_and_renumbers_it_from_its_number_list() {
+    use crate::pin_table::{NAME, NUMBER};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_pin_table();
+    let names: std::collections::HashSet<String> = s.pin_table.as_ref().unwrap().rows.iter().map(|draft| draft.cells[NAME].clone()).collect();
+    assert!(names.len() < 8 && !s.pin_table.as_ref().unwrap().counted);
+    s.pin_table_group_by_name();
+    let t = s.pin_table.as_ref().unwrap();
+    assert!(t.counted && t.by_name);
+    assert_eq!(t.layout.len(), names.len(), "one grid row for each name");
+    assert_eq!(t.layout.iter().map(Vec::len).sum::<usize>(), 8, "every pin is in a row");
+    let row = t.layout.iter().position(|row| row.len() > 1).expect("a name that two pins share");
+    let drafts = t.layout[row].clone();
+    let joined = drafts.iter().map(|&at| t.rows[at].cells[NUMBER].clone()).collect::<Vec<_>>().join(", ");
+    assert_eq!(t.row_text(row, NUMBER), joined, "the numbers of a group are joined with a comma");
+    let mut tx = rune::Tx::default();
+    s.pin_table_begin(row, 7, Some("5.08"), &mut tx);
+    s.pin_table_commit(0, 0, &mut tx);
+    let t = s.pin_table.as_ref().unwrap();
+    assert!(drafts.iter().all(|&at| t.rows[at].cells[7] == "5080000"), "a cell of a group is set in each of its pins");
+    let renumbered = format!("{joined}, 20, 21");
+    s.pin_table_begin(row, 0, Some(&renumbered), &mut tx);
+    s.pin_table_commit(0, 0, &mut tx);
+    let t = s.pin_table.as_ref().unwrap();
+    assert_eq!((t.rows.len(), t.layout[row].len(), t.row_text(row, NUMBER)), (10, drafts.len() + 2, renumbered.clone()), "a longer list adds pins");
+    let added = t.layout[row].last().copied().unwrap();
+    let (first, last) = (&t.rows[t.layout[row][drafts.len() - 1]], &t.rows[added]);
+    assert_eq!((&last.cells[NAME], &last.cells[2], &last.cells[11]), (&first.cells[NAME], &first.cells[2], &first.cells[11]), "a new pin takes name, type and unit from the last pin");
+    assert_eq!(last.cells[9].parse::<i64>().unwrap() - t.rows[added - 1].cells[9].parse::<i64>().unwrap(), if ["left", "right"].contains(&first.cells[4].as_str()) { -2_540_000 } else { 0 }, "the new pin steps by the pin pitch of the settings");
+    s.pin_table_begin(row, 0, Some("20"), &mut tx);
+    s.pin_table_commit(0, 0, &mut tx);
+    let t = s.pin_table.as_ref().unwrap();
+    assert_eq!((t.rows.len(), t.layout[row].len(), t.removed.len()), (9 - drafts.len(), 1, drafts.len() - 1), "a shorter list removes the last pins");
+}
+
+#[test]
+fn the_pin_table_groups_the_ticked_rows_shows_mixed_values_and_sets_a_cell_in_all_of_them() {
+    use crate::pin_table::{NAME, rows::MIXED};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_pin_table();
+    s.pin_table_group_selected();
+    assert!(!s.pin_table.as_ref().unwrap().counted, "one ticked row groups nothing");
+    let before = s.pin_table.as_ref().unwrap().layout.len();
+    s.pin_table_mark(1);
+    s.pin_table_mark(3);
+    s.pin_table_group_selected();
+    let t = s.pin_table.as_ref().unwrap();
+    assert!(t.counted && !t.by_name && t.marked.is_empty());
+    assert_eq!((t.layout.len(), t.layout[0].len()), (before - 1, 2), "the group is the first row and the other pins keep their rows");
+    let differing = t.rows[t.layout[0][0]].cells[NAME] != t.rows[t.layout[0][1]].cells[NAME];
+    assert_eq!(t.row_text(0, NAME) == MIXED, differing, "names that differ show as mixed values");
+    let mut tx = rune::Tx::default();
+    s.pin_table_begin(0, 2, None, &mut tx);
+    let t = s.pin_table.as_ref().unwrap();
+    assert_eq!(t.rows[t.layout[0][0]].cells[2], t.rows[t.layout[0][1]].cells[2], "the electrical type is set in both pins");
+    s.pin_table_begin(0, 1, None, &mut tx);
+    s.pin_table_commit(0, 0, &mut tx);
+    let t = s.pin_table.as_ref().unwrap();
+    if differing {
+        assert!(t.layout[0].iter().any(|&at| t.rows[at].cells[NAME] != t.rows[t.layout[0][0]].cells[NAME]), "the mixed text is no value: the names stay as they are");
+    }
+    s.pin_table_begin(0, 1, Some("SHARED"), &mut tx);
+    s.pin_table_commit(0, 0, &mut tx);
+    assert_eq!(s.pin_table.as_ref().unwrap().row_text(0, NAME), "SHARED");
+    s.pin_table_mark(0);
+    s.pin_table_delete();
+    let t = s.pin_table.as_ref().unwrap();
+    assert_eq!((t.rows.len(), t.layout.len(), t.removed.len()), (6, before - 2, 2), "Delete removes every pin of the ticked rows");
+    s.pin_table_ok();
+    assert_eq!(pin_names(&s).len(), 6);
+    s.history_apply(false).unwrap();
+    assert_eq!(pin_names(&s).len(), 8);
+}
+
+#[test]
+fn the_pin_table_filters_by_unit_body_style_and_selection() {
+    use crate::pin_table::{BODY, Filter};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_pin_table();
+    let rows = |s: &State| s.pin_table.as_ref().unwrap().layout.len();
+    assert_eq!(rows(&s), 8);
+    s.pin_table_filter(Filter::Unit);
+    assert_eq!(rows(&s), 3, "the pins of unit A and the pins of all units");
+    s.pin_table_filter(Filter::Unit);
+    assert_eq!(rows(&s), 8);
+    s.pin_table.as_mut().unwrap().rows[0].cells[BODY] = "2".to_owned();
+    s.pin_table_filter(Filter::Body);
+    assert_eq!(rows(&s), 7, "a pin of the alternate body style is left out");
+    s.pin_table_filter(Filter::Body);
+    let ids: Vec<String> = s.pin_table.as_ref().unwrap().rows.iter().take(3).filter_map(|draft| draft.id.clone()).collect();
+    s.pin_table.as_mut().unwrap().selection = ids.into_iter().collect();
+    s.pin_table_filter(Filter::Selection);
+    assert_eq!(rows(&s), 3, "only the pins that the editor has selected");
+    s.pin_table_filter(Filter::Selection);
+    assert_eq!(rows(&s), 8);
+}
+
+#[test]
+fn the_pin_table_exports_all_pins_or_only_the_shown_pins_with_the_edits_that_ok_has_not_applied() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_pin_table();
+    let mut tx = rune::Tx::default();
+    s.pin_table_begin(0, 1, Some("EDITED"), &mut tx);
+    s.pin_table_commit(0, 0, &mut tx);
+    let (csv, count) = s.pin_table_export_text().unwrap();
+    assert_eq!((count, csv.lines().count()), (8, 9), "all pins and the header");
+    assert!(csv.contains("EDITED"), "an edit that OK has not applied is in the file");
+    s.pin_table_filter(crate::pin_table::Filter::Unit);
+    s.pin_table.as_mut().unwrap().export_shown_only = true;
+    let shown = s.pin_table.as_ref().unwrap().layout.iter().map(Vec::len).sum::<usize>();
+    let (csv, count) = s.pin_table_export_text().unwrap();
+    assert!(shown < 8 && count == shown && csv.lines().count() == shown + 1, "only the pins of the current unit");
+    s.pin_table.as_mut().unwrap().export_shown_only = false;
+    assert_eq!(s.pin_table_export_text().unwrap().1, 8, "the filter does not matter for all pins");
+}
+
+#[test]
+fn the_pin_table_imports_a_table_to_replace_or_to_append_and_asks_about_the_messages_first() {
+    use crate::pin_table::transfer::Source;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_pin_table();
+    let (csv, _) = s.pin_table_export_text().unwrap();
+    s.pin_table.as_mut().unwrap().import_replace = false;
+    s.pin_table_read(Source::Text(&csv));
+    let t = s.pin_table.as_ref().unwrap();
+    assert_eq!((t.rows.len(), t.removed.len(), t.pending.is_none()), (16, 0, true), "append: the read pins join the pins");
+    s.pin_table.as_mut().unwrap().import_replace = true;
+    s.pin_table_read(Source::Text(&csv));
+    let t = s.pin_table.as_ref().unwrap();
+    assert_eq!((t.rows.len(), t.removed.len(), t.layout.len()), (8, 8, 8), "replace is the choice at first: it removes the pins that the symbol has and keeps the read ones");
+    assert!(t.rows.iter().all(|draft| draft.id.is_none()));
+    let bad = "Number\tColour\n30\tred\n";
+    s.pin_table_read(Source::Text(bad));
+    let t = s.pin_table.as_ref().unwrap();
+    assert!(t.pending.as_ref().is_some_and(|pending| pending.messages.iter().any(|message| message.contains("Unknown columns"))));
+    assert_eq!(t.rows.len(), 8, "nothing is read before the answer");
+    s.pin_table_import_answer(false);
+    let t = s.pin_table.as_ref().unwrap();
+    assert!(t.pending.is_none() && t.rows.len() == 8, "Cancel drops the table");
+    s.pin_table_read(Source::Text(bad));
+    s.pin_table_import_answer(true);
+    assert_eq!(s.pin_table.as_ref().unwrap().rows.len(), 1, "the answer OK reads the table in spite of the messages");
+    let directory = std::env::temp_dir().join(format!("kelvin-pin-table-import-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("pins.csv"), &csv).unwrap();
+    s.pin_table_read(Source::File(&directory.join("pins.csv")));
+    assert_eq!(s.pin_table.as_ref().unwrap().rows.len(), 8, "a file is read like the clipboard");
+    s.pin_table_ok();
+    assert_eq!(pin_names(&s).len(), 8);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+fn lib_symbol(s: &State, name: &str) -> kelvin_engine::sch::lib_symbol::LibSymbol {
+    s.symbol_view("Amplifier_Operational", name).unwrap()
+}
+
+#[test]
+fn the_symbol_properties_dialog_writes_name_keywords_fields_and_pin_text_options_as_one_undo_step() {
+    use kelvin_engine::sch::common::HAlign;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_lib_properties();
+    let p = s.lib_properties.as_mut().unwrap();
+    assert_eq!((p.fields.len(), p.name.text.as_str(), p.derived), (5, "LM2904", false));
+    p.name = TextEdit::new("LM2904X");
+    p.keywords = TextEdit::new("dual precision");
+    p.numbers = false;
+    p.inside = false;
+    s.lib_properties_add_field();
+    s.lib_properties_add_field();
+    let p = s.lib_properties.as_mut().unwrap();
+    let (first, second) = (p.fields.len() - 2, p.fields.len() - 1);
+    p.fields[first].name = TextEdit::new("MPN");
+    p.fields[first].text = TextEdit::new("A1");
+    p.fields[first].bold = true;
+    p.fields[first].h = 2;
+    p.fields[second].name = TextEdit::new("Tolerance");
+    p.fields[second].text = TextEdit::new("1%");
+    s.lib_properties_move_field(second, false);
+    s.lib_properties_ok();
+    assert!(s.lib_properties.is_none());
+    assert_eq!(s.symbol_editor.open.as_deref(), Some("Amplifier_Operational:LM2904X"));
+    let symbol = lib_symbol(&s, "LM2904X");
+    let order: Vec<String> = symbol.ordered_fields().iter().skip(5).map(|field| field.display_name()).collect();
+    assert_eq!(order, ["Tolerance", "MPN"], "the move up put Tolerance first");
+    let mpn = symbol.field_by_name("MPN").unwrap();
+    assert_eq!((symbol.keywords.as_str(), symbol.show_pin_numbers, symbol.pin_name_offset, mpn.text.text.as_str(), mpn.text.bold, mpn.text.h_align), ("dual precision", false, 0, "A1", true, HAlign::Right));
+    s.history_apply(false).unwrap();
+    let back = lib_symbol(&s, "LM2904");
+    assert!(back.show_pin_numbers && back.field_by_name("MPN").is_none() && back.keywords != "dual precision", "one undo takes the whole dialog back");
+}
+
+#[test]
+fn the_symbol_properties_dialog_sets_power_units_body_styles_filters_and_jumpers_and_refuses_bad_input() {
+    use crate::lib_properties::Tab;
+    use kelvin_engine::sch::lib_symbol::PowerKind;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_lib_properties();
+    s.lib_properties_tab(Tab::Units);
+    s.lib_properties_body(2);
+    let p = s.lib_properties.as_mut().unwrap();
+    p.body_names[0] = TextEdit::new("Standard");
+    s.lib_properties_ok();
+    let status = s.lib_properties.as_ref().expect("the dialog stays open on a refusal").status.clone();
+    assert_eq!(status, Some(("Custom body styles must have at least 2 entries".to_owned(), true)));
+    let p = s.lib_properties.as_mut().unwrap();
+    p.body_names[1] = TextEdit::new("Alternate");
+    p.unit_count = TextEdit::new("2");
+    s.lib_properties_unit_count();
+    let p = s.lib_properties.as_mut().unwrap();
+    assert_eq!(p.unit_names.len(), 2);
+    p.unit_names[1] = TextEdit::new("Spare");
+    s.lib_properties_list("filters", true, 0);
+    s.lib_properties_list("filters", true, 0);
+    let p = s.lib_properties.as_mut().unwrap();
+    p.filters[0] = TextEdit::new("SOIC*");
+    s.lib_properties_list("groups", true, 0);
+    let p = s.lib_properties.as_mut().unwrap();
+    p.groups[0] = TextEdit::new("1, 2");
+    s.lib_properties_flip("jumpers");
+    s.lib_properties_power(1);
+    assert_eq!(s.lib_properties.as_ref().unwrap().exclude, [true; 4], "a power symbol is excluded from everything");
+    s.lib_properties_exclude(0);
+    assert!(s.lib_properties.as_ref().unwrap().exclude[0], "the attributes of a power symbol cannot change");
+    s.lib_properties_ok();
+    let status = s.lib_properties.as_ref().map(|p| p.status.clone());
+    assert!(s.lib_properties.is_none(), "{status:?}");
+    let symbol = lib_symbol(&s, "LM2904");
+    assert_eq!((symbol.power, symbol.unit_count, symbol.demorgan, symbol.body_style_names.clone()), (PowerKind::Global, 2, false, vec!["Standard".to_owned(), "Alternate".to_owned()]));
+    assert_eq!((symbol.unit_display_names.get(&2).map(String::as_str), symbol.fp_filters.first().map(String::as_str), symbol.fp_filters.iter().any(String::is_empty), symbol.duplicate_pin_numbers_are_jumpers, symbol.jumper_pin_groups.len()), (Some("Spare"), Some("SOIC*"), false, true, 1));
+    assert!(symbol.excluded_from_sim && symbol.excluded_from_bom && symbol.excluded_from_board && symbol.excluded_from_pos_files);
+    s.open_lib_properties();
+    s.lib_properties.as_mut().unwrap().name = TextEdit::new("");
+    s.lib_properties_ok();
+    assert_eq!(s.lib_properties.as_ref().unwrap().status, Some(("Symbol must have a name.".to_owned(), true)));
+    s.lib_properties.as_mut().unwrap().name = TextEdit::new("lm2902");
+    s.lib_properties_ok();
+    assert_eq!(s.lib_properties.as_ref().unwrap().status, Some(("Symbol name 'lm2902' already in use in library 'Amplifier_Operational'.".to_owned(), true)));
+}
+
+#[test]
+fn the_symbol_properties_dialog_of_a_derived_symbol_keeps_its_parent_units_and_owns_only_the_fields_it_changes() {
+    use crate::lib_properties::Tab;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    s.open_lib_properties();
+    let p = s.lib_properties.as_ref().unwrap();
+    assert!(p.derived && p.parent.text == "LM2904");
+    s.lib_properties_tab(Tab::Units);
+    s.lib_properties.as_mut().unwrap().parent = TextEdit::new("");
+    s.lib_properties_ok();
+    assert_eq!(s.lib_properties.as_ref().unwrap().status, Some(("Derived symbol must have a parent selected".to_owned(), true)));
+    s.lib_properties.as_mut().unwrap().parent = TextEdit::new("LM2904");
+    s.lib_properties.as_mut().unwrap().keywords = TextEdit::new("single supply");
+    s.lib_properties.as_mut().unwrap().fields[4].text = TextEdit::new("Own description");
+    s.lib_properties_ok();
+    assert!(s.lib_properties.is_none());
+    let symbol = s.engine.as_ref().unwrap().design().library_view("Amplifier_Operational").unwrap().symbol("LM358").unwrap().clone();
+    assert_eq!(symbol.keywords, "single supply");
+    assert_eq!(symbol.field_by_name("Description").map(|field| field.text.text.as_str()), Some("Own description"));
+    assert_eq!(symbol.parent_name, "LM2904");
+}
+
+#[test]
+fn the_symbol_properties_dialog_deletes_and_renames_a_user_field_and_keeps_the_mandatory_fields() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_lib_properties();
+    s.lib_properties_add_field();
+    let p = s.lib_properties.as_mut().unwrap();
+    let last = p.fields.len() - 1;
+    p.fields[last].name = TextEdit::new("MPN");
+    p.fields[last].text = TextEdit::new("A1");
+    s.lib_properties_ok();
+    s.open_lib_properties();
+    s.lib_properties_delete_field(1);
+    assert_eq!(s.lib_properties.as_ref().unwrap().fields.len(), 6, "a mandatory field has no Delete");
+    let p = s.lib_properties.as_mut().unwrap();
+    p.fields[5].name = TextEdit::new("Maker");
+    s.lib_properties_ok();
+    let symbol = lib_symbol(&s, "LM2904");
+    assert_eq!(symbol.field_by_name("Maker").map(|field| field.text.text.as_str()), Some("A1"), "the rename keeps the text");
+    assert!(symbol.field_by_name("MPN").is_none());
+    s.open_lib_properties();
+    let last = s.lib_properties.as_ref().unwrap().fields.len() - 1;
+    s.lib_properties_delete_field(last);
+    s.lib_properties_ok();
+    assert!(lib_symbol(&s, "LM2904").field_by_name("Maker").is_none(), "Delete removes the field");
+}
+
+#[test]
+fn the_symbol_properties_dialog_edits_the_simulation_model_of_a_library_symbol() {
+    use serde_json::json;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    s.open_lib_properties();
+    s.lib_properties_tab(crate::lib_properties::Tab::Fields);
+    s.lib_properties_add_field();
+    s.lib_properties_edit_sim_model();
+    assert!(s.sim_model_dialog.is_none(), "a changed grid asks for OK first");
+    assert!(s.lib_properties.as_ref().unwrap().status.as_ref().is_some_and(|(reason, error)| *error && reason.starts_with("Press OK")));
+    s.lib_properties_delete_field(s.lib_properties.as_ref().unwrap().fields.len() - 1);
+    s.lib_properties_edit_sim_model();
+    let dialog = s.sim_model_dialog.as_ref().expect("the editor opens on the symbol of the dialog");
+    assert_eq!(dialog.view["source"], "builtin");
+    assert_eq!(dialog.view["pins"].as_array().unwrap().len(), 2);
+    s.sim_model_edit(json!({ "op": "set_param", "name": "r", "value": "4.7k" }));
+    s.sim_model_edit(json!({ "op": "set_stored_in_value", "on": false }));
+    s.apply_sim_model_dialog();
+    assert!(s.sim_model_dialog.is_none() && s.lib_properties.is_some(), "OK closes the model editor and keeps the properties dialog");
+    let names: Vec<String> = s.lib_properties.as_ref().unwrap().fields.iter().map(|draft| draft.name.text.clone()).collect();
+    assert!(names.contains(&"Sim.Params".to_owned()) && names.contains(&"Sim.Device".to_owned()), "{names:?}");
+    let symbol = s.symbol_view("Device", "R").unwrap();
+    assert_eq!(symbol.field_by_name("Sim.Params").map(|field| (field.text.text.as_str(), field.text.visible)), Some(("r=4.7k", false)));
+    s.lib_properties_ok();
+    assert!(s.symbol_view("Device", "R").unwrap().field_by_name("Sim.Params").is_some(), "OK of the properties keeps the model fields");
+}

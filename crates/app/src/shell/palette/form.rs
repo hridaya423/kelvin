@@ -890,10 +890,31 @@ pub fn apply(s: &mut State) {
         s.ui.palette_open = false;
     }
     s.palette.remember(target);
+    let placed = (s.ui.view == View::Board).then(|| placed_kind(&call.command)).flatten().map(|shows_layer| (shows_layer, call.args["layer"].as_str().map(str::to_owned)));
     s.engine_call(call);
+    if let Some((shows_layer, layer)) = placed {
+        select_placed(s, shows_layer.then_some(layer).flatten());
+    }
     if modeless {
         record_messages(s);
         check(s);
+    }
+}
+
+fn placed_kind(command: &str) -> Option<bool> {
+    match command {
+        "board.add_text" | "board.add_text_box" | "board.add_barcode" => Some(true),
+        "board.add_reference_image" => Some(false),
+        _ => None,
+    }
+}
+
+fn select_placed(s: &mut State, shown_layer: Option<String>) {
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    if let Some(row) = shown_layer.and_then(|name| s.doc.layers.iter_mut().find(|row| row.name == name)) {
+        row.visible = true;
+        s.show_layers();
     }
 }
 

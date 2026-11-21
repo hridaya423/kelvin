@@ -34,7 +34,7 @@ use crate::sch::screen::{SchItem, Screen};
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::symbol::Symbol;
 use crate::sch::text::Text;
-use crate::sch::transform::{label_rotate90, symbol_mirror, symbol_rotate};
+use crate::sch::transform::{label_rotate90, shape_move, symbol_mirror, symbol_rotate};
 
 use crate::import::altium::sch_records::sch_lib_id;
 use super::import_utils::{any_map_to_string_map, to_kicad_lib_id};
@@ -52,15 +52,6 @@ enum Created {
 fn set_symbol_position(symbol: &mut Symbol, position: V2) {
     let offset = position - symbol.position;
     symbol.move_by(offset);
-}
-
-pub(super) fn mime_and_data(url: &str) -> (String, String) {
-    let Some((scheme, rest)) = url.split_once(':') else { return (String::new(), String::new()) };
-    if scheme != "data" {
-        return (String::new(), String::new());
-    }
-    let (params, data) = rest.split_once(',').map_or((rest, ""), |(params, data)| (params, data));
-    (params.split(';').next().unwrap_or("").to_string(), data.to_string())
 }
 
 fn missing_map_key() -> IoError {
@@ -301,11 +292,11 @@ impl SchParser {
             flipped = int(at(line, 8)?)?;
             let image_url = string_at(line, 9)?;
             match image_url.split(':').next().unwrap_or("") {
-                "data" => (mime_type, base64_data) = mime_and_data(&image_url),
+                "data" => (mime_type, base64_data) = svg_picture::data_url(&image_url),
                 "blob" => {
                     let object_id = image_url.rsplit(':').next().unwrap_or("");
                     if let Some(blob) = blobs.get(object_id) {
-                        (mime_type, base64_data) = mime_and_data(&blob.url);
+                        (mime_type, base64_data) = svg_picture::data_url(&blob.url);
                     }
                 }
                 _ => {}
@@ -586,10 +577,7 @@ fn move_item(item: &mut SchItem, offset: V2) {
         }
         SchItem::NoConnect(no_connect) => no_connect.position += offset,
         SchItem::Text(text) => text.text.pos += offset,
-        SchItem::Shape(shape) => {
-            shape.start += offset;
-            shape.end += offset;
-        }
+        SchItem::Shape(shape) => shape_move(shape, offset),
         SchItem::Bitmap(bitmap) => bitmap.position += offset,
         _ => unreachable!("ParseSchematic makes no other item"),
     }
@@ -605,7 +593,7 @@ pub(super) fn symbol_picture(line: &Value, symbol: &mut LibSymbol) -> Result<(),
         start = V2D::new(double(at(line, 3)?)?, double(at(line, 4)?)?);
         size = V2D::new(double(at(line, 5)?)?, double(at(line, 6)?)?);
         upside_down = int(at(line, 8)?)?;
-        (mime_type, data) = mime_and_data(&string_at(line, 9)?);
+        (mime_type, data) = svg_picture::data_url(&string_at(line, 9)?);
     } else if at(line, 3)?.is_string() {
         mime_type = string_at(line, 3)?.split(';').next().unwrap_or("").to_string();
         start = V2D::new(double(at(line, 4)?)?, double(at(line, 5)?)?);

@@ -1,6 +1,10 @@
 // Port of KiCad 10.0.8 eeschema/sch_io/easyedapro/sch_easyedapro_parser.cpp (ParseSymbol and ParseSchematic, the branches of
 // an SVG picture) and eeschema/sch_io/easyeda/sch_easyeda_parser.cpp (the same branches of the Standard importer).
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
 use crate::import_gfx::nanosvg;
@@ -9,7 +13,7 @@ use crate::import_gfx::svg;
 use crate::sch::format::IU_PER_MM;
 use crate::sch::lib_symbol::LibItem;
 use crate::sch::screen::SchItem;
-use crate::sch::transform::{line_mirror, line_rotate, shape_mirror, shape_rotate};
+use crate::sch::transform::{line_mirror, line_rotate, shape_mirror, shape_move, shape_rotate};
 use crate::geom::shape::FlipDirection;
 
 use super::sch_parser::scale_size;
@@ -50,6 +54,48 @@ pub fn mirror_horizontally(item: &mut SchItem, centre: i32) {
     match item {
         SchItem::Line(line) => line_mirror(line, centre, FlipDirection::LeftRight, true, true),
         SchItem::Shape(shape) => shape_mirror(shape, centre, FlipDirection::LeftRight),
+        _ => {}
+    }
+}
+
+pub fn data_url(url: &str) -> (String, String) {
+    let Some((scheme, rest)) = url.split_once(':') else { return (String::new(), String::new()) };
+    if scheme != "data" {
+        return (String::new(), String::new());
+    }
+    let (params, data) = rest.split_once(',').map_or((rest, ""), |(params, data)| (params, data));
+    (params.split(';').next().unwrap_or("").to_string(), data.to_string())
+}
+
+static TRANSFORM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(rotate|translate|scale)\(([\w\s,.\-]*)\)").expect("the transform pattern is valid"));
+
+pub fn parse_image_transform(data: &str) -> Vec<(String, Vec<f64>)> {
+    let mut commands: Vec<(String, Vec<f64>)> = TRANSFORM
+        .captures_iter(data)
+        .map(|groups| {
+            let arguments = groups[2].split(',').map(|part| part.trim().parse::<f64>().unwrap_or(0.0)).collect();
+            (groups[1].trim().to_lowercase(), arguments)
+        })
+        .collect();
+    commands.reverse();
+    commands
+}
+
+pub fn move_by(item: &mut SchItem, delta: V2) {
+    match item {
+        SchItem::Line(line) => {
+            line.start += delta;
+            line.end += delta;
+        }
+        SchItem::Shape(shape) => shape_move(shape, delta),
+        _ => {}
+    }
+}
+
+pub fn mirror_vertically(item: &mut SchItem, centre: i32) {
+    match item {
+        SchItem::Line(line) => line_mirror(line, centre, FlipDirection::TopBottom, true, true),
+        SchItem::Shape(shape) => shape_mirror(shape, centre, FlipDirection::TopBottom),
         _ => {}
     }
 }

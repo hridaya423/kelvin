@@ -84,6 +84,7 @@ pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path,
 
     let mut log = WxLog::default();
     let mut source_libs: Vec<String> = Vec::new();
+    let mut schematics: Vec<PathBuf> = Vec::new();
     let altium_project = format == SchematicFormat::Altium && is_altium_project(input);
     if altium_project {
         let documents = altium_project_documents(input);
@@ -91,11 +92,12 @@ pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path,
         add_local_libraries(LibraryTableType::Symbol, &documents.schematic_libraries, source_dir, project_dir, &mut log)?;
         add_local_libraries(LibraryTableType::Footprint, &documents.footprint_libraries, source_dir, project_dir, &mut log)?;
         source_libs = source_library_nicknames(&documents.footprint_libraries);
+        schematics = documents.schematics.iter().map(PathBuf::from).collect();
     }
     let relink_cache = if format == SchematicFormat::Eagle || altium_project { cache.as_str() } else { "" };
 
     let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, relink_cache, &source_libs, sch_id, log)).transpose()?;
-    let board = board_input.map(|file| import_board(format, &file, &project_file, &project_name, &cache, &source_libs)).transpose()?;
+    let board = board_input.map(|file| import_board(format, &file, &project_file, &project_name, &cache, &source_libs, &schematics)).transpose()?;
 
     let mut log: Vec<String> = Vec::new();
     log.extend(schematic.iter().flat_map(|result| result.log.clone()));

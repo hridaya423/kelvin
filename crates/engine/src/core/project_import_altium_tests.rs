@@ -151,3 +151,21 @@ fn a_footprint_that_one_source_library_holds_resolves_to_that_library() {
     }
     assert_eq!(sources.resolve_source("", &libraries, "no such footprint"), None);
 }
+
+#[test]
+fn net_names_take_the_schematic_case_in_a_project_and_keep_the_file_case_alone() {
+    let directory = corpus("issue25374");
+    let board = directory.join("altium_import_netname.CSPcbDoc");
+    let schematic = directory.join("altium_import_netname.SchDoc");
+    let has = |nets: &[String], name: &str| nets.iter().any(|net| net == name);
+
+    let in_project = crate::import::altium::circuit_studio::load_board_in_project(&board, &[schematic], &mut WxLog::default()).expect("the board loads");
+    for name in ["all_low_letter", "UperCamelCase", "lowerCamelCase", "ALL_BIG_LETTER", "GND"] {
+        assert!(has(&in_project.nets, name), "{name}");
+    }
+    assert!(!has(&in_project.nets, "ALL_LOW_LETTER"));
+
+    let alone = crate::import::altium::circuit_studio::load_board_for_job(&board, &mut WxLog::default()).expect("the board loads");
+    assert!(has(&alone.nets, "ALL_LOW_LETTER"));
+    assert!(!has(&alone.nets, "all_low_letter"));
+}

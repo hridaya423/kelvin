@@ -125,14 +125,14 @@ impl<'a> SourceLibraries<'a> {
     }
 }
 
-fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project_name: &str, log: &mut WxLog) -> Result<(Board, Vec<Footprint>), String> {
+fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project_name: &str, schematics: &[PathBuf], log: &mut WxLog) -> Result<(Board, Vec<Footprint>), String> {
     if format == SchematicFormat::Altium {
         let extension = input.extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default();
         let board = match extension.as_str() {
-            "cspcbdoc" => circuit_studio::load_board_for_job(input, log),
-            "cmpcbdoc" => circuit_maker::load_board_for_job(input, log),
-            "swpcbdoc" => solidworks::load_board_for_job(input, log),
-            _ => designer::load_board_for_job(input, log),
+            "cspcbdoc" => circuit_studio::load_board_in_project(input, schematics, log),
+            "cmpcbdoc" => circuit_maker::load_board_in_project(input, schematics, log),
+            "swpcbdoc" => solidworks::load_board_in_project(input, schematics, log),
+            _ => designer::load_board_in_project(input, schematics, log),
         };
         return board.map(|board| (board, Vec::new()));
     }
@@ -145,10 +145,10 @@ fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project
     loaded.map_err(|error| error.to_string())
 }
 
-pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: &Path, project_name: &str, cache: &str, source_libs: &[String]) -> Result<BoardResult, CommandError> {
+pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: &Path, project_name: &str, cache: &str, source_libs: &[String], schematics: &[PathBuf]) -> Result<BoardResult, CommandError> {
     let dir = project_file.parent().unwrap_or(Path::new(""));
     let mut log = WxLog::default();
-    let (mut board, templates) = load_board(format, input, dir, project_name, &mut log).map_err(|error| CommandError::Refused(format!("Error loading PCB '{}'.\n{error}", input.display())))?;
+    let (mut board, templates) = load_board(format, input, dir, project_name, schematics, &mut log).map_err(|error| CommandError::Refused(format!("Error loading PCB '{}'.\n{error}", input.display())))?;
 
     let by_name: BTreeMap<String, &Footprint> = templates.iter().rev().map(|template| (template.fpid.item.clone(), template)).collect();
     let (_, table) = project_table(dir, LibraryTableType::Footprint)?;

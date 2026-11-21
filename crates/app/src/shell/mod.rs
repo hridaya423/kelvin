@@ -1140,6 +1140,7 @@ impl State {
             Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
             Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
+            Action::FilterSelectedItems => crate::dialogs::open(self, &crate::dialogs::pcb::FILTER_SELECTION),
             Action::ConvertToZone => crate::dialogs::pcb::open_convert_to_zone(self),
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
             Action::GeneratorsManager => {
@@ -1506,6 +1507,25 @@ fn zone_scene(s: &mut State, hatched: bool) {
     }
 }
 
+fn filter_selection_scene(s: &mut State) {
+    let ids: std::collections::HashSet<_> = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| {
+        let track = board.tracks.iter().find_map(|item| match item {
+            kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(track.uuid),
+            _ => None,
+        });
+        board.footprints.first().map(|f| f.uuid).into_iter().chain(track).chain(board.zones.first().map(|z| z.uuid)).collect()
+    }).unwrap_or_default();
+    s.set_view(View::Board);
+    s.set_selection(ids);
+    s.run(Action::FilterSelectedItems);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.toggle("tracks", false);
+        let dialog = form.dialog.expect("a dialog form");
+        (dialog.changed)(form, "tracks");
+        palette::form::check(s);
+    }
+}
+
 fn convert_zone_scene(s: &mut State) {
     inspector::scene(s, "zone", false);
     s.run(Action::ConvertToZone);
@@ -1702,6 +1722,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("zone-properties", |s| zone_scene(s, false)),
     ("zone-properties-hatched", |s| zone_scene(s, true)),
     ("convert-to-zone", convert_zone_scene),
+    ("filter-selection", filter_selection_scene),
     ("rule-area-properties", |s| rule_area_scene(s, false)),
     ("rule-area-properties-placement", |s| rule_area_scene(s, true)),
     ("board-footprint-properties", |s| {

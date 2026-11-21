@@ -1476,6 +1476,36 @@ fn a_nested_table_row_opens_as_a_tab_and_ok_writes_the_nested_table() {
 }
 
 #[test]
+fn filter_selected_items_trims_the_selection_to_the_kinds_that_stay_checked() {
+    let Some(mut s) = board() else { return };
+    let (footprint, track, zone) = {
+        let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+        let track = board.tracks.iter().find_map(|item| match item {
+            kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(track.uuid),
+            _ => None,
+        });
+        (board.footprints[0].uuid, track.expect("the board has a track"), board.zones[0].uuid)
+    };
+    s.set_selection([footprint, track, zone].into_iter().collect());
+    s.run(Action::FilterSelectedItems);
+    assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog.map(|dialog| dialog.title)), Some("Filter Selected Items"));
+    assert_eq!(args(&s)["ids"].as_array().map(Vec::len), Some(3), "the dialog works on the selection");
+    assert_eq!(s.palette.form.as_ref().unwrap().values()["all_items"], json!(true), "every kind starts on");
+    toggle(&mut s, "tracks", false);
+    assert_eq!(s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == "all_items").map(|f| matches!(f.input, Input::Toggle(Some(false)))), Some(true), "All items is off when some kinds are off");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.shown_selection().into_iter().collect::<std::collections::HashSet<_>>(), [footprint, zone].into_iter().collect(), "the track leaves the selection and nothing else on the board");
+    s.run(Action::FilterSelectedItems);
+    toggle(&mut s, "all_items", false);
+    let values = s.palette.form.as_ref().unwrap().values();
+    assert!(["footprints", "tracks", "vias", "zones", "texts"].iter().all(|name| values[*name] == json!(false)), "All items off clears every kind");
+    assert!(!(s.palette.form.as_ref().unwrap().dialog.unwrap().shown)(&values, "locked_footprints"), "locked footprints belong to footprints");
+    form::apply(&mut s);
+    assert!(s.shown_selection().is_empty(), "no kind is kept");
+}
+
+#[test]
 fn the_board_footprint_dialog_loads_the_footprint_and_ok_sets_the_values_in_one_step() {
     use super::model::ItemAction;
     let Some(mut s) = board() else { return };

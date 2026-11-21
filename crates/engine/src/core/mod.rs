@@ -23,6 +23,7 @@ mod pcb_global_teardrops;
 mod pcb_group;
 mod pcb_pad_properties;
 mod pcb_property;
+mod pcb_filter_selection;
 mod pcb_select;
 mod pcb_select_point;
 mod pcb_corner;

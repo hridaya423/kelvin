@@ -53,3 +53,22 @@ fn a_click_outside_the_entered_group_leaves_it() {
     let promoted = select(&engine, json!({ "point": [5_000_000, 0], "pixel": 10_000.0 }));
     assert_eq!(promoted["ids"], json!([group]));
 }
+
+#[test]
+fn filter_selection_keeps_what_the_options_name_and_drops_pads_and_unnamed_kinds() {
+    let via = "(via (at 5 0) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000009\"))";
+    let outline = "(gr_line (start 0 0) (end 10 0) (layer \"Edge.Cuts\") (width 0.1) (uuid \"eeeeeeee-0000-4000-8000-000000000007\"))";
+    let silk = "(gr_line (start 0 1) (end 10 1) (layer \"F.SilkS\") (width 0.1) (uuid \"eeeeeeee-0000-4000-8000-000000000008\"))";
+    let engine = board("filter-selection", &[segment(1, 0.0, "F.Cu"), via.to_string(), outline.to_string(), silk.to_string()].concat());
+    let all = json!([id(1), id(9), id(7), id(8)]);
+    let kept = |options: Value| {
+        let mut args = options;
+        args["ids"] = all.clone();
+        engine.query("board.filter_selection", &args).unwrap()["ids"].clone()
+    };
+    assert_eq!(kept(json!({})), json!([id(1), id(9), id(7), id(8)]), "every option is on by default");
+    assert_eq!(kept(json!({ "tracks": false })), json!([id(9), id(7), id(8)]));
+    assert_eq!(kept(json!({ "vias": false, "board_outline": false })), json!([id(1), id(8)]));
+    assert_eq!(kept(json!({ "tech_layer_items": false })), json!([id(1), id(9), id(7)]), "the outline layer is its own option");
+    assert_eq!(kept(json!({ "tracks": false, "vias": false, "tech_layer_items": false, "board_outline": false })), json!([]));
+}

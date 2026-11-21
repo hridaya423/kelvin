@@ -3,7 +3,7 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use super::is_file_executable;
 
@@ -77,7 +77,9 @@ fn read_capped(mut stream: impl Read) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-pub fn execute(interpreter: &Path, args: &[String], environment: &[(String, String)], directory: Option<&Path>) -> ProcessResult {
+pub const PROCESS_NOT_CREATED: &str = "Process could not be created";
+
+pub fn spawn(interpreter: &Path, args: &[String], environment: &[(String, String)], directory: Option<&Path>) -> std::io::Result<Child> {
     let mut command = Command::new(interpreter);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if !environment.is_empty() {
@@ -86,9 +88,10 @@ pub fn execute(interpreter: &Path, args: &[String], environment: &[(String, Stri
     if let Some(directory) = directory {
         command.current_dir(directory);
     }
-    let Ok(mut child) = command.spawn() else {
-        return ProcessResult { code: -1, error: "Process could not be created".to_string() };
-    };
+    command.spawn()
+}
+
+pub fn finish(mut child: Child) -> ProcessResult {
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let error_reader = std::thread::spawn(move || stderr.map(read_capped).unwrap_or_default());
@@ -98,4 +101,11 @@ pub fn execute(interpreter: &Path, args: &[String], environment: &[(String, Stri
     let error = error_reader.join().unwrap_or_default();
     let code = child.wait().ok().and_then(|status| status.code()).unwrap_or(-1);
     ProcessResult { code, error }
+}
+
+pub fn execute(interpreter: &Path, args: &[String], environment: &[(String, String)], directory: Option<&Path>) -> ProcessResult {
+    match spawn(interpreter, args, environment, directory) {
+        Ok(child) => finish(child),
+        Err(_) => ProcessResult { code: -1, error: PROCESS_NOT_CREATED.to_string() },
+    }
 }

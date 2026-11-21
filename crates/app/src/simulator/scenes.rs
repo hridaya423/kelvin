@@ -213,3 +213,15 @@ pub fn fixed_scale(s: &mut State) {
         s.simulator_analysis_apply();
     }
 }
+
+pub fn wheel(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_cursor_set(1000.0);
+        for (dy, ctrl) in [(1.0, false), (1.0, false), (1.0, true)] {
+            let mut event = rune::WheelEvent::new(0.0, dy).at(400.0, 200.0);
+            event.mods.ctrl = ctrl;
+            s.simulator_plot_wheel(&event, 800.0, 440.0);
+        }
+    }
+}

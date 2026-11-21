@@ -356,6 +356,51 @@ fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook()
 }
 
 #[test]
+fn the_wheel_zooms_and_pans_the_plot_as_the_preferences_say_and_fit_resets_the_view() {
+    let Some((directory, mut s)) = demo_copy("wheel") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let wheel = |s: &mut State, dy: f32, ctrl: bool| {
+        let mut event = rune::WheelEvent::new(0.0, dy).at(500.0, 300.0);
+        event.mods.ctrl = ctrl;
+        s.simulator_plot_wheel(&event, 1000.0, 600.0);
+    };
+    let span = |s: &mut State| sim(s).look.view_x.map(|(lo, hi)| (lo, hi));
+    assert_eq!(span(&mut s), None);
+    wheel(&mut s, 1.0, false);
+    let zoomed = span(&mut s).expect("the wheel zooms the x axis");
+    assert!(sim(&mut s).look.view_y[0].is_some(), "the unmodified wheel zooms both axes");
+    wheel(&mut s, -1.0, false);
+    let back = span(&mut s).unwrap();
+    wheel(&mut s, 1.0, false);
+    assert_ne!(zoomed, back);
+    wheel(&mut s, -1.0, false);
+    assert_eq!(span(&mut s), Some(back));
+    let before = span(&mut s).unwrap();
+    wheel(&mut s, 1.0, true);
+    let panned = span(&mut s).unwrap();
+    assert_ne!(panned, before, "Ctrl and the wheel pan left and right");
+    s.ui.eeschema.simulator_mouse_wheel_actions_vertical_with_ctrl = 0;
+    wheel(&mut s, 1.0, true);
+    assert_eq!(span(&mut s), Some(panned), "the action None leaves the view");
+    s.simulator_plot_fit();
+    assert_eq!((span(&mut s), sim(&mut s).look.view_y), (None, [None, None]));
+    s.ui.eeschema.simulator_mouse_wheel_actions_vertical_unmodified = 6;
+    wheel(&mut s, 1.0, false);
+    assert!(span(&mut s).is_none() && sim(&mut s).look.view_y[0].is_some(), "the action Zoom vertically zooms y only");
+    s.simulator_plot_fit();
+    sim(&mut s).look.fixed[0] = Some((-1.0, 1.0));
+    wheel(&mut s, 1.0, false);
+    assert_eq!(sim(&mut s).look.view_y, [None, None], "a fixed y scale blocks the vertical zoom");
+    s.ui.eeschema.simulator_mouse_wheel_actions_vertical_unmodified = 4;
+    wheel(&mut s, 1.0, false);
+    assert!(span(&mut s).is_some() && sim(&mut s).look.view_y == [None, None], "Zoom is horizontal only when y is fixed");
+    s.simulator_run_now();
+    assert_eq!(span(&mut s), None, "a new run fits the plot again");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_analysis_form_writes_the_command_of_each_page_and_reads_it_back() {
     let Some((directory, mut s)) = demo_copy("analysis") else { return };
     s.open_simulator();

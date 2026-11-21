@@ -84,3 +84,7 @@ pub fn search(s: &mut State) {
     page(s, 0);
     s.preferences.as_mut().expect("open").filter = TextEdit::new("grid");
 }
+
+pub fn simulator(s: &mut State) {
+    page(s, 13);
+}

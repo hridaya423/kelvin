@@ -11,6 +11,7 @@ pub mod menu;
 pub mod scenes;
 mod tabs;
 pub(crate) mod view;
+mod wheel;
 
 use std::path::PathBuf;
 

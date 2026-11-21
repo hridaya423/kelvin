@@ -142,6 +142,8 @@ impl State {
                 }
                 simulator.chosen = chosen;
                 simulator.run = Some(run);
+                simulator.look.view_x = None;
+                simulator.look.view_y = [None, None];
                 simulator.error = None;
             }
             Err(message) if message == CANCELLED => {

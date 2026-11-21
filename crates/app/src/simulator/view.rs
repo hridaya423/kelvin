@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, col, el, row, spacer, text};
+use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, WheelEvent, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
 use super::analysis_view;
@@ -432,7 +432,8 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
         .children(plotted.then(|| row().gap(4.0).children((0..simulator.cursors.len()).map(|at| pill(c, &format!("cursor-{}", at + 1), &format!("Cursor {}", at + 1), simulator.cursor == at, move |s: &mut State| s.simulator_cursor_pick(at))))))
         .children(plotted.then(|| pill(c, "cursor-add", "+ Cursor", false, |s: &mut State| s.simulator_cursor_add())))
         .children((plotted && simulator.cursors.len() > 2).then(|| pill(c, "cursor-remove", "Remove last", false, |s: &mut State| s.simulator_cursor_remove_last())))
-        .children(simulator.cursors.iter().any(Option::is_some).then(|| pill(c, "cursor-clear", "Clear", false, |s: &mut State| s.simulator_cursors_clear())));
+        .children(simulator.cursors.iter().any(Option::is_some).then(|| pill(c, "cursor-clear", "Clear", false, |s: &mut State| s.simulator_cursors_clear())))
+        .children((plotted && (simulator.look.view_x.is_some() || simulator.look.view_y.iter().any(Option::is_some))).then(|| pill(c, "plot-fit", "Fit", false, |s: &mut State| s.simulator_plot_fit())));
     let view = row().h(VIEW_H)
         .px(12.0)
         .gap(4.0)
@@ -498,9 +499,14 @@ fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
     }
     match simulator.run.as_ref() {
         Some(run) if !run.traces.is_empty() => {
-            let axis = plot::x_axis_of(run);
+            let look = simulator.shown_look();
+            let axis = plot::x_axis_of(run, look);
             let width = w;
-            plot(c, run, simulator.shown_look(), &simulator.cursors, w, h).key("sim-plot").cursor(Cursor::Crosshair).on_drag(move |s: &mut State, d: &mut Drag, _| {
+            plot(c, run, look, &simulator.cursors, w, h).key("sim-plot").cursor(Cursor::Crosshair).on_wheel(move |s: &mut State, e: WheelEvent, tx: &mut Tx| {
+                s.simulator_plot_wheel(&e, w, h);
+                tx.live_only();
+                true
+            }).on_drag(move |s: &mut State, d: &mut Drag, _| {
                 if d.phase == Phase::Up && d.cancelled() {
                     return;
                 }

@@ -856,6 +856,9 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     if d.kind == Kind::ImportGraphics {
         return draw_import::overlay(s, d, out);
     }
+    if s.palette.form.as_ref().is_some_and(|form| form.creating.is_some()) {
+        return out;
+    }
     let Some(&origin) = d.points.first() else { return out };
     let scale = super::canvas(s).points_per_nm as f32;
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));

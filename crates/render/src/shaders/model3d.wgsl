@@ -79,7 +79,11 @@ fn vs_model(@location(0) position: vec3<f32>, @location(1) normal: vec4<f32>, @l
     let eye = frame.view * (draw.model * vec4<f32>(position, 1.0));
     var out: ModelOut;
     out.clip = frame.projection * eye;
-    out.color = lit_with(eye_normal(normal.xyz), eye.xyz, color.rgb, color.rgb, color.a * draw.params.w);
+    if (draw.params.y > 1.5) {
+        out.color = lit_with(eye_normal(normal.xyz), eye.xyz, draw.ambient.rgb, draw.diffuse.rgb, draw.diffuse.a);
+    } else {
+        out.color = lit_with(eye_normal(normal.xyz), eye.xyz, color.rgb, color.rgb, color.a * draw.params.w);
+    }
     return out;
 }
 

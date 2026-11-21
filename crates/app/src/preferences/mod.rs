@@ -5,7 +5,9 @@ pub mod scenes;
 mod view;
 
 use kelvin_engine::project::user_settings_dir;
+use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
+use kelvin_engine::settings::eda_3d_viewer_settings::{Eda3dViewerSettings, new_eda_3d_viewer_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::json_settings::JsonSettings;
 use kelvin_engine::settings::params::Params;
@@ -16,10 +18,11 @@ use rune_kit::Kit;
 use serde_json::Value;
 
 use pages::{File, PAGES, Row};
-pub use view::view;
+pub use view::{picker_overlay, view};
 
 use crate::dialogs::session_only;
 use crate::shell::State;
+use crate::shell::inspector::color::{Host, Picker};
 use crate::theme::kit;
 
 pub const TITLE: &str = "Preferences";
@@ -30,7 +33,9 @@ pub struct Preferences {
     pub pcbnew: JsonSettings<PcbnewSettings>,
     pub eeschema: JsonSettings<EeschemaSettings>,
     pub symbol_editor: JsonSettings<SymbolEditorSettings>,
-    pub touched: [bool; 4],
+    pub viewer3d: JsonSettings<Eda3dViewerSettings>,
+    pub changed_viewer3d: Vec<&'static str>,
+    pub touched: [bool; 5],
     pub edits: Vec<Vec<TextEdit>>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
@@ -67,10 +72,11 @@ impl Preferences {
             File::Pcbnew => self.pcbnew.doc.get_json(path),
             File::Eeschema => self.eeschema.doc.get_json(path),
             File::SymbolEditor => self.symbol_editor.doc.get_json(path),
+            File::Viewer3d => self.viewer3d.doc.get_json(path),
         }
     }
 
-    fn put(&mut self, file: File, path: &str, value: Value) {
+    fn put(&mut self, file: File, path: &'static str, value: Value) {
         match file {
             File::Common => {
                 self.common.doc.set(path, value);
@@ -87,6 +93,13 @@ impl Preferences {
             File::SymbolEditor => {
                 self.symbol_editor.doc.set(path, value);
                 self.symbol_editor.load();
+            }
+            File::Viewer3d => {
+                self.viewer3d.doc.set(path, value);
+                self.viewer3d.load();
+                if !self.changed_viewer3d.contains(&path) {
+                    self.changed_viewer3d.push(path);
+                }
             }
         }
         self.touched[file as usize] = true;
@@ -143,6 +156,17 @@ impl Preferences {
     }
 }
 
+fn save_viewer3d_options(preferences: &Preferences, dir: &std::path::Path) {
+    let mut file = loaded(new_eda_3d_viewer_settings);
+    for path in &preferences.changed_viewer3d {
+        if let Some(value) = preferences.viewer3d.doc.get_json(path) {
+            file.doc.set(path, value.clone());
+        }
+    }
+    file.load();
+    file.save_to_file(Some(dir), false);
+}
+
 fn panel(s: &mut State) -> &mut Preferences {
     s.preferences.as_mut().expect("Preferences is open")
 }
@@ -163,7 +187,9 @@ impl State {
             pcbnew: loaded(new_pcbnew_settings),
             eeschema: loaded(new_eeschema_settings),
             symbol_editor: loaded(new_symbol_editor_settings),
-            touched: [false; 4],
+            viewer3d: self.viewer3d_for_preferences(),
+            changed_viewer3d: Vec::new(),
+            touched: [false; 5],
             edits: Vec::new(),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
@@ -205,6 +231,22 @@ impl State {
         }
     }
 
+    pub fn press_preference_swatch(&mut self, page: usize, row: usize) {
+        let Row::Swatch(_, path, default) = &PAGES[page].rows[row] else { return };
+        let preferences = panel(self);
+        let current = preferences.json(PAGES[page].file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
+        self.ui.layer_picker = Some(Picker::new(current, Color4d::new(default[0], default[1], default[2], 1.0), Host::Preference(page, row)));
+    }
+
+    pub fn apply_preference_color(&mut self) {
+        let Some(picker) = self.ui.layer_picker.take() else { return };
+        let Host::Preference(page, row) = picker.host else { return };
+        let Row::Swatch(_, path, _) = &PAGES[page].rows[row] else { return };
+        let mut color = picker.color();
+        color.a = 1.0;
+        panel(self).put(PAGES[page].file, path, color.to_json());
+    }
+
     pub fn preferences_pick(&mut self, page: usize, row: usize, value: i64) {
         let preferences = panel(self);
         let file = PAGES[page].file;
@@ -220,8 +262,10 @@ impl State {
         preferences.invalid.retain(|bad| *bad != (page, row));
         match &PAGES[page].rows[row] {
             Row::Text(_, path) => preferences.put(file, path, Value::String(preferences.edits[page][row].text.clone())),
-            Row::Number { path, scale, whole, .. } => match text.parse::<f64>() {
+            Row::Number { path, scale, whole, range, .. } => match text.parse::<f64>() {
                 Ok(typed) if typed.is_finite() => {
+                    let typed = range.map_or(typed, |(min, max)| typed.clamp(min, max));
+                    preferences.edits[page][row] = TextEdit::new(shown(typed));
                     let stored = typed / scale;
                     let integer = *whole || preferences.json(file, path).is_some_and(Value::is_i64);
                     let value = if integer { Value::from(stored.round() as i64) } else { Value::from((stored * 1e6).round() / 1e6) };
@@ -262,6 +306,12 @@ impl State {
             if preferences.touched[File::SymbolEditor as usize] {
                 preferences.symbol_editor.save_to_file(Some(&dir), false);
             }
+            if !preferences.changed_viewer3d.is_empty() {
+                save_viewer3d_options(&preferences, &dir);
+            }
+        }
+        if !preferences.changed_viewer3d.is_empty() {
+            self.apply_viewer3d_options(&preferences.viewer3d, &preferences.changed_viewer3d);
         }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = preferences.eeschema.values.clone();

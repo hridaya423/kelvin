@@ -62,6 +62,7 @@ pub enum Host {
     Inspector,
     Layer(i32),
     Viewer3d(i32),
+    Preference(usize, usize),
 }
 
 pub struct Picker {
@@ -179,7 +180,7 @@ fn picker_mut(s: &mut State, host: Host) -> Option<&mut Picker> {
             Some(Popup::Color(picker)) => Some(picker),
             _ => None,
         },
-        Host::Layer(_) | Host::Viewer3d(_) => s.ui.layer_picker.as_mut(),
+        Host::Layer(_) | Host::Viewer3d(_) | Host::Preference(..) => s.ui.layer_picker.as_mut(),
     }
 }
 
@@ -188,13 +189,14 @@ fn ok(s: &mut State, host: Host, tx: &mut Tx) {
         Host::Inspector => s.apply_color(tx),
         Host::Layer(_) => s.apply_layer_color(),
         Host::Viewer3d(_) => s.apply_viewer3d_color(),
+        Host::Preference(..) => s.apply_preference_color(),
     }
 }
 
 fn cancel(s: &mut State, host: Host, tx: &mut Tx) {
     match host {
         Host::Inspector => s.cancel_edit(tx),
-        Host::Layer(_) | Host::Viewer3d(_) => s.ui.layer_picker = None,
+        Host::Layer(_) | Host::Viewer3d(_) | Host::Preference(..) => s.ui.layer_picker = None,
     }
 }
 
@@ -224,7 +226,7 @@ fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
                     Some(Popup::Color(picker)) => Some(picker),
                     _ => None,
                 },
-                Host::Layer(_) | Host::Viewer3d(_) => s.ui.layer_picker.as_mut(),
+                Host::Layer(_) | Host::Viewer3d(_) | Host::Preference(..) => s.ui.layer_picker.as_mut(),
             };
             match open {
                 Some(picker) => picker.field(channel),

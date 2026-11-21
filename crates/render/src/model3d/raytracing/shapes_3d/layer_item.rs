@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/raytracing/shapes3D/layer_item_3d.cpp.
 
+use kelvin_engine::pcb::model3d::viewer::board_item_ref::BoardItemRef;
 use kelvin_engine::pcb::model3d::viewer::object_2d::RaySeg2d;
 
 use crate::model3d::glm::{add, length, scale, sub, Vec3};
@@ -21,6 +22,13 @@ pub enum Item2d {
 }
 
 impl Item2d {
+    pub fn board_item(&self) -> Option<BoardItemRef> {
+        match self {
+            Item2d::Single(object) => object.board_item,
+            Item2d::Csg(item) => item.object_a.board_item(),
+        }
+    }
+
     pub fn bbox(&self) -> BoundingBox2d {
         match self {
             Item2d::Single(object) => object.bbox,
@@ -85,7 +93,10 @@ impl LayerItem {
         bbox.scale(1.0001);
         let centroid_2d = object_2d.centroid();
         let centroid = [centroid_2d[0], centroid_2d[1], (z_max + z_min) * 0.5];
-        Object3d::new(Shape3d::LayerItem(Box::new(LayerItem { object_2d, diffuse_color: [0.0; 3], bevel_thickness_3du })), bbox, centroid)
+        let board_item = object_2d.board_item();
+        let mut object = Object3d::new(Shape3d::LayerItem(Box::new(LayerItem { object_2d, diffuse_color: [0.0; 3], bevel_thickness_3du })), bbox, centroid);
+        object.board_item = board_item;
+        object
     }
 
     fn plane_hits(bbox: &BoundingBox3d, ray: &Ray, t_bbox_start: f32) -> PlaneHits {

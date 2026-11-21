@@ -7,7 +7,7 @@ use super::{MARK, WHEEL_ZOOM, Viewer3d};
 use crate::shell::chrome::caps;
 use crate::shell::keymap::Action;
 use crate::shell::stage::notice;
-use crate::shell::State;
+use crate::shell::{State, View};
 use crate::theme::{motion, radius, space, text as ty};
 
 impl Viewer3d {
@@ -19,11 +19,12 @@ impl Viewer3d {
         self.built.is_some() && self.camera.window_size[0] > 0 && self.camera.window_size[1] > 0
     }
 
-    fn drag(&mut self, drag: &Drag, button: PointerButton) {
+    fn drag(&mut self, drag: &Drag, button: PointerButton) -> bool {
         if !self.sized() {
-            return;
+            return false;
         }
         let native = self.native(drag.x, drag.y);
+        let mut clicked = false;
         match drag.phase {
             Phase::Down => self.mouse_is_moving = false,
             Phase::Move => {
@@ -34,16 +35,19 @@ impl Viewer3d {
                 self.mouse_is_moving = true;
             }
             Phase::Up => {
-                if button == PointerButton::Middle && !self.mouse_is_moving && !drag.cancelled() {
+                let rotating = self.mouse_is_moving;
+                if button == PointerButton::Middle && !rotating && !drag.cancelled() {
                     self.move_pivot();
                 }
                 if button == PointerButton::Primary && !drag.cancelled() {
-                    self.click_navigator(native);
+                    let gizmo_clicked = self.click_navigator(native);
+                    clicked = !rotating && !gizmo_clicked;
                 }
                 self.mouse_is_moving = false;
             }
         }
         self.camera.set_cur_mouse_position(native);
+        clicked
     }
 
     fn wheel(&mut self, e: &WheelEvent) -> bool {
@@ -78,7 +82,9 @@ fn canvas() -> El {
         .h_full()
         .pointer_buttons([PointerButton::Middle])
         .on_drag(|s: &mut State, d: &mut Drag, tx: &mut Tx| {
-            s.viewer3d.drag(d, tx.button());
+            if s.viewer3d.drag(d, tx.button()) {
+                s.pick_3d();
+            }
             tx.live_only();
         })
         .on_wheel(|s: &mut State, e: WheelEvent, tx: &mut Tx| {
@@ -89,6 +95,7 @@ fn canvas() -> El {
         .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| {
             let native = s.viewer3d.native(e.x, e.y);
             s.viewer3d.camera.set_cur_mouse_position(native);
+            s.hover_3d();
             tx.live_only();
         })
         .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT));
@@ -156,7 +163,8 @@ pub fn stage(s: &State) -> El {
 
 pub fn status(s: &State) -> Option<El> {
     let viewer = &s.viewer3d;
-    (viewer.building() && viewer.built.is_some()).then(|| {
-        text("Updating the 3D view").font(ty::LABEL).color(s.theme.c.ink_muted).looping(LoopSpec::opacity(1.6, 0.0, 0.55, 1.0))
-    })
+    if viewer.building() && viewer.built.is_some() {
+        return Some(text("Updating the 3D view").font(ty::LABEL).color(s.theme.c.ink_muted).looping(LoopSpec::opacity(1.6, 0.0, 0.55, 1.0)));
+    }
+    (s.ui.view == View::Board3d).then_some(()).and(viewer.built.as_ref()).map(|_| text("Pad 00  Net 0000000000  Net class 0000000000").live_text(&viewer.hover).font(ty::LABEL).color(s.theme.c.ink))
 }

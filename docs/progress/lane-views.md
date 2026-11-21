@@ -118,6 +118,39 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-21 02:00, "Export Image and Copy 3D image", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`.
+  Export Image writes the 3D view as PNG or JPEG through the save dialog; Copy puts the image on the clipboard. Loop:
+  `cargo test -p kelvin-app` 233 passed; `cargo to` all passed (render, cli); `cargo xtask comments` 0; reference folder clean.
+  Ledger: both rows `partial` (size dialog open; clipboard write not read back on this machine). Snapshot of the written file judged
+  by eye: `D:/kelvin/snaps/prefs-3d/export-test.png`. Fault found on the way: an export that ran before the first drawn frame
+  wrote a 1 x 1 picture; it now waits for the first frame.
+- 2026-11-21 01:20, "3D viewer option panels in Preferences", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag
+  `ok/views`. New pages `3D Viewer > General`, `Realtime Renderer`, `Raytracing Renderer` (all controls of the three KiCad
+  panels, colours through the colour picker, spin ranges as in KiCad). OK writes the changed paths to `3d_viewer.json`, applies
+  them to the live settings and rebuilds the open 3D view. Rotate-view actions use `camera.rotation_increment`. Loop:
+  `cargo test -p kelvin-app` 232 passed (one new test); `cargo ti` 100 passed; `cargo xtask comments` 0; reference folder
+  clean; engine and render unchanged since the previous report (`cargo te` 1,734, `cargo to` 302). Ledger: Raytracing options
+  `done`; General and Realtime options `partial` (stored, not yet read: Redraw while moving, Redraw speed, Anti-aliasing mode,
+  While Moving options). Snapshots judged: `D:/kelvin/snaps/prefs-3d/preferences-3d-*.png` (5 files). Fault found and fixed:
+  the colour picker opened behind the dialog. Known fault: the picker shows an opacity field that KiCad's panel does not.
+- 2026-11-21 00:15, "Answer to the missing cast shadow; ray tracer quality gate; hover and selection in the 3D view", model
+  `claude-sonnet-5-5`, branch `t3/resume-views-lane`. Answer (full text: `docs/progress/3d-viewer.md`, slice 3, item 7): the app's
+  ray tracer uses the viewer defaults (shadows, reflections, refractions, post-processing, procedural textures and
+  anti-aliasing on, floor off). The missing shadow is neither a setting nor an unported part. The gates ran at kicad-cli
+  quality `basic`, which switches those passes off, so no gate reached them. The new gate `cargo xtask render3d-compare-quality`
+  (quality `high`, pictures top, bottom and iso, nine boards) gives 27 of 27 pictures within 2 % coverage (0.00 to 0.13 %),
+  largest colour difference 2.2; the shadow, SSAO, reflection and texture code equals kicad-cli. The shadow is faint because
+  the default viewer lights the board from eleven lights at once; kicad-cli's picture of the same view has the same faint
+  shadow. Also fixed: the progress line `Rendering: Post processing shader`. Selection and hover: `IntersectBoardItem` is
+  ported (board-item tags on every 2D object by run starts, model triangles by footprint); in the OpenGL view the status bar
+  shows the item under the pointer, a click selects the footprint, hovered and selected models draw in the selection colour.
+  Snapshots judged by eye: `D:/kelvin/snaps/3d-raytrace/hover-pad.png`, `hover-model.png`, `hover-rv.png`, `pick-model.png`.
+  Ledger: `OpenGL renderer` and `Raytracing renderer` rows are `done`; `3D render to PNG or JPEG`, `pcb render`, the viewer
+  settings and the option panels stay `partial` or `not started` with their open items. Render time per `high` picture, debug
+  profile, models loading included: Kelvin 25 to 206 s, kicad-cli 5 to 33 s. Loop on the merged tree (`dev` `b78dff9c`):
+  `cargo te` 1,734 passed; `cargo ti` 100 passed (the first run failed once in `font_oracle`; two later runs passed; not
+  reproduced); `cargo to` 302 passed; `cargo test -p kelvin-app` 231 passed (the `State` size test passes); `cargo xtask
+  comments` 0; the KiCad reference folder is clean. Build directory 7.2 GB, drive C 50 GB free.
 - 2026-11-20 22:45, "Use raytracing in the app; gate numbers for the round 41 verdict", model `claude-sonnet-5-5`, branch
   `t3/resume-views-lane`, tag `ok/views` (`dev` `c133b566` merged as `252b7f0c`). Before the merge: `cargo te` 1,693 passed;
   `cargo ti` 100 passed; `cargo to` 284 passed; `cargo test -p kelvin-app` 215 passed; `cargo xtask comments` 0; the KiCad

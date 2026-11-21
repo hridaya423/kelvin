@@ -30,7 +30,7 @@ impl State {
 
     pub fn save_viewport_3d(&mut self) {
         let name = self.viewer3d.viewport_name.text.trim().to_owned();
-        if name.is_empty() || self.viewer3d.built.is_none() {
+        if name.is_empty() {
             return;
         }
         let mut viewports = stored(self.engine.as_ref());
@@ -70,6 +70,10 @@ impl super::Viewer3d {
         self.viewport_mru.retain(|used| used != name);
         self.viewport_mru.insert(0, name.to_owned());
     }
+}
+
+fn same_view(stored: &[[f32; 4]; 4], camera: &[[f32; 4]; 4]) -> bool {
+    stored.iter().flatten().zip(camera.iter().flatten()).all(|(a, b)| (a - b).abs() <= 1e-4 * (1.0 + a.abs()))
 }
 
 fn viewport_row(s: &State, viewport: &Viewport3d, current: bool) -> El {
@@ -152,7 +156,7 @@ fn save_row(s: &State, viewports: &[Viewport3d]) -> El {
 pub fn section(s: &State) -> El {
     let viewports = stored(s.engine.as_ref());
     let matrix = s.viewer3d.camera.view_matrix;
-    let current = viewports.iter().find(|viewport| viewport.matrix == matrix).map(|viewport| viewport.name.as_str());
+    let current = viewports.iter().find(|viewport| same_view(&viewport.matrix, &matrix)).map(|viewport| viewport.name.as_str());
     let open = s.viewer3d.viewports_open;
     let header = disclosure(s, "viewports3d", "Viewports", None, open, |s| s.viewer3d.viewports_open = !s.viewer3d.viewports_open);
     let value = row().px(8.0).pb(2.0).child(text(current.unwrap_or("Custom").to_owned()).font(ty::LABEL).color(s.theme.c.ink_muted));

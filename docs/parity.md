@@ -13,25 +13,25 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1485 | 3178 | 75.4 % | 84.8 % | 81.3 % |
-| app | 818 | 1966 | 39.9 % | 58.5 % | 38.5 % |
-| **both** | 2303 | 5144 | 61.8 % | 74.8 % | 66.1 % |
+| engine | 1487 | 3184 | 76.8 % | 85.6 % | 81.6 % |
+| app | 821 | 1983 | 39.8 % | 59.7 % | 38.9 % |
+| **both** | 2308 | 5167 | 62.6 % | 75.7 % | 66.4 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 85.7 % | 92.9 % | 85.7 % |
 | Actions: PCB editor and footprint editor | 357 | 594 | 50.3 % | 62.9 % | 45.9 % |
-| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 66.2 % | 79.6 % | 69.5 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 66.2 % | 79.7 % | 69.5 % |
 | Actions: shared framework | 189 | 218 | 17.0 % | 25.2 % | 16.4 % |
-| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 79.1 % | 84.7 % | 77.4 % |
+| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 79.1 % | 85.1 % | 77.4 % |
 | Design rule checks | 186 | 275 | 89.1 % | 94.5 % | 88.7 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |
-| File formats, importers, exporters, plotters, netlists | 96 | 694 | 73.5 % | 85.0 % | 70.8 % |
+| File formats, importers, exporters, plotters, netlists | 98 | 700 | 72.9 % | 84.3 % | 69.4 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 99.4 % | 99.7 % | 99.4 % |
-| Dialogs and panels | 258 | 763 | 36.3 % | 57.0 % | 35.7 % |
-| Other programs and services | 190 | 637 | 54.5 % | 71.4 % | 70.0 % |
-| Core libraries and engines | 137 | 653 | 52.7 % | 74.0 % | 67.9 % |
+| Dialogs and panels | 258 | 763 | 37.1 % | 59.6 % | 37.2 % |
+| Other programs and services | 193 | 654 | 54.3 % | 72.6 % | 69.4 % |
+| Core libraries and engines | 137 | 653 | 58.8 % | 77.3 % | 71.5 % |
 <!-- weighted:end -->
 
 - **Weight scale.** S = 1, M = 3, L = 8, XL = 20. The weight is a rough measure of the work to port the row, not of its value to a user.

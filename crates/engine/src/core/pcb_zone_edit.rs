@@ -5,6 +5,7 @@ use serde_json::Value;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::layer::{Lset, PcbLayerId};
+use crate::pcb::trigo::EdaAngle;
 use crate::pcb::units::mm_to_iu;
 use crate::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, PlacementSource, ZoneConnection, ZoneFillMode};
 
@@ -40,7 +41,7 @@ pub(super) const EDIT_ZONE: CommandDef = CommandDef {
         ArgDef::new("net", ArgKind::Text, "The net of a copper zone: a net name, or empty for no net."),
         ArgDef::new("locked", ArgKind::Bool, EMPTY),
         ArgDef::new("fill_mode", ArgKind::Text, EMPTY).values(&["solid", "hatched"]),
-        ArgDef::new("hatch_orientation", ArgKind::Number, "The hatch angle in degrees."),
+        ArgDef::new("hatch_orientation", ArgKind::Number, "The hatch angle in degrees, normalized to more than -180 and at most 180 as the dialog does."),
         ArgDef::new("hatch_width", ArgKind::Integer, "The hatch line width in nanometres."),
         ArgDef::new("hatch_gap", ArgKind::Integer, "The hatch gap in nanometres."),
         ArgDef::new("hatch_offsets", ArgKind::Json, "The hatch offsets of the copper layers: an object from layer name to [x, y] in nanometres. The layers of the zone that it does not name lose their offset, as the table of the dialog does."),
@@ -175,7 +176,7 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
                 zone.fill_mode = if mode == "hatched" { ZoneFillMode::HatchPattern } else { ZoneFillMode::Polygons };
             }
             if let Some(angle) = args.opt_number("hatch_orientation") {
-                zone.hatch_orientation = angle;
+                zone.hatch_orientation = EdaAngle(angle).normalize180().0;
             }
             if let Some(width) = args.opt_int("hatch_width") {
                 zone.hatch_thickness = width as i32;

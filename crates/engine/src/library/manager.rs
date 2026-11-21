@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/libraries/library_manager.cpp (LIBRARY_MANAGER and LIBRARY_MANAGER_ADAPTER: row lookup, load on first use).
+// Port of KiCad 10.0.8 common/libraries/library_manager.cpp (LIBRARY_MANAGER and LIBRARY_MANAGER_ADAPTER: row lookup, load on first use, reload of a library that changed on disk) and FOOTPRINT_LIBRARY_ADAPTER::IsFootprintLibWritable of pcbnew/footprint_library_adapter.cpp.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -177,6 +177,10 @@ impl LibraryManager {
     pub fn footprint(&self, lib_id: &str) -> Result<Footprint, LibraryError> {
         let (nickname, name) = split_lib_id(lib_id)?;
         self.footprint_library(nickname)?.footprint(name)
+    }
+
+    pub fn is_footprint_lib_writable(&self, nickname: &str) -> bool {
+        self.footprint_library(nickname).is_ok_and(|library| std::fs::metadata(&library.dir).is_ok_and(|meta| meta.is_dir() && !meta.permissions().readonly()))
     }
 
     pub fn library_path(&self, kind: LibraryKind, nickname: &str) -> Result<PathBuf, LibraryError> {

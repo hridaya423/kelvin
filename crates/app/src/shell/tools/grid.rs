@@ -90,8 +90,9 @@ pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> 
     for f in footprints {
         footprint_anchors(s, &host, f, &mut out);
     }
+    let magnetic = Magnetic::of(s);
     for item in items {
-        item_anchors(b, item, &mut out);
+        item_anchors(b, item, magnetic, &mut out);
     }
     for anchor in &mut out {
         anchor.pos = board::mirror(s, anchor.pos);
@@ -114,10 +115,34 @@ fn footprint_anchors(s: &State, host: &board::Host, f: usize, out: &mut Vec<Anch
     }
 }
 
-fn item_anchors(b: &Board, item: ItemId, out: &mut Vec<Anchor>) {
+#[derive(Clone, Copy)]
+struct Magnetic {
+    pads: bool,
+    tracks: bool,
+    graphics: bool,
+}
+
+const CAPTURE_ALWAYS: i32 = 2;
+
+impl Magnetic {
+    fn of(s: &State) -> Magnetic {
+        let settings = &s.ui.pcbnew;
+        Magnetic { pads: settings.editing_magnetic_pads == CAPTURE_ALWAYS, tracks: settings.editing_magnetic_tracks == CAPTURE_ALWAYS, graphics: settings.editing_magnetic_graphics }
+    }
+}
+
+fn item_anchors(b: &Board, item: ItemId, magnetic: Magnetic, out: &mut Vec<Anchor>) {
     match item.view(b) {
-        ItemRef::PcbShape(shape) => shape_anchors(&shape.base, out),
-        ItemRef::PcbTextBox(textbox) => shape_anchors(&textbox.shape, out),
+        ItemRef::PcbShape(shape) if magnetic.graphics => shape_anchors(&shape.base, out),
+        ItemRef::PcbTextBox(textbox) if magnetic.graphics => shape_anchors(&textbox.shape, out),
+        ItemRef::Pad(pad) if magnetic.pads => out.push(Anchor { pos: pad.pos, types: PT_CENTER }),
+        ItemRef::Via(via) if magnetic.tracks => out.push(Anchor { pos: via.pos, types: PT_CENTER }),
+        ItemRef::Track(track) if magnetic.tracks => {
+            out.extend([Anchor { pos: track.start, types: PT_END }, Anchor { pos: track.end, types: PT_END }]);
+            if track.mid.is_none() {
+                out.push(Anchor { pos: V2::new(track.start.x + (track.end.x - track.start.x) / 2, track.start.y + (track.end.y - track.start.y) / 2), types: PT_MID });
+            }
+        }
         ItemRef::Target(target) => out.push(Anchor { pos: target.pos, types: PT_CENTER }),
         ItemRef::Point(point) => out.push(Anchor { pos: point.pos, types: PT_CENTER }),
         ItemRef::Zone(zone) => out.extend(zone.outline.iter().flat_map(|chain| chain.points.iter()).map(|&pos| Anchor { pos, types: PT_CORNER })),

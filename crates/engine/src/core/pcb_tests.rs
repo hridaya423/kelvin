@@ -1325,6 +1325,16 @@ fn edit_zone_sets_the_dialog_values_checks_them_and_is_one_undo_step() {
 }
 
 #[test]
+fn edit_zone_normalizes_the_hatch_orientation_to_the_half_turn_around_zero() {
+    const ZONE: &str = "cccccccc-0000-4000-8000-000000000062";
+    let mut engine = board("edit-zone-orientation", &filled_zone("N3", "F.Cu", 20, ZONE));
+    for (given, kept) in [(270.0, -90.0), (-180.0, 180.0), (180.0, 180.0), (725.0, 5.0), (45.0, 45.0)] {
+        engine.apply_batch(&[call("board.edit_zone", json!({ "selection": [ZONE], "hatch_orientation": given }))]).unwrap();
+        assert_eq!(engine.design().pcb().zones[0].hatch_orientation, kept, "{given}");
+    }
+}
+
+#[test]
 fn edit_zone_sets_the_hatch_offsets_of_the_layers_and_clears_the_layers_it_does_not_name() {
     use crate::geom::V2;
     use crate::pcb::layer::{B_CU, F_CU};
@@ -1776,4 +1786,66 @@ fn via_protection_presets_set_and_read_back_the_tenting_plugging_covering_fillin
         engine.apply_batch(&[call("board_item.set_track_via_properties", json!({ "selection": [via_id], "protection": key }))]).unwrap();
         assert_eq!(preset(&engine), key);
     }
+}
+
+#[test]
+fn track_and_via_properties_replace_the_padstack_with_the_mode_and_layer_diameters_and_edit_one_layer() {
+    use crate::pcb::layer::{B_CU, F_CU, IN1_CU};
+    use crate::pcb::padstack::PadstackMode;
+    let ids = ["cccccccc-0000-4000-8000-000000000061", "cccccccc-0000-4000-8000-000000000062"];
+    let mut engine = board("via-padstack-mode", &footprint(""));
+    for (id, size) in ids.iter().zip(["0.8", "0.6"]) {
+        let via = format!("(via (at 5 5) (size {size}) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"N1\") (uuid \"{id}\"))");
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": via }))]).unwrap();
+    }
+    let stack = |engine: &Engine, at: usize| match &engine.design().pcb().tracks[at] {
+        BoardTrack::Via(via) => via.padstack.clone(),
+        BoardTrack::Track(_) => panic!("a via"),
+    };
+    let run = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board_item.set_track_via_properties", args)]);
+    run(&mut engine, json!({ "selection": ids, "padstack_mode": "front_inner_back", "layer_diameters": "F.Cu=800000,In1.Cu=500000,B.Cu=700000", "edit_layer": "B.Cu", "diameter": 750_000 })).unwrap();
+    for at in 0..2 {
+        let changed = stack(&engine, at);
+        assert_eq!(changed.mode, PadstackMode::FrontInnerBack, "every via takes the mode");
+        let sizes = [F_CU, IN1_CU, B_CU].map(|layer| changed.copper_layer(layer).shape.size.x);
+        assert_eq!(sizes, [800_000, 500_000, 750_000], "the stack of the first via, with the diameter on the edit layer");
+    }
+    run(&mut engine, json!({ "selection": [ids[1]], "edit_layer": "In1.Cu", "diameter": 450_000 })).unwrap();
+    let second = stack(&engine, 1);
+    assert_eq!([F_CU, IN1_CU, B_CU].map(|layer| second.copper_layer(layer).shape.size.x), [800_000, 450_000, 750_000]);
+    assert_eq!(stack(&engine, 0).copper_layer(IN1_CU).shape.size.x, 500_000, "the other via keeps its inner diameter");
+    assert!(run(&mut engine, json!({ "selection": ids, "padstack_mode": "stacked" })).is_err());
+    assert!(run(&mut engine, json!({ "selection": ids, "padstack_mode": "custom", "layer_diameters": "F.Cu" })).is_err());
+}
+
+#[test]
+fn track_net_change_follows_the_touching_tracks_and_asks_about_pads_and_shorts() {
+    let pad = format!("(pad \"1\" smd rect (at 0 -10) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let mut engine = board("track-net-change", &footprint(&pad));
+    let segment = |id: u32, from: &str, to: &str, net: &str, width: &str| {
+        format!("(segment (start {from}) (end {to}) (width {width}) (layer \"F.Cu\") (net \"{net}\") (uuid \"cccccccc-0000-4000-8000-0000000001{id:02}\"))")
+    };
+    for item in [track(), segment(1, "10 0", "20 0", "N1", "0.25"), segment(2, "0 5", "10 5", "N2", "0.25"), segment(3, "0 0.5", "8 0.5", "N3", "0.25"), segment(4, "0 50", "10 50", "N4", "0.25")] {
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": item }))]).unwrap();
+    }
+    let run = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board_item.set_track_via_properties", args)]);
+    let nets = |engine: &Engine| -> Vec<String> {
+        let board = engine.design().pcb();
+        let mut names: Vec<String> = board.tracks.iter().map(|track| match track {
+            BoardTrack::Track(track) => board.nets[track.net as usize].clone(),
+            BoardTrack::Via(via) => board.nets[via.net as usize].clone(),
+        }).collect();
+        names.push(board.nets[board.footprints[0].pads[0].net as usize].clone());
+        names
+    };
+    assert_eq!(nets(&engine), ["N1", "N1", "N2", "N3", "N4", "N1"]);
+    let refused = run(&mut engine, json!({ "selection": [TRACK], "net": "N4" })).unwrap_err().to_string();
+    assert!(refused.contains("R1 pad 1") && refused.contains("N4"), "{refused}");
+    run(&mut engine, json!({ "selection": [TRACK], "net": "N4", "connected_pads": "leave" })).unwrap();
+    assert_eq!(nets(&engine), ["N1", "N1", "N2", "N3", "N4", "N1"], "leave keeps every net");
+    let shorted = run(&mut engine, json!({ "selection": [TRACK], "width": 800_000, "net": "N4", "connected_pads": "change" })).unwrap_err().to_string();
+    assert!(shorted.contains("short net N4 with N3"), "{shorted}");
+    run(&mut engine, json!({ "selection": [TRACK], "width": 800_000, "net": "N4", "connected_pads": "change", "shorting_nets": "apply" })).unwrap();
+    let after = nets(&engine);
+    assert_eq!([&after[0], &after[1], &after[2], &after[4], &after[5]], ["N4", "N4", "N2", "N4", "N4"], "the touching track and the pad follow, the far track keeps its net");
 }

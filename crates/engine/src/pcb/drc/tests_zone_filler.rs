@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 qa/tests/pcbnew/test_zone_filler.cpp (BasicZoneFills, RegressionNetTie, RegressionCoincidentPadClearance, NotchedZones, RegressionZoneFillTests, RegressionSliverZoneFillTests, RegressionTeardropFill, RegressionZoneClearanceWithIterativeRefill, RegressionZonePriorityIsolatedIslands, RegressionViaFlashingUnreachableZone, RegressionViaZoneNetShort, HatchZoneThermalConnectivity, RegressionShallowArcZoneFill, RegressionIterativeRefillRespectsKeepouts, RegressionTHPadInnerLayerFlashing, RegressionThermalReliefAnnularRing45, RegressionRoundRectTeardropGeometry, RegressionTeardropSpike, RegressionTeardropCustomPadAnchor, RegressionTeardropArcAnchor, OvalPadTeardropGeometry, LargeCircleTeardropGeometry, ZoneViaNetClearance, RegressionZoneFillMinWidthAfterKnockout, RegressionSameNetOverlappingZones, RegressionDiffNetOverlappingZones (iterative half), RegressionThermalReliefsToNowhere, OffCenterTeardropSymmetry, ElongatedPadTeardropContainment, TwoSegmentAngledTeardropNoSelfIntersection, OffCenterTwoSegmentTeardropNoSpike, MultiTrackSharedInsideJunctionNoSelfIntersection, CloseViaShortRadialTrackTeardrop, RegressionKeepoutBoundaryMissingFill (iterative half), RegressionNonCopperZoneKeepoutIslands, RegressionCascadingIslandRefill, IterativeRefillConvergenceLimit, RegressionZoneFillNarrowBridge, RegressionIterativeRefillFullWidthBridge, RegressionHatchedZonePriorityRefill (iterative half), RegressionSameNetMergeAroundHigherPriorityZone, RegressionSameNetZoneFillScheduler, RegressionHatchBorderAroundOverlap, RegressionSameNetTouchingZonesCorner, RegressionIterativeRefillKeepsClearanceHoles, RegressionApiSubsetFillPanelized, ZoneFillDependencyKnockoutMargin, HatchZoneViaConnectionRespectsSetting, HatchZoneFullViaStaysConnected, CrossingTrackTeardropOnViaStaysOnTrack, CrossingTrackTeardropOnPadStaysOnTrack).
+// Port of KiCad 10.0.8 qa/tests/pcbnew/test_zone_filler.cpp (BasicZoneFills, RegressionNetTie, RegressionCoincidentPadClearance, NotchedZones, RegressionZoneFillTests, RegressionSliverZoneFillTests, RegressionTeardropFill, RegressionZoneClearanceWithIterativeRefill (both modes), RegressionZonePriorityIsolatedIslands, RegressionViaFlashingUnreachableZone, RegressionViaZoneNetShort, HatchZoneThermalConnectivity, RegressionShallowArcZoneFill, RegressionIterativeRefillRespectsKeepouts, RegressionTHPadInnerLayerFlashing, RegressionThermalReliefAnnularRing45, RegressionRoundRectTeardropGeometry, RegressionTeardropSpike, RegressionTeardropCustomPadAnchor, RegressionTeardropArcAnchor, OvalPadTeardropGeometry, LargeCircleTeardropGeometry, ZoneViaNetClearance, RegressionZoneFillMinWidthAfterKnockout, RegressionSameNetOverlappingZones, RegressionDiffNetOverlappingZones, RegressionThermalReliefsToNowhere, OffCenterTeardropSymmetry, ElongatedPadTeardropContainment, TwoSegmentAngledTeardropNoSelfIntersection, OffCenterTwoSegmentTeardropNoSpike, MultiTrackSharedInsideJunctionNoSelfIntersection, CloseViaShortRadialTrackTeardrop, RegressionKeepoutBoundaryMissingFill, RegressionNonCopperZoneKeepoutIslands, RegressionCascadingIslandRefill, IterativeRefillConvergenceLimit, RegressionZoneFillNarrowBridge, RegressionIterativeRefillFullWidthBridge, RegressionHatchedZonePriorityRefill, SameNetBorderIdenticalAcrossFillModes, RegressionSameNetMergeAroundHigherPriorityZone, RegressionSameNetZoneFillScheduler, RegressionHatchBorderAroundOverlap, RegressionSameNetTouchingZonesCorner, RegressionIterativeRefillKeepsClearanceHoles, RegressionApiSubsetFillPanelized, ZoneFillDependencyKnockoutMargin, HatchZoneViaConnectionRespectsSetting, HatchZoneFullViaStaysConnected, CrossingTrackTeardropOnViaStaysOnTrack, CrossingTrackTeardropOnPadStaysOnTrack).
 
 use crate::geom::shape_poly_set::ShapePolySet;
 
@@ -20,7 +20,7 @@ use super::geometry::zone_outline_poly_set;
 use super::job::DrcBoard;
 use crate::pcb::units::mm_to_iu;
 use super::code::DrcCode;
-use super::tests::{fill_zones, qa_board, run};
+use super::tests::{fill_zones, fill_zones_with, qa_board, run};
 
 #[test]
 fn notched_zones() {
@@ -82,19 +82,21 @@ fn regression_teardrop_fill() {
 
 #[test]
 fn regression_zone_clearance_with_iterative_refill() {
-    let mut drc = qa_board("issue23053/issue23053");
-    fill_zones(&mut drc);
-    let violations = run(&mut drc);
-    let map = item_map(&drc.board);
-    let zone_to_zone = violations
-        .iter()
-        .filter(|violation| violation.code == DrcCode::Clearance)
-        .filter(|violation| {
-            let kind = |id: crate::kiid::Kiid| map.get(&id).map(|item| item.kicad_type(&drc.board));
-            kind(violation.main_item()) == Some(PCB_ZONE_T) && kind(violation.aux_item()) == Some(PCB_ZONE_T)
-        })
-        .count();
-    assert_eq!(zone_to_zone, 0);
+    for iterative in [true, false] {
+        let mut drc = qa_board("issue23053/issue23053");
+        fill_zones_with(&mut drc, iterative);
+        let violations = run(&mut drc);
+        let map = item_map(&drc.board);
+        let zone_to_zone = violations
+            .iter()
+            .filter(|violation| violation.code == DrcCode::Clearance)
+            .filter(|violation| {
+                let kind = |id: crate::kiid::Kiid| map.get(&id).map(|item| item.kicad_type(&drc.board));
+                kind(violation.main_item()) == Some(PCB_ZONE_T) && kind(violation.aux_item()) == Some(PCB_ZONE_T)
+            })
+            .count();
+        assert_eq!(zone_to_zone, 0, "iterative refill {iterative}");
+    }
 }
 
 #[test]
@@ -527,9 +529,11 @@ fn regression_same_net_overlapping_zones() {
 
 #[test]
 fn regression_diff_net_overlapping_zones() {
-    let mut drc = qa_board("issue23418_diffnet/testing");
-    fill_zones(&mut drc);
-    islands_keep_their_area_under_min_width_pruning(&drc);
+    for iterative in [false, true] {
+        let mut drc = qa_board("issue23418_diffnet/testing");
+        fill_zones_with(&mut drc, iterative);
+        islands_keep_their_area_under_min_width_pruning(&drc);
+    }
 }
 
 #[test]
@@ -692,7 +696,6 @@ fn close_via_short_radial_track_teardrop() {
 
 #[test]
 fn regression_keepout_boundary_missing_fill() {
-    let mut drc = qa_board("issue23515/issue23515");
     let total_area = |drc: &DrcBoard| -> f64 {
         drc.board
             .zones
@@ -701,11 +704,14 @@ fn regression_keepout_boundary_missing_fill() {
             .flat_map(|zone| zone.layers.seq().into_iter().filter(|layer| zone.fills.contains_key(layer)).map(|layer| zone.fill_poly_set(layer).area().abs()).collect::<Vec<_>>())
             .sum()
     };
-    let stored = total_area(&drc);
-    assert!(stored > 0.0, "Stored v9 fill has zero area");
-    fill_zones(&mut drc);
-    let ratio = total_area(&drc) / stored;
-    assert!(ratio > 0.99999, "Iterative refill lost {:.4}% versus the stored v9 fill", (1.0 - ratio) * 100.0);
+    for iterative in [false, true] {
+        let mut drc = qa_board("issue23515/issue23515");
+        let stored = total_area(&drc);
+        assert!(stored > 0.0, "Stored v9 fill has zero area");
+        fill_zones_with(&mut drc, iterative);
+        let ratio = total_area(&drc) / stored;
+        assert!(ratio > 0.99999, "Refill with iterative {iterative} lost {:.4}% versus the stored v9 fill", (1.0 - ratio) * 100.0);
+    }
 }
 
 #[test]
@@ -791,22 +797,24 @@ fn regression_iterative_refill_full_width_bridge() {
 
 #[test]
 fn regression_hatched_zone_priority_refill() {
-    let mut drc = qa_board("issue24935/issue24935");
-    fill_zones(&mut drc);
-    let hatched = drc.board.zones.iter().rev().find(|zone| zone.fill_mode == crate::pcb::zone::ZoneFillMode::HatchPattern).expect("a hatched zone");
-    let solid = drc.board.zones.iter().rev().find(|zone| zone.fill_mode != crate::pcb::zone::ZoneFillMode::HatchPattern).expect("a solid zone");
-    assert!(hatched.priority > solid.priority);
-    assert_eq!(hatched.net, solid.net);
-    assert!(hatched.fills.contains_key(&F_CU) && solid.fills.contains_key(&F_CU));
-    let hatched_fill = hatched.fill_poly_set(F_CU).clone_drop_triangulation();
-    let hatched_outline = zone_outline_poly_set(hatched).clone_drop_triangulation();
-    assert!(hatched_fill.area() < 0.8 * hatched_outline.area());
-    let mut window = hatched_outline;
-    window.deflate(mm_to_iu(0.05), CornerStrategy::ChamferAllCorners, ARC_HIGH_DEF);
-    let mut leaked = solid.fill_poly_set(F_CU).clone_drop_triangulation();
-    leaked.boolean_intersection(&window);
-    let leaked_area = leaked.area() / 1e12;
-    assert!(leaked_area < 0.01, "lower-priority zone poured {leaked_area:.3} mm^2 inside the higher-priority hatched zone (issue 24935)");
+    for iterative in [true, false] {
+        let mut drc = qa_board("issue24935/issue24935");
+        fill_zones_with(&mut drc, iterative);
+        let hatched = drc.board.zones.iter().rev().find(|zone| zone.fill_mode == crate::pcb::zone::ZoneFillMode::HatchPattern).expect("a hatched zone");
+        let solid = drc.board.zones.iter().rev().find(|zone| zone.fill_mode != crate::pcb::zone::ZoneFillMode::HatchPattern).expect("a solid zone");
+        assert!(hatched.priority > solid.priority);
+        assert_eq!(hatched.net, solid.net);
+        assert!(hatched.fills.contains_key(&F_CU) && solid.fills.contains_key(&F_CU));
+        let hatched_fill = hatched.fill_poly_set(F_CU).clone_drop_triangulation();
+        let hatched_outline = zone_outline_poly_set(hatched).clone_drop_triangulation();
+        assert!(hatched_fill.area() < 0.8 * hatched_outline.area());
+        let mut window = hatched_outline;
+        window.deflate(mm_to_iu(0.05), CornerStrategy::ChamferAllCorners, ARC_HIGH_DEF);
+        let mut leaked = solid.fill_poly_set(F_CU).clone_drop_triangulation();
+        leaked.boolean_intersection(&window);
+        let leaked_area = leaked.area() / 1e12;
+        assert!(leaked_area < 0.01, "iterative refill {iterative}: lower-priority zone poured {leaked_area:.3} mm^2 inside the higher-priority hatched zone (issue 24935)");
+    }
 }
 
 #[test]
@@ -1264,4 +1272,48 @@ fn a_dimension_on_a_copper_layer_knocks_out_the_pour() {
     holes.boolean_intersection(&fill);
     assert_eq!(holes.outline_count(), 0, "copper under the dimension lines");
     assert!(!fill.collide_point(crate::geom::V2::new(mm_to_iu(106.5), mm_to_iu(80.7)), 0, None, None), "copper under the dimension text");
+}
+
+#[test]
+fn same_net_border_identical_across_fill_modes() {
+    let mut incremental = qa_board("issue23790/issue23790");
+    fill_zones(&mut incremental);
+    let mut one_shot = qa_board("issue23790/issue23790");
+    fill_zones_with(&mut one_shot, false);
+
+    let incremental_fills: std::collections::BTreeMap<crate::kiid::Kiid, ShapePolySet> = incremental
+        .board
+        .zones
+        .iter()
+        .filter(|zone| !zone.is_rule_area && zone.fills.contains_key(&F_CU))
+        .map(|zone| (zone.uuid, zone.fill_poly_set(F_CU)))
+        .collect();
+
+    let reach = |zone: &super::super::zone::Zone| {
+        let mut poly = zone_outline_poly_set(zone);
+        poly.clear_arcs();
+        poly.inflate(zone.min_thickness, CornerStrategy::RoundAllCorners, ARC_HIGH_DEF, false);
+        poly
+    };
+    let mut checked_zones = 0;
+    for zone in one_shot.board.zones.iter().filter(|zone| !zone.is_rule_area && zone.net > 0 && zone.fills.contains_key(&F_CU)) {
+        let own = reach(zone);
+        let mut band = ShapePolySet::new();
+        for other in one_shot.board.zones.iter().filter(|other| other.uuid != zone.uuid && !other.is_rule_area && other.net == zone.net && other.layers.contains(F_CU)) {
+            let mut shared = reach(other);
+            shared.boolean_intersection(&own);
+            band.boolean_add(&shared);
+        }
+        if band.outline_count() == 0 {
+            continue;
+        }
+        let incremental_fill = incremental_fills.get(&zone.uuid).unwrap_or_else(|| panic!("zone {} is missing from the incremental fill", zone.uuid));
+        let mut difference = zone.fill_poly_set(F_CU);
+        difference.boolean_xor(incremental_fill);
+        difference.boolean_intersection(&band);
+        let area_mm2 = difference.area() / (mm_to_iu(1.0) as f64 * mm_to_iu(1.0) as f64);
+        assert!(area_mm2 < 0.01, "zone {} (priority {}) fills {area_mm2:.4} mm^2 differently along a shared same-net border", zone.uuid, zone.priority);
+        checked_zones += 1;
+    }
+    assert!(checked_zones >= 3, "expected at least three zones sharing a same-net border, found {checked_zones}");
 }

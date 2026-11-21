@@ -7,6 +7,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Select, SelectAppea
 
 use super::export::Tab;
 use super::export_view::{self, tabs};
+use super::variants;
 use super::panel::{SIDE_W, controls};
 use super::{Column, FieldsTable, Scope, Step, TITLE, cell_key, row_key, table};
 use crate::shell::chrome::caps;
@@ -108,7 +109,8 @@ fn cell(t: &FieldsTable, row_at: usize, column_at: usize, column: &Column, shown
     }
     let active = t.active == (row_at, column_at);
     let mixed = shown == "-- mixed values --";
-    let ink = if mixed || column.derived() { c.ink_muted } else { c.ink };
+    let inherited = t.rows.get(row_at).is_some_and(|r| r.inherited.get(column_at) == Some(&true));
+    let ink = if mixed || column.derived() || inherited { c.ink_muted } else { c.ink };
     let label = if column.attribute() {
         match shown {
             "1" => "Yes",
@@ -253,7 +255,7 @@ pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {
     let mut layer = Vec::new();
     let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(tabs(t, c)).child(spacer()).child(caps(c, &["Esc".into()]));
     let (side, body) = match t.tab {
-        Tab::Edit => (controls(t, c), col().grow(1.0).min_w(0.0).h(room).child(toolbar(t, c, &mut layer)).child(grid(s, t, c))),
+        Tab::Edit => (controls(t, c), col().grow(1.0).min_w(0.0).h(room).child(toolbar(t, c, &mut layer)).child(variants::strip(t, c, &mut layer)).child(grid(s, t, c))),
         Tab::Export => (export_view::side(t, c), export_view::body(t, c).h(room)),
     };
     let sheet = col()

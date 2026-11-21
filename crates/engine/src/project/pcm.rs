@@ -148,7 +148,16 @@ pub fn repository_id(url: &str) -> String {
 pub fn download(url: &str, limit: u64) -> Result<Vec<u8>, PcmError> {
     let path = match url.strip_prefix("file://") {
         Some(rest) => PathBuf::from(rest.strip_prefix('/').filter(|r| cfg!(windows) && r.as_bytes().get(1) == Some(&b':')).unwrap_or(rest)),
-        None if url.starts_with("http://") || url.starts_with("https://") => return Err(PcmError::Download(url.to_string())),
+        None if url.starts_with("http://") || url.starts_with("https://") => {
+            let (status, body) = crate::http_lib::transport::get_bytes(url, &[]).map_err(|_| PcmError::Download(url.to_string()))?;
+            if status != 200 {
+                return Err(PcmError::Download(url.to_string()));
+            }
+            if body.len() as u64 > limit {
+                return Err(PcmError::TooLarge(url.to_string()));
+            }
+            return Ok(body);
+        }
         None => PathBuf::from(url),
     };
     let size = std::fs::metadata(&path).map_err(|_| PcmError::Download(url.to_string()))?.len();

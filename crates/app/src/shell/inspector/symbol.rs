@@ -14,6 +14,7 @@ impl State {
             ItemAction::Change => {
                 crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS);
             }
+            ItemAction::EditLibrarySymbol => self.edit_library_symbol(),
             ItemAction::SimulationModel => self.open_sim_model_dialog(),
             ItemAction::RuleAreaProperties => crate::dialogs::open(self, &crate::dialogs::pcb::RULE_AREA_PROPERTIES),
             ItemAction::ZoneProperties => crate::dialogs::pcb::open_zone_properties(self),

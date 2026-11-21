@@ -29,6 +29,7 @@ pub const TITLE: &str = "Preferences";
 
 pub struct Preferences {
     pub page: usize,
+    pub reveal: bool,
     pub common: JsonSettings<CommonSettings>,
     pub pcbnew: JsonSettings<PcbnewSettings>,
     pub eeschema: JsonSettings<EeschemaSettings>,
@@ -183,6 +184,7 @@ impl State {
     pub fn open_preferences(&mut self) {
         let mut preferences = Preferences {
             page: 0,
+            reveal: false,
             common: loaded(new_common_settings),
             pcbnew: loaded(new_pcbnew_settings),
             eeschema: loaded(new_eeschema_settings),
@@ -207,7 +209,14 @@ impl State {
     pub fn preferences_page(&mut self, page: usize) {
         let preferences = panel(self);
         preferences.page = page;
+        preferences.reveal = true;
         preferences.filter = TextEdit::new("");
+    }
+
+    pub fn take_preferences_reveal(&mut self, tx: &mut rune::Tx) {
+        let Some(preferences) = self.preferences.as_mut().filter(|p| p.reveal) else { return };
+        preferences.reveal = false;
+        tx.scroll_into_view(format!("preferences-page-{}", preferences.page));
     }
 
     pub fn preferences_toggle(&mut self, page: usize, row: usize) {

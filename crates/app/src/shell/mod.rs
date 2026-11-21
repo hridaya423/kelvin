@@ -1271,10 +1271,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let connected = s.take_connected();
+    s.take_preferences_reveal(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
-    let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_3d_scene_aim();
+    let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_3d_scene_aim() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
     let before = s.ui.toasts.len();

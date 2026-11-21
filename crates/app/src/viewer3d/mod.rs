@@ -49,6 +49,9 @@ pub const MARK: u32 = 0x6B33;
 const DELTA_MOVE_STEP_FACTOR: f32 = 0.7;
 const WHEEL_ZOOM: f32 = 1.1;
 const ZOOM_STEP: f32 = 1.26;
+const DEFAULT_MOVING_SPEED: f32 = 2.0;
+const ARROW_MOVING_SPEED: f32 = 8.0;
+const ZOOM_MOVING_SPEED: f32 = 3.0;
 
 const STAGES: [&str; 4] = ["Build board outline", "Load OpenGL: board", "Loading 3D models...", "Load OpenGL: layers"];
 
@@ -88,6 +91,12 @@ pub struct Viewer3d {
     export: Option<export::Request>,
     pub export_dialog: Option<Box<export_dialog::ExportDialog>>,
     pub scene_aim: Option<(bool, &'static str)>,
+    moving: Option<Moving>,
+}
+
+struct Moving {
+    started: Option<f64>,
+    speed: f32,
 }
 
 impl Default for Viewer3d {
@@ -114,6 +123,7 @@ impl Default for Viewer3d {
             export: None,
             export_dialog: None,
             scene_aim: None,
+            moving: None,
         }
     }
 }
@@ -175,40 +185,83 @@ impl Viewer3d {
         DELTA_MOVE_STEP_FACTOR * self.camera.zoom
     }
 
-    fn finish_move(&mut self) {
-        self.camera.interpolate(1.0);
+    fn request_start_moving_camera(&mut self, speed: f32) {
+        if !self.cfg.camera_animation_enabled {
+            self.camera.interpolate(1.0);
+            return;
+        }
+        let multiplier = self.cfg.camera_moving_speed_multiplier.clamp(0, 30);
+        self.moving = Some(Moving { started: None, speed: speed * (1_u32 << multiplier) as f32 / 8.0 });
+    }
+
+    fn start_move(&mut self, speed: f32) {
+        if self.built.is_none() {
+            self.camera.interpolate(1.0);
+        } else {
+            self.request_start_moving_camera(speed);
+        }
+    }
+
+    pub fn step_move(&mut self, now: f64) -> bool {
+        let Some(moving) = &mut self.moving else { return false };
+        let started = *moving.started.get_or_insert(now);
+        let elapsed = ((now - started) as f32) * moving.speed;
+        self.camera.interpolate(elapsed);
+        if elapsed > 1.0 {
+            self.moving = None;
+        }
+        true
     }
 
     fn view(&mut self, view: View3dType) {
+        if self.moving.is_some() {
+            return;
+        }
         self.camera.interpolation_mode = CameraInterpolation::Bezier;
         self.camera.set_t0_and_t1_current_t();
         self.camera.view_command_t1(view);
-        self.finish_move();
+        let speed = match view {
+            View3dType::Top | View3dType::Bottom => self.camera.zoom.clamp(0.5, 1.125),
+            _ => DEFAULT_MOVING_SPEED,
+        };
+        self.start_move(speed);
     }
 
     fn pan_by(&mut self, delta: Vec3) {
+        if self.moving.is_some() {
+            return;
+        }
         self.camera.interpolation_mode = CameraInterpolation::Linear;
         self.camera.set_t0_and_t1_current_t();
         self.camera.pan_t1(delta);
-        self.finish_move();
+        self.start_move(ARROW_MOVING_SPEED);
     }
 
     fn fit_screen(&mut self) {
+        if self.moving.is_some() {
+            return;
+        }
         self.camera.interpolation_mode = CameraInterpolation::Bezier;
         self.camera.set_t0_and_t1_current_t();
         self.camera.reset_t1();
-        self.finish_move();
+        self.start_move(self.camera.zoom.clamp(1.0 / ZOOM_STEP, ZOOM_STEP));
     }
 
     fn zoom_step(&mut self, factor: f32) {
+        if self.moving.is_some() {
+            return;
+        }
         self.camera.interpolation_mode = CameraInterpolation::Bezier;
         self.camera.set_t0_and_t1_current_t();
         if self.camera.zoom_t1(factor) {
-            self.finish_move();
+            self.start_move(ZOOM_MOVING_SPEED);
         }
     }
 
     fn move_pivot(&mut self) {
+        if self.moving.is_some() {
+            return;
+        }
         let Some(built) = &self.built else { return };
         let Some((origin, direction)) = self.camera.make_ray_at_current_mouse_position() else { return };
         let bbox = &built.adapter.board_bounding_box;
@@ -217,7 +270,7 @@ impl Viewer3d {
         self.camera.set_t0_and_t1_current_t();
         self.camera.set_look_at_pos_t1(glm::add(origin, glm::scale(direction, hit)));
         self.camera.reset_xy_pos_t1();
-        self.finish_move();
+        self.start_move(DEFAULT_MOVING_SPEED);
     }
 
     fn click_navigator(&mut self, native: [i32; 2]) -> bool {
@@ -349,7 +402,7 @@ impl State {
     pub fn take_3d_scene_aim(&mut self) -> bool {
         let viewer = &self.viewer3d;
         let Some((click, reference)) = viewer.scene_aim else { return false };
-        if viewer.built.is_none() || viewer.camera.window_size[0] <= 0 || viewer.cfg.render_engine != 0 {
+        if viewer.built.is_none() || viewer.camera.window_size[0] <= 0 || viewer.cfg.render_engine != 0 || viewer.moving.is_some() {
             return false;
         }
         self.viewer3d.scene_aim = None;
@@ -639,5 +692,54 @@ fn describe_item(board: &Board, net_settings: &NetSettings, item: BoardItemRef) 
             format!("{name}{net}")
         }
         BoardItemRef::Field(_) | BoardItemRef::Other => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_view_command_moves_the_camera_over_time_and_at_once_when_animation_is_off() {
+        let mut viewer = Viewer3d::default();
+        let start = viewer.camera.get_rotation_matrix();
+        viewer.camera.interpolation_mode = CameraInterpolation::Bezier;
+        viewer.camera.set_t0_and_t1_current_t();
+        viewer.camera.view_command_t1(View3dType::Front);
+        viewer.request_start_moving_camera(DEFAULT_MOVING_SPEED);
+        assert_eq!(viewer.camera.get_rotation_matrix(), start, "the view waits for the first frame");
+        assert!(viewer.step_move(10.0));
+        assert!(viewer.step_move(10.1));
+        let midway = viewer.camera.get_rotation_matrix();
+        assert!(midway != start && viewer.moving.is_some(), "a tenth of a second at speed 2 is under the half of the move");
+        viewer.view(View3dType::Back);
+        assert!(viewer.camera.get_rotation_matrix() == midway, "a new view command is ignored while the camera moves");
+        assert!(viewer.step_move(10.6));
+        assert!(viewer.moving.is_none() && !viewer.step_move(10.7), "the move ends once its time is over");
+        let end = viewer.camera.get_rotation_matrix();
+
+        let mut instant = Viewer3d::default();
+        instant.cfg.camera_animation_enabled = false;
+        instant.camera.interpolation_mode = CameraInterpolation::Bezier;
+        instant.camera.set_t0_and_t1_current_t();
+        instant.camera.view_command_t1(View3dType::Front);
+        instant.request_start_moving_camera(DEFAULT_MOVING_SPEED);
+        assert!(instant.moving.is_none() && instant.camera.get_rotation_matrix() == end, "without animation the view is at its target at once");
+
+        let mut empty = Viewer3d::default();
+        empty.view(View3dType::Front);
+        assert!(empty.moving.is_none() && empty.camera.get_rotation_matrix() == end, "with no board built the view is at its target at once");
+    }
+
+    #[test]
+    fn the_redraw_speed_scales_the_moving_speed_of_the_camera() {
+        let mut viewer = Viewer3d::default();
+        viewer.cfg.camera_moving_speed_multiplier = 5;
+        viewer.request_start_moving_camera(2.0);
+        assert_eq!(viewer.moving.as_ref().map(|moving| moving.speed), Some(8.0));
+        viewer.moving = None;
+        viewer.cfg.camera_moving_speed_multiplier = 1;
+        viewer.request_start_moving_camera(2.0);
+        assert_eq!(viewer.moving.as_ref().map(|moving| moving.speed), Some(0.5));
     }
 }

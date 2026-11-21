@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::import::altium::project_files::altium_project_documents;
 use crate::import::altium::sch_file as altium_load;
+use crate::import::altium::sch_project as altium_project;
 use crate::import::cadstar::sch_load as cadstar_load;
 use crate::import::common::wx_log::WxLog;
 use crate::import::eagle::sch_io_eagle;
@@ -98,9 +100,21 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
             })
         }
         SchematicFormat::Altium => {
-            let imported = altium_load::load_schematic_file(input, dir, project_name, log)?;
+            let imported = if is_altium_project(input) {
+                let documents = altium_project_documents(input);
+                let mut properties: BTreeMap<String, String> = documents.schematics.iter().enumerate().map(|(index, file)| (format!("sch{index}"), file.clone())).collect();
+                properties.insert("project_file".to_string(), input.display().to_string());
+                altium_project::load_schematic_project(&properties, dir, project_name, log)?
+            } else {
+                altium_load::load_schematic_file(input, dir, project_name, log)?
+            };
+            let sheet_names = if imported.top_level_sheets.is_empty() {
+                vec![String::new()]
+            } else {
+                imported.top_level_sheets.iter().map(|sheet| sheet.name.clone()).collect()
+            };
             Ok(Loaded {
-                sheet_names: vec![String::new()],
+                sheet_names,
                 schematic: imported.schematic,
                 library: None,
                 text_variables: Vec::new(),
@@ -174,6 +188,10 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
     }
 }
 
+fn is_altium_project(input: &Path) -> bool {
+    input.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("prjpcb"))
+}
+
 fn relink_footprint_fields(schematic: &mut Schematic, cache: &str) -> usize {
     let mut relinked = 0;
     for loaded in &mut schematic.screens {
@@ -234,8 +252,10 @@ pub(super) fn import_schematic(
         .map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", input.display())))?;
     let mut schematic = imported.schematic;
     let relinked = if cache.is_empty() { 0 } else { relink_footprint_fields(&mut schematic, cache) };
-    let top = schematic.top_levels[0].screen;
-    schematic.screens[top].file = dir.join(format!("{project_name}.kicad_sch"));
+    if !(format == SchematicFormat::Altium && is_altium_project(input)) {
+        let top = schematic.top_levels[0].screen;
+        schematic.screens[top].file = dir.join(format!("{project_name}.kicad_sch"));
+    }
     let schematic = clean_up_hierarchy(schematic, dir)?;
 
     let library_file = match &imported.library {

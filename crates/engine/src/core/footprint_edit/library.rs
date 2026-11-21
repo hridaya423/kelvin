@@ -251,13 +251,13 @@ fn open_or_load(commit: &mut Commit, nickname: &str, dir: &Path, name: &str) -> 
         set_field_text(&mut footprint, FieldId::Value, "Val**");
     }
     let target = LibraryTarget { nickname: nickname.to_string(), name: name.to_string(), dir: dir.to_path_buf(), in_library: true };
-    commit.open_library_footprint(target, footprint, Some((file, saved)))
+    commit.open_library_footprint(target, footprint, Some((file, saved)), None)
 }
 
 pub(super) fn open_new(commit: &mut Commit, nickname: &str, dir: &Path, name: &str, mut footprint: Footprint) -> Result<DocId, CommandError> {
     footprint.fpid = LibId { library: nickname.to_string(), item: name.to_string() };
     let target = LibraryTarget { nickname: nickname.to_string(), name: name.to_string(), dir: dir.to_path_buf(), in_library: true };
-    commit.open_library_footprint(target, footprint, None)
+    commit.open_library_footprint(target, footprint, None, None)
 }
 
 fn new_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

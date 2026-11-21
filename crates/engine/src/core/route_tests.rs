@@ -315,6 +315,23 @@ fn autoroute_selected_finishes_the_ratsnest_of_the_given_pads_in_one_undo_step()
 }
 
 #[test]
+fn route_selected_anchors_list_each_unrouted_end_on_the_selected_items_in_selection_order() {
+    let engine = board("route-anchors", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    let query = |items: Value| engine.query("board.route_selected_anchors", &json!({ "items": items }));
+    let pad = "dddddddd-0000-4000-8000-000000000201";
+    let single = query(json!([pad])).unwrap();
+    let anchors = single["anchors"].as_array().unwrap();
+    assert_eq!(anchors.len(), 1, "{single}");
+    assert_eq!((anchors[0]["item"].as_str(), anchors[0]["at"].clone()), (Some(pad), json!([10_000_000, 10_000_000])));
+    assert_eq!(anchors[0]["other"], json!([30_000_000, 20_000_000]));
+    let both = query(json!(["dddddddd-0000-4000-8000-000000000002", "dddddddd-0000-4000-8000-000000000001"])).unwrap();
+    let ends: Vec<Value> = both["anchors"].as_array().unwrap().iter().map(|anchor| anchor["at"].clone()).collect();
+    assert_eq!(ends, [json!([30_000_000, 20_000_000]), json!([10_000_000, 10_000_000])]);
+    assert!(query(json!(["dddddddd-0000-4000-8000-0000000000ff"])).is_err());
+    assert_eq!(tracks(&engine), (0, 0));
+}
+
+#[test]
 fn route_steps_are_well_formed() {
     let mut names = std::collections::BTreeSet::new();
     for def in ROUTE_STEPS {

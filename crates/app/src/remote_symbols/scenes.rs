@@ -39,6 +39,14 @@ pub fn empty(s: &mut State) {
 
 pub fn invalid(s: &mut State) {
     open(s);
-    s.remote_symbols.as_mut().expect("open").prefix.replace_text("");
+    let form = s.remote_symbols.as_mut().expect("open");
+    form.prefix.replace_text("");
+    form.destination.replace_text("");
     s.remote_symbols_ok();
+}
+
+pub fn failed(s: &mut State) {
+    open(s);
+    s.remote_symbols_select(1);
+    s.remote_symbols.as_mut().expect("open").row_notice = Some(("Could not connect to library.example.test.".to_owned(), true));
 }

@@ -134,3 +134,15 @@ fn tokens_go_to_the_credential_manager_and_back() {
     assert!(store.delete_tokens(&provider, "user@example.test"));
     assert_eq!(store.load_tokens(&provider, "user@example.test"), None);
 }
+
+#[test]
+fn the_token_store_does_not_serialize_into_the_provider_settings() {
+    let mut settings = crate::remote_provider::settings::RemoteProviderSettings::default();
+    let entry = settings.upsert_provider("https://provider.example.test/.well-known/kicad-remote-provider");
+    entry.last_account_label = "Acme User".to_owned();
+    entry.last_auth_status = "signed_in".to_owned();
+    let mut store = SecureTokenStore::new(Box::new(MemorySecretBackend::default()));
+    assert!(store.store_tokens("provider-acme", "user@example.test", &tokens()));
+    let dumped = settings.to_json().to_string();
+    assert!(!dumped.contains("access-token") && !dumped.contains("refresh-token") && !dumped.contains("id-token"));
+}

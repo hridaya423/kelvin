@@ -2,11 +2,10 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
 
-use kelvin_engine::remote_provider::settings::RemoteProviderSettings;
 use serde_json::json;
 
 use super::scenes::{configured, entry};
-use super::{ACCOUNT, settings_of};
+use super::{ACCOUNT, settings_of, status_of, title_of};
 use crate::shell::State;
 
 fn dialog(s: &State) -> &super::RemoteSymbols {
@@ -42,17 +41,19 @@ fn serve_metadata() -> String {
 }
 
 #[test]
-fn the_dialog_opens_on_the_stored_settings_and_ok_writes_them_back() {
+fn the_form_opens_on_the_stored_settings_and_save_writes_them_back() {
     let mut s = State::blank();
     let tokens = configured(&mut s);
     s.open_remote_symbols_with(tokens);
     let open = dialog(&s);
-    assert_eq!((open.selected, open.url.text.as_str(), open.name.text.as_str()), (Some(0), "https://parts.example.test/.well-known/kicad-remote-provider", "Example Parts"));
-    assert_eq!((open.account().as_str(), open.auth_status().as_str(), open.prefix.text.as_str()), ("maker@example.test", "signed_in", "parts"));
-    assert_eq!(open.prefix_hint(), "Will create libraries like parts_symbols, parts_fp, parts_3d, etc.");
+    assert_eq!((open.selected, open.name.text.as_str(), open.prefix.text.as_str()), (Some(0), "Example Parts", "parts"));
+    assert_eq!((title_of(&open.settings.providers[0]).as_str(), status_of(&open.settings.providers[0]).as_str()), ("Example Parts", "Signed in as maker@example.test"));
+    assert_eq!((title_of(&open.settings.providers[1]).as_str(), status_of(&open.settings.providers[1]).as_str()), ("library.example.test", "Not signed in"));
+    assert_eq!(open.prefix_hint(), "Creates parts_symbols, parts_fp, parts_3d and so on.");
     s.remote_symbols.as_mut().unwrap().prefix.replace_text("  vendor  ");
     s.remote_symbols_global(true);
     s.remote_symbols.as_mut().unwrap().name.replace_text("Renamed");
+    s.remote_symbols_name_edited();
     s.remote_symbols_ok();
     assert!(s.remote_symbols.is_none());
     let saved = settings_of(&s.ui.eeschema);
@@ -60,44 +61,63 @@ fn the_dialog_opens_on_the_stored_settings_and_ok_writes_them_back() {
 }
 
 #[test]
-fn ok_refuses_an_empty_destination_or_prefix_and_keeps_the_dialog() {
+fn status_words_are_plain() {
+    let status = |value: &str| status_of(&entry("https://a.example.test", "", "", value));
+    assert_eq!(
+        (status("signed_in").as_str(), status("signed_out").as_str(), status("").as_str(), status("expired").as_str(), status("rate_limited").as_str()),
+        ("Signed in", "Not signed in", "Not signed in", "Session expired", "Rate limited")
+    );
+}
+
+#[test]
+fn save_names_the_empty_field_next_to_it_and_keeps_the_form() {
     let mut s = State::blank();
     s.open_remote_symbols();
     s.remote_symbols.as_mut().unwrap().prefix.replace_text(" ");
-    s.remote_symbols_ok();
-    assert_eq!(dialog(&s).notice, Some(("Please enter a library prefix.".to_owned(), true)));
     s.remote_symbols.as_mut().unwrap().destination.replace_text("");
     s.remote_symbols_ok();
-    assert_eq!(dialog(&s).notice, Some(("Please choose a destination directory.".to_owned(), true)));
+    let open = dialog(&s);
+    assert_eq!((open.prefix_error.as_deref(), open.destination_error.as_deref()), (Some("Enter a library prefix."), Some("Choose a folder for the downloaded libraries.")));
     assert!(s.remote_symbols.is_some());
+    s.remote_symbols_choose_destination(Path::new("C:/libs"));
+    assert!(dialog(&s).destination_error.is_none());
 }
 
 #[test]
-fn add_update_remove_and_reset_edit_the_provider_list() {
+fn adding_a_provider_selects_it_names_it_from_the_provider_and_a_known_address_only_selects() {
     let mut s = State::blank();
     s.open_remote_symbols();
     s.remote_symbols_add();
-    assert_eq!(dialog(&s).notice, Some(("Enter a provider metadata URL first.".to_owned(), true)));
-    s.remote_symbols.as_mut().unwrap().url.replace_text(" HTTPS://Parts.Example.test/ ");
-    s.remote_symbols.as_mut().unwrap().name.replace_text("Parts");
+    assert_eq!(dialog(&s).address_error.as_deref(), Some("Enter the address of the provider."));
+    let base = serve_metadata();
+    s.remote_symbols.as_mut().unwrap().address.replace_text(&format!(" {base} "));
     s.remote_symbols_add();
     let open = dialog(&s);
-    assert_eq!((open.settings.providers.len(), open.selected, open.auth_status().as_str()), (1, Some(0), "signed_out"));
-    assert_eq!(open.label_of(0), "Parts  [HTTPS://Parts.Example.test/]");
-    assert_eq!(open.settings.providers[0].provider_id, RemoteProviderSettings::create_provider_id("https://parts.example.test"));
-    s.remote_symbols.as_mut().unwrap().name.replace_text("");
+    assert_eq!((open.settings.providers.len(), open.selected, open.address.text.as_str(), open.address_error.as_deref()), (1, Some(0), "", None));
+    assert_eq!(open.settings.providers[0].metadata_url, base);
+    assert_eq!((open.settings.providers[0].display_name_override.as_str(), open.name.text.as_str()), ("Local Parts", "Local Parts"));
+    assert_eq!(open.row_notice, Some(("Details refreshed from the provider.".to_owned(), false)));
+    s.remote_symbols.as_mut().unwrap().address.replace_text(&base);
     s.remote_symbols_add();
     assert_eq!(dialog(&s).settings.providers.len(), 1);
-    assert_eq!(dialog(&s).label_of(0), "HTTPS://Parts.Example.test/");
     s.remote_symbols_remove();
     assert!(dialog(&s).settings.providers.is_empty() && dialog(&s).selected.is_none() && dialog(&s).settings.last_used_provider_id.is_empty());
-    s.remote_symbols.as_mut().unwrap().prefix.replace_text("other");
-    s.remote_symbols_reset();
-    assert_eq!(dialog(&s).prefix.text, "remote");
 }
 
 #[test]
-fn sign_out_deletes_the_tokens_and_clears_the_account() {
+fn a_provider_that_cannot_be_reached_stays_in_the_list_with_the_error_at_its_row() {
+    let mut s = State::blank();
+    s.open_remote_symbols();
+    s.remote_symbols.as_mut().unwrap().address.replace_text("http://127.0.0.1:9/");
+    s.remote_symbols_add();
+    let open = dialog(&s);
+    assert_eq!((open.settings.providers.len(), open.selected, title_of(&open.settings.providers[0]).as_str()), (1, Some(0), "127.0.0.1:9"));
+    assert!(open.row_notice.as_ref().is_some_and(|(_, error)| *error));
+    assert!(!open.refreshing);
+}
+
+#[test]
+fn selecting_the_open_row_again_closes_it_and_sign_out_deletes_the_tokens() {
     let mut s = State::blank();
     let tokens = configured(&mut s);
     s.open_remote_symbols_with(tokens);
@@ -105,27 +125,21 @@ fn sign_out_deletes_the_tokens_and_clears_the_account() {
     assert!(dialog(&s).tokens.load_tokens(&id, ACCOUNT).is_some());
     s.remote_symbols_sign_out();
     assert!(dialog(&s).tokens.load_tokens(&id, ACCOUNT).is_none());
-    assert_eq!((dialog(&s).account().as_str(), dialog(&s).auth_status().as_str()), ("Not signed in", "signed_out"));
+    assert_eq!(status_of(&dialog(&s).settings.providers[0]), "Not signed in");
+    s.remote_symbols_select(0);
+    assert_eq!(dialog(&s).selected, None);
+    s.remote_symbols_select(1);
+    assert_eq!(dialog(&s).selected, Some(1));
 }
 
 #[test]
-fn refresh_reads_the_provider_name_from_a_local_server_and_reports_a_failure() {
+fn reset_restores_the_folder_and_prefix_and_keeps_the_providers() {
     let mut s = State::blank();
-    s.open_remote_symbols();
-    let base = serve_metadata();
-    let mut settings = RemoteProviderSettings::default();
-    settings.providers.push(entry(&base, "", "", "signed_out"));
-    settings.providers.push(entry("http://127.0.0.1:9/", "", "", "signed_out"));
-    let open = s.remote_symbols.as_mut().unwrap();
-    open.settings = settings;
-    open.selected = Some(0);
-    s.remote_symbols_refresh();
-    assert_eq!(dialog(&s).notice, Some(("Provider metadata refreshed.".to_owned(), false)), "{:?}", dialog(&s).notice);
-    assert_eq!(dialog(&s).name.text, "Local Parts");
-    s.remote_symbols_select(1);
-    s.remote_symbols_refresh();
-    assert!(dialog(&s).notice.as_ref().is_some_and(|(_, error)| *error));
-    assert!(!dialog(&s).refreshing);
+    let tokens = configured(&mut s);
+    s.open_remote_symbols_with(tokens);
+    s.remote_symbols_reset();
+    let open = dialog(&s);
+    assert_eq!((open.prefix.text.as_str(), open.destination.text.as_str(), open.settings.providers.len()), ("remote", "${KIPRJMOD}/RemoteLibrary", 2));
 }
 
 #[test]

@@ -264,3 +264,17 @@ fn a_pad_is_recombined_with_the_shape_over_it_and_exploded_again() {
     engine.undo().unwrap();
     assert_eq!(engine.design().render(doc(&engine, "Test:R")), opened);
 }
+
+#[test]
+fn set_anchor_moves_the_children_and_keeps_the_footprint_position_in_one_undo_step() {
+    let (mut engine, _) = project("anchor");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let pads = |engine: &Engine| footprint(engine, "Test:R").pads.iter().map(|pad| pad.pos).collect::<Vec<_>>();
+    let position = footprint(&engine, "Test:R").pos;
+    assert_eq!(pads(&engine), [V2::new(-1_000_000, 0), V2::new(1_000_000, 0)]);
+    apply(&mut engine, "footprint.set_anchor", json!({ "document": "Test:R", "at": [1_000_000, 500_000] }));
+    assert_eq!(pads(&engine), [V2::new(-2_000_000, -500_000), V2::new(0, -500_000)], "the vector is the footprint position minus the point");
+    assert_eq!(footprint(&engine, "Test:R").pos, position);
+    engine.undo().unwrap();
+    assert_eq!(pads(&engine), [V2::new(-1_000_000, 0), V2::new(1_000_000, 0)]);
+}

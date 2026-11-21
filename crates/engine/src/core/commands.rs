@@ -454,6 +454,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::footprint_edit::ITEM_DUPLICATE,
     super::footprint_edit::PLACE_PAD,
     super::footprint_edit::EXPLODE_PAD,
+    super::footprint_edit::SET_ANCHOR,
     super::footprint_edit::RECOMBINE_PAD,
     super::footprint_edit::RENUMBER_PADS,
     super::footprint_edit::COPY_PAD_SETTINGS,

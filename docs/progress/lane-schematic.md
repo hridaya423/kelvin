@@ -777,3 +777,8 @@ Answered at 07:14, and done:
 - App: `crates/app/src/lib_properties/` (state and OK in `mod.rs`, the fields grid and the moves in `fields.rs`, the tabs in `view.rs`, scenes). The OK calls go out as one batch: `lib_symbol.rename`, `lib_field.remove`, `lib_field.set` for the changed cells, `lib_field.move`, `lib_symbol.set_properties`. The unit and body-style arguments go out only when they changed, so an untouched symbol keeps its drawing.
 - Faults found by eye and corrected: the alignment choices overflowed their cells (now L C R and T C B), two columns were both named Vertical (the second is Rotated), the unit names had their label at the right, and a derived symbol showed the unit controls because the flattened view clears `is_derived` (the dialog reads the parent name).
 - Ledger: row `Library Symbol Properties` keeps one remainder (Edit Simulation Model... for a library symbol).
+
+## 2026-11-21 21:45 Gates and tag after the Symbol Properties dialog
+
+- `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo te`, `cargo ti`, `cargo to` together 2,969 passed, 0 failed (27 result lines). Rule 31 of the relay (20:26) is noted: this lane uses no route into another session and runs no desktop test.
+- The tag `ok/schematic` is set to the commit of this entry. Next: Text variables (3 [M]), then Edit Simulation Model for a library symbol and the Simulation Model Editor remainder.

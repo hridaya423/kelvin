@@ -986,6 +986,7 @@ impl State {
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
             Action::ExportStep => self.export_3d_model(),
+            Action::CollectModels => self.collect_3d_models(),
             Action::Plot => self.plot(),
             Action::GenerateBom => self.generate_bom(),
             Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),

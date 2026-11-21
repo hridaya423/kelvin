@@ -2177,3 +2177,13 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
     }
     assert!(resistor_fields > 0 && other_fields > 0, "{resistor_fields} {other_fields}");
 }
+
+#[test]
+fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::CollectModels);
+    let board = s.engine.as_ref().expect("the board is open").design().pcb();
+    let links: Vec<&str> = board.footprints.iter().flat_map(|footprint| &footprint.models).filter_map(|model| model.filename.strip_prefix("kicad-embed://")).collect();
+    assert_eq!(links.len() as u64, s.last_output["embedded"].as_u64().unwrap_or(0));
+    assert!(links.iter().all(|name| board.embedded_files.contains_key(*name)), "every link names an embedded file");
+}

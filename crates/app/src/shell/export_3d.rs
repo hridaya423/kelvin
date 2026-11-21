@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
+use kelvin_engine::core::{ArgDef, ArgKind, Call, DocId, Engine};
 use kelvin_engine::jobs::{Export3dFormat, ExportPcb3d, Job, MillimetresInFile};
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::pcb::board::Board;
@@ -320,6 +320,16 @@ impl State {
         };
         self.ui.palette_open = true;
         self.palette.form = Some(form);
+    }
+
+    pub(super) fn collect_3d_models(&mut self) {
+        match self.engine_apply(Call { command: "board.collect_3d_models".into(), args: json!({}) }) {
+            Ok(_) => {
+                let message = self.last_output["message"].as_str().unwrap_or("No 3D model file was found to embed.").to_owned();
+                self.toast("Embed 3D Models", message, true);
+            }
+            Err(message) => self.toast("Embed 3D Models", message, false),
+        }
     }
 }
 

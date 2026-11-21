@@ -303,7 +303,7 @@ pub fn overlay(s: &State, tool: &PadTool) -> Vec<El> {
         shape.fill(points.clone(), fill).stroke_with(points, true, (80_000.0 * scale).clamp(1.0, 2.0), LineCap::Round, ink)
     };
     match &tool.mode {
-        Mode::Anchor => labels.push(super::grid::marker(s, tool.cursor)),
+        Mode::Anchor => labels.push(grid::marker(s, grid::Anchor { pos: tool.cursor, types: kelvin_engine::geom::point_types::PT_END })),
         Mode::Place { .. } => {
             if let Some(ghost) = &tool.ghost {
                 for polygon in &ghost.outlines {

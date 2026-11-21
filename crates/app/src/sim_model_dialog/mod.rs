@@ -58,6 +58,7 @@ pub struct SimModelDialog {
     pub library: TextEdit,
     pub toggled: HashSet<String>,
     pub embed: bool,
+    pub library_editing: bool,
     pub error: Option<String>,
     pub kit: Kit,
 }
@@ -131,6 +132,7 @@ impl State {
             library: TextEdit::new(""),
             toggled: HashSet::new(),
             embed: false,
+            library_editing: false,
             error: None,
             kit: kit(&self.theme.c),
         };

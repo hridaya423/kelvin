@@ -75,6 +75,13 @@ fn choose_library(_: &mut State, tx: &mut Tx) {
     });
 }
 
+fn shortened(path: &str) -> String {
+    let chars: Vec<char> = path.chars().collect();
+    let head: String = chars[..12].iter().collect();
+    let tail: String = chars[chars.len() - (LIBRARY_PATH_CHARS - 13)..].iter().collect();
+    format!("{head}\u{2026}{tail}")
+}
+
 fn library_side(d: &SimModelDialog, c: &Colors) -> El {
     let input = TextInput::new(&d.library)
         .width(None)
@@ -85,13 +92,31 @@ fn library_side(d: &SimModelDialog, c: &Colors) -> El {
         .on_change(|s: &mut State, _| s.sim_model_library_edited())
         .build(&d.kit)
         .key("sim-library-path");
-    let cut = d.library.text.chars().count() > LIBRARY_PATH_CHARS;
+    let cut = d.library.text.chars().count() > LIBRARY_PATH_CHARS && !d.library_editing;
+    let field = if cut {
+        el()
+            .key("sim-library-path-short")
+            .h(28.0)
+            .px(8.0)
+            .items_center()
+            .grow(1.0)
+            .min_w(0.0)
+            .cursor(Cursor::Text)
+            .on_press(|s: &mut State| {
+                if let Some(dialog) = s.sim_model_dialog.as_mut() {
+                    dialog.library_editing = true;
+                }
+            })
+            .child(text(shortened(&d.library.text)).font(ty::FIGURE).color(c.ink).truncate())
+    } else {
+        input.grow(1.0).min_w(0.0)
+    };
     let path = row()
         .h(44.0)
         .px(12.0)
         .gap(8.0)
         .items_center()
-        .child(row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).grow(1.0).min_w(0.0).help(d.library.text.clone()).items_center().child(input.grow(1.0).min_w(0.0)).children(cut.then(|| el().px(6.0).child(text("\u{2026}").font(ty::FIGURE).color(c.ink_muted)))))
+        .child(row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).grow(1.0).min_w(0.0).help(d.library.text.clone()).items_center().child(field))
         .child(Button::new("Browse").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(choose_library).build(&d.kit).key("sim-library-browse"));
     let embed_label = if matches!(d.target, SimTarget::Library { .. }) { "Embed the file in the library symbol" } else { "Embed the file in the schematic" };
     let embed_box = Checkbox::new(d.embed).label(embed_label).on_toggle(|s: &mut State| s.sim_model_toggle_embed()).build(&d.kit).key("sim-library-embed");

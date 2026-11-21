@@ -46,6 +46,8 @@ mod editing_options_tests;
 #[cfg(test)]
 mod stackup_tests;
 #[cfg(test)]
+mod tool_events_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;

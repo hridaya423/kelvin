@@ -13,6 +13,14 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 14:05 Tool framework: three of five items closed
+
+- `ToolEvent` (`Primary`, `Secondary`, `Moved`, `Key`, `Cancel`) and `tools::dispatch` are the single dispatcher of the tool stack; the canvas and shell entry points (`primary`, `secondary`, `moved`, `cancel`, `on_key`) each build one event. Rust form of coroutines (a state machine per tool) is written in `docs/progress/app-tools.md`.
+- Engine ports: `action/action_manager.rs` (`FrameType`, `frame_namespace_prefix`, `promote_user_bound_frame_action`) and `action/tool_dispatcher.rs` (`should_drop_auto_repeat`, `AUTO_REPEAT_WINDOW_MS`). The 3 promotion tests of `test_action_manager.cpp` and the 5 tests of `test_tool_dispatcher.cpp` pass as Rust tests (plus one test of the stable order inside each group). The 5 user-bound tests were already in `action/tool_action.rs`. `ToolManagerContextMenu` needs a wx event loop and has no counterpart.
+- App tests: `shell/tool_events_tests.rs` (2): a recorded event list unwinds the stack in the order of the tool loops (Escape ends the tool, then clears the selection) and equals the result of the canvas entry points.
+- Two items stay, each blocked outside the row: wiring `promote_user_bound_frame_action` needs user key bindings (the shell reads the preset only); wiring `should_drop_auto_repeat` needs key-up state in Rune's `KeyEvent`. Row stays `partial` with a remainder of two [S] items; listed in `Rows that cannot close`.
+- Gates: see the gate line below.
+
 ### 2026-11-21 13:25 Board stackup closed (first row of the closing order)
 
 - Colour picker for User defined: the choice opens the port of `dialog_color_picker` (a new `Host::Stackup`), OK writes `#RRGGBBAA`. Export to Clipboard: new engine query `board_stackup.report` (port of `BuildStackupReport`, `pcb/board_stackup_reporter.rs`); the button copies the report of the page as it stands. The finish lines come from the board, KiCad reads the unsaved Board Finish page too.
@@ -669,6 +677,7 @@ One line each: row, cause, proposed closing criterion. I do not close these rows
 - `Rendering abstraction` (XL): speed target on this GPU (items 1 and 2, UHD 770 at about 17 ms for the whole board) and Rune outside this repository (item 7, present mode `AutoVsync`). Criterion: 120 fps on the RTX 4070 Ti is met now; the row closes when the UHD 770 target is met by culling and level of detail, or the orchestrator waives the target for the integrated GPU; the present mode needs a Rune change that the orchestrator decides.
 - `Board painter` (XL): speed target (`BoardScene::build` 2.5 to 3.2 s on jetson-agx-thor-baseboard) and the oracle by eye (47 of 210 thin-line layers fail on IoU only). Criterion: a build time target set by the orchestrator, and a comparison by stroke width for thin-line layers instead of IoU.
 - `Application settings JSON` (L): the input corpus lacks legacy settings files (item 1, migrations). Criterion: the corpus gets one legacy file per settings class and version, written by an older `kicad-cli`, or the orchestrator waives the migrations.
+- `Tool framework` (XL): item 1 needs user key bindings in the shell (the Hotkeys page of the preferences); item 2 needs key-up state and a repeat flag in Rune's `KeyEvent` (Rune is outside this repository). Criterion: the Hotkeys page row is done and wires the user bindings into `Keymap`, and Rune carries the key-up state; or the orchestrator waives the two wires and closes the row on the ported functions and their tests.
 - `Common settings` (L): item 4, icon scaling for fonts, is GTK only: no effect on Windows and macOS. Criterion: the row closes with that item marked not applicable on this platform.
 
 ## Polish phase

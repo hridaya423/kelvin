@@ -136,7 +136,46 @@ pub fn per_point(s: &State) -> f64 {
     1.0 / canvas(s).points_per_nm
 }
 
+pub enum ToolEvent {
+    Primary(Drag),
+    Secondary(PointerEvent),
+    Moved([f32; 2]),
+    Key(KeyEvent),
+    Cancel,
+}
+
+pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
+    match event {
+        ToolEvent::Primary(d) => on_primary(s, &d, tx),
+        ToolEvent::Secondary(e) => on_secondary(s, e, tx),
+        ToolEvent::Moved(point) => on_moved(s, point, tx),
+        ToolEvent::Key(ev) => return on_tool_key(s, &ev, tx),
+        ToolEvent::Cancel => on_cancel(s),
+    }
+    true
+}
+
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    dispatch(s, ToolEvent::Primary(*d), tx);
+}
+
+pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
+    dispatch(s, ToolEvent::Secondary(e), tx);
+}
+
+pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
+    dispatch(s, ToolEvent::Moved(point), tx);
+}
+
+pub fn cancel(s: &mut State) {
+    dispatch(s, ToolEvent::Cancel, &mut Tx::default());
+}
+
+pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    dispatch(s, ToolEvent::Key(ev.clone()), tx)
+}
+
+fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     if s.agents.pending.is_some() {
         return;
     }
@@ -164,7 +203,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     }
 }
 
-pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
+fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
     if s.agents.pending.is_some() || !editing(s) {
         return;
     }
@@ -179,7 +218,7 @@ pub fn secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
     }
 }
 
-pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
+fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     s.ui.pointer = Some(point);
     let changed = match s.tools.active {
         Some(Active::SymbolDraw(_)) => symbol_draw::moved(s, point, tx.mods()),
@@ -199,7 +238,7 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     }
 }
 
-pub fn cancel(s: &mut State) {
+fn on_cancel(s: &mut State) {
     if s.tools.select.clarify.is_some() || s.tools.select.lasso.is_some() {
         s.tools.select.cancel();
         s.emphasize();
@@ -226,7 +265,7 @@ pub fn moving(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Move(_)))
 }
 
-pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if size_card::on_key(s, ev, tx) {
         return true;
     }

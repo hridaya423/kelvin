@@ -23,7 +23,7 @@ use crate::import::pads::sch_load as pads_load;
 use crate::library::LibraryManager;
 use crate::project::drawing_sheet::EMPTY_DRAWING_SHEET;
 use crate::project::library_table::LibraryTableType;
-use crate::project::project_file::ProjectFile;
+use crate::project::project_file::{NetClass as ProjectNetClass, ProjectFile};
 use crate::sch::field::FieldId;
 use crate::sch::hierarchy::Schematic;
 use crate::sch::screen::SchItem;
@@ -73,6 +73,7 @@ struct Loaded {
     text_variables: Vec<(String, String)>,
     bus_aliases: Vec<(String, Vec<String>)>,
     subpart_id_separator: Option<char>,
+    default_line_widths: (Option<i32>, Option<i32>),
 }
 
 fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, sch_id: Option<&str>, log: &mut WxLog) -> Result<Loaded, String> {
@@ -86,6 +87,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
                 text_variables: Vec::new(),
                 bus_aliases: Vec::new(),
                 subpart_id_separator: None,
+                default_line_widths: (None, None),
             })
         }
         SchematicFormat::Cadstar => {
@@ -97,6 +99,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
                 text_variables: imported.text_vars.into_iter().collect(),
                 bus_aliases: imported.bus_aliases.into_iter().collect(),
                 subpart_id_separator: None,
+                default_line_widths: (None, None),
             })
         }
         SchematicFormat::Altium => {
@@ -120,6 +123,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
                 text_variables: Vec::new(),
                 bus_aliases: Vec::new(),
                 subpart_id_separator: None,
+                default_line_widths: (imported.min_wire_width, imported.min_bus_width),
             })
         }
         SchematicFormat::Easyeda => {
@@ -131,6 +135,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
                 text_variables: Vec::new(),
                 bus_aliases: Vec::new(),
                 subpart_id_separator: None,
+                default_line_widths: (None, None),
             })
         }
         SchematicFormat::Easyedapro => {
@@ -142,6 +147,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
                 text_variables: Vec::new(),
                 bus_aliases: Vec::new(),
                 subpart_id_separator: None,
+                default_line_widths: (None, None),
             })
         }
         SchematicFormat::Geda => {
@@ -158,6 +164,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
                 text_variables: Vec::new(),
                 bus_aliases: Vec::new(),
                 subpart_id_separator: None,
+                default_line_widths: (None, None),
             })
         }
         SchematicFormat::Ltspice => {
@@ -172,6 +179,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
                 text_variables: Vec::new(),
                 bus_aliases: Vec::new(),
                 subpart_id_separator: None,
+                default_line_widths: (None, None),
             })
         }
         SchematicFormat::Pads => {
@@ -183,6 +191,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
                 text_variables: Vec::new(),
                 bus_aliases: Vec::new(),
                 subpart_id_separator: imported.subpart_id_separator,
+                default_line_widths: (None, None),
             })
         }
     }
@@ -227,6 +236,8 @@ fn clean_up_hierarchy(schematic: Schematic, dir: &Path) -> Result<Schematic, Com
     commit.finish();
     Ok(design.schematic.take().expect("the design holds the schematic that it was made with"))
 }
+
+const SCH_IU_PER_MIL: f64 = 254.0;
 
 const EMPTY_DRAWING_SHEET_FILE: &str = "empty.kicad_wks";
 
@@ -300,6 +311,21 @@ pub(super) fn import_schematic(
         let mut aliases = project.bus_aliases();
         aliases.extend(imported.bus_aliases);
         project.set("schematic.bus_aliases", json!(aliases));
+    }
+    if imported.default_line_widths != (None, None) {
+        let mut settings = project.net_settings();
+        if !settings.classes.iter().any(|class| class.is_default()) {
+            settings.classes.insert(0, ProjectNetClass { name: ProjectNetClass::DEFAULT_NAME.to_string(), ..ProjectNetClass::default() });
+        }
+        let default = settings.classes.iter_mut().find(|class| class.is_default()).expect("the default class was added");
+        let to_mils = |width: i32| f64::from(width) / SCH_IU_PER_MIL;
+        if let Some(width) = imported.default_line_widths.0 {
+            default.wire_width = Some(to_mils(width));
+        }
+        if let Some(width) = imported.default_line_widths.1 {
+            default.bus_width = Some(to_mils(width));
+        }
+        project.set_net_settings(&settings);
     }
     if let Some(separator) = imported.subpart_id_separator {
         project.set("schematic.subpart_id_separator", json!(u32::from(separator)));

@@ -62,6 +62,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         {
             Some("Start the routing tool first.")
         }
+        Action::RouteAutoroute if s.ui.view != View::Board => Some("The board editor routes."),
+        Action::RouteAutoroute if s.shown_selection().is_empty() => Some("Select pads, footprints, tracks or vias first."),
         Action::RouteSettings | Action::RoutePairDimensions if s.ui.view != View::Board => Some("The board editor sets up the router."),
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint | Action::DrawCloseOutline | Action::DrawDimensionArrows if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
         Action::DrawTable if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),
@@ -90,7 +92,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if !matches!(s.ui.view, View::Symbol | View::Schematic) => Some("The schematic and symbol editors do this."),
         Action::PlaceDesignBlock if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors place design blocks."),
         Action::DrawBezier | Action::DrawTextBox if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),
-        Action::DrawWires | Action::DrawBuses | Action::DrawGraphicLines | Action::PlaceJunction | Action::PlaceNoConnect | Action::PlaceLabel | Action::PlaceGlobalLabel | Action::PlaceHierLabel | Action::DragKeep | Action::PlaceNextUnit | Action::PlaceSheetPin | Action::UnfoldBus | Action::PlaceDesignBlock | Action::DrawSheetFromBlock | Action::PlaceImage | Action::PlaceClassLabel | Action::PlaceSymbol | Action::PlacePower | Action::PlaceSchText | Action::DrawSheet | Action::PlaceBusEntry | Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext | Action::AnnotateAuto if s.ui.view != View::Schematic => Some("The schematic editor draws this."),
+        Action::DrawWires | Action::DrawBuses | Action::DrawGraphicLines | Action::PlaceJunction | Action::PlaceNoConnect | Action::PlaceLabel | Action::PlaceGlobalLabel | Action::PlaceHierLabel | Action::DragKeep | Action::PlaceNextUnit | Action::PlaceSheetPin | Action::UnfoldBus | Action::DrawSheetFromBlock | Action::PlaceImage | Action::PlaceClassLabel | Action::PlaceSymbol | Action::PlacePower | Action::PlaceSchText | Action::DrawSheet | Action::PlaceBusEntry | Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext | Action::AnnotateAuto if s.ui.view != View::Schematic => Some("The schematic editor draws this."),
         Action::SymbolShowHiddenPins | Action::SymbolShowHiddenFields | Action::SymbolShowElectricalTypes | Action::SymbolShowPinNumbers | Action::SymbolSyncedPins | Action::SymbolPreviousSymbol | Action::SymbolNextSymbol if s.ui.view != View::Symbol => Some("The symbol editor changes this view."),
         Action::SymbolPreviousUnit | Action::SymbolNextUnit if s.ui.view != View::Symbol => Some("The symbol editor changes the unit."),
         Action::SymbolPreviousUnit | Action::SymbolNextUnit if s.symbol_editor.units < 2 => Some("The open symbol has one unit."),

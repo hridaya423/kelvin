@@ -6,7 +6,7 @@ use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, c
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
 use super::plot::{self, plot, trace_color};
-use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, Tuner, sim};
+use super::{Bottom, NOT_FOUND, format, Panel, Run, TITLE, Tuner, sim};
 use crate::shell::State;
 use crate::shell::chrome::{caps, surface};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -58,7 +58,7 @@ fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
     let at = chosen.iter().position(|name| name == signal);
     let drawn = at.is_some();
     let swatch = el().w(10.0).h(10.0).radius(5.0).fill(at.map_or(c.rule, |at| trace_color(run.traces.iter().position(|t| t.signal == signal).unwrap_or(at))));
-    let name = signal.to_owned();
+    let (name, menu_name) = (signal.to_owned(), signal.to_owned());
     row().key(format!("sim-signal-{signal}"))
         .h(ROW_H)
         .px(8.0)
@@ -71,6 +71,7 @@ fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
         .role("button")
         .label(format!("{} {signal}", if drawn { "Remove" } else { "Plot" }))
         .on_press(move |s: &mut State| s.simulator_toggle(&name))
+        .on_secondary_press(move |s: &mut State, at, _| s.simulator_signal_menu(&menu_name, [at.x, at.y]))
         .child(swatch)
         .child(text(signal.to_owned()).font(if drawn { ty::LABEL_STRONG } else { ty::LABEL }).color(if drawn { c.ink } else { c.ink_muted }).truncate().min_w(0.0).shrink())
 }
@@ -219,8 +220,48 @@ fn cursor_rows(run: &Run, cursors: [Option<f64>; 2]) -> Vec<(String, String)> {
 
 const FUNCTIONS: [&str; 8] = ["MAX", "MIN", "PP", "AVG", "RMS", "MAX_AT", "MIN_AT", "INTEG"];
 
+fn format_form(s: &State, c: &Colors) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let Some(form) = simulator.format_form.as_ref() else { return el() };
+    let k = &simulator.kit;
+    let digits = TextInput::new(&form.digits)
+        .width(Some(56.0))
+        .label("Significant digits")
+        .on_edit(|s: &mut State| &mut sim(s).format_form.as_mut().expect("the form is open while it shows").digits)
+        .on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let enter = ev.key == Key::Enter;
+            if enter {
+                s.simulator_format_apply();
+            }
+            enter
+        })
+        .build(k)
+        .key("sim-format-digits");
+    let ranges = row().gap(2.0).children((0..format::RANGES.len()).map(|choice| {
+        let label = format::choice_label(choice, &form.units);
+        pill(c, &format!("range-{choice}"), &label, form.range == Some(choice), move |s: &mut State| s.simulator_format_range(choice))
+    }));
+    let buttons = row()
+        .gap(8.0)
+        .child(Button::new("Cancel").control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_format_cancel()).build(k).key("sim-format-cancel"))
+        .child(Button::new("OK").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_format_apply()).build(k).key("sim-format-ok"));
+    col().grow(1.0)
+        .min_h(0.0)
+        .px(12.0)
+        .pt(6.0)
+        .gap(6.0)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .child(text(s.simulator_format_title()).font(ty::LABEL_STRONG).color(c.ink))
+        .child(row().gap(8.0).items_center().child(text("Significant digits:").font(ty::LABEL).color(c.ink_muted)).child(digits))
+        .child(row().gap(8.0).items_center().child(text("Range:").font(ty::LABEL).color(c.ink_muted)).child(ranges))
+        .child(buttons)
+}
+
 fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
+    if simulator.format_form.is_some() && simulator.bottom == Bottom::Measurements {
+        return format_form(s, c);
+    }
     let k = &simulator.kit;
     let measuring = simulator.bottom == Bottom::Measurements;
     let (edit, label, placeholder) = if measuring {
@@ -253,13 +294,17 @@ fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
     let chips = measuring.then(|| row().px(12.0).gap(2.0).children(FUNCTIONS.map(|function| pill(c, &format!("function-{function}"), function, false, move |s: &mut State| s.simulator_suggest_measurement(function)))));
     let mut lines: Vec<El> = Vec::new();
     if measuring {
-        for (at, expression) in simulator.measurements.iter().enumerate() {
-            let result = simulator.run.as_ref().and_then(|run| run.measured.iter().find(|(expr, _)| expr == expression)).map_or("not run yet", |(_, text)| text.as_str());
-            lines.push(expression_row(c, &format!("measure-{at}"), expression, result, move |s: &mut State| s.simulator_remove_measurement(at)));
+        for (at, measurement) in simulator.measurements.iter().enumerate() {
+            let result = simulator.run.as_ref().and_then(|run| run.measured.iter().find(|(expr, _, _)| *expr == measurement.expr)).map_or("not run yet", |(_, text, _)| text.as_str());
+            let format = pill(c, &format!("measure-format-{at}"), "Format", false, move |s: &mut State| s.simulator_format_open(at));
+            lines.push(expression_row(c, &format!("measure-{at}"), &measurement.expr, result, Some(format), move |s: &mut State| s.simulator_remove_measurement(at)).on_secondary_press(move |s: &mut State, point, _| s.simulator_measurement_menu(at, [point.x, point.y])));
+        }
+        for (at, (signal, fundamental)) in simulator.fourier.iter().enumerate() {
+            lines.push(expression_row(c, &format!("fourier-{at}"), &format!("Fourier {signal} at {fundamental}"), "in the Output panel", None, move |s: &mut State| s.simulator_remove_fourier(at)));
         }
     } else {
         for (at, expression) in simulator.user_signals.iter().enumerate() {
-            lines.push(expression_row(c, &format!("signal-{at}"), expression, "", move |s: &mut State| s.simulator_remove_user_signal(at)));
+            lines.push(expression_row(c, &format!("signal-{at}"), expression, "", None, move |s: &mut State| s.simulator_remove_user_signal(at)));
         }
     }
     let empty = lines.is_empty().then(|| row().h(ROW_H).px(12.0).items_center().child(text(if measuring { "A measurement shows its value here after each run." } else { "A user-defined signal is plotted with the other signals." }).font(ty::LABEL).color(c.ink_muted)));
@@ -272,7 +317,7 @@ fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
         .child(col().h((h - used).max(ROW_H)).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(empty).children(lines))
 }
 
-fn expression_row(c: &Colors, key: &str, expression: &str, result: &str, remove: impl Fn(&mut State) + 'static) -> El {
+fn expression_row(c: &Colors, key: &str, expression: &str, result: &str, extra: Option<El>, remove: impl Fn(&mut State) + 'static) -> El {
     row().key(format!("sim-{key}"))
         .h(ROW_H)
         .px(12.0)
@@ -280,6 +325,7 @@ fn expression_row(c: &Colors, key: &str, expression: &str, result: &str, remove:
         .items_center()
         .child(text(expression.to_owned()).font(ty::FIGURE).color(c.ink).truncate().min_w(0.0).grow(1.0))
         .child(text(result.to_owned()).font(ty::FIGURE).color(c.ink_muted))
+        .children(extra)
         .child(pill(c, &format!("{key}-remove"), "\u{d7}", false, remove).w(24.0).px(0.0).justify_center())
 }
 

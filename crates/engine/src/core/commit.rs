@@ -13,7 +13,7 @@ use crate::sch::variants::SchematicVariants;
 
 use crate::pcb::footprint::Footprint;
 
-use super::design::{BoardSettings, Design, DocId, DsState, Item, LibraryFootprint, LibraryTarget, Slot, ScreenSettings};
+use super::design::{BoardOrigin, BoardSettings, Design, DocId, DsState, Item, LibraryFootprint, LibraryTarget, Slot, ScreenSettings};
 use super::pcb_item::BoardItem;
 use super::{CommandError, Diff, ItemChange};
 
@@ -467,8 +467,14 @@ impl<'a> Commit<'a> {
             .collect()
     }
 
-    pub fn open_library_footprint(&mut self, target: LibraryTarget, footprint: Footprint, on_disk: Option<(PathBuf, Footprint)>) -> Result<DocId, CommandError> {
-        let index = self.design.push_library_footprint(LibraryFootprint { target, footprint: None, on_disk });
+    pub fn open_library_footprint(
+        &mut self,
+        target: LibraryTarget,
+        footprint: Footprint,
+        on_disk: Option<(PathBuf, Footprint)>,
+        board_origin: Option<BoardOrigin>,
+    ) -> Result<DocId, CommandError> {
+        let index = self.design.push_library_footprint(LibraryFootprint { target, footprint: None, on_disk, board_origin });
         let doc = DocId::Footprint(index);
         self.add(doc, Item::Board(BoardItem::Footprint(footprint)))?;
         Ok(doc)

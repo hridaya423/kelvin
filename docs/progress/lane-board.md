@@ -95,6 +95,14 @@ Written 2026-11-21 for the order of 11:16 (item 4). I do not close these rows my
 
 ## Reports
 
+Report, 2026-11-21 20:15 (order of 19:45, item 4: close `partial` rows by weight over remainder), tagged `ok/board` after the gates below; `dev` `08bdf73a` is merged. `cargo xtask network-check` is not in this tree yet (rule 30 arrives with round 78); no scene or test of this slice reaches the network.
+
+- `Add Barcode` (M, `02-actions-pcb.md`): `done`. The Barcode Properties form already held every field of the dialog; what KiCad does after OK was missing: the new barcode is selected and its layer is shown when hidden (`DrawBarcode`, lines 1549 to 1558). `select_placed` in `shell/palette/form.rs` does both after `board.add_barcode`. Test `a_barcode_placed_by_its_form_is_selected_and_its_hidden_layer_is_shown`; scene `draw-barcode-placed`, judged: `D:/kelvin/snaps/board/draw-barcode-placed.png` (QR code on F.Silkscreen, the inspector shows Barcode Properties). Left of the row: the tool right-click menu, which no board tool has (named in the note).
+- The same code selects a text, a text box and a reference image after placing (KiCad `selectItem` at lines 1107, 1123, 820). Test `a_text_and_a_text_box_placed_by_their_forms_are_selected`. `Draw Text Boxes` stays `partial` with a sized remainder: 1. [M] the other fields of the dialog in `board.add_text_box` and `board.add_text`; 2. [S] the tool right-click menu; 3. [S] E during a draw. `Place Reference Images` stays `partial` (file chooser, the image under the cursor, JPEG).
+- `Interactive Router Settings` (M, `11-dialogs.md`): `done`. The one open item, `Suggest track finish`, is hidden in KiCad itself (`m_suggestEnding->Hide()`, `dialog_pns_settings.cpp` line 58: "options that are not implemented"), and the mode enables the same options as `onModeChange`.
+- `Outset Items` (M, `11-dialogs.md`): the Layer control is a list of the board layers and the button Layer Default sets the line width of the chosen layer (`OnLayerDefaultClick`). Test `outset_offers_the_board_layers_and_layer_default_sets_the_width_of_the_chosen_layer`; scene `outset-layer`, judged: `D:/kelvin/snaps/board/outset-layer.png`. Remainder: 1. [S] the preset lists of the number fields (the form has no list for a number field).
+- Gates: `cargo test -p kelvin-app` 518 passed; `cargo xtask comments` 0; `cargo xtask kicad-cli-check` 0 places; `cargo xtask parity 2026-11-21` validates the ledger. No engine change.
+
 Report, 2026-11-21 19:20 (order of 18:55), tagged `ok/board` after the gates below; `dev` `c7fb4c62` is merged.
 
 - Item 5: the import `conflicting_pair` of `shell/tools/mod.rs` is now `#[cfg(test)]` (only `courtyard_tests.rs` uses it). The build shows no unused-import warning.

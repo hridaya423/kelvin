@@ -41,3 +41,39 @@ fn the_3d_models_panel_edits_the_models_of_the_footprint_and_ok_replaces_them_in
     s.run(Action::Undo);
     assert_eq!(models_of(&s).len(), before, "one undo step gives the old list back");
 }
+
+fn wait_for_preview(s: &mut State) {
+    let started = std::time::Instant::now();
+    s.take_footprint_3d(0.0);
+    while s.viewer3d.preview.building() {
+        assert!(started.elapsed().as_secs() < 120, "the preview of the models was not built in time");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        s.take_footprint_3d(0.0);
+    }
+}
+
+#[test]
+fn the_3d_models_panel_previews_the_footprint_with_the_models_of_its_rows_and_follows_each_edit() {
+    use crate::shell::viewer3d::models_panel::Browse;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "footprint", false);
+    s.item_action(super::model::ItemAction::FootprintProperties);
+    let ids = s.palette.form.as_ref().expect("the footprint form is open").ids.clone();
+    s.open_footprint_models(&ids);
+    wait_for_preview(&mut s);
+    let preview = &s.viewer3d.preview;
+    assert!(preview.failed.is_none() && preview.built.is_some(), "{:?}", preview.failed);
+    let vertices = |s: &State| s.viewer3d.preview.built.as_ref().unwrap().lists.model_vertices.len();
+    let (first, generation) = (vertices(&s), s.viewer3d.preview.generation);
+    s.footprint_models_chosen(Browse::Add, "${KICAD10_3DMODEL_DIR}/Resistor_THT.3dshapes/R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal.step");
+    wait_for_preview(&mut s);
+    assert!(s.viewer3d.preview.generation > generation, "a new model builds the view again");
+    assert!(vertices(&s) > first, "the added model is drawn");
+    let generation = s.viewer3d.preview.generation;
+    let panel = s.viewer3d.models_panel.as_mut().unwrap();
+    let last = panel.rows.len() - 1;
+    panel.rows[last].scale[0] = rune::TextEdit::new("x".to_owned());
+    wait_for_preview(&mut s);
+    assert_eq!(s.viewer3d.preview.generation, generation, "a value that is not a number builds nothing");
+    s.close_footprint_models();
+}

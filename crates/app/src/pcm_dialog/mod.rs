@@ -159,7 +159,7 @@ pub fn decode_icons(png: &BTreeMap<String, Vec<u8>>) -> HashMap<String, Pixels> 
                     rgba.extend_from_slice(&image.pixel_rgba(x, y));
                 }
             }
-            let mut pixels = Pixels::new();
+            let pixels = Pixels::new();
             pixels.set(image.width as u32, image.height as u32, rgba);
             Some((package.clone(), pixels))
         })

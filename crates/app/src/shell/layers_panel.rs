@@ -3,6 +3,7 @@ pub mod colors;
 pub mod layer_menu;
 pub mod nets;
 mod objects;
+pub mod presets;
 
 use kelvin_render::pcb::HighContrastMode;
 use rune::{Color, Cursor, El, ScrollSpec, col, el, icon, row, spacer, text};
@@ -263,10 +264,13 @@ fn layer_rows(s: &State, hover: Option<usize>) -> El {
         rows.extend(s.doc.layers[stackup..].iter().enumerate().map(|(i, l)| layer_row(s, l, stackup + i, hover == Some(stackup + 1 + i))));
     }
     let count = rows.len();
+    let presets = disclosure(s, "layer-presets", "Layer Presets", Some(presets::count(s)), s.appearance.presets_open, |s| s.appearance.presets_open = !s.appearance.presets_open);
     let options = disclosure(s, "display-options", "Layer Display Options", None, s.appearance.options_open, |s| {
         s.appearance.options_open = !s.appearance.options_open
     });
     col().child(glide(List::Layers, hover, space::ROW_H, count, rows, c))
+        .child(presets)
+        .children(s.appearance.presets_open.then(|| col().key("layer-presets-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(presets::rows(s))))
         .child(options)
         .children(s.appearance.options_open.then(|| col().key("display-options-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(display_options(s))))
 }
@@ -285,7 +289,8 @@ pub fn view(s: &State, room: f32) -> El {
         Tab::Layers => {
             let shown = s.doc.stackup + usize::from(s.doc.stackup < s.doc.layers.len()) + if s.ui.technical_open { s.doc.layers.len() - s.doc.stackup } else { 0 };
             let options = if s.appearance.options_open { (4 + usize::from(s.ui.user_theme.is_none())) as f32 * space::ROW_H + 4.0 } else { 0.0 };
-            (layer_rows(s, hover), (shown + 1) as f32 * space::ROW_H + options)
+            let presets = if s.appearance.presets_open { (presets::count(s) + 1) as f32 * space::ROW_H } else { space::ROW_H };
+            (layer_rows(s, hover), (shown + 1) as f32 * space::ROW_H + options + presets)
         }
         Tab::Objects => {
             let spacers = OBJECT_SETTINGS.iter().filter(|o| o.is_none()).count();
@@ -338,9 +343,13 @@ impl State {
     pub fn show_appearance(&mut self) {
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let a = &self.appearance;
-        pcb.appear(&mut self.canvases[super::BOARD].scene, board, &a.hidden, a.opacities(), a.high_contrast, 1.0 - self.ui.common.appearance_hicontrast_dimming_factor);
+        let mut hidden = a.hidden.clone();
+        hidden.remove(&kelvin_engine::settings::layer_ids::LAYER_RATSNEST);
+        pcb.appear(&mut self.canvases[super::BOARD].scene, board, &hidden, a.opacities(), a.high_contrast, 1.0 - self.ui.common.appearance_hicontrast_dimming_factor);
         let codes = self.doc.nets.iter().filter(|net| a.hidden_nets.contains(&net.name) || a.hidden_netclasses.contains(&net.class)).map(|net| net.code).collect();
         pcb.hide_nets(&mut self.canvases[super::BOARD].scene, codes);
+        let rules = super::ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: a.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved };
+        pcb.set_ratsnest_rules(&mut self.canvases[super::BOARD].scene, rules);
     }
 
     pub fn toggle_high_contrast(&mut self) {

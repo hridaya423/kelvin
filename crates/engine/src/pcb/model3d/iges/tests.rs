@@ -4,6 +4,7 @@ use crate::pcb::model3d::s3d_model::S3dModel;
 const BOX: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/box.igs");
 const PLATE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/plate.igs");
 const BREP: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/brep.igs");
+const QUADRICS: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/quadrics.igs");
 
 fn model(text: &str) -> S3dModel {
     load_text(text).expect("the model loads").get_model().expect("the model has meshes")
@@ -64,6 +65,28 @@ fn mesh_area_facing_up(mesh: &crate::pcb::model3d::s3d_model::SMesh) -> f32 {
 fn a_solid_of_edge_loop_faces_gives_its_triangles_once_per_side() {
     let model = model(BREP);
     assert_eq!(triangles(&model), 6 * 2 * 2);
+}
+
+fn coloured<'a>(model: &'a S3dModel, colour: [f32; 3]) -> &'a crate::pcb::model3d::s3d_model::SMesh {
+    model.meshes.iter().find(|mesh| model.materials[mesh.material_idx as usize].diffuse == colour).unwrap_or_else(|| panic!("a mesh of the colour {colour:?}"))
+}
+
+#[test]
+fn a_cylinder_and_a_cone_of_the_analytic_surfaces_have_their_radius_at_every_height() {
+    let model = model(QUADRICS);
+    assert_eq!(extent(&model, 2), (0.0, 5.0));
+    let wall = coloured(&model, [1.0, 0.0, 0.0]);
+    assert!(wall.positions.len() > 16);
+    for position in &wall.positions {
+        assert!(((position[0].hypot(position[1])) - 2.0).abs() < 0.01 && (0.0..=3.0).contains(&position[2]), "{position:?}");
+    }
+    let cone = coloured(&model, [1.0, 1.0, 0.0]);
+    assert!(cone.positions.len() > 16);
+    let tilt = 20f32.to_radians().tan();
+    for position in &cone.positions {
+        let expected = 2.0 - (position[2] - 3.0) * tilt;
+        assert!((position[0].hypot(position[1]) - expected).abs() < 0.01 && (2.99..=5.01).contains(&position[2]), "{position:?}");
+    }
 }
 
 #[test]

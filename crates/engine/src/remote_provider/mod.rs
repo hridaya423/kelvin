@@ -2,6 +2,7 @@ pub mod client;
 pub mod metadata;
 pub mod models;
 pub mod settings;
+pub mod signin;
 pub mod symbol_import;
 pub mod utils;
 

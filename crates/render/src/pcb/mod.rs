@@ -52,7 +52,6 @@ impl Default for ViewOptions {
 struct Entry {
     handles: Vec<Handle>,
     deps: u8,
-    lods: (f64, f64),
 }
 
 pub struct BoardScene {
@@ -79,6 +78,7 @@ pub fn mirror(shape: &Shape) -> Shape {
     match shape {
         Shape::Segment { a, b, width } => Shape::Segment { a: m(*a), b: m(*b), width: *width },
         Shape::Arc { center, radius, start, end, width } => Shape::Arc { center: m(*center), radius: *radius, start: m(*end), end: m(*start), width: *width },
+        Shape::Cross { center } => Shape::Cross { center: m(*center) },
         Shape::Hairline { a, b } => Shape::Hairline { a: m(*a), b: m(*b) },
         Shape::HairlineArc { center, radius, start, end } => Shape::HairlineArc { center: m(*center), radius: *radius, start: m(*end), end: m(*start) },
         Shape::Circle { center, radius } => Shape::Circle { center: m(*center), radius: *radius },
@@ -127,6 +127,7 @@ pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
             add(*a, width / 2);
             add(*b, width / 2);
         }
+        Shape::Cross { center } => add(*center, 0),
         Shape::Hairline { a, b } => {
             add(*a, 0);
             add(*b, 0);
@@ -160,6 +161,8 @@ impl BoardScene {
             owners: Vec::new(),
             bounds: None,
         };
+        bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
+        bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         for item in board_items(board) {
             bs.paint(board, inputs, item);
         }
@@ -222,7 +225,6 @@ impl BoardScene {
             visibility: &view.visibility,
             active_layer: view.active_layer,
             high_contrast: view.high_contrast,
-            pixels_per_nm: self.pixels_per_nm,
             flipped: view.flipped,
         }
     }
@@ -259,31 +261,25 @@ impl BoardScene {
         let mut painter = Painter::new(&st);
         let (prims, item_deps) = paint::paint_item(&mut painter, item);
         let scale = view_scale(self.pixels_per_nm);
-        let mut lods = (f64::MAX, 0.0_f64);
         let mut handles = Vec::with_capacity(prims.len());
         for Prim { layer, paint, lod, fade, shape } in prims {
-            for threshold in [lod, fade].into_iter().filter(|&t| t > 0.0) {
-                lods = (lods.0.min(threshold), lods.1.max(threshold));
-            }
-            if lod >= scale {
-                continue;
-            }
             let shape = if view.flipped { mirror(&shape) } else { shape };
-            let b = shape_bounds(&shape);
-            self.bounds = Some(match self.bounds {
-                None => b,
-                Some((lo, hi)) => (V2::new(lo.x.min(b.0.x), lo.y.min(b.0.y)), V2::new(hi.x.max(b.1.x), hi.y.max(b.1.y))),
-            });
+            if lod < scale {
+                let b = shape_bounds(&shape);
+                self.bounds = Some(match self.bounds {
+                    None => b,
+                    Some((lo, hi)) => (V2::new(lo.x.min(b.0.x), lo.y.min(b.0.y)), V2::new(hi.x.max(b.1.x), hi.y.max(b.1.y))),
+                });
+            }
             let id = self.layer_for(layer, paint);
-            let handle = self.scene.insert(id, &shape);
+            let handle = self.scene.insert_lod(id, &shape, lod, fade);
             if self.owners.len() <= handle.0 as usize {
                 self.owners.resize(handle.0 as usize + 1, None);
             }
             self.owners[handle.0 as usize] = Some(item);
             handles.push(handle);
         }
-        let lod_deps = if lods.1 > 0.0 { deps::ZOOM } else { 0 };
-        self.items.insert(item, Entry { handles, deps: item_deps | lod_deps, lods });
+        self.items.insert(item, Entry { handles, deps: item_deps });
     }
 
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {
@@ -307,13 +303,9 @@ impl BoardScene {
         self.scene.background = rgb(&self.settings.background);
     }
 
-    pub fn set_zoom(&mut self, board: &Board, inputs: &Inputs, pixels_per_nm: f64) {
-        let (old, new) = (view_scale(self.pixels_per_nm), view_scale(pixels_per_nm));
+    pub fn set_zoom(&mut self, pixels_per_nm: f64) {
         self.pixels_per_nm = pixels_per_nm;
-        let (lo, hi) = (old.min(new), old.max(new));
-        self.repaint_where(board, inputs, |e| {
-            e.deps & deps::ZOOM != 0 && (e.lods.1 == 0.0 || (e.lods.0 <= hi && e.lods.1 >= lo))
-        });
+        self.scene.lod_scale = view_scale(pixels_per_nm) as f32;
     }
 
     pub fn set_visibility(&mut self, board: &Board, inputs: &Inputs, visibility: Visibility) {

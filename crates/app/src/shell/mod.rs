@@ -23,6 +23,7 @@ mod footprint_editor;
 #[path = "../symbol_editor/mod.rs"]
 mod symbol_editor;
 mod hierarchy;
+mod net_inspector;
 mod net_navigator;
 mod sch_highlight;
 mod history;
@@ -59,6 +60,7 @@ pub mod model;
 pub mod open;
 pub(crate) mod palette;
 mod pcb;
+mod ratsnest;
 mod probe;
 mod props;
 mod chooser;
@@ -70,6 +72,8 @@ mod clipboard_tests;
 mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;
+#[cfg(test)]
+mod placed_item_tests;
 #[cfg(test)]
 mod footprint_clipboard_tests;
 #[cfg(test)]
@@ -85,11 +89,15 @@ mod sch_edit_text_tests;
 #[cfg(test)]
 mod layer_switch_tests;
 #[cfg(test)]
+mod layer_presets_tests;
 mod net_highlight_tests;
+mod net_inspector_tests;
 #[cfg(test)]
 mod net_navigator_tests;
 #[cfg(test)]
 mod sch_highlight_tests;
+#[cfg(test)]
+mod sheet_zoom_tests;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -264,6 +272,7 @@ pub struct State {
     pub engine: Option<Engine>,
     pub sheets: Option<Sheets>,
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
+    pub net_inspector: Option<Box<net_inspector::NetInspector>>,
     pub pcb: Option<Pcb>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
@@ -451,6 +460,7 @@ impl State {
             engine: None,
             sheets: None,
             net_navigator: None,
+            net_inspector: None,
             pcb: None,
             canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
@@ -629,9 +639,23 @@ impl State {
         if self.ui.view != View::Board {
             return false;
         }
-        let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
+        let Some(pcb) = self.pcb.as_mut() else { return false };
         let canvas = &mut self.canvases[BOARD];
-        pcb.set_zoom(&mut canvas.scene, board, canvas.points_per_nm)
+        pcb.set_zoom(&mut canvas.scene, canvas.points_per_nm)
+    }
+
+    fn repaint_sheet_detail(&mut self) -> bool {
+        if self.ui.view != View::Schematic || self.ghost() {
+            return false;
+        }
+        let Some(sheets) = self.sheets.as_ref() else { return false };
+        let zoom = self.canvases[SHEET].points_per_nm;
+        let stale = sheets.zoom <= 0.0 || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
+        if !stale || !self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).is_some_and(|schematic| sheets.zoom_dependent(schematic)) {
+            return false;
+        }
+        self.rebuild_sheet();
+        true
     }
 
     pub fn board_drawn(&self) -> bool {
@@ -664,6 +688,8 @@ impl State {
         };
         self.connecting = None;
         let (Some(connected), Some(pcb), Some((_, board))) = (connected, self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
+        let rules = ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved };
+        pcb.set_ratsnest_rules(&mut self.canvases[BOARD].scene, rules);
         pcb.connect(&mut self.canvases[BOARD].scene, board, connected);
         true
     }
@@ -711,12 +737,13 @@ impl State {
         self.set_selection(ids);
         self.sync_check_settings();
         net_navigator::refresh(self);
+        net_inspector::refresh(self);
     }
 
     fn rebuild_board(&mut self) {
         let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
         let a = &self.appearance;
-        let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.clone() };
+        let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
         let active_layer = i32::from(self.doc.active_layer.0);
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), ..ViewOptions::default() };
         let canvas = &mut self.canvases[BOARD];
@@ -748,6 +775,7 @@ impl State {
         if engine.design().schematic.is_none() {
             return;
         }
+        sheets.zoom = self.canvases[SHEET].points_per_nm;
         self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
         self.emphasize();
     }
@@ -1023,8 +1051,15 @@ impl State {
             Action::ToggleNetHighlight => self.toggle_net_highlight(),
             Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
             Action::ShowRatsnest => self.toggle_ratsnest(),
+            Action::RatsnestMode => self.cycle_ratsnest_mode(),
+            Action::RatsnestCurved => self.toggle_curved_ratsnest(),
+            Action::LocalRatsnest => tools::start_local_ratsnest(self),
+            Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
+            Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleNetNavigator => net_navigator::toggle(self),
+            Action::ToggleNetInspector => net_inspector::toggle(self),
+            Action::LayerPresetSwitcher => layers_panel::presets::open_switcher(self),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
             Action::SchHighlightNets => tools::start_highlight_nets(self),
             Action::SchClearHighlight => sch_highlight::clear(self),
@@ -1491,7 +1526,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
-    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail();
+    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
         (Some(session), Some(last)) => {
@@ -1569,6 +1604,7 @@ fn left(s: &State, room: f32) -> Option<El> {
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(match design_blocks::view(s) {
             Some(blocks) => col().gap(8.0).child(layers_panel::collapsed(s)).child(blocks),
+            None if s.net_inspector.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(net_inspector::view(s)),
             None if s.ui.layers_open => layers_panel::view(s, room),
             None => layers_panel::collapsed(s),
         }),
@@ -1954,6 +1990,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);
     }),
+    ("ratsnest-curved", |s| s.ratsnest_scene(false)),
+    ("ratsnest-local", |s| s.ratsnest_scene(true)),
+    ("layer-presets", |s| layers_panel::presets::scene(s, false)),
+    ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
+    ("net-inspector", |s| net_inspector::scene(s, false)),
+    ("net-inspector-classes", |s| net_inspector::scene(s, true)),
     ("footprint-3d-models", |s| {
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);
@@ -2086,6 +2128,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::FootprintChecker);
     }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
+    ("outset-layer", |s| {
+        dialog_scene(s, Action::OutsetItems, &[], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            if let Some(field) = form.fields.iter_mut().find(|f| f.def.name == "copy_layers") {
+                field.input = palette::form::Input::Toggle(Some(false));
+            }
+            form.fill("layer", "F.Silkscreen");
+            let dialog = form.dialog.expect("a dialog form");
+            (dialog.changed)(form, "copy_layers");
+        }
+        palette::form::check(s);
+    }),
     ("update-pcb", |s| {
         s.set_view(View::Board);
         crate::dialogs::open(s, &crate::dialogs::pcb::UPDATE_PCB);
@@ -2167,6 +2221,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
     ("draw-image-idle", |s| tools::draw_scene(s, "image", "idle")),
     ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),
+    ("draw-barcode-placed", |s| tools::draw_scene(s, "barcode", "commit")),
     ("draw-characteristics", |s| tools::draw_scene(s, "characteristics", "started")),
     ("draw-stackup", |s| tools::draw_scene(s, "stackup", "started")),
     ("draw-characteristics-idle", |s| tools::draw_scene(s, "characteristics", "idle")),
@@ -2720,6 +2775,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-symbol-editing", crate::preferences::scenes::symbol_editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
     ("preferences-simulator", crate::preferences::scenes::simulator),
+    ("preferences-packages", crate::preferences::scenes::packages),
+    ("preferences-maintenance", crate::preferences::scenes::maintenance),
+    ("preferences-maintenance-cleared", crate::preferences::scenes::maintenance_cleared),
+    ("preferences-maintenance-confirm", crate::preferences::scenes::maintenance_confirm),
     ("preferences-search", crate::preferences::scenes::search),
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
@@ -2781,6 +2840,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("remote-symbols-empty", crate::remote_symbols::scenes::empty),
     ("remote-symbols-invalid", crate::remote_symbols::scenes::invalid),
     ("remote-symbols-failed", crate::remote_symbols::scenes::failed),
+    ("remote-symbols-signing-in", crate::remote_symbols::scenes::signing_in),
     ("footprint-assignment", crate::footprint_assignment::scenes::open),
     ("footprint-assignment-loading", crate::footprint_assignment::scenes::loading),
     ("footprint-assignment-equ", crate::footprint_assignment::scenes::equ),

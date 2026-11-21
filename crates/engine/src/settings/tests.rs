@@ -378,3 +378,87 @@ fn the_bitmap_converter_file_of_schema_0_moves_its_layer_choice_to_the_new_order
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+fn saved<T: Params + Default>(new: fn() -> JsonSettings<T>, dir: &std::path::Path, change: impl FnOnce(&mut T)) {
+    let mut settings = new();
+    let _ = settings.load_from_file(Some(dir));
+    change(&mut settings.values);
+    assert!(settings.save_to_file(Some(dir), true));
+}
+
+fn loaded_from<T: Params + Default>(new: fn() -> JsonSettings<T>, dir: &std::path::Path) -> JsonSettings<T> {
+    let mut settings = new();
+    settings.load_from_file(Some(dir)).unwrap();
+    settings
+}
+
+#[test]
+fn clearing_the_file_history_empties_the_open_recent_lists_and_keeps_every_other_value() {
+    use super::maintenance::clear_file_history;
+    let dir = scratch_dir("clear_history");
+    let recent = vec!["C:/a/a.kicad_pro".to_owned(), "C:/b/b.kicad_pro".to_owned()];
+    saved(new_kicad_settings, &dir, |kicad| {
+        kicad.base.params.system_file_history = recent.clone();
+        kicad.pcm_lib_prefix = "X_".to_owned();
+    });
+    saved(new_eeschema_settings, &dir, |eeschema| eeschema.base.params.system_file_history = recent.clone());
+    clear_file_history(&dir);
+    let kicad = loaded_from(new_kicad_settings, &dir);
+    assert!(kicad.values.base.params.system_file_history.is_empty());
+    assert_eq!(kicad.values.pcm_lib_prefix, "X_");
+    assert!(loaded_from(new_eeschema_settings, &dir).values.base.params.system_file_history.is_empty());
+    assert!(!dir.join("pcbnew.json").exists(), "a settings file that does not exist is not made");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn resetting_all_settings_writes_the_defaults_and_keeps_the_file_history() {
+    use super::maintenance::reset_to_defaults;
+    let dir = scratch_dir("reset_all");
+    let recent = vec!["C:/a/a.kicad_pro".to_owned()];
+    saved(new_kicad_settings, &dir, |kicad| {
+        kicad.base.params.system_file_history = recent.clone();
+        kicad.pcm_lib_prefix = "X_".to_owned();
+        kicad.pcm_lib_auto_add = false;
+    });
+    saved(new_common_settings, &dir, |common| common.system_clear_3d_cache_interval = 5);
+    fs::create_dir_all(dir.join("colors")).unwrap();
+    let mut theme = new_color_settings("user", false);
+    theme.doc.set("board.background", serde_json::json!("rgb(1, 2, 3)"));
+    theme.load();
+    assert!(theme.save_to_file(Some(&dir.join("colors")), true));
+    reset_to_defaults(&dir);
+    let kicad = loaded_from(new_kicad_settings, &dir);
+    assert_eq!((kicad.values.pcm_lib_prefix.as_str(), kicad.values.pcm_lib_auto_add), ("PCM_", true));
+    assert_eq!(kicad.values.base.params.system_file_history, recent);
+    assert_eq!(loaded_from(new_common_settings, &dir).values.system_clear_3d_cache_interval, 30);
+    let fresh = scratch_dir("reset_all_fresh");
+    saved(new_common_settings, &fresh, |_| {});
+    let reset_common: Value = serde_json::from_str(&fs::read_to_string(dir.join("kicad_common.json")).unwrap()).unwrap();
+    let mut fresh_common: Value = serde_json::from_str(&fs::read_to_string(fresh.join("kicad_common.json")).unwrap()).unwrap();
+    fresh_common["meta"]["filename"] = Value::from("kicad_common.json");
+    assert!(reset_common == fresh_common, "the common file equals a fresh one with its file name");
+    fs::create_dir_all(fresh.join("colors")).unwrap();
+    let mut untouched = new_color_settings("user", false);
+    untouched.load();
+    assert!(untouched.save_to_file(Some(&fresh.join("colors")), true));
+    assert!(fs::read_to_string(dir.join("colors/user.json")).unwrap() == fs::read_to_string(fresh.join("colors/user.json")).unwrap(), "the theme file equals a fresh one");
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&fresh);
+}
+
+#[test]
+fn resetting_the_do_not_show_again_dialogs_clears_only_those_values() {
+    use super::maintenance::clear_do_not_show_again;
+    let dir = scratch_dir("dont_show");
+    saved(new_common_settings, &dir, |common| {
+        common.do_not_show_again_zone_fill_warning = true;
+        common.do_not_show_again_migrate_wrl_prompt = true;
+        common.system_clear_3d_cache_interval = 7;
+    });
+    clear_do_not_show_again(&dir);
+    let common = loaded_from(new_common_settings, &dir).values;
+    assert!(!common.do_not_show_again_zone_fill_warning && !common.do_not_show_again_migrate_wrl_prompt);
+    assert_eq!(common.system_clear_3d_cache_interval, 7);
+    let _ = fs::remove_dir_all(&dir);
+}

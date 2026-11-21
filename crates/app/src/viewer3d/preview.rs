@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::RANGE_SCALE_3D;
 use kelvin_render::model3d::camera::TrackBall;
@@ -20,6 +21,7 @@ pub const PREVIEW_MARK: u32 = 0x6B34;
 const TILT: f32 = -0.7;
 const TURN: f32 = 0.6;
 const FRAMING: f32 = 0.45;
+const WIDE_FRAMING: f32 = 1.3;
 
 pub struct Preview3d {
     pub lib_id: String,
@@ -29,6 +31,7 @@ pub struct Preview3d {
     pub gizmo: SpheresGizmo,
     pub generation: u64,
     pub scale: f32,
+    framing: f32,
     pub moving: bool,
     running: Option<Receiver<Result<Built, String>>>,
     cache: Option<(PathBuf, Arc<Mutex<ModelCache>>)>,
@@ -44,6 +47,7 @@ impl Default for Preview3d {
             gizmo: SpheresGizmo::default(),
             generation: 0,
             scale: 1.0,
+            framing: FRAMING,
             moving: false,
             running: None,
             cache: None,
@@ -54,6 +58,10 @@ impl Default for Preview3d {
 impl Preview3d {
     pub fn building(&self) -> bool {
         self.running.is_some()
+    }
+
+    pub(super) fn covers(&self, key: &str) -> bool {
+        self.lib_id == key && (self.built.is_some() || self.running.is_some() || self.failed.is_some())
     }
 
     fn native(&self, x: f32, y: f32) -> [i32; 2] {
@@ -103,26 +111,32 @@ pub fn slot() -> El {
 
 impl State {
     pub fn start_footprint_3d(&mut self, lib_id: &str) {
-        let preview = &self.viewer3d.preview;
-        if preview.lib_id == lib_id && (preview.built.is_some() || preview.running.is_some() || preview.failed.is_some()) {
+        if self.viewer3d.preview.covers(lib_id) {
             return;
         }
+        let footprint = self.engine.as_ref().map(|engine| engine.libraries().footprint(lib_id).map_err(|error| error.to_string()));
+        self.start_preview(lib_id, footprint, false);
+    }
+
+    pub(super) fn start_preview(&mut self, key: &str, footprint: Option<Result<Footprint, String>>, wide: bool) {
         let viewer = &mut self.viewer3d;
+        viewer.preview.framing = if wide { WIDE_FRAMING } else { FRAMING };
         viewer.preview.running = None;
         viewer.preview.built = None;
         viewer.preview.failed = None;
-        viewer.preview.lib_id = lib_id.to_owned();
+        viewer.preview.lib_id = key.to_owned();
         if !viewer.settings_loaded {
             viewer.cfg = appearance::load_settings();
             viewer.settings_loaded = true;
         }
         let Some(engine) = &self.engine else { return };
-        let footprint = match engine.libraries().footprint(lib_id) {
-            Ok(footprint) => footprint,
-            Err(error) => {
-                viewer.preview.failed = Some(error.to_string());
+        let footprint = match footprint {
+            Some(Ok(footprint)) => footprint,
+            Some(Err(error)) => {
+                viewer.preview.failed = Some(error);
                 return;
             }
+            None => return,
         };
         let mut board = Board::default();
         board.footprints.push(footprint);
@@ -148,6 +162,12 @@ impl State {
     }
 
     pub fn take_footprint_3d(&mut self, now: f64) -> bool {
+        let received = self.take_preview_result(now);
+        self.refresh_models_preview();
+        received
+    }
+
+    fn take_preview_result(&mut self, now: f64) -> bool {
         let cfg = self.viewer3d.cfg.clone();
         let preview = &mut self.viewer3d.preview;
         let Some(running) = &preview.running else { return false };
@@ -169,7 +189,7 @@ impl State {
                 preview.camera.set_board_look_at_pos(built.adapter.board_center);
                 preview.camera.rotate_x(TILT);
                 preview.camera.rotate_z(TURN);
-                preview.camera.zoom(FRAMING);
+                preview.camera.zoom(preview.framing);
                 preview.generation += 1;
                 preview.built = Some(built);
             }

@@ -14,6 +14,8 @@ use crate::netlist::run_captured;
 use crate::sch::ref_root;
 
 const KIPY_VERSION: &str = "0.8.0";
+const REQUIREMENTS_FILE: &str = "fixtures/kipy/requirements.txt";
+const REQUIREMENTS: &str = include_str!("../fixtures/kipy/requirements.txt");
 const CALLS: &str = include_str!("kipy_calls.py");
 const PLUGIN: &str = include_str!("kipy_plugin.py");
 const PLUGIN_ACTION: &str = "org.kelvin.gate.report";
@@ -111,20 +113,28 @@ fn run_python(interpreter: &Path, arguments: &[&str], log: &Path, limit: Duratio
     }
 }
 
+fn pinned_packages() -> Vec<&'static str> {
+    REQUIREMENTS.lines().filter_map(|line| line.split_whitespace().next()).collect()
+}
+
 fn kipy_python(work: &Path) -> Result<PathBuf, String> {
-    let venv = work_root().join("kipy-venv");
+    let venv = env::var_os("KELVIN_KIPY_VENV").map_or_else(|| work_root().join("kipy-venv"), PathBuf::from);
     let interpreter = interpreter_of(&venv);
     let log = work.join("python.log");
-    let version = "import importlib.metadata as m; print(m.version('kicad-python'))";
-    if interpreter.is_file() && run_python(&interpreter, &["-c", version], &log, INSTALL_LIMIT).is_ok_and(|output| output.trim() == KIPY_VERSION) {
+    let pins = pinned_packages();
+    let check = "import sys, importlib.metadata as m; sys.exit(0 if all(m.version(p.split('==')[0]) == p.split('==')[1] for p in sys.argv[1:]) else 1)";
+    let mut check_arguments = vec!["-c", check];
+    check_arguments.extend(&pins);
+    if interpreter.is_file() && run_python(&interpreter, &check_arguments, &log, INSTALL_LIMIT).is_ok() {
         return Ok(interpreter);
     }
     let system = system_python()?;
-    println!("creating {} and installing kicad-python=={KIPY_VERSION} from PyPI", venv.display());
+    println!("creating {} and installing the {} pinned packages of {} from PyPI", venv.display(), pins.len(), REQUIREMENTS_FILE);
     let _ = fs::remove_dir_all(&venv);
     run_python(&system, &["-m", "venv", &venv.to_string_lossy()], &log, INSTALL_LIMIT)?;
-    let requirement = format!("kicad-python=={KIPY_VERSION}");
-    run_python(&interpreter, &["-m", "pip", "install", "--disable-pip-version-check", &requirement], &log, INSTALL_LIMIT)?;
+    let requirements = Path::new(env!("CARGO_MANIFEST_DIR")).join(REQUIREMENTS_FILE);
+    let requirements = requirements.to_string_lossy();
+    run_python(&interpreter, &["-m", "pip", "install", "--disable-pip-version-check", "--require-hashes", "--no-deps", "-r", &requirements], &log, INSTALL_LIMIT)?;
     Ok(interpreter)
 }
 

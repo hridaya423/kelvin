@@ -122,6 +122,21 @@ fn outset_refuses_a_line_width_that_is_not_positive_and_rounds_only_when_asked()
 }
 
 #[test]
+fn outset_offers_the_board_layers_and_layer_default_sets_the_width_of_the_chosen_layer() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &OUTSET);
+    toggle(&mut s, "copy_layers", false);
+    let layer = s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == "layer").unwrap();
+    assert!(layer.picks.len() > 3 && layer.picks.iter().any(|pick| pick.value == "F.Silkscreen"), "the layer is a list of the layers of the board");
+    fill(&mut s, "layer", "F.Silkscreen");
+    assert!(args(&s).get("width").is_none());
+    (OUTSET.buttons[0].press)(&mut s);
+    let silk = kelvin_engine::core::pcb_draw::line_thickness(s.engine.as_ref().unwrap().project.as_ref(), kelvin_engine::pcb::layer::PcbLayerId(kelvin_engine::pcb::layer::F_SILKS.0));
+    assert_eq!(args(&s)["width"], json!(silk), "Layer Default takes the line width of the layer from the board setup");
+}
+
+#[test]
 fn a_save_keeps_the_other_dialogs_and_replaces_the_controls_it_names() {
     let mut controls = json!({ "Create Array": { "nx": 3 }, "Move Item|pcb_editor": { "x": 1, "__geometry": { "w": 300 } } });
     let saved = json!({ "x": 2, "polar": true });

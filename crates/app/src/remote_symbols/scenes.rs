@@ -50,3 +50,11 @@ pub fn failed(s: &mut State) {
     s.remote_symbols_select(1);
     s.remote_symbols.as_mut().expect("open").row_notice = Some(("Could not connect to library.example.test.".to_owned(), true));
 }
+
+pub fn signing_in(s: &mut State) {
+    open(s);
+    s.remote_symbols_select(1);
+    let form = s.remote_symbols.as_mut().expect("open");
+    form.signing_in = true;
+    form.row_notice = Some(("Finish signing in in your browser. The sign-in stops after 2 minutes.".to_owned(), false));
+}

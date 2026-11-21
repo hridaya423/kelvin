@@ -120,7 +120,7 @@ pub(crate) fn select(s: &mut State, index: usize) {
         let Some(entry) = editor.jobset.jobs.get(index) else { return };
         let mut options = vec![OptionField { key: "description".to_owned(), description: true, value: Value::String(entry.description.clone()), edit: TextEdit::new(&entry.description) }];
         if let Value::Object(settings) = entry.job.to_settings() {
-            options.extend(settings.into_iter().map(|(key, value)| OptionField { edit: TextEdit::new(&shown(&value)), key, description: false, value }));
+            options.extend(settings.into_iter().filter(|(key, _)| key != "description").map(|(key, value)| OptionField { edit: TextEdit::new(&shown(&value)), key, description: false, value }));
         }
         editor.selected = Some(index);
         editor.options = options;
@@ -213,18 +213,20 @@ fn option_row(k: usize, field: &OptionField, c: &Colors) -> El {
     let label = label_of(&field.key);
     let input = match field.value.as_bool() {
         Some(on) => button(&format!("jobset-option-{k}"), if on { "On" } else { "Off" }, on, c).on_press(move |s: &mut State| change(s, k, true)),
-        None => text_input(&field.edit, ty::BODY)
-            .key(format!("jobset-option-{k}"))
-            .label(label.clone())
-            .single_line()
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .caret(c.accent, c.accent_wash)
-            .on_edit(move |s: &mut State| &mut s.manager.editor.as_mut().expect("an option field belongs to the open jobset").options[k].edit)
-            .on_input_change(move |s: &mut State, _| change(s, k, false)),
+        None => row().h(space::CONTROL).px(10.0).items_center().grow(1.0).shrink().min_w(0.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).child(
+            text_input(&field.edit, ty::BODY)
+                .key(format!("jobset-option-{k}"))
+                .label(label.clone())
+                .single_line()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .caret(c.accent, c.accent_wash)
+                .on_edit(move |s: &mut State| &mut s.manager.editor.as_mut().expect("an option field belongs to the open jobset").options[k].edit)
+                .on_input_change(move |s: &mut State, _| change(s, k, false)),
+        ),
     };
-    row().h(space::ROW_H + 4.0).gap(10.0).items_center().child(text(label).font(ty::LABEL).color(c.ink_muted).w(180.0)).child(input)
+    row().h(space::CONTROL + 4.0).gap(10.0).items_center().child(text(label).font(ty::LABEL).color(c.ink_muted).w(260.0).truncate()).child(input)
 }
 
 fn job_row(i: usize, entry: &JobsetJob, last: bool, selected: bool, c: &Colors) -> El {

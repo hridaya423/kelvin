@@ -1926,7 +1926,7 @@ fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
     jobset::remove(&mut s, 0);
     jobset::select(&mut s, 0);
     jobset::type_option(&mut s, "description", "Check the board");
-    jobset::type_option(&mut s, "output_path", "drc.rpt");
+    jobset::type_option(&mut s, "output_filename", "drc.rpt");
     assert_eq!(s.manager.editor.as_ref().unwrap().error, None);
     assert!(s.manager.editor.as_ref().unwrap().dirty());
     assert!(jobset::save(&mut s));

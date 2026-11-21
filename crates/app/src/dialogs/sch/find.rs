@@ -59,6 +59,7 @@ pub struct Tool {
     after: Option<Value>,
     last: String,
     pub pcb_hit: Option<(String, String)>,
+    pub pcb_text: String,
 }
 
 fn args(values: &Values, form: &Form) -> Values {

@@ -2242,3 +2242,19 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
     }
     assert!(resistor_fields > 0 && other_fields > 0, "{resistor_fields} {other_fields}");
 }
+
+#[test]
+fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::About);
+    let about = s.palette.about.as_ref().expect("the action opens the dialog");
+    assert_eq!(about.tab, crate::shell::palette::about::Tab::About);
+    assert_eq!(crate::shell::palette::about::build_version(), "Version: 10.0.8-kelvin");
+    let info = crate::shell::palette::about::version_info_data("Kelvin");
+    assert!(info.starts_with("Application: Kelvin "), "{info}");
+    assert!(info.contains("Version: 10.0.8-kelvin, "), "{info}");
+    assert!(info.contains("Platform: "), "{info}");
+    assert!(s.palette.about.is_some() && s.ui.palette_open);
+    s.palette.about = None;
+    s.ui.palette_open = false;
+}

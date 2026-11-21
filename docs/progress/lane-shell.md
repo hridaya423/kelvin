@@ -6,6 +6,11 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 About dialog
+
+- Row About (M) done: palette-sheet dialog `shell/palette/about.rs`, action `common.SuiteControl.about`, scenes `about`, `about-version`, `about-license`, test `about_shows_the_version_in_three_tabs_and_closes_with_ok`. Gates: `cargo xtask comments` 0 forbidden; `cargo test -p kelvin-app` 296 passed.
+- Report Bug, Donate and the contributor tabs are not ported (KiCad's own URLs and names); recorded in the row.
+
 ### 2026-11-21 round 59 verdict
 
 - Merged `dev` 4a95647d (no conflict).

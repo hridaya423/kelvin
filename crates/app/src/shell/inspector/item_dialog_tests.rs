@@ -5,6 +5,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::properties::Value;
 use kelvin_engine::properties::value::Rgba;
 use kelvin_engine::sch::items::LineLayer;
+use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::screen::SchItem;
 use rune::{TextEdit, Tx};
 
@@ -62,6 +63,166 @@ const SHEET: &str = r#"(kicad_sch
 		(scale 1)
 		(uuid "bbbbbbbb-0000-4000-8000-000000000005")
 		(data "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+	)
+	(text "Note"
+		(exclude_from_sim no)
+		(at 20.32 63.5 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000006")
+	)
+	(label "NET1"
+		(at 20.32 76.2 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000007")
+	)
+	(global_label "G1"
+		(shape input)
+		(at 40.64 76.2 0)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000008")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 0 0 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+	)
+	(rectangle
+		(start 120.65 25.4)
+		(end 139.7 38.1)
+		(stroke
+			(width 0)
+			(type dash)
+		)
+		(fill
+			(type none)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000009")
+	)
+	(text_box "Box"
+		(exclude_from_sim no)
+		(at 120.65 50.8 0)
+		(size 30.48 12.7)
+		(margins 0.9525 0.9525 0.9525 0.9525)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(fill
+			(type none)
+		)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left top)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-00000000000a")
+	)
+	(sheet
+		(at 20.32 88.9)
+		(size 25.4 12.7)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-00000000000b")
+		(property "Sheetname" "Child"
+			(at 20.32 88.1884 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "child.kicad_sch"
+			(at 20.32 102.2096 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(pin "IN" input
+			(at 20.32 93.98 180)
+			(uuid "bbbbbbbb-0000-4000-8000-00000000000c")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+	)
+	(table
+		(column_count 1)
+		(border
+			(external yes)
+			(header yes)
+			(stroke
+				(width 0)
+				(type solid)
+			)
+		)
+		(separators
+			(rows yes)
+			(cols yes)
+			(stroke
+				(width 0)
+				(type solid)
+			)
+		)
+		(column_widths 22.86)
+		(row_heights 5.08)
+		(cells
+			(table_cell "Cell"
+				(exclude_from_sim no)
+				(at 60.96 101.6 0)
+				(size 22.86 5.08)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+				(uuid "bbbbbbbb-0000-4000-8000-00000000000e")
+			)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-00000000000d")
 	)
 	(sheet_instances
 		(path "/"
@@ -136,6 +297,37 @@ fn pick_colour(s: &mut State, name: &str, hex: &str) {
     *picker.field(Channel::Hex) = TextEdit::new(hex);
     picker.edited(Channel::Hex);
     s.apply_color(&mut tx);
+    assert!(s.ui.inspect.error.is_none(), "{name}: {:?}", s.ui.inspect.error);
+}
+
+fn text(s: &mut State, name: &str) -> String {
+    s.ui.inspect.ids = s.shown_selection();
+    match s.front_value(name) {
+        Some(Value::Str(value)) => value,
+        other => panic!("{name} is not a text: {other:?}"),
+    }
+}
+
+fn flag(s: &mut State, name: &str) -> bool {
+    s.ui.inspect.ids = s.shown_selection();
+    match s.front_value(name) {
+        Some(Value::Bool(value)) => value,
+        other => panic!("{name} is not a flag: {other:?}"),
+    }
+}
+
+fn toggle(s: &mut State, name: &str) {
+    let mut tx = Tx::default();
+    s.begin_edit(name, &mut tx);
+    assert!(s.ui.inspect.error.is_none(), "{name}: {:?}", s.ui.inspect.error);
+}
+
+fn pick_label(s: &mut State, name: &str, label: &str) {
+    let mut tx = Tx::default();
+    s.begin_edit(name, &mut tx);
+    let Some(Popup::Choice { options, .. }) = &s.ui.inspect.popup else { panic!("{name} opens a list") };
+    let value = options.iter().find(|option| option.label == label).unwrap_or_else(|| panic!("{name} has no {label}: {:?}", options.iter().map(|o| &o.label).collect::<Vec<_>>())).value;
+    s.choose(value, &mut tx);
     assert!(s.ui.inspect.error.is_none(), "{name}: {:?}", s.ui.inspect.error);
 }
 
@@ -294,4 +486,167 @@ fn image_properties_position_sets_x_and_y_of_the_picture() {
     s.run(Action::Undo);
     s.run(Action::Undo);
     assert_ne!(int(&mut s, "Position X"), 1_000_000, "each edit is one undo step");
+}
+
+fn text_item(s: &State) -> Kiid {
+    first(s, |item| matches!(item, SchItem::Text(_)))
+}
+
+fn local_label(s: &State) -> Kiid {
+    first(s, |item| matches!(item, SchItem::Label(label) if label.kind == LabelKind::Local))
+}
+
+fn global_label(s: &State) -> Kiid {
+    first(s, |item| matches!(item, SchItem::Label(label) if label.kind == LabelKind::Global))
+}
+
+fn rectangle(s: &State) -> Kiid {
+    first(s, |item| matches!(item, SchItem::Shape(_)))
+}
+
+fn text_box(s: &State) -> Kiid {
+    first(s, |item| matches!(item, SchItem::TextBox(_)))
+}
+
+fn sheet(s: &State) -> Kiid {
+    first(s, |item| matches!(item, SchItem::Sheet(_)))
+}
+
+fn table(s: &State) -> Kiid {
+    first(s, |item| matches!(item, SchItem::Table(_)))
+}
+
+#[test]
+fn text_properties_text_sets_the_words_and_the_link_sets_the_hyperlink() {
+    let Some(mut s) = opened() else { return };
+    let note = text_item(&s);
+    select(&mut s, &[note]);
+    type_in(&mut s, "Text", "Check the supply");
+    assert_eq!(text(&mut s, "Text"), "Check the supply");
+    type_in(&mut s, "Hyperlink", "https://example.org/supply");
+    assert_eq!(text(&mut s, "Hyperlink"), "https://example.org/supply");
+}
+
+#[test]
+fn text_properties_font_text_size_and_colour_format_the_text() {
+    let Some(mut s) = opened() else { return };
+    let note = text_item(&s);
+    select(&mut s, &[note]);
+    type_in(&mut s, "Font", "Arial");
+    assert_eq!(text(&mut s, "Font"), "Arial");
+    type_in(&mut s, "Text Size", "2");
+    assert_eq!(int(&mut s, "Text Size"), 20000);
+    pick_colour(&mut s, "Color", "#336699");
+    assert!(near(colour(&mut s, "Color").b, 0.6));
+    toggle(&mut s, "Bold");
+    assert!(flag(&mut s, "Bold"));
+    toggle(&mut s, "Italic");
+    assert!(flag(&mut s, "Italic"));
+}
+
+#[test]
+fn text_properties_border_width_style_and_colour_of_a_text_box() {
+    let Some(mut s) = opened() else { return };
+    let boxed = text_box(&s);
+    select(&mut s, &[boxed]);
+    type_in(&mut s, "Line Width", "0.2");
+    assert_eq!(int(&mut s, "Line Width"), 2000);
+    pick_label(&mut s, "Line Style", "Dashed");
+    assert_eq!(enumerated(&mut s, "Line Style"), 1);
+    pick_colour(&mut s, "Line Color", "#cc3300");
+    assert!(near(colour(&mut s, "Line Color").r, 0.8));
+}
+
+#[test]
+fn label_properties_text_sets_the_name_of_the_label() {
+    let Some(mut s) = opened() else { return };
+    let label = local_label(&s);
+    select(&mut s, &[label]);
+    type_in(&mut s, "Text", "SUPPLY_OK");
+    assert_eq!(text(&mut s, "Text"), "SUPPLY_OK");
+}
+
+#[test]
+fn label_properties_shape_picks_each_of_the_label_shapes() {
+    let Some(mut s) = opened() else { return };
+    let label = global_label(&s);
+    select(&mut s, &[label]);
+    for shape in ["Output", "Bidirectional", "Tri-state", "Passive", "Input"] {
+        pick_label(&mut s, "Shape", shape);
+    }
+}
+
+#[test]
+fn label_properties_formatting_sets_the_font_the_auto_thickness_the_size_and_the_colour() {
+    let Some(mut s) = opened() else { return };
+    let label = local_label(&s);
+    select(&mut s, &[label]);
+    type_in(&mut s, "Font", "Arial");
+    assert_eq!(text(&mut s, "Font"), "Arial");
+    let before = flag(&mut s, "Auto Thickness");
+    toggle(&mut s, "Auto Thickness");
+    assert_ne!(flag(&mut s, "Auto Thickness"), before);
+    type_in(&mut s, "Text Size", "1.5");
+    assert_eq!(int(&mut s, "Text Size"), 15000);
+    pick_colour(&mut s, "Color", "#336699");
+    assert!(near(colour(&mut s, "Color").b, 0.6));
+}
+
+#[test]
+fn shape_properties_border_width_colour_and_style_of_a_rectangle() {
+    let Some(mut s) = opened() else { return };
+    let shape = rectangle(&s);
+    select(&mut s, &[shape]);
+    type_in(&mut s, "Line Width", "0.25");
+    assert_eq!(int(&mut s, "Line Width"), 2500);
+    pick_colour(&mut s, "Line Color", "#336699");
+    assert!(near(colour(&mut s, "Line Color").b, 0.6));
+    pick_label(&mut s, "Line Style", "Dotted");
+    assert_eq!(enumerated(&mut s, "Line Style"), 2);
+}
+
+#[test]
+fn shape_properties_fill_and_fill_colour_of_a_rectangle() {
+    let Some(mut s) = opened() else { return };
+    let shape = rectangle(&s);
+    select(&mut s, &[shape]);
+    pick_label(&mut s, "Fill", "Solid");
+    pick_colour(&mut s, "Fill Color", "#ffff96");
+    assert!(near(colour(&mut s, "Fill Color").g, 1.0));
+}
+
+#[test]
+fn sheet_properties_attributes_and_the_border_of_a_sheet() {
+    let Some(mut s) = opened() else { return };
+    let sheet = sheet(&s);
+    select(&mut s, &[sheet]);
+    for name in ["Exclude From Simulation", "Exclude From Bill of Materials", "Exclude From Board", "Do not Populate"] {
+        toggle(&mut s, name);
+        assert!(flag(&mut s, name), "{name} was off in the file");
+    }
+    type_in(&mut s, "Border Width", "0.3");
+    assert_eq!(int(&mut s, "Border Width"), 3000);
+    pick_colour(&mut s, "Border Color", "#336699");
+    assert!(near(colour(&mut s, "Border Color").b, 0.6));
+    pick_colour(&mut s, "Background Color", "#ffff96");
+    assert!(near(colour(&mut s, "Background Color").g, 1.0));
+    type_in(&mut s, "Sheet Name", "Renamed");
+    assert_eq!(text(&mut s, "Sheet Name"), "Renamed");
+}
+
+#[test]
+fn table_properties_borders_separators_and_the_line_of_a_table() {
+    let Some(mut s) = opened() else { return };
+    let table = table(&s);
+    select(&mut s, &[table]);
+    for name in ["External Border", "Header Border", "Row Separators", "Cell Separators"] {
+        toggle(&mut s, name);
+        assert!(!flag(&mut s, name), "{name} was on in the file");
+    }
+    type_in(&mut s, "Border Width", "0.2");
+    assert_eq!(int(&mut s, "Border Width"), 2000);
+    pick_colour(&mut s, "Border Color", "#336699");
+    assert!(near(colour(&mut s, "Border Color").b, 0.6));
+    pick_label(&mut s, "Border Style", "Dashed");
+    assert_eq!(enumerated(&mut s, "Border Style"), 1);
 }

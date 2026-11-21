@@ -49,6 +49,7 @@ mod probe;
 mod props;
 mod chooser;
 mod clipboard;
+mod import_sheet;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
@@ -916,6 +917,7 @@ impl State {
             Action::FootprintEditor => self.show_footprint_editor(),
             Action::ExportFootprint if self.ui.view == View::Footprint => self.footprint_editor.export_requested = true,
             Action::InsertFootprint if self.ui.view == View::Footprint => self.save_footprint_to_board(true),
+            Action::ImportSheetGraphics => self.open_sheet_import(),
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
             Action::EditLibSymbol => self.edit_library_symbol(),
@@ -1919,6 +1921,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
     ("assign-netclass", crate::dialogs::sch::assign_netclass::scene),
+    ("sheet-import-graphics", |s| import_sheet::scene(s, false)),
+    ("sheet-import-graphics-placed", |s| import_sheet::scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
     ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),

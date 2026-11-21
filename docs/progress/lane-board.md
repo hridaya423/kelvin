@@ -72,7 +72,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 Report, 2026-11-21 (round 49 notes; `dev` `73e2e52e` merged), tagged `ok/board` after the gates below:
 
-- Gates on the merged tree, debug: GATES.
+- Gates on the merged tree, debug: `cargo te` 1,752 passed, 0 failed; `cargo ti` 100 passed, 0 failed; `cargo to` 326 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.
 - Note 2 (`tune-skew-preview`): `meander.rs` `length_text` drops the minus of a length that rounds to zero; the readout shows `0.000 mm` (judged by eye).
 - Note 3 (`route-pair`): the scene now adds pads and ratsnest only (`pair_fixture::add_pads`, no tracks), starts the pair at pad P1 and moves the pointer 14 mm along the pair's centre line. Judged by eye: two parallel traces from the two pads to the pointer, no hook. The first picture's hook was the pointer lying on the P line instead of the pair's centre line (the head bends to the pointer) plus the fixture tracks under the new pair; with the pointer on the centre line the router gives straight traces, so it is not a router fault. At the pads the traces converge from the pad pitch (0.8 mm) to the pair pitch (0.5 mm), as KiCad's pair gateway does.
 - Note 4: the layer pair card scenes are `layer-pair` and `layer-pair-inner` (the old second `route-pair` and `route-pair-inner`); docs that named the old CM5 snapshot names follow.

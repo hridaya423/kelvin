@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/altium/pcb_io_altium_circuit_studio.cpp.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
@@ -39,5 +39,9 @@ pub fn can_read_board(path: &Path) -> bool {
 }
 
 pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
-    load_board_for_job_with(path, log, &mapping(), false)
+    load_board_for_job_with(path, log, &mapping(), false, &[])
+}
+
+pub fn load_board_in_project(path: &Path, schematics: &[PathBuf], log: &mut WxLog) -> Result<Board, String> {
+    load_board_for_job_with(path, log, &mapping(), false, schematics)
 }

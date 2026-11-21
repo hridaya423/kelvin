@@ -51,6 +51,8 @@ const PADSTACK_MODES: [&str; 3] = ["normal", "front_inner_back", "custom"];
 
 const INNER_LABEL: &str = "Inner Layers";
 
+const LAYER_ROWS: [&str; 5] = ["layer", "start_layer", "end_layer", "top_backdrill_layer", "bottom_backdrill_layer"];
+
 static CONTROLS: [Control; 51] = [
     Control::new(ArgDef::new("kinds", ArgKind::Text, "").values(&["tracks", "vias", "both"]), "Selected kinds", "Common"),
     Control::new(ArgDef::new("mixed", ArgKind::Text, ""), "Fields that the items do not share", "Common"),
@@ -304,8 +306,17 @@ fn load(s: &State, form: &mut Form) {
     load_tracks(form, &tracks);
     load_vias(form, &vias);
     let first = form.ids.iter().find_map(|id| vias.iter().find(|via| via.uuid.to_string() == *id));
-    if let (Some(first), Some(board)) = (first, board) {
-        load_padstack(form, &first.padstack, board.copper_layer_count);
+    if let Some(board) = board {
+        let copper: Vec<String> = copper_stack(board.copper_layer_count).into_iter().map(|layer| board.layer_name(layer)).collect();
+        form.fill("copper", &copper.join(","));
+        if let Some(first) = first {
+            load_padstack(form, &first.padstack);
+        }
+        for name in LAYER_ROWS {
+            if let Some(layer) = PcbLayerId::name_to_layer(text(&form.values(), name)) {
+                form.fill(name, &board.layer_name(layer));
+            }
+        }
     }
 }
 
@@ -323,6 +334,8 @@ fn args(values: &Values, form: &Form) -> Values {
     }
     for name in CONTROLS.iter().map(|control| control.def.name).filter(|name| shown(values, name) && !matches!(*name, "padstack_mode" | "edit_layer")) {
         let value = values.get(name).filter(|value| !value.is_null() && value.as_str() != Some(""));
+        let standard = value.and_then(Value::as_str).filter(|_| LAYER_ROWS.contains(&name)).and_then(|label| standard_layer_name(text(values, "copper"), label)).map(Value::from);
+        let value = standard.as_ref().or(value);
         match (value, name) {
             (Some(value), _) => {
                 args.insert(name.to_owned(), value.clone());
@@ -337,6 +350,24 @@ fn args(values: &Values, form: &Form) -> Values {
         }
     }
     args
+}
+
+pub fn refusal_words(message: &str) -> String {
+    for (cut, advice) in [
+        (" Pass shorting_nets", "Choose Apply anyway at If the net shorts other nets."),
+        (" Pass connected_pads", "Choose Change nets or Leave nets at Pads on the old net."),
+    ] {
+        if let Some((reason, _)) = message.split_once(cut) {
+            return format!("{reason} {advice}");
+        }
+    }
+    message.to_owned()
+}
+
+fn standard_layer_name(copper: &str, label: &str) -> Option<String> {
+    let names: Vec<&str> = copper.split(',').collect();
+    let at = names.iter().position(|name| *name == label)?;
+    copper_stack(names.len() as i32).get(at).map(|layer| layer_name(layer.0))
 }
 
 fn layer_sizes(text: &str) -> Vec<(PcbLayerId, i32)> {
@@ -372,37 +403,44 @@ fn mode_key(mode: PadstackMode) -> &'static str {
     PADSTACK_MODES[mode as usize]
 }
 
-fn edit_labels(mode: PadstackMode, copper: &str) -> Vec<String> {
+fn edit_labels(mode: PadstackMode, copper: &[&str]) -> Vec<String> {
+    let first_and_last = || (copper.first().copied().unwrap_or_default().to_owned(), copper.last().copied().unwrap_or_default().to_owned());
     match mode {
         PadstackMode::Normal => vec!["All layers".to_owned()],
-        PadstackMode::FrontInnerBack => vec![layer_name(F_CU.0), INNER_LABEL.to_owned(), layer_name(B_CU.0)],
-        PadstackMode::Custom => copper.split(',').map(str::to_owned).collect(),
+        PadstackMode::FrontInnerBack => {
+            let (front, back) = first_and_last();
+            vec![front, INNER_LABEL.to_owned(), back]
+        }
+        PadstackMode::Custom => copper.iter().map(|name| (*name).to_owned()).collect(),
     }
 }
 
-fn layer_of_label(mode: PadstackMode, label: &str) -> PcbLayerId {
+fn layer_of_label(mode: PadstackMode, label: &str, copper: &[&str]) -> PcbLayerId {
     match mode {
         PadstackMode::Normal => F_CU,
         PadstackMode::FrontInnerBack => match label {
             INNER_LABEL => INNER_LAYERS,
-            _ if label == layer_name(B_CU.0) => B_CU,
+            _ if copper.last().is_some_and(|back| *back == label) => B_CU,
             _ => F_CU,
         },
-        PadstackMode::Custom => PcbLayerId::name_to_layer(label).unwrap_or(F_CU),
+        PadstackMode::Custom => {
+            let at = copper.iter().position(|name| *name == label).unwrap_or(0);
+            copper_stack(copper.len() as i32).get(at).copied().unwrap_or(F_CU)
+        }
     }
 }
 
 fn set_edit_layers(form: &mut Form, mode: PadstackMode, editing: PcbLayerId) {
-    let labels = edit_labels(mode, text(&form.values(), "copper"));
-    let chosen = labels.iter().position(|label| layer_of_label(mode, label) == editing);
+    let values = form.values();
+    let copper: Vec<&str> = text(&values, "copper").split(',').collect();
+    let labels = edit_labels(mode, &copper);
+    let chosen = labels.iter().position(|label| layer_of_label(mode, label, &copper) == editing);
     if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == "edit_layer") {
         field.set_choices(&labels, chosen);
     }
 }
 
-fn load_padstack(form: &mut Form, first: &Padstack, copper_layer_count: i32) {
-    let copper: Vec<String> = copper_stack(copper_layer_count).into_iter().map(|layer| layer_name(layer.0)).collect();
-    form.fill("copper", &copper.join(","));
+fn load_padstack(form: &mut Form, first: &Padstack) {
     form.fill("stack", &sizes_of(first));
     form.fill("editing", &layer_name(F_CU.0));
     form.fill("dirty", "0");
@@ -437,7 +475,8 @@ fn changed(form: &mut Form, name: &str) {
         form.fill("stack", &sizes_of(&stack));
         form.fill("dirty", "1");
     }
-    editing = layer_of_label(mode, text(&values, "edit_layer"));
+    let copper: Vec<&str> = text(&values, "copper").split(',').collect();
+    editing = layer_of_label(mode, text(&values, "edit_layer"), &copper);
     form.fill("editing", &layer_name(editing.0));
     form.fill_length("diameter", i64::from(stack.copper_layer(editing).shape.size.x));
 }

@@ -120,6 +120,13 @@ impl Dialog {
     }
 }
 
+pub fn refusal_words(command: Option<&str>, message: String) -> String {
+    match command {
+        Some("board_item.set_track_via_properties") => pcb::track_via_properties::refusal_words(&message),
+        _ => message,
+    }
+}
+
 pub fn unchanged(_: &mut Form, _: &str) {}
 
 pub fn no_load(_: &State, _: &mut Form) {}

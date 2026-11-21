@@ -79,6 +79,24 @@ pub fn tune(s: &mut State) {
     }
 }
 
+pub fn tune_multi(s: &mut State) {
+    tune(s);
+    if s.simulator.is_some() {
+        s.simulator_tuner_series("C1", super::tuner::ESeries::E24);
+        s.simulator_tuner_mode("R1", true);
+    }
+}
+
+pub fn tune_wide(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_tune("R1", None);
+        s.simulator_tuner_set("R1", 14_000.0);
+        s.simulator_tuner_series("R1", super::tuner::ESeries::E96);
+        s.simulator_run();
+    }
+}
+
 pub fn dark(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {

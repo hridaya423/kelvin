@@ -110,7 +110,7 @@ fn a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused()
     let first = s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces[0].y.clone();
     s.simulator_tune("R1", None);
     let tuner = s.simulator.as_ref().unwrap().tuners[0].clone();
-    assert!(tuner.min > 0.0 && tuner.max > tuner.min && (tuner.value - tuner.max / 2.0).abs() < 1e-6 * tuner.max, "{tuner:?}");
+    assert!(tuner.min > 0.0 && tuner.max > tuner.min && (tuner.value - tuner.max / 2.0).abs() < 1e-6 * tuner.max, "{} {} {}", tuner.min, tuner.value, tuner.max);
     s.simulator_tuner_set("R1", tuner.max);
     s.simulator_run();
     let tuned = s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces[0].y.clone();
@@ -120,6 +120,31 @@ fn a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused()
     assert_eq!(s.simulator.as_ref().unwrap().tuners.len(), 1);
     s.simulator_tuner_remove("R1");
     assert!(s.simulator.as_ref().unwrap().tuners.is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_multi_run_tuner_plots_one_trace_for_each_step_and_the_single_run_mode_brings_back_one() {
+    let Some((directory, mut s)) = demo_copy("multi-run") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let signals = s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces.len();
+    s.simulator_tune("R1", None);
+    sim(&mut s).tuners[0].steps_edit = rune::TextEdit::new("3");
+    s.simulator_tuner_edit("R1", crate::simulator::tuner::TunerField::Steps);
+    s.simulator_tuner_mode("R1", true);
+    let run = s.simulator.as_ref().unwrap().run.as_ref().unwrap();
+    assert_eq!(run.traces.len(), 3 * signals);
+    let first = &run.traces[0];
+    assert!(first.run.starts_with("R1="), "{}", first.run);
+    let labels: Vec<&str> = run.traces.iter().filter(|trace| trace.signal == first.signal).map(|trace| trace.run.as_str()).collect();
+    assert_eq!(labels.len(), 3);
+    assert!(labels[0] != labels[1] && labels[1] != labels[2], "{labels:?}");
+    let ends: Vec<f64> = run.traces.iter().filter(|trace| trace.signal == first.signal).map(|trace| *trace.y.last().unwrap()).collect();
+    assert!(ends.windows(2).any(|pair| (pair[0] - pair[1]).abs() > 1e-6), "{ends:?}");
+    assert_eq!(first.name(), format!("{} ({})", first.signal, first.run));
+    s.simulator_tuner_mode("R1", false);
+    assert_eq!(s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces.len(), signals);
     let _ = std::fs::remove_dir_all(&directory);
 }
 

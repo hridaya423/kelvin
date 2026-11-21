@@ -114,7 +114,7 @@ The user's task (the rule of 2026-11-19, step 2):
 - Keyboard: the filter has the focus on opening; Down or Enter enters the grid. In the grid only the active cell is a tab stop (Tab leaves the grid). Arrows, Home, End, Ctrl+Home, Ctrl+End, Page Up and Down move; Enter and F2 edit with the text selected; typed text replaces the cell; Space or Enter flips an attribute; Delete empties the cell; Enter commits and the next row of the column is active (the row that followed before the sort); Tab and Shift+Tab commit and move right and left; Escape cancels; Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y undo and redo with the history. A cell that the table computes says why in the footer.
 - Footer: the result of the last edit, in words ("Value of U6 changed."), with Undo; a refusal in the error colour.
 - Faults found by looking (`D:/kelvin/snaps/fields-table/3b-*.png`) and corrected: the open field's inputs overflowed the 300 px panel and its buttons were cut (inputs grow with `min_w(0)`; the arrows became icon buttons); the inputs were taller and larger than the rows (now 28 px, label size). `design-slop` audit of the snapshots: no decorative layer, no card repetition, no echo; the open field is a well inside the list because it is the one open item (hierarchy, not decoration).
-- Open items of the scope: see the table above (edit of a cell in a variant, text variables in the output file name).
+- Open items of the scope: see the table above (edit of a cell in a variant; title block variables of the sheet in the output file name).
 - Decision: a removed field that the project's field name templates list comes back in the list unticked; `symbol.remove_field` then changes no symbol and the field says so.
 
 ## Slice 4: Plot Schematic (`dialog_plot_schematic`, `common.Control.plot`; written before the code, 19:50)
@@ -255,3 +255,10 @@ The user's task:
 - Not offered, with the reason: the Fields tab and the footprint name (the footprint editor renames through its own command), custom layers, private layers and the 3D models tab (the engine command has the arguments; the controls need a layer list and a model grid).
 - Fault seen: the footer says `1 changed` as soon as the dialog opens, because the engine rewrites the footprint with the values it holds; the shared form shows the dry run of every command at once.
 
+
+## Slice 3i: variant cell edit and title block variables of the Symbol Fields Table (2026-11-21, 12:10)
+
+- A cell edit while a variant is current writes the value of the variant: one batch with `variant.set_field` (text cells) or `variant.set_attribute` (attribute cells) for each symbol of the row, with the sheet path of the symbol; one undo step. The refusal sentence of slice 3g is gone. `State::engine_apply_all` applies several calls as one batch; `engine_apply` calls it.
+- The output file name takes `${TITLE}`, `${ISSUE_DATE}`, `${REVISION}`, `${COMPANY}` and `${COMMENT1}` to `${COMMENT9}` from the title block of the current sheet.
+- Tests: `a_cell_edit_while_a_variant_is_current_writes_the_value_of_the_variant_and_leaves_the_default`; `the_output_file_name_of_the_export_tab_expands_text_variables_and_the_project_folder` now checks the title block variables. Scenes: the three of slice 3g to 3h are unchanged.
+- Nothing is open in the row. It carries the mark `READY FOR CONFIRMATION (rule 14, size L)`.

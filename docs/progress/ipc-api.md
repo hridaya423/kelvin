@@ -174,7 +174,7 @@ These are the first recorded numbers: the stream did not record a run before the
 - Group create of board items through CreateItems answers ISC_INVALID_TYPE "Kelvin does not create a group of board items through the API yet": the engine's `item.add` keeps only members from the same text. An UpdateItems of a group keeps its old members (`item.replace` keeps them).
 - A table cell in a table container is not created (no engine path).
 - The Python runtime of the plugin manager (see slice 7).
-- kicad-python's read-only examples against `kelvin api serve`: not run yet.
+- kicad-python (`kipy` 0.8.0) against `kelvin api serve` (2026-11-21, scratch install with `pip install --target`): version, ping, board, pads 247, tracks 370, vias 6, zones 1, nets 112, shapes 5, text 19 work and equal the board file; `get_footprints` stops in `kipy` itself at the type `ReferencePoint` (since 10.0.7, unknown to `kipy` 0.8.0). The script is a scratch file, not a gate: `kipy` needs pip and a network.
 
 ## Parity rows
 

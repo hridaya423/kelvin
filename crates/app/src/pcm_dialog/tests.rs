@@ -54,6 +54,53 @@ fn pick(s: &mut State, category: Category, id: &str, version: &str) {
 }
 
 #[test]
+fn the_progress_dialog_keeps_the_bytes_of_the_download_and_clears_them_when_the_next_package_starts() {
+    use super::work::Message;
+    use super::{Progress, Step};
+    let (_, setup) = served("bytes");
+    let mut s = State::blank();
+    s.open_pcm_with(setup);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let pcm = s.pcm.as_mut().unwrap();
+    pcm.progress = Some(Progress { steps: vec![("Install A".to_owned(), Step::Running), ("Install B".to_owned(), Step::Waiting)], reports: Vec::new(), finished: false, downloaded: 0, download_total: 0 });
+    pcm.inbox = Some(rx);
+    tx.send(Message::Bytes { downloaded: 1_500_000, total: 4_500_000 }).unwrap();
+    super::poll(&mut s);
+    let progress = s.pcm.as_ref().unwrap().progress.as_ref().unwrap();
+    assert_eq!((progress.downloaded, progress.download_total), (1_500_000, 4_500_000));
+    tx.send(Message::Bytes { downloaded: 9_000_000, total: 4_500_000 }).unwrap();
+    super::poll(&mut s);
+    assert_eq!(s.pcm.as_ref().unwrap().progress.as_ref().unwrap().downloaded, 4_500_000, "more than the total is held at the total");
+    tx.send(Message::Step { index: 1, step: Step::Running, reports: Vec::new() }).unwrap();
+    super::poll(&mut s);
+    let progress = s.pcm.as_ref().unwrap().progress.as_ref().unwrap();
+    assert_eq!((progress.downloaded, progress.download_total), (0, 0));
+}
+
+#[test]
+fn the_icon_of_a_package_comes_from_the_resources_of_the_repository_or_the_installed_folder_and_the_others_have_none() {
+    let (root, setup) = served("icons");
+    super::scenes::write_icons(&setup, &[("org.example.fancy", [196, 90, 70]), ("org.example.damaged", [1, 2, 3])]);
+    let installed = root.join("3rdparty/resources/org_example_fab");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::write(installed.join("icon.png"), super::scenes::icon_png([90, 170, 110])).unwrap();
+    let broken = root.join("3rdparty/resources/org_example_broken");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("icon.png"), b"not a png").unwrap();
+    let mut s = State::blank();
+    s.open_pcm_with(setup);
+    let pcm = s.pcm.as_ref().unwrap();
+    assert!(pcm.icon("org.example.fancy").is_some(), "the repository icon");
+    assert!(pcm.icon("org.example.fab").is_some(), "the installed icon shows in the repository list too");
+    assert!(pcm.icon("org.example.connectors").is_none() && pcm.icon("org.example.broken").is_none());
+    let mut s = s;
+    s.pcm_category(Category::Installed);
+    let pcm = s.pcm.as_ref().unwrap();
+    assert!(pcm.icon("org.example.fancy").is_none() && pcm.icon("org.example.fab").is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn the_packages_of_a_repository_on_a_local_server_sort_into_the_categories() {
     let (mut s, root) = opened("categories");
     let pcm = s.pcm.as_ref().unwrap();

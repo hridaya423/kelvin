@@ -1700,6 +1700,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-shove", |s| tools::route_scene(s, "shove")),
+    ("route-pair", |s| tools::route_scene(s, "pair")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),

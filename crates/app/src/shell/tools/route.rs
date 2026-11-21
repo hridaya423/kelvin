@@ -68,6 +68,7 @@ pub struct Route {
     routing: bool,
     dragging: bool,
     free_angle: bool,
+    diff_pair: bool,
     moved: bool,
     prior_net: Option<i32>,
     highlighting: bool,
@@ -88,9 +89,13 @@ impl Route {
     pub fn free_angle(&self) -> bool {
         self.free_angle
     }
+
+    pub fn diff_pair(&self) -> bool {
+        self.diff_pair
+    }
 }
 
-pub fn start(s: &mut State) {
+pub fn start(s: &mut State, diff_pair: bool) {
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() {
         return;
     }
@@ -103,6 +108,9 @@ pub fn start(s: &mut State) {
     }
     if route(s).is_some_and(|r| r.routing) {
         return;
+    }
+    if let Some(r) = route(s) {
+        r.diff_pair = diff_pair;
     }
     if let Some(point) = s.ui.pointer {
         moved(s, point, Mods::default());
@@ -203,11 +211,12 @@ pub fn scene(s: &mut State, kind: &str) {
         "highlight" => Mode::MarkObstacles,
         _ => Mode::Walkaround,
     };
-    s.tools.active = Some(Active::Route(Route { dragging: kind.starts_with("drag"), free_angle: kind == "drag-free", ..Route::default() }));
+    s.tools.active = Some(Active::Route(Route { dragging: kind.starts_with("drag"), free_angle: kind == "drag-free", diff_pair: kind == "pair", ..Route::default() }));
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
     let mode = s.tools.router_mode.name();
     match kind {
         "idle" => {}
+        "pair" => scene_pair(s, &layer, mode),
         "drag" | "drag-free" => scene_drag(s, kind == "drag-free", mode),
         _ => {
             let pairs = scene_pairs(s, kind == "highlight");
@@ -239,6 +248,26 @@ fn scene_pairs(s: &State, across: bool) -> Vec<(V2, V2)> {
     }
     out.sort_by_key(|&(not_p1, distance, ..)| (not_p1, distance));
     out.into_iter().take(60).map(|(_, _, a, b)| (a, b)).collect()
+}
+
+fn scene_pair(s: &mut State, layer: &str, mode: &str) {
+    let starts: Vec<V2> = s
+        .engine
+        .as_ref()
+        .and_then(|e| e.design().board.as_ref())
+        .map(|(_, board)| board.footprints.iter().flat_map(|f| f.pads.iter()).filter(|p| p.net > 0).map(|p| p.pos).collect())
+        .unwrap_or_default();
+    let call = |start: V2| json!({ "at": [start.x, start.y], "layer": layer, "mode": mode, "diff_pair": true });
+    let pair_starts = |s: &mut State, start: V2| {
+        let Some(engine) = s.engine.as_mut() else { return false };
+        let started = engine.route_step("route.start", &call(start)).is_ok();
+        let _ = engine.route_step("route.cancel", &json!({}));
+        started
+    };
+    let Some(start) = starts.into_iter().find(|&start| pair_starts(s, start)) else { return };
+    if step(s, "route.start", call(start)) {
+        step(s, "route.move", json!({ "at": [start.x + 6_000_000, start.y + 2_000_000] }));
+    }
 }
 
 fn scene_shoves(s: &mut State, a: V2, b: V2, layer: &str) -> bool {
@@ -301,8 +330,8 @@ pub fn settings_settled(s: &mut State, settings: Value) {
 pub fn action(s: &mut State, a: Action) -> bool {
     let routing = route(s).is_some_and(|r| r.routing);
     let (name, args) = match a {
-        Action::RouteSingleTrack => {
-            start(s);
+        Action::RouteSingleTrack | Action::RouteDiffPair => {
+            start(s, a == Action::RouteDiffPair);
             return true;
         }
         Action::DragTrack45 | Action::DragTrackFree => {
@@ -502,8 +531,9 @@ fn begin(s: &mut State) {
     let Some(&(cursor, _)) = route(s).and_then(|r| r.cursor.as_ref()) else { return };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
     let via = route(s).is_some_and(|r| std::mem::take(&mut r.start_with_via));
+    let diff_pair = route(s).is_some_and(|r| r.diff_pair);
     let mode = s.tools.router_mode.name();
-    step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode }));
+    step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode, "diff_pair": diff_pair }));
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {

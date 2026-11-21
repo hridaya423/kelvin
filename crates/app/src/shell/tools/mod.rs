@@ -467,6 +467,7 @@ pub fn board_tool(s: &State) -> Option<Action> {
     match &s.tools.active {
         Some(Active::Draw(d)) => Some(d.kind().action()),
         Some(Active::Measure(_)) => Some(Action::Measure),
+        Some(Active::Route(r)) if !r.dragging() && r.diff_pair() => Some(Action::RouteDiffPair),
         Some(Active::Route(r)) if !r.dragging() => Some(Action::RouteSingleTrack),
         _ => None,
     }
@@ -607,6 +608,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
+        Some(Active::Route(r)) if r.diff_pair() => Action::RouteDiffPair,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
         Some(Active::Draw(_) | Active::Meander(_) | Active::Pad(_)) => return None,
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),

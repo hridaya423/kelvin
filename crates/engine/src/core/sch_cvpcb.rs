@@ -178,12 +178,16 @@ pub fn auto_associate(engine: &Engine, model: &mut Assignments) -> (AutoMatch, V
     (model.automatic_footprint_matching(equivalences), load_errors)
 }
 
-fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
+pub(super) fn loaded_schematic(design: &Design, project: Option<&Project>) -> Result<LoadedSchematic, CommandError> {
     let Some(schematic) = design.schematic.clone() else { return Err(CommandError::Refused("the project has no schematic".to_string())) };
     let top_names = vec!["Root".to_string(); schematic.top_levels.len()];
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
-    let loaded = LoadedSchematic { schematic, top_names, hierarchy, project: project.map(|project| project.file.clone()), project_dir: design.dir.clone() };
+    Ok(LoadedSchematic { schematic, top_names, hierarchy, project: project.map(|project| project.file.clone()), project_dir: design.dir.clone() })
+}
+
+fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
+    let loaded = loaded_schematic(design, project)?;
     let text = export_loaded(&loaded, SchNetlistFormat::KicadSexpr).map_err(CommandError::Refused)?;
     Netlist::read(&text).map_err(CommandError::Refused)
 }

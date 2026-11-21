@@ -105,7 +105,7 @@ impl Default for Gerbview {
             flip: false,
             page_limits: settings.appearance_show_page_limit,
             page_sheet: false,
-            page_size: PageSizeType::Gerber,
+            page_size: PageSizeType::from_name(&settings.appearance_page_type).unwrap_or(PageSizeType::Gerber),
             page: Page::default(),
             selected: None,
             measure: None,
@@ -605,6 +605,7 @@ impl State {
         g.show_dcodes = settings.appearance_show_dcodes;
         g.page_limits = settings.appearance_show_page_limit;
         g.opacity = settings.appearance_mode_opacity_value as f32;
+        g.page_size = PageSizeType::from_name(&settings.appearance_page_type).unwrap_or(PageSizeType::Gerber);
         self.show_gerbers();
     }
 

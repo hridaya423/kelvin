@@ -943,7 +943,7 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
     let mut s = State::blank();
     s.open_preferences();
-    let page = 13;
+    let page = 14;
     let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
     let before = values(&s);
     assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
@@ -964,17 +964,20 @@ fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_t
     let mut s = State::blank();
     assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
     s.open_preferences();
-    s.preferences_page(14);
-    s.preferences_toggle(14, 1);
-    s.preferences_toggle(14, 2);
-    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("1.5");
-    s.preferences_edited(14, 3);
-    assert_eq!(s.preferences.as_ref().unwrap().edits[14][3].text, "1", "the opacity stays between 0 and 1");
-    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("0.35");
-    s.preferences_edited(14, 3);
+    s.preferences_page(15);
+    s.preferences_toggle(15, 1);
+    s.preferences_toggle(15, 2);
+    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("1.5");
+    s.preferences_edited(15, 3);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[15][3].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("0.35");
+    s.preferences_edited(15, 3);
+    assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
+    s.preferences_name(15, 4, "A3");
     s.preferences_ok();
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
     assert_eq!(s.gerbview.opacity, 0.35);
+    assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::A3, "the page size pick is the text A3 in the settings and the view opens that sheet");
 }
 
 #[test]
@@ -997,22 +1000,96 @@ fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defau
 }
 
 #[test]
+fn the_bom_dialog_runs_a_generator_over_the_netlist_and_keeps_its_list_and_its_messages() {
+    let Some((directory, mut s)) = project_copy("bom-dialog") else { return };
+    s.open_bom_dialog();
+    let dialog = s.bom_dialog.as_ref().expect("Tools > Generate Legacy Bill of Materials opens the dialog");
+    assert_eq!(dialog.entries.len(), 3, "the three generators that KiCad ships are listed");
+    assert!(dialog.selected.is_none() && dialog.messages.is_empty());
+    s.bom_dialog_select(1);
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!(dialog.name.text, "bom_csv_grouped_by_value");
+    assert!(dialog.command.text.contains("bom_csv_grouped_by_value.py") && dialog.command.text.ends_with("\"%I\" \"%O.csv\""), "{}", dialog.command.text);
+    assert!(dialog.messages.contains("Command line:"), "the Messages box shows the header of the script");
+    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new("echo %B");
+    s.bom_dialog_command_edited();
+    s.bom_dialog_generate();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!(dialog.messages, "echo pic_programmer
+Done.
+pic_programmer
+", "{:?}", dialog.messages);
+    assert!(dialog.error.is_none() && directory.join("pic_programmer.xml").is_file(), "the intermediate netlist is written next to the schematic");
+    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new("exit 3");
+    s.bom_dialog_command_edited();
+    s.bom_dialog_generate();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!((dialog.error.as_deref(), dialog.messages.as_str()), (Some("Failed to create file."), "exit 3
+Command error. Return code 3.
+"));
+    s.bom_dialog_remove();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().entries.len(), 2);
+    assert_eq!(s.bom_dialog.as_ref().unwrap().selected, Some(1), "the next entry is selected after a removal");
+    s.close_bom_dialog();
+    assert_eq!(s.ui.eeschema.bom_plugins.as_array().map(Vec::len), Some(2));
+    assert_eq!(s.ui.eeschema.bom_selected_plugin, "bom_csv_grouped_by_value_with_fp");
+    s.open_bom_dialog();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().selected, Some(1), "the dialog opens on the generator that stood selected");
+    s.bom_dialog_reset();
+    assert_eq!((s.bom_dialog.as_ref().unwrap().entries.len(), s.bom_dialog.as_ref().unwrap().selected), (3, None));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_bom_dialog_adds_a_generator_with_a_nickname_and_shows_a_missing_script() {
+    let Some((directory, mut s)) = project_copy("bom-add") else { return };
+    let script = directory.join("shop.py");
+    std::fs::write(&script, "\"\"\"
+@package
+The list of the shop.
+\"\"\"
+").unwrap();
+    s.open_bom_dialog();
+    s.bom_dialog_choose(&script);
+    assert_eq!(s.bom_dialog.as_ref().unwrap().adding.as_ref().unwrap().name.text, "shop");
+    s.bom_dialog.as_mut().unwrap().adding.as_mut().unwrap().name = rune::TextEdit::new("bom_csv_grouped_extra");
+    s.bom_dialog_add();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().error.as_deref(), Some("Nickname 'bom_csv_grouped_extra' already in use."));
+    s.bom_dialog.as_mut().unwrap().adding.as_mut().unwrap().name = rune::TextEdit::new("shop list");
+    s.bom_dialog_add();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert!(dialog.adding.is_none() && dialog.error.is_none());
+    assert_eq!((dialog.entries.len(), dialog.selected, dialog.name.text.as_str()), (4, Some(3), "shop list"));
+    assert!(dialog.messages.contains("The list of the shop."));
+    s.bom_dialog.as_mut().unwrap().name = rune::TextEdit::new("shop for all");
+    s.bom_dialog_name_edited();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().entries[3].label(), "shop for all");
+    std::fs::remove_file(&script).unwrap();
+    s.close_bom_dialog();
+    s.open_bom_dialog();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!(dialog.entries[3].label(), "shop for all (file missing)");
+    assert!(dialog.selected.is_none(), "the label of a missing script carries a suffix that the saved selection does not have, as in KiCad");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(15);
+    s.preferences_page(6);
     let actions = |s: &State| {
         let e = &s.ui.eeschema;
         (e.simulator_mouse_wheel_actions_vertical_unmodified, e.simulator_mouse_wheel_actions_vertical_with_ctrl, e.simulator_mouse_wheel_actions_vertical_with_shift, e.simulator_mouse_wheel_actions_vertical_with_alt, e.simulator_mouse_wheel_actions_horizontal)
     };
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
-    s.preferences_preset(15, 8);
-    s.preferences_pick(15, 4, 6);
+    s.preferences_preset(6, 8);
+    s.preferences_pick(6, 4, 6);
     s.preferences_ok();
     assert_eq!(actions(&s), (3, 4, 1, 6, 1), "the trackpad defaults, then Alt set to Zoom vertically");
     s.open_preferences();
-    s.preferences_page(15);
-    s.preferences_preset(15, 7);
+    s.preferences_page(6);
+    s.preferences_preset(6, 7);
     s.preferences_ok();
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
 }
@@ -1021,19 +1098,19 @@ fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_
 fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(7);
-    s.preferences_pick(7, 4, 4);
-    s.preferences_toggle(7, 2);
-    s.preferences_pick(7, 19, 1);
-    s.preferences_toggle(7, 11);
     s.preferences_page(8);
-    s.preferences_pick(8, 1, 2);
-    s.preferences_toggle(8, 3);
-    s.preferences_page(12);
+    s.preferences_pick(8, 4, 4);
+    s.preferences_toggle(8, 2);
+    s.preferences_pick(8, 19, 1);
+    s.preferences_toggle(8, 11);
+    s.preferences_page(9);
+    s.preferences_pick(9, 1, 2);
+    s.preferences_toggle(9, 3);
+    s.preferences_page(13);
     assert!(s.preferences.as_ref().unwrap().reveal, "a page chosen from the list is scrolled into view");
-    s.preferences_toggle(12, 1);
-    s.preferences.as_mut().unwrap().edits[12][3] = rune::TextEdit::new("C:/Python/python.exe");
-    s.preferences_edited(12, 3);
+    s.preferences_toggle(13, 1);
+    s.preferences.as_mut().unwrap().edits[13][3] = rune::TextEdit::new("C:/Python/python.exe");
+    s.preferences_edited(13, 3);
     let preferences = s.preferences.as_ref().unwrap();
     let pcbnew = &preferences.pcbnew.values;
     assert_eq!((pcbnew.pcb_display_track_clearance_mode, pcbnew.pcb_display_pad_numbers), (4, false));
@@ -1066,17 +1143,17 @@ fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
     let mut s = State::blank();
     s.open_preferences();
     let zones = s.viewer3d.cfg.render_show_zones;
-    s.preferences_page(9);
-    s.preferences_toggle(9, 3);
-    s.preferences.as_mut().unwrap().edits[9][9] = rune::TextEdit::new("9");
-    s.preferences_edited(9, 9);
-    s.preferences_page(11);
-    s.preferences.as_mut().unwrap().edits[11][8] = rune::TextEdit::new("12.5");
-    s.preferences_edited(11, 8);
-    s.preferences.as_mut().unwrap().edits[11][22] = rune::TextEdit::new("-45");
-    s.preferences_edited(11, 22);
     s.preferences_page(10);
-    s.press_preference_swatch(10, 5);
+    s.preferences_toggle(10, 3);
+    s.preferences.as_mut().unwrap().edits[10][9] = rune::TextEdit::new("9");
+    s.preferences_edited(10, 9);
+    s.preferences_page(12);
+    s.preferences.as_mut().unwrap().edits[12][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(12, 8);
+    s.preferences.as_mut().unwrap().edits[12][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(12, 22);
+    s.preferences_page(11);
+    s.press_preference_swatch(11, 5);
     assert!(s.ui.layer_picker.is_some());
     s.apply_preference_color();
     s.preferences_ok();
@@ -2450,4 +2527,32 @@ fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them(
     let links: Vec<&str> = board.footprints.iter().flat_map(|footprint| &footprint.models).filter_map(|model| model.filename.strip_prefix("kicad-embed://")).collect();
     assert_eq!(links.len() as u64, s.last_output["embedded"].as_u64().unwrap_or(0));
     assert!(links.iter().all(|name| board.embedded_files.contains_key(*name)), "every link names an embedded file");
+}
+
+#[test]
+fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection() {
+    let Some((_directory, mut s)) = project_copy("track-via-properties") else { return };
+    crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 1);
+    let form = s.palette.form.as_ref().expect("the dialog is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Track & Via Properties"));
+    let loaded = form.values();
+    assert_eq!(loaded["kinds"], json!("both"));
+    assert!(loaded["width"].as_i64().is_some_and(|width| width > 0) && loaded["diameter"].as_i64().is_some_and(|diameter| diameter > 0), "{loaded:?}");
+    assert!(loaded.get("start_x").is_some() && loaded.get("net").is_none(), "one track has a start and two kinds of item share no net: {loaded:?}");
+    fill(&mut s, "width", "0.45");
+    fill(&mut s, "diameter", "1.1");
+    toggle(&mut s, "locked", true);
+    let sent = args(&s);
+    assert_eq!((sent["width"].clone(), sent["diameter"].clone(), sent["locked"].clone()), (json!(450_000), json!(1_100_000), json!(true)));
+    assert!(sent.get("net").is_none(), "a net left blank on two items stays as it is");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let ids = s.shown_selection();
+    for track in board.tracks.iter().filter(|track| ids.contains(&track.uuid())) {
+        match track {
+            kelvin_engine::pcb::track::BoardTrack::Track(track) => assert!(track.width == 450_000 && track.locked),
+            kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
+        }
+    }
 }

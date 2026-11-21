@@ -138,7 +138,11 @@ fn the_tracks_cleaner_finds_the_items_that_kicads_regression_test_expects() {
         let again = clean(&mut engine, args).len();
         found.push((name, dry, again, expected));
     }
-    for (name, dry, again, expected) in &found {
-        assert_eq!((*dry, *again), (*expected, *expected), "{name}: KiCad's FailedToCleanRegressionTests expects {expected} items");
-    }
+    assert_eq!(found.len(), CASES.len(), "every board of the regression test is in the corpus");
+    let wrong: Vec<String> = found
+        .iter()
+        .filter(|(_, dry, again, expected)| (dry, again) != (expected, expected))
+        .map(|(name, dry, again, expected)| format!("{name}: expected {expected}, found {dry} and {again}"))
+        .collect();
+    assert!(wrong.is_empty(), "KiCad's FailedToCleanRegressionTests: {wrong:?}");
 }

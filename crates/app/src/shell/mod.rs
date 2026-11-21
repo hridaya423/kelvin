@@ -226,7 +226,6 @@ pub struct Ui {
     pub eeschema: Box<EeschemaSettings>,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
-    pub pcbnew: Box<PcbnewSettings>,
     pub footprint_editor: Box<FootprintEditorSettings>,
     pub annotate_auto: bool,
 }
@@ -331,7 +330,6 @@ pub fn init() -> State {
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
-    *s.ui.pcbnew = crate::dialogs::app_settings(new_pcbnew_settings);
     *s.ui.footprint_editor = crate::dialogs::app_settings(new_footprint_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
@@ -411,7 +409,6 @@ impl State {
                 eeschema: Box::default(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
-                pcbnew: Box::default(),
                 footprint_editor: Box::default(),
                 annotate_auto: true,
             },

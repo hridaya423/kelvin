@@ -42,3 +42,11 @@ pub fn migrate(s: &mut State) {
     }
     s.library_tables_migrate();
 }
+
+pub fn options(s: &mut State) {
+    s.open_library_tables(LibraryKind::Footprint);
+    s.library_tables_select(0);
+    super::edit_of(s, 0, super::OPTIONS).clone_from(&TextEdit::new("debug_level=2|username=reader"));
+    s.library_tables_edit_options();
+    s.options_choose(4);
+}

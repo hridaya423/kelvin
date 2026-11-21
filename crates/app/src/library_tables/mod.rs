@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/panel_sym_lib_table.cpp and pcbnew/dialogs/panel_fp_lib_table.cpp (the global and the project table in a grid; OK checks the nicknames and writes the tables) with common/lib_table_grid_tricks.cpp (VerifyTable).
 
+pub mod options;
 pub mod scenes;
 mod view;
 
@@ -54,12 +55,14 @@ pub struct Migration {
 pub struct LibraryTables {
     pub kind: LibraryKind,
     pub tab: usize,
-    pub sides: [Option<Side>; 2],
+    pub sides: Vec<Option<Side>>,
+    pub nested: Vec<String>,
     pub selected: Option<usize>,
     pub filter: TextEdit,
     pub invalid: Option<(usize, usize)>,
     pub status: Option<String>,
     pub migration: Option<Migration>,
+    pub options: Option<options::Options>,
     pub reveal: bool,
     pub substitutions: Vec<(String, String)>,
     pub kit: Kit,
@@ -204,12 +207,14 @@ impl State {
         let mut tables = LibraryTables {
             kind,
             tab: 0,
-            sides: [Some(global_side(kind)), project_side(self, kind)],
+            sides: vec![Some(global_side(kind)), project_side(self, kind)],
+            nested: Vec::new(),
             selected: None,
             filter: TextEdit::new(""),
             invalid: None,
             status: None,
             migration: None,
+            options: None,
             reveal: false,
             substitutions: Vec::new(),
             kit: kit(&self.theme.c),
@@ -368,6 +373,33 @@ impl State {
         tables.migration = Some(Migration { row, asking: Asking::Replace, question });
     }
 
+    pub fn library_tables_open_table(&mut self) {
+        let Some(tables) = self.library_tables.as_ref() else { return };
+        let kind = tables.kind;
+        let Some(entry) = tables.selected.and_then(|row| tables.side()?.entries.get(row)) else { return };
+        if entry.cells[FORMAT].text.trim() != TABLE_ROW_TYPE {
+            return;
+        }
+        let nickname = entry.cells[NICKNAME].text.trim().to_owned();
+        let path = PathBuf::from(environment(self).expand(entry.cells[URI].text.trim(), false));
+        let tables = panel(self);
+        tables.migration = None;
+        if let Some(open) = tables.sides.iter().position(|side| side.as_ref().and_then(|side| side.path.as_deref()) == Some(path.as_path())) {
+            tables.tab = open;
+        } else if let Ok(table) = LibraryTable::read(&path, table_type(kind)) {
+            tables.sides.push(Some(Side { path: Some(path), entries: table.rows.iter().map(entry_of).collect(), before: table.rows }));
+            tables.nested.push(nickname);
+            tables.tab = tables.sides.len() - 1;
+        } else {
+            tables.status = Some("Unable to load library table.".to_owned());
+            return;
+        }
+        tables.selected = None;
+        tables.invalid = None;
+        tables.status = None;
+        tables.reveal = true;
+    }
+
     pub fn library_tables_answer(&mut self, yes: bool) {
         let Some(migration) = panel(self).migration.take() else { return };
         if !yes {
@@ -414,7 +446,7 @@ impl State {
 
     fn library_tables_verify(&mut self) -> bool {
         let tables = panel(self);
-        for tab in 0..2 {
+        for tab in 0..tables.sides.len() {
             let Some(side) = tables.sides[tab].as_mut() else { continue };
             side.entries.retain(|entry| !entry.cells[URI].text.trim().is_empty());
             let mut seen = BTreeSet::new();

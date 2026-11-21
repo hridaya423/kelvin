@@ -169,3 +169,12 @@ fn net_names_take_the_schematic_case_in_a_project_and_keep_the_file_case_alone()
     assert!(has(&alone.nets, "ALL_LOW_LETTER"));
     assert!(!has(&alone.nets, "all_low_letter"));
 }
+
+#[test]
+fn the_net_classes_of_an_altium_board_reach_the_net_settings_of_the_board() {
+    let board = crate::import::altium::designer::load_board_for_job(&corpus("eDP_adapter_dvt1_source/eDP_adapter_dvt1.PcbDoc"), &mut WxLog::default()).expect("the board loads");
+    let loaded = board.legacy.loaded_net_settings.clone().expect("the Classes6 stream sets the flag");
+    let read = crate::pcb::net_settings::NetSettings::load(None, &board.legacy);
+    assert_eq!(read.loaded(), loaded);
+    assert!(!loaded.net_classes.is_empty());
+}

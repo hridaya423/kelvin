@@ -18,6 +18,7 @@ use crate::kiid::Kiid;
 use crate::pcb::drc::describe::item_description;
 use crate::pcb::drc::engine::{DrcEngine, RulesError};
 use crate::pcb::drc::inspection::Inspector;
+use crate::pcb::drc::interactive_courtyard_clearance::interactive_courtyard_conflicts;
 use crate::pcb::layer::F_CU;
 use crate::pcb::drc::job::{DrcBoard, board_drawing_sheet, schematic_netlist};
 use crate::pcb::drc::marker_list::drc_lists;
@@ -308,6 +309,21 @@ impl DrcInput {
 }
 
 impl DrcInput {
+    pub fn footprint_move_conflicts(mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<Kiid> {
+        for footprint in self.board.footprints.iter_mut().filter(|footprint| moved.contains(&footprint.uuid)) {
+            super::pcb_item::move_footprint(footprint, offset);
+        }
+        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        text_vars::set_project(&mut board, &path);
+        board.synchronize_properties();
+        let moving: Vec<usize> = board.footprints.iter().enumerate().filter(|(_, footprint)| moved.contains(&footprint.uuid)).map(|(index, _)| index).collect();
+        let mut drc = DrcBoard::new(&path, board, project);
+        drc.rebuild_connectivity();
+        let expr = drc.expr_board();
+        let (engine, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
+        interactive_courtyard_conflicts(&engine, &expr, &moving).into_iter().map(|item| item.uuid(expr.board)).collect()
+    }
+
     pub fn matching_items(self, text: Option<&str>, index: usize, units: EdaUnits) -> Result<(String, Vec<(Kiid, String)>), CommandError> {
         let DrcInput { path, mut board, project, rules, rules_file } = self;
         text_vars::set_project(&mut board, &path);

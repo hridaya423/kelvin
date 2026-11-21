@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
-use crate::pcb::layer::Lset;
+use crate::pcb::layer::{Lset, F_CU};
 use crate::pcb::legacy_settings::LegacySettings;
 use crate::sch::common::KiidPath;
 use crate::sch::lib_symbol::LibSymbol;
@@ -30,6 +30,7 @@ pub struct Surroundings {
     net_style: Option<NetStyle>,
     component_class: Option<String>,
     pad_edit_mode: bool,
+    entered_pad_spoke_width: Option<i32>,
 }
 
 impl Surroundings {
@@ -54,6 +55,7 @@ impl Surroundings {
             enabled_layers: board.enabled_layers,
             in_locked_group: locked.contains(&id),
             pad_edit_mode: board.footprints.iter().flat_map(|footprint| &footprint.pads).any(|pad| pad.entered),
+            entered_pad_spoke_width: board.footprints.iter().flat_map(|footprint| &footprint.pads).rfind(|pad| pad.entered).and_then(|pad| pad.padstack.copper_layer(F_CU).thermal_spoke_width),
             locked,
             generator,
             parent: Kiid::default().to_string(),
@@ -95,6 +97,7 @@ impl Surroundings {
             enabled_layers: self.enabled_layers,
             in_locked_group: self.in_locked_group,
             pad_edit_mode: self.pad_edit_mode,
+            entered_pad_spoke_width: self.entered_pad_spoke_width,
             generator: self.generator,
             symbol: self.view.as_ref(),
             part: self.part.as_ref(),

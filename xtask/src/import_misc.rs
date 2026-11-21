@@ -79,7 +79,8 @@ fn violations(report: &str) -> Vec<Violation> {
                 } else {
                     items.map(|item| (text(&item["description"]), item["pos"]["x"].to_string(), item["pos"]["y"].to_string())).collect()
                 };
-                (text(&sheet["path"]), text(&v["type"]), text(&v["severity"]), text(&v["description"]), items)
+                let path = if LOWEST_UUID_TYPES.contains(&kind) { String::new() } else { text(&sheet["path"]) };
+                (path, text(&v["type"]), text(&v["severity"]), text(&v["description"]), items)
             })
         })
         .collect();

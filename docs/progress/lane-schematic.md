@@ -693,3 +693,9 @@ Answered at 07:14, and done:
   became a tab. The simulation runner's `command_word` writes forward slashes since `e27cc448`. The probe folder
   `D:/kelvin/tmp/ngq` is removed. Probes of this lane go through a script file, with forward slashes.
 - The two Altium dead-code warnings are known (lane interchange).
+
+## 2026-11-21 13:40 SPICE netlist generator
+
+- `migrate_sim_models` reads the subtype with `GetShownText` (text variables of the symbol and the project resolve first). New tests `sim::tests::test_sim_model_migration` (2).
+- Rule 21 gate on the tree: `cargo xtask comments` 0 forbidden; `cargo te` 2,027 passed, 0 failed, 3 ignored (run twice; the first run overlapped an edit and showed one failure that did not repeat); `cargo ti` and `cargo to` all `ok`; `cargo xtask netlist-compare`: spice 235 equal, 0 different, 6 kicad failed.
+- Ownership (relay 13:06): `Edit Text and Graphic Properties`, `Symbol Fields Table` and `Symbol Properties` belong to lane views; commands that those rows need are written here, not in the rows.

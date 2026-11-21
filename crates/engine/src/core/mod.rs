@@ -819,6 +819,13 @@ impl Engine {
         self.route.tool.as_ref().map(|tool| tool.preview())
     }
 
+    pub fn route_courtyard_conflicts(&self) -> Result<Vec<Kiid>, CommandError> {
+        let Some((moved, offset)) = self.route.tool.as_ref().and_then(|tool| tool.footprint_drag()) else {
+            return Ok(Vec::new());
+        };
+        Ok(checks::DrcInput::new(self)?.footprint_move_conflicts(moved, offset))
+    }
+
     fn end_route(&mut self) {
         let Some(tool) = self.route.tool.as_mut() else { return };
         if tool.routing_in_progress() {

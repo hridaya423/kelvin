@@ -111,12 +111,13 @@ pub static ROUTE_STEPS: &[StepDef] = &[
     StepDef {
         name: "route.drag",
         title: "Drag tracks",
-        description: "Starts dragging the track segments, arcs and vias `items`, or the footprints `items`, as the drag of a track or a footprint does: the router                       starts at the point of them nearest `at`. A footprint drag takes the pads of the footprint as solids, so the tracks on them follow; a drag of footprints takes no other item and no free angle. The steps route.move, route.drag_fix and route.cancel                       take the drag on.",
+        description: "Starts dragging the track segments, arcs and vias `items`, or the footprints `items`, as the drag of a track or a footprint does: the router                       starts at the point of them nearest `at`. A footprint drag takes the pads of the footprint as solids, so the tracks on them follow; a drag of footprints takes no other item, and the free angle does not change it. With one footprint, the drag starts at `at`, or at the anchor of the footprint when `warp_cursor` is set. A locked first item is unlocked for the drag. The steps route.move, route.drag_fix and route.cancel                       take the drag on.",
         args: &[
             AT,
             ArgDef::new("items", ArgKind::Ids, "The ids of the tracks and vias to drag, or the ids of the footprints to drag.").required(),
             ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
             ArgDef::new("free_angle", ArgKind::Bool, "Drag a joint with no limit on the angle of the tracks it joins.").default("false"),
+            ArgDef::new("warp_cursor", ArgKind::Bool, "Start the drag of a single footprint at its anchor, as the setting Move Warps Cursor does.").default("false"),
             ArgDef::new("mode", ArgKind::Text, "The router mode.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
         ],
         kicad_actions: &["pcbnew.InteractiveRouter.InlineDrag", "pcbnew.InteractiveRouter.Drag45Degree", "pcbnew.InteractiveRouter.DragFreeAngle"],
@@ -434,7 +435,7 @@ fn drag(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<Stri
     }
     tool.set_mode(mode(args.text("mode")));
     tool.set_active_layer(layer);
-    tool.start_drag(at, &items, args.bool("free_angle")).map(|()| None).map_err(refusal)
+    tool.start_drag(at, &items, args.bool("free_angle"), args.bool("warp_cursor")).map(|()| None).map_err(refusal)
 }
 
 fn break_track(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<String>, CommandError> {

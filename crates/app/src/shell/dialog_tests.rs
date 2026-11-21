@@ -2528,7 +2528,7 @@ fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them(
 
 #[test]
 fn the_3d_models_panel_edits_the_models_of_the_footprint_and_ok_replaces_them_in_one_step() {
-    use crate::viewer3d::models_panel::Browse;
+    use crate::shell::viewer3d::models_panel::Browse;
     let Some(mut s) = board() else { return };
     super::inspector::scene(&mut s, "footprint", false);
     s.item_action(super::model::ItemAction::FootprintProperties);

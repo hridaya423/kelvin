@@ -13,7 +13,7 @@ use crate::shell::palette::form::chip;
 use crate::theme::{Colors, kit, radius, space, text as ty};
 
 const TITLE: &str = "3D Models";
-const WIDTH: f32 = 620.0;
+const WIDTH: f32 = 780.0;
 const LABEL_W: f32 = 90.0;
 const FIELD_W: f32 = 84.0;
 const AXES: [&str; 3] = ["X", "Y", "Z"];

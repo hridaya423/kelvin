@@ -144,6 +144,9 @@ pub mod sch_swap_labels;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;
+mod sim_model_editor;
+#[cfg(test)]
+mod sim_model_editor_tests;
 mod sim_tuner;
 pub mod symbol_edit;
 pub mod sync;

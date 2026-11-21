@@ -1,0 +1,532 @@
+// Port of KiCad 10.0.8 eeschema/dialogs/dialog_sim_model.cpp (DIALOG_SIM_MODEL: the model source, device, type, parameters, pin assignments and code preview of a symbol, and the transfer of the model into the symbol's fields).
+
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use crate::project::env_vars::Environment;
+use crate::sch::common::{KiidPath, unescape_string};
+use crate::sch::eeschema_helpers::load_schematic_with;
+use crate::sch::erc::describe::current_sheet;
+use crate::sch::lib_symbol::{LibItem, str_num_cmp_ignore_case};
+use crate::sch::netlist::new_design;
+use crate::sch::netlist::spice::symbol_model_input;
+use crate::sch::screen::SchItem;
+use crate::sch::std_sort;
+use crate::sch::symbol::Symbol;
+use crate::sim::generator::{SpiceGenerator, SpiceItem};
+use crate::sim::lib_mgr::{SimLibMgr, sim_environment};
+use crate::sim::library::{LIBRARY_FIELD, NAME_FIELD};
+use crate::sim::model::{Category, Dir, Kind, SIM_VALUE_FIELD, SimField, SimModel};
+use crate::sim::types::{ALL_DEVICE_TYPES, ALL_TYPES, DeviceType, Type, device_info, type_info};
+use crate::sim::value::{Notation, ValueType};
+use crate::sim::{Reporter, Severity};
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{Design, Item};
+use super::{CommandError, Engine, variants};
+
+pub(super) const SIM_MODEL_EDITOR_ARGS: [ArgDef; 5] = [
+    ArgDef::new("id", ArgKind::Id, "The symbol.").required(),
+    ArgDef::new("sheet_path", ArgKind::Text, "The sheet path of the instance, such as /uuid/uuid; the first path that shows the symbol's sheet by default."),
+    ArgDef::new("session", ArgKind::Json, "The working state that an earlier call returned: {fields, stored}. Null or absent: start from the fields of the symbol."),
+    ArgDef::new(
+        "edit",
+        ArgKind::Json,
+        "One edit of the working state, as an object with an op: set_source (source: library or builtin), choose_device (device: the Sim.Device value), \
+         choose_type (type: an index into the types list), set_param (name, value), set_pin (pin: a symbol pin number; model_pin: the index of a model \
+         pin, or null for not connected), set_stored_in_value (on), set_library (path), choose_model (name). Absent: no edit.",
+    ),
+    ArgDef::new("library_models", ArgKind::Bool, "Whether to list the models of the library in the view. True by default."),
+];
+
+pub(super) const SIM_SET_MODEL: CommandDef = CommandDef {
+    name: "sim.set_model",
+    title: "Set simulation model",
+    description: "Writes the working state of sim.model_editor into a symbol, as the OK button of KiCad's Simulation Model Editor does: the Sim.* \
+                  fields take the new values (new ones are hidden), Sim.* fields that the state does not hold are removed, and the Value takes the \
+                  value of a model kept in the value.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The symbol.").required(),
+        ArgDef::new("session", ArgKind::Json, "The working state that sim.model_editor returned: {fields, stored}.").required(),
+        ArgDef::new("sheet_path", ArgKind::Text, "The sheet path of the instance, such as /uuid/uuid; the first path that shows the symbol's sheet by default."),
+    ],
+    kicad_actions: &[],
+    run: set_model,
+};
+
+struct Setup<'a> {
+    reference: String,
+    prefix: String,
+    symbol_fields: Vec<SimField>,
+    pins: Vec<(String, String)>,
+    project_dir: Option<PathBuf>,
+    environment: Environment,
+    resolve: &'a dyn Fn(&str, i32) -> String,
+}
+
+#[derive(Clone)]
+struct Session {
+    fields: Vec<SimField>,
+    stored: bool,
+    library: bool,
+    pins: Option<Vec<String>>,
+}
+
+fn read_session(value: &Value) -> Result<Session, CommandError> {
+    let bad = || CommandError::argument("session", "is not a state of sim.model_editor".to_string());
+    let list = value["fields"].as_array().ok_or_else(bad)?;
+    let fields = list
+        .iter()
+        .map(|field| Some(SimField::new(field["name"].as_str()?, field["text"].as_str()?)))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(bad)?;
+    let pins = match value["pins"].as_array() {
+        Some(list) => Some(list.iter().map(|pin| pin.as_str().map(str::to_string)).collect::<Option<Vec<_>>>().ok_or_else(bad)?),
+        None => None,
+    };
+    Ok(Session { fields, stored: value["stored"].as_bool().ok_or_else(bad)?, library: value["library"].as_bool().ok_or_else(bad)?, pins })
+}
+
+fn session_json(session: &Session) -> Value {
+    json!({ "fields": session.fields.iter().map(|field| json!({ "name": field.name, "text": field.text })).collect::<Vec<_>>(), "stored": session.stored, "library": session.library, "pins": session.pins })
+}
+
+fn symbol_of(design: &Design, id: crate::kiid::Kiid) -> Result<(super::design::DocId, Symbol), CommandError> {
+    let (doc, slot) = design.find_one(id)?;
+    match design.get(doc, slot) {
+        Item::Sch(SchItem::Symbol(symbol)) => Ok((doc, symbol)),
+        _ => Err(CommandError::argument("id", format!("{id} is not a symbol"))),
+    }
+}
+
+fn with_setup<R>(design: &Design, path: &KiidPath, symbol: &Symbol, run: impl FnOnce(&Setup) -> Result<R, CommandError>) -> Result<R, CommandError> {
+    let schematic = design.schematic();
+    let root_file = schematic.screens[schematic.top_levels[0].screen].file.clone();
+    let loaded = load_schematic_with(&root_file, |_, _| Ok(schematic.clone())).map_err(|error| CommandError::Text(error.to_string()))?;
+    let d = new_design(&loaded);
+    let sheet = d.sheets.iter().position(|info| info.path == *path).expect("the instance path is a sheet of the hierarchy");
+    let screen = d.sheets[sheet].screen;
+    let loaded_symbol = loaded.schematic.screens[screen]
+        .screen
+        .items
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Symbol(candidate) if candidate.uuid == symbol.uuid => Some(candidate),
+            _ => None,
+        })
+        .expect("the loaded copy holds the symbol");
+    let current = current_sheet(&d);
+    let input = symbol_model_input(&d, screen, loaded_symbol, sheet, current);
+    let lib = d.lib_symbol(screen, loaded_symbol);
+    let unit = d.unit_selection(loaded_symbol, current);
+    let mut pins: Vec<(String, String)> = loaded_symbol
+        .pins
+        .iter()
+        .filter(|pin| {
+            let lib_pin = pin.lib_pin.and_then(|index| lib.and_then(|lib| lib.items.get(index)));
+            let (pin_unit, body_style) = match lib_pin {
+                Some(LibItem::Pin(lib_pin)) => (lib_pin.unit, lib_pin.body_style),
+                _ => (0, 0),
+            };
+            !(unit != 0 && pin_unit != 0 && pin_unit != unit) && body_style < 2
+        })
+        .map(|pin| (pin.number.clone(), if pin.alt.is_empty() { pin.base_name.clone() } else { pin.alt.clone() }))
+        .collect();
+    std_sort::sort_by(&mut pins, |a, b| str_num_cmp_ignore_case(&a.0, &b.0).is_lt());
+    let project_dir = loaded.project.as_ref().map(|_| loaded.project_dir.clone());
+    let text_variables = loaded.project.as_ref().map(|project| project.text_variables()).unwrap_or_default();
+    let environment = sim_environment(&text_variables, project_dir.as_deref());
+    let resolve = |text: &str, depth: i32| d.symbol_text(screen, loaded_symbol, &unescape_string(text), current, depth);
+    let reference = d.symbol_ref(screen, loaded_symbol, sheet, false);
+    let setup = Setup { reference, prefix: loaded_symbol.prefix.clone(), symbol_fields: input.fields, pins, project_dir, environment, resolve: &resolve };
+    run(&setup)
+}
+
+impl Setup<'_> {
+    fn pin_numbers(&self) -> Vec<String> {
+        self.pins.iter().map(|(number, _)| number.clone()).collect()
+    }
+
+    fn manager(&self) -> SimLibMgr {
+        SimLibMgr::new(self.project_dir.clone(), self.environment.clone())
+    }
+
+    fn open(&self, mgr: &mut SimLibMgr) -> Result<Session, CommandError> {
+        let input = crate::sim::lib_mgr::SymbolModelInput {
+            fields: self.symbol_fields.clone(),
+            prefix: &self.prefix,
+            unit_pin_numbers: self.pin_numbers(),
+            lib_pin_numbers: self.pin_numbers(),
+        };
+        let model = mgr.create_symbol_model(input, Some(self.resolve), 0, &mut Reporter::default()).map_err(|error| CommandError::Refused(error.0))?;
+        let stored = model.model.is_stored_in_value();
+        let mut fields = self.symbol_fields.clone();
+        model.model.write_fields(&mut fields);
+        let library = !field_text(&fields, LIBRARY_FIELD).is_empty();
+        Ok(Session { fields, stored, library, pins: None })
+    }
+
+    fn model(&self, mgr: &mut SimLibMgr, session: &Session, reporter: &mut Reporter) -> (String, SimModel) {
+        let pins = self.pin_numbers();
+        let made = mgr.create_model_from_fields(&session.fields, Some(self.resolve), 0, &pins, reporter);
+        let (name, mut model) = match made {
+            Ok(made) => (made.name, made.model),
+            Err(error) => {
+                reporter.report(&error.0, Severity::Error);
+                (String::new(), SimModel::create_with_pins(Type::None, &pins))
+            }
+        };
+        model.set_is_stored_in_value(session.stored);
+        if let Some(pins) = &session.pins {
+            for index in 0..model.get_pin_count() {
+                model.assign_symbol_pin_number_to_model_pin_index(index, pins.get(index).map_or("", String::as_str));
+            }
+        }
+        (name, model)
+    }
+}
+
+fn field_text<'a>(fields: &'a [SimField], name: &str) -> &'a str {
+    fields.iter().find(|field| field.name == name).map_or("", |field| field.text.as_str())
+}
+
+fn set_text(fields: &mut Vec<SimField>, name: &str, text: &str) {
+    match fields.iter_mut().find(|field| field.name == name) {
+        Some(field) => field.text = text.to_string(),
+        None => fields.push(SimField::new(name, text)),
+    }
+}
+
+fn is_model_field(name: &str) -> bool {
+    name.starts_with("Sim.")
+}
+
+fn drop_model_fields(fields: &mut Vec<SimField>, keep: &[&str]) {
+    fields.retain(|field| !is_model_field(&field.name) || keep.contains(&field.name.as_str()));
+}
+
+fn store(session: &mut Session, model: &SimModel) {
+    drop_model_fields(&mut session.fields, &[LIBRARY_FIELD, NAME_FIELD]);
+    model.write_fields(&mut session.fields);
+    session.stored = model.is_stored_in_value();
+    session.pins = Some((0..model.get_pin_count()).map(|index| model.get_pin(index).symbol_pin_number.clone()).collect());
+}
+
+fn project_relative(setup: &Setup, path: &str) -> String {
+    let Some(dir) = setup.project_dir.as_ref() else { return path.to_string() };
+    let normal = |text: &str| text.replace('\\', "/");
+    let (path_text, dir_text) = (normal(path), normal(&dir.to_string_lossy()));
+    let prefix = format!("{}/", dir_text.trim_end_matches('/'));
+    match path_text.strip_prefix(&prefix) {
+        Some(rest) => rest.to_string(),
+        None => path.to_string(),
+    }
+}
+
+fn type_of_index(index: usize) -> Option<Type> {
+    ALL_TYPES.get(index).copied()
+}
+
+fn default_type_of_device(device: DeviceType) -> Option<Type> {
+    ALL_TYPES.iter().copied().find(|model_type| type_info(*model_type).device_type == device)
+}
+
+fn apply_edit(setup: &Setup, mgr: &mut SimLibMgr, session: &mut Session, edit: &Value, notes: &mut Vec<String>) -> Result<(), CommandError> {
+    let text = |key: &str| edit[key].as_str().unwrap_or_default().to_string();
+    let pins = setup.pin_numbers();
+    let mut ignore = Reporter::default();
+    match edit["op"].as_str().unwrap_or_default() {
+        "set_source" => match edit["source"].as_str() {
+            Some("library") => {
+                drop_model_fields(&mut session.fields, &[LIBRARY_FIELD]);
+                session.stored = false;
+                session.pins = None;
+                session.library = true;
+            }
+            Some("builtin") => {
+                session.library = false;
+                let (_, previous) = setup.model(mgr, session, &mut ignore);
+                drop_model_fields(&mut session.fields, &[]);
+                let model_type = if matches!(previous.kind, Kind::Ibis(_) | Kind::SpiceFallback) { Type::None } else { previous.get_type() };
+                let model = SimModel::create_with_pins(model_type, &pins);
+                store(session, &model);
+            }
+            _ => return Err(CommandError::argument("edit", "set_source takes the source library or builtin".to_string())),
+        },
+        "choose_device" => {
+            let device = ALL_DEVICE_TYPES.iter().copied().find(|device| device_info(*device).field_value == text("device")).ok_or_else(|| CommandError::argument("edit", format!("unknown device '{}'", text("device"))))?;
+            let model_type = default_type_of_device(device).unwrap_or(Type::None);
+            drop_model_fields(&mut session.fields, &[]);
+            session.library = false;
+            let model = SimModel::create_with_pins(model_type, &pins);
+            store(session, &model);
+        }
+        "choose_type" => {
+            let index = edit["type"].as_u64().ok_or_else(|| CommandError::argument("edit", "choose_type takes the index of a type".to_string()))?;
+            let model_type = type_of_index(index as usize).ok_or_else(|| CommandError::argument("edit", format!("no type {index}")))?;
+            drop_model_fields(&mut session.fields, &[]);
+            session.library = false;
+            let model = SimModel::create_with_pins(model_type, &pins);
+            store(session, &model);
+        }
+        "set_param" => {
+            let (_, mut model) = setup.model(mgr, session, &mut ignore);
+            match model.set_param_value_by_name(&text("name"), &text("value"), Notation::Si) {
+                Ok(()) => store(session, &model),
+                Err(error) => notes.push(error.0),
+            }
+        }
+        "set_pin" => {
+            let (_, mut model) = setup.model(mgr, session, &mut ignore);
+            let pin = text("pin");
+            for index in 0..model.get_pin_count() {
+                if model.get_pin(index).symbol_pin_number == pin {
+                    model.assign_symbol_pin_number_to_model_pin_index(index, "");
+                }
+            }
+            if let Some(index) = edit["model_pin"].as_u64() {
+                model.assign_symbol_pin_number_to_model_pin_index(index as usize, &pin);
+            }
+            store(session, &model);
+        }
+        "set_stored_in_value" => {
+            let (_, mut model) = setup.model(mgr, session, &mut ignore);
+            let on = edit["on"].as_bool().unwrap_or(false);
+            model.set_is_stored_in_value(on);
+            store(session, &model);
+            if !on && model.has_primary_value() {
+                set_text(&mut session.fields, SIM_VALUE_FIELD, field_text(&setup.symbol_fields, SIM_VALUE_FIELD));
+            }
+        }
+        "set_library" => {
+            let path = project_relative(setup, &text("path"));
+            let kept_name = field_text(&session.fields, NAME_FIELD).to_string();
+            drop_model_fields(&mut session.fields, &[]);
+            session.stored = false;
+            session.pins = None;
+            session.library = true;
+            set_text(&mut session.fields, LIBRARY_FIELD, &path);
+            if !path.is_empty() {
+                let mut reporter = Reporter::default();
+                let found = mgr.create_library_model(&path, &kept_name, &session.fields, Some(setup.resolve), 0, &pins, &mut reporter);
+                let known = found.is_ok() && !kept_name.is_empty() && mgr.libraries.values().any(|library| library.find_model(&kept_name).is_some());
+                if known {
+                    set_text(&mut session.fields, NAME_FIELD, &kept_name);
+                    let (_, model) = setup.model(mgr, session, &mut ignore);
+                    store(session, &model);
+                } else if !kept_name.is_empty() {
+                    notes.push(format!("No model named '{kept_name}' in '{path}'."));
+                }
+            }
+        }
+        "choose_model" => {
+            let name = text("name");
+            let path = field_text(&session.fields, LIBRARY_FIELD).to_string();
+            drop_model_fields(&mut session.fields, &[LIBRARY_FIELD]);
+            set_text(&mut session.fields, NAME_FIELD, &name);
+            session.stored = false;
+            let mut reporter = Reporter::default();
+            match mgr.create_library_model(&path, &name, &session.fields, Some(setup.resolve), 0, &pins, &mut reporter) {
+                Ok(made) => store(session, &made.model),
+                Err(error) => notes.push(error.0),
+            }
+        }
+        other => return Err(CommandError::argument("edit", format!("unknown op '{other}'"))),
+    }
+    Ok(())
+}
+
+fn value_type_name(value_type: ValueType) -> &'static str {
+    match value_type {
+        ValueType::Bool => "bool",
+        ValueType::Int => "int",
+        ValueType::Float => "float",
+        ValueType::Complex => "complex",
+        ValueType::String => "string",
+        ValueType::BoolVector => "bool_vector",
+        ValueType::IntVector => "int_vector",
+        ValueType::FloatVector => "float_vector",
+        ValueType::ComplexVector => "complex_vector",
+    }
+}
+
+const GROUPS: [(Category, &str, bool); 13] = [
+    (Category::Principal, "Model", true),
+    (Category::Geometry, "Geometry", false),
+    (Category::Ac, "AC", true),
+    (Category::Dc, "DC", false),
+    (Category::SParam, "S-Parameters", false),
+    (Category::Capacitance, "Capacitance", false),
+    (Category::Temperature, "Temperature", false),
+    (Category::Noise, "Noise", false),
+    (Category::DistributedQuantities, "Distributed Quantities", false),
+    (Category::Waveform, "Waveform", true),
+    (Category::LimitingValues, "Limiting Values", false),
+    (Category::Advanced, "Advanced", false),
+    (Category::Flags, "Flags", false),
+];
+
+fn params_view(model: &SimModel) -> Vec<Value> {
+    GROUPS
+        .iter()
+        .filter_map(|(category, title, expanded)| {
+            let rows: Vec<Value> = (0..model.get_param_count())
+                .filter_map(|index| {
+                    let param = model.get_param(index);
+                    let info = &param.info;
+                    if info.category != *category || info.dir == Dir::Out {
+                        return None;
+                    }
+                    let label = if info.description.is_empty() { info.name.clone() } else { format!("{} ({})", info.description, info.name) };
+                    let value = model.get_param_override(index).value.clone();
+                    Some(json!({
+                        "name": info.name,
+                        "label": label,
+                        "value": value,
+                        "unit": info.unit,
+                        "default": info.default_value,
+                        "kind": if info.enum_values.is_empty() { value_type_name(info.value_type) } else { "enum" },
+                        "choices": info.enum_values,
+                    }))
+                })
+                .collect();
+            (!rows.is_empty()).then(|| json!({ "title": title, "expanded": expanded, "params": rows }))
+        })
+        .collect()
+}
+
+fn preview(setup: &Setup, model: &SimModel, library_model: &str) -> String {
+    let mut item = SpiceItem { ref_name: setup.reference.clone(), base_model_name: library_model.to_string(), ..SpiceItem::default() };
+    for number in setup.pin_numbers() {
+        item.pin_numbers.push(number.clone());
+        item.pin_net_names.push(number);
+    }
+    let generator = SpiceGenerator::new(model);
+    item.model_name = generator.model_name(&item);
+    generator.preview(&item)
+}
+
+fn view(setup: &Setup, mgr: &mut SimLibMgr, session: &Session, notes: Vec<String>) -> Value {
+    let mut reporter = Reporter::default();
+    let library_path = field_text(&session.fields, LIBRARY_FIELD).to_string();
+    let selected_name = field_text(&session.fields, NAME_FIELD).to_string();
+    let from_library = session.library;
+    let (library_model, model) = setup.model(mgr, session, &mut reporter);
+    let model_type = model.get_type();
+    let device = type_info(model_type).device_type;
+    let devices: Vec<Value> = ALL_DEVICE_TYPES
+        .iter()
+        .copied()
+        .filter(|candidate| device_info(*candidate).show_in_menu || *candidate == device)
+        .map(|candidate| {
+            let info = device_info(candidate);
+            json!({ "device": info.field_value, "description": if info.description.is_empty() { "None" } else { info.description }, "selected": candidate == device })
+        })
+        .collect();
+    let types: Vec<Value> = ALL_TYPES
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| {
+            let info = type_info(**candidate);
+            info.device_type == device && !matches!(**candidate, Type::KibisDevice | Type::KibisDriverDc | Type::KibisDriverRect | Type::KibisDriverPrbs)
+        })
+        .map(|(index, candidate)| json!({ "index": index, "description": type_info(*candidate).description, "selected": *candidate == model_type }))
+        .collect();
+    let model_pins: Vec<String> = (0..model.get_pin_count()).map(|index| format!("{} (\"{}\")", index + 1, model.get_pin(index).model_pin_name)).collect();
+    let pin_rows: Vec<Value> = setup
+        .pins
+        .iter()
+        .map(|(number, name)| {
+            let label = if name.is_empty() { number.clone() } else { format!("{number} (\"{name}\")") };
+            json!({ "pin": number, "name": name, "label": label, "model_pin": model.find_model_pin_index(number) })
+        })
+        .collect();
+    let (library_names, resolved) = {
+        let resolved = if library_path.is_empty() { String::new() } else { mgr.resolve_library_path(&library_path, &mut Reporter::default()) };
+        let names = mgr.libraries.get(&resolved).map(|library| library.model_names.clone()).unwrap_or_default();
+        (names, resolved)
+    };
+    let primary = if model.has_primary_value() {
+        let param = model.get_param(0);
+        (true, format!("Save parameter '{} ({})' in Value field", param.info.description, param.info.name))
+    } else {
+        (false, "Save primary parameter in Value field".to_string())
+    };
+    let mut messages = notes;
+    if !selected_name.is_empty() || library_path.is_empty() {
+        messages.extend(reporter.messages.iter().map(|(_, text)| text.clone()));
+    }
+    let subckt = model.subckt_spice_code();
+    json!({
+        "reference": setup.reference,
+        "source": if from_library { "library" } else { "builtin" },
+        "devices": devices,
+        "types": types,
+        "groups": params_view(&model),
+        "pins": pin_rows,
+        "model_pins": model_pins,
+        "code": preview(setup, &model, &library_model),
+        "subckt": subckt,
+        "stored_in_value": session.stored,
+        "store_label": primary.1,
+        "store_enabled": primary.0,
+        "library": { "path": library_path, "resolved": resolved, "models": library_names, "model": selected_name },
+        "ibis": matches!(model.kind, Kind::Ibis(_)),
+        "raw_spice": matches!(model.kind, Kind::RawSpice),
+        "message": messages.join("\n"),
+    })
+}
+
+pub(super) fn sim_model_editor(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let design = engine.design();
+    let (doc, symbol) = symbol_of(design, args.id("id"))?;
+    let path = variants::instance_path(design, doc, args)?;
+    with_setup(design, &path, &symbol, |setup| {
+        let mut mgr = setup.manager();
+        let mut session = match args.opt_json("session").filter(|value| !value.is_null()) {
+            Some(value) => read_session(value)?,
+            None => setup.open(&mut mgr)?,
+        };
+        let mut notes = Vec::new();
+        if let Some(edit) = args.opt_json("edit").filter(|value| !value.is_null()) {
+            apply_edit(setup, &mut mgr, &mut session, edit, &mut notes)?;
+        }
+        let mut shown = view(setup, &mut mgr, &session, notes);
+        if !args.opt_bool("library_models").unwrap_or(true) {
+            shown["library"]["models"] = json!([]);
+        }
+        Ok(json!({ "session": session_json(&session), "view": shown }))
+    })
+}
+
+fn set_model(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let doc = commit.find(id)?;
+    let design = commit.design();
+    let slot = design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
+    let Item::Sch(SchItem::Symbol(mut symbol)) = design.get(doc, slot) else {
+        return Err(CommandError::argument("id", format!("{id} is not a symbol")));
+    };
+    if !design.schematic().variants.get_current_variant().is_empty() {
+        return Err(CommandError::Refused("a simulation model for a design variant is not ported: the simulator reads no variant".to_string()));
+    }
+    let session = read_session(args.json("session"))?;
+    let path = variants::instance_path(design, doc, args)?;
+    let original = with_setup(design, &path, &symbol, |setup| Ok(setup.symbol_fields.clone()))?;
+    let wanted: Vec<&SimField> = session.fields.iter().filter(|field| field.name != "Reference").collect();
+    let value_changed = wanted.iter().find(|field| field.name == SIM_VALUE_FIELD).filter(|field| field_text(&original, SIM_VALUE_FIELD) != field.text);
+    symbol.fields.retain(|field| !is_model_field(&field.display_name()) || wanted.iter().any(|kept| kept.name == field.display_name()));
+    let text_size = design.drawing.default_text_size;
+    let mut fields: Vec<SimField> = symbol.fields.iter().map(|field| SimField::new(&field.name, &field.text.text)).collect();
+    for field in wanted.iter().filter(|field| is_model_field(&field.name)) {
+        set_text(&mut fields, &field.name, &field.text);
+    }
+    if let Some(value) = value_changed {
+        set_text(&mut fields, SIM_VALUE_FIELD, &value.text);
+    }
+    super::sim_tuner::write_fields(&mut symbol, fields, text_size);
+    commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))
+}

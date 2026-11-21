@@ -3,9 +3,8 @@
 use std::path::Path;
 
 use crate::import::common::eeschema_jobs_handler::{self, SYMBOL_LIBRARY_PLUGINS};
-use crate::import::common::pcbnew_jobs_handler::{self, LIBRARY_PLUGINS, LibraryPlugin};
+use crate::import::common::pcbnew_jobs_handler::{self, LIBRARY_PLUGINS};
 use crate::import::common::wx_log::WxLog;
-use crate::import::kicad_legacy;
 use crate::pcb::export::Reporter;
 use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::write_symbol_lib;
@@ -15,15 +14,8 @@ pub struct Migration {
     pub messages: Vec<String>,
 }
 
-const LEGACY_FOOTPRINTS: LibraryPlugin = LibraryPlugin {
-    name: "Legacy",
-    can_read_library: |path| path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("mod")),
-    footprint_enumerate: |path, _| kicad_legacy::library::footprint_enumerate(path).map_err(|error| error.0),
-    footprint_load: |path, name, _| kicad_legacy::library::footprint_load(path, name).map_err(|error| error.0),
-};
-
 pub fn migrate_footprint_library(old_path: &Path, new_path: &Path) -> Migration {
-    let plugin = std::iter::once(&LEGACY_FOOTPRINTS).chain(LIBRARY_PLUGINS).find(|plugin| (plugin.can_read_library)(old_path));
+    let plugin = LIBRARY_PLUGINS.iter().find(|plugin| (plugin.can_read_library)(old_path));
     let Some(plugin) = plugin else { return Migration { done: false, messages: vec![format!("No plugin reads '{}'.", old_path.display())] } };
     let mut reporter = Reporter::default();
     let done = pcbnew_jobs_handler::convert_library(plugin, old_path, new_path, &mut reporter);

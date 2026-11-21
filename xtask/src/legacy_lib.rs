@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 use std::{env, fs};
 
@@ -61,8 +61,7 @@ fn run_upgrade(library: &Path, out: &Path, work: &Path) -> bool {
         fs::copy(&docs, work.join(name).with_extension("dcm")).expect("copy the document file");
     }
     let converted = work.join("converted.kicad_sym");
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-    let mut command = Command::new(cli);
+    let mut command = crate::kicad_cli::command();
     command.args(["sym", "upgrade", "--output"]).arg(&converted).arg(work.join(name));
     command.stdout(Stdio::null()).stderr(Stdio::null());
     let finished = run_with_timeout(&mut command, Duration::from_secs(900)) && converted.is_file();

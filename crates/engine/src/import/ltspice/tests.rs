@@ -50,6 +50,89 @@ fn id_text(symbol: &Symbol, id: FieldId) -> Option<String> {
     symbol.fields.iter().find(|field| field.id == id).map(|field| field.text.text.clone())
 }
 
+const CAP_ASY: &str = "Version 4
+SymbolType CELL
+ARC Normal 0 0 32 32 32 16 16 32
+TEXT 8 8 Left 2 cap
+LINE Normal 0 0 8 8
+WINDOW 0 0 0 Left 2
+SYMATTR Prefix C
+PIN 0 0 NONE 0
+PINATTR PinName A
+PINATTR SpiceOrder 1
+";
+
+fn one_pin_asy(prefix: &str) -> String {
+    format!("Version 4
+SymbolType CELL
+RECTANGLE Normal 0 0 16 16
+WINDOW 0 0 0 Left 2
+SYMATTR Prefix {prefix}
+PIN 0 0 NONE 0
+PINATTR PinName A
+PINATTR SpiceOrder 1
+")
+}
+
+#[test]
+fn every_element_kind_that_the_kicad_importer_reads_is_read() {
+    let asc = "Version 4
+SHEET 1 880 680
+SYMBOL cap 0 0 R0
+WINDOW 0 12 12 Right 3
+SYMATTR InstName C1
+SYMATTR Value 1u
+SYMBOL ind 100 0 R0
+SYMATTR InstName L1
+SYMATTR Value 1m
+SYMBOL tline 200 0 R0
+SYMATTR InstName T1
+SYMBOL bv 300 0 R0
+SYMATTR InstName B1
+SYMATTR Value V=1
+SYMBOL gain 400 0 R0
+SYMATTR InstName E1
+SYMBOL current 500 0 R0
+SYMATTR InstName I1
+WIRE 0 100 64 100
+BUSTAP 64 100 80 116
+DATAFLAG 600 0 \"$$V(out)\"
+LINE Normal 0 200 64 200 2
+LINE Normal 0 216 64 216
+RECTANGLE Normal 0 240 64 300
+CIRCLE Normal 0 320 64 380
+ARC Normal 0 400 64 460 32 400 0 430
+TEXT 16 500 Left 2 ;a comment
+TEXT 16 520 Left 2 !.param x=1
+";
+    let dir = scratch("kinds");
+    let sym = dir.join("lib").join("sym");
+    write(&sym.join("cap.asy"), CAP_ASY);
+    for (name, prefix) in [("ind", "L"), ("tline", "T"), ("bv", "B"), ("gain", "E"), ("current", "I")] {
+        write(&sym.join(format!("{name}.asy")), &one_pin_asy(prefix));
+    }
+    write(&dir.join("kinds.asc"), asc);
+    let project = dir.join("out");
+    fs::create_dir_all(&project).expect("create the project folder");
+    let loaded = load_with_data_dir(&dir.join("kinds.asc"), &project, "kinds", dir.join("lib"));
+    assert!(loaded.reports.is_empty(), "{:?}", loaded.reports);
+    let root = &loaded.schematic.screens[0].screen;
+    let count = |keep: fn(&SchItem) -> bool| root.items.iter().filter(|item| keep(item)).count();
+    assert_eq!(count(|item| matches!(item, SchItem::BusEntry(_))), 1);
+    let (shapes, lines) = (count(|item| matches!(item, SchItem::Shape(_))), count(|item| matches!(item, SchItem::Line(_))));
+    assert_eq!((shapes, lines), (3, 3), "shapes and lines");
+    let texts: Vec<String> = root.items.iter().filter_map(|item| if let SchItem::Text(text) = item { Some(text.text.text.clone()) } else { None }).collect();
+    assert!(texts.iter().any(|text| text.contains("a comment")), "{texts:?}");
+    assert!(texts.iter().any(|text| text.contains(".param x=1")), "{texts:?}");
+    let device = |reference: &str| {
+        symbols(root).into_iter().find(|symbol| id_text(symbol, FieldId::Reference).as_deref() == Some(reference)).and_then(|symbol| field_text(symbol, "Sim.Device"))
+    };
+    assert_eq!(device("C1").as_deref(), Some("C"));
+    assert_eq!(device("L1").as_deref(), Some("L"));
+    assert_eq!(device("T1").as_deref(), Some("TLINE"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_schematic_with_a_block_symbol_loads_as_two_pages() {
     let (_dir, loaded) = fixture("two-pages", AMP_ASC);

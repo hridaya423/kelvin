@@ -61,3 +61,20 @@ fn pads_and_tracks_are_snap_points_only_when_their_magnetic_setting_is_always() 
     s.ui.pcbnew.editing_magnetic_tracks = 1;
     assert_eq!(anchor_count(&s), stock, "the stock settings give the stock anchors back");
 }
+
+#[test]
+fn escape_clears_the_net_highlight_only_when_the_editor_option_is_on() {
+    for view in [super::View::Board, super::View::Schematic] {
+        for on in [true, false] {
+            let mut s = State::blank();
+            s.ui.view = view;
+            match view {
+                super::View::Schematic => s.ui.eeschema.input_esc_clears_net_highlight = on,
+                _ => s.ui.pcbnew.editing_esc_clears_net_highlight = on,
+            }
+            s.net = Some(7);
+            super::tools::cancel(&mut s);
+            assert_eq!(s.net, if on { None } else { Some(7) }, "{view:?} with the option {on}: the first Escape that finds nothing else to cancel");
+        }
+    }
+}

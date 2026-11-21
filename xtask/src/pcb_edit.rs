@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -57,10 +57,6 @@ struct Tally {
     unconnected_different: Vec<String>,
     kicad_failed: Vec<String>,
     errors: Vec<String>,
-}
-
-fn kicad_cli() -> Command {
-    Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"))
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -161,7 +157,7 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
     let unconnected = drc.then(|| {
         let json = board.with_extension("drc.json");
         let _ = fs::remove_file(&json);
-        let mut command = kicad_cli();
+        let mut command = crate::kicad_cli::command();
         command.args(["pcb", "drc", "--format", "json", "--severity-all", "--output"]).arg(&json).arg(board);
         run_with_timeout(command).map_err(|e| format!("kicad-cli pcb drc: {e}"))?;
         let oracle: Value = serde_json::from_str(&read(&json)?).map_err(|e| e.to_string())?;
@@ -180,7 +176,7 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
         let (fresh_ours, fresh_anchors) = edges_of(&board, &fresh);
         Ok((kept, differences(&expected, &fresh_ours, &fresh_anchors).0.len()))
     });
-    let mut command = kicad_cli();
+    let mut command = crate::kicad_cli::command();
     command.args(["pcb", "upgrade", "--force"]).arg(board);
     let upgraded = run_with_timeout(command).map_err(|e| format!("kicad-cli pcb upgrade: {e}")).and_then(|()| read(board)).map(|theirs| {
         let known: HashSet<&str> = uuids(&text).collect();

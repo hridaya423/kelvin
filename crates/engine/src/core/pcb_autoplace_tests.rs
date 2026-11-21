@@ -146,3 +146,42 @@ fn a_commit_that_appends_joins_the_previous_undo_step_and_redo_brings_both_back(
     engine.redo().unwrap();
     assert_eq!((position(&engine, MOVING), position(&engine, FIXED)), (moved, also_moved), "one redo brings both back");
 }
+
+fn corpus_board(name: &str) -> Engine {
+    let source = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer");
+    let dir = std::env::temp_dir().join(format!("kelvin-autoplace-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in ["pic_programmer.kicad_pro", "pic_programmer.kicad_pcb"] {
+        std::fs::copy(source.join(file), dir.join(file)).unwrap();
+    }
+    Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap()
+}
+
+fn conflicts(engine: &Engine, ids: &[String]) -> std::collections::BTreeSet<String> {
+    let output = engine.query("pcb.courtyard_conflicts", &json!({ "items": ids })).unwrap();
+    output["conflicts"].as_array().unwrap().iter().map(|conflict| conflict["item"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn the_autoplacer_leaves_the_footprints_of_a_corpus_board_on_the_board_without_new_courtyard_conflicts() {
+    use crate::pcb::board_bbox::board_edges_bbox;
+    use crate::pcb::item_bbox::footprint_bbox;
+
+    let mut engine = corpus_board("legal");
+    let ids: Vec<String> = engine.design().pcb().footprints.iter().filter(|footprint| !footprint.locked).take(8).map(|footprint| footprint.uuid.to_string()).collect();
+    assert_eq!(ids.len(), 8);
+    let before = conflicts(&engine, &ids);
+    let started: Vec<V2> = engine.design().pcb().footprints.iter().map(|footprint| footprint.pos).collect();
+    autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": ids })).unwrap();
+    let board = engine.design().pcb();
+    let moved = board.footprints.iter().zip(&started).filter(|(footprint, start)| footprint.pos != **start).count();
+    assert!(moved > 0, "the autoplacer moved footprints");
+    let edges = board_edges_bbox(board);
+    for footprint in board.footprints.iter().filter(|footprint| ids.contains(&footprint.uuid.to_string())) {
+        let bbox = footprint_bbox(board, footprint, false).unwrap();
+        assert!(edges.contains_box(&bbox), "{} is inside the board edges", footprint.reference());
+    }
+    let after = conflicts(&engine, &ids);
+    assert!(after.is_subset(&before), "new courtyard conflicts: {:?}", after.difference(&before).collect::<Vec<_>>());
+}

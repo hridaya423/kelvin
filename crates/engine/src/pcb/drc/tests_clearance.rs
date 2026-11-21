@@ -434,3 +434,32 @@ fn interactive_courtyard_conflicts_with_a_footprint_keepout() {
     assert_eq!(conflicts(&[0]), BTreeSet::from([ItemId::Footprint(0), ItemId::Zone(0)]));
     assert_eq!(conflicts(&[1]), BTreeSet::new());
 }
+
+#[test]
+fn a_condition_is_geometry_dependent_only_when_it_calls_a_geometry_function() {
+    use super::engine::DrcEngine;
+
+    let drc = DrcBoard::from_board(crate::pcb::board::Board::default());
+    let expr = drc.expr_board();
+    let geometry_dependent = |condition: &str| {
+        let rules = format!("(version 1)\n(rule probe (condition \"{condition}\") (constraint clearance (min 0mm)))");
+        let (engine, error) = DrcEngine::with_rules_text(&expr, Some(&rules), "");
+        assert!(error.is_none(), "{condition} does not compile");
+        let rule = engine.rules.iter().find(|rule| !rule.is_implicit()).expect("the probe rule");
+        rule.condition.as_ref().expect("the condition").has_geometry_dependent_functions()
+    };
+    for condition in ["A.NetClass == 'Power'", "A.Type == 'via'", "A.NetName == '/VCC'"] {
+        assert!(!geometry_dependent(condition), "{condition}");
+    }
+    for condition in [
+        "A.intersectsCourtyard('U1')",
+        "A.intersectsArea('Zone1')",
+        "A.enclosedByArea('Zone1')",
+        "A.intersectsFrontCourtyard('U1')",
+        "A.intersectsBackCourtyard('U1')",
+        "A.insideCourtyard('U1')",
+        "A.insideArea('Zone1')",
+    ] {
+        assert!(geometry_dependent(condition), "{condition}");
+    }
+}

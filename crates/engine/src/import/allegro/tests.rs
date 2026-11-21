@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
+use crate::pcb::net_settings::NetSettings;
 use crate::pcb::shape::ShapeType;
 use crate::pcb::track::BoardTrack;
 
@@ -105,6 +106,27 @@ fn all_board_files() -> Vec<PathBuf> {
 #[test]
 fn the_importer_sets_the_legacy_design_settings_flag() {
     assert!(load("TRS80_POWER/TRS80_POWER.brd").legacy.design_settings_loaded);
+}
+
+#[test]
+fn the_net_settings_of_the_importer_reach_the_net_settings_of_the_board() {
+    let mut with_classes = 0;
+    for path in all_board_files() {
+        if std::fs::metadata(&path).expect("the board has metadata").len() > 4_000_000 {
+            continue;
+        }
+        let data = std::fs::read(&path).expect("the board is read");
+        let mut board = Board::default();
+        let Ok(built) = load_board_with_net_settings(&data, &mut board, &mut WxLog::default()) else { continue };
+        let read = NetSettings::load(None, &board.legacy);
+        assert_eq!(read.default_net_class, built.default_net_class, "{}", path.display());
+        assert_eq!(read.net_classes, built.net_classes, "{}", path.display());
+        assert_eq!(read.loaded(), built.loaded(), "{}", path.display());
+        if !built.net_classes.is_empty() {
+            with_classes += 1;
+        }
+    }
+    assert!(with_classes > 0);
 }
 
 #[test]

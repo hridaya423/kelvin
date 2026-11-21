@@ -384,10 +384,6 @@ fn compare_page(label: &str, ours: &Expected, theirs: &SvgContent, prefix_only: 
     }
 }
 
-fn kicad_cli() -> String {
-    env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml")
-}
-
 fn run_with_output(command: &mut Command, limit: Duration) -> bool {
     command.stdout(Stdio::null()).stderr(Stdio::null());
     crate::run_with_timeout(command, limit)
@@ -413,7 +409,7 @@ fn export_schematics(work: &Path, source: &SheetSource, specs: &[PageSpec]) -> b
         let uuid = format!("00000000-0000-0000-0002-{index:012}");
         fs::write(work.join(&sheets[index].1), schematic_text(spec, &title_block_for(index + 1, spec), &uuid, &[])).expect("write sheet");
     }
-    let mut command = Command::new(kicad_cli());
+    let mut command = crate::kicad_cli::command();
     command.args(["sch", "export", "svg", "--no-background-color", "-D", &format!("{}={}", TEST_VARIABLE.0, TEST_VARIABLE.1)]);
     if let Some(text) = &source.text {
         let local = work.join("sheet.kicad_wks");
@@ -585,7 +581,7 @@ fn compare_boards(root: &Path) -> bool {
                 let _ = fs::remove_dir_all(&work);
                 fs::create_dir_all(&work).expect("create work directory");
                 fs::write(work.join("board.kicad_pcb"), board_text(spec, &block)).expect("write board");
-                let mut command = Command::new(kicad_cli());
+                let mut command = crate::kicad_cli::command();
                 command.args(["pcb", "export", "svg", "--mode-multi", "--layers", &BOARD_LAYERS.join(",")]);
                 if let Some(text) = &wks {
                     fs::write(work.join("sheet.kicad_wks"), text).expect("write drawing sheet");

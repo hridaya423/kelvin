@@ -102,6 +102,7 @@ pub struct Tuner {
     pub min_edit: TextEdit,
     pub max_edit: TextEdit,
     pub steps_edit: TextEdit,
+    pub was_focused: [bool; 4],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -243,6 +244,8 @@ pub struct Simulator {
     pub active: usize,
     pub command: TextEdit,
     pub chosen: Vec<String>,
+    pub selected_signals: Vec<String>,
+    pub signal_anchor: Option<String>,
     pub tuners: Vec<Tuner>,
     pub measurements: Vec<Measurement>,
     pub fourier: Vec<(String, String)>,
@@ -262,6 +265,7 @@ pub struct Simulator {
     pub bottom: Bottom,
     pub options: u32,
     pub cursors: Vec<Option<f64>>,
+    pub cursor_signals: Vec<Option<String>>,
     pub cursor_formats: Vec<[String; 2]>,
     pub cursor: usize,
     pub look: Look,
@@ -288,7 +292,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, options: DEFAULT_OPTIONS, cursors: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, options: DEFAULT_OPTIONS, cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -314,6 +318,29 @@ impl State {
         self.simulator_stop();
         self.simulator = None;
         self.simulator_show_operating_points(Vec::new());
+    }
+
+    pub fn simulator_signal_press(&mut self, signal: &str, mods: rune::Mods) {
+        let simulator = sim(self);
+        if mods.cmd || mods.ctrl {
+            match simulator.selected_signals.iter().position(|selected| selected == signal) {
+                Some(at) => {
+                    simulator.selected_signals.remove(at);
+                }
+                None => simulator.selected_signals.push(signal.to_owned()),
+            }
+            simulator.signal_anchor = Some(signal.to_owned());
+        } else if mods.shift {
+            let signals = simulator.run.as_ref().map(|run| run.signals.clone()).unwrap_or_default();
+            let at = |wanted: &str| signals.iter().position(|name| name == wanted);
+            let from = simulator.signal_anchor.as_deref().and_then(at).or_else(|| at(signal)).unwrap_or(0);
+            let to = at(signal).unwrap_or(from);
+            simulator.selected_signals = signals[from.min(to)..=from.max(to)].to_vec();
+        } else {
+            simulator.selected_signals.clear();
+            simulator.signal_anchor = Some(signal.to_owned());
+            self.simulator_toggle(signal);
+        }
     }
 
     pub fn simulator_toggle(&mut self, signal: &str) {
@@ -504,15 +531,43 @@ impl State {
 
     pub fn simulator_cursor_set(&mut self, x: f64) {
         let simulator = sim(self);
-        simulator.cursors[simulator.cursor] = Some(x);
+        let at = simulator.cursor;
+        simulator.cursors[at] = Some(x);
+        let plotted = |signal: &String| simulator.run.as_ref().is_some_and(|run| run.traces.iter().any(|trace| &trace.signal == signal));
+        if !simulator.cursor_signals[at].as_ref().is_some_and(plotted) {
+            simulator.cursor_signals[at] = simulator.run.as_ref().and_then(|run| run.traces.first()).map(|trace| trace.signal.clone());
+        }
+        simulator.bottom = Bottom::Cursors;
+    }
+
+    pub fn simulator_cursor_on(&mut self, number: usize, signal: &str) {
+        let simulator = sim(self);
+        if number >= simulator.cursors.len() {
+            return;
+        }
+        if simulator.cursor_signals[number].as_deref() == Some(signal) {
+            simulator.cursors[number] = None;
+            simulator.cursor_signals[number] = None;
+            return;
+        }
+        simulator.cursor_signals[number] = Some(signal.to_owned());
+        if simulator.cursors[number].is_none()
+            && let Some(run) = simulator.run.as_ref()
+        {
+            let fraction = if number == 0 { 0.4 } else { 0.6 };
+            simulator.cursors[number] = Some(plot::x_axis_of(run, simulator.shown_look()).at_fraction(fraction));
+        }
+        simulator.cursor = number;
         simulator.bottom = Bottom::Cursors;
     }
 
     pub fn simulator_cursor_add(&mut self) {
         let simulator = sim(self);
         simulator.cursors.push(None);
+        simulator.cursor_signals.push(None);
         for tab in &mut simulator.tabs {
             tab.cursors.push(None);
+            tab.cursor_signals.push(None);
         }
         simulator.cursor_formats.push(default_cursor_format());
         simulator.cursor = simulator.cursors.len() - 1;
@@ -524,8 +579,10 @@ impl State {
             return;
         }
         simulator.cursors.pop();
+        simulator.cursor_signals.pop();
         for tab in &mut simulator.tabs {
             tab.cursors.pop();
+            tab.cursor_signals.pop();
         }
         simulator.cursor_formats.pop();
         simulator.cursor = simulator.cursor.min(simulator.cursors.len() - 1);
@@ -534,6 +591,7 @@ impl State {
     pub fn simulator_cursors_clear(&mut self) {
         let simulator = sim(self);
         simulator.cursors = vec![None; simulator.cursors.len()];
+        simulator.cursor_signals = vec![None; simulator.cursors.len()];
         if simulator.bottom == Bottom::Cursors {
             simulator.bottom = Bottom::Console;
         }

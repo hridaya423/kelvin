@@ -26,6 +26,7 @@ pub fn open(s: &mut State) {
 
 pub fn loaded(s: &mut State) {
     open(s);
+    s.image_converter_history = ["C:/boards/logo.png", "C:/boards/badge-front.jpg", "C:/boards/silk-art.bmp"].map(String::from).into();
     s.image_converter_load_image(std::path::Path::new("logo.png"), logo());
 }
 

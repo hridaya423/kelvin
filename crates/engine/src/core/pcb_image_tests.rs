@@ -5,7 +5,7 @@ use crate::pcb::item::Drawing;
 use super::pcb_tests::{board, call, footprint};
 use super::*;
 
-fn png_header(width: u32, height: u32) -> Vec<u8> {
+pub(super) fn png_header(width: u32, height: u32) -> Vec<u8> {
     let mut data = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
     data.extend(width.to_be_bytes());
     data.extend(height.to_be_bytes());

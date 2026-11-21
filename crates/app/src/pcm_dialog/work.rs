@@ -6,10 +6,11 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use kelvin_engine::project::archiver::Report;
 use kelvin_engine::project::backup::sha256_hex;
-use kelvin_engine::project::env_vars::Environment;
+use kelvin_engine::project::env_vars::{Environment, versioned_env_var_name};
 use kelvin_engine::project::history::ManagerSettings;
 use kelvin_engine::project::pcm::{ContentManager, PackageState, download, third_party_path, user_cache_path};
 use kelvin_engine::project::pcm_data::PackageType;
+use kelvin_engine::project::pcm_libraries::load_global_tables;
 use kelvin_engine::project::user_settings_dir;
 
 use super::{Kind, Pcm, Pending, Row, Step};
@@ -33,6 +34,12 @@ impl Setup {
         let settings_dir = user_settings_dir().ok_or("KiCad's settings folder is unknown.")?;
         let cache_dir = user_cache_path().ok_or("KiCad's cache folder is unknown.")?;
         Ok(Setup { third_party, settings_dir, cache_dir, repositories: repository_list() })
+    }
+
+    pub fn update_library_tables(&self) {
+        let mut environment = Environment::new();
+        environment.set(&versioned_env_var_name("3RD_PARTY"), &self.third_party.to_string_lossy());
+        let _ = load_global_tables(&self.settings_dir, &environment);
     }
 
     pub fn manager(&self) -> (ContentManager, Vec<Report>) {
@@ -141,6 +148,7 @@ fn apply(setup: &Setup, queue: &[Pending], tx: &Sender<Message>) {
         let _ = manager.save_installed_packages();
         let _ = tx.send(Message::Step { index, step, reports });
     }
+    setup.update_library_tables();
     let _ = tx.send(Message::Applied { installed: installed_rows(setup), icons: installed_icons(setup) });
 }
 
@@ -154,6 +162,7 @@ fn install_file(setup: &Setup, path: &Path, tx: &Sender<Message>) {
     };
     let _ = manager.save_installed_packages();
     let _ = tx.send(Message::Step { index: 0, step, reports });
+    setup.update_library_tables();
     let _ = tx.send(Message::Applied { installed: installed_rows(setup), icons: installed_icons(setup) });
 }
 

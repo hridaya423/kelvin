@@ -308,7 +308,6 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         eprintln!("cannot write {}", script.display());
         return ExitCode::FAILURE;
     }
-    let cli = env::var("KICAD_CLI").unwrap_or_else(|_| "D:/KiCad/bin/kicad-cli.exe".to_string());
     let (mut passed, mut failed) = (0, 0);
     println!("{:<64} {:>9} {:>9} {:>6} {:>7} {:>8}  region (mm)", "sheet", "kelvin", "kicad", "IoU", "agree", "region");
     for Case { name, file, kicad_args, snap_args, fixture } in cases(&reference, filter) {
@@ -321,7 +320,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
             let work = session.join("work").join(&name);
             let _ = fs::remove_dir_all(&work);
             copy_project(file.parent().expect("a file has a parent"), &work);
-            let mut command = Command::new(&cli);
+            let mut command = crate::kicad_cli::command();
             command.args(["sch", "export", "svg", "-b", "--pages", "1"]).args(&kicad_args).arg("-o").arg(&case_dir).arg(work.join(file.file_name().expect("a file has a name")));
             let finished = run(&mut command, Duration::from_secs(300));
             let _ = fs::remove_dir_all(&work);

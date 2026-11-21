@@ -277,7 +277,7 @@ fn run_cached(done: &Path, files: &[PathBuf], into: &Path, args: impl FnOnce(&mu
     for file in files {
         fs::copy(file, into.join(file.file_name().expect("a file name"))).map_err(|e| e.to_string())?;
     }
-    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+    let mut command = crate::kicad_cli::command();
     args(&mut command);
     let result = run_with_timeout(command);
     fs::write(done, result.as_ref().err().map_or("", String::as_str)).map_err(|e| e.to_string())?;

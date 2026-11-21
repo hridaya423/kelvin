@@ -10,10 +10,11 @@ use serde_json::Value;
 
 use super::archiver::Report;
 use super::backup::sha256_hex;
-use super::env_vars::{Environment, versioned_env_var_name};
+use super::env_vars::{Environment, stock_data_dir, versioned_env_var_name};
 use super::pcm_data::{Contact, InstallationEntry, Package, PackageRuntime, PackageVersion, Repository, VersionStatus, dump};
 use super::platform::user_document_path;
 use super::zip;
+use crate::json_schema::JsonSchemaValidator;
 
 pub const PACKAGE_DIRECTORIES: [&str; 8] = ["plugins", "footprints", "3dmodels", "symbols", "resources", "colors", "templates", "scripts"];
 
@@ -187,6 +188,17 @@ pub fn user_cache_path() -> Option<PathBuf> {
     Some(base.join("kicad").join("10.0"))
 }
 
+pub fn validate_json(json: &Value, schema_version: i32, uri: &str) -> Result<(), String> {
+    let name = if schema_version >= 2 { "pcm.v2.schema.json" } else { "pcm.v1.schema.json" };
+    let path = stock_data_dir().map(|dir| dir.join("schemas").join(name)).ok_or_else(|| format!("schema file '{name}' not found"))?;
+    let validator = JsonSchemaValidator::from_file(&path).map_err(|error| error.to_string())?;
+    let errors = validator.validate(json, uri).map_err(|error| error.to_string())?;
+    match errors.first() {
+        Some(first) => Err(format!("At {}, value:\n{}\n{}\n", first.pointer, first.instance, first.message)),
+        None => Ok(()),
+    }
+}
+
 pub fn third_party_path(environment: &Environment) -> Option<PathBuf> {
     match environment.get(&versioned_env_var_name("3RD_PARTY")) {
         Some(dir) => Some(PathBuf::from(dir)),
@@ -300,17 +312,19 @@ impl ContentManager {
         let bytes = download(url, 20480)?;
         let js: Value = serde_json::from_slice(&bytes).map_err(|e| PcmError::Parse(e.to_string()))?;
         let schema_version = js.get("schema_version").and_then(Value::as_i64).unwrap_or(1) as i32;
+        validate_json(&js, schema_version, "#/definitions/Repository").map_err(PcmError::Parse)?;
         let mut repository: Repository = serde_json::from_value(js).map_err(|e| PcmError::Parse(e.to_string()))?;
         repository.schema_version = schema_version;
         Ok(repository)
     }
 
-    fn fetch_packages(url: &str, hash: Option<&str>) -> Result<Vec<Package>, PcmError> {
+    fn fetch_packages(url: &str, hash: Option<&str>, schema_version: i32) -> Result<Vec<Package>, PcmError> {
         let bytes = download(url, DEFAULT_DOWNLOAD_MEM_LIMIT)?;
         if hash.is_some_and(|h| h != sha256_hex(&bytes)) {
             return Err(PcmError::HashMismatch("Packages hash doesn't match. Repository may be corrupted.".into()));
         }
         let js: Value = serde_json::from_slice(&bytes).map_err(|e| PcmError::Parse(e.to_string()))?;
+        validate_json(&js, schema_version, "#/definitions/PackageArray").map_err(|e| PcmError::Parse(format!("Unable to parse packages metadata:\n\n{e}")))?;
         serde_json::from_value(js.get("packages").cloned().unwrap_or(Value::Null)).map_err(|e| PcmError::Parse(format!("Unable to parse packages metadata:\n\n{e}")))
     }
 
@@ -339,7 +353,7 @@ impl ContentManager {
                 saved
             }
             None => {
-                current.package_list = Self::fetch_packages(&current.packages.url, current.packages.sha256.as_deref())?;
+                current.package_list = Self::fetch_packages(&current.packages.url, current.packages.sha256.as_deref(), current.schema_version)?;
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::fs::write(&repo_cache, format!("{}\n", dump(&current)));
                 let _ = std::fs::write(&packages_cache, format!("{}\n", dump(&serde_json::json!({ "packages": current.package_list }))));
@@ -594,7 +608,9 @@ impl ContentManager {
             .find(|e| e.name == "metadata.json")
             .and_then(|e| zip::read(archive, e).ok())
             .ok_or_else(|| PcmError::Metadata("Archive does not contain a valid metadata.json file".into()))?;
-        let mut package: Package = serde_json::from_slice(&metadata).map_err(|e| PcmError::Metadata(format!("Unable to parse package metadata:\n\n{e}")))?;
+        let metadata: Value = serde_json::from_slice(&metadata).map_err(|e| PcmError::Metadata(format!("Unable to parse package metadata:\n\n{e}")))?;
+        validate_json(&metadata, 2, "#").map_err(|e| PcmError::Metadata(format!("Unable to parse package metadata:\n\n{e}")))?;
+        let mut package: Package = serde_json::from_value(metadata).map_err(|e| PcmError::Metadata(format!("Unable to parse package metadata:\n\n{e}")))?;
         prepare_package(&mut package);
         if package.versions.len() != 1 {
             return Err(PcmError::Metadata("Archive metadata must have a single version defined".into()));

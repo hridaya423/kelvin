@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::pcb::footprint::Footprint;
 use crate::project::Project;
 use crate::project::env_vars::{Environment, stock_data_dir};
+use crate::project::pcm_libraries::load_global_tables;
 use crate::project::user_settings_dir;
 use crate::sch::lib_symbol::LibSymbol;
 
@@ -79,6 +80,11 @@ impl LibraryManager {
 
     pub fn reload_tables(&mut self) {
         let mut problems = Vec::new();
+        if let Some(dir) = &self.settings_dir {
+            for (table, error) in load_global_tables(dir, &self.environment) {
+                problems.push(TableProblem { table, message: error.to_string() });
+            }
+        }
         let mut rows = |kind: LibraryKind| {
             let files = TableFiles::find(kind, self.settings_dir.as_deref(), self.stock_dir.as_deref(), self.project_dir.as_deref());
             let (rows, found) = merged_rows(kind, &files, &self.environment);

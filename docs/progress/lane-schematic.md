@@ -699,3 +699,22 @@ Answered at 07:14, and done:
 - `migrate_sim_models` reads the subtype with `GetShownText` (text variables of the symbol and the project resolve first). New tests `sim::tests::test_sim_model_migration` (2).
 - Rule 21 gate on the tree: `cargo xtask comments` 0 forbidden; `cargo te` 2,027 passed, 0 failed, 3 ignored (run twice; the first run overlapped an edit and showed one failure that did not repeat); `cargo ti` and `cargo to` all `ok`; `cargo xtask netlist-compare`: spice 235 equal, 0 different, 6 kicad failed.
 - Ownership (relay 13:06): `Edit Text and Graphic Properties`, `Symbol Fields Table` and `Symbol Properties` belong to lane views; commands that those rows need are written here, not in the rows.
+
+## 2026-11-21 14:05 Plot Schematic
+
+- Open file after plot: argument `pdf_open_after_plot` (PDF only), snapshots `D:/kelvin/snaps/schematic/plot-schematic-open-after.png` (900 px: the form scrolls to the row) and `plot-schematic-open-after-tall.png` (1000 px: the row shows, judged).
+- Plot of unsaved changes: engine `sch::plot::job::run_export_with(job, units, loader)`; the form passes the loaded copy of the design when a document has unsaved changes. The notice "Unsaved changes are not in the plot" is gone.
+- Gate: `cargo test -p kelvin-app --bin kelvin-app plot` 17 passed; whole-tree gate (rule 21) runs before the next tag.
+
+## 2026-11-21 14:50 gates in xtask
+
+- `xtask/src/variants.rs` `read_text` masks design paths in both outputs: `cargo xtask variants` gives `variants: equal 250, different 0, kicad failed 0` (before: 154 equal, 96 different, all paths of the work copy).
+- `xtask/src/sync.rs`: a rebuilt teardrop zone (BOARD_COMMIT::Push) is not a change where parity looks. `cargo xtask sync-compare`: 11 unchanged, 29 changed only where parity does not check, 0 changed where it checks, 0 failed.
+- Relay rulings 13:51 noted: `Netlist generator: options that no corpus netlist shows` takes a hand-made input in `xtask/fixtures` with an oracle from `kicad-cli sch export netlist`; only `OPTION_CUR_SHEET_AS_ROOT` keeps an expectation from the source. Dialog rows without oracle: one app test per listed function, named in the mark.
+
+## 2026-11-21 15:10 Plot tabs closed, dialog marks name their tests
+
+- Plot tabs (`12-programs.md`): each cursor sits on one trace (`SimPick::CursorOn`, Cursors panel rows by signal, Difference for traces of one unit), saved cursor formats carry the axis unit (UpdateUnits), the workbook cursor loop follows KiCad's count formula; Ctrl and Shift select signal rows and a menu measurement covers every selected row (`SIGNALS_GRID_TRICKS::doPopupSelection`). KiCad 10.0.8 has no Add Measurement dialog with a signal picker (`AddMeasurement(const wxString&)` is called by the signal menu and the type-in row), so that item is dropped. Mark set (rule 14, size XL) with one test for each listed function and a `No KiCad oracle: ` sentence. Scene `simulator-cursors` judged (`D:/kelvin/snaps/schematic/simulator-cursors-1x.png`): rows Cursor n / signal / value, Difference row `V(/lowpass) (gain)[2 - 1]`; no fault found.
+- Plot Schematic and Bill of Materials (`11-dialogs.md`): marks name one app test for each listed function (rule 28 d). New in `shell/plot_tests.rs`: output mode, page size and drawing sheet, colour theme / black and white / background, minimum line width, design variant, PDF options (popups, links, metadata). `cargo test -p kelvin-app plot` gives 25 passed. All plot tests share `ONE_PLOT_AT_A_TIME` (the leftover-copy check raced with other plotting tests). Show console window of the BOM dialog: no test, deviation named in the mark.
+- Rule 21 gate at `907091f7`: `cargo xtask comments` 0; `cargo te` 2,054 passed; `cargo ti` 100 passed, 0 failed; `cargo to` 513 passed, 0 failed; `cargo xtask sim-compare` 31 projects equal (546 vectors identical, 0 different), 18 IBIS equal. Tag `ok/schematic` moved to `907091f7`.
+- Drive C: 19.7 GB free at 14:57; I emptied `C:/kelvin-build/tmp-schematic` (10,093 entries, with PowerShell) and pruned 12 stale incremental folders of `target-schematic` (about 3 GB). No build was refused.

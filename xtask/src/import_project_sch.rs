@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use kelvin_engine::core::project::project_op;
 use kelvin_engine::core::Engine;
+use kelvin_engine::import::altium::project_files::altium_project_documents;
 use kelvin_engine::import::pads::common::{detect_pads_file_type, PadsFileKind};
 use serde_json::{json, Value};
 
@@ -78,6 +79,8 @@ fn altium_files(dir: &Path, files: &mut Vec<(&'static str, PathBuf)>) {
         if path.is_dir() {
             altium_files(&path, files);
         } else if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("schdoc")) {
+            files.push(("altium", path));
+        } else if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("prjpcb")) && !altium_project_documents(&path).schematics.is_empty() {
             files.push(("altium", path));
         }
     }
@@ -220,7 +223,8 @@ pub fn run(args: &[&str]) -> ExitCode {
                         Err(error) => problems.push(format!("Kelvin cannot open the open project: {error}")),
                     }
                     let first = into["schematics"][0].as_str().unwrap_or_default();
-                    if Path::new(first).file_name().and_then(|n| n.to_str()) != Some("open.kicad_sch") {
+                    let is_project = input.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("prjpcb"));
+                    if !is_project && Path::new(first).file_name().and_then(|n| n.to_str()) != Some("open.kicad_sch") {
                         problems.push(format!("the root page is {first}, not open.kicad_sch"));
                     }
                 }

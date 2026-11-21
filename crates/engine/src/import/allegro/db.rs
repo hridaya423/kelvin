@@ -20,6 +20,10 @@ impl RawBoard {
         self.key_map.get(&key).map(|index| &self.blocks[*index])
     }
 
+    pub fn db_object_by_key(&self, key: u32) -> Option<&Block> {
+        self.object_by_key(key).filter(|block| counts_as_object(block.block_type))
+    }
+
     pub fn string(&self, key: u32) -> String {
         self.string_table.get(&key).map(|bytes| wx(bytes)).unwrap_or_default()
     }

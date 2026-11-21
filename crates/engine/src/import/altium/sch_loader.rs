@@ -171,7 +171,7 @@ impl<'a> SchLoader<'a> {
     }
 
     pub fn sheet_path_kiids(&self) -> KiidPath {
-        KiidPath(self.sheet_path.iter().map(|frame| frame.uuid).collect())
+        KiidPath(self.sheet_path.iter().map(|frame| frame.uuid).filter(|uuid| *uuid != Kiid::NIL).collect())
     }
 
     pub fn current_sheet_name(&self) -> String {

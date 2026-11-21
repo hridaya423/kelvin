@@ -12,6 +12,7 @@ pub mod http_lib;
 pub mod import;
 pub mod import_gfx;
 pub mod jobs;
+pub mod json_schema;
 pub mod kiid;
 pub mod libeval;
 pub mod library;

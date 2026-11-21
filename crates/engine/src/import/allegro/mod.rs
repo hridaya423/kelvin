@@ -8,6 +8,7 @@ mod db;
 mod footprints;
 mod header;
 mod layers;
+mod net_classes;
 mod pads;
 mod shapes;
 mod stream;
@@ -16,11 +17,13 @@ mod tracks;
 mod walker;
 mod zones;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
+use crate::pcb::net_settings::NetSettings;
 
 use builder::Builder;
 
@@ -41,7 +44,12 @@ pub fn can_read_board(path: &Path) -> bool {
 }
 
 pub fn load_board_from_data(data: &[u8], board: &mut Board, log: &mut WxLog) -> Result<(), String> {
+    load_board_with_net_settings(data, board, log).map(|_| ())
+}
+
+pub fn load_board_with_net_settings(data: &[u8], board: &mut Board, log: &mut WxLog) -> Result<NetSettings, String> {
     let raw = db::parse(data)?;
+    let mut net_settings = NetSettings::default();
     let mut builder = Builder::new(&raw, board, log)?;
     builder.cache_font_defs();
     builder.setup_layers();
@@ -52,9 +60,14 @@ pub fn load_board_from_data(data: &[u8], board: &mut Board, log: &mut WxLog) -> 
     builder.create_zones();
     builder.create_tables();
     builder.apply_zone_fills();
+    let mut net_classes = BTreeMap::new();
+    builder.apply_constraint_sets(&mut net_settings, &mut net_classes)?;
+    builder.apply_net_constraints(&mut net_settings, &mut net_classes)?;
+    builder.apply_match_groups(&mut net_settings, &mut net_classes);
     builder.create_footprints()?;
     builder.enable_pad_teardrops();
-    Ok(())
+    board.legacy.design_settings_loaded = true;
+    Ok(net_settings)
 }
 
 pub fn load_board_file(path: &Path, log: &mut WxLog) -> Result<Board, String> {

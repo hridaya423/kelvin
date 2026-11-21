@@ -29,7 +29,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::queries::QueryDef;
 use super::sch_edit::Work;
-use super::{CommandError, Engine, design_block, pcb_clipboard, sch_annotate, sch_change_symbols, sch_create, sch_item};
+use super::{CommandError, Engine, design_block, footprint_edit, pcb_clipboard, sch_annotate, sch_change_symbols, sch_create, sch_item};
 
 const PAGE: ArgDef = ArgDef::new(
     "page",
@@ -61,7 +61,7 @@ pub(super) const CLIPBOARD_COPY: QueryDef = QueryDef {
 pub(super) const CLIPBOARD_PASTE: CommandDef = CommandDef {
     name: "clipboard.paste",
     title: "Paste",
-    description: "Pastes clipboard text onto a schematic document as KiCad's Paste and Paste Special do. Text that does \
+    description: "Pastes clipboard text onto a schematic document as KiCad's Paste and Paste Special do (a board document or an open library footprint takes the items of a board or footprint clipboard instead). Text that does \
                   not read as schematic items becomes one text item at the origin. Each symbol gets an instance on \
                   every sheet that shows the document: `unique` annotates the new symbols so that no reference is \
                   used twice, `keep` keeps their references, and `remove` leaves them unannotated, while power \
@@ -172,7 +172,12 @@ fn copy_text(design: &Design, ids: &[Kiid], page: Option<&str>) -> Result<(DocId
 
 fn clipboard_copy(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     if let Some(&first) = args.ids("ids").first()
-        && engine.design().find_one(first)?.0 == DocId::Board
+        && footprint_edit::child_document(engine.design(), first).is_ok()
+    {
+        return Ok(json!({ "text": footprint_edit::clipboard::copy(engine.design(), args.ids("ids"), args.opt_point("reference"))? }));
+    }
+    if let Some(&first) = args.ids("ids").first()
+        && pcb_clipboard::holds(engine.design(), first)
     {
         return Ok(json!({ "text": pcb_clipboard::copy(engine.design(), args.ids("ids"), args.opt_point("reference"))? }));
     }
@@ -181,6 +186,9 @@ fn clipboard_copy(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 fn clipboard_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if matches!(commit.design().document(args.text("document"))?, DocId::Footprint(_)) {
+        return footprint_edit::clipboard::paste(commit, args);
+    }
     if commit.design().document(args.text("document"))? == DocId::Board {
         return pcb_clipboard::paste(commit, args);
     }

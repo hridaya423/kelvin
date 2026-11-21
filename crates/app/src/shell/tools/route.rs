@@ -209,6 +209,11 @@ pub fn routable(s: &State, ids: &[Kiid]) -> bool {
     tracks >= 1 || vias == 1
 }
 
+fn only_footprints(s: &State, ids: &[Kiid]) -> bool {
+    let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return false };
+    !ids.is_empty() && ids.iter().all(|id| board.footprints.iter().any(|footprint| footprint.uuid == *id))
+}
+
 fn break_target(s: &State) -> Option<Kiid> {
     let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b)?;
     let plain = |id: Kiid| matches!(board.tracks.iter().find(|t| t.uuid() == id), Some(BoardTrack::Track(_)));
@@ -297,7 +302,9 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
         }
     }
     let ids: Vec<Kiid> = s.selected.iter().copied().collect();
-    let started = routable(s, &ids) && {
+    let shown = s.shown_selection();
+    let ids = if only_footprints(s, &shown) && !routable(s, &ids) { shown } else { ids };
+    let started = (routable(s, &ids) || only_footprints(s, &ids)) && {
         s.tools.select.cancel();
         s.tools.active = Some(Active::Route(Route { dragging: true, free_angle, ..Route::default() }));
         moved(s, point, Mods::default());
@@ -358,6 +365,7 @@ pub fn scene(s: &mut State, kind: &str) {
         "selected" => scene_selected(s),
         "pair" => scene_pair(s, &layer, mode),
         "drag" | "drag-free" => scene_drag(s, kind == "drag-free", mode),
+        "drag-footprint" => scene_drag_footprint(s, &layer, mode),
         _ => {
             let pairs = scene_pairs(s, kind == "highlight");
             let chosen = if kind == "shove" { pairs.iter().position(|&(a, b)| scene_shoves(s, a, b, &layer)) } else { Some(0).filter(|_| !pairs.is_empty()) };
@@ -435,6 +443,23 @@ fn scene_drag(s: &mut State, free_angle: bool, mode: &str) {
     };
     if step(s, "route.drag", json!({ "at": [at.x, at.y], "items": [id.to_string()], "layer": layer, "free_angle": free_angle, "mode": mode })) {
         step(s, "route.move", json!({ "at": [to.x, to.y] }));
+    }
+}
+
+fn scene_drag_footprint(s: &mut State, layer: &str, mode: &str) {
+    let Some((id, at)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| {
+        board.footprints.iter().find_map(|footprint| {
+            let joined = footprint.pads.iter().any(|pad| {
+                board.tracks.iter().any(|t| matches!(t, BoardTrack::Track(t) if t.start == pad.pos || t.end == pad.pos))
+            });
+            joined.then_some((footprint.uuid, footprint.pos))
+        })
+    }) else {
+        return;
+    };
+    s.set_selection(std::iter::once(id).collect());
+    if step(s, "route.drag", json!({ "at": [at.x, at.y], "items": [id.to_string()], "layer": layer, "free_angle": false, "mode": mode })) {
+        step(s, "route.move", json!({ "at": [at.x + 2_000_000, at.y + 1_500_000] }));
     }
 }
 

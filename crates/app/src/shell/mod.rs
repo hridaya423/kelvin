@@ -59,11 +59,17 @@ mod clipboard_tests;
 #[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
+mod footprint_clipboard_tests;
+#[cfg(test)]
 mod footprint_draw_tests;
 #[cfg(test)]
 mod models_panel_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
+#[cfg(test)]
+mod footprint_properties_tests;
+#[cfg(test)]
+mod route_drag_tests;
 mod design_blocks;
 mod board_strip;
 mod sheet_pin;
@@ -1917,6 +1923,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.open_library_footprint("footprints:TO-92".into(), true);
         s.run(Action::FootprintProperties);
     }),
+    ("footprint-properties-layers", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.run(Action::FootprintProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.toggle("custom_stackup", true);
+            form.choose("copper_layers", "4");
+            form.fill("user_layers", "User.1, User.2");
+            form.fill("private_layers", "Dwgs.User");
+        }
+        palette::form::check(s);
+    }),
     ("footprint-checker", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
@@ -1991,6 +2009,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("layer-pair-inner", |s| tools::pair_scene(s, "inner")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
+    ("route-drag-footprint", |s| tools::route_scene(s, "drag-footprint")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
     ("draw-line", |s| tools::draw_scene(s, "line", "started")),
     ("draw-line-commit", |s| tools::draw_scene(s, "line", "commit")),

@@ -4,6 +4,7 @@
 
 mod anchor;
 mod check;
+pub(super) mod clipboard;
 mod export;
 mod export_file;
 #[cfg(test)]
@@ -151,7 +152,7 @@ pub(super) fn footprint_document(design: &Design, name: &str) -> Result<DocId, C
     }
 }
 
-fn child_document(design: &Design, id: Kiid) -> Result<DocId, CommandError> {
+pub(super) fn child_document(design: &Design, id: Kiid) -> Result<DocId, CommandError> {
     let mut found = design.documents().into_iter().filter(|doc| {
         matches!(doc, DocId::Footprint(_)) && super::pcb_item::ids(BoardRef::Footprint(design.footprint(*doc))).contains(&id)
     });

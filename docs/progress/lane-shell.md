@@ -13,6 +13,13 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 14:20 Track & Via footer, Tool framework gates (orders of 13:34 and 14:07)
+
+- Footer of `Track & Via Properties`: "No changes." until a field differs, then the count of items that OK changes. Cause: `set_track_via_properties` recorded every selected item (as KiCad's commit does). `Commit::record_changes_only` (new, set by this command only) makes `modify` record an item only when its value differs. A general change in the preview diff failed the pinned test `annotation_records_every_symbol_as_kicad_and_counts_the_changed_ones`, so I reverted it. Tests: app `the_footer_says_no_changes_until_a_field_differs_and_then_counts_only_the_items_ok_changes` (replaces the test of the selected-items count), engine `a_preview_lists_an_item_as_modified_only_when_its_value_differs_from_before`. The row keeps the mark of rule 14.
+- Merged `dev` at the start of this slice (no conflict).
+- Gates for this slice and the Tool framework slice (14:05 report): `cargo te` 2,058 passed, 3 ignored; `cargo ti` all ok; `cargo to` ok (kelvin-app 412 passed); `cargo xtask comments` 0 forbidden; `cargo xtask parity 2026-11-21` ran. No scene changed.
+- Cause and criterion again, for the relay (13:57 item 4): `Application settings JSON` (L): the input corpus has no legacy settings files (migrations, item 1); criterion: one legacy file per settings class and version, written by an older `kicad-cli`, or a waiver of item 1. `Common settings` (L): item 4, icon scaling for fonts, is GTK only and has no effect on Windows and macOS; criterion: the row closes with that item marked not applicable on this platform.
+
 ### 2026-11-21 14:05 Tool framework: three of five items closed
 
 - `ToolEvent` (`Primary`, `Secondary`, `Moved`, `Key`, `Cancel`) and `tools::dispatch` are the single dispatcher of the tool stack; the canvas and shell entry points (`primary`, `secondary`, `moved`, `cancel`, `on_key`) each build one event. Rust form of coroutines (a state machine per tool) is written in `docs/progress/app-tools.md`.

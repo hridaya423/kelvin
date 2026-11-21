@@ -163,19 +163,27 @@ fn the_edit_layer_choice_shows_the_names_of_the_boards_own_layers() {
     assert_eq!(via.expect("the via").padstack.copper_layer(B_CU).shape.size.x, 900_000, "the diameter went to the renamed layer");
 }
 
-#[test]
-fn a_dialog_that_opens_and_closes_with_ok_changes_only_the_selected_items() {
+fn modified(s: &State) -> Vec<String> {
     use crate::shell::palette::form::Outcome;
+    let Outcome::Preview(diff) = &s.palette.form.as_ref().unwrap().outcome else { panic!("the dialog previews") };
+    assert_eq!((diff.added.len(), diff.removed.len()), (0, 0));
+    let mut ids: Vec<String> = diff.modified.iter().map(|change| change.id.clone()).collect();
+    ids.sort_unstable();
+    ids
+}
+
+#[test]
+fn the_footer_says_no_changes_until_a_field_differs_and_then_counts_only_the_items_ok_changes() {
     let Some(mut s) = board() else { return };
     for (tracks, vias) in [(1, 0), (0, 1), (2, 1)] {
         scene(&mut s, tracks, vias);
-        let selected: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
-        let form = s.palette.form.as_ref().unwrap();
-        let Outcome::Preview(diff) = &form.outcome else { panic!("the dialog previews: {tracks} tracks and {vias} vias") };
-        let mut changed: Vec<&str> = diff.modified.iter().map(|change| change.id.as_str()).collect();
-        changed.sort_unstable();
-        let mut want: Vec<&str> = selected.iter().map(String::as_str).collect();
-        want.sort_unstable();
-        assert_eq!((changed, diff.added.len(), diff.removed.len()), (want, 0, 0), "{tracks} tracks and {vias} vias: OK changes the selection and nothing else");
+        assert!(modified(&s).is_empty(), "{tracks} tracks and {vias} vias: nothing edited, nothing changes");
     }
+    scene(&mut s, 2, 1);
+    let mut tracks: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
+    fill(&mut s, "width", "0.77");
+    let changed = modified(&s);
+    assert!(!changed.is_empty(), "the width reaches the tracks only: {changed:?}");
+    tracks.sort_unstable();
+    assert!(changed.iter().all(|id| tracks.contains(id)), "only selected items change: {changed:?}");
 }

@@ -147,6 +147,7 @@ pub struct Commit<'a> {
     teardrop_anchors: Option<std::collections::BTreeMap<Kiid, crate::pcb::teardrop::ZoneAnchors>>,
     track_links: std::collections::BTreeMap<Kiid, std::collections::BTreeSet<Kiid>>,
     skip_teardrops: bool,
+    records_changes_only: bool,
     autoplace_hooks: super::ar_autoplacer::AutoplaceHooks,
 }
 
@@ -159,7 +160,7 @@ pub(super) struct Finished {
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false, autoplace_hooks: Default::default() }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false, records_changes_only: false, autoplace_hooks: Default::default() }
     }
 
     pub(super) fn with_autoplace_hooks(mut self, hooks: super::ar_autoplacer::AutoplaceHooks) -> Commit<'a> {
@@ -178,6 +179,10 @@ impl<'a> Commit<'a> {
 
     pub(super) fn skip_teardrops(&mut self) {
         self.skip_teardrops = true;
+    }
+
+    pub(super) fn record_changes_only(&mut self) {
+        self.records_changes_only = true;
     }
 
     pub(super) fn skips_teardrops(&self) -> bool {
@@ -335,7 +340,7 @@ impl<'a> Commit<'a> {
     }
 
     pub fn modify(&mut self, doc: DocId, id: Kiid, change: impl FnOnce(&mut Item)) -> Result<(), CommandError> {
-        self.modify_with(doc, id, false, change)
+        self.modify_with(doc, id, self.records_changes_only, change)
     }
 
     pub fn modify_changed(&mut self, doc: DocId, id: Kiid, change: impl FnOnce(&mut Item)) -> Result<(), CommandError> {

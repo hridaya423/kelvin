@@ -1416,7 +1416,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(crate::preferences::picker_overlay(s))
+        .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2109,14 +2109,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
-    ("3d-copy-image", |s| turned_3d(s, &[Action::V3dCopyToClipboard])),
     ("3d-hover-model", |s| {
         turned_3d(s, &[]);
-        s.viewer3d.scene_aim = Some(false);
+        s.viewer3d.scene_aim = Some((false, "C1"));
     }),
     ("3d-selected-model", |s| {
         turned_3d(s, &[]);
-        s.viewer3d.scene_aim = Some(true);
+        s.viewer3d.scene_aim = Some((true, "C2"));
     }),
     ("3d-raytraced-top", |s| {
         s.run(Action::View3d);

@@ -115,11 +115,12 @@ fn swatch_key((page, index): (usize, usize)) -> String {
     format!("preferences-swatch-{page}-{index}")
 }
 
-pub fn picker_overlay(s: &State) -> Option<El> {
+pub fn picker_overlay(s: &State, window: [f32; 2]) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
     let Host::Preference(..) = picker.host else { return None };
     s.preferences.as_ref()?;
-    Some(el().key("preferences-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme.c)))
+    let inset = (window[0] - WIDTH.min(window[0] - 2.0 * space::EDGE)) / 2.0 + 16.0;
+    Some(row().key("preferences-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_end().pr(inset).modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme.c)))
 }
 
 fn found(p: &Preferences, c: &Colors, hits: &[(usize, usize)]) -> Vec<El> {

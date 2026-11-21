@@ -11,6 +11,7 @@ const JPEG_QUALITY: u8 = 90;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Request {
+    Dialog,
     File([u32; 2]),
     Clipboard,
 }
@@ -55,6 +56,10 @@ impl State {
         }
         let Some(request) = self.viewer3d.export.take() else { return false };
         let wanted = match request {
+            Request::Dialog => {
+                self.open_export_dialog();
+                return true;
+            }
             Request::File(size) => Some(size),
             Request::Clipboard => None,
         };
@@ -66,6 +71,7 @@ impl State {
             }
         };
         match request {
+            Request::Dialog => unreachable!("the dialog request returns before the capture"),
             Request::Clipboard => {
                 match ClipboardImage::from_png(encode_png(&rgba, (size[0], size[1]))) {
                     Some(image) => {

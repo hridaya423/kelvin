@@ -13,6 +13,7 @@ pub use courtyard::scene as courtyard_scene;
 pub use courtyard::conflicting_pair;
 mod draw;
 mod drill_origin;
+mod inline_drag;
 mod draw_dimension;
 mod draw_marks;
 mod draw_import;
@@ -159,14 +160,27 @@ pub enum ToolEvent {
 }
 
 pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
-    match event {
-        ToolEvent::Primary(d) => on_primary(s, &d, tx),
-        ToolEvent::Secondary(e) => on_secondary(s, e, tx),
-        ToolEvent::Moved(point) => on_moved(s, point, tx),
-        ToolEvent::Key(ev) => return on_tool_key(s, &ev, tx),
-        ToolEvent::Cancel => on_cancel(s),
-    }
-    true
+    let handled = match event {
+        ToolEvent::Primary(d) => {
+            on_primary(s, &d, tx);
+            true
+        }
+        ToolEvent::Secondary(e) => {
+            on_secondary(s, e, tx);
+            true
+        }
+        ToolEvent::Moved(point) => {
+            on_moved(s, point, tx);
+            true
+        }
+        ToolEvent::Key(ev) => on_tool_key(s, &ev, tx),
+        ToolEvent::Cancel => {
+            on_cancel(s);
+            true
+        }
+    };
+    inline_drag::sync_block(s);
+    handled
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
@@ -354,6 +368,14 @@ pub fn drill_origin_click(s: &mut State, at: V2) {
 
 pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
     pick::start(s, item, x, y, then);
+}
+
+#[cfg(test)]
+pub fn dynamic_ratsnest_lines(s: &State) -> usize {
+    match &s.tools.active {
+        Some(Active::Route(r)) => r.dynamic_ratsnest_lines(),
+        _ => 0,
+    }
 }
 
 #[cfg(test)]

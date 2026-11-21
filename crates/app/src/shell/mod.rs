@@ -77,6 +77,8 @@ mod drill_origin_tests;
 #[cfg(test)]
 mod unconnected_tests;
 #[cfg(test)]
+mod inline_drag_tests;
+#[cfg(test)]
 mod placed_item_tests;
 #[cfg(test)]
 mod footprint_clipboard_tests;

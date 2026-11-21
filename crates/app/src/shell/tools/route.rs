@@ -88,10 +88,20 @@ pub struct Route {
     corner_mode: String,
     drag_footprints: Vec<Kiid>,
     drag_origin: V2,
+    dynamic_ratsnest: Vec<[V2; 2]>,
     pub(super) shades: Vec<Vec<V2>>,
 }
 
 impl Route {
+    #[cfg(test)]
+    pub fn dynamic_ratsnest_lines(&self) -> usize {
+        self.dynamic_ratsnest.len()
+    }
+
+    pub fn drag_footprints(&self) -> &[Kiid] {
+        &self.drag_footprints
+    }
+
     pub fn routing(&self) -> bool {
         self.routing
     }
@@ -279,7 +289,7 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
     }
     let hover = s.shown_selection().is_empty();
     if hover {
-        super::select::select_point_where(s, point, super::select::Modifiers::default(), super::edit::drag_candidate);
+        super::select::select_point_trimmed(s, point, super::select::Modifiers::default(), super::edit::drag_candidate, super::inline_drag::neighboring_segment);
         if s.tools.select.clarify.is_some() {
             return false;
         }
@@ -298,11 +308,13 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
                 let items: Vec<String> = ids.iter().map(Kiid::to_string).collect();
                 let mode = s.tools.router_mode.name();
                 let footprints = if only_footprints(s, &ids) { ids.clone() } else { Vec::new() };
+                let warp = s.ui.common.input_warp_mouse_on_move;
+                let anchor = footprints.first().filter(|_| warp && footprints.len() == 1).and_then(|id| s.engine.as_ref()?.design().pcb().footprints.iter().find(|f| f.uuid == *id)).map(|f| f.pos);
                 if let Some(r) = route(s) {
                     r.drag_footprints = footprints;
-                    r.drag_origin = at;
+                    r.drag_origin = anchor.unwrap_or(at);
                 }
-                step(s, "route.drag", json!({ "at": self::at(s, at), "items": items, "layer": layer, "free_angle": free_angle, "mode": mode }))
+                step(s, "route.drag", json!({ "at": self::at(s, at), "items": items, "layer": layer, "free_angle": free_angle, "mode": mode, "warp_cursor": warp }))
             }
             _ => false,
         }
@@ -319,6 +331,7 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
     if let Some(r) = route(s) {
         r.moved = false;
     }
+    super::inline_drag::sync_block(s);
     true
 }
 
@@ -774,8 +787,10 @@ fn refresh_shades(s: &mut State, cursor: V2) {
     }
     let (from, to) = (editor(s).mirror(s, r.drag_origin), editor(s).mirror(s, cursor));
     let shades = super::courtyard::shades(s, &r.drag_footprints, (i64::from(to.x) - i64::from(from.x), i64::from(to.y) - i64::from(from.y)), false);
+    let ratsnest = super::inline_drag::lines(s);
     let Some(Active::Route(r)) = &mut s.tools.active else { return };
     r.shades = shades;
+    r.dynamic_ratsnest = ratsnest;
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -850,6 +865,7 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     let scale = super::canvas(s).points_per_nm as f32;
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
     let mut out = super::courtyard::overlay(s, &r.shades);
+    out.extend(super::inline_drag::overlay(s, &r.dynamic_ratsnest));
     if let Some((_, Some(anchor))) = r.cursor {
         out.push(grid::marker(s, anchor));
     }

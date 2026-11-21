@@ -40,6 +40,7 @@ pub struct Pcb {
     ratsnest: LayerId,
     ratsnest_shapes: Vec<Handle>,
     hidden_nets: HashSet<i32>,
+    blocked: HashSet<Kiid>,
     edges: Vec<Edge>,
     rules: Rules,
     local: Local,
@@ -95,6 +96,7 @@ impl Pcb {
             ratsnest,
             ratsnest_shapes: Vec::new(),
             hidden_nets: HashSet::new(),
+            blocked: HashSet::new(),
             edges: Vec::new(),
             rules: Rules { global: true, ..Rules::default() },
             local: Local::new(true),
@@ -188,7 +190,14 @@ impl Pcb {
             scene.remove(handle);
         }
         let side = self.side();
-        let lines = ratsnest::segments(self.rules, &self.edges, &self.hidden_nets, &self.local, self.visible_copper());
+        let unblocked: Vec<Edge>;
+        let edges: &[Edge] = if self.blocked.is_empty() {
+            &self.edges
+        } else {
+            unblocked = self.edges.iter().filter(|e| !self.blocked.contains(&e.source_item) && !self.blocked.contains(&e.target_item)).cloned().collect();
+            &unblocked
+        };
+        let lines = ratsnest::segments(self.rules, edges, &self.hidden_nets, &self.local, self.visible_copper());
         self.ratsnest_shapes = lines.into_iter().map(|[a, b]| scene.insert(self.ratsnest, &Shape::Hairline { a: side(a), b: side(b) })).collect();
     }
 
@@ -229,6 +238,13 @@ impl Pcb {
     pub fn end_local_ratsnest(&mut self, scene: &mut Scene) {
         self.local.reset(self.rules.global);
         self.draw_ratsnest(scene);
+    }
+
+    pub fn block_ratsnest(&mut self, scene: &mut Scene, items: HashSet<Kiid>) {
+        if items != self.blocked {
+            self.blocked = items;
+            self.draw_ratsnest(scene);
+        }
     }
 
     pub fn hide_nets(&mut self, scene: &mut Scene, codes: HashSet<i32>) {

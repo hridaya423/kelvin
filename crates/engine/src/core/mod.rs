@@ -28,6 +28,7 @@ mod pcb_filter_selection;
 mod pcb_select;
 mod pcb_select_point;
 mod pcb_select_unconnected;
+mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
 mod pcb_origin;
@@ -225,6 +226,10 @@ mod pcb_image_tests;
 mod pcb_import_graphics_tests;
 #[cfg(test)]
 mod pcb_table_cells_tests;
+#[cfg(test)]
+mod pcb_unroute_tests;
+#[cfg(test)]
+mod pcb_group_members_tests;
 #[cfg(test)]
 mod pcb_table_edit_tests;
 #[cfg(test)]

@@ -74,6 +74,32 @@ pub fn teardrop_anchors(board: &Board, connectivity: &ConnectivityData) -> BTree
     anchors
 }
 
+pub fn track_links(board: &Board, connectivity: &ConnectivityData) -> BTreeMap<Kiid, BTreeSet<Kiid>> {
+    let mut links = BTreeMap::new();
+    let wanted = board.footprints.iter().flat_map(|footprint| &footprint.pads).any(|pad| pad.teardrop.enabled)
+        || board.tracks.iter().any(|track| matches!(track, BoardTrack::Via(via) if via.teardrop.enabled));
+    if !wanted {
+        return links;
+    }
+    for (index, track) in board.tracks.iter().enumerate() {
+        let BoardTrack::Track(track) = track else { continue };
+        let (pads, vias) = connectivity.connected_pads_and_vias(ItemRef::Track(index as u32));
+        let mut found = BTreeSet::new();
+        for pad in pads {
+            if let ItemRef::Pad { footprint, pad } = pad {
+                found.insert(board.footprints[footprint as usize].pads[pad as usize].uuid);
+            }
+        }
+        for via in vias {
+            if let ItemRef::Track(via) = via {
+                found.insert(track_uuid(board, via));
+            }
+        }
+        links.insert(track.uuid, found);
+    }
+    links
+}
+
 pub fn update_teardrops_after_edit(board: &mut Board, rules: &FillRules, anchors: &BTreeMap<Kiid, ZoneAnchors>, mut edit: TeardropEdit) {
     if board.legacy_teardrops {
         return;

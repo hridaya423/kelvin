@@ -185,6 +185,7 @@ pub fn activate(s: &mut State, path: &Path) {
         FileKind::SexprSchematic | FileKind::LegacySchematic if own => show(s, Action::ViewSchematic),
         FileKind::SexprPcb | FileKind::LegacyPcb if own => show(s, Action::ViewBoard),
         FileKind::SexprSchematic | FileKind::SexprPcb => super::open(s, &path, false),
+        FileKind::JobsetFile => super::jobset::open(s, &path),
         _ => launch(&path),
     }
 }

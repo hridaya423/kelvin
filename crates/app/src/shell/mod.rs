@@ -1,10 +1,15 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod board_files;
+mod netlist;
+mod fab_board;
 mod export_3d;
 mod bom;
 mod import;
+mod job_run;
 mod plot;
+mod plot_board;
 mod agent;
 mod attach;
 mod checks;
@@ -995,9 +1000,12 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::GenerateDrill | Action::GeneratePosition => self.fab_board(a),
+            Action::ExportIpc2581 | Action::ExportOdb => self.board_files(a),
             Action::ExportStep => self.export_3d_model(),
             Action::Plot => self.plot(),
             Action::GenerateBom => self.generate_bom(),
+            Action::ExportNetlist => self.export_netlist(),
             Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
@@ -1295,7 +1303,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
-    let asked = crate::project_manager::poll(s, now, tx);
+    let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s);
     let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
@@ -1621,7 +1629,7 @@ fn fill_dialog(s: &mut State, action: Action, typed: &[(&str, &str)], switched: 
             match &mut field.input {
                 palette::form::Input::Toggle(on) => *on = Some(true),
                 palette::form::Input::Choice(index) => *index = Some(1),
-                palette::form::Input::Text(_) => {}
+                palette::form::Input::Text(_) | palette::form::Input::Many(_) => {}
             }
             let dialog = form.dialog.expect("a dialog form");
             (dialog.changed)(form, name);
@@ -2120,6 +2128,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-tree-rename", |s| crate::project_manager::scene(s, "tree-rename")),
     ("manager-tree-folder", |s| crate::project_manager::scene(s, "tree-folder")),
     ("manager-tree-select", |s| crate::project_manager::scene(s, "tree-select")),
+    ("manager-jobset", |s| crate::project_manager::scene(s, "jobset")),
     ("manager-tree-jobs", |s| crate::project_manager::scene(s, "tree-jobs")),
     ("manager-tree-editor", |s| crate::project_manager::scene(s, "tree-editor")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),
@@ -2436,6 +2445,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-search", crate::preferences::scenes::search),
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
+    ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
+    ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-plugins", crate::preferences::scenes::plugins),
     ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
     ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),
@@ -2447,6 +2458,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-libraries-error", crate::library_tables::scenes::error),
     ("symbol-libraries-bad-row", crate::library_tables::scenes::bad_row),
     ("symbol-libraries-migrate", crate::library_tables::scenes::migrate),
+    ("footprint-library-options", crate::library_tables::scenes::options),
     ("symbol-libraries-filter", crate::library_tables::scenes::filter),
     ("footprint-libraries", crate::library_tables::scenes::footprints),
     ("configure-paths", crate::configure_paths::scenes::open),
@@ -2491,12 +2503,21 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-none", crate::fields_table::scenes::none),
     ("plot-schematic", plot::scenes::open),
     ("plot-schematic-current", plot::scenes::current),
+    ("plot-board", plot_board::scenes::open),
+    ("plot-board-pdf", plot_board::scenes::pdf),
+    ("plot-board-none", plot_board::scenes::none),
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
     ("import-non-kicad-unsupported", import::scenes::unsupported),
     ("import-non-kicad-report", import::scenes::report),
     ("import-non-kicad-done", import::scenes::done),
+    ("drill-files", fab_board::scenes::drill),
+    ("drill-files-gerber", fab_board::scenes::drill_gerber),
+    ("placement-files", fab_board::scenes::position),
+    ("export-ipc2581", board_files::scenes::ipc2581),
+    ("export-odb", board_files::scenes::odb),
+    ("export-netlist", netlist::scenes::open),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-3d-model", export_3d::scenes::open),

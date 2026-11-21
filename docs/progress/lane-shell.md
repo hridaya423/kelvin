@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 Library tables: options editor and nested tables
+
+- Rows Fp lib table and Sym lib table are `done` (Migrate Libraries, options editor, nested tables; decisions in the row notes: one selected row, footer message instead of the HTML report).
+- Options editor `library_tables/options.rs`, test `the_options_editor_lists_the_choices_of_the_format_and_ok_writes_the_row_options`, snapshot `C:/kelvin-build/tmp-shell/fp-options.png` judged. Nested tables: `sides` is a list now; Open Table adds a tab; test `a_nested_table_row_opens_as_a_tab_and_ok_writes_the_nested_table`. The toolbar with Open Table and Edit Options fits at 1240 px (`C:/kelvin-build/tmp-shell/fp-tables.png`).
+- Surprise in KiCad 10.0.8 (`common/dialogs/dialog_plugin_options.cpp`, `TransferDataToWindow`): `row` is never incremented in the loop over `props`, so with two or more options all values go to row 0 and only the last shows; OK then writes back only that one. Kelvin puts each option in its own row. Not copied.
+- Gates: `cargo te` 1,790 passed, `cargo test -p kelvin-app` 282 passed, `cargo ti` passed, `cargo xtask comments` 0 forbidden.
+
 ### 2026-11-21 Project tree file watcher
 
 - Rule 24: `git grep` for `watch` in `crates/app/src/project_manager` on dev: no hit.

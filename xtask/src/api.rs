@@ -20,7 +20,6 @@ use kelvin_api::nng::{RequestClient, RequestServer};
 use kelvin_api::pcb::{drawing_type, ItemRef};
 use kelvin_api::server::ApiServer;
 use kelvin_api::utils::{pack_any, pack_vector2, unpack_any};
-use kelvin_engine::core::design::DocId;
 use kelvin_engine::core::Engine;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;

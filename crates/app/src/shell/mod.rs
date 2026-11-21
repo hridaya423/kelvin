@@ -1110,6 +1110,7 @@ impl State {
             Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
             Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
+            Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
@@ -1672,6 +1673,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
+    ("assign-netclass", crate::dialogs::sch::assign_netclass::scene),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
     ("find-replace", |s| sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43"), ("replace", "BAT54")], &[])),
@@ -1930,11 +1932,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::SchShowErcWarnings);
         s.run(Action::RunErc);
     }),
-    ("sheet-sim-marked", |s| s.set_view(View::Schematic)),
-    ("sheet-sim-unmarked", |s| {
-        s.set_view(View::Schematic);
-        s.run(Action::SchMarkSimExclusions);
-    }),
+    ("sheet-sim-marked", |s| sheets::sim_exclusion_scene(s, true)),
+    ("sheet-sim-unmarked", |s| sheets::sim_exclusion_scene(s, false)),
     ("sheet-hidden", |s| {
         s.set_view(View::Schematic);
         s.run(Action::SchShowHiddenPins);

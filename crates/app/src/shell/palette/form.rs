@@ -81,6 +81,7 @@ pub struct Form {
     pub table: Option<Box<TableDraft>>,
     pub creating: Option<Box<Creating>>,
     pub messages: Vec<(String, String)>,
+    pub pool: Vec<String>,
     pub filter: usize,
     pub changed: Option<usize>,
     pub cursor: Option<usize>,
@@ -351,6 +352,7 @@ impl Form {
             table: None,
             creating: None,
             messages: Vec::new(),
+            pool: Vec::new(),
             filter: 0,
             changed: None,
             cursor: None,
@@ -467,7 +469,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None })
     }
 
     pub fn values(&self) -> Values {
@@ -1031,6 +1033,14 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
     if dialog.report.is_empty() { fields } else { fields.shrink().min_h(0.0) }
 }
 
+fn matching_count(n: usize) -> String {
+    match n {
+        0 => "No net matches the pattern.".to_owned(),
+        1 => "1 matching net".to_owned(),
+        n => format!("{n} matching nets"),
+    }
+}
+
 fn footer(form: &Form, c: &Colors) -> El {
     let (words, color) = match &form.outcome {
         Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
@@ -1042,6 +1052,7 @@ fn footer(form: &Form, c: &Colors) -> El {
             },
             c.ink_muted,
         ),
+        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),

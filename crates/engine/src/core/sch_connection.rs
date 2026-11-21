@@ -39,7 +39,7 @@ pub(super) const CONNECTION_EXPAND: QueryDef = QueryDef {
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Node {
+pub(super) enum Node {
     Item(usize),
     Pin(usize, usize),
     SheetPin(usize, usize),
@@ -66,17 +66,21 @@ fn connection_expand(engine: &Engine, args: &Args) -> Result<Value, CommandError
     let (doc, selection) = resolve(design, args.ids("ids"))?;
     let DocId::Screen(screen_index) = doc else { unreachable!("resolve returns a screen") };
     let schematic = design.schematic();
-    let page = args.opt_text("page");
-    let sheet = schematic
-        .hierarchy
-        .iter()
-        .position(|path| path.screen == screen_index && page.is_none_or(|page| path.page_number == page))
-        .ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))?;
+    let sheet = sheet_of(design, screen_index, args.opt_text("page"))?;
     let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
     let graph = recalculate(design, &resolver);
     let expansion = Expansion { design, doc, screen: design.screen(doc), screen_index, sheet, graph };
     let (stop, selected) = expansion.select_connection(&selection);
     Ok(expansion.report(stop, &selected))
+}
+
+pub(super) fn sheet_of(design: &Design, screen_index: usize, page: Option<&str>) -> Result<usize, CommandError> {
+    design
+        .schematic()
+        .hierarchy
+        .iter()
+        .position(|path| path.screen == screen_index && page.is_none_or(|page| path.page_number == page))
+        .ok_or_else(|| CommandError::argument("page", "no sheet of the document has that page number".to_string()))
 }
 
 pub(super) fn recalculate<'a>(design: &Design, resolver: &'a Resolver<'a>) -> ConnectionGraph<'a> {
@@ -92,7 +96,7 @@ pub(super) fn recalculate<'a>(design: &Design, resolver: &'a Resolver<'a>) -> Co
     ConnectionGraph::recalculate(resolver, table, aliases, orders)
 }
 
-fn resolve(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<Node>), CommandError> {
+pub(super) fn resolve(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<Node>), CommandError> {
     let mut doc = None;
     let mut nodes = Vec::new();
     for &id in ids {

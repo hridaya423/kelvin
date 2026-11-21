@@ -93,6 +93,7 @@ pub mod sch_bus;
 pub mod sch_change_symbols;
 pub mod sch_clipboard;
 pub mod sch_connection;
+pub mod sch_netclass_assign;
 pub mod sch_copy_text;
 pub mod sch_create;
 pub mod sch_cvpcb;

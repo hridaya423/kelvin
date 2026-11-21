@@ -14,6 +14,8 @@ use crate::theme::{motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = 240.0;
 const VISIBLE_ROWS: f32 = 14.0;
+const ROW_GAP: f32 = 1.0;
+const LIST_PAD: f32 = 4.0;
 const INDENT: f32 = 14.0;
 const FILTER: &str = "net-navigator-filter";
 
@@ -335,8 +337,8 @@ pub fn view(s: &State) -> Option<El> {
     let c = &s.theme.c;
     let nodes = navigator.visible();
     let rows: Vec<El> = nodes.iter().enumerate().map(|(i, node)| node_row(s, navigator, i, *node)).collect();
-    let list = col().px(4.0).pb(4.0).gap(1.0).children(rows);
-    let list = if nodes.len() as f32 > VISIBLE_ROWS { list.max_h(space::ROW_H * VISIBLE_ROWS).scroll(ScrollSpec { stick_bottom: false }) } else { list };
+    let list = col().px(4.0).pb(LIST_PAD).gap(ROW_GAP).children(rows);
+    let list = if nodes.len() as f32 > VISIBLE_ROWS { list.max_h((space::ROW_H + ROW_GAP) * VISIBLE_ROWS + LIST_PAD - ROW_GAP).scroll(ScrollSpec { stick_bottom: false }) } else { list };
     Some(
         surface(c)
             .key("net-navigator")

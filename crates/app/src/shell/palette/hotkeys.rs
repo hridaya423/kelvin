@@ -78,7 +78,7 @@ fn start_capture(s: &mut State, tx: &mut Tx, alternate: bool) {
     tx.focus_when_shown(CAPTURE, false);
 }
 
-pub(super) fn button(key: &str, label: &str, primary: bool, c: &Colors) -> El {
+pub(in crate::shell) fn button(key: &str, label: &str, primary: bool, c: &Colors) -> El {
     let (fill, ink) = if primary { (c.accent, c.accent_ink) } else { (Color::TRANSPARENT, c.ink) };
     el().key(key.to_owned())
         .h(28.0)

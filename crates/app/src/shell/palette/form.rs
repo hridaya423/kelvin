@@ -45,6 +45,7 @@ pub struct Field {
     pub picks_shown: usize,
     pub source: Option<Pick>,
     pub by_label: bool,
+    pub movable: bool,
 }
 
 pub struct Pick {
@@ -150,6 +151,13 @@ pub struct JobSpec {
     pub preview: fn(&Engine, &Value) -> Vec<String>,
     pub suffix: fn(&Value) -> Option<&'static str>,
     pub asks_before_replacing: Option<&'static str>,
+    pub extras: Option<&'static Extras>,
+}
+
+pub struct Extras {
+    pub remember: fn(&Engine, &Value, &Path) -> Call,
+    pub movable: &'static [&'static str],
+    pub below: fn(&State, &Colors) -> Option<El>,
 }
 
 pub fn no_preview(_: &Engine, _: &Value) -> Vec<String> {
@@ -180,7 +188,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -1292,12 +1300,14 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         }
     };
     let empty = (form.fields.is_empty() && form.export.is_none() && form.dialog.is_none_or(|d| d.report.is_empty())).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
+    let below = form.export.as_ref().and_then(|export| export.spec.job).and_then(|job| job.extras).and_then(|extras| (extras.below)(s, c));
     let card = col().key("arg-form")
         .w_full()
         .child(header)
         .children(about)
         .child(el().h(0.5).fill(c.rule))
         .child(fields)
+        .children(below.map(|line| row().px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(line)))
         .children(report_panel(form, room, c))
         .children(empty)
         .child(footer(form, c))

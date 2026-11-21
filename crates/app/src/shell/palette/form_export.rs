@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 
 use kelvin_engine::core::args::schema;
-use kelvin_engine::core::{Engine, find_query};
+use kelvin_engine::core::{Call, Engine, find_query};
 use rune::{El, Key, TextEdit, col, edit_access, row, text, text_input};
 use serde_json::{Map, Value};
 
@@ -61,6 +61,10 @@ impl Form {
                         Some(ticked) => {
                             let picks = option.values.iter().map(|value| Pick { value: value.clone(), label: value.clone(), color: kelvin_engine::pcb::layer::PcbLayerId::name_to_layer(value).map(|layer| s.layer_color(super::super::LayerId(layer.0 as u8))) }).collect();
                             field.set_many(picks, ticked.clone());
+                            field.movable = spec.job.and_then(|job| job.extras).is_some_and(|extras| extras.movable.contains(&field.def.name));
+                            if let Some(order) = s.palette.list_orders.get(field.def.name).filter(|_| field.movable) {
+                                super::form_many::arrange(&mut field, order);
+                            }
                         }
                         None => field.set_choices(&option.values, option.chosen),
                     }
@@ -188,12 +192,27 @@ pub fn check(form: &mut Form, engine: &Engine) {
     };
 }
 
+fn remembered(s: &State) -> Option<Call> {
+    let form = s.palette.form.as_ref()?;
+    let export = form.export.as_ref()?;
+    let extras = export.spec.job?.extras?;
+    Some((extras.remember)(s.engine.as_ref()?, &Value::Object(form.values()), Path::new(export.path.text.trim())))
+}
+
 pub fn run(s: &mut State) {
     if s.palette.form.as_ref().and_then(|form| form.export.as_ref()).is_some_and(|export| export.log.is_some()) {
         super::form::close(s);
         return;
     }
     if s.palette.form.as_ref().and_then(|form| form.export.as_ref()).is_some_and(|export| export.running.is_some()) {
+        return;
+    }
+    if let Some(call) = remembered(s)
+        && let Err(message) = s.engine_apply(call)
+    {
+        if let Some(form) = s.palette.form.as_mut() {
+            form.outcome = Outcome::Failed(plain(&message));
+        }
         return;
     }
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_ref()) else { return };

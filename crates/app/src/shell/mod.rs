@@ -1766,6 +1766,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-hover", |s| tools::tune_scene(s, "hover")),
     ("tune-preview", |s| tools::tune_scene(s, "preview")),
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
+    ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
+    ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
     ("draw-rule-area-settings", |s| tools::draw_scene(s, "rule-area", "settings")),
     ("technical", |s| {

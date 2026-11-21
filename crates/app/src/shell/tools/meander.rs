@@ -324,7 +324,7 @@ pub fn status(s: &State, m: &Meander) -> String {
     }
 }
 
-fn candidate(s: &mut State) -> Option<(Kiid, V2, V2)> {
+fn candidate(s: &mut State, mode: Mode) -> Option<(Kiid, V2, V2)> {
     let engine = s.engine.as_mut()?;
     let board = engine.design().board.as_ref().map(|(_, board)| board)?;
     let mut straight: Vec<(Kiid, V2, V2, i64)> = board
@@ -346,7 +346,7 @@ fn candidate(s: &mut State) -> Option<(Kiid, V2, V2)> {
         let norm = dx.hypot(dy);
         let side = V2::new((-dy / norm * 1_500_000.0) as i32, (dx / norm * 1_500_000.0) as i32);
         let (at, to) = (along(0.25), along(0.8) + side);
-        if preview(engine, place_call(Mode::Single, track, at, to)).is_ok_and(|pattern| pattern.strokes.len() > 3) {
+        if preview(engine, place_call(mode, track, at, to)).is_ok_and(|pattern| pattern.strokes.len() > 3) {
             return Some((track, at, to));
         }
     }
@@ -355,8 +355,13 @@ fn candidate(s: &mut State) -> Option<(Kiid, V2, V2)> {
 
 pub fn scene(s: &mut State, state: &str) {
     s.ui.view = super::super::View::Board;
-    start(s, Mode::Single);
-    let Some((track, at, to)) = candidate(s) else { return };
+    let (mode, state) = match state.split_once('-') {
+        Some(("pair", rest)) => (Mode::DiffPair, rest),
+        Some(("skew", rest)) => (Mode::DiffPairSkew, rest),
+        _ => (Mode::Single, state),
+    };
+    start(s, mode);
+    let Some((track, at, to)) = candidate(s, mode) else { return };
     let centre = V2::new((at.x + to.x) / 2, (at.y + to.y) / 2);
     let canvas = &mut s.canvases[super::super::BOARD];
     canvas.center = [f64::from(centre.x), f64::from(centre.y)];
@@ -398,7 +403,7 @@ mod tests {
         let generators = |s: &State| s.engine.as_ref().unwrap().design().pcb().generators.len();
         let before = generators(&s);
         start(&mut s, Mode::Single);
-        let (track, at, to) = candidate(&mut s).expect("the board has a track that takes a pattern");
+        let (track, at, to) = candidate(&mut s, Mode::Single).expect("the board has a track that takes a pattern");
         click(&mut s, at + V2::new(0, 0));
         assert_eq!(state_of(&mut s).unwrap().picked.map(|(id, _)| id), Some(track), "the first click picks the track under it");
         assert!(matches!(state_of(&mut s).unwrap().preview, Some(Ok(_))), "the picked track shows a preview");

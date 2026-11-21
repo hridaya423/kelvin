@@ -20,7 +20,6 @@ use kelvin_api::nng::{RequestClient, RequestServer};
 use kelvin_api::pcb::{drawing_type, ItemRef};
 use kelvin_api::server::ApiServer;
 use kelvin_api::utils::{pack_any, pack_vector2, unpack_any};
-use kelvin_engine::core::design::DocId;
 use kelvin_engine::core::Engine;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
@@ -721,7 +720,7 @@ fn top_level_items(board: &Board, ctx: &BoardCtx) -> Vec<(Kiid, Any)> {
     let mut items: Vec<(Kiid, Any)> = board.footprints.iter().map(|fp| (fp.uuid, ItemRef::Footprint(fp).pack(ctx))).collect();
     items.extend(board.tracks.iter().map(|track| (track.uuid(), ItemRef::Track(track).pack(ctx))));
     items.extend(board.drawings.iter().filter(|d| !matches!(d, Drawing::Target(_))).map(|d| (d.uuid(), ItemRef::Drawing(d, None).pack(ctx))));
-    items.extend(board.zones.iter().map(|zone| (zone.uuid, ItemRef::Zone(zone, None).pack(ctx))));
+    items.extend(board.zones.iter().filter(|zone| !zone.is_teardrop_area()).map(|zone| (zone.uuid, ItemRef::Zone(zone, None).pack(ctx))));
     items.extend(board.groups.iter().map(|group| (group.uuid, ItemRef::Group(group, None).pack(ctx))));
     items.extend(board.points.iter().map(|point| (point.uuid, ItemRef::Point(point, None).pack(ctx))));
     items
@@ -788,7 +787,14 @@ fn run_commit_script(
     };
     let header = Some(ct::ItemHeader { document: Some(document), container: None, field_mask: None });
     let mut session = Session { client, socket, name, token, header: header.clone() };
-    let saved = || with_server(shared, |api| api.engine.design().render(DocId::Board));
+    let saved = || {
+        with_server(shared, |api| {
+            let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
+            let mut copy = board.clone();
+            copy.zones.retain(|zone| !zone.is_teardrop_area());
+            write_board(&copy)
+        })
+    };
 
     let none = error(token, ApiStatusCode::AsBadRequest, "the client api-compare does not has a commit in progress");
     let end = session.end(None, cmd::CommitAction::CmaCommit, "");
@@ -807,6 +813,7 @@ fn run_commit_script(
     keep_shared(&mut kept_board.tracks, &board.tracks, |track| track.uuid(), &shared_ids);
     keep_shared(&mut kept_board.drawings, &board.drawings, |drawing| drawing.uuid(), &shared_ids);
     keep_shared(&mut kept_board.zones, &board.zones, |zone| zone.uuid, &shared_ids);
+    kept_board.zones.retain(|zone| !zone.is_teardrop_area());
     keep_shared(&mut kept_board.groups, &board.groups, |group| group.uuid, &shared_ids);
     keep_shared(&mut kept_board.points, &board.points, |point| point.uuid, &shared_ids);
     let unshared = |items: Vec<(Kiid, Any)>| -> Vec<(Kiid, Any)> { items.into_iter().filter(|(id, _)| !shared_ids.contains(id)).collect() };

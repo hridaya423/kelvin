@@ -146,10 +146,14 @@ pub fn repository_id(url: &str) -> String {
 }
 
 pub fn download(url: &str, limit: u64) -> Result<Vec<u8>, PcmError> {
+    download_with_progress(url, limit, &mut |_, _| {})
+}
+
+pub fn download_with_progress(url: &str, limit: u64, progress: crate::http_lib::transport::Progress) -> Result<Vec<u8>, PcmError> {
     let path = match url.strip_prefix("file://") {
         Some(rest) => PathBuf::from(rest.strip_prefix('/').filter(|r| cfg!(windows) && r.as_bytes().get(1) == Some(&b':')).unwrap_or(rest)),
         None if url.starts_with("http://") || url.starts_with("https://") => {
-            let (status, body) = crate::http_lib::transport::get_bytes(url, &[]).map_err(|_| PcmError::Download(url.to_string()))?;
+            let (status, body) = crate::http_lib::transport::get_bytes_with_progress(url, &[], progress).map_err(|_| PcmError::Download(url.to_string()))?;
             if status != 200 {
                 return Err(PcmError::Download(url.to_string()));
             }
@@ -164,7 +168,9 @@ pub fn download(url: &str, limit: u64) -> Result<Vec<u8>, PcmError> {
     if size > limit {
         return Err(PcmError::TooLarge(url.to_string()));
     }
-    std::fs::read(&path).map_err(|_| PcmError::Download(url.to_string()))
+    let bytes = std::fs::read(&path).map_err(|_| PcmError::Download(url.to_string()))?;
+    progress(size, Some(size));
+    Ok(bytes)
 }
 
 fn now() -> u64 {
@@ -367,6 +373,34 @@ impl ContentManager {
         Ok(reports)
     }
 
+    pub fn repository_package_icons(&self, id: &str) -> BTreeMap<String, Vec<u8>> {
+        let mut icons = BTreeMap::new();
+        let Ok(archive) = std::fs::read(self.repository_cache_dir(id).join("resources.zip")) else { return icons };
+        let Ok(entries) = zip::entries(&archive) else { return icons };
+        for entry in &entries {
+            let Some(parts) = split_archive_entry_name(&entry.name) else { continue };
+            if let [package, file] = parts.as_slice() {
+                if file == "icon.png" {
+                    if let Ok(data) = zip::read(&archive, entry) {
+                        icons.insert(package.clone(), data);
+                    }
+                }
+            }
+        }
+        icons
+    }
+
+    pub fn installed_package_icons(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut icons = BTreeMap::new();
+        let Ok(folders) = std::fs::read_dir(self.third_party.join("resources")) else { return icons };
+        for folder in folders.flatten().filter(|folder| folder.path().is_dir()) {
+            if let Ok(data) = std::fs::read(folder.path().join("icon.png")) {
+                icons.insert(folder.file_name().to_string_lossy().replace('_', "."), data);
+            }
+        }
+        icons
+    }
+
     pub fn repository_packages(&self, id: &str) -> &[Package] {
         self.cache.get(id).map_or(&[], |r| r.package_list.as_slice())
     }
@@ -536,6 +570,10 @@ impl ContentManager {
     }
 
     pub fn download_and_install(&mut self, repository_id: &str, package_id: &str, version: &str, update: bool) -> Result<Vec<Report>, PcmError> {
+        self.download_and_install_with_progress(repository_id, package_id, version, update, &mut |_, _| {})
+    }
+
+    pub fn download_and_install_with_progress(&mut self, repository_id: &str, package_id: &str, version: &str, update: bool, progress: crate::http_lib::transport::Progress) -> Result<Vec<Report>, PcmError> {
         self.cache_repository(repository_id)?;
         let package = self
             .repository_packages(repository_id)
@@ -545,7 +583,7 @@ impl ContentManager {
             .ok_or_else(|| PcmError::Metadata(format!("Package {package_id} not found!")))?;
         let url = package.versions.iter().find(|v| v.version == version).and_then(|v| v.download_url.clone()).ok_or_else(|| PcmError::Metadata(format!("Version {version} of package {package_id} not found!")))?;
         let size = package.versions.iter().find(|v| v.version == version).and_then(|v| v.download_size).unwrap_or(u64::MAX);
-        let archive = download(&url, size.max(DEFAULT_DOWNLOAD_MEM_LIMIT))?;
+        let archive = download_with_progress(&url, size.max(DEFAULT_DOWNLOAD_MEM_LIMIT), progress)?;
         self.install_archive(&package, version, repository_id, &archive, update)
     }
 

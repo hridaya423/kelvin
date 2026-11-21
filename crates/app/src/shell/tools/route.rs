@@ -19,6 +19,10 @@ use super::super::{BOARD, State};
 use super::super::model::LayerId;
 use super::grid::{self, Anchor, Snapper};
 use super::{Active, editor, screen, world};
+
+mod autoroute;
+
+pub use autoroute::{autoroute_selected, finish_by_hand};
 use crate::shell::palette::form::Creating;
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -78,6 +82,7 @@ pub struct Route {
     queue: VecDeque<V2>,
     looping: bool,
     from_end: bool,
+    autoroute: Option<Box<autoroute::AutorouteRun>>,
     original_layer: Option<LayerId>,
     preview: Preview,
     corner_mode: String,
@@ -169,7 +174,11 @@ fn advance(s: &mut State) {
         let Some(r) = route(s) else { return };
         let Some(next) = r.queue.pop_front() else {
             r.looping = false;
+            let run = r.autoroute.take();
             s.tools.active = None;
+            if let Some(run) = run {
+                autoroute::autoroute_continue(s, *run);
+            }
             return;
         };
         let (original, from_end) = (r.original_layer, r.from_end);
@@ -247,48 +256,6 @@ fn step_selection(s: &mut State, a: Action) {
 
 pub fn breakable(s: &State) -> bool {
     break_target(s).is_some()
-}
-
-pub fn autoroute_selected(s: &mut State) {
-    if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
-        return;
-    }
-    let items: Vec<String> = s.shown_selection().iter().map(Kiid::to_string).collect();
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
-    if items.is_empty() {
-        return;
-    }
-    let call = Call { command: "board.autoroute_selected".into(), args: json!({ "items": items, "layer": layer, "mode": s.tools.router_mode.name() }) };
-    match s.engine_apply(call) {
-        Ok(_) => {
-            let count = |key: &str| s.last_output.get(key).map_or(0, |v| v.as_u64().unwrap_or_else(|| v.as_array().map_or(0, |a| a.len() as u64)));
-            let (routed, failed) = (count("routed"), count("failed"));
-            let text = match (routed, failed) {
-                (0, 0) => "Nothing to route for the selection.".to_string(),
-                (routed, 0) => format!("{routed} connections routed."),
-                (routed, failed) => format!("{routed} connections routed, {failed} to finish by hand."),
-            };
-            s.toast("Autoroute", text, false);
-            finish_by_hand(s);
-        }
-        Err(error) => s.toast("Not done", error, false),
-    }
-}
-
-pub fn finish_by_hand(s: &mut State) {
-    let queue: VecDeque<V2> = s.last_output["failed"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(V2::new(i32::try_from(entry["at"][0].as_i64()?).ok()?, i32::try_from(entry["at"][1].as_i64()?).ok()?)))
-        .collect();
-    if queue.is_empty() {
-        return;
-    }
-    s.tools.select.cancel();
-    s.set_selection(Default::default());
-    s.tools.active = Some(Active::Route(Route { queue, looping: true, original_layer: Some(s.doc.active_layer), ..Route::default() }));
-    advance(s);
 }
 
 pub fn break_track(s: &mut State) {
@@ -813,6 +780,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 pub fn cancel(s: &mut State) {
     if let Some(r) = route(s).filter(|r| r.looping) {
         r.queue.clear();
+        r.autoroute = None;
         r.looping = false;
         if r.routing {
             step(s, "route.cancel", json!({}));

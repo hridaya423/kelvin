@@ -1,6 +1,8 @@
 pub mod files;
 mod jobs;
 pub mod jobset;
+#[cfg(test)]
+mod jobset_tests;
 mod new;
 pub mod tree_ops;
 mod view;
@@ -44,6 +46,7 @@ pub enum Prompt {
     Missing { file: String },
     Failed { title: String, message: String },
     ChooseEditor { files: Vec<PathBuf> },
+    UnsavedJobset { file: String, next: PathBuf },
     Name { kind: NameKind, path: PathBuf },
 }
 
@@ -427,6 +430,7 @@ pub fn scene(s: &mut State, name: &str) {
     let find = |s: &State, name: &str| s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| r.item.path.file_name().is_some_and(|n| n == name)).map(|r| r.item.path.clone()));
     match name {
         "jobset" => jobset::scene(s),
+        "jobset-unsaved" => jobset::scene_unsaved(s),
         "files" => {
             s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
         }

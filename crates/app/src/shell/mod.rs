@@ -829,13 +829,22 @@ impl State {
     }
 
     pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
-        self.engine_apply_all(&[call])
+        self.engine_apply_calls(&[call], false)
+    }
+
+    pub(crate) fn engine_apply_with(&mut self, call: Call, append_undo: bool) -> Result<Option<(String, usize)>, String> {
+        self.engine_apply_calls(&[call], append_undo)
     }
 
     pub(crate) fn engine_apply_all(&mut self, calls: &[Call]) -> Result<Option<(String, usize)>, String> {
+        self.engine_apply_calls(calls, false)
+    }
+
+    fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         self.last_added.clear();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
-        match engine.apply_batch(calls) {
+        let applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
+        match applied {
             Ok(applied) if applied.diff.is_empty() => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
                 Ok(None)
@@ -2303,6 +2312,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         crate::setup::scene_field_names_space(s);
     }),
     ("manager", |s| crate::project_manager::scene(s, "manager")),
+    ("manager-jobset-unsaved", |s| crate::project_manager::scene(s, "jobset-unsaved")),
     ("manager-files", |s| crate::project_manager::scene(s, "files")),
     ("manager-tree-menu", |s| crate::project_manager::scene(s, "tree-menu")),
     ("manager-tree-rename", |s| crate::project_manager::scene(s, "tree-rename")),
@@ -2679,6 +2689,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pcm-pending", crate::pcm_dialog::scenes::pending),
     ("pcm-progress", crate::pcm_dialog::scenes::progress),
     ("pcm-progress-failed", crate::pcm_dialog::scenes::progress_failed),
+    ("pcm-progress-download", crate::pcm_dialog::scenes::progress_download),
     ("pcm-repositories", crate::pcm_dialog::scenes::repositories),
     ("destination-folder", crate::destination_dialog::scenes::folder),
     ("destination-archive", crate::destination_dialog::scenes::archive),
@@ -2708,6 +2719,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-cursors", crate::simulator::scenes::cursors),
     ("simulator-probe", crate::simulator::scenes::probe),
     ("simulator-tune", crate::simulator::scenes::tune),
+    ("simulator-tune-multi", crate::simulator::scenes::tune_multi),
+    ("simulator-tune-wide", crate::simulator::scenes::tune_wide),
     ("simulator-tran", crate::simulator::scenes::tran),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),

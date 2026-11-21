@@ -387,3 +387,37 @@ C1 out 0 159.15494309n
     assert_eq!(distortion.get_real_vector("frequency", None).len(), 7);
     assert!(distortion.all_vectors().iter().all(|name| !name.starts_with("d2") && !name.starts_with("d3")) || distortion.get_real_vector("d2", None).iter().all(|value| value.abs() < 1e-12));
 }
+
+#[test]
+fn sim_run_with_a_multi_run_tuner_gives_one_sweep_for_each_step_with_its_label() {
+    use std::path::PathBuf;
+
+    use serde_json::json;
+
+    use super::ngspice::Ngspice;
+    use crate::core::Engine;
+
+    if Ngspice::locate().is_err() {
+        return;
+    }
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/eeschema/spice_netlists/legacy_sallen_key");
+    let dir = std::env::temp_dir().join(format!("kelvin-sim-run-multi-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(&source).unwrap().flatten() {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    let engine = Engine::open(&dir.join("legacy_sallen_key.kicad_sch")).unwrap();
+    let args = |multi_run: serde_json::Value| json!({ "command": ".ac dec 5 1k 100k", "signals": ["V(/lowpass) (gain)"], "multi_run": multi_run });
+    let single = engine.query("sim.run", &args(json!([]))).unwrap();
+    assert_eq!(single["traces"][0]["sweeps"], 1);
+    assert_eq!(single["traces"][0]["run_labels"], json!([]));
+    let points = single["traces"][0]["y"].as_array().unwrap().len();
+    let multi = engine.query("sim.run", &args(json!(["R1=1k:4k:3"]))).unwrap();
+    let trace = &multi["traces"][0];
+    assert_eq!((trace["sweeps"].as_u64(), trace["sweep_size"].as_u64()), (Some(3), Some(points as u64)), "{multi}");
+    assert_eq!(trace["y"].as_array().unwrap().len(), 3 * points);
+    assert_eq!(trace["run_labels"], json!(["R1=1k", "R1=2.5k", "R1=4k"]));
+    let refused = engine.query("sim.run", &args(json!(["R1=1k:4k"])));
+    assert!(refused.is_err());
+}

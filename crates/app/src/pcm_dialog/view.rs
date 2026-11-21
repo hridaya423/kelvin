@@ -1,11 +1,11 @@
 // Port of KiCad 10.0.8 kicad/pcm/dialogs/dialog_pcm_base.cpp, panel_packages_view_base.cpp, panel_package_base.cpp, dialog_pcm_progress_base.cpp and dialog_manage_repositories_base.cpp: the repository choice, the package lists, the details, the pending actions, the progress and the repositories in Kelvin's look.
 
-use rune::{Cursor, El, ScrollSpec, col, el, row, spacer, text};
+use rune::{Cursor, El, ScrollSpec, SurfaceFit, col, el, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Select, SelectAppearance, TextInput};
 
 use super::manage::Manage;
 use super::{Category, Kind, Pcm, Row, Step, TITLE};
-use crate::shell::State;
+use crate::shell::{State, icons};
 use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 use kelvin_engine::project::pcm::PackageState;
@@ -19,6 +19,7 @@ const SIDE_W: f32 = 200.0;
 const LIST_W: f32 = 380.0;
 const ROW_H: f32 = 28.0;
 const PACKAGE_H: f32 = 64.0;
+const ICON: f32 = 40.0;
 
 fn state_label(state: PackageState) -> &'static str {
     match state {
@@ -91,27 +92,36 @@ fn package_row(p: &Pcm, c: &Colors, row_data: &Row, index: usize) -> El {
     let label = state_label(state);
     let version = p.preferred_version(row_data).unwrap_or_default();
     let warn = matches!(state, PackageState::UpdateAvailable | PackageState::PendingInstall | PackageState::PendingUninstall | PackageState::PendingUpdate);
-    col().key(format!("pcm-package-{index}"))
+    let picture = match p.icon(&id) {
+        Some(pixels) => el().key(format!("pcm-icon-{index}")).size(ICON, ICON).pixels_fit(pixels, SurfaceFit::Fit),
+        None => el().size(ICON, ICON).center().child(icon(&icons::PACKAGE, 24.0).color(c.ink_muted)),
+    };
+    row().key(format!("pcm-package-{index}"))
         .h(PACKAGE_H)
         .mx(6.0)
         .px(10.0)
         .py(8.0)
-        .gap(2.0)
+        .gap(10.0)
+        .items_center()
         .radius(radius::ROW)
         .fill(if selected { c.accent.alpha(0.16) } else { c.well.alpha(0.0) })
         .hover(c.hover)
         .cursor(Cursor::Pointer)
         .role("option")
         .label(row_data.package.name.clone())
-        .on_press(move |s: &mut State| s.pcm_select_package(&id))
-        .child(
+        .on_press({
+            let id = id.clone();
+            move |s: &mut State| s.pcm_select_package(&id)
+        })
+        .child(picture)
+        .child(col().grow(1.0).min_w(0.0).gap(2.0).child(
             row().gap(8.0)
                 .items_center()
                 .child(text(row_data.package.name.clone()).font(ty::BODY_STRONG).color(c.ink).grow(1.0).min_w(0.0).truncate())
                 .child(text(version).font(ty::FIGURE).color(c.ink_muted))
                 .children((!label.is_empty()).then(|| text(label).font(ty::MICRO).color(if warn { c.warning } else { c.ink_muted }))),
         )
-        .child(text(format!("{} \u{b7} {}", row_data.package.author.name, row_data.package.description)).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0))
+        .child(text(format!("{} \u{b7} {}", row_data.package.author.name, row_data.package.description)).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0)))
 }
 
 fn list(p: &Pcm, c: &Colors) -> El {
@@ -312,6 +322,10 @@ fn scrim(c: &Colors, key: &str, sheet: El) -> El {
     el().key(key.to_owned()).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(c.scrim).center().child(sheet)
 }
 
+fn gauge(c: &Colors, key: &str, fraction: f32) -> El {
+    el().h(4.0).mx(20.0).my(4.0).radius(2.0).fill(c.ink.alpha(0.1)).child(el().key(key.to_owned()).pin(Some(0.0), Some(0.0), None, Some(0.0)).w(420.0 * fraction.clamp(0.0, 1.0)).radius(2.0).fill(c.accent).motion(motion::FAST))
+}
+
 fn progress(p: &Pcm, c: &Colors) -> Option<El> {
     let progress = p.progress.as_ref()?;
     let total = progress.steps.len().max(1);
@@ -327,7 +341,10 @@ fn progress(p: &Pcm, c: &Colors) -> Option<El> {
         };
         steps = steps.child(row().h(ROW_H).gap(8.0).items_center().child(text(name.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).truncate()).child(text(mark).font(ty::LABEL).color(ink)));
     }
-    let bar = el().h(4.0).mx(20.0).radius(2.0).fill(c.ink.alpha(0.1)).child(el().key("pcm-progress-fill").pin(Some(0.0), Some(0.0), None, Some(0.0)).w(420.0 * fraction).radius(2.0).fill(c.accent).motion(motion::FAST));
+    let download_fraction = if progress.download_total == 0 { 0.0 } else { progress.downloaded as f32 / progress.download_total as f32 };
+    let download_text = if progress.download_total == 0 { "No download in progress".to_owned() } else { format!("Downloaded {}/{} kB", (progress.downloaded + 999) / 1000, (progress.download_total + 999) / 1000) };
+    let downloading = col().child(group_label(c, "Download progress").px(20.0)).child(row().h(20.0).px(20.0).items_center().child(text(download_text).font(ty::FIGURE).color(c.ink_muted))).child(gauge(c, "pcm-download-fill", download_fraction));
+    let overall = col().child(group_label(c, "Overall progress").px(20.0)).child(gauge(c, "pcm-progress-fill", fraction));
     let reports = col().key("pcm-reports").max_h(160.0).scroll(ScrollSpec { stick_bottom: true }).px(20.0).py(8.0).gap(2.0).children(progress.reports.iter().map(|report| match report {
         kelvin_engine::project::archiver::Report::Info(message) => text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap(),
         kelvin_engine::project::archiver::Report::Error(message) => text(message.clone()).font(ty::LABEL).color(c.error).wrap(),
@@ -336,7 +353,8 @@ fn progress(p: &Pcm, c: &Colors) -> Option<El> {
     let sheet = card(c, "pcm-progress", 460.0, "Applying Package Changes")
         .child(row().h(HEADER_H).px(20.0).items_center().child(text("Applying Package Changes").font(ty::BODY_STRONG).color(c.ink)))
         .child(steps)
-        .child(bar)
+        .child(downloading)
+        .child(overall)
         .child(reports)
         .child(row().h(FOOTER_H).px(20.0).items_center().child(spacer()).child(close));
     Some(scrim(c, "pcm-progress-scrim", sheet))

@@ -1051,7 +1051,15 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
     if state == "settings" {
         super::zone_settings::ask(s);
     }
-    if state == "commit" {
+    if state == "commit" && kind == Kind::Barcode {
+        draw(s).expect("the tool was just set").end = at(0.0, 0.0);
+        let mut tx = Tx::default();
+        place_text(s, &mut tx);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("text", "KELVIN");
+        }
+        crate::shell::palette::form::apply(s);
+    } else if state == "commit" {
         if kind.outline() {
             finish_outline(s);
         } else {

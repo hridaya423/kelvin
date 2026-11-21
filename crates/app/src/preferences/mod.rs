@@ -1,10 +1,13 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
+mod maintenance;
 mod pages;
 #[cfg(test)]
 mod common_tests;
 #[cfg(test)]
 mod eeschema_tests;
+#[cfg(test)]
+mod program_tests;
 pub mod scenes;
 mod view;
 
@@ -15,6 +18,7 @@ use kelvin_engine::settings::eda_3d_viewer_settings::{Eda3dViewerSettings, new_e
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
 use kelvin_engine::settings::json_settings::JsonSettings;
+use kelvin_engine::settings::kicad_settings::{KicadSettings, new_kicad_settings};
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
@@ -42,7 +46,10 @@ pub struct Preferences {
     pub changed_viewer3d: Vec<&'static str>,
     pub symbol_editor: JsonSettings<SymbolEditorSettings>,
     pub gerbview: JsonSettings<GerbviewSettings>,
-    pub touched: [bool; 6],
+    pub kicad: JsonSettings<KicadSettings>,
+    pub touched: [bool; 7],
+    pub notice: Option<&'static str>,
+    pub confirm_reset: bool,
     pub edits: Vec<Vec<TextEdit>>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
@@ -81,6 +88,7 @@ impl Preferences {
             File::Viewer3d => self.viewer3d.doc.get_json(path),
             File::SymbolEditor => self.symbol_editor.doc.get_json(path),
             File::Gerbview => self.gerbview.doc.get_json(path),
+            File::Kicad => self.kicad.doc.get_json(path),
         }
     }
 
@@ -112,6 +120,10 @@ impl Preferences {
             File::Gerbview => {
                 self.gerbview.doc.set(path, value);
                 self.gerbview.load();
+            }
+            File::Kicad => {
+                self.kicad.doc.set(path, value);
+                self.kicad.load();
             }
         }
         self.touched[file as usize] = true;
@@ -206,7 +218,10 @@ impl State {
             changed_viewer3d: Vec::new(),
             symbol_editor: loaded(new_symbol_editor_settings),
             gerbview: loaded(new_gerbview_settings),
-            touched: [false; 6],
+            kicad: loaded(new_kicad_settings),
+            touched: [false; 7],
+            notice: None,
+            confirm_reset: false,
             edits: Vec::new(),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
@@ -224,6 +239,8 @@ impl State {
     pub fn preferences_page(&mut self, page: usize) {
         let preferences = panel(self);
         preferences.page = page;
+        preferences.notice = None;
+        preferences.confirm_reset = false;
         preferences.reveal = true;
         preferences.filter = TextEdit::new("");
     }
@@ -352,10 +369,17 @@ impl State {
             if preferences.touched[File::Gerbview as usize] {
                 preferences.gerbview.save_to_file(Some(&dir), false);
             }
+            if preferences.touched[File::Kicad as usize] {
+                preferences.kicad.save_to_file(Some(&dir), false);
+            }
             if !preferences.changed_viewer3d.is_empty() {
                 save_viewer3d_options(&preferences, &dir);
             }
         }
+        self.apply_preferences(&preferences);
+    }
+
+    fn apply_preferences(&mut self, preferences: &Preferences) {
         if !preferences.changed_viewer3d.is_empty() {
             self.apply_viewer3d_options(&preferences.viewer3d, &preferences.changed_viewer3d);
         }

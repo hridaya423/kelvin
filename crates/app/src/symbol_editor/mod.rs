@@ -404,6 +404,17 @@ impl State {
         self.apply_symbol_batch(vec![Call { command: command.to_owned(), args }])
     }
 
+    pub fn symbol_library_target(&self) -> Option<(String, Option<String>)> {
+        let editor = &self.symbol_editor;
+        if let Some((library, symbol)) = editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')) {
+            return Some((library.to_owned(), Some(symbol.to_owned())));
+        }
+        match editor.rows.get(editor.cursor)? {
+            TreeRow::Library { nickname, .. } => Some((nickname.clone(), None)),
+            TreeRow::Symbol { nickname, name } => Some((nickname.clone(), Some(name.clone()))),
+        }
+    }
+
     pub fn apply_symbol_batch(&mut self, calls: Vec<Call>) -> Result<(), String> {
         let engine = self.engine.as_mut().ok_or_else(|| "No project is open.".to_owned())?;
         match engine.apply_batch(&calls) {

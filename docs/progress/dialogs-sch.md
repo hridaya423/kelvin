@@ -88,7 +88,7 @@ Decision: the table is a task with its own flow (a spreadsheet of every symbol),
 | BOM view presets (choice, Save preset..., Delete preset, `savePresetsToSchematic`), the view kept in the project's `schematic.bom_settings` and reopened | done (3c) |
 | Variants panel (add, rename, copy, edit description, delete; the current variant) | open |
 | Export tab: delimiters, keep tabs and line breaks, format presets (apply, save, delete), output file, preview, Export | done (3d) |
-| Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | open |
+| Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | done (3e, lane views 2026-11-21) |
 | Selection sync with the canvas (`OnTableRangeSelected`, `OnSchItemsChanged`), the row of the selected symbol on opening | open |
 | `OnMenu`: Include DNP symbols, Include symbols excluded from the BOM as two checkboxes under the field list (cross-probe selection modes wait for the selection sync) | done, except cross-probe |
 

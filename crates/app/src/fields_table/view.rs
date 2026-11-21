@@ -108,7 +108,8 @@ fn cell(t: &FieldsTable, row_at: usize, column_at: usize, column: &Column, shown
     }
     let active = t.active == (row_at, column_at);
     let mixed = shown == "-- mixed values --";
-    let ink = if mixed || column.derived() { c.ink_muted } else { c.ink };
+    let inherited = t.rows.get(row_at).is_some_and(|r| r.inherited.get(column_at) == Some(&true));
+    let ink = if mixed || column.derived() || inherited { c.ink_muted } else { c.ink };
     let label = if column.attribute() {
         match shown {
             "1" => "Yes",

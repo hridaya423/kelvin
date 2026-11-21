@@ -92,6 +92,7 @@ pub struct Member {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub cells: Vec<String>,
+    pub inherited: Vec<bool>,
     pub members: Vec<Member>,
 }
 
@@ -298,6 +299,7 @@ impl State {
                 rows.iter()
                     .map(|row| Row {
                         cells: row["cells"].as_array().map(|cells| cells.iter().map(|c| c.as_str().unwrap_or_default().to_owned()).collect()).unwrap_or_default(),
+                        inherited: row["inherited"].as_array().map(|flags| flags.iter().map(|flag| flag.as_bool().unwrap_or(false)).collect()).unwrap_or_default(),
                         members: row["symbols"]
                             .as_array()
                             .map(|symbols| symbols.iter().map(|m| Member { id: text(m, "id"), reference: text(m, "reference") }).collect())
@@ -448,6 +450,10 @@ impl State {
             return;
         }
         if c.attribute() {
+            if r.inherited.get(column) == Some(&true) {
+                t.status = Some(Status { text: "A sheet of the hierarchy sets this attribute for every symbol of the row. Change it on the sheet.".into(), error: false, undo: false });
+                return;
+            }
             let value = if shown == "1" { "0" } else { "1" };
             self.fields_table_set(row, column, value);
             return;

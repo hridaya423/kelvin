@@ -352,6 +352,7 @@ pub enum Scope {
 
 pub struct GridRow {
     pub cells: Vec<String>,
+    pub inherited: Vec<bool>,
     pub symbols: Vec<GridSymbol>,
 }
 
@@ -494,6 +495,21 @@ impl<'n, 'a> DataModel<'n, 'a> {
         self.netlist.sheet_flag(reference.sheet, variant, |v| v.excluded_from_bom, |s| s.excluded_from_bom)
     }
 
+    fn attribute_inherited_from_sheet(&self, reference: &Reference, name: &str, variant: &str) -> bool {
+        match name {
+            "${DNP}" => self.sheet_dnp(reference, variant),
+            "${EXCLUDE_FROM_BOARD}" => self.netlist.sheet_flag(reference.sheet, variant, |v| v.excluded_from_board, |s| s.excluded_from_board),
+            "${EXCLUDE_FROM_BOM}" => self.sheet_excluded_from_bom(reference, variant),
+            "${EXCLUDE_FROM_SIM}" => self.netlist.sheet_flag(reference.sheet, variant, |v| v.excluded_from_sim, |s| s.excluded_from_sim),
+            _ => false,
+        }
+    }
+
+    fn row_attribute_inherited_from_sheet(&self, group: &Row, column: usize) -> bool {
+        let name = &self.columns[column].field_name;
+        is_attribute(name) && !group.refs.is_empty() && group.refs.iter().all(|&index| self.attribute_inherited_from_sheet(&self.references[index], name, &self.current_variant))
+    }
+
     fn attribute_value(&self, reference: &Reference, name: &str, variant: &str) -> &'static str {
         let set = match name {
             "${DNP}" => self.dnp(reference, variant),
@@ -618,6 +634,9 @@ impl<'n, 'a> DataModel<'n, 'a> {
             for (position, &index) in group.refs.iter().enumerate() {
                 let Some(stored) = self.store[index].get(name) else { return INDETERMINATE_STATE.to_string() };
                 let mut value = stored.clone();
+                if is_attribute(name) && self.attribute_inherited_from_sheet(&self.references[index], name, &self.current_variant) {
+                    value = "1".to_string();
+                }
                 if resolve_vars {
                     if is_generated_field(name) {
                         value = self.field_shown_text(index, name);
@@ -838,6 +857,7 @@ impl<'n, 'a> DataModel<'n, 'a> {
             .iter()
             .map(|row| GridRow {
                 cells: (0..self.columns.len()).map(|column| self.value(row, column, ", ", "-", resolve_vars, false)).collect(),
+                inherited: (0..self.columns.len()).map(|column| self.row_attribute_inherited_from_sheet(row, column)).collect(),
                 symbols: row
                     .refs
                     .iter()

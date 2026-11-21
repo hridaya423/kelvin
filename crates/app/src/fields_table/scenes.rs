@@ -1,6 +1,9 @@
+use kelvin_engine::core::Call;
+use kelvin_engine::sch::screen::SchItem;
 use rune::{TextEdit, Tx};
+use serde_json::json;
 
-use super::{Step, table};
+use super::{Column, Step, table};
 use crate::shell::{State, View};
 
 fn open_on_sheet(s: &mut State) {
@@ -10,6 +13,26 @@ fn open_on_sheet(s: &mut State) {
 
 pub fn open(s: &mut State) {
     open_on_sheet(s);
+}
+
+pub fn inherited(s: &mut State) {
+    s.set_view(View::Schematic);
+    let sheet = match (&s.engine, &s.sheets) {
+        (Some(engine), Some(sheets)) => engine
+            .design()
+            .schematic
+            .as_ref()
+            .and_then(|schematic| sheets.screen(schematic).items.iter().find(|item| matches!(item, SchItem::Sheet(_))).map(SchItem::uuid)),
+        _ => None,
+    };
+    if let Some(id) = sheet {
+        let _ = s.engine_apply(Call { command: "item.set".into(), args: json!({ "id": id.to_string(), "property": "Do not Populate", "value": true }) });
+    }
+    s.open_fields_table();
+    if s.fields_table.is_some() {
+        table(s).columns.push(Column { name: "${DNP}".into(), label: "DNP".into(), show: true, group_by: false });
+        s.fields_table_load();
+    }
 }
 
 pub fn grouped(s: &mut State) {

@@ -62,6 +62,8 @@ mod footprint_draw_tests;
 #[cfg(test)]
 mod models_panel_tests;
 #[cfg(test)]
+mod fields_table_tests;
+#[cfg(test)]
 mod footprint_to_board_tests;
 mod design_blocks;
 mod board_strip;
@@ -2577,6 +2579,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
+    ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
     ("symbol-fields-table-export", crate::fields_table::scenes::export),
     ("symbol-fields-table-export-tsv", crate::fields_table::scenes::export_tsv),

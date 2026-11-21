@@ -556,6 +556,34 @@ fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_f
 }
 
 #[test]
+fn the_3d_export_form_follows_the_format_in_the_file_name_writes_the_file_and_keeps_its_log() {
+    let Some(mut s) = board() else { return };
+    s.export_3d_model();
+    assert_eq!(s.palette.form.as_ref().expect("File > Export opens the 3D export form").name, "pcb.export_3d");
+    let directory = std::env::temp_dir().join(format!("kelvin-export-3d-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let set = |s: &mut State, path: &std::path::Path| {
+        s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(path.to_string_lossy().as_ref());
+        form::check(s);
+    };
+    set(&mut s, &directory.join("board.step"));
+    s.palette.form.as_mut().unwrap().choose("format", "STL");
+    s.palette.form.as_mut().unwrap().toggle("export_components", false);
+    form::check(&mut s);
+    let path = s.palette.form.as_ref().unwrap().export.as_ref().unwrap().path.text.clone();
+    assert!(path.ends_with("board.stl"), "the file name takes the extension of the chosen format: {path}");
+    form::apply(&mut s);
+    assert!(directory.join("board.stl").exists(), "the file is written: {}", footer(&s));
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.export.as_ref().is_some_and(|export| export.log.is_some())), "the log of the export stays open");
+    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().log = None;
+    s.palette.form.as_mut().unwrap().toggle("overwrite", false);
+    form::apply(&mut s);
+    assert!(footer(&s).contains("already exists"), "an existing file is not replaced without Overwrite old file: {}", footer(&s));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_the_current_one() {
     let Some(mut s) = schematic() else { return };
     s.plot();

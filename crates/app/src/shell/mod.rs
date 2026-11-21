@@ -1,6 +1,7 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod export_3d;
 mod bom;
 mod import;
 mod plot;
@@ -964,6 +965,7 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::ExportStep => self.export_3d_model(),
             Action::Plot => self.plot(),
             Action::GenerateBom => self.generate_bom(),
             Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
@@ -2358,6 +2360,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("import-non-kicad-done", import::scenes::done),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
+    ("export-3d-model", export_3d::scenes::open),
     ("export-empty", export::scenes::empty),
     ("export-failed", export::scenes::failed),
     ("rule-editor", crate::setup::rule_editor::scenes::open),

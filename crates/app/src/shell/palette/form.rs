@@ -99,6 +99,7 @@ pub struct Export {
     pub replace: bool,
     pub notice: Option<String>,
     pub log: Option<Vec<String>>,
+    pub suffix: Option<&'static str>,
 }
 
 impl Export {
@@ -129,6 +130,7 @@ pub struct JobSpec {
     pub options: fn(&Engine) -> Vec<JobOption>,
     pub verb: &'static str,
     pub placeholder: &'static str,
+    pub suffix: fn(&Value) -> Option<&'static str>,
 }
 
 pub type Shown = fn(&Value, &str) -> bool;

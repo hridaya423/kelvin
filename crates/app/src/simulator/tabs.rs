@@ -6,7 +6,7 @@ use kelvin_engine::core::DocId;
 use rune::TextEdit;
 use serde_json::{Value, json};
 
-use super::{Measurement, Run, TITLE, Tuner, default_cursor_formats, sim};
+use super::{Measurement, Run, TITLE, Tuner, default_cursor_format, default_cursor_formats, sim};
 use crate::shell::State;
 
 pub struct Tab {
@@ -167,8 +167,14 @@ impl State {
         self.simulator_settle();
         let simulator = sim(self);
         simulator.user_signals = reply["user_defined_signals"].as_array().into_iter().flatten().filter_map(|signal| signal.as_str().map(str::to_owned)).collect();
-        simulator.cursor_formats = if formats.len() >= 3 { formats } else { default_cursor_formats() };
+        let count = tabs.iter().flat_map(|tab| tab.cursors.iter().rposition(Option::is_some).map(|last| last + 1)).max().unwrap_or(0).max(2);
+        let mut formats = if formats.len() >= 3 { formats } else { default_cursor_formats() };
+        formats.resize(count + 1, default_cursor_format());
+        simulator.cursor_formats = formats;
         simulator.tabs = tabs;
+        for tab in &mut simulator.tabs {
+            tab.cursors.resize(count, None);
+        }
         self.simulator_unpark(0);
         self.simulator_run();
     }

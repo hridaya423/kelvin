@@ -72,7 +72,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 Report, 2026-11-21 (Place Footprints tool), tagged `ok/board` after the gates below:
 
-- Gates on the merged tree, debug: GATES.
+- Gates on the merged tree, debug: `cargo te` 1,745 passed, 0 failed; `cargo ti` 100 passed, 0 failed; `cargo to` 326 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files; `cargo xtask parity` parses (`docs/parity.md` restored); ledger app 33.4 %.
 - Built: Place Footprints (key A, `PlaceFootprint`; `shell/tools/footprint_place.rs`). The tool opens the footprint chooser (shared `chooser.rs`, footprint mode: engine library search, footprint preview), the chosen footprint follows the snapped cursor through the move tool (`edit.rs` `placing`), a click puts it down as one undo step (`board.place_footprint`), Esc puts it back, a second Esc ends the tool. Scenes (rule 13d), judged by eye in `D:/kelvin/snaps/board/`: `place-footprint-chooser` (chooser with the R_0603 hits and the preview; the reference text is larger than the footprint and clipped by the preview well, as the real footprint is drawn), `place-footprint` (the footprint at the cursor, selected, status line names the tool). Test: `a_click_places_the_chosen_footprint_in_one_undo_step_and_escape_puts_one_back`.
 - Faults named in the ledger (row `Place Footprints` `done`): the footprint is in the engine while it follows the cursor (undone on Esc; KiCad keeps it uncommitted), no rotate or flip while placing, no footprint history in the chooser.
 

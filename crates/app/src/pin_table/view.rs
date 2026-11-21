@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text, text_input};
-use rune_kit::{Button, ButtonVariant, Checkbox};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, SegmentedControl};
 
 use super::{COLUMNS, Filter, Kind, NUMBER, PinTable, cell_key, row_key, table};
 use crate::shell::State;
@@ -11,7 +11,9 @@ use crate::shell::chrome::caps;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 1320.0;
-const HEIGHT: f32 = 680.0;
+const HEIGHT: f32 = 720.0;
+const MARK_W: f32 = 36.0;
+const COUNT_W: f32 = 64.0;
 const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
 const SUMMARY_H: f32 = 44.0;
@@ -30,7 +32,7 @@ const WIDTHS: [Option<f32>; 13] = [
     Some(76.0),
     Some(76.0),
     Some(64.0),
-    Some(84.0),
+    Some(104.0),
     Some(92.0),
 ];
 
@@ -50,6 +52,8 @@ fn typed_text(ev: &KeyEvent) -> Option<&str> {
 
 fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match &ev.key {
+        Key::Up if ev.mods.shift => s.pin_table_extend(-1, tx),
+        Key::Down if ev.mods.shift => s.pin_table_extend(1, tx),
         Key::Up => s.pin_table_step(-1, 0, tx),
         Key::Down => s.pin_table_step(1, 0, tx),
         Key::Left => s.pin_table_step(0, -1, tx),
@@ -76,7 +80,7 @@ fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-fn cell(t: &PinTable, shown_row: usize, at: usize, column: usize, c: &Colors) -> El {
+fn cell(t: &PinTable, shown_row: usize, column: usize, c: &Colors) -> El {
     let spec = &COLUMNS[column];
     if t.cell == Some((shown_row, column)) {
         let input = text_input(&t.edit, ty::FIGURE)
@@ -101,14 +105,13 @@ fn cell(t: &PinTable, shown_row: usize, at: usize, column: usize, c: &Colors) ->
             });
         return sized(input, column);
     }
-    let draft = &t.rows[at];
-    let shown = t.shown_text(column, &draft.cells[column]);
-    let changed = draft.id.is_some() && draft.cells[column] != draft.original[column];
+    let shown = t.row_text(shown_row, column);
+    let mixed = t.row_value(shown_row, column).1;
     let active = t.active == (shown_row, column);
-    let duplicate = column == NUMBER && t.is_duplicate(at);
-    let ink = if duplicate { c.error } else if changed || draft.id.is_none() { c.accent } else { c.ink };
+    let duplicate = column == NUMBER && t.row_is_duplicate(shown_row);
+    let ink = if duplicate { c.error } else if mixed { c.ink_muted } else if t.row_changed(shown_row, column) { c.accent } else { c.ink };
     let face = if matches!(spec.kind, Kind::Text | Kind::Length) { ty::FIGURE } else { ty::LABEL };
-    let body = text(shown.clone()).font(face).color(ink).truncate().help_when_truncated(shown.clone());
+    let body = text(if mixed { "Mixed".to_owned() } else { shown.clone() }).font(face).color(ink).truncate().help_when_truncated(shown.clone());
     let flips = !matches!(spec.kind, Kind::Text | Kind::Length);
     sized(row().key(cell_key(shown_row, column)).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).child(body), column)
         .fill(if active { c.active } else { rune::Color::TRANSPARENT })
@@ -129,12 +132,39 @@ fn cell(t: &PinTable, shown_row: usize, at: usize, column: usize, c: &Colors) ->
         .on_key(cell_keys)
 }
 
+fn mark_cell(t: &PinTable, shown_row: usize) -> El {
+    let on = t.marked.contains(&shown_row);
+    let box_ = Checkbox::new(on).label("Select pin row").hide_label().on_toggle(move |s: &mut State| s.pin_table_mark(shown_row)).build(&t.kit).key(format!("pins-mark-{shown_row}"));
+    row().w(MARK_W).shrink().h(ROW_H - 2.0).items_center().child(box_)
+}
+
+fn count_cell(t: &PinTable, shown_row: usize, c: &Colors) -> El {
+    row().w(COUNT_W).shrink().h(ROW_H - 2.0).px(space::ROW_PAD).items_center().child(text(t.layout[shown_row].len().to_string()).font(ty::FIGURE).color(c.ink_muted))
+}
+
 fn grid_row(s: &State, shown_row: usize) -> El {
     let c = &s.theme.c;
     let Some(t) = s.pin_table.as_ref() else { return el() };
-    let Some(&at) = t.shown().get(shown_row) else { return el() };
-    let wash = if t.is_duplicate(at) { c.error.alpha(0.12) } else { rune::Color::TRANSPARENT };
-    row().h(ROW_H).items_center().px(8.0).fill(wash).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children((0..COLUMNS.len()).map(|column| cell(t, shown_row, at, column, c)))
+    if shown_row >= t.layout.len() {
+        return el();
+    }
+    let wash = if t.row_is_duplicate(shown_row) {
+        c.error.alpha(0.12)
+    } else if t.marked.contains(&shown_row) {
+        c.accent_wash
+    } else {
+        rune::Color::TRANSPARENT
+    };
+    let count = t.counted.then(|| count_cell(t, shown_row, c));
+    row()
+        .h(ROW_H)
+        .items_center()
+        .px(8.0)
+        .fill(wash)
+        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
+        .child(mark_cell(t, shown_row))
+        .children(count)
+        .children((0..COLUMNS.len()).map(|column| cell(t, shown_row, column, c)))
 }
 
 fn grid_key(s: &State, shown_row: usize) -> Cow<'_, str> {
@@ -149,11 +179,12 @@ fn header(t: &PinTable, c: &Colors) -> El {
         let title = if column.kind == Kind::Length { format!("{} ({})", column.label, t.length_unit()) } else { column.label.to_owned() };
         sized(row().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink).truncate()), at)
     });
-    row().h(GRID_HEAD_H).px(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.edge).children(heads)
+    let count = t.counted.then(|| row().w(COUNT_W).shrink().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text("Count").font(ty::LABEL_STRONG).color(c.ink)));
+    row().h(GRID_HEAD_H).px(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.edge).child(el().w(MARK_W).shrink()).children(count).children(heads)
 }
 
 fn grid(t: &PinTable, c: &Colors) -> El {
-    let count = t.shown().len();
+    let count = t.layout.len();
     if count == 0 {
         let (title, hint) = if t.rows.is_empty() {
             ("This symbol has no pins", "Add pin puts the first row in the table.")
@@ -189,10 +220,85 @@ fn summary(t: &PinTable, c: &Colors) -> El {
 
 fn filters(t: &PinTable, c: &Colors) -> El {
     let k = &t.kit;
+    let group = Checkbox::new(t.by_name).label("Group by name").on_toggle(|s: &mut State| s.pin_table_group_by_name()).build(k).key("pins-group-name");
+    let selected = Button::new("Group selected pins")
+        .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::Small)
+        .disabled(t.marked.len() < 2)
+        .on_press(|s: &mut State| s.pin_table_group_selected())
+        .build(k)
+        .key("pins-group-selected");
+    let hint = (t.marked.len() < 2).then(|| text("Tick two rows to group them.").font(ty::LABEL).color(c.ink_muted));
     let unit = Checkbox::new(t.by_unit).label("Current unit only").on_toggle(|s: &mut State| s.pin_table_filter(Filter::Unit)).build(k).key("pins-filter-unit");
     let body = Checkbox::new(t.by_body).label("Current body style only").on_toggle(|s: &mut State| s.pin_table_filter(Filter::Body)).build(k).key("pins-filter-body");
     let picked = Checkbox::new(t.by_selection).label("Selected pins only").on_toggle(|s: &mut State| s.pin_table_filter(Filter::Selection)).build(k).key("pins-filter-selection");
-    row().h(44.0).px(16.0).gap(20.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(unit).child(body).child(picked)
+    row()
+        .h(44.0)
+        .px(16.0)
+        .gap(16.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
+        .child(group)
+        .child(selected)
+        .children(hint)
+        .child(spacer())
+        .child(unit)
+        .child(body)
+        .child(picked)
+}
+
+fn transfer(t: &PinTable, c: &Colors) -> El {
+    let k = &t.kit;
+    let export = SegmentedControl::new(&["All pins", "Only shown pins"], Some(usize::from(t.export_shown_only)))
+        .label("Export")
+        .fit()
+        .on_pick(|s: &mut State, index, _| table(s).export_shown_only = index == 1)
+        .build(k)
+        .key("pins-export-scope");
+    let import = SegmentedControl::new(&["Replace all existing pins", "Append to existing pins"], Some(usize::from(!t.import_replace)))
+        .label("Import")
+        .fit()
+        .on_pick(|s: &mut State, index, _| table(s).import_replace = index == 0)
+        .build(k)
+        .key("pins-import-mode");
+    let small = |label: &'static str, key: &'static str, press: fn(&mut State, &mut Tx)| Button::new(label).variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(press).build(k).key(key);
+    row()
+        .h(48.0)
+        .px(16.0)
+        .gap(8.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
+        .child(text("Export").font(ty::LABEL_STRONG).color(c.ink))
+        .child(export)
+        .child(small("To file\u{2026}", "pins-export-file", |s, tx| s.pin_table_export(true, tx)))
+        .child(small("To clipboard", "pins-export-clipboard", |s, tx| s.pin_table_export(false, tx)))
+        .child(spacer())
+        .child(text("Import").font(ty::LABEL_STRONG).color(c.ink))
+        .child(import)
+        .child(small("From file\u{2026}", "pins-import-file", |s, tx| s.pin_table_import(true, tx)))
+        .child(small("From clipboard", "pins-import-clipboard", |s, tx| s.pin_table_import(false, tx)))
+}
+
+fn pending(t: &PinTable, c: &Colors) -> Option<El> {
+    let pending = t.pending.as_ref()?;
+    let k = &t.kit;
+    let messages = pending.messages.join("  ");
+    Some(
+        row()
+            .key("pins-import-errors")
+            .px(16.0)
+            .py(8.0)
+            .gap(12.0)
+            .items_center()
+            .fill(c.error.alpha(0.1))
+            .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
+            .role("alertdialog")
+            .label("Errors")
+            .child(text(messages.clone()).font(ty::LABEL).color(c.error).min_w(0.0).shrink().truncate().help_when_truncated(messages))
+            .child(spacer())
+            .child(Button::new("Import anyway").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.pin_table_import_answer(true)).build(k).key("pins-import-anyway"))
+            .child(Button::new("Cancel import").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.pin_table_import_answer(false)).build(k).key("pins-import-discard")),
+    )
 }
 
 fn footer(t: &PinTable, c: &Colors) -> El {
@@ -211,8 +317,6 @@ fn footer(t: &PinTable, c: &Colors) -> El {
         .child(Button::new("Delete pin").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.pin_table_delete()).build(k).key("pins-delete"))
         .child(text(message).font(ty::LABEL).color(ink).truncate().min_w(0.0).shrink())
         .child(spacer())
-        .child(Button::new("Export\u{2026}").variant(ButtonVariant::Ghost).on_press_tx(|s: &mut State, tx| s.pin_table_transfer("lib_symbol.pin_table", tx)).build(k).key("pins-export"))
-        .child(Button::new("Import\u{2026}").variant(ButtonVariant::Ghost).on_press_tx(|s: &mut State, tx| s.pin_table_transfer("lib_pin.import_table", tx)).build(k).key("pins-import"))
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_pin_table()).build(k).key("pins-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.pin_table_ok()).build(k).key("pins-ok"))
 }
@@ -244,6 +348,8 @@ pub fn view(s: &State, t: &PinTable, window: [f32; 2]) -> El {
         .child(title)
         .child(summary(t, c))
         .child(filters(t, c))
+        .child(transfer(t, c))
+        .children(pending(t, c))
         .child(grid(t, c))
         .child(footer(t, c));
     el().key("pin-table-scrim")

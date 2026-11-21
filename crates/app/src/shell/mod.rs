@@ -99,6 +99,8 @@ mod sch_highlight_tests;
 #[cfg(test)]
 mod sheet_zoom_tests;
 #[cfg(test)]
+mod view_action_tests;
+#[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;

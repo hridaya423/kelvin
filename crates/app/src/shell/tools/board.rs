@@ -188,11 +188,13 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         }
     }
     let grow = |(lo, hi): (V2, V2)| (V2::new(lo.x - reach, lo.y - reach), V2::new(hi.x + reach, hi.y + reach));
-    for f in (0..board.footprints.len()).filter(|&f| !host.footprint_editor && footprint_shown(&host, f)) {
-        let Some(b) = pcb.footprint_box(f, false) else { continue };
-        let (lo, hi) = grow(b);
-        if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y {
-            add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[]);
+    if !host.footprint_editor {
+        for f in 0..board.footprints.len() {
+            let Some(b) = pcb.footprint_box(f, false) else { continue };
+            let (lo, hi) = grow(b);
+            if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y && footprint_shown(&host, f) {
+                add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[]);
+            }
         }
     }
     for hit in &mut hits {
@@ -200,11 +202,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
             hit.bounds = box_of(scene, &hit.handles).unwrap_or((at, at));
             continue;
         };
-        let f = f as usize;
-        let fp = &board.footprints[f];
-        hit.bounds = pcb.footprint_box(f, false).unwrap_or((at, at));
-        let fields = (0..fp.fields.len()).map(|k| Painted::FpField(f, k));
-        hit.handles = footprint_parts(board, f).chain(fields.clone()).flat_map(|part| pcb.handles(part).iter().copied()).collect();
+        hit.bounds = pcb.footprint_box(f as usize, false).unwrap_or((at, at));
     }
     hits.sort_by_key(|h| h.item);
     let mut rejected = Vec::new();
@@ -234,8 +232,19 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         let active = PcbLayerId(i32::from(s.doc.active_layer.0));
         more = guess(board, &mut hits, at, per_point, screen, active);
     }
+    for hit in hits.iter_mut().chain(&mut more) {
+        if let ItemId::Footprint(f) = hit.item {
+            hit.handles = footprint_handles(pcb, board, f as usize);
+        }
+    }
     let units = units(s);
     Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() }
+}
+
+fn footprint_handles(pcb: &Pcb, board: &Board, f: usize) -> Vec<Handle> {
+    let fp = &board.footprints[f];
+    let fields = (0..fp.fields.len()).map(|k| Painted::FpField(f, k));
+    footprint_parts(board, f).chain(fields).flat_map(|part| pcb.handles(part).iter().copied()).collect()
 }
 
 fn footprint_cover(pcb: &Pcb, board: &Board, scene: &Scene, f: usize) -> Vec<(V2, V2)> {

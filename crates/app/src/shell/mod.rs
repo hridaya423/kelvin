@@ -1220,7 +1220,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1437,7 +1437,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(crate::preferences::picker_overlay(s))
+        .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
+        .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2152,13 +2153,29 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
+    ("3d-aa-off", |s| {
+        s.viewer3d.scene_options(|cfg| cfg.render_opengl_aa_mode = 0, false);
+        turned_3d(s, &[]);
+    }),
+    ("3d-while-moving", |s| {
+        s.viewer3d.scene_options(
+            |cfg| {
+                cfg.render_opengl_aa_disable_on_move = true;
+                cfg.render_opengl_thickness_disable_on_move = true;
+                cfg.render_opengl_holes_disable_on_move = true;
+                cfg.render_opengl_vias_disable_on_move = true;
+            },
+            true,
+        );
+        turned_3d(s, &[]);
+    }),
     ("3d-hover-model", |s| {
         turned_3d(s, &[]);
-        s.viewer3d.scene_aim = Some(false);
+        s.viewer3d.scene_aim = Some((false, "C1"));
     }),
     ("3d-selected-model", |s| {
         turned_3d(s, &[]);
-        s.viewer3d.scene_aim = Some(true);
+        s.viewer3d.scene_aim = Some((true, "C2"));
     }),
     ("3d-raytraced-top", |s| {
         s.run(Action::View3d);

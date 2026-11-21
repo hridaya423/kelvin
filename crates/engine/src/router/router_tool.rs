@@ -21,8 +21,10 @@ use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
 use crate::project::project_file::ProjectFile;
 
 use super::pns_router::{DM_ANY, DM_FREE_ANGLE, RouterState};
-use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T, ARC_T, MK_LOCKED, SEGMENT_T, VIA_T};
+use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T, ARC_T, MK_LOCKED, SEGMENT_T, SOLID_T, VIA_T};
+use super::pns_drag_algo::DragAlgo;
 use super::pns_itemset::ItemSet;
+use super::pns_link_holder::LinkHolder;
 use super::pns_kicad_iface::{net_code, BoardChange, KicadIface, KicadIfaceError, Preview, SizeChoice, ToolItem};
 use super::pns_layerset::PnsLayerRange;
 use super::pns_router::{Router, RouterIface, RouterMode};
@@ -112,7 +114,12 @@ impl RouterTool {
             dragged_footprints: Vec::new(),
             drag_start: V2::default(),
         };
-        Ok(RouterTool { base, state })
+        let mut tool = RouterTool { base, state };
+        tool.change_settings(|settings| {
+            settings.snap_to_pads = true;
+            settings.snap_to_tracks = true;
+        });
+        Ok(tool)
     }
 
     fn with<R: Send>(&mut self, f: impl for<'a> FnOnce(&'a KicadIface<'a>, &mut Router<'a>, &mut ToolState) -> R) -> R {
@@ -644,8 +651,32 @@ fn update_end_item(iface: &KicadIface<'_>, router: &Router<'_>, state: &mut Tool
     let top_layer = iface.get_pns_layer_from_board_layer(state.active_layer.0);
     let avoid: Vec<ItemId> = state.start_item.into_iter().collect();
     let end_item = nets.iter().find_map(|net| pick_single_item(router, state.mouse, *net, layer, top_layer, false, &avoid));
-    state.end_item = end_item;
-    state.end_snap = snap_to_item(router, end_item, state.mouse);
+    if check_snap(router, state, end_item) {
+        state.end_item = end_item;
+        state.end_snap = snap_to_item(router, end_item, state.mouse);
+    } else {
+        state.end_item = None;
+        state.end_snap = state.mouse;
+    }
+}
+
+fn check_snap(router: &Router<'_>, state: &ToolState, item: Option<ItemId>) -> bool {
+    let Some(id) = item else { return false };
+    if state.start_item.is_some() && router.get_state() == RouterState::DragSegment {
+        if let Some(DragAlgo::Dragger(dragger)) = router.get_dragger() {
+            if dragger.get_original_line().contains_link(id) {
+                return false;
+            }
+        }
+    }
+    let item = router.get_world().item(id);
+    if item.of_kind(VIA_T | SEGMENT_T | ARC_T) {
+        router.settings().snap_to_tracks
+    } else if item.of_kind(SOLID_T) {
+        router.settings().snap_to_pads
+    } else {
+        false
+    }
 }
 
 fn on_track_via_size_changed(iface: &KicadIface<'_>, router: &mut Router<'_>, state: &mut ToolState) {

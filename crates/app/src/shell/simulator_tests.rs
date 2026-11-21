@@ -651,3 +651,103 @@ fn the_analysis_form_sets_the_netlist_options_and_the_fixed_scale_of_the_plot() 
     assert!(!form.flag("options.currents") && form.flag("plot.lock0") && form.text("plot.min0") == "-40");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_fft_signal_filter_uses_the_pattern_matcher_of_kicad_on_upper_case_names() {
+    let Some((directory, mut s)) = demo_copy("fft-filter") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("fft");
+    let shown = |s: &mut State, filter: &str| {
+        sim(s).analysis.as_mut().unwrap().filter = rune::TextEdit::new(filter);
+        sim(s).analysis.as_ref().unwrap().matching_signals().cloned().collect::<Vec<_>>()
+    };
+    let all = sim(&mut s).analysis.as_ref().unwrap().signals.clone();
+    let voltages: Vec<String> = all.iter().filter(|signal| signal.starts_with("V(")).cloned().collect();
+    let currents: Vec<String> = all.iter().filter(|signal| signal.starts_with("I(")).cloned().collect();
+    assert!(!voltages.is_empty() && !currents.is_empty() && voltages.len() + currents.len() <= all.len());
+    assert_eq!(shown(&mut s, ""), all, "an empty filter matches every signal like the pattern `*`");
+    assert_eq!(shown(&mut s, "v("), voltages, "a substring matches in either case");
+    assert_eq!(shown(&mut s, "I(*"), currents, "a wildcard pattern");
+    assert_eq!(shown(&mut s, "^V[(].*[)]$"), voltages, "a regular expression between ^ and $");
+    assert_eq!(shown(&mut s, "/^i[(]/"), currents, "a regular expression between slashes");
+    assert!(shown(&mut s, "zzz").is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_compatibility_mode_of_the_form_is_kept_and_reaches_the_run() {
+    let Some((directory, mut s)) = demo_copy("compat") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_analysis_open(false);
+    assert_eq!(sim(&mut s).analysis.as_ref().unwrap().choice("options.compat"), "4", "PSpice and LTSpice is the default of KiCad");
+    s.simulator_analysis_choose("options.compat", "5");
+    s.simulator_analysis_apply();
+    assert_eq!(sim(&mut s).compat, 5);
+    let simulator = s.simulator.as_ref().unwrap();
+    assert!(simulator.error.is_none(), "{:?}", simulator.error);
+    assert!(simulator.run.as_ref().unwrap().log.iter().any(|line| line == "Note: Compatibility modes selected: hs a"), "{:?}", simulator.run.as_ref().unwrap().log);
+    s.simulator_analysis_open(false);
+    assert_eq!(sim(&mut s).analysis.as_ref().unwrap().choice("options.compat"), "5");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_margins_of_the_form_move_the_frame_of_the_plot() {
+    use crate::simulator::plot::{self, Margins};
+    let Some((directory, mut s)) = demo_copy("margins") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_analysis_open(false);
+    for (key, value) in [("plot.margin_top", "10"), ("plot.margin_right", "20"), ("plot.margin_bottom", "30"), ("plot.margin_left", "100")] {
+        sim(&mut s).analysis.as_mut().unwrap().texts.insert(key.to_owned(), rune::TextEdit::new(value));
+    }
+    s.simulator_analysis_apply();
+    assert_eq!(sim(&mut s).look.margins, Margins { top: 10.0, right: 20.0, bottom: 30.0, left: 100.0 });
+    let simulator = s.simulator.as_ref().unwrap();
+    let drawing = plot::drawing(&s.theme.c, simulator.run.as_ref().unwrap(), simulator.shown_look(), &simulator.cursors, 800.0, 600.0);
+    let points = || drawing.strokes.iter().flat_map(|stroke| stroke.points.iter().copied());
+    let extent = |lane: usize| (points().map(|point| point[lane]).fold(f32::INFINITY, f32::min), points().map(|point| point[lane]).fold(f32::NEG_INFINITY, f32::max));
+    assert_eq!(extent(0), (100.0, 780.0));
+    assert_eq!(extent(1), (10.0, 570.0));
+    s.simulator_analysis_open(false);
+    sim(&mut s).analysis.as_mut().unwrap().texts.insert("plot.margin_left".to_owned(), rune::TextEdit::new("not a number"));
+    s.simulator_analysis_apply();
+    assert_eq!(sim(&mut s).look.margins.left, 0.0, "a text that is no number is the margin 0");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn each_tab_keeps_its_own_plot_setup_and_the_workbook_brings_it_back() {
+    use crate::simulator::plot::Margins;
+    let Some((directory, mut s)) = demo_copy("tab-setup") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_analysis_open(false);
+    s.simulator_analysis_flip("plot.grid");
+    s.simulator_analysis_flip("plot.dotted");
+    sim(&mut s).analysis.as_mut().unwrap().texts.insert("plot.margin_left".to_owned(), rune::TextEdit::new("90"));
+    s.simulator_analysis_apply();
+    assert!(sim(&mut s).look.hide_grid && sim(&mut s).look.dotted);
+    s.simulator_new_tab();
+    let fresh = sim(&mut s).look;
+    assert!(!fresh.hide_grid && !fresh.dotted && fresh.margins == Margins::default(), "a new tab starts with the default setup");
+    sim(&mut s).command = rune::TextEdit::new(".ac dec 10 1 1meg");
+    s.simulator_run();
+    s.simulator_select_tab(0);
+    assert!(sim(&mut s).look.hide_grid && sim(&mut s).look.margins.left == 90.0);
+    s.simulator_select_tab(1);
+    assert!(!sim(&mut s).look.hide_grid && sim(&mut s).look.margins.left == 70.0);
+    s.simulator_select_tab(0);
+    s.simulator_save_workbook();
+    let saved = std::fs::read_to_string(directory.join("sallen_key.wbk")).unwrap();
+    assert!(saved.contains("\"left\": 90") && saved.contains("dottedSecondary"), "{saved}");
+    s.simulator_close_tab(1);
+    s.simulator_open_workbook();
+    let simulator = sim(&mut s);
+    assert!(simulator.look.hide_grid && simulator.look.dotted && simulator.look.margins.left == 90.0);
+    assert!(!simulator.tabs[1].look.hide_grid && !simulator.tabs[1].look.dotted && simulator.tabs[1].look.margins.left == 70.0);
+    let _ = std::fs::remove_dir_all(&directory);
+}

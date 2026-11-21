@@ -59,6 +59,7 @@ mod drc;
 mod drc_rules;
 mod font;
 mod pcb_edit;
+mod pcm_live;
 mod pns;
 mod model3d;
 mod model3d_export;
@@ -173,6 +174,7 @@ fn run() -> ExitCode {
         ["pcb-edit-parity"] => pcb_edit::parity(),
         ["parity", date] => parity::report(date),
         ["parity-without-oracle"] => parity::without_oracle(),
+        ["pcm-live", folder] => pcm_live::run(folder),
         ["comments", rest @ ..] => comments::run(rest),
         ["kicad-cli-check"] => kicad_cli::check(),
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),

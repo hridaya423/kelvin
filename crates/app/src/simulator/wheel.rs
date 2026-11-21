@@ -2,7 +2,7 @@
 
 use rune::WheelEvent;
 
-use super::plot::{self, BOTTOM, LEFT, RIGHT, TOP};
+use super::plot::{self, Margins};
 use super::sim;
 use crate::shell::State;
 
@@ -62,9 +62,10 @@ impl State {
         let Some(run) = simulator.run.as_ref() else { return };
         let look = simulator.shown_look();
         let (x_axis, y_axes) = plot::axes(run, look);
-        let (pw, ph) = (f64::from(w - LEFT - RIGHT), f64::from(h - TOP - BOTTOM));
-        let at_x = (f64::from(e.x - LEFT) / pw).clamp(0.0, 1.0);
-        let at_y = (f64::from(h - BOTTOM - e.y) / ph).clamp(0.0, 1.0);
+        let Margins { top, right, bottom, left } = look.margins;
+        let (pw, ph) = (f64::from(w - left - right), f64::from(h - top - bottom));
+        let at_x = (f64::from(e.x - left) / pw).clamp(0.0, 1.0);
+        let at_y = (f64::from(h - bottom - e.y) / ph).clamp(0.0, 1.0);
         let y_locked = look.fixed.iter().any(Option::is_some);
         let factor = ZOOM_STEP.powf(steps);
         let pan = steps * PIXELS_PER_STEP;

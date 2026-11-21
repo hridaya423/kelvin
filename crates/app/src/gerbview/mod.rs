@@ -18,6 +18,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::gerber::{DrawItem, GerberImage, Shape};
 use kelvin_engine::settings::builtin_color_themes::default_theme;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
 use kelvin_engine::settings::layer_ids::{GERBVIEW_LAYER_ID_START, LAYER_GERBVIEW_BACKGROUND, LAYER_GERBVIEW_DRAWINGSHEET, LAYER_GERBVIEW_PAGE_LIMITS, LAYER_NEGATIVE_OBJECTS};
 use kelvin_render::gerber::{DisplayOptions, Gerbers, Look, Page, PageLook};
 use kelvin_render::pcb::kelvin::ground;
@@ -26,6 +27,7 @@ use rune::{FileDialogOptions, Tx};
 
 use super::keymap::Action;
 use super::{GERBER, State, View};
+use crate::dialogs::app_settings;
 use crate::theme::LayerPalette;
 use crate::theme::schematic::to_color4d;
 
@@ -36,7 +38,6 @@ pub use panel::{WIDTH, collapsed, stage, view as panel};
 
 pub const GERBER_DRAWLAYERS_COUNT: usize = 128;
 const HIT_SLOP_POINTS: f64 = 4.0;
-const OPACITY_MODE_ALPHA: f32 = 0.6;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Highlight {
@@ -62,6 +63,7 @@ pub struct Gerbview {
     pub ghost: bool,
     pub xor: bool,
     pub force_opacity: bool,
+    pub opacity: f32,
     pub display: DisplayOptions,
     pub show_dcodes: bool,
     pub flip: bool,
@@ -86,6 +88,7 @@ pub struct Gerbview {
 
 impl Default for Gerbview {
     fn default() -> Gerbview {
+        let settings = app_settings(new_gerbview_settings);
         Gerbview {
             files: Vec::new(),
             slots: vec![None; GERBER_DRAWLAYERS_COUNT],
@@ -95,10 +98,11 @@ impl Default for Gerbview {
             ghost: false,
             xor: false,
             force_opacity: false,
+            opacity: settings.appearance_mode_opacity_value as f32,
             display: DisplayOptions::default(),
-            show_dcodes: false,
+            show_dcodes: settings.appearance_show_dcodes,
             flip: false,
-            page_limits: false,
+            page_limits: settings.appearance_show_page_limit,
             page_sheet: false,
             page_size: PageSizeType::Gerber,
             page: Page::default(),
@@ -463,7 +467,7 @@ impl State {
         let scene: &mut Scene = &mut self.canvases[GERBER].scene;
         scene.background = background(self.ui.layer_colors);
         let diff = g.diff_layers();
-        let opacity = if g.force_opacity { OPACITY_MODE_ALPHA } else { 1.0 };
+        let opacity = if g.force_opacity { g.opacity } else { 1.0 };
         drawn.show(scene, &Look { colors: &colors, opacity, visible: &visible, diff: &diff, order: &order, ghost, dcodes, page: &page });
         let selected = g.selected;
         drawn.emphasize(scene, |file, item| selected == Some((file, item)) || bright(&g.highlight, &g.files[file].image, &g.files[file].image.items[item]));
@@ -593,6 +597,14 @@ impl State {
                 self.display_control(a);
             }
         }
+    }
+
+    pub fn apply_gerbview_display(&mut self, settings: &GerbviewSettings) {
+        let g = &mut self.gerbview;
+        g.show_dcodes = settings.appearance_show_dcodes;
+        g.page_limits = settings.appearance_show_page_limit;
+        g.opacity = settings.appearance_mode_opacity_value as f32;
+        self.show_gerbers();
     }
 
     pub fn show_gerber_file(&mut self, file: usize, visible: bool) {

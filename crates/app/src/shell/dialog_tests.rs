@@ -929,6 +929,24 @@ fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_wi
 }
 
 #[test]
+fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_the_view_on_ok() {
+    let mut s = State::blank();
+    assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
+    s.open_preferences();
+    s.preferences_page(14);
+    s.preferences_toggle(14, 1);
+    s.preferences_toggle(14, 2);
+    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("1.5");
+    s.preferences_edited(14, 3);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[14][3].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("0.35");
+    s.preferences_edited(14, 3);
+    s.preferences_ok();
+    assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
+    assert_eq!(s.gerbview.opacity, 0.35);
+}
+
+#[test]
 fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();

@@ -369,7 +369,14 @@ static GERBVIEW_EXCELLON: [Row; 8] = [
     Row::Pick("Format for inches, mantissa digits", "excellon_defaults.inch_mantissa_len", DIGITS),
 ];
 
-pub static PAGES: [Page; 14] = [
+static GERBVIEW_DISPLAY: [Row; 4] = [
+    Row::Group("Display Options"),
+    Row::Check("Show D codes", "appearance.show_dcodes"),
+    Row::Check("Show page limits", "appearance.show_page_limit"),
+    ranged_real("Forced opacity", "appearance.mode_opacity_value", "", 0.0, 1.0),
+];
+
+pub static PAGES: [Page; 15] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
@@ -384,6 +391,7 @@ pub static PAGES: [Page; 14] = [
     Page { group: "3D Viewer", title: "Raytracing Renderer", file: File::Viewer3d, rows: &VIEWER3D_RAYTRACING },
     Page { group: "Plugins", title: "KiCad API", file: File::Common, rows: &PLUGINS },
     Page { group: "Gerber Viewer", title: "Excellon Settings", file: File::Gerbview, rows: &GERBVIEW_EXCELLON },
+    Page { group: "Gerber Viewer", title: "Display Options", file: File::Gerbview, rows: &GERBVIEW_DISPLAY },
 ];
 
 impl Row {

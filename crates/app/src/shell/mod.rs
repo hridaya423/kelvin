@@ -2397,6 +2397,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
+    ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-plugins", crate::preferences::scenes::plugins),
     ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
     ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),

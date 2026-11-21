@@ -483,6 +483,10 @@ pub fn breakable_track(s: &State) -> bool {
     route::breakable(s)
 }
 
+pub fn steppable_selection(s: &State) -> bool {
+    route::steppable(s).is_some()
+}
+
 pub fn pad_scene(s: &mut State, state: &str) {
     pad_tool::scene(s, state);
 }

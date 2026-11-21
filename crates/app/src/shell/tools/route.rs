@@ -3,7 +3,7 @@
 // over the routing steps of the engine, and of pcbnew/router/router_preview_item.cpp (the preview of the head, its
 // clearance and its vias).
 
-use kelvin_engine::core::CommandError;
+use kelvin_engine::core::{Call, CommandError};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::layer::PcbLayerId;
@@ -140,6 +140,26 @@ fn break_target(s: &State) -> Option<Kiid> {
         [] => s.ui.pointer.and_then(|point| super::meander::track_at(s, world(s, point))).filter(|id| plain(*id)),
         _ => None,
     }
+}
+
+pub fn steppable(s: &State) -> Option<Vec<Kiid>> {
+    if s.ui.view != super::super::View::Board || s.tools.active.is_some() {
+        return None;
+    }
+    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+    let selection = s.shown_selection();
+    (!selection.is_empty() && selection.iter().all(|id| board.tracks.iter().any(|track| track.uuid() == *id))).then_some(selection)
+}
+
+fn step_selection(s: &mut State, a: Action) {
+    let Some(selection) = steppable(s) else { return };
+    let (what, direction) = match a {
+        Action::RouteWidthNext => ("track_width", "up"),
+        Action::RouteWidthPrev => ("track_width", "down"),
+        Action::RouteViaSizeNext => ("via_size", "up"),
+        _ => ("via_size", "down"),
+    };
+    s.engine_call(Call { command: "board.step_sizes".into(), args: json!({ "selection": selection, "what": what, "direction": direction }) });
 }
 
 pub fn breakable(s: &State) -> bool {
@@ -344,6 +364,10 @@ pub fn open_pair_dimensions(s: &mut State) {
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {
+    if matches!(a, Action::RouteWidthNext | Action::RouteWidthPrev | Action::RouteViaSizeNext | Action::RouteViaSizePrev) && s.tools.active.is_none() {
+        step_selection(s, a);
+        return true;
+    }
     let routing = route(s).is_some_and(|r| r.routing);
     let (name, args) = match a {
         Action::RouteSingleTrack | Action::RouteDiffPair => {
@@ -738,6 +762,38 @@ mod settings_tests {
         assert_eq!(count(&s), before + 1);
         s.history_apply(false).unwrap();
         assert_eq!(count(&s), before, "one undo step");
+    }
+
+    #[test]
+    fn the_width_keys_step_the_selected_tracks_through_the_size_list_when_no_tool_is_active() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        let width = |s: &State, id: Kiid| {
+            let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board).unwrap();
+            board.tracks.iter().find_map(|track| match track {
+                BoardTrack::Track(track) if track.uuid == id => Some(track.width),
+                _ => None,
+            })
+        };
+        let id = s.engine.as_ref().unwrap().design().board.as_ref().and_then(|(_, board)| board.tracks.iter().find_map(|track| matches!(track, BoardTrack::Track(_)).then(|| track.uuid()))).unwrap();
+        s.engine_call(Call { command: "predefined_sizes.set".into(), args: json!({ "track_widths": [1_000_000, 1_200_000], "via_dimensions": [{ "diameter": 1_000_000, "drill": 500_000 }] }) });
+        s.set_selection(std::iter::once(id).collect());
+        assert!(steppable(&s).is_some());
+        s.run(Action::RouteWidthNext);
+        assert_eq!(width(&s, id), Some(1_000_000), "the key takes the first larger entry of the list");
+        s.run(Action::RouteWidthNext);
+        assert_eq!(width(&s, id), Some(1_200_000));
+        s.run(Action::RouteWidthPrev);
+        assert_eq!(width(&s, id), Some(1_000_000));
+        s.history_apply(false).unwrap();
+        assert_eq!(width(&s, id), Some(1_200_000), "one undo step for each press");
+        s.set_selection(Default::default());
+        assert!(steppable(&s).is_none(), "an empty selection steps nothing");
     }
 
     #[test]

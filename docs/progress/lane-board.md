@@ -70,7 +70,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 Report, 2026-11-21 (pad tools of the footprint editor; `dev` `b78dff9c` merged), tagged `ok/board` once the gates below pass:
 
-- Built: Add Pad and Renumber Pads tools (`shell/tools/pad_tool.rs`, dialog `renumber_pads.rs`, `DIALOGS` has 29 entries) and the Ctrl+E pad edit mode (`ExplodePad`, `RecombinePad`; the open pad is the engine's `entered` flag; status line names it). Ctrl+E decision: the two pad rows carry no key, the footprint view maps `RouteContinueFromEnd` (also Ctrl+E in KiCad) to the toggle, because the keymap test forbids one chord twice in a view and the footprint view has no router (draw-board.md).
+- Built: Add Pad and Renumber Pads tools (`shell/tools/pad_tool.rs`, dialog `renumber_pads.rs`, `DIALOGS` has 29 entries) and the Ctrl+E pad edit mode (`ExplodePad`, `RecombinePad`; the open pad is the engine's `entered` flag; status line names it). Ctrl+E decision: the two pad rows follow ContinueFromEnd in the table and the keymap test lists the three as one chord by design, the footprint view maps `RouteContinueFromEnd` (also Ctrl+E in KiCad) to the toggle, because the keymap test forbids one chord twice in a view and the footprint view has no router (draw-board.md).
 - Scenes (rule 13d), judged by eye in `D:/kelvin/snaps/board/`: `footprint-pad-place`, `footprint-pad-renumber-dialog`, `footprint-pad-renumber`, `footprint-pad-edit`.
 - Tests: four in `tools/pad_tool.rs` pass.
 - Ledger (note 6): "Renumber Pads...", "Add Pad", "Edit Pad as Graphic Shapes", "Finish Pad Edit" set to `done` with the faults named in the notes (no ghost rotate or flip, click order only, no dimming of other items).

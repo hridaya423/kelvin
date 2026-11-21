@@ -65,6 +65,7 @@ glyph!(SHEET, "kelvin-sheet", r#"<rect x="3" y="3.5" width="10" height="9" rx="0
 glyph!(BUS_ENTRY, "kelvin-bus-entry", r#"<path d="M3 3.5H6L10 12.5H13"/><path d="M2.5 12.5H3.5" stroke-width="2.5"/>"#);
 glyph!(SHEET_PIN, "kelvin-sheet-pin", r#"<rect x="2.5" y="3.5" width="8" height="9" rx="0.75"/><path d="M10.5 8H14"/><path d="M12 6.25L14 8L12 9.75"/>"#);
 glyph!(BEZIER, "kelvin-bezier", r#"<path d="M3 12.5C3 4 13 12 13 3.5"/><circle cx="3" cy="12.5" r="1" fill="currentColor" stroke="none"/><circle cx="13" cy="3.5" r="1" fill="currentColor" stroke="none"/>"#);
+glyph!(ANCHOR, "kelvin-anchor", r#"<circle cx="8" cy="8" r="2.5"/><path d="M8 2V5.5M8 10.5V14M2 8H5.5M10.5 8H14"/>"#);
 glyph!(TEXT_BOX, "kelvin-text-box", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="0.75"/><path d="M5.5 6.5H10.5M8 6.5V10.5"/>"#);
 glyph!(TABLE, "kelvin-table", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="0.75"/><path d="M2.5 7H13.5M2.5 10H13.5M7 3.5V12.5"/>"#);
 glyph!(CLASS_LABEL, "kelvin-class-label", r#"<path d="M3 5.5H11L13 8L11 10.5H3Z"/><path d="M5.5 8H9"/>"#);

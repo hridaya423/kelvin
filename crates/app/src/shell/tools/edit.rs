@@ -33,6 +33,7 @@ pub struct Move {
     snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
     keep_connections: bool,
+    placing: Option<String>,
 }
 
 pub fn grips(s: &State, point: [f32; 2]) -> bool {
@@ -93,7 +94,43 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
         snapper: Snapper::default(),
         cursor: None,
         keep_connections: false,
+        placing: None,
     }));
+}
+
+pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
+    let call = Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) };
+    if let Err(error) = s.engine_apply(call) {
+        s.toast("Not done", error, false);
+        return false;
+    }
+    let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
+    if added.is_empty() {
+        return false;
+    }
+    s.set_selection(added);
+    let moving = editor(s).moving(s);
+    let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
+    s.tools.active = Some(Active::Move(Move {
+        ids: moving.ids,
+        moving: set,
+        handles: moving.handles,
+        origin: at,
+        grip: V2::ZERO,
+        shown: V2::ZERO,
+        eat_first_up: false,
+        hover: false,
+        snapper: Snapper::default(),
+        cursor: None,
+        keep_connections: false,
+        placing: Some(lib_id),
+    }));
+    true
+}
+
+fn put_back(s: &mut State) {
+    let _ = s.history_apply(false);
+    s.set_selection(HashSet::new());
 }
 
 pub fn carry_by_origin(s: &mut State) {
@@ -103,6 +140,10 @@ pub fn carry_by_origin(s: &mut State) {
 }
 
 impl Move {
+    pub fn placing(&self) -> bool {
+        self.placing.is_some()
+    }
+
     pub fn keeps_connections(&self) -> bool {
         self.keep_connections
     }
@@ -182,6 +223,11 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 
 pub fn cancel(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
+    if m.placing.is_some() {
+        put_back(s);
+        super::footprint_place::wait(s);
+        return;
+    }
     restore(s, &m);
     if m.hover {
         s.set_selection(HashSet::new());
@@ -215,6 +261,13 @@ fn restore(s: &mut State, m: &Move) {
 
 pub(super) fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
+    if let Some(lib_id) = &m.placing {
+        put_back(s);
+        let at = m.origin + m.shown;
+        s.engine_call(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) });
+        super::footprint_place::wait(s);
+        return;
+    }
     if !m.keep_connections {
         restore(s, &m);
     }

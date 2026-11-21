@@ -165,6 +165,88 @@ fn matches_now(s: &State) -> Vec<Value> {
     }
 }
 
+pub struct Bar {
+    pub find: String,
+    pub match_case: bool,
+    pub whole_word: bool,
+    pub wildcards: bool,
+    pub hidden: bool,
+    pub pins: bool,
+    pub sheet_only: bool,
+    pub references: bool,
+}
+
+pub fn bar_settings(s: &State) -> Bar {
+    let (cfg, params) = (&s.ui.eeschema, &s.ui.eeschema.base.params);
+    Bar {
+        find: params.find_replace_find_string.clone(),
+        match_case: params.find_replace_match_case,
+        whole_word: params.find_replace_match_mode == WHOLE_WORD,
+        wildcards: params.find_replace_match_mode == WILDCARD,
+        hidden: cfg.find_replace_search_all_fields,
+        pins: cfg.find_replace_search_all_pins,
+        sheet_only: cfg.find_replace_search_current_sheet_only,
+        references: cfg.find_replace_replace_references,
+    }
+}
+
+pub fn bar_store(s: &mut State, bar: &Bar) {
+    let cfg = &mut s.ui.eeschema;
+    cfg.base.params.find_replace_find_string = bar.find.clone();
+    cfg.base.params.find_replace_match_case = bar.match_case;
+    cfg.base.params.find_replace_match_mode = if bar.whole_word { WHOLE_WORD } else if bar.wildcards { WILDCARD } else { PLAIN };
+    cfg.find_replace_search_all_fields = bar.hidden;
+    cfg.find_replace_search_all_pins = bar.pins;
+    cfg.find_replace_search_current_sheet_only = bar.sheet_only;
+    cfg.find_replace_replace_references = bar.references;
+}
+
+pub fn bar_search(s: &mut State, bar: &Bar, reversed: bool) -> Option<(usize, usize)> {
+    bar_store(s, bar);
+    next(s, reversed);
+    position(s)
+}
+
+pub fn position(s: &State) -> Option<(usize, usize)> {
+    let hit = s.find.after.clone()?;
+    let all = matches_now(s);
+    Some((all.iter().position(|m| *m == hit)? + 1, all.len()))
+}
+
+pub fn bar_replace(s: &mut State, replace: &str, all: bool) -> Option<usize> {
+    s.ui.eeschema.base.params.find_replace_replace_string = replace.to_owned();
+    if !all {
+        if s.find.after.is_none() {
+            next(s, false);
+        } else {
+            replace_and_find_next(s);
+        }
+        return None;
+    }
+    let mut args = query(&s.ui.eeschema);
+    if let Some(fields) = args.as_object_mut() {
+        fields.remove("search_all_pins");
+    }
+    args["replace"] = json!(replace);
+    args["replace_references"] = json!(s.ui.eeschema.find_replace_replace_references);
+    if s.ui.eeschema.find_replace_search_current_sheet_only {
+        args["document"] = json!(form::sheet_of(s).0);
+    }
+    let changed = match s.engine_apply(Call { command: "schematic.replace_all".into(), args }) {
+        Ok(applied) => applied.map_or(0, |(_, count)| count),
+        Err(error) => {
+            s.toast("Replace", error, false);
+            return None;
+        }
+    };
+    s.find.after = None;
+    Some(changed)
+}
+
+pub fn bar_closed(s: &State) {
+    save_app_settings(new_eeschema_settings, &s.ui.eeschema);
+}
+
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.palette.form.as_ref().and_then(|f| f.dialog).is_some_and(|d| std::ptr::eq(d, &FIND_REPLACE)) {
         return false;

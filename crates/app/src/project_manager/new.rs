@@ -102,15 +102,15 @@ fn details(s: &State, c: &Colors) -> El {
         .child(text(t.base_path.display().to_string()).font(ty::MICRO).color(c.ink_muted).truncate())
 }
 
-fn field(label: &str, input: El, c: &Colors) -> El {
+pub(super) fn field(label: &str, input: El, c: &Colors) -> El {
     col().gap(6.0).child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted)).child(input)
 }
 
-fn well(c: &Colors) -> El {
+pub(super) fn well(c: &Colors) -> El {
     row().h(space::CONTROL).px(10.0).items_center().radius(radius::ROW).fill(c.well).border(0.5, c.edge)
 }
 
-fn checkbox(on: bool, label: &str, c: &Colors) -> El {
+pub(super) fn checkbox(on: bool, label: &str, c: &Colors) -> El {
     let mark = el().size(16.0, 16.0).center().radius(radius::KEYCAP).border(1.0, if on { c.accent } else { c.edge }).fill(if on { c.accent } else { rune::Color::TRANSPARENT }).motion(motion::FAST);
     row().key("new-folder")
         .gap(8.0)

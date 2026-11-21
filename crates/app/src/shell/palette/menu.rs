@@ -268,6 +268,7 @@ pub struct Menu {
     pub at: [f32; 2],
     pub rows: Vec<Row>,
     pub open: Option<usize>,
+    pub open_sub: Option<usize>,
     pub clear: Option<[f32; 4]>,
 }
 
@@ -379,7 +380,7 @@ pub fn rows(s: &State) -> Vec<Row> {
 
 pub fn open(s: &mut State, at: [f32; 2]) {
     let rows = rows(s);
-    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, clear: None });
+    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, open_sub: None, clear: None });
 }
 
 fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
@@ -418,7 +419,7 @@ fn height(rows: &[Row]) -> f32 {
     rows.iter().map(|r| if *r == Row::Separator { RULE_H } else { ROW_H }).sum::<f32>() + 2.0 * radius::SHEET_INSET
 }
 
-fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
+fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8) -> El {
     let c = &s.theme.c;
     let sheet_width = width(rows);
     let items = rows.iter().enumerate().map(|(i, r)| match r {
@@ -461,7 +462,12 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>) -> El {
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut State| {
                     if let Some(menu) = s.palette.menu.as_mut() {
-                        menu.open = if menu.open == Some(i) { None } else { Some(i) };
+                        if level == 0 {
+                            menu.open = if menu.open == Some(i) { None } else { Some(i) };
+                            menu.open_sub = None;
+                        } else {
+                            menu.open_sub = if menu.open_sub == Some(i) { None } else { Some(i) };
+                        }
                     }
                 })
                 .child(el().w(16.0))
@@ -501,18 +507,25 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
     let at = placement(menu, window, menu_width, h);
     let x = at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
     let y = at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
-    let main = sheet(s, "context-menu".into(), &menu.rows, menu.open).pin(Some(x), Some(y), None, None);
-    let sub = menu.open.and_then(|i| match &menu.rows[i] {
-        Row::Submenu { rows, .. } => {
-            let top = y + radius::SHEET_INSET + height(&menu.rows[..i]) - 2.0 * radius::SHEET_INSET;
-            let sub_h = height(rows);
-            let sub_width = width(rows);
-            let right = x + menu_width - 4.0;
-            let left = if right + sub_width > window[0] - space::EDGE { x - sub_width + 4.0 } else { right };
-            Some(sheet(s, "context-submenu".into(), rows, None).pin(Some(left), Some(top.min(window[1] - sub_h - space::EDGE).max(space::EDGE)), None, None))
+    let main = sheet(s, "context-menu".into(), &menu.rows, menu.open, 0).pin(Some(x), Some(y), None, None);
+    let mut sub = Vec::new();
+    if let Some((i, Row::Submenu { rows, .. })) = menu.open.map(|i| (i, &menu.rows[i])) {
+        let top = y + radius::SHEET_INSET + height(&menu.rows[..i]) - 2.0 * radius::SHEET_INSET;
+        let sub_h = height(rows);
+        let sub_width = width(rows);
+        let right = x + menu_width - 4.0;
+        let left = if right + sub_width > window[0] - space::EDGE { x - sub_width + 4.0 } else { right };
+        let top = top.min(window[1] - sub_h - space::EDGE).max(space::EDGE);
+        sub.push(sheet(s, "context-submenu".into(), rows, menu.open_sub, 1).pin(Some(left), Some(top), None, None));
+        if let Some((j, Row::Submenu { rows: nested, .. })) = menu.open_sub.and_then(|j| rows.get(j).map(|row| (j, row))) {
+            let nested_top = top + radius::SHEET_INSET + height(&rows[..j]) - 2.0 * radius::SHEET_INSET;
+            let nested_h = height(nested);
+            let nested_width = width(nested);
+            let nested_right = left + sub_width - 4.0;
+            let nested_left = if nested_right + nested_width > window[0] - space::EDGE { left - nested_width + 4.0 } else { nested_right };
+            sub.push(sheet(s, "context-subsubmenu".into(), nested, None, 2).pin(Some(nested_left), Some(nested_top.min(window[1] - nested_h - space::EDGE).max(space::EDGE)), None, None));
         }
-        _ => None,
-    });
+    }
     Some(
         el().key("context-scrim")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -540,14 +553,14 @@ mod tests {
 
     #[test]
     fn a_menu_that_acts_on_an_item_opens_beside_it_or_else_above_or_below() {
-        let menu = |clear: [f32; 4]| Menu { at: [clear[0], clear[3]], rows: Vec::new(), open: None, clear: Some(clear) };
+        let menu = |clear: [f32; 4]| Menu { at: [clear[0], clear[3]], rows: Vec::new(), open: None, open_sub: None, clear: Some(clear) };
         let row = [1130.0, 170.0, 1426.0, 194.0];
         assert_eq!(placement(&menu(row), [1440.0, 900.0], 240.0, 300.0), [1130.0 - 6.0 - 240.0, 170.0]);
         let left = [20.0, 170.0, 316.0, 194.0];
         assert_eq!(placement(&menu(left), [1440.0, 900.0], 240.0, 300.0), [316.0 + 6.0, 170.0]);
         let narrow = [4.0, 600.0, 300.0, 624.0];
         assert_eq!(placement(&menu(narrow), [320.0, 900.0], 240.0, 300.0), [4.0, 600.0 - 6.0 - 300.0]);
-        let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, clear: None };
+        let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, open_sub: None, clear: None };
         assert_eq!(placement(&plain, [1440.0, 900.0], 240.0, 300.0), [10.0, 20.0]);
     }
 }

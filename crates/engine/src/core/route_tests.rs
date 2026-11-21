@@ -62,6 +62,23 @@ fn a_route_session_commits_once_when_a_fix_reaches_the_end_pad() {
 }
 
 #[test]
+fn the_end_of_the_route_snaps_to_a_pad_of_its_net_only_while_magnetic_pads_is_on() {
+    let mut engine = board("route-magnetic", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+
+    let snapped = step(&mut engine, "route.move", json!({ "at": mm(30.2, 20.1) }));
+    assert_eq!(snapped.end, [30_000_000, 20_000_000], "the end snaps to the centre of the pad");
+
+    step(&mut engine, "route.set_magnetic", json!({ "pads": false }));
+    let free = step(&mut engine, "route.move", json!({ "at": mm(30.2, 20.1) }));
+    assert_eq!(free.end, [30_200_000, 20_100_000], "the end stays at the mouse");
+
+    step(&mut engine, "route.set_magnetic", json!({ "pads": true, "tracks": false }));
+    let again = step(&mut engine, "route.move", json!({ "at": mm(30.2, 20.1) }));
+    assert_eq!(again.end, [30_000_000, 20_000_000]);
+}
+
+#[test]
 fn a_via_takes_the_head_to_the_layer_of_the_unrouted_end() {
     let mut engine = board("route-via", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
     step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));

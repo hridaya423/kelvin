@@ -84,3 +84,7 @@ pub fn load_board_file(path: &Path, log: &mut WxLog) -> Result<Board, String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_alg;
+#[cfg(test)]
+mod tests_registry;

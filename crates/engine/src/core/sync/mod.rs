@@ -106,13 +106,13 @@ pub(super) fn schematic_netlist(design: &Design, project: Option<&Project>) -> R
 
 fn options(args: &Args) -> UpdateOptions {
     UpdateOptions {
-        lookup_by_timestamp: !args.bool("relink_footprints"),
+        lookup_by_timestamp: !(args.opt_bool("relink_footprints") == Some(true) || args.opt_text("match") == Some("reference")),
         delete_unused_footprints: args.bool("delete_extra_footprints"),
         replace_footprints: args.bool("replace_footprints"),
         transfer_groups: args.bool("transfer_groups"),
         override_locks: args.bool("override_locks"),
-        update_fields: args.bool("update_fields"),
-        remove_extra_fields: args.bool("remove_extra_fields"),
+        update_fields: args.opt_bool("update_fields").unwrap_or(true),
+        remove_extra_fields: args.opt_bool("remove_extra_fields") == Some(true),
     }
 }
 
@@ -202,12 +202,52 @@ fn update_from_schematic(commit: &mut Commit, args: &Args) -> Result<(), Command
     if commit.design().board.is_none() {
         return Err(CommandError::Refused("the project has no board".to_string()));
     }
+    let netlist = schematic_netlist(commit.design(), commit.project())?;
+    update_board(commit, args, &netlist, Vec::new())
+}
+
+pub(super) const IMPORT_NETLIST: CommandDef = CommandDef {
+    name: "board.import_netlist",
+    title: "Import netlist",
+    description: "Updates the board from a netlist file, as KiCad's Import Netlist dialog does: the file is read in the                   KiCad or the legacy format and the board follows it as with board.update_from_schematic, with the                   fields of the footprints updated and the extra fields kept. The output holds the report as that                   command's output does, led by the lines that name the file and the way footprints match symbols. With                   dry_run the design does not change.",
+    args: &[
+        ArgDef::new("netlist", ArgKind::Text, "The path of the netlist file.").required(),
+        ArgDef::new("match", ArgKind::Text, "How footprints match symbols: by the unique ids of the symbols or by reference designators.")
+            .values(&["timestamp", "reference"])
+            .default("\"timestamp\""),
+        ArgDef::new("replace_footprints", ArgKind::Bool, "Replace a footprint whose library footprint differs from the netlist's.").default("true"),
+        ArgDef::new("delete_extra_footprints", ArgKind::Bool, "Delete footprints that the netlist does not have.").default("false"),
+        ArgDef::new("transfer_groups", ArgKind::Bool, "Give footprints the groups of their symbols.").default("false"),
+        ArgDef::new("override_locks", ArgKind::Bool, "Replace and delete locked footprints too.").default("false"),
+        ArgDef::new("dry_run", ArgKind::Bool, "Report what the import would do and change nothing.").default("false"),
+    ],
+    kicad_actions: &["pcbnew.EditorControl.importNetlist"],
+    run: import_netlist,
+};
+
+fn import_netlist(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if commit.design().board.is_none() {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    }
+    let file = std::path::Path::new(args.text("netlist"));
+    if !file.is_file() {
+        return Err(CommandError::argument("netlist", "The netlist file does not exist.".to_string()));
+    }
+    let netlist = crate::pcb::netlist_reader::netlist_reader::read_netlist_file(file).map_err(|error| CommandError::Refused(error.to_string()))?;
+    let how = if args.text("match") == "reference" { "Using reference designators to match symbols and footprints." } else { "Using tstamps (unique IDs) to match symbols and footprints." };
+    let head = vec![
+        json!({ "severity": "info", "kind": "head", "message": format!("Reading netlist file '{}'.", file.display()) }),
+        json!({ "severity": "info", "kind": "head", "message": how }),
+    ];
+    update_board(commit, args, &netlist, head)
+}
+
+fn update_board(commit: &mut Commit, args: &Args, netlist: &Netlist, head: Vec<Value>) -> Result<(), CommandError> {
     let project = commit.project();
-    let netlist = schematic_netlist(commit.design(), project)?;
     let dry_run = args.bool("dry_run");
     let text_style = |layer| text_defaults(project, layer);
     let mut updater = Updater::new(commit.design(), options(args), dry_run, &text_style);
-    let added = updater.update_netlist(&netlist);
+    let added = updater.update_netlist(netlist);
     updater.finish();
     let rows = std::mem::take(&mut updater.rows);
     let mut board = std::mem::take(&mut updater.board);
@@ -215,6 +255,8 @@ fn update_from_schematic(commit: &mut Commit, args: &Args) -> Result<(), Command
         spread_new_footprints(&mut board, &added)?;
         stage_board(commit, board)?;
     }
-    commit.output(json!({ "report": rows }));
+    let mut report = head;
+    report.extend(rows.iter().map(|row| json!(row)));
+    commit.output(json!({ "report": report }));
     Ok(())
 }

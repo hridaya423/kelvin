@@ -157,7 +157,7 @@ pub struct JobSpec {
 pub struct Extras {
     pub remember: fn(&Engine, &Value, &Path) -> Call,
     pub movable: &'static [&'static str],
-    pub below: fn(&State, &Colors) -> Option<El>,
+    pub below: fn(&State, &Colors) -> Option<(El, f32)>,
 }
 
 pub fn no_preview(_: &Engine, _: &Value) -> Vec<String> {
@@ -1310,24 +1310,25 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .child(caps(c, &["Esc".into()]));
     let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
+    let below = form.export.as_ref().and_then(|export| export.spec.job).and_then(|job| job.extras).and_then(|extras| (extras.below)(s, c));
+    let below_h = below.as_ref().map_or(0.0, |(_, height)| *height);
     let fields = match form.dialog {
         Some(dialog) if dialog.controls.is_empty() && form.table.is_none() => col().key("arg-fields"),
         Some(dialog) => dialog_fields(s, form, dialog, room, c),
         None if reported => col().key("arg-fields"),
         None => {
             let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name))).map(|i| field_view(form, i, c)));
-            fields.max_h(room - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
+            fields.max_h(room - below_h - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
         }
     };
     let empty = (form.fields.is_empty() && form.export.is_none() && form.dialog.is_none_or(|d| d.report.is_empty())).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
-    let below = form.export.as_ref().and_then(|export| export.spec.job).and_then(|job| job.extras).and_then(|extras| (extras.below)(s, c));
     let card = col().key("arg-form")
         .w_full()
         .child(header)
         .children(about)
         .child(el().h(0.5).fill(c.rule))
         .child(fields)
-        .children(below.map(|line| row().px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(line)))
+        .children(below.map(|(line, _)| row().px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(line)))
         .children(report_panel(form, room, c))
         .children(empty)
         .child(footer(form, c))

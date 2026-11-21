@@ -1127,6 +1127,85 @@ mod tests {
         assert_eq!((mode(&s), s.ui.footprint_editor.editing_fp_angle_snap_mode), (1, 2));
     }
 
+    fn board_state() -> Option<State> {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return None;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = View::Board;
+        s.doc.active_layer = s.doc.layers.iter().find(|row| row.name == "F.Silkscreen").unwrap().id;
+        Some(s)
+    }
+
+    fn drawings(s: &State) -> usize {
+        s.engine.as_ref().unwrap().design().pcb().drawings.len()
+    }
+
+    fn click_at(s: &mut State, x: i32, y: i32) {
+        draw(s).unwrap().end = V2::new(x * 1_000_000, y * 1_000_000);
+        click(s, false);
+    }
+
+    #[test]
+    fn the_width_keys_change_the_width_of_the_shapes_by_a_step_and_stop_above_the_step() {
+        let Some(mut s) = board_state() else { return };
+        start(&mut s, Kind::Line);
+        let width = |s: &mut State| {
+            let d = match s.tools.active.take() {
+                Some(Active::Draw(d)) => d,
+                _ => unreachable!("the line tool is active"),
+            };
+            let width = layer(s, &d).unwrap().1;
+            s.tools.active = Some(Active::Draw(d));
+            width
+        };
+        let base = width(&mut s);
+        s.run(Action::DrawWidthUp);
+        assert_eq!(width(&mut s), base + WIDTH_STEP);
+        s.run(Action::DrawWidthDown);
+        s.run(Action::DrawWidthDown);
+        assert_eq!(width(&mut s), (base - WIDTH_STEP).max(base.min(WIDTH_STEP)));
+        for _ in 0..20 {
+            s.run(Action::DrawWidthDown);
+        }
+        assert!(width(&mut s) > 0 && width(&mut s) <= WIDTH_STEP, "the width never goes to zero or below");
+    }
+
+    #[test]
+    fn the_arc_posture_key_flips_the_direction_and_locks_it_and_the_last_point_comes_back_with_backspace() {
+        let Some(mut s) = board_state() else { return };
+        start(&mut s, Kind::Arc);
+        assert!(!draw(&mut s).unwrap().clockwise);
+        click_at(&mut s, 100, 80);
+        click_at(&mut s, 110, 80);
+        s.run(Action::DrawArcPosture);
+        let d = draw(&mut s).unwrap();
+        assert_eq!((d.clockwise, d.locked), (true, true));
+        s.run(Action::DrawDeleteLastPoint);
+        let d = draw(&mut s).unwrap();
+        assert_eq!((d.points.len(), d.locked), (1, false), "the arc goes back one point and the posture is free again");
+        s.run(Action::DrawArcPosture);
+        assert!(!draw(&mut s).unwrap().clockwise);
+    }
+
+    #[test]
+    fn delete_last_point_takes_a_line_back_one_segment_and_undoes_its_commit() {
+        let Some(mut s) = board_state() else { return };
+        let before = drawings(&s);
+        start(&mut s, Kind::Line);
+        click_at(&mut s, 100, 80);
+        click_at(&mut s, 110, 80);
+        click_at(&mut s, 110, 90);
+        assert_eq!(drawings(&s), before + 2);
+        s.run(Action::DrawDeleteLastPoint);
+        assert_eq!(drawings(&s), before + 1);
+        assert_eq!(draw(&mut s).unwrap().points, vec![V2::new(110_000_000, 80_000_000)], "the chain continues from the start of the removed segment");
+        s.run(Action::DrawDeleteLastPoint);
+        assert_eq!(drawings(&s), before);
+    }
+
     #[test]
     fn a_zone_asks_for_its_properties_at_the_first_corner_and_commits_them_with_the_outline_in_one_step() {
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");

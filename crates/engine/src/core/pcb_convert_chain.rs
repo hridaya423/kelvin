@@ -40,6 +40,7 @@ pub(super) enum Source {
 pub(super) struct Selected {
     pub id: Kiid,
     pub source: Source,
+    pub parent: Option<Kiid>,
 }
 
 const CHAINING_EPSILON: i32 = 100;
@@ -338,14 +339,16 @@ pub(super) fn polys_from_closed_graphics(
                 skip.insert(item.id);
             }
             Source::Text(text) => {
-                text_to_poly_set(board, None, text, text.knockout, &mut poly, 0, max_error, ErrorLoc::Inside);
+                let footprint = item.parent.and_then(|id| board.footprints.iter().find(|footprint| footprint.uuid == id));
+                text_to_poly_set(board, footprint, text, text.knockout, &mut poly, 0, max_error, ErrorLoc::Inside);
                 skip.insert(item.id);
             }
             Source::Barcode(barcode) => {
+                let footprint = item.parent.and_then(|id| board.footprints.iter().find(|footprint| footprint.uuid == id));
                 if strategy == Strategy::BoundingHull {
-                    barcode.bounding_hull(&barcode.assemble(board, None), &mut poly, UNDEFINED_LAYER, 0);
+                    barcode.bounding_hull(&barcode.assemble(board, footprint), &mut poly, UNDEFINED_LAYER, 0);
                 } else {
-                    barcode.transform_shape_to_polygon(board, None, &mut poly, UNDEFINED_LAYER, 0, max_error, ErrorLoc::Inside);
+                    barcode.transform_shape_to_polygon(board, footprint, &mut poly, UNDEFINED_LAYER, 0, max_error, ErrorLoc::Inside);
                 }
                 skip.insert(item.id);
             }

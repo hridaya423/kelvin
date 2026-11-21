@@ -12,6 +12,7 @@ use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_rect::ShapeRect;
 use crate::kiid::Kiid;
+use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType};
@@ -28,6 +29,7 @@ use super::pcb_convert_chain::{
     Selected, Source, Strategy, file_chain_with_arcs, poly_set_with_arcs, polys_from_chained_segs,
     polys_from_closed_graphics, polys_from_open_graphics, start_end_points, zone_outline_set,
 };
+use super::pcb_delete::{child_and_members, modify_footprint, remove_children};
 use super::pcb_draw::{drawing_layer, line_thickness};
 use super::pcb_edit::board_item;
 use super::pcb_item::{BoardItem, shape_position};
@@ -69,7 +71,7 @@ pub(super) const CONVERT_TO_LINES: CommandDef = CommandDef {
     description: "Turns graphic polygons, rectangles and zones into graphic lines and arcs (kind lines) or tracks \
                   (kind tracks) on the layer, as KiCad's Create from Selection does. A graphic segment or arc becomes \
                   a track in both cases. Tracks need a copper layer. The tracks keep the net of their source. The \
-                  source items are deleted with delete_originals. Items of a footprint are refused.",
+                  source items are deleted with delete_originals. Items of a footprint count too; a field of a footprint is \n                  hidden, not deleted.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The items to convert.").required(),
         ArgDef::new("kind", ArgKind::Text, "What to create.").values(&["lines", "tracks"]).required(),
@@ -91,14 +93,45 @@ pub(super) const SEGMENT_TO_ARC: CommandDef = CommandDef {
     run: segment_to_arc,
 };
 
+fn child_source(footprint: &Footprint, id: Kiid) -> Option<Source> {
+    if let Some(field) = footprint.fields.iter().find(|field| field.text.uuid == id) {
+        return Some(Source::Text(field.text.clone()));
+    }
+    if let Some(zone) = footprint.zones.iter().find(|zone| zone.uuid == id) {
+        return Some(Source::Zone(zone.clone()));
+    }
+    footprint.drawings.iter().find(|drawing| drawing.uuid() == id).and_then(|drawing| match drawing {
+        Drawing::Shape(shape) => Some(Source::Shape(shape.clone())),
+        Drawing::Text(text) => Some(Source::Text(text.clone())),
+        Drawing::Barcode(barcode) => Some(Source::Barcode(barcode.clone())),
+        _ => None,
+    })
+}
+
+fn remove_source(commit: &mut Commit, item: &Selected) -> Result<(), CommandError> {
+    let Some(footprint) = item.parent else { return commit.remove(DocId::Board, item.id) };
+    let id = item.id;
+    modify_footprint(commit, footprint, |footprint| {
+        if let Some(field) = footprint.fields.iter_mut().find(|field| field.text.uuid == id) {
+            field.text.base.visible = false;
+            return;
+        }
+        let gone = child_and_members(footprint, id);
+        remove_children(footprint, &gone);
+    })
+}
+
 fn selection(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Selected>, CommandError> {
     let mut found: Vec<Selected> = Vec::new();
     for &id in ids {
         if found.iter().any(|seen| seen.id == id) {
             continue;
         }
-        if parent_footprint(commit.design(), id).is_some() {
-            return Err(CommandError::Refused(format!("{id} is an item of a footprint; converting footprint items is not ported")));
+        if let Some(footprint) = parent_footprint(commit.design(), id) {
+            if let Some(source) = child_source(footprint, id) {
+                found.push(Selected { id, source, parent: Some(footprint.uuid) });
+            }
+            continue;
         }
         let source = match board_item(commit, id)? {
             BoardItem::Drawing(Drawing::Shape(shape)) => Source::Shape(shape),
@@ -108,7 +141,7 @@ fn selection(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Selected>, CommandErro
             BoardItem::Zone(zone) => Source::Zone(zone),
             _ => continue,
         };
-        found.push(Selected { id, source });
+        found.push(Selected { id, source, parent: None });
     }
     Ok(found)
 }
@@ -214,7 +247,10 @@ fn convert_to_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
             graphic.base.fill = if strategy == Strategy::Centerline { FillType::FilledShape } else { FillType::NoFill };
             graphic.set_layer(layer);
             graphic.base.poly = file_polygon(poly);
-            commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(graphic))))?;
+            match items.first().and_then(|item| item.parent) {
+                Some(footprint) => modify_footprint(commit, footprint, |footprint| footprint.drawings.push(Drawing::Shape(graphic)))?,
+                None => commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(graphic))))?,
+            }
         }
     } else {
         let settings = args.opt_json("settings").cloned();
@@ -235,7 +271,7 @@ fn convert_to_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     if delete_originals {
         for item in &items {
             if skipped.contains(&item.id) {
-                commit.remove(DocId::Board, item.id)?;
+                remove_source(commit, item)?;
             }
         }
     }
@@ -385,7 +421,7 @@ fn convert_to_lines(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     }
     if args.bool("delete_originals") {
         for item in &items {
-            commit.remove(DocId::Board, item.id)?;
+            remove_source(commit, item)?;
         }
     }
     Ok(())

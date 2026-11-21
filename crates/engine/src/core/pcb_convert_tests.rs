@@ -172,12 +172,19 @@ fn tracks_and_an_arc_track_that_close_become_a_polygon_with_one_arc() {
 }
 
 #[test]
-fn an_item_of_a_footprint_is_refused_and_the_board_stays() {
+fn an_item_of_a_footprint_converts_into_that_footprint_and_leaves_it() {
     let child = "cccccccc-0000-4000-8000-000000000030";
     let rect = format!("(fp_rect (start 0 0) (end 3 3) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{child}\"))");
     let mut engine = board("convert-child", &super::pcb_tests::footprint(&rect));
     let before = engine.design().render(DocId::Board);
-    let error = run(&mut engine, "board.convert_to_polygons", json!({ "ids": [child], "kind": "polygon", "layer": "F.SilkS" })).unwrap_err();
-    assert!(error.contains("footprint"), "{error}");
+    run(&mut engine, "board.convert_to_polygons", json!({ "ids": [child], "kind": "polygon", "layer": "F.SilkS" })).unwrap();
+    let footprint = &engine.design().pcb().footprints[0];
+    let children: Vec<_> = footprint.drawings.iter().filter_map(|drawing| match drawing {
+        Drawing::Shape(shape) => Some(shape.base.shape),
+        _ => None,
+    }).collect();
+    assert_eq!(children, [ShapeType::Poly], "the rectangle is replaced by a polygon inside its footprint");
+    assert!(shapes(&engine).is_empty(), "nothing lands on the board");
+    engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }

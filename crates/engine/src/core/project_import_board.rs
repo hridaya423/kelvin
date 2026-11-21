@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::import::altium::{circuit_maker, circuit_studio, designer, solidworks};
+use crate::import::{cadstar, pads};
 use crate::import::common::pcbnew_jobs_handler::saved_footprint;
 use crate::import::common::render_cache::fill_footprint_render_caches;
 use crate::import::common::string_utils::replace_illegal_file_name_chars;
@@ -20,6 +21,7 @@ use crate::pcb::{write_board, write_footprint};
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 
 use super::project_import::{IMPORT_CACHE_OPTION, kicad_row, project_table, write};
+use super::project_import_settings::store_loaded_settings;
 use super::project_import_sch::SchematicFormat;
 use super::CommandError;
 
@@ -136,6 +138,11 @@ fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project
         };
         return board.map(|board| (board, Vec::new()));
     }
+    match format {
+        SchematicFormat::Cadstar => return cadstar::pcb_io::load_board(input, log).map(|board| (board, Vec::new())),
+        SchematicFormat::Pads => return pads::pcb_io_pads::load_board(input, log).map(|board| (board, Vec::new())),
+        _ => {}
+    }
     let source = project_dir.join(format!("{project_name}.brd"));
     let copied = !source.exists() && fs::copy(input, &source).is_ok();
     let loaded = pcb_io_eagle::load_board_with_templates(if copied { &source } else { input }, log);
@@ -149,6 +156,13 @@ pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: 
     let dir = project_file.parent().unwrap_or(Path::new(""));
     let mut log = WxLog::default();
     let (mut board, templates) = load_board(format, input, dir, project_name, schematics, &mut log).map_err(|error| CommandError::Refused(format!("Error loading PCB '{}'.\n{error}", input.display())))?;
+
+    if format == SchematicFormat::Pads {
+        store_loaded_settings(project_file, &mut board)?;
+        let file = dir.join(format!("{project_name}.kicad_pcb"));
+        write(&file, &write_board(&board))?;
+        return Ok(BoardResult { file, library_dir: None, saved_to_cache: 0, linked_to_cache: 0, linked_to_source: 0, unresolved: 0, reports: Vec::new(), log: log.lines });
+    }
 
     let by_name: BTreeMap<String, &Footprint> = templates.iter().rev().map(|template| (template.fpid.item.clone(), template)).collect();
     let (_, table) = project_table(dir, LibraryTableType::Footprint)?;
@@ -208,6 +222,7 @@ pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: 
         }
     }
     let saved_to_cache = if library_dir.is_some() { definitions.len() } else { 0 };
+    store_loaded_settings(project_file, &mut board)?;
     let file = dir.join(format!("{project_name}.kicad_pcb"));
     write(&file, &write_board(&board))?;
     Ok(BoardResult { file, library_dir, saved_to_cache, linked_to_cache, linked_to_source, unresolved, reports, log: log.lines })

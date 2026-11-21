@@ -59,8 +59,11 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
     let existing = |path: PathBuf| path.is_file().then_some(path);
     let (schematic, board, kind) = match format {
         SchematicFormat::Eagle => (existing(input.with_extension("sch")), existing(input.with_extension("brd")), ".sch or .brd"),
-        SchematicFormat::Cadstar => (existing(input.with_extension("csa")), None, ".csa"),
-        SchematicFormat::Pads => (find_related_pads_files(input).schematic_file, None, "PADS Logic schematic"),
+        SchematicFormat::Cadstar => (existing(input.with_extension("csa")), existing(input.with_extension("cpa")), ".csa or .cpa"),
+        SchematicFormat::Pads => {
+            let related = find_related_pads_files(input);
+            (related.schematic_file, related.pcb_file, "PADS Logic schematic or PADS PCB")
+        }
         SchematicFormat::Easyeda => (existing(input.to_path_buf()), None, "EasyEDA schematic"),
         SchematicFormat::Altium if is_altium_project(input) => (existing(input.to_path_buf()), altium_project_documents(input).board.and_then(existing), ".PrjPcb"),
         SchematicFormat::Altium => (existing(input.to_path_buf()), None, ".SchDoc"),

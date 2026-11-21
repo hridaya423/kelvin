@@ -116,6 +116,15 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 08:45, Simulation Model Editor (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `409d667f`, debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,402 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. After that I moved two tests out of `dialog_tests.rs` (rule 25), merged `dev` `5b63cc4e` (two order conflicts in keymap and shell, resolved with the order of dev) and ran `cargo build --bin kelvin-app` and `cargo test -p kelvin-app simulation_model_editor` on the merged head `f4b3d4bf`. `cargo xtask parity 2026-11-21` ran after the ledger edit; I restored `docs/parity.md`.
+1. Rule 24: `git grep` on `dev` found no `dialog_sim_model` port.
+2. Engine: `core/sim_model_editor.rs`, query `sim.model_editor` (a session in, one edit, a session and a view out; no state in the engine) and command `sim.set_model` (the OK step: Sim.* fields written hidden, absent Sim.* fields removed, the Value only for a model kept in it, one undo step). Five engine tests.
+3. App: `sim_model_dialog/`, the button Simulation model... in the symbol inspector (the inspector wraps its symbol buttons into two lines now), four scenes on a copy of pic_programmer judged by eye (`sim-model-editor`, `-bjt`, `-library`, `-button`). Two app tests in `shell/sim_model_tests.rs`.
+4. Ledger: `Simulation Model Editor` (L, app) is `partial`; the remainder is listed in the row (IBIS choices, the memory of types, the expression check, embedded libraries, the Value parking, the library symbol variant). It carries no READY mark.
+5. Next, as ordered: the engine L rows of my scopes that are `partial` with a gate that is equal: write the open items as checks, close them, and hand over with rule 14.
+
 ### 2026-11-21 08:20, merge of dev cbdaed5d and the Simulator page order (scope dialogs-sch), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate on head `46f83408` (dev `cbdaed5d` inside), debug profile, full prefix: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,391 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS files equal.
@@ -573,6 +582,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+08:45: Simulation Model Editor is built (head `409d667f` gated, merged head `f4b3d4bf`): engine `sim.model_editor` and `sim.set_model`, app `sim_model_dialog/`, `partial` with a remainder. The two new app tests are in `shell/sim_model_tests.rs` (rule 25).
 
 08:20 (round 61 GREEN received): merged `dev` `cbdaed5d`. The Simulator page is index 6 of `PAGES` now (Schematic Editor group); pages after it shifted by one (Plugins 13, Gerber viewer 14 and 15). Scenes and tests of the preferences use the new numbers. Gate 2,391 pass, 0 failed.
 

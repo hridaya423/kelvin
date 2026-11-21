@@ -9,6 +9,8 @@ mod load;
 mod measure;
 mod own_files;
 mod panel;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -313,6 +315,16 @@ impl Gerbview {
     }
 }
 
+fn dialog_options(dialog: Dialog) -> FileDialogOptions {
+    match dialog {
+        Dialog::List(Kind::Gerber) => FileDialogOptions { title: "Open Gerber File(s)".into(), ..FileDialogOptions::default() }.filter("Gerber files", &["gbr", "gtl", "gbl", "gto", "gbo", "gts", "gbs", "gtp", "gbp", "gko", "gm1", "pho"]),
+        Dialog::List(Kind::Excellon) => FileDialogOptions { title: "Open NC (Excellon) Drill File(s)".into(), ..FileDialogOptions::default() }.filter("Drill files", &["drl", "xln", "exc", "nc"]),
+        Dialog::List(Kind::Detect) => FileDialogOptions { title: "Open Autodetected File(s)".into(), ..FileDialogOptions::default() },
+        Dialog::Job => FileDialogOptions { title: "Open Gerber Job File".into(), ..FileDialogOptions::default() }.filter("Gerber job file", &["gbrjob"]),
+        Dialog::Zip => FileDialogOptions { title: "Open Zip File".into(), ..FileDialogOptions::default() }.filter("Zip file", &["zip"]),
+    }
+}
+
 impl State {
     pub fn queue_gerbers(&mut self, paths: Vec<PathBuf>) {
         self.ui.view = View::Gerber;
@@ -380,14 +392,7 @@ impl State {
 
     pub fn take_gerbers(&mut self, tx: &mut Tx) -> bool {
         if let Some(dialog) = self.gerbview.dialog.take() {
-            let options = match dialog {
-                Dialog::List(Kind::Gerber) => FileDialogOptions { title: "Open Gerber File(s)".into(), ..FileDialogOptions::default() }.filter("Gerber files", &["gbr", "gtl", "gbl", "gto", "gbo", "gts", "gbs", "gtp", "gbp", "gko", "gm1", "pho"]),
-                Dialog::List(Kind::Excellon) => FileDialogOptions { title: "Open NC (Excellon) Drill File(s)".into(), ..FileDialogOptions::default() }.filter("Drill files", &["drl", "xln", "exc", "nc"]),
-                Dialog::List(Kind::Detect) => FileDialogOptions { title: "Open Autodetected File(s)".into(), ..FileDialogOptions::default() },
-                Dialog::Job => FileDialogOptions { title: "Open Gerber Job File".into(), ..FileDialogOptions::default() }.filter("Gerber job file", &["gbrjob"]),
-                Dialog::Zip => FileDialogOptions { title: "Open Zip File".into(), ..FileDialogOptions::default() }.filter("Zip file", &["zip"]),
-            };
-            tx.open_file(options, move |s: &mut State, result, _| match result {
+            tx.open_file(dialog_options(dialog), move |s: &mut State, result, _| match result {
                 Ok(Some(path)) => match dialog {
                     Dialog::List(kind) => s.open_gerber_list(vec![path], kind),
                     Dialog::Job | Dialog::Zip => s.drop_gerbers(&[path]),

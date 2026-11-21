@@ -109,8 +109,7 @@ Shared edits (smallest): `shell/mod.rs` (`View::Gerber`, `GERBER` canvas, `List:
   `VIEW::SetMirror` keeps the view centre, which in Kelvin lies under the layer panel's side.
 - Clear Current Layer asks no question: the design bar forbids a confirmation for a reversible action, so the clear is
   undoable (one step, until the next load). KiCad asks "Clear layer %d?".
-- Show Source reads the editor from the `EDITOR` environment variable only. KiCad's `m_text_editor` lives in its common
-  settings, and Kelvin has no preferences page yet; without `EDITOR` the toast says how to set one.
+- Show Source takes the editor from Preferences > Common > Text editor and else from the `EDITOR` environment variable, as `PGM_BASE::GetTextEditor` does; without either the toast names both. KiCad then asks the user to choose an editor; the viewer does not.
 - Pick: KiCad shows a disambiguation menu when several items are under the cursor; Kelvin picks the topmost item in draw order (see Remaining).
 - Files open from the command line, from a file drop on the Gerber view, and from the open commands. The open commands use Rune's file dialog, which needs Rune's `native-file-dialog` feature and the `rfd` crate; neither is in the build and `rfd` is not in the local registry, so these commands show a toast that points to the drop.
 - Long layer names: `GetDisplayName` shortens a name of more than 30 characters to its first 2 and last 25 characters around "..."; the item panel uses the name-only form.

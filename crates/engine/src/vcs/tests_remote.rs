@@ -245,6 +245,37 @@ fn a_clone_copies_a_repository_into_a_new_directory() {
 }
 
 #[test]
+fn the_default_project_name_of_a_clone_comes_from_the_address() {
+    for (address, name) in [
+        ("https://github.com/user/repo.git", "repo"),
+        ("https://github.com/user/repo/", "repo"),
+        ("https://github.com/user/repo/tree/main", "repo"),
+        ("https://gitlab.com/group/sub/repo/-/blob/main/README.md", "repo"),
+        ("https://github.com/user/repo/pulls/", "repo"),
+        ("github.com/user/repo.git", "repo"),
+        ("host:path/repo.git", "repo"),
+        ("repo", "repo"),
+    ] {
+        assert_eq!(repository_name(address), name, "{address}");
+    }
+}
+
+#[test]
+fn the_clone_command_returns_the_name_and_the_projects_of_the_repository() {
+    let temp = Temp::new();
+    let (_, work, _) = tracked(&temp);
+    commit_file(&work, "board/board.kicad_pro", "{}
+", "a project");
+    git_in(&work, &["push", "-q", "origin", "main"]);
+    let remote = temp.path().join("remote.git");
+    let target = temp.path().join("clone");
+    let answer = crate::core::vcs_call(None, "vcs.clone", &serde_json::json!({ "url": remote.to_str().unwrap().replace('\\', "/"), "path": target.to_str().unwrap() })).unwrap();
+    assert_eq!(answer["name"], "remote");
+    assert_eq!(answer["projects"], serde_json::json!(["board/board.kicad_pro"]));
+    assert!(target.join("board").join("board.kicad_pro").is_file());
+}
+
+#[test]
 fn a_command_that_outlives_its_limit_is_killed() {
     let temp = Temp::new();
     let repo = repository(temp.path(), &[("a.txt", "a\n")]);

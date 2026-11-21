@@ -11,6 +11,9 @@ pub mod server;
 pub mod text;
 pub mod utils;
 
+#[cfg(test)]
+mod tests;
+
 #[allow(clippy::all, clippy::pedantic)]
 pub mod kiapi {
     pub mod common {

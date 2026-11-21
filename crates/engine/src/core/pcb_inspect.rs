@@ -142,6 +142,7 @@ pub(super) const VRML: QueryDef = QueryDef {
         ArgDef::new("include_unspecified", ArgKind::Bool, "Export footprints that are neither through-hole nor SMD.").default("true"),
         ArgDef::new("include_dnp", ArgKind::Bool, "Export footprints marked Do not populate.").default("true"),
         ArgDef::new("variant", ArgKind::Text, "The design variant; empty for the default variant.").default("\"\""),
+        ArgDef::new("copy_models", ArgKind::Bool, "Copy the model files into models_dir. Off embeds the models in the file and ignores models_dir and relative_paths, as the Copy 3D model files check box of the dialog does.").default("true"),
         ArgDef::new("models_dir", ArgKind::Text, "The directory for the model files; empty puts the models into the file.").default("\"\""),
         ArgDef::new("relative_paths", ArgKind::Bool, "Link the model files with paths relative to the file.").default("false"),
         ArgDef::new("path", ArgKind::Text, "The path that the file will have. Without it, the board file with the extension .wrl."),
@@ -171,8 +172,9 @@ fn vrml(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     job.include_unspecified = args.bool("include_unspecified");
     job.include_dnp = args.bool("include_dnp");
     job.variant = args.text("variant").to_string();
-    job.vrml_model_dir = args.text("models_dir").to_string();
-    job.vrml_relative_paths = args.bool("relative_paths");
+    let copy = args.bool("copy_models");
+    job.vrml_model_dir = if copy { args.text("models_dir").to_string() } else { String::new() };
+    job.vrml_relative_paths = copy && args.bool("relative_paths");
     let mut reporter = Reporter::default();
     let text = board_vrml_text(design.pcb(), board_path, engine.project.as_ref(), &job, &out_path, false, &mut reporter)
         .map_err(|error| CommandError::Refused(error.message))?

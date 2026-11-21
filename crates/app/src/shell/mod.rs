@@ -37,6 +37,9 @@ mod layout_tests;
 mod stack_tests;
 #[cfg(test)]
 mod manager_tests;
+mod track_via_tests;
+#[cfg(test)]
+mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
 #[cfg(test)]
@@ -58,6 +61,8 @@ mod pad_table_tests;
 mod footprint_clipboard_tests;
 #[cfg(test)]
 mod footprint_draw_tests;
+#[cfg(test)]
+mod models_panel_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
 #[cfg(test)]
@@ -249,10 +254,13 @@ pub struct State {
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
     pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
+    pub image_converter: Option<Box<crate::image_converter::ImageConverter>>,
+    pub image_converter_settings: crate::image_converter::Settings,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
     pub configure_paths: Option<Box<crate::configure_paths::ConfigurePaths>>,
     pub bom_dialog: Option<Box<crate::bom_dialog::BomDialog>>,
+    pub sim_model_dialog: Option<Box<crate::sim_model_dialog::SimModelDialog>>,
     pub statistics_options: crate::board_statistics::Options,
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
@@ -335,7 +343,7 @@ pub fn init() -> State {
 }
 
 impl State {
-    fn blank() -> State {
+    pub(crate) fn blank() -> State {
         protect_user_settings();
         State {
             theme: Theme::cold(),
@@ -413,10 +421,13 @@ impl State {
             assign: None,
             footprint_cache: None,
             board_statistics: None,
+            image_converter: None,
+            image_converter_settings: crate::image_converter::Settings::default(),
             preferences: None,
             library_tables: None,
             configure_paths: None,
             bom_dialog: None,
+            sim_model_dialog: None,
             statistics_options: crate::board_statistics::Options::default(),
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
@@ -1163,6 +1174,7 @@ impl State {
             Action::InspectConstraints => self.inspect_constraints(),
             Action::DiffFootprint => self.diff_selected_footprint(),
             Action::BoardStatistics => self.open_board_statistics(),
+            Action::ConvertImage => self.open_image_converter(),
             Action::OpenPreferences => self.open_preferences(),
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
@@ -1298,7 +1310,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1326,7 +1338,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s);
-    let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
+    let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
@@ -1524,13 +1536,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| simulator_over))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.image_converter.as_ref().map(|p| crate::image_converter::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
+        .children(viewer3d::models_panel::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.bom_dialog.as_ref().map(|d| crate::bom_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -1783,6 +1798,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-footprint-properties", |s| {
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);
+    }),
+    ("footprint-3d-models", |s| {
+        inspector::scene(s, "footprint", false);
+        s.item_action(model::ItemAction::FootprintProperties);
+        let ids = s.palette.form.as_ref().map(|form| form.ids.clone()).unwrap_or_default();
+        s.open_footprint_models(&ids);
     }),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("update-footprints", |s| dialog_scene(s, Action::UpdateFootprints, &[], &[])),
@@ -2519,9 +2540,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("bom-dialog", crate::bom_dialog::scenes::open),
     ("bom-dialog-run", crate::bom_dialog::scenes::run),
     ("bom-dialog-missing", crate::bom_dialog::scenes::missing),
+    ("sim-model-editor-button", crate::sim_model_dialog::scenes::selected),
+    ("sim-model-editor", crate::sim_model_dialog::scenes::open),
+    ("sim-model-editor-bjt", crate::sim_model_dialog::scenes::transistor),
+    ("sim-model-editor-library", crate::sim_model_dialog::scenes::library),
     ("configure-paths-error", crate::configure_paths::scenes::error),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
+    ("image-converter", crate::image_converter::scenes::open),
+    ("image-converter-loaded", crate::image_converter::scenes::loaded),
+    ("image-converter-footprint", crate::image_converter::scenes::footprint),
+    ("image-converter-greyscale", crate::image_converter::scenes::greyscale),
     ("footprint-assignment", crate::footprint_assignment::scenes::open),
     ("footprint-assignment-loading", crate::footprint_assignment::scenes::loading),
     ("footprint-assignment-equ", crate::footprint_assignment::scenes::equ),

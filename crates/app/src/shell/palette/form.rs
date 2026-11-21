@@ -1155,7 +1155,7 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
 
 fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     let values = form.values();
-    let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).px(12.0).py(10.0).gap(8.0);
+    let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).px(12.0).py(10.0).gap(8.0);
     fields = fields.children(form_table::grid(form, c));
     let mut section = "";
     let zones = crate::dialogs::pcb::zone_manager::order(form);
@@ -1264,7 +1264,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         None if reported => col().key("arg-fields"),
         None => {
             let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name))).map(|i| field_view(form, i, c)));
-            fields.max_h(room - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false })
+            fields.max_h(room - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
         }
     };
     let empty = (form.fields.is_empty() && form.export.is_none() && form.dialog.is_none_or(|d| d.report.is_empty())).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));

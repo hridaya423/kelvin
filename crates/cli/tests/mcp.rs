@@ -140,7 +140,15 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     assert_eq!(client.call("save", json!({})).unwrap()["written"], json!(["complex_hierarchy.kicad_pcb"]));
     let board_original = std::fs::read(&board).unwrap();
     let moved = client.call("item_move", json!({ "ids": [footprint], "dx": 1_000_000 })).unwrap();
-    assert_eq!(moved["diff"]["modified"], json!([{ "document": "complex_hierarchy.kicad_pcb", "id": footprint, "kind": "footprint" }]));
+    assert_eq!(
+        moved["diff"]["modified"],
+        json!([
+            { "document": "complex_hierarchy.kicad_pcb", "id": footprint, "kind": "footprint" },
+            { "document": "complex_hierarchy.kicad_pcb", "id": "42671f6f-c2e7-0389-0d4f-54aa4165dee0", "kind": "zone" },
+        ])
+    );
+    assert_eq!(moved["diff"]["added"], json!([]));
+    assert_eq!(moved["diff"]["removed"], json!([]));
     let listed = client.call("items", json!({ "document": "complex_hierarchy.kicad_pcb", "kind": "footprint", "limit": 1 })).unwrap();
     assert_eq!(listed["items"][0]["x"].as_i64().unwrap(), footprints["items"][0]["x"].as_i64().unwrap() + 1_000_000);
     assert_eq!(client.call("save", json!({})).unwrap()["written"], json!(["complex_hierarchy.kicad_pcb"]));

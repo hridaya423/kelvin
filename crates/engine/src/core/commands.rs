@@ -176,6 +176,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_annotate::ANNOTATION_INCREMENT,
     super::sch_point_editor::SHAPE_ADD_CORNER,
     super::sch_point_editor::SHAPE_REMOVE_CORNER,
+    super::sim_model_editor::SIM_SET_MODEL,
     super::sim_tuner::SIM_UPDATE_TUNER_VALUE,
     super::sch_bus::BUS_UNFOLD,
     super::sch_fields::SYMBOL_ADD_FIELD,
@@ -362,6 +363,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_pad_properties::SET_PAD_PROPERTIES,
     super::pcb_footprint_properties::SET_FOOTPRINT_PROPERTIES,
     super::pcb_collect_models::COLLECT_3D_MODELS,
+    super::pcb_footprint_models::SET_FOOTPRINT_MODELS,
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
     pcb_image::ADD_REFERENCE_IMAGE,
@@ -670,6 +672,7 @@ pub(super) fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), Command
 }
 
 pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Board) -> Result<(), CommandError> {
+    commit.skip_teardrops();
     let Some((_, board)) = &commit.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };

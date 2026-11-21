@@ -170,7 +170,7 @@ These are the first recorded numbers: the stream did not record a run before the
   These are all 65 failures of "Gate results". Until then they stay open.
 - Board handlers not ported yet (answer AS_UNIMPLEMENTED): RunAction, SetBoardEnabledLayers, InteractiveMoveItems, SaveSelectionToString, InjectDrcError. The reasons are in the parity rows.
 - GetConnectedItems: the engine's `connected_items` takes the board and the connectivity data mutably (it searches the clusters again), and the query handlers hold the engine read-only.
-- SaveDocument has no gate: the gate's boards are the cached oracle copies, which a save would overwrite.
+- SaveDocument has no gate (the gate's boards are the cached oracle copies, which a save would overwrite); 2 tests in `crates/api/src/tests.rs` cover it (slice 9), with 2 tests of GetKiCadBinaryPath.
 - Group create of board items through CreateItems answers ISC_INVALID_TYPE "Kelvin does not create a group of board items through the API yet": the engine's `item.add` keeps only members from the same text. An UpdateItems of a group keeps its old members (`item.replace` keeps them).
 - A table cell in a table container is not created (no engine path).
 - The Python runtime of the plugin manager (see slice 7).

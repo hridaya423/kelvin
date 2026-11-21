@@ -58,7 +58,7 @@ fn no_teardrop_on_zone_connected_thermal_pad() {
     let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
     with_board_rules(&mut board, &path, |board, rules| {
         update_teardrops(board, rules);
-        FillReport { refill_converged: true, unported_knockouts: 0 }
+        FillReport { refill_converged: true }
     });
 
     let max_error = BoardDesignSettings::load(project.as_ref(), &board).max_error;

@@ -2,6 +2,21 @@
 
 Branch `t3/project-manager-start-screen`. Build folder `C:/kelvin-build/target-project-manager`. Brief: `docs/briefs/ui.md`, section `project-manager`.
 
+## Hand-over 2026-11-21 (lane shell to lane output)
+
+The scope `project-manager` moves from lane shell to lane output (orchestrator decision of round 63). No slice is in flight. Resume from this section and from the ledger: `grep -n "| project-manager |" docs/parity/*.md` lists the open rows.
+
+Done by lane shell, with the tag `ok/shell` of 2026-11-21:
+
+- Project tree (`project_manager/files.rs`, `tree_ops.rs`, `mod.rs`): rows, selection, context menu with rename, delete, new directory, Run Jobs, Edit in a Text Editor, Version Control submenu with marks, file watcher (`watched_at`, `signature`, `changed`, `poll`), absolute project path in the tree. Row `Project manager: Project tree` is `done` (confirmed by the orchestrator in round 61).
+- Scenes, each self-contained (`scene_files` writes notes.txt, todo.txt, plot.gbr, run.kicad_jobset and the folder out into the project copy): `manager-files`, `manager-tree-menu`, `manager-tree-select`, `manager-tree-jobs`, `manager-tree-editor`, `manager-tree-rename`, `manager-tree-folder`, `manager-vcs-menu`, `manager-jobset`, `manager-locked`. Run them from a COPY of the project (rule 16), for example `kelvin-app <copy>/pic_programmer.kicad_pro --snap OUT.png --at 2 --scene manager-tree-menu` with `KICAD_CLI` set.
+- Tests: `shell/manager_tests.rs` (tree watcher, relative path, tree operations).
+- The canvas tool bars do not show while the manager is in front (`shell/mod.rs`, flag `strips`).
+
+Open (see the rows for the lists): Remote providers, Plugin and Content Manager and Applying Package Changes, Jobset editor panel (lane output owns the jobset code since round 62), Render PCB Job Options, Start wizard, Update manager, Project templates.
+
+Surprise: a bare project file name made `parent()` empty, so the tree listed nothing; `Files::load` now makes the path absolute.
+
 ## Done
 
 ### Engine (`crates/engine/src/project/`)

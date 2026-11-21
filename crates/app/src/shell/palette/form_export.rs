@@ -98,6 +98,9 @@ impl Form {
         for (name, value) in spec.initial {
             if !form.fill(name, value) {
                 form.choose(name, value);
+                if let Ok(on) = value.parse::<bool>() {
+                    form.toggle(name, on);
+                }
             }
         }
         check(&mut form, engine);

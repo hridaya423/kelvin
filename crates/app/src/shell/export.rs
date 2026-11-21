@@ -6,6 +6,7 @@
 use super::keymap::Action;
 use super::palette::form::{ExportSpec, Form, always};
 use super::State;
+use serde_json::Value;
 
 const UNSPECIFIED: (&str, &str) = ("include_unspecified", "Include 'Unspecified' components");
 const DNP: (&str, &str) = ("include_dnp", "Include 'Do not populate' components");
@@ -32,17 +33,22 @@ const HYPERLYNX: ExportSpec = ExportSpec {
     choices: &[],
 };
 
+fn vrml_shown(values: &Value, name: &str) -> bool {
+    !matches!(name, "models_dir" | "relative_paths") || values["copy_models"].as_bool().unwrap_or(true)
+}
+
 const VRML: ExportSpec = ExportSpec {
-    shown: always,
+    shown: vrml_shown,
     job: None,
     query: "board.export_vrml",
     files: &[("wrl", "text")],
-    initial: &[("units", "m"), ("origin", "0, 0")],
+    initial: &[("units", "m"), ("origin", "0, 0"), ("copy_models", "false"), ("models_dir", "shapes3D")],
     about: "Writes the board as it is now, with the edits that are not saved, and its 3D models as a VRML file.",
     labels: &[
         ("units", "Units"),
         ("origin", "User defined origin"),
         ("variant", "Design variant"),
+        ("copy_models", "Copy 3D model files to 3D model path"),
         ("models_dir", "Footprint 3D model path"),
         ("relative_paths", "Use relative paths to model files in the VRML file"),
         UNSPECIFIED,

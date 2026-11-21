@@ -183,8 +183,20 @@ impl Painter<'_> {
                 }
             } else {
                 self.set_fill(false, true);
-                let set = chains_to_poly_set(&fill.outlines);
+                let mut set = chains_to_poly_set(&fill.outlines);
                 self.gal.draw_poly_set(&set);
+                if mode == ZoneDisplayMode::ShowTriangulation {
+                    set.cache_triangulation(true, true);
+                    for j in 0..set.triangulated_poly_count() {
+                        let polygon = set.triangulated_polygon(j as i32);
+                        for i in 0..polygon.get_triangle_count() {
+                            let (a, b, c) = polygon.get_triangle(i);
+                            self.gal.draw_line(a, b);
+                            self.gal.draw_line(b, c);
+                            self.gal.draw_line(c, a);
+                        }
+                    }
+                }
             }
         }
     }

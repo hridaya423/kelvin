@@ -44,12 +44,7 @@ The two failures are what KiCad 10 itself does with these logs; see the facts be
 
 1. The added geometry is not verified against KiCad 10. This needs a KiCad 10 build of `qa_pns_regressions` (or of the PNS log viewer) that records fresh logs. `kicad-cli` has no router command.
 2. Two test_pns_basics cases are not router tests and are not ported: `PCBViaBackdrillCloneRetainsData` (the `PCB_VIA` board model) and `PCBExprGeometryDependentFunctionDetection` (the `PCBEXPR` compiler).
-3. Board features that the adapter rejects with `KicadIfaceError::Unsupported`. A stream that needs one must port it:
-   - NPTH pads, castellated pads, chamfered and custom pad shapes, and front/inner/back or custom padstacks on pads and vias.
-   - PTH pads and vias whose unconnected-layer mode is not "keep all", back-drilled and post-machined pads and vias, and vias without an explicit drill.
-   - Net-tie footprints, rule areas in footprints, keepout rule areas on the board, generators (tuning patterns), and netclass tuning profiles.
-   - Text, tables, barcodes and dimensions on copper layers, text boxes on copper or edge layers, visible footprint fields on copper, and graphic shapes other than segments and unfilled square-cornered rectangles on copper or edge layers.
-   - Composite netclasses (`KicadIfaceError::CompositeNetclass`) and a project without a `Default` netclass (`KicadIfaceError::NoDefaultNetclass`).
+3. The adapter rejects no board feature since 2026-11-21: NPTH, castellated, custom and padstack pads and vias, back-drill and post-machining, net ties, rule areas, keepouts, generators, tuning profiles, composite netclasses, and text, text boxes, tables, barcodes, dimensions and graphic shapes on copper are all synchronised. `KicadIfaceError::Unsupported` has no constructor left; removing the error type is a clean-up of about 12 call sites.
 4. `drc_engine.rs` sits under `router/` because of this stream's path scope. It should move to a DRC module when a DRC stream needs it.
 
 ## Facts found for the regression harness

@@ -6,6 +6,15 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 Migrate Libraries of the library tables
+
+- Rule 24: `git grep` for `convert_library` and `migrate` on dev found only the private `convert_library` of the two job handlers (foreign formats, no KiCad legacy `.mod` and `.lib`); I built on them.
+- Engine `library/migrate.rs`: `migrate_footprint_library` (legacy `.mod` and the foreign plugins to a `.pretty` folder) and `migrate_symbol_library` (legacy `.lib` and the foreign plugins to `.kicad_sym`); the two `convert_library` functions are now `pub(crate)`. Test `migrating_a_legacy_library_writes_the_current_format_next_to_it`.
+- App: button Migrate Libraries in the footer of both tables, the question and the overwrite question of KiCad with Yes and No in the footer, the row gets the new path and format. Test `migrate_libraries_asks_then_writes_the_current_format_and_replaces_the_row`. Scene `symbol-libraries-migrate`, snapshot `C:/kelvin-build/tmp-shell/libs-migrate.png` judged.
+- Gates: `cargo te` 1,790 passed, `cargo test -p kelvin-app` 279 passed, `cargo ti` passed, `cargo xtask comments` 0 forbidden.
+- Rows Fp lib table and Sym lib table stay `partial`: options editor, nested table rows as tables, several selected rows, HTML report of the conversion messages.
+- Finding for the owner of the jobs: `fp_upgrade` in `jobs/upgrade.rs` and `job_export_fp_upgrade` refuse a legacy `.mod` library ("Unable to convert library"); KiCad's `JobExportFpUpgrade` converts it through `ConvertLibrary`. `migrate_footprint_library` has the working path.
+
 ### 2026-11-21 round 57 verdict
 
 - Merged `dev` 1bd66844 (rule 24: `git grep` for `convert_to_zone`, `hatch_offsets` found no app code on dev; the engine commands exist, the app side is mine).

@@ -1364,6 +1364,45 @@ fn create_zone_from_selection_asks_for_the_conversion_settings_and_ok_converts_i
 }
 
 #[test]
+fn migrate_libraries_asks_then_writes_the_current_format_and_replaces_the_row() {
+    use crate::library_tables::{FORMAT, NICKNAME, URI, edit_of};
+    use kelvin_engine::library::LibraryKind;
+    let Some((directory, mut s)) = project_copy("library-migrate") else { return };
+    let legacy = "EESchema-LIBRARY Version 2.4\n#encoding utf-8\n#\n# R\n#\nDEF R R 0 0 N Y 1 F N\nF0 \"R\" 0 0 50 H V C CNN\nF1 \"R\" 0 0 50 H V C CNN\nDRAW\nS -50 -50 50 50 0 1 0 N\nENDDRAW\nENDDEF\n#\n#End Library\n";
+    std::fs::write(directory.join("old.lib"), legacy).unwrap();
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    s.library_tables_add();
+    let row = s.library_tables.as_ref().unwrap().selected.unwrap();
+    for (column, text) in [(NICKNAME, "old"), (URI, "${KIPRJMOD}/old.lib"), (FORMAT, "Legacy")] {
+        edit_of(&mut s, row, column).clone_from(&rune::TextEdit::new(text));
+    }
+    s.library_tables_select(0);
+    s.library_tables_migrate();
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Select one or more rows containing libraries to save as current KiCad format."), "a KiCad row has nothing to migrate");
+    s.library_tables_select(row);
+    s.library_tables_migrate();
+    let asked = s.library_tables.as_ref().unwrap().migration.as_ref().map(|migration| migration.question.clone());
+    assert_eq!(asked.as_deref(), Some("Save 'old' as current KiCad format (*.kicad_sym) and replace legacy entry in table?"));
+    s.library_tables_answer(false);
+    assert!(!directory.join("old.kicad_sym").exists(), "No leaves the files alone");
+    s.library_tables_migrate();
+    s.library_tables_answer(true);
+    let written = std::fs::read_to_string(directory.join("old.kicad_sym")).expect("the library is saved in the current format");
+    assert!(written.contains("(symbol \"R\""));
+    let entry = &s.library_tables.as_ref().unwrap().side().unwrap().entries[row];
+    assert_eq!((entry.cells[URI].text.as_str(), entry.cells[FORMAT].text.as_str()), ("${KIPRJMOD}/old.kicad_sym", "KiCad"), "the row points at the new file");
+    s.library_tables_migrate();
+    assert!(s.library_tables.as_ref().unwrap().migration.is_none(), "a KiCad row is not offered again");
+    edit_of(&mut s, row, FORMAT).clone_from(&rune::TextEdit::new("Legacy"));
+    s.library_tables_migrate();
+    s.library_tables_answer(true);
+    let overwrite = s.library_tables.as_ref().unwrap().migration.as_ref().map(|migration| migration.question.clone());
+    assert!(overwrite.is_some_and(|question| question.contains("already exists")), "an existing file is asked about");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_board_footprint_dialog_loads_the_footprint_and_ok_sets_the_values_in_one_step() {
     use super::model::ItemAction;
     let Some(mut s) = board() else { return };

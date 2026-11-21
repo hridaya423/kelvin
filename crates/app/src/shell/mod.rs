@@ -2411,6 +2411,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-libraries-project", crate::library_tables::scenes::project),
     ("symbol-libraries-error", crate::library_tables::scenes::error),
     ("symbol-libraries-bad-row", crate::library_tables::scenes::bad_row),
+    ("symbol-libraries-migrate", crate::library_tables::scenes::migrate),
     ("symbol-libraries-filter", crate::library_tables::scenes::filter),
     ("footprint-libraries", crate::library_tables::scenes::footprints),
     ("configure-paths", crate::configure_paths::scenes::open),

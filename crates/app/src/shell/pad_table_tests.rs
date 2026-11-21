@@ -1,0 +1,72 @@
+use std::path::Path;
+
+use rune::Tx;
+
+use super::keymap::Action;
+use super::{State, open};
+
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+fn footprint_editor() -> Option<State> {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return None;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    Some(s)
+}
+
+fn pads(s: &State) -> Vec<(String, i32, i32)> {
+    let board = s.footprint_editor.board.as_ref().unwrap();
+    board.footprints[0].pads.iter().map(|pad| (pad.number.clone(), pad.padstack.drill.size.x, pad.pos.x)).collect()
+}
+
+#[test]
+fn the_pad_table_action_lists_the_pads_and_ok_writes_the_edits_as_one_undo_step() {
+    let Some(mut s) = footprint_editor() else { return };
+    let before = pads(&s);
+    s.run(Action::PadTable);
+    assert_eq!(s.pad_table.as_ref().map(|t| t.rows.len()), Some(before.len()));
+    let mut tx = Tx::default();
+    s.pad_table_begin(0, 0, Some("B"), &mut tx);
+    s.pad_table_commit(0, 0, &mut tx);
+    s.pad_table_begin(1, 7, Some("0.9"), &mut tx);
+    s.pad_table_commit(0, 0, &mut tx);
+    s.pad_table_ok();
+    assert!(s.pad_table.is_none(), "OK closes the table");
+    let after = pads(&s);
+    assert_eq!(after[0].0, "B");
+    assert_eq!(after[1].1, 900_000);
+    assert_eq!(after[2], before[2]);
+    s.run(Action::Undo);
+    assert_eq!(pads(&s), before);
+}
+
+#[test]
+fn a_duplicate_number_is_marked_and_cancel_changes_nothing() {
+    let Some(mut s) = footprint_editor() else { return };
+    let before = pads(&s);
+    s.run(Action::PadTable);
+    let mut tx = Tx::default();
+    s.pad_table_begin(0, 0, Some("2"), &mut tx);
+    s.pad_table_commit(0, 0, &mut tx);
+    let table = s.pad_table.as_ref().unwrap();
+    assert!(table.is_duplicate(0) && table.is_duplicate(1));
+    assert!(!table.is_duplicate(2));
+    s.close_pad_table();
+    assert_eq!(pads(&s), before);
+}
+
+#[test]
+fn a_drill_cell_of_a_surface_mount_pad_does_not_open() {
+    let Some(mut s) = footprint_editor() else { return };
+    s.run(Action::PadTable);
+    let mut tx = Tx::default();
+    s.pad_table_begin(0, 1, None, &mut tx);
+    assert_eq!(s.pad_table.as_ref().unwrap().rows[0].cells[1], "smd");
+    s.pad_table_begin(0, 7, Some("1"), &mut tx);
+    assert!(s.pad_table.as_ref().unwrap().cell.is_none());
+}

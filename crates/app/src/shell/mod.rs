@@ -46,6 +46,8 @@ mod chooser;
 mod clipboard;
 #[cfg(test)]
 mod clipboard_tests;
+#[cfg(test)]
+mod pad_table_tests;
 mod design_blocks;
 mod board_strip;
 mod sheet_pin;
@@ -226,6 +228,7 @@ pub struct State {
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
+    pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
@@ -383,6 +386,7 @@ impl State {
             rule_editor: None,
             fields_table: None,
             pin_table: None,
+            pad_table: None,
             lib_links: None,
             lib_fields: None,
             simulator: None,
@@ -1176,6 +1180,7 @@ impl State {
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::SymbolPinTable => self.open_pin_table(),
+            Action::PadTable => self.open_pad_table(),
             Action::EditSymbolLibraryLinks => self.open_lib_links(),
             Action::SymbolLibraryFieldsTable => self.open_lib_fields(false),
             Action::SymbolRelatedLibraryFieldsTable => self.open_lib_fields(true),
@@ -1255,7 +1260,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1474,6 +1479,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pin_table.as_ref().map(|t| crate::pin_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.pad_table.as_ref().map(|t| crate::pad_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2523,6 +2529,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-library-references-orphans", crate::lib_links::scenes::orphans),
     ("symbol-library-references-edited", crate::lib_links::scenes::edited),
     ("symbol-library-references-invalid", crate::lib_links::scenes::invalid),
+    ("footprint-pad-table", crate::pad_table::scenes::open),
+    ("footprint-pad-table-edited", crate::pad_table::scenes::edited),
+    ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),

@@ -2424,8 +2424,6 @@ fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
     let document = s.footprint_editor.open.clone().unwrap();
     s.engine_call(kelvin_engine::core::Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [1_000_000, 1_000_000] }) });
     assert!(s.doc.dirty, "the status bar shows Edited after the anchor edit");
-<<<<<<< HEAD
-=======
 }
 
 #[test]
@@ -2452,5 +2450,4 @@ fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them(
     let links: Vec<&str> = board.footprints.iter().flat_map(|footprint| &footprint.models).filter_map(|model| model.filename.strip_prefix("kicad-embed://")).collect();
     assert_eq!(links.len() as u64, s.last_output["embedded"].as_u64().unwrap_or(0));
     assert!(links.iter().all(|name| board.embedded_files.contains_key(*name)), "every link names an embedded file");
->>>>>>> dev
 }

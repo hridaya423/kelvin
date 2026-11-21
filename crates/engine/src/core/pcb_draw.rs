@@ -5,6 +5,7 @@
 
 use crate::geom::V2;
 use crate::pcb::item::Drawing;
+use crate::pcb::footprint_editor::holder_board;
 use crate::pcb::layer::{B_CRTYD, B_FAB, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_SILKS, PcbLayerId};
 use crate::pcb::shape::{Shape, ShapeType};
 use crate::pcb::trigo::{ANGLE_0, ANGLE_360, EdaAngle, rotate_point};
@@ -16,9 +17,9 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
+use super::footprint_edit::{footprint_document, modify_footprint};
 use super::pcb_item::BoardItem;
 use super::pcb_property::layer_by_name;
-use super::pcb_transform::normalize_item;
 use super::CommandError;
 
 const LAYER_DOC: &str = "The layer to draw on, KiCad's active layer: a layer name of the board, such as F.SilkS.";
@@ -35,6 +36,7 @@ pub(super) const ADD_LINE: CommandDef = CommandDef {
         ArgDef::new("start", ArgKind::Point, "The first end, [x, y] in nanometres.").required(),
         ArgDef::new("end", ArgKind::Point, "The second end, [x, y] in nanometres.").required(),
         ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.line"],
     run: add_line,
@@ -50,6 +52,7 @@ pub(super) const ADD_RECTANGLE: CommandDef = CommandDef {
         ArgDef::new("start", ArgKind::Point, "One corner, [x, y] in nanometres.").required(),
         ArgDef::new("end", ArgKind::Point, "The opposite corner, [x, y] in nanometres.").required(),
         ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.rectangle"],
     run: add_rectangle,
@@ -65,6 +68,7 @@ pub(super) const ADD_CIRCLE: CommandDef = CommandDef {
         ArgDef::new("center", ArgKind::Point, "The centre, [x, y] in nanometres.").required(),
         ArgDef::new("point", ArgKind::Point, "A point on the circle, [x, y] in nanometres.").required(),
         ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.circle"],
     run: add_circle,
@@ -90,6 +94,7 @@ pub(super) const ADD_ARC: CommandDef = CommandDef {
         )
         .required(),
         ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.arc"],
     run: add_arc,
@@ -108,10 +113,26 @@ pub(super) const ADD_BEZIER: CommandDef = CommandDef {
         ArgDef::new("c2", ArgKind::Point, "The control point of the end, [x, y] in nanometres.").required(),
         ArgDef::new("end", ArgKind::Point, "The end, [x, y] in nanometres.").required(),
         ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.bezier"],
     run: add_bezier,
 };
+
+pub(super) const DOCUMENT: ArgDef = ArgDef::new(
+    "document",
+    ArgKind::Text,
+    "A library footprint document, as Nickname:Name: the graphic goes into that footprint, in its own frame, as the footprint editor draws it; without it, onto the board.",
+);
+
+pub(super) fn add_drawing(commit: &mut Commit, args: &Args, drawing: Drawing) -> Result<(), CommandError> {
+    let Some(name) = args.opt_text("document") else { return commit.add(DocId::Board, Item::Board(BoardItem::Drawing(drawing))) };
+    let doc = footprint_document(commit.design(), name)?;
+    modify_footprint(commit, doc, |footprint| {
+        footprint.drawings.push(drawing);
+        Ok(())
+    })
+}
 
 const COORDS_PADDING: i64 = 20_000_000;
 
@@ -177,7 +198,15 @@ pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, 
 }
 
 pub(super) fn drawing_layer_of(design: &Design, args: &Args) -> Result<PcbLayerId, CommandError> {
-    let board = design.pcb();
+    let holder;
+    let board = match args.opt_text("document") {
+        Some(document) => {
+            let doc = footprint_document(design, document)?;
+            holder = holder_board(design.footprint(doc), None, &design.footprint_editor.settings);
+            &holder
+        }
+        None => design.pcb(),
+    };
     let name = args.text("layer");
     layer_by_name(board, name)
         .filter(|&layer| board.enabled_layers.contains(layer))
@@ -199,10 +228,8 @@ pub(super) fn new_shape(commit: &Commit, args: &Args, shape: ShapeType) -> Resul
     Ok(graphic)
 }
 
-fn add_graphic(commit: &mut Commit, shape: Shape) -> Result<(), CommandError> {
-    let mut item = BoardItem::Drawing(Drawing::Shape(shape));
-    normalize_item(&mut item);
-    commit.add(DocId::Board, Item::Board(item))
+fn add_graphic(commit: &mut Commit, args: &Args, shape: Shape) -> Result<(), CommandError> {
+    add_drawing(commit, args, Drawing::Shape(shape))
 }
 
 fn add_line(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -213,7 +240,7 @@ fn add_line(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let mut line = new_shape(commit, args, ShapeType::Segment)?;
     (line.base.start, line.base.end) = (start, end);
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(line))))
+    add_graphic(commit, args, line)
 }
 
 fn add_rectangle(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -224,7 +251,8 @@ fn add_rectangle(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let mut rect = new_shape(commit, args, ShapeType::Rectangle)?;
     (rect.base.start, rect.base.end) = (start, end);
-    add_graphic(commit, rect)
+    rect.base.normalize();
+    add_graphic(commit, args, rect)
 }
 
 fn add_circle(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -235,7 +263,7 @@ fn add_circle(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let mut circle = new_shape(commit, args, ShapeType::Circle)?;
     (circle.base.start, circle.base.end) = (center, end);
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(circle))))
+    add_graphic(commit, args, circle)
 }
 
 fn positive(mut angle: EdaAngle) -> EdaAngle {
@@ -276,7 +304,7 @@ fn add_arc(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (arc_start, arc_end) = arc_geometry(center, start, end, !args.bool("clockwise"))?;
     let mut arc = new_shape(commit, args, ShapeType::Arc)?;
     (arc.base.arc_center, arc.base.start, arc.base.end) = (center, arc_start, arc_end);
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(arc))))
+    add_graphic(commit, args, arc)
 }
 
 fn add_bezier(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -286,5 +314,5 @@ fn add_bezier(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let mut bezier = new_shape(commit, args, ShapeType::Bezier)?;
     (bezier.base.start, bezier.base.bezier_c1, bezier.base.bezier_c2, bezier.base.end) = (start, c1, c2, end);
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(bezier))))
+    add_graphic(commit, args, bezier)
 }

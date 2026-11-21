@@ -409,6 +409,12 @@ pub fn scene(s: &mut State, name: &str) {
             let pad = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.first()).map(|pad| pad.uuid);
             s.set_selection(pad.into_iter().collect());
         }
+        "draw" => {
+            s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+            crate::shell::tools::draw_scene(s, "rectangle", "commit");
+            crate::shell::tools::draw_scene(s, "circle", "commit");
+            crate::shell::tools::draw_scene(s, "line", "started");
+        }
         "menu" | "menu-file" => {
             s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
             s.ui.palette_open = true;

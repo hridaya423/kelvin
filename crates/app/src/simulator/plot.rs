@@ -139,12 +139,6 @@ fn legend(c: &Colors, run: &Run, top: f32, right: f32) -> El {
     col().w(width).px(8.0).py(4.0).fill(c.raised).radius(4.0).border(0.5, c.edge).pin(None, Some(top), Some(right), None).children(rows)
 }
 
-fn place(label: String, c: &Colors, x: f32, y: f32, w: f32, right: bool) -> El {
-    let face = text(label).font(ty::FIGURE).color(c.ink_muted);
-    let holder = row().w(w).h(16.0).pin(Some(x), Some(y), None, None);
-    if right { holder.justify_end().child(face) } else { holder.child(face) }
-}
-
 pub fn x_axis_of(run: &Run) -> Axis {
     let log_x = run.x_axis.to_lowercase().contains("freq");
     Axis::fit(run.traces.iter().flat_map(decimated).map(|(x, _)| x).collect(), log_x)
@@ -164,7 +158,36 @@ pub fn value_at(trace: &Trace, x: f64) -> Option<f64> {
     })
 }
 
-pub fn plot(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: f32, h: f32) -> El {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Right,
+    Center,
+}
+
+pub struct Stroke {
+    pub points: Vec<[f32; 2]>,
+    pub closed: bool,
+    pub width: f32,
+    pub cap: LineCap,
+    pub color: Color,
+}
+
+pub struct Label {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub align: Align,
+}
+
+pub struct Drawing {
+    pub well: Option<[f32; 4]>,
+    pub strokes: Vec<Stroke>,
+    pub labels: Vec<Label>,
+}
+
+pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: f32, h: f32) -> Drawing {
     let (x0, y0, x1, y1) = (LEFT, TOP, w - RIGHT, h - BOTTOM);
     let (pw, ph) = (x1 - x0, y1 - y0);
     let log_x = run.x_axis.to_lowercase().contains("freq");
@@ -174,58 +197,76 @@ pub fn plot(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: f32
         (!values.is_empty()).then(|| Axis::fit(values, false))
     });
     let (grid, frame) = if look.dark { (oklch(0.32, 0.0, 0.0), oklch(0.7, 0.0, 0.0)) } else { (c.rule, c.edge) };
-    let mut shape = Shape::new().view_box(w, h);
     let corner = |u: f32, v: f32| [x0 + u * pw, y1 - v * ph];
+    let line = |from: [f32; 2], to: [f32; 2], color: Color| Stroke { points: vec![from, to], closed: false, width: 1.0, cap: LineCap::Butt, color };
+    let mut strokes = Vec::new();
     if let Some(axis) = y_axes[0].or(y_axes[1]) {
         for tick in axis.ticks() {
             let v = axis.at(tick);
-            shape = shape.line(corner(0.0, v), corner(1.0, v), 1.0, LineCap::Butt, grid);
+            strokes.push(line(corner(0.0, v), corner(1.0, v), grid));
         }
     }
     for tick in x_axis.ticks() {
         let u = x_axis.at(tick);
-        shape = shape.line(corner(u, 0.0), corner(u, 1.0), 1.0, LineCap::Butt, grid);
+        strokes.push(line(corner(u, 0.0), corner(u, 1.0), grid));
     }
-    shape = shape.stroke_with(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true, 1.0, LineCap::Butt, frame);
-    let mut labels: Vec<El> = Vec::new();
+    strokes.push(Stroke { points: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], closed: true, width: 1.0, cap: LineCap::Butt, color: frame });
+    let mut labels: Vec<Label> = Vec::new();
+    let mut label = |text: String, x: f32, y: f32, w: f32, align: Align| labels.push(Label { text, x, y, w, align });
     for (slot, axis) in y_axes.iter().enumerate() {
         let Some(axis) = axis else { continue };
         for tick in axis.ticks() {
             let y = y1 - axis.at(tick) * ph;
-            let label = engineering(tick);
-            labels.push(if slot == 0 { place(label, c, 0.0, y - 8.0, LEFT - 6.0, true) } else { place(label, c, x1 + 6.0, y - 8.0, RIGHT - 6.0, false) });
+            let text = engineering(tick);
+            if slot == 0 { label(text, 0.0, y - 8.0, LEFT - 6.0, Align::Right) } else { label(text, x1 + 6.0, y - 8.0, RIGHT - 6.0, Align::Left) }
         }
         let title = run.titles.y[slot].clone();
-        labels.push(if slot == 0 { place(title, c, 0.0, 0.0, LEFT + 120.0, false) } else { place(title, c, x1 - 120.0, 0.0, 120.0 + RIGHT, true) });
+        if slot == 0 { label(title, 0.0, 0.0, LEFT + 120.0, Align::Left) } else { label(title, x1 - 120.0, 0.0, 120.0 + RIGHT, Align::Right) }
     }
     for tick in x_axis.ticks() {
         let x = x0 + x_axis.at(tick) * pw;
-        labels.push(place(engineering(tick), c, x - 30.0, y1 + 6.0, 60.0, false).justify_center());
+        label(engineering(tick), x - 30.0, y1 + 6.0, 60.0, Align::Center);
     }
-    labels.push(place(run.titles.x.clone(), c, x0, y1 + 24.0, pw, false).justify_center());
+    label(run.titles.x.clone(), x0, y1 + 24.0, pw, Align::Center);
     for (index, trace) in run.traces.iter().enumerate() {
         let Some(y_axis) = y_axes[trace.axis.min(1)] else { continue };
         let points: Vec<[f32; 2]> = decimated(trace)
             .filter(|(x, y)| x.is_finite() && y.is_finite() && (!log_x || *x > 0.0))
             .map(|(x, y)| corner(x_axis.at(x).clamp(-0.05, 1.05), y_axis.at(y).clamp(-0.05, 1.05)))
             .collect();
-        if look.dotted && trace.axis == 1 {
-            for piece in dashed(&points) {
-                shape = shape.stroke_with(piece, false, 1.5, LineCap::Round, trace_color(index));
-            }
-        } else {
-            shape = shape.stroke_with(points, false, 1.5, LineCap::Round, trace_color(index));
+        let color = trace_color(index);
+        let pieces = if look.dotted && trace.axis == 1 { dashed(&points) } else { vec![points] };
+        for points in pieces {
+            strokes.push(Stroke { points, closed: false, width: 1.5, cap: LineCap::Round, color });
         }
     }
     for (number, at) in cursors.iter().enumerate().filter_map(|(number, at)| Some((number, (*at)?))) {
         let u = x_axis.at(at);
         if (0.0..=1.0).contains(&u) {
-            shape = shape.line(corner(u, 0.0), corner(u, 1.0), 1.0, LineCap::Butt, frame);
-            labels.push(place((number + 1).to_string(), c, x0 + u * pw + 3.0, y0 + 2.0, 12.0, false));
+            strokes.push(line(corner(u, 0.0), corner(u, 1.0), frame));
+            label((number + 1).to_string(), x0 + u * pw + 3.0, y0 + 2.0, 12.0, Align::Left);
         }
     }
-    let well = look.dark.then(|| el().pin(Some(x0), Some(y0), Some(w - x1), Some(h - y1)).fill(oklch(0.12, 0.0, 0.0)));
-    let key = look.legend.then(|| legend(c, run, y0 + 8.0, RIGHT + 8.0));
+    Drawing { well: look.dark.then_some([x0, y0, x1, y1]), strokes, labels }
+}
+
+pub fn plot(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: f32, h: f32) -> El {
+    let Drawing { well, strokes, labels } = drawing(c, run, look, cursors, w, h);
+    let mut shape = Shape::new().view_box(w, h);
+    for stroke in strokes {
+        shape = shape.stroke_with(stroke.points, stroke.closed, stroke.width, stroke.cap, stroke.color);
+    }
+    let labels = labels.into_iter().map(|label| {
+        let face = text(label.text).font(ty::FIGURE).color(c.ink_muted);
+        let holder = row().w(label.w).h(16.0).pin(Some(label.x), Some(label.y), None, None);
+        match label.align {
+            Align::Left => holder.child(face),
+            Align::Right => holder.justify_end().child(face),
+            Align::Center => holder.child(face).justify_center(),
+        }
+    });
+    let well = well.map(|[x0, y0, x1, y1]| el().pin(Some(x0), Some(y0), Some(w - x1), Some(h - y1)).fill(oklch(0.12, 0.0, 0.0)));
+    let key = look.legend.then(|| legend(c, run, TOP + 8.0, RIGHT + 8.0));
     el().w(w).h(h).children(well).child(canvas(shape).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))).children(labels).children(key)
 }
 

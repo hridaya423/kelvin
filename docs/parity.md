@@ -13,25 +13,25 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1485 | 3178 | 69.0 % | 79.5 % | 77.8 % |
+| engine | 1485 | 3178 | 70.7 % | 80.6 % | 78.4 % |
 | app | 818 | 1966 | 36.0 % | 53.4 % | 36.4 % |
-| **both** | 2303 | 5144 | 56.4 % | 69.5 % | 63.1 % |
+| **both** | 2303 | 5144 | 57.4 % | 70.2 % | 63.5 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 64.3 % | 82.1 % | 64.3 % |
-| Actions: PCB editor and footprint editor | 357 | 594 | 46.1 % | 56.5 % | 41.2 % |
-| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 64.7 % | 77.7 % | 67.3 % |
+| Actions: PCB editor and footprint editor | 357 | 594 | 46.3 % | 56.6 % | 41.5 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 65.9 % | 78.7 % | 69.0 % |
 | Actions: shared framework | 189 | 218 | 17.0 % | 25.0 % | 16.4 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 79.1 % | 84.3 % | 77.4 % |
 | Design rule checks | 186 | 275 | 89.1 % | 94.5 % | 88.7 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |
-| File formats, importers, exporters, plotters, netlists | 96 | 694 | 61.7 % | 78.3 % | 60.4 % |
+| File formats, importers, exporters, plotters, netlists | 96 | 694 | 61.7 % | 78.9 % | 60.4 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 99.4 % | 99.7 % | 99.4 % |
 | Dialogs and panels | 258 | 763 | 28.0 % | 46.0 % | 30.2 % |
-| Other programs and services | 190 | 637 | 47.1 % | 61.8 % | 64.7 % |
-| Core libraries and engines | 137 | 653 | 47.9 % | 71.0 % | 65.7 % |
+| Other programs and services | 190 | 637 | 51.5 % | 64.6 % | 65.8 % |
+| Core libraries and engines | 137 | 653 | 51.0 % | 72.5 % | 66.4 % |
 <!-- weighted:end -->
 
 - **Weight scale.** S = 1, M = 3, L = 8, XL = 20. The weight is a rough measure of the work to port the row, not of its value to a user.

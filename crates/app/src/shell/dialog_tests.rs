@@ -1507,7 +1507,8 @@ fn group_properties_list_the_members_and_set_the_name_link_and_lock() {
     s.run(Action::GroupProperties);
     let form = s.palette.form.as_mut().expect("the dialog opens on the selected group");
     assert_eq!(form.dialog.map(|d| d.title), Some("Group Properties"));
-    assert_eq!(form.messages.len(), 2, "the two members are listed");
+    assert!(form.messages.is_empty(), "the members are a plain list, not a message report");
+    assert_eq!(form.details.as_deref().map(|details| details.members()), Some((String::from("2 members"), 2)), "the two members are listed");
     form.fill("name", "Power");
     form.fill("library_link", "Blocks:Regulator");
     toggle(&mut s, "locked", true);

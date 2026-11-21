@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/dialogs/panel_pcbnew_display_options.cpp, common/dialogs/panel_gal_options.cpp, pcbnew/dialogs/panel_pcbnew_display_origin.cpp, common/dialogs/panel_plugin_settings.cpp, common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp, eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_sym_display_options.cpp, eeschema/dialogs/panel_sym_editing_options.cpp, 3d-viewer/dialogs/panel_3D_display_options.cpp, 3d-viewer/dialogs/panel_3D_opengl_options.cpp and 3d-viewer/dialogs/panel_3D_raytracing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
+// Port of KiCad 10.0.8 pcbnew/dialogs/panel_display_options.cpp, common/dialogs/panel_gal_options.cpp, pcbnew/dialogs/panel_pcbnew_display_origin.cpp, common/dialogs/panel_plugin_settings.cpp, common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp, eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_sym_display_options.cpp, eeschema/dialogs/panel_sym_editing_options.cpp, 3d-viewer/dialogs/panel_3D_display_options.cpp, 3d-viewer/dialogs/panel_3D_opengl_options.cpp and 3d-viewer/dialogs/panel_3D_raytracing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum File {
@@ -209,7 +209,7 @@ static SYM_EDITING: [Row; 11] = [
     Row::Check("Drag pins along with edges of rectangle", "drag_pins_along_with_edges"),
 ];
 
-static PCB_DISPLAY: [Row; 20] = [
+static PCB_DISPLAY: [Row; 26] = [
     Row::Group("Pads"),
     Row::Check("Use via color for normal through hole padstacks", "pcb_display.pad_use_via_color_for_normal_th_padstacks"),
     Row::Check("Show pad numbers", "pcb_display.pad_numbers"),
@@ -224,6 +224,12 @@ static PCB_DISPLAY: [Row; 20] = [
     Row::Pick("Net names", "pcb_display.net_names_mode", &[(0, "Do not show"), (1, "Show on pads"), (2, "Show on tracks"), (3, "Show on pads & tracks")]),
     Row::Group("Selection & Highlighting"),
     Row::Check("Show all fields when parent footprint is selected", "pcb_display.force_show_fields_when_fp_selected"),
+    Row::Group("Cross-probing"),
+    Row::Check("Select/highlight objects corresponding to schematic selection", "cross_probing.on_selection"),
+    Row::Check("Center view on cross-probed items", "cross_probing.center_on_items"),
+    Row::Check("Zoom to fit cross-probed items", "cross_probing.zoom_to_fit"),
+    Row::Check("Highlight cross-probed nets", "cross_probing.auto_highlight"),
+    Row::Check("Flash cross-probed selection", "cross_probing.flash_selection"),
     Row::Group("3D View"),
     Row::Check("Refresh 3D view automatically", "pcb_display.live_3d_refresh"),
     Row::Group("Grid Display"),

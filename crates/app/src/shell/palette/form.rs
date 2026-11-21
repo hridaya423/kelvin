@@ -1195,7 +1195,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .children(about)
         .child(el().h(0.5).fill(c.rule))
         .child(fields)
-        .children(report_panel(form, c))
+        .children(report_panel(form, room, c))
         .children(empty)
         .child(footer(form, c))
         .on_key(|s: &mut State, ev, tx| match ev.key {

@@ -883,7 +883,8 @@ fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kic
     s.preferences_page(7);
     s.preferences_pick(7, 4, 4);
     s.preferences_toggle(7, 2);
-    s.preferences_pick(7, 13, 1);
+    s.preferences_pick(7, 19, 1);
+    s.preferences_toggle(7, 11);
     s.preferences_page(8);
     s.preferences_pick(8, 1, 2);
     s.preferences_toggle(8, 3);
@@ -894,6 +895,7 @@ fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kic
     let preferences = s.preferences.as_ref().unwrap();
     let pcbnew = &preferences.pcbnew.values;
     assert_eq!((pcbnew.pcb_display_track_clearance_mode, pcbnew.pcb_display_pad_numbers), (4, false));
+    assert!(!pcbnew.base.params.cross_probing_on_selection, "the cross-probing rows of the PCB page write the common cross_probing group");
     assert_eq!((pcbnew.pcb_display_origin_mode, pcbnew.pcb_display_origin_invert_x_axis, pcbnew.pcb_display_origin_invert_y_axis), (2, true, false));
     assert_eq!((preferences.common.values.api_enable_server, preferences.common.values.api_interpreter_path.as_str()), (true, "C:/Python/python.exe"));
 }

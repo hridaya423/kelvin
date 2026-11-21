@@ -464,7 +464,7 @@ pub fn scene(s: &mut State, name: &str) {
                 ..crate::vcs::Info::default()
             });
             if let Some(path) = find(s, "notes.txt") {
-                files::context_menu(s, &path, [560.0, 280.0]);
+                files::context_menu(s, &path, [820.0, 300.0]);
             }
             if let Some(menu) = s.palette.menu.as_mut() {
                 menu.open = menu.rows.iter().position(|r| matches!(r, crate::shell::palette::menu::Row::Submenu { .. }));
@@ -490,7 +490,7 @@ pub fn scene(s: &mut State, name: &str) {
         "tree-editor" => s.manager.prompt = find(s, "notes.txt").map(|file| Prompt::ChooseEditor { files: vec![file] }),
         "tree-menu" => {
             if let Some(path) = find(s, "notes.txt") {
-                files::context_menu(s, &path, [560.0, 280.0]);
+                files::context_menu(s, &path, [820.0, 300.0]);
             }
         }
         "tree-rename" => {

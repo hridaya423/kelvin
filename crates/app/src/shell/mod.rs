@@ -71,6 +71,8 @@ mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;
 #[cfg(test)]
+mod placed_item_tests;
+#[cfg(test)]
 mod footprint_clipboard_tests;
 #[cfg(test)]
 mod footprint_draw_tests;
@@ -2082,6 +2084,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::FootprintChecker);
     }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
+    ("outset-layer", |s| {
+        dialog_scene(s, Action::OutsetItems, &[], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            if let Some(field) = form.fields.iter_mut().find(|f| f.def.name == "copy_layers") {
+                field.input = palette::form::Input::Toggle(Some(false));
+            }
+            form.fill("layer", "F.Silkscreen");
+            let dialog = form.dialog.expect("a dialog form");
+            (dialog.changed)(form, "copy_layers");
+        }
+        palette::form::check(s);
+    }),
     ("update-pcb", |s| {
         s.set_view(View::Board);
         crate::dialogs::open(s, &crate::dialogs::pcb::UPDATE_PCB);
@@ -2163,6 +2177,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
     ("draw-image-idle", |s| tools::draw_scene(s, "image", "idle")),
     ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),
+    ("draw-barcode-placed", |s| tools::draw_scene(s, "barcode", "commit")),
     ("draw-characteristics", |s| tools::draw_scene(s, "characteristics", "started")),
     ("draw-stackup", |s| tools::draw_scene(s, "stackup", "started")),
     ("draw-characteristics-idle", |s| tools::draw_scene(s, "characteristics", "idle")),

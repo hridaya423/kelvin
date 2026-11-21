@@ -216,7 +216,15 @@ fn network(git: &Git, args: &[&str], limit: Duration) -> Result<String, VcsError
         env.retain(|(name, _)| *name != "GIT_SSH_COMMAND");
         env.extend(variables.iter().map(|(name, value)| (name.as_str(), value.as_str())));
     }
-    git.run_with(&full, &env, b"", Some(limit))
+    let forbidden = crate::offline::network_is_forbidden();
+    if forbidden {
+        env.push(("GIT_ALLOW_PROTOCOL", "file"));
+    }
+    let result = git.run_with(&full, &env, b"", Some(limit));
+    if forbidden && matches!(&result, Err(VcsError::Git { message, .. }) if message.contains("not allowed")) {
+        crate::offline::record_refusal(&format!("git {}", args.join(" ")));
+    }
+    result
 }
 
 pub fn repository_name(address: &str) -> String {

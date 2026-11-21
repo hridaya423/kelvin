@@ -303,6 +303,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_property::LOCK,
     pcb_group::GROUP,
     pcb_group::UNGROUP,
+    pcb_group::GROUP_SET,
     pcb_align::ALIGN,
     pcb_align::DISTRIBUTE,
     pcb_swap::SWAP,

@@ -425,7 +425,7 @@ fn set_locked(board: &Board, owner: &mut BoardItem, id: Kiid, lock: bool) -> Res
     Ok(())
 }
 
-fn lock_item(commit: &mut Commit, id: Kiid, lock: bool) -> Result<(), CommandError> {
+pub(super) fn lock_item(commit: &mut Commit, id: Kiid, lock: bool) -> Result<(), CommandError> {
     let design = commit.design();
     let board = design.pcb();
     let owner_id = owner(design, id)?;

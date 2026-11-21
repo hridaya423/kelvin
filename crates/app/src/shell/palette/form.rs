@@ -149,6 +149,10 @@ pub struct ExportSpec {
 }
 
 impl Field {
+    fn has_picker(&self) -> bool {
+        !self.pick_empty.is_empty() || !self.picks.is_empty()
+    }
+
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
         let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false };
@@ -452,8 +456,7 @@ impl Form {
                         footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
                         field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.uuid.to_string(), color: None }).collect();
                     }
-                    Picker::References(none) => {
-                        field.pick_empty = none;
+                    Picker::References => {
                         let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
                         let mut footprints: Vec<_> = board.into_iter().flat_map(|board| board.footprints.iter()).collect();
                         footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
@@ -1019,7 +1022,7 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, open: b
             changed(s, name);
         }
     };
-    let empty = picker_chip(format!("pick-{name}-none"), field.pick_empty, None, edit.text.is_empty(), c).on_press(set(String::new()));
+    let empty = (!field.pick_empty.is_empty()).then(|| picker_chip(format!("pick-{name}-none"), field.pick_empty, None, edit.text.is_empty(), c).on_press(set(String::new())));
     let chips = matching.into_iter().take(field.picks_shown).map(|(at, pick)| picker_chip(format!("pick-{name}-{at}"), &pick.label, pick.color, edit.text == if field.by_label { pick.label.as_str() } else { pick.value.as_str() }, c).on_press(set(if field.by_label { pick.label.clone() } else { pick.value.clone() })));
     let tail = (more > 0).then(|| text(format!("{more} more: type to narrow")).font(ty::LABEL).color(c.ink_muted));
     let toggle = row().key(format!("pick-toggle-{name}"))
@@ -1038,7 +1041,7 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, open: b
                 form.picker = if form.picker == Some(index) { None } else { Some(index) };
             }
         });
-    let chips = open.then(|| row().flex_wrap().gap(6.0).items_center().child(empty).children(chips).children(tail));
+    let chips = open.then(|| row().flex_wrap().gap(6.0).items_center().children(empty).children(chips).children(tail));
     col().gap(6.0).grow(1.0).min_w(0.0).child(row().gap(6.0).items_center().child(input.grow(1.0).min_w(0.0)).child(toggle)).children(chips)
 }
 
@@ -1048,13 +1051,13 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         return file;
     }
     let control = match &field.input {
-        Input::Text(edit) if !field.pick_empty.is_empty() => picker_field(field, index, edit, text_field(field, index, edit, form.units, c), form.picker == Some(index), c),
+        Input::Text(edit) if field.has_picker() => picker_field(field, index, edit, text_field(field, index, edit, form.units, c), form.picker == Some(index), c),
         Input::Text(edit) if field.def.kind == kelvin_engine::core::ArgKind::Text => text_field(field, index, edit, form.units, c).grow(1.0).min_w(0.0),
         Input::Text(edit) => text_field(field, index, edit, form.units, c).w(DIALOG_INPUT_W),
         Input::Choice(chosen) => choice_field(field, index, *chosen, inline.map(|(at, input)| (at, inline_input(form, input, c))), c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
     };
-    let first_line = (matches!(field.input, Input::Choice(_)) || !field.pick_empty.is_empty()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
+    let first_line = (matches!(field.input, Input::Choice(_)) || field.has_picker()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
     let mut label = row().w(DIALOG_LABEL_W).items_center().gap(6.0);
     label = match &field.source {
         Some(source) => label.children(source.color.map(|color| el().size(10.0, 10.0).radius(2.0).fill(color).border(0.5, c.rule))).child(text(source.label.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap()),

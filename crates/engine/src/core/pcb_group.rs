@@ -1,5 +1,5 @@
-// Port of KiCad 10.0.8 pcbnew/tools/pcb_group_tool.cpp (Group, canGroupItem), common/tool/group_tool.cpp (Ungroup)
-// and pcbnew/board_item.cpp (IsGroupableType).
+// Port of KiCad 10.0.8 pcbnew/tools/pcb_group_tool.cpp (Group, canGroupItem), common/tool/group_tool.cpp (Ungroup),
+// pcbnew/board_item.cpp (IsGroupableType) and common/dialogs/dialog_group_properties.cpp (TransferDataFromWindow, DoAddMember).
 
 use crate::kiid::Kiid;
 use crate::pcb::group::Group;
@@ -87,4 +87,91 @@ fn ungroup(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     Ok(())
+}
+
+pub(super) const GROUP_SET: CommandDef = CommandDef {
+    name: "board_group.set",
+    title: "Edit group properties",
+    description: "Sets the name, the lock, the design block library link and the members of a group, as the Group \
+                  Properties dialog does on OK: an argument left out keeps its value. The lock goes to the members the \
+                  group has now (before the new member list), and to their members in turn. An empty link clears it; \
+                  the item name of a link has its illegal characters replaced. The new members leave the group that \
+                  holds them. A group cannot hold itself, and cannot hold a group that already holds it.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The group.").required(),
+        ArgDef::new("name", ArgKind::Text, "The group name."),
+        ArgDef::new("locked", ArgKind::Bool, "Locks or unlocks the group and its members."),
+        ArgDef::new("library_link", ArgKind::Text, "The library link of the design block, as Library:Name; empty for none."),
+        ArgDef::new("members", ArgKind::Ids, "The members of the group, replacing the present ones."),
+    ],
+    kicad_actions: &["common.Groups.groupProperties"],
+    run: group_set,
+};
+
+fn holds(design: &super::design::Design, group: Kiid, wanted: Kiid) -> bool {
+    let board = design.pcb();
+    let holders: Vec<(Kiid, &Vec<Kiid>)> = board.groups.iter().map(|group| (group.uuid, &group.members)).chain(board.generators.iter().map(|generator| (generator.uuid, &generator.members))).collect();
+    let mut pending = vec![group];
+    let mut seen = Vec::new();
+    while let Some(current) = pending.pop() {
+        if seen.contains(&current) {
+            continue;
+        }
+        seen.push(current);
+        for (_, members) in holders.iter().filter(|(uuid, _)| *uuid == current) {
+            if members.contains(&wanted) {
+                return true;
+            }
+            pending.extend(members.iter().copied());
+        }
+    }
+    false
+}
+
+fn group_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let current = match commit.design().locate(DocId::Board, id).map(|slot| commit.design().get(DocId::Board, slot)) {
+        Some(Item::Board(BoardItem::Group(group))) => group,
+        Some(_) => return Err(CommandError::Refused(format!("{id} is not a group"))),
+        None => return Err(CommandError::UnknownItem(id)),
+    };
+    let mut members = Vec::new();
+    for &member in args.opt_ids("members").unwrap_or(&current.members) {
+        if member == id {
+            return Err(CommandError::argument("members", "A group cannot contain itself.".to_string()));
+        }
+        if holds(commit.design(), member, id) {
+            return Err(CommandError::argument("members", "Cannot add this group because it already contains the current group.".to_string()));
+        }
+        if !current.members.contains(&member) && top_level(commit, member)?.is_none() {
+            return Err(CommandError::argument("members", format!("{member} is inside another item and cannot be a member")));
+        }
+        if !members.contains(&member) {
+            members.push(member);
+        }
+    }
+    if let Some(lock) = args.opt_bool("locked") {
+        super::pcb_property::lock_item(commit, id, lock)?;
+    }
+    for &member in members.iter().filter(|member| !current.members.contains(member)) {
+        if let Some(existing) = commit.design().parent_group(DocId::Board, member) {
+            commit.modify(DocId::Board, existing, |item| {
+                if let Some(old) = item.members_mut() {
+                    old.retain(|kept| *kept != member);
+                }
+            })?;
+        }
+    }
+    let link = args.opt_text("library_link").map(|link| (!link.is_empty()).then(|| crate::pcb::footprint::LibId::parse(link).format()));
+    commit.modify(DocId::Board, id, |item| {
+        if let Item::Board(BoardItem::Group(group)) = item {
+            if let Some(name) = args.opt_text("name") {
+                group.name = name.to_string();
+            }
+            if let Some(link) = link {
+                group.lib_id = link;
+            }
+            group.members = members;
+        }
+    })
 }

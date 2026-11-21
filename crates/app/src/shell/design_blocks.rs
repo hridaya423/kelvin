@@ -2,17 +2,19 @@
 // library tree with its search and the actions of the design block panel.
 
 use kelvin_engine::kiid::Kiid;
-use rune::{Color, Cursor, El, ScrollSpec, TextEdit, col, edit_access, row, spacer, text, text_input};
+use kelvin_app::canvas::CANVAS_MARK;
+use rune::{Color, Cursor, El, ScrollSpec, TextEdit, col, edit_access, el, row, spacer, text, text_input};
 use serde_json::{Value, json};
 
 use super::chrome::{face, group_label, icon_button, surface};
 use super::keymap::Action;
 use super::palette;
-use super::{State, View, icons, tools};
+use super::{PREVIEW, State, View, icons, tools};
 use crate::theme::{motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = super::hierarchy::WIDTH;
 const VISIBLE_ROWS: f32 = 9.0;
+const PREVIEW_H: f32 = 160.0;
 const WIDE_W: f32 = WIDTH - 2.0 * 8.0;
 const BUTTON_W: f32 = (WIDE_W - 4.0) / 2.0;
 
@@ -21,6 +23,7 @@ pub struct Panel {
     pub libraries: Vec<String>,
     pub blocks: Vec<Block>,
     pub selected: Option<String>,
+    pub drawn: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,7 +55,7 @@ pub fn toggle(s: &mut State) {
     if s.engine.is_none() {
         return;
     }
-    s.design_blocks = Some(Box::new(Panel { filter: TextEdit::new(""), libraries: Vec::new(), blocks: Vec::new(), selected: None }));
+    s.design_blocks = Some(Box::new(Panel { filter: TextEdit::new(""), libraries: Vec::new(), blocks: Vec::new(), selected: None, drawn: false }));
     reload(s);
 }
 
@@ -79,12 +82,23 @@ pub fn reload(s: &mut State) {
     if panel.block().is_none() {
         panel.selected = None;
     }
+    let selected = panel.selected.clone();
+    draw_preview(s, selected);
+}
+
+fn draw_preview(s: &mut State, id: Option<String>) {
+    let wanted = id.filter(|id| s.design_blocks.as_ref().is_some_and(|panel| panel.blocks.iter().any(|block| &block.id == id && block.has_schematic)));
+    let drawn = super::chooser::draw_block_preview(s, wanted);
+    if let Some(panel) = s.design_blocks.as_mut() {
+        panel.drawn = drawn;
+    }
 }
 
 fn select(s: &mut State, id: &str) {
     if let Some(panel) = s.design_blocks.as_mut() {
         panel.selected = Some(id.to_owned());
     }
+    draw_preview(s, Some(id.to_owned()));
 }
 
 fn open_command(s: &mut State, command: &str, presets: &[(&str, String)]) {
@@ -162,7 +176,7 @@ fn act_on_block(s: &mut State, command: &str) {
 fn block_row(s: &State, block: &Block) -> El {
     let c = &s.theme.c;
     let lit = s.design_blocks.as_ref().is_some_and(|panel| panel.selected.as_deref() == Some(block.id.as_str()));
-    let id = block.id.clone();
+    let (id, placed) = (block.id.clone(), block.id.clone());
     row().key(format!("design-block-{}", block.id))
         .h(space::ROW_H)
         .pl(16.0)
@@ -176,7 +190,16 @@ fn block_row(s: &State, block: &Block) -> El {
         .role("button")
         .label(format!("Design block {}", block.name))
         .on_press(move |s: &mut State| select(s, &id))
+        .on_double_press(move |s: &mut State| double_press(s, &placed))
         .child(text(block.name.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate().min_w(0.0).grow(1.0))
+}
+
+fn double_press(s: &mut State, id: &str) {
+    select(s, id);
+    let placeable = s.design_blocks.as_ref().and_then(|panel| panel.block()).is_some_and(|block| if s.ui.view == View::Board { block.has_board } else { block.has_schematic });
+    if placeable {
+        place(s, false);
+    }
 }
 
 fn tree(s: &State, panel: &Panel) -> El {
@@ -218,6 +241,16 @@ fn detail(s: &State, panel: &Panel) -> Option<El> {
             .py(8.0)
             .gap(2.0)
             .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
+            .children(block.has_schematic.then(|| {
+                el().key("design-block-preview")
+                    .w_full()
+                    .h(PREVIEW_H)
+                    .mb(6.0)
+                    .radius(radius::ROW)
+                    .fill(c.well)
+                    .clip_rounded(radius::ROW)
+                    .children(panel.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()))
+            }))
             .child(text(block.id.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap())
             .children((!block.description.is_empty()).then(|| line(&block.description)))
             .children((!block.keywords.is_empty()).then(|| line(&format!("Keywords: {}", block.keywords))))
@@ -401,6 +434,25 @@ mod tests {
         assert!(s.design_blocks.as_ref().unwrap().selected.is_none());
         s.run(Action::ToggleDesignBlocks);
         assert!(s.design_blocks.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_panel_previews_the_selected_block_and_a_double_click_places_it() {
+        let (dir, mut s) = project("the_panel_preview");
+        let document = crate::shell::palette::form::sheet_of(&s).0.unwrap();
+        call(&mut s, "symbol.place", json!({ "document": document, "lib_id": "Device:R", "at": [12_700_000, 12_700_000], "annotate": true }));
+        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
+        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
+        call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Amp", "description": "An amplifier", "keywords": "gain" }));
+        s.run(Action::ToggleDesignBlocks);
+        assert!(!s.design_blocks.as_ref().unwrap().drawn, "nothing is chosen, nothing is drawn");
+        select(&mut s, "Blocks:Amp");
+        assert!(s.design_blocks.as_ref().unwrap().drawn, "the chosen block has a preview in the panel");
+        assert!(super::view(&s).is_some());
+        assert!(s.tools.active.is_none());
+        super::double_press(&mut s, "Blocks:Amp");
+        assert!(s.tools.active.is_some(), "a double click starts the block tool");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

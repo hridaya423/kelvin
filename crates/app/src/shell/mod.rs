@@ -66,6 +66,8 @@ mod models_panel_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
 #[cfg(test)]
+mod footprint_properties_tests;
+#[cfg(test)]
 mod route_drag_tests;
 mod design_blocks;
 mod board_strip;

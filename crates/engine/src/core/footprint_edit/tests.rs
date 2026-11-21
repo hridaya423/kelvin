@@ -177,6 +177,42 @@ fn properties_check_jumper_pads() {
 }
 
 #[test]
+fn the_properties_name_renames_the_file_on_save_keeps_the_value_and_refuses_a_name_in_use_without_overwrite() {
+    let (mut engine, library) = project("properties_name");
+    apply(&mut engine, "footprint.new", json!({ "library": "Test", "name": "C" }));
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let value = footprint(&engine, "Test:R").value().to_string();
+    assert!(refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "name": "" })).contains("Footprint must have a name."));
+    let error = refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "name": "C" }));
+    assert!(error.contains("Footprint 'C' already exists in library 'Test'."), "{error}");
+    apply(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "name": "R3" }));
+    let renamed = footprint(&engine, "Test:R3");
+    assert_eq!((renamed.fpid.item.as_str(), renamed.value()), ("R3", value.as_str()));
+    engine.save().unwrap();
+    assert!(library.join("R3.kicad_mod").exists() && !library.join("R.kicad_mod").exists());
+    engine.undo().unwrap();
+    assert_eq!(footprint(&engine, "Test:R").fpid.item, "R");
+}
+
+#[test]
+fn private_layers_take_user_layers_only_and_custom_layers_take_user_defined_layers_only() {
+    let (mut engine, _) = project("properties_layers");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let tech = refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "private_layers": ["F.SilkS"] }));
+    assert!(tech.contains("F.SilkS cannot be a private layer"), "{tech}");
+    let custom = refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "custom_layers": { "copper_layers": 2, "user_layers": ["F.Fab"] } }));
+    assert!(custom.contains("F.Fab is not a user layer"), "{custom}");
+    apply(
+        &mut engine,
+        "footprint.set_properties",
+        json!({ "document": "Test:R", "private_layers": ["Dwgs.User", "User.3"], "custom_layers": { "copper_layers": 4, "user_layers": ["User.1"] } }),
+    );
+    let fp = footprint(&engine, "Test:R");
+    assert_eq!(fp.private_layers.count(), 2);
+    assert_eq!(fp.stackup_mode, crate::pcb::footprint::StackupMode::CustomLayers);
+}
+
+#[test]
 fn checker_reports_shorting_pads_and_type_mismatch() {
     let (mut engine, _) = project("check");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));

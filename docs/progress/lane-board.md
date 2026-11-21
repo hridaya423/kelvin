@@ -70,6 +70,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 Report, 2026-11-21 (round 46 notes, Differential Pair Dimensions dialog; `dev` `02e6b790` merged), tagged `ok/board` after the gates below:
 
+- Gates on the merged tree, debug: `cargo te` 1,742 passed, 0 failed; `cargo ti` 100 passed, 0 failed; `cargo to` 317 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files; `cargo xtask parity` parses (`docs/parity.md` restored).
 - Round 46 notes: (1) `tune-hover`: the hovered track now has a ring (accent, 90 % alpha, 8 px wider than the track) with the track redrawn inside; (2) `footprint-pad-edit`: the footprint view shows no inspector panel (`mod.rs` side column and `stage.rs` width), as `footprint-select` always had; (3) `DIALOGS` 31 entries merged; the conflict in `Form::of_dialog` kept my `name, title, description` and dev's `pool`, `details`.
 - Built: Differential Pair Dimensions dialog (`RoutePairDimensions`, no key; scene `route-pair-dimensions`, judged by eye; test `the_pair_dimensions_dialog_sets_the_custom_pair_of_the_router`). The creation-form mechanism now serves any `route.*` step.
 - Ledger: dialog row `Differential Pair Dimensions` `done`.

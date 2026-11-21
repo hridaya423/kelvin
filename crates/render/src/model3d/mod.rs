@@ -91,11 +91,11 @@ impl Headless3d {
     }
 
     pub fn draw_frame_highlighted(&mut self, adapter: &BoardAdapter, camera: &TrackBall, highlighted: &[usize]) {
-        let frame = redraw(adapter, &self.lists, &mut self.state, camera, None, highlighted);
+        let frame = redraw(adapter, &self.lists, &mut self.state, camera, None, highlighted, false);
         self.renderer.prepare(&self.device, &self.queue, &frame);
         let target_view = self.target.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("model3d") });
-        encode_frame(&self.renderer, &frame, &mut encoder, &self.multisampled, &self.depth, &target_view);
+        encode_frame(&self.renderer, &frame, &mut encoder, Some(&self.multisampled), &self.depth, &target_view);
         self.queue.submit([encoder.finish()]);
         self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the 3D frame");
     }

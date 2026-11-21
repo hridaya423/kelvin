@@ -665,7 +665,7 @@ const IDENTITY_NORMAL: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.
 
 const DEPTH_ZERO_TO_ONE: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.5, 0.0], [0.0, 0.0, 0.5, 1.0]];
 
-pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, camera: &TrackBall, navigator: Option<&SpheresGizmo>, highlighted: &[usize]) -> Frame {
+pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, camera: &TrackBall, navigator: Option<&SpheresGizmo>, highlighted: &[usize], is_moving: bool) -> Frame {
     let mut recorder = Recorder {
         lists,
         state,
@@ -694,11 +694,15 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
     };
     let cfg = &adapter.cfg;
     let layer_flags = adapter.visible_layers();
+    let skip_thickness = is_moving && cfg.render_opengl_thickness_disable_on_move;
+    let skip_render_holes = is_moving && cfg.render_opengl_holes_disable_on_move;
+    let skip_render_micro_vias = is_moving && cfg.render_opengl_vias_disable_on_move;
+    let show_thickness = !skip_thickness;
     set_layer_material(&mut recorder, adapter, B_CU);
-    if let Some(list) = lists.microvia_holes {
+    if let Some(list) = lists.microvia_holes.filter(|_| !(skip_render_micro_vias || skip_render_holes)) {
         recorder.draw_all(list);
     }
-    if let Some(list) = lists.pad_holes {
+    if let Some(list) = lists.pad_holes.filter(|_| !skip_render_holes) {
         recorder.draw_all(list);
     }
     for &(layer, list) in &lists.layers {
@@ -717,15 +721,15 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
             } else {
                 set_layer_material(&mut recorder, adapter, layer);
             }
-            let outer_th = lists.outer_through_holes;
-            let via_holes = lists.outer_layer_holes.get(&layer).copied();
+            let outer_th = lists.outer_through_holes.filter(|_| !skip_render_holes);
+            let via_holes = lists.outer_layer_holes.get(&layer).copied().filter(|_| !skip_render_holes);
             if let Some(anti_board) = lists.anti_board {
                 recorder.apply_scale_position_of(anti_board, list);
             }
             if let Some(outer_th) = outer_th {
                 recorder.apply_scale_position_of(outer_th, list);
             }
-            recorder.draw_culled(list, true, [outer_th, via_holes, lists.anti_board, None]);
+            recorder.draw_culled(list, show_thickness, [outer_th, via_holes, lists.anti_board, None]);
             let (plated, offboard) = match layer {
                 F_CU => (lists.plated_pads_front, lists.offboard_pads_front),
                 B_CU => (lists.plated_pads_back, lists.offboard_pads_back),
@@ -735,17 +739,22 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
                 recorder.offset = Offset::PlatedCopper;
                 set_layer_material(&mut recorder, adapter, layer);
                 if let Some(plated) = plated {
-                    recorder.draw_culled(plated, true, [outer_th, via_holes, lists.anti_board, None]);
+                    recorder.draw_culled(plated, show_thickness, [outer_th, via_holes, lists.anti_board, None]);
                 }
                 if let Some(offboard) = offboard {
-                    recorder.draw_culled(offboard, true, [outer_th, via_holes, None, None]);
+                    recorder.draw_culled(offboard, show_thickness, [outer_th, via_holes, None, None]);
                 }
             }
             recorder.offset = Offset::None;
         } else {
             set_layer_material(&mut recorder, adapter, layer);
-            let through_holes_outer =
-                if is_silk_layer && cfg.render_clip_silk_on_via_annulus { lists.outer_through_hole_rings } else { lists.outer_through_holes };
+            let through_holes_outer = if skip_render_holes {
+                None
+            } else if is_silk_layer && cfg.render_clip_silk_on_via_annulus {
+                lists.outer_through_hole_rings
+            } else {
+                lists.outer_through_holes
+            };
             let anti_board = if is_silk_layer && cfg.render_opengl_show_off_board_silk {
                 None
             } else if super::create_scene::is_physical_layer(layer) {
@@ -762,7 +771,7 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
                 recorder.apply_scale_position_of(subtract, list);
             }
             recorder.offset = Offset::NonCopper;
-            recorder.draw_culled(list, true, [solder_mask, through_holes_outer, anti_board, None]);
+            recorder.draw_culled(list, show_thickness, [solder_mask, through_holes_outer, anti_board, None]);
             recorder.offset = Offset::None;
         }
     }
@@ -774,12 +783,12 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         epoxy.transparency = 1.0 - adapter.board_body_color[3];
         recorder.materials.epoxy_board = epoxy;
         recorder.set_material(epoxy);
-        if let Some(list) = lists.board_with_holes {
+        if let Some(list) = if skip_render_holes { lists.board } else { lists.board_with_holes } {
             let thickness = adapter.board_body_thickness_3du;
             recorder.apply_scale_position(list, -thickness / 2.0, thickness);
             recorder.draw_all(list);
         }
-        if let Some(list) = lists.post_machine_plugs {
+        if let Some(list) = lists.post_machine_plugs.filter(|_| !skip_render_holes) {
             let thickness = adapter.board_body_thickness_3du;
             recorder.apply_scale_position(list, -thickness / 2.0, thickness);
             recorder.draw_all(list);
@@ -793,7 +802,7 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         let order = if camera.pos[2] > 0.0 { [bottom, top] } else { [top, bottom] };
         for (layer, z_pos, visible) in order {
             if visible {
-                render_solder_mask_layer(&mut recorder, adapter, layer, z_pos);
+                render_solder_mask_layer(&mut recorder, adapter, layer, z_pos, show_thickness, skip_render_holes);
             }
         }
         recorder.offset = Offset::None;
@@ -840,18 +849,18 @@ fn render_navigator(recorder: &mut Recorder, gizmo: &SpheresGizmo, camera: &Trac
     Some(NavigatorFrame { uniform: navigator_uniform, rings: frame.rings, lines: [frame.labels, frame.axes].concat() })
 }
 
-fn render_solder_mask_layer(recorder: &mut Recorder, adapter: &BoardAdapter, layer: PcbLayerId, z_pos: f32) {
+fn render_solder_mask_layer(recorder: &mut Recorder, adapter: &BoardAdapter, layer: PcbLayerId, z_pos: f32, show_thickness: bool, skip_render_holes: bool) {
     let lists = recorder.lists;
     let Some(board) = lists.board else { return };
     let solder_mask = lists.layer(layer);
-    let via_holes = lists.outer_through_holes;
+    let via_holes = lists.outer_through_holes.filter(|_| !skip_render_holes);
     let thickness = adapter.non_copper_layer_thickness_3du;
     if let Some(via_holes) = via_holes {
         recorder.apply_scale_position(via_holes, z_pos, thickness);
     }
     recorder.apply_scale_position(board, z_pos, thickness);
     set_layer_material(recorder, adapter, layer);
-    recorder.draw_culled(board, true, [solder_mask, via_holes, None, None]);
+    recorder.draw_culled(board, show_thickness, [solder_mask, via_holes, None, None]);
     if layer == F_MASK && let Some(cover) = lists.via_front_cover {
         recorder.apply_scale_position(cover, z_pos, 4.0 * thickness);
         recorder.draw_top(cover, Step::Plain, 0);

@@ -5,7 +5,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::library::search::{SearchHit, search};
 use kelvin_engine::library::LibraryKind;
-use kelvin_render::library::{schematic_preview, symbol_preview};
+use kelvin_render::library::{footprint_preview, schematic_preview, symbol_preview};
 use rune::{Cursor, El, Key, TextEdit, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 use serde_json::json;
@@ -35,6 +35,7 @@ pub struct Chooser {
     pub blocks: Option<Blocks>,
     pub footprint: String,
     pub drawn: bool,
+    pub footprints: bool,
 }
 
 pub struct Blocks {
@@ -51,7 +52,7 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
@@ -65,6 +66,16 @@ pub fn open(s: &mut State, power: bool) {
     }
     tools::selection_tool(s);
     s.chooser = Some(Chooser::new(power));
+    search_again(s);
+}
+
+pub fn open_footprints(s: &mut State) {
+    if s.ui.view != View::Board || s.engine.is_none() {
+        return;
+    }
+    let mut chooser = Chooser::new(false);
+    chooser.footprints = true;
+    s.chooser = Some(chooser);
     search_again(s);
 }
 
@@ -153,7 +164,8 @@ pub fn search_again(s: &mut State) {
         chooser.hits.clear();
         chooser.total = 0;
     } else {
-        let result = search(engine.libraries(), LibraryKind::Symbol, &text, LIMIT, None);
+        let kind = if chooser.footprints { LibraryKind::Footprint } else { LibraryKind::Symbol };
+        let result = search(engine.libraries(), kind, &text, LIMIT, None);
         chooser.hits = result.hits;
         chooser.total = result.total;
     }
@@ -191,6 +203,21 @@ fn refresh_preview(s: &mut State) {
     let lib_id = chooser.hit().map(|hit| hit.lib_id.clone()).filter(|_| chooser.unfold.is_none());
     if chooser.blocks.is_some() {
         refresh_block_preview(s, lib_id);
+        return;
+    }
+    if chooser.footprints {
+        let loaded = lib_id.zip(s.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().footprint(&lib_id).ok());
+        let shown = loaded.and_then(|footprint| footprint_preview(&footprint, (PREVIEW_W as u32, PREVIEW_H as u32)));
+        let drawn = shown.is_some();
+        if let Some(shown) = shown {
+            let canvas = &mut s.canvases[PREVIEW];
+            canvas.scene = shown.scene;
+            canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
+        }
+        if let Some(chooser) = s.chooser.as_mut() {
+            chooser.footprint.clear();
+            chooser.drawn = drawn;
+        }
         return;
     }
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
@@ -233,6 +260,11 @@ pub fn pick(s: &mut State, index: Option<usize>) {
         chooser.cursor = index;
     }
     let Some(lib_id) = chooser.hit().map(|hit| hit.lib_id.clone()) else { return };
+    if chooser.footprints {
+        s.chooser = None;
+        tools::footprint_chosen(s, lib_id);
+        return;
+    }
     let (power, unfold) = (chooser.power, chooser.unfold.as_ref().map(|unfold| (unfold.bus, unfold.at)));
     let block = chooser.blocks.as_ref().map(|blocks| blocks.sheet);
     s.chooser = None;
@@ -305,7 +337,9 @@ fn detail(s: &State, chooser: &Chooser) -> El {
         (Some(hit), _) if chooser.unfold.is_some() => format!("{} · a wire and a label of this name, from the bus", hit.lib_id),
         (Some(_), _) if chooser.total > SHOWN => format!("{} more match; type to narrow the list.", chooser.total - SHOWN),
         (Some(_), _) => String::new(),
+        (None, true) if chooser.footprints => "Type a name, a package such as 0603, or a keyword.".to_owned(),
         (None, true) => "Type a name, a value such as 10k, or a keyword.".to_owned(),
+        (None, false) if chooser.footprints => format!("No footprint matches \u{201c}{filter}\u{201d}. The search reads names, descriptions and keywords."),
         (None, false) => format!("No symbol matches \u{201c}{filter}\u{201d}. The search reads names, descriptions and keywords."),
     };
     col().key("chooser-note").px(8.0).pt(8.0).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap())
@@ -316,12 +350,12 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
     let c = &s.theme.c;
     let input = text_input(&chooser.filter, ty::BODY)
         .key(FILTER)
-        .label(if chooser.unfold.is_some() { "Filter members" } else if chooser.blocks.is_some() { "Filter design blocks" } else { "Filter symbols" })
+        .label(if chooser.unfold.is_some() { "Filter members" } else if chooser.blocks.is_some() { "Filter design blocks" } else if chooser.footprints { "Filter footprints" } else { "Filter symbols" })
         .single_line()
         .autofocus()
         .grow(1.0)
         .min_w(0.0)
-        .placeholder(if chooser.unfold.is_some() { "Filter members" } else if chooser.blocks.is_some() { "Search design blocks" } else { "Search symbols" }, c.ink_muted)
+        .placeholder(if chooser.unfold.is_some() { "Filter members" } else if chooser.blocks.is_some() { "Search design blocks" } else if chooser.footprints { "Search footprints" } else { "Search symbols" }, c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| &mut s.chooser.as_mut().expect("the chooser is open while its input shows").filter))
         .on_input_change(|s: &mut State, _| search_again(s))
@@ -346,6 +380,7 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
         (Some(_), _, _) => "Unfold from bus",
         (_, Some(blocks), _) if blocks.sheet => "Draw sheet from design block",
         (_, Some(_), _) => "Place design block",
+        (None, None, _) if chooser.footprints => "Place footprint",
         (None, None, true) => "Place power symbol",
         (None, None, false) => "Place symbol",
     };

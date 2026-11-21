@@ -640,8 +640,7 @@ EOF
 
 
 fn library_names(engine: &Engine) -> Vec<String> {
-    let design = engine.design();
-    design.lib(design.library("Lib").unwrap()).symbols.iter().map(|symbol| symbol.name.clone()).collect()
+    engine.design().library_view("Lib").unwrap().symbols.iter().map(|symbol| symbol.name.clone()).collect()
 }
 
 fn hand_written_library(name: &str, symbols: &[(&str, Option<&str>)]) -> Engine {
@@ -727,8 +726,8 @@ fn saving_a_library_as_a_new_file_that_does_not_exist_writes_the_parent_and_the_
 #[test]
 fn the_symbols_derived_from_a_name_follow_names_through_every_level_and_a_name_that_is_not_there_has_none() {
     let mut engine = hand_written_library("derived-chain", &[("Mid", Some("Root")), ("Leaf", Some("Mid")), ("Root", None), ("Other", None)]);
-    let design = engine.design();
-    let lib = design.lib(design.library("Lib").unwrap());
+    let lib = engine.design().library_view("Lib").unwrap().into_owned();
+    let lib = &lib;
     let mut derived = crate::sch::symbol_editor::derived_symbol_names(lib, "Root");
     derived.sort();
     assert_eq!(derived, ["Leaf", "Mid"]);
@@ -736,15 +735,14 @@ fn the_symbols_derived_from_a_name_follow_names_through_every_level_and_a_name_t
     assert!(crate::sch::symbol_editor::derived_symbol_names(lib, "NeverBuffered").is_empty());
     apply(&mut engine, "lib_symbol.delete", json!({ "library": "Lib", "symbol": "Root" }));
     assert_eq!(library_names(&engine), ["Other"]);
-    assert!(crate::sch::symbol_editor::derived_symbol_names(engine.design().lib(engine.design().library("Lib").unwrap()), "Root").is_empty());
+    assert!(crate::sch::symbol_editor::derived_symbol_names(&engine.design().library_view("Lib").unwrap(), "Root").is_empty());
 }
 
 #[test]
 fn a_name_cycle_in_a_hand_edited_library_never_reports_the_root_as_its_own_descendant() {
     let mut engine = hand_written_library("derived-cycle", &[("A", Some("B")), ("B", Some("A"))]);
-    let design = engine.design();
-    let lib = design.lib(design.library("Lib").unwrap());
-    assert_eq!(crate::sch::symbol_editor::derived_symbol_names(lib, "A"), ["B"]);
+    let lib = engine.design().library_view("Lib").unwrap().into_owned();
+    assert_eq!(crate::sch::symbol_editor::derived_symbol_names(&lib, "A"), ["B"]);
     apply(&mut engine, "lib_symbol.delete", json!({ "library": "Lib", "symbol": "A" }));
     assert!(library_names(&engine).is_empty());
 }

@@ -20,6 +20,7 @@ mod filter;
 mod grid;
 mod meander;
 pub mod pad_tool;
+mod pair_fixture;
 mod measure;
 mod probe;
 mod route;
@@ -279,6 +280,7 @@ pub fn start_symbol_draw(s: &mut State, kind: SymbolDrawKind) {
     symbol_draw::start(s, kind);
 }
 
+#[cfg(test)]
 pub fn finish_symbol_draw(s: &mut State, tx: &mut Tx) {
     symbol_draw::finish(s, tx);
 }
@@ -489,6 +491,10 @@ pub fn board_tool(s: &State) -> Option<Action> {
 
 pub fn breakable_track(s: &State) -> bool {
     route::breakable(s)
+}
+
+pub fn steppable_selection(s: &State) -> bool {
+    route::steppable(s).is_some()
 }
 
 pub fn pad_scene(s: &mut State, state: &str) {

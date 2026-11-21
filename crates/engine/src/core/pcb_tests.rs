@@ -31,6 +31,10 @@ pub(super) fn board(name: &str, text: &str) -> Engine {
     open_board(name, text, false)
 }
 
+pub(super) fn board_with_project(name: &str, text: &str) -> Engine {
+    open_board(name, text, true)
+}
+
 fn open_board(name: &str, text: &str, with_project: bool) -> Engine {
     static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

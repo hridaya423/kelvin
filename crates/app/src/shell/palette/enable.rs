@@ -33,6 +33,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::CancelCheck if s.checks.running.is_none() => Some("No check is running."),
         Action::PrevMarker | Action::NextMarker if s.doc.violations.is_empty() => Some("The checks panel lists no marker. Run ERC or DRC first."),
         Action::RouteViaSizeNext | Action::RouteViaSizePrev if super::super::tools::via_tool(s) => None,
+        Action::RouteWidthNext | Action::RouteWidthPrev | Action::RouteViaSizeNext | Action::RouteViaSizePrev if super::super::tools::steppable_selection(s) => None,
         Action::RoutePlaceVia
         | Action::RoutePlaceBlindVia
         | Action::RoutePlaceMicroVia

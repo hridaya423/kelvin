@@ -11,6 +11,7 @@ pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 mod gerbview;
 mod groups;
+mod find_bar;
 #[path = "../footprint_editor/mod.rs"]
 mod footprint_editor;
 #[path = "../symbol_editor/mod.rs"]
@@ -175,7 +176,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: EeschemaSettings,
-    pub symbol_editor: SymbolEditorSettings,
+    pub symbol_editor: Box<SymbolEditorSettings>,
     pub annotate_auto: bool,
 }
 
@@ -233,6 +234,7 @@ pub struct State {
     pub last_output: serde_json::Value,
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
+    pub find_bar: Option<Box<find_bar::FindBar>>,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -262,7 +264,7 @@ pub fn init() -> State {
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
-    s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
+    *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
@@ -334,7 +336,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: EeschemaSettings::default(),
-                symbol_editor: SymbolEditorSettings::default(),
+                symbol_editor: Box::default(),
                 annotate_auto: true,
             },
             doc: Document::default(),
@@ -387,6 +389,7 @@ impl State {
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
             vcs: Box::default(),
+            find_bar: None,
         }
     }
 }
@@ -821,7 +824,7 @@ impl State {
         }
         match a {
             Action::Find if self.ui.view == View::Board && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some()) => {
-                crate::dialogs::open(self, &crate::dialogs::pcb::FIND);
+                find_bar::open(self);
             }
             Action::Palette | Action::Find => {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
@@ -1407,6 +1410,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
         .children(s.ui.panels.then(|| sheet_strip::row_of(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w))).flatten())
         .children(s.ui.panels.then(|| board_strip::row_of(s)).flatten())
+        .children(find_bar::view(s))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
@@ -1656,13 +1660,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("find", |s| {
         s.set_view(View::Board);
         s.run(Action::Find);
-        if let Some(form) = s.palette.form.as_mut() {
-            form.fill("find", "R1");
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("R18");
         }
-        palette::form::check(s);
-        if let Some(press) = s.palette.form.as_ref().and_then(|form| form.dialog).map(|dialog| dialog.buttons[2].press) {
-            press(s);
-        }
+        find_bar::search(s, true);
     }),
     ("get-footprint", |s| {
         s.set_view(View::Board);

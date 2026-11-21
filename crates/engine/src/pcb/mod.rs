@@ -25,7 +25,6 @@ pub mod footprint_flip;
 pub mod footprint_hull;
 pub mod footprint_rotate;
 pub mod footprint_query;
-pub mod footprint_save;
 pub mod footprint_variant;
 pub mod generator;
 pub mod group;

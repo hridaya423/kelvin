@@ -34,6 +34,7 @@ struct Numbering {
 enum Mode {
     Place { last: String },
     Renumber(Numbering),
+    Anchor,
 }
 
 struct Ghost {
@@ -70,6 +71,7 @@ fn outlines(pad: &Pad) -> Vec<Vec<V2>> {
 pub fn action(s: &mut State, a: Action) -> bool {
     match a {
         Action::PlacePad => start_place(s),
+        Action::PlaceAnchor => start_anchor(s),
         Action::EnumeratePads => open_numbering(s),
         Action::ExplodePad => explode(s),
         Action::RecombinePad => recombine(s),
@@ -140,6 +142,12 @@ fn begin(s: &mut State, mode: Mode) {
 pub fn start_place(s: &mut State) {
     if ready(s) {
         begin(s, Mode::Place { last: "1".into() });
+    }
+}
+
+pub fn start_anchor(s: &mut State) {
+    if ready(s) {
+        begin(s, Mode::Anchor);
     }
 }
 
@@ -223,7 +231,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     tool.cursor = at;
     let placing = match &tool.mode {
         Mode::Place { last } => Some((place_call(&document, at, last), tool.ghost.as_ref().map(|ghost| ghost.number.clone()))),
-        Mode::Renumber(_) => None,
+        Mode::Renumber(_) | Mode::Anchor => None,
     };
     if let Some((call, used)) = placing {
         s.engine_call(call);
@@ -233,6 +241,11 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
             *last = number;
         }
         moved(s, [d.x, d.y], mods);
+        return;
+    }
+    if matches!(state_of(s).map(|tool| &tool.mode), Some(Mode::Anchor)) {
+        s.tools.active = None;
+        s.engine_call(Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [at.x, at.y] }) });
         return;
     }
     if d.clicks >= 2 {
@@ -290,6 +303,7 @@ pub fn overlay(s: &State, tool: &PadTool) -> Vec<El> {
         shape.fill(points.clone(), fill).stroke_with(points, true, (80_000.0 * scale).clamp(1.0, 2.0), LineCap::Round, ink)
     };
     match &tool.mode {
+        Mode::Anchor => labels.push(grid::marker(s, grid::Anchor { pos: tool.cursor, types: kelvin_engine::geom::point_types::PT_END })),
         Mode::Place { .. } => {
             if let Some(ghost) = &tool.ghost {
                 for polygon in &ghost.outlines {
@@ -329,6 +343,10 @@ pub fn status(s: &State, tool: &PadTool) -> String {
                 _ => format!("{name} · click to place · Esc ends"),
             }
         }
+        Mode::Anchor => {
+            let name = s.keymap.binding(Action::PlaceAnchor).name.trim_end_matches("...").to_owned();
+            format!("{name} · click the new anchor · Esc ends")
+        }
         Mode::Renumber(numbering) => {
             let name = s.keymap.binding(Action::EnumeratePads).name.trim_end_matches("...").to_owned();
             format!("{name} · click pad {} · double-click finishes · Esc cancels all", sequence(numbering, &tool.clicks).next)
@@ -339,6 +357,11 @@ pub fn status(s: &State, tool: &PadTool) -> String {
 pub fn scene(s: &mut State, state: &str) {
     match state {
         "dialog" => open_numbering(s),
+        "anchor" => {
+            start_anchor(s);
+            let point = screen(s, V2::new(1_000_000, 1_000_000));
+            moved(s, point, Mods::default());
+        }
         "renumber" => {
             settled(s, json!({ "prefix": "", "start": 1, "step": 1 }));
             let pads: Vec<(Kiid, V2)> = footprint_pads(s).iter().map(|pad| (pad.uuid, pad.pos)).collect();
@@ -400,6 +423,21 @@ mod tests {
         assert_eq!(pads(&s).len(), before, "the placement is one undo step");
         cancel(&mut s);
         assert!(s.tools.active.is_none());
+    }
+
+    #[test]
+    fn the_anchor_tool_waits_for_a_click_and_the_click_moves_every_child_in_one_undo_step() {
+        let Some(mut s) = footprint_editor_state() else { return };
+        let first = footprint_pads(&s)[0].pos;
+        assert!(action(&mut s, Action::PlaceAnchor));
+        assert!(matches!(state_of(&mut s).map(|tool| &tool.mode), Some(Mode::Anchor)));
+        let document = s.footprint_editor.open.clone().unwrap();
+        s.tools.active = None;
+        s.engine_call(Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [1_000_000, 1_000_000] }) });
+        let moved_to = footprint_pads(&s)[0].pos;
+        assert_eq!(moved_to - first, V2::new(-1_000_000, -1_000_000));
+        s.history_apply(false).unwrap();
+        assert_eq!(footprint_pads(&s)[0].pos, first);
     }
 
     #[test]

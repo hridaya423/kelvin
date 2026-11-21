@@ -2554,6 +2554,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         footprint_editor::scene(s, "open");
         tools::pad_scene(s, "edit");
     }),
+    ("footprint-anchor", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "anchor");
+    }),
     ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];
 

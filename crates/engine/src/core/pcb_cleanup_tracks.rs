@@ -274,7 +274,11 @@ impl Cleaner<'_> {
                 if (!vias && is_via) || (!tracks && !is_via) {
                     continue;
                 }
-                if self.data.test_track_endpoint_dangling(&self.board, ItemRef::Track(index as u32), false).is_some() {
+                let dangling = {
+                    let deleted = |item: ItemRef| self.deleted.contains(&self.board.item_uuid(item));
+                    self.data.test_track_endpoint_dangling_without(&self.board, ItemRef::Track(index as u32), false, &deleted).is_some()
+                };
+                if dangling {
                     let message = if is_via { "Remove via connected on less than 2 layers" } else { "Remove track not connected at both ends" };
                     self.report(message, &[id]);
                     self.deleted.insert(id);

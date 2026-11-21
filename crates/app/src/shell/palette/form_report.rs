@@ -7,7 +7,7 @@ use crate::shell::State;
 use crate::theme::{Colors, motion, radius, text as ty};
 
 pub struct Details {
-    title: String,
+    pub title: String,
     groups: Vec<Group>,
 }
 

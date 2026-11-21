@@ -802,6 +802,9 @@ impl State {
             return;
         }
         match a {
+            Action::Find if self.ui.view == View::Board && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some()) => {
+                crate::dialogs::open(self, &crate::dialogs::pcb::FIND);
+            }
             Action::Palette | Action::Find => {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
                 self.ui.query = TextEdit::new(if a == Action::Find { "@" } else { "" });
@@ -1615,6 +1618,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(s);
     }),
     ("footprint-associations", |s| dialog_scene(s, Action::FootprintAssociations, &[], &[])),
+    ("find", |s| {
+        s.set_view(View::Board);
+        s.run(Action::Find);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("find", "R1");
+        }
+        palette::form::check(s);
+        if let Some(press) = s.palette.form.as_ref().and_then(|form| form.dialog).map(|dialog| dialog.buttons[2].press) {
+            press(s);
+        }
+    }),
     ("generators-empty", |s| {
         s.set_view(View::Board);
         s.run(Action::GeneratorsManager);

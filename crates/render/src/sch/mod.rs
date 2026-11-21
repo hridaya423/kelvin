@@ -4,6 +4,7 @@
 pub(crate) mod bitmaps;
 mod build;
 mod context;
+mod cross_reference;
 mod dangling;
 mod ds;
 mod ds_editor;

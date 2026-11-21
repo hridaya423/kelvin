@@ -3,7 +3,7 @@
 // (ReadyToNetlist and the MAIL_SCH_GET_NETLIST request).
 
 mod board_netlist_updater;
-mod exchange;
+pub(super) mod exchange;
 mod exchange_footprints;
 mod similarity;
 mod updater_nets;

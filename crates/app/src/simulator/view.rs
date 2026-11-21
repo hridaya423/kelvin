@@ -2,11 +2,14 @@
 
 use std::borrow::Cow;
 
-use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, col, el, row, spacer, text};
+use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, WheelEvent, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
+use super::analysis_view;
 use super::plot::{self, plot, trace_color};
-use super::{Bottom, NOT_FOUND, format, Panel, Run, TITLE, Tuner, sim};
+use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
+
+use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, Tuner, default_cursor_format, format, format_slot, sim};
 use crate::shell::State;
 use crate::shell::chrome::{caps, surface};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -119,7 +122,8 @@ fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
         Button::new("Run Simulation").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run")
     };
     let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
-    row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(run)
+    let edit = Button::new("Edit analysis").control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_analysis_open(false)).build(k).key("sim-analysis-edit");
+    row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(edit).child(run)
 }
 
 fn analysis_tabs(s: &State, c: &Colors) -> El {
@@ -153,7 +157,7 @@ fn analysis_tabs(s: &State, c: &Colors) -> El {
         .items_center()
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
         .children((0..simulator.tabs.len()).map(tab))
-        .child(pill(c, "tab-new", "+", false, |s: &mut State| s.simulator_new_tab()).w(24.0).px(0.0).justify_center())
+        .child(pill(c, "tab-new", "+", false, |s: &mut State| s.simulator_analysis_open(true)).w(24.0).px(0.0).justify_center())
         .child(spacer())
         .child(pill(c, "workbook-open", "Open workbook", false, |s: &mut State| s.simulator_open_workbook()))
         .child(pill(c, "workbook-save", "Save workbook", false, |s: &mut State| s.simulator_save_workbook()))
@@ -193,29 +197,61 @@ fn unit_of(title: &str) -> &str {
     title.split_once('(').and_then(|(_, rest)| rest.split_once(')')).map_or("", |(unit, _)| unit)
 }
 
-fn quantity(value: f64, unit: &str) -> String {
-    format!("{} {unit}", plot::engineering(value)).trim_end().to_owned()
+pub(crate) struct CursorLine {
+    pub(crate) label: String,
+    pub(crate) value: String,
+    format: Option<(usize, String)>,
 }
 
-fn cursor_rows(run: &Run, cursors: [Option<f64>; 2]) -> Vec<(String, String)> {
+fn shown(value: f64, format: &str, unit: &str) -> String {
+    if value.is_nan() {
+        return "--".to_owned();
+    }
+    let mut format = SpiceValueFormat::from_string(format);
+    format.update_units(unit);
+    SpiceValue::new(value, PFX_NONE).to_formatted_string(&format)
+}
+
+fn quantity_label(title: &str) -> String {
+    title.split(" (").next().unwrap_or(title).to_owned()
+}
+
+pub(crate) fn cursor_rows(run: &Run, cursors: &[Option<f64>], formats: &[[String; 2]]) -> Vec<CursorLine> {
     let mut rows = Vec::new();
     let x_unit = unit_of(&run.titles.x);
-    for (number, at) in cursors.iter().enumerate().filter_map(|(number, at)| Some((number, (*at)?))) {
-        rows.push((format!("Cursor {}", number + 1), quantity(at, x_unit)));
+    let x_label = quantity_label(&run.titles.x);
+    let y_unit = |axis: usize| unit_of(&run.titles.y[axis.min(1)]);
+    let format_of = |slot: usize, axis: usize| formats.get(slot).map_or_else(|| default_cursor_format()[axis].clone(), |slot| slot[axis].clone());
+    let line = |label: String, value: String, axis: usize, kind: String| CursorLine { label, value, format: Some((axis, kind)) };
+    for (index, at) in cursors.iter().enumerate().filter_map(|(index, at)| Some((index, (*at)?))) {
+        let slot = format_slot(index + 1);
+        rows.push(line(format!("Cursor {}", index + 1), shown(at, &format_of(slot, 0), x_unit), 0, x_label.clone()));
         for trace in &run.traces {
-            let value = plot::value_at(trace, at).map_or_else(|| "outside the data".to_owned(), |y| quantity(y, unit_of(&run.titles.y[trace.axis.min(1)])));
-            rows.push((format!("  {}", trace.signal), value));
+            let value = plot::value_at(trace, at).map_or_else(|| "outside the data".to_owned(), |y| shown(y, &format_of(slot, 1), y_unit(trace.axis)));
+            rows.push(line(format!("  {}", trace.signal), value, 1, quantity_label(&run.titles.y[trace.axis.min(1)])));
         }
     }
-    if let [Some(first), Some(second)] = cursors {
-        rows.push(("Difference".to_owned(), quantity(second - first, x_unit)));
+    if let [Some(first), Some(second), ..] = cursors {
+        rows.push(line("Difference".to_owned(), shown(second - first, &format_of(2, 0), x_unit), 0, x_label));
         for trace in &run.traces {
-            if let (Some(a), Some(b)) = (plot::value_at(trace, first), plot::value_at(trace, second)) {
-                rows.push((format!("  {}", trace.signal), quantity(b - a, unit_of(&run.titles.y[trace.axis.min(1)]))));
+            if let (Some(a), Some(b)) = (plot::value_at(trace, *first), plot::value_at(trace, *second)) {
+                rows.push(line(format!("  {}", trace.signal), shown(b - a, &format_of(2, 1), y_unit(trace.axis)), 1, quantity_label(&run.titles.y[trace.axis.min(1)])));
             }
         }
     }
     rows
+}
+
+fn cursor_table(c: &Colors, lines: Vec<CursorLine>, h: f32) -> El {
+    let rows = ((h / POINT_H).floor().max(1.0)) * POINT_H;
+    col().h(rows).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(col().px(12.0).children(lines.into_iter().enumerate().map(|(at, line)| {
+        let CursorLine { label, value, format } = line;
+        let mut shown = row().key(format!("sim-cursor-row-{at}")).h(POINT_H).gap(12.0).items_center().child(text(label).font(ty::FIGURE).color(c.ink).w(180.0).shrink()).child(text(value).font(ty::FIGURE).color(c.ink_muted));
+        if let Some((axis, kind)) = format {
+            shown = shown.on_secondary_press(move |s: &mut State, point, _| s.simulator_cursor_menu(axis, &kind, [point.x, point.y]));
+        }
+        shown
+    })))
 }
 
 const FUNCTIONS: [&str; 8] = ["MAX", "MIN", "PP", "AVG", "RMS", "MAX_AT", "MIN_AT", "INTEG"];
@@ -335,8 +371,11 @@ fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
         return expression_panel(s, c, h);
     }
     if simulator.bottom == Bottom::Cursors {
-        let rows = simulator.run.as_ref().map(|run| cursor_rows(run, simulator.cursors)).unwrap_or_default();
-        return col().grow(1.0).min_h(0.0).child(point_rows(c, &rows, h));
+        if simulator.format_form.is_some() {
+            return format_form(s, c);
+        }
+        let rows = simulator.run.as_ref().map(|run| cursor_rows(run, &simulator.cursors, &simulator.cursor_formats)).unwrap_or_default();
+        return col().grow(1.0).min_h(0.0).child(cursor_table(c, rows, h));
     }
     let lines = bottom_lines(s);
     if lines.is_empty() {
@@ -347,7 +386,7 @@ fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
     col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
 }
 
-fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
+pub(super) fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
     el().key(format!("sim-view-{key}"))
         .h(22.0)
         .px(10.0)
@@ -389,6 +428,12 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
             .child(action("sim-copy-image", "Copy image", "Copy the plot image to the clipboard").on_press_tx(|s: &mut State, tx| s.simulator_export_clipboard(tx)))
             .child(action("sim-to-schematic", "To schematic", "Put the plot image in the schematic").on_press(|s: &mut State| s.simulator_export_schematic()))
     });
+    let cursors = row().gap(4.0)
+        .children(plotted.then(|| row().gap(4.0).children((0..simulator.cursors.len()).map(|at| pill(c, &format!("cursor-{}", at + 1), &format!("Cursor {}", at + 1), simulator.cursor == at, move |s: &mut State| s.simulator_cursor_pick(at))))))
+        .children(plotted.then(|| pill(c, "cursor-add", "+ Cursor", false, |s: &mut State| s.simulator_cursor_add())))
+        .children((plotted && simulator.cursors.len() > 2).then(|| pill(c, "cursor-remove", "Remove last", false, |s: &mut State| s.simulator_cursor_remove_last())))
+        .children(simulator.cursors.iter().any(Option::is_some).then(|| pill(c, "cursor-clear", "Clear", false, |s: &mut State| s.simulator_cursors_clear())))
+        .children((plotted && (simulator.look.view_x.is_some() || simulator.look.view_y.iter().any(Option::is_some))).then(|| pill(c, "plot-fit", "Fit", false, |s: &mut State| s.simulator_plot_fit())));
     let view = row().h(VIEW_H)
         .px(12.0)
         .gap(4.0)
@@ -398,11 +443,8 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
         .children(plotted.then(|| pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend))))
         .children(plotted.then(|| pill(c, "dotted", if compact { "Dotted" } else { "Dotted phase and current" }, look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted))))
         .children(plotted.then(|| pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark))))
-        .children(plotted.then(|| pill(c, "cursor-1", "Cursor 1", simulator.cursor == 0, |s: &mut State| s.simulator_cursor_pick(0))))
-        .children(plotted.then(|| pill(c, "cursor-2", "Cursor 2", simulator.cursor == 1, |s: &mut State| s.simulator_cursor_pick(1))))
-        .children(simulator.cursors.iter().any(Option::is_some).then(|| pill(c, "cursor-clear", "Clear cursors", false, |s: &mut State| s.simulator_cursors_clear())))
         .child(spacer());
-    let export = row().h(EXPORT_H).px(12.0).gap(4.0).items_center().children(images).children(save_csv).children(copy);
+    let export = row().h(EXPORT_H).px(12.0).gap(4.0).items_center().children(images).children(save_csv).children(copy).child(spacer()).child(cursors);
     col().child(view).child(export)
 }
 
@@ -457,9 +499,14 @@ fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
     }
     match simulator.run.as_ref() {
         Some(run) if !run.traces.is_empty() => {
-            let axis = plot::x_axis_of(run);
+            let look = simulator.shown_look();
+            let axis = plot::x_axis_of(run, look);
             let width = w;
-            plot(c, run, simulator.shown_look(), simulator.cursors, w, h).key("sim-plot").cursor(Cursor::Crosshair).on_drag(move |s: &mut State, d: &mut Drag, _| {
+            plot(c, run, look, &simulator.cursors, w, h).key("sim-plot").cursor(Cursor::Crosshair).on_wheel(move |s: &mut State, e: WheelEvent, tx: &mut Tx| {
+                s.simulator_plot_wheel(&e, w, h);
+                tx.live_only();
+                true
+            }).on_drag(move |s: &mut State, d: &mut Drag, _| {
                 if d.phase == Phase::Up && d.cancelled() {
                     return;
                 }
@@ -549,6 +596,10 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
         .child(pill(c, "probe", "Probe", s.probing(), |s: &mut State| s.run(crate::shell::keymap::Action::SimProbe)))
         .child(pill(c, "expand", "Expand", false, |s: &mut State| s.simulator_expand(true)))
         .child(pill(c, "close", "Close", false, |s: &mut State| s.close_simulator()));
+    if simulator.analysis.is_some() {
+        let panel = analysis_view::panel(s, c, DOCK_W, room - (HEADER_H - 8.0) - TOOLBAR_H - STRIP_H);
+        return Some(surface(c).key("simulator-dock").w(DOCK_W).h(room).clip_rounded(radius::PANEL).role("region").label(TITLE).child(head).child(toolbar(s, c, true)).child(analysis_tabs(s, c)).child(panel));
+    }
     let console = simulator.console && room >= DOCK_CONSOLE_FROM;
     let plot_h = (room * 0.3).clamp(DOCK_PLOT_MIN, DOCK_PLOT_MAX);
     let tuner_rows = simulator.tuners.len() as f32 * (ROW_H + 4.0);
@@ -609,14 +660,18 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .child(title)
         .child(toolbar(s, c, false))
         .child(analysis_tabs(s, c))
-        .child(row().h(room).child(center).children(side.then(|| signals(s, c, SIDE_W, true, None).h(room))))
+        .child(if s.simulator.as_ref().is_some_and(|simulator| simulator.analysis.is_some()) { row().h(room).child(analysis_view::panel(s, c, w, room)) } else { row().h(room).child(center).children(side.then(|| signals(s, c, SIDE_W, true, None).h(room))) })
         .child(footer(s, c));
     el().key("simulator-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(c.scrim)
         .modal_tx(false, |s: &mut State, tx| {
             tx.instant();
-            s.close_simulator();
+            if s.simulator.as_ref().is_some_and(|simulator| simulator.analysis.is_some()) {
+                s.simulator_analysis_cancel();
+            } else {
+                s.close_simulator();
+            }
         })
         .center()
         .child(sheet)

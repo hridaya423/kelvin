@@ -1,4 +1,5 @@
 mod enable;
+pub mod about;
 pub mod form;
 pub mod form_export;
 mod form_many;
@@ -64,6 +65,7 @@ pub struct Session {
     pub recent: Vec<Target>,
     pub spare: TextEdit,
     pub hotkeys: Option<super::keymap::editor::Editor>,
+    pub about: Option<about::About>,
     pub menu: Option<menu::Menu>,
     pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
 }
@@ -552,6 +554,7 @@ pub fn view(s: &State, window_h: f32) -> El {
     let c = &s.theme.c;
     let window_w = rune::memo::layout_size("shell").map_or(1440.0, |[w, _]| w);
     let (body, label, width, top) = match (&s.palette.hotkeys, &s.palette.form) {
+        _ if s.palette.about.is_some() => (s.palette.about.as_ref().map_or_else(el, |about| about::view(s, about)), "About", about::WIDTH, window_h * 0.12),
         (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, window_h * 0.08),
         (None, Some(form)) if form.dialog.is_some() || form.export.is_some() => {
             let top = window_h * DIALOG_TOP;
@@ -585,7 +588,9 @@ pub fn view(s: &State, window_h: f32) -> El {
                 editor.capture = None;
                 return;
             }
-            if s.palette.hotkeys.take().is_some() {
+            if s.palette.about.take().is_some() {
+                s.ui.palette_open = false;
+            } else if s.palette.hotkeys.take().is_some() {
                 s.ui.palette_open = false;
             } else if s.palette.form.is_some() {
                 form::close(s);
@@ -720,7 +725,8 @@ mod tests {
             .flat_map(|def| [(def.title.to_owned(), Target::Engine(def.name)), (def.name.to_owned(), Target::Engine(def.name))]);
         for dialog in crate::dialogs::pcb::DIALOGS {
             let by_properties = COMMANDS.iter().any(|def| def.name == dialog.command && def.kicad_actions == ["pcbnew.InteractiveEdit.properties"]);
-            assert!(by_properties || s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
+            let by_query = kelvin_engine::core::find_query(dialog.command).is_some() && s.keymap.binds.iter().any(|b| b.id == "pcbnew.InteractiveSelection.FilterSelection");
+            assert!(by_properties || by_query || s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
         }
         let sheet = std::env::temp_dir().join(format!("kelvin-palette-{}.kicad_wks", std::process::id()));
         std::fs::write(&sheet, kelvin_engine::project::drawing_sheet::DEFAULT_DRAWING_SHEET).expect("the drawing sheet is written");

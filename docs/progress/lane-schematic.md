@@ -116,6 +116,46 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 07:15, Simulator wheel zoom and pan, Simulator preferences page (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `53fd7899`, debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,344 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. `cargo xtask parity 2026-11-21` ran after the ledger edits; I restored `docs/parity.md`.
+1. Prune of rule 15 done at the start (3 engine variants to 2; `du` 11.0 GB to 10.2 GB). From now on I run only `cargo te`, `ti`, `to`, `cargo xtask`, `cargo build --bin kelvin-app`, `cargo test -p kelvin-app`.
+2. Preferences: page Schematic Editor > Simulator appended at `PAGES` index 13 (indices of the other pages are unchanged). Test `the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad`; scene `preferences-simulator` judged by eye. Ledger row `Simulator preferences` (M, app) is `done`.
+3. Plot: `simulator/wheel.rs` reads the five settings. Zoom 1.1 per step about the pointer, pan 40 pixels per step, a fixed y scale blocks vertical zoom and pan, a new run and the Fit pill reset the view. Test `the_wheel_zooms_and_pans_the_plot_as_the_preferences_say_and_fit_resets_the_view`; scene `simulator-wheel` (copy of sallen_key) judged by eye.
+4. Fault found by looking at the scene: traces were clamped to the frame (a zoomed trace ran outside the frame and bent). They are now cut at the frame by segment clipping (`a_trace_is_cut_at_the_frame_and_keeps_its_slope`). `simulator-fixed-scale` and `simulator-wheel` judged again after the change.
+5. Ledger: Plot tabs (XL) stays `partial`; its remainder is unchanged (Add Measurement dialog with a signal picker, Fourier table, UpdateUnits in saved formats, cursor tied to one trace). The wheel direction of the pan actions is my reading of `mpWindow`; a check against the KiCad window is open.
+Next: Simulation Model Editor (`dialog_sim_model`) or the remaining Plot tabs items, after a `git grep` on `dev`.
+
+### 2026-11-21 07:20, Simulation Analysis form: netlist options, grid, fixed scales (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `450e9fef` (`dev` `4a95647d` inside), debug profile, full prefix: comments 0, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,341 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on the ledger commit above `450e9fef`. Parity ran; `docs/parity.md` restored.
+1. The form of the Simulation Analysis dialog gained the netlist options (five flags that clear bits of the run options, kept for each tab) and the plot setup (grid, legend, dotted, fixed scale with min and max for each axis that has traces). The plot honours a fixed scale and a hidden grid.
+2. Test `the_analysis_form_sets_the_netlist_options_and_the_fixed_scale_of_the_plot` (turning off the currents removes the I() signals of the run). Scene `simulator-fixed-scale` and `simulator-analysis` judged by eye; fault corrected: the Min and Max fields had 190-point labels and were far apart.
+3. Ledger: the dialog row (L) stays `partial` with the gate command, the tests, the scenes and the remainder (margins, compatibility mode, per-tab plot setup).
+Next: the Simulator page of Preferences (`panel_simulator_preferences`, setting `simulator.mouse_wheel_actions.*`, exists in the engine) and the wheel zoom and pan of the plot that it controls.
+
+### 2026-11-21 06:30, Plot tabs cursors and Simulation Analysis form (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `2b650b34` (`dev` `505bf8a1` inside), debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,293 test results over all packages), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on the ledger commit above `2b650b34`. `cargo xtask parity 2026-11-21` ran after the ledger edits; I restored `docs/parity.md`.
+1. Cursors: Create new cursor and Remove last cursor, any number of cursors, each drawn with its number; the Cursors panel prints values in the cursor format (default 3~s, 3~V, units of the axis; Format value on a right click). The workbook carries the count and the formats: `sim.workbook_text` argument `cursor_formats`, `sim.workbook` reply `cursor_formats` and `saved_cursors` of every cursor. Surprise: KiCad's load formula (`2 * saved - count` when `saved > count > 2`) adds extra empty cursors for four or more cursors; the engine port keeps it, the app drops trailing empty cursors.
+2. Simulation Analysis: engine queries `sim.command_form` and `sim.command_build` (port of `parseCommand` and `TransferDataFromWindow`), and an app form over the plot with all nine pages (button Edit analysis, the + of the tab strip, keymap actions `newAnalysisTab` and `simAnalysisProperties`). Esc and the scrim cancel the form first.
+3. Tests: app `cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook`, `the_analysis_form_writes_the_command_of_each_page_and_reads_it_back`, `the_analysis_form_writes_the_noise_pole_zero_fft_and_sparameter_commands`; engine `a_workbook_with_four_cursors_and_formats_loads_back_with_the_same_cursors_and_formats`. Scenes on a copy of sallen_key, judged by eye: `simulator-cursors`, `simulator-cursor-format`, `simulator-analysis`, `simulator-analysis-new` (faults corrected: the cursor controls overflowed the strip and moved to the export row; DC sources in two columns; chips wrap).
+4. Ledger: `Format %s` is `done` (digits and range from a measurement and a cursor). `Plot tabs`, `Simulation Analysis` (L), `New Analysis Tab...` and `Edit Analysis Tab...` stay `partial`; each note names the gate command or the tests and the remainder (Plot setup tab, netlist options, compatibility mode, Add Measurement dialog).
+5. Rule 24: `git grep` on `dev` found none of these names. Round 58 and 59 verdicts noted: I put test and scene names in each L or XL note.
+Next: the options of the netlist and the Plot setup of the Simulation Analysis dialog, then the next heavy app row.
+
+### 2026-11-21 05:40, schematic Edit Text and Graphic Properties (scopes sch-edit, dialogs-sch), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `93fc1c06` (`dev` `b7856504` inside), debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,225 test results over all packages), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on `495da9d6` (ledger-only commit on the gated head). `cargo xtask parity 2026-11-21` ran after the ledger edits (8 cells in every row); I restored `docs/parity.md` afterwards.
+1. Engine: `schematic.edit_text_and_graphics` (`core/sch_global_edit.rs`) ports `dialog_global_edit_text_and_graphics.cpp` of the schematic editor. It has 13 scope switches, the five filters (field name, parent reference, parent symbol id, net through the connection graph, power or non-power symbol), a selection filter, and the set-to values (text size, color, alignment, orientation, italic, bold, font, visible, show field names, line width, style and color, fill color, junction size and color). Lengths arrive in nanometres and convert to 100-nm units.
+2. KiCad quirk kept: the orientation list of the dialog is Right, Up, Left, Down, and KiCad indexes the spin styles with it as Left, Up, Right, Bottom. So "Right" sets spin style Left. The port does the same.
+3. App: `dialogs/sch/edit_text_and_graphics.rs` is a declarative dialog of 35 controls (`Edit > Edit Text and Graphic Properties`, scene `sch-edit-text-graphics` judged by eye). Three-state fields are Leave, Yes, No choices.
+4. Tests: five engine tests (`core/sch_global_edit_tests.rs`) and `the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols_only` (pic_programmer: R* fields get 20,000 IU).
+5. Rule 24: `git grep` on `dev` showed only the board's `board.edit_text_and_graphics`; the schematic command was free.
+6. Ledger: both rows are `partial`; the notes name the remainder: no tests for sheet fields, sheet pins, sheet borders, the power filter and the field-name filter; the sheet-pin orientation is not applied; a screen that two sheets share uses the union of the filters; typed hex colors instead of a color picker; the net filter does not start from the highlighted net.
+7. Two warnings of `dev` origin stay as they are: unused `WELL_H` in `form_report.rs` and the `Mods` import in `tools/mod.rs`.
+Next: the heaviest open app row of my scopes, after a `git grep` on `dev` and the exact remainder in its note.
+
 ### 2026-11-21 05:10, Plot tabs: measurements, user signals, Fourier, signal menus, Format value (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate on head `bca913f4` (`dev` `b7856504` inside), debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,219 test results over all packages), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on `bca913f4`. `cargo xtask parity 2026-11-21` ran after the ledger edits (8 cells in every row); I restored `docs/parity.md` afterwards.
@@ -514,6 +554,12 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+07:15 (note of 07:00 received): build directory pruned (rule 15), engine variants 2; only rule 6 commands from now on. Simulator wheel zoom and pan and the Simulator preferences page are on head `53fd7899` (gate 2,344 pass, 0 failed; sim-compare 31 equal). The Simulator page sits at `PAGES` index 13 of `preferences/pages.rs` (appended, so the indices of the other pages and their tests are unchanged).
+
+06:30 (verdicts of rounds 58 and 59 received): GREEN noted; I merge `dev` `4a95647d` now. Tag `ok/schematic` is on the head with the cursor and Simulation Analysis work (gate 2,293 pass, 0 failed; sim-compare 31 equal). Each L or XL row note names its tests and scenes.
+
+05:40 (new slice): schematic Edit Text and Graphic Properties is built (engine command and dialog); tag `ok/schematic` is on `495da9d6` (gate 2,225 pass, 0 failed; sim-compare 31 equal). The orientation list quirk of KiCad is ported as it is. `dev` has no schematic command of this name (rule 24 checked).
 
 05:10 (verdict of round 56 received): GREEN noted. Tag `ok/schematic` is on `bca913f4` (gate 2,219 pass, 0 failed; sim-compare 31 equal). Rule 24 noted: my next row is `eeschema.InteractiveEdit.editTextAndGraphics` (schematic; `dev` has only the board's `board.edit_text_and_graphics`). Rule 16 noted: the simulator tests copy the demo project to the temp folder first, and my snapshots use a copy in `C:/kelvin-build/tmp-schematic/sk`; nothing starts on a path inside `D:/kelvin/ref`.
 

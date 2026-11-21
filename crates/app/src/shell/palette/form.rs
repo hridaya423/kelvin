@@ -404,10 +404,13 @@ impl Form {
     pub fn of_dialog(s: &State, dialog: &'static Dialog) -> Option<Form> {
         let (name, title, description) = match find_command(dialog.command) {
             Some(command) => (command.name, command.title, command.description),
-            None => {
-                let step = kelvin_engine::core::find_route_step(dialog.command)?;
-                (step.name, step.title, step.description)
-            }
+            None => match kelvin_engine::core::find_route_step(dialog.command) {
+                Some(step) => (step.name, step.title, step.description),
+                None => {
+                    let query = kelvin_engine::core::find_query(dialog.command)?;
+                    (query.name, query.title, query.description)
+                }
+            },
         };
         let units = s.doc.cursor.units;
         let fields = dialog
@@ -674,7 +677,7 @@ impl Form {
     }
 }
 
-fn current_document(s: &State) -> Option<String> {
+pub(crate) fn current_document(s: &State) -> Option<String> {
     let design = s.engine.as_ref()?.design();
     match (s.ui.view, &s.sheets, &design.schematic) {
         (View::Schematic, Some(sheets), Some(schematic)) => {
@@ -715,6 +718,10 @@ pub fn check(s: &mut State) {
         return;
     }
     form.changed = None;
+    if form.dialog.is_some_and(|dialog| kelvin_engine::core::find_query(dialog.command).is_some()) {
+        form.outcome = Outcome::Preview(Diff::default());
+        return;
+    }
     if form.creating.as_ref().is_some_and(|creating| creating.command.starts_with("route.") || creating.command == "board.place_tuning_pattern") {
         form.outcome = Outcome::Preview(Diff::default());
         return;
@@ -754,6 +761,13 @@ pub fn apply(s: &mut State) {
         return;
     }
     let call = form.call();
+    if call.command == "board.filter_selection" {
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        crate::dialogs::pcb::filter_selection::apply(s, call.args);
+        return;
+    }
     if call.command == "board.import_graphics" {
         if let Some(form) = s.palette.form.as_mut() {
             form_import::remember_file(form);
@@ -1175,6 +1189,10 @@ fn footer(form: &Form, c: &Colors) -> El {
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.apply.is_empty()) => (String::new(), c.ink),
+        Outcome::Preview(_) if form.dialog.is_some_and(|d| kelvin_engine::core::find_query(d.command).is_some()) => {
+            let count = form.ids.len();
+            (format!("Keeps the checked kinds of the {count} selected {}.", if count == 1 { "item" } else { "items" }), c.ink)
+        }
         Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
         Outcome::Preview(_) if form.creating.is_some() => (creating_summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),

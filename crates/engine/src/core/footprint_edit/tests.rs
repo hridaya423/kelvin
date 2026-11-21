@@ -348,3 +348,75 @@ fn copy_returns_the_footprint_with_its_unsaved_edits_and_paste_takes_it_back() {
     assert_eq!(footprint(&engine, "Test:R_copy").pads.len(), 1);
     assert!(engine.query("footprint.copy", &json!({ "footprint": "Test:Missing" })).is_err());
 }
+
+#[test]
+fn the_pad_table_lists_the_pads_and_the_edit_sets_every_row_in_one_undo_step() {
+    use crate::pcb::layer::F_CU;
+    use crate::pcb::pad::PadAttrib;
+    use crate::pcb::padstack::PadShape;
+    let (mut engine, library) = project("pad-table");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let table = engine.query("footprint.pad_table", &json!({ "document": "Test:R" })).unwrap();
+    let rows = table["pads"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0]["number"].as_str(), rows[0]["type"].as_str(), rows[0]["shape"].as_str()), (Some("1"), Some("smd"), Some("rectangle")));
+    assert_eq!((rows[0]["x"].as_i64(), rows[0]["size_x"].as_i64()), (Some(-1_000_000), Some(1_000_000)));
+    assert!(rows[0].get("drill_x").is_none());
+    let edits = json!([
+        { "id": PAD_1, "number": "A", "type": "through_hole", "shape": "oval", "x": -2_000_000, "y": 0, "size_x": 2_000_000, "size_y": null, "drill_x": 800_000 },
+        { "id": PAD_2, "number": "B", "type": "smd", "shape": null, "x": 1_000_000, "y": 0, "pad_to_die_length": 5_000 },
+    ]);
+    apply(&mut engine, "footprint.edit_pads", json!({ "document": "Test:R", "rows": edits }));
+    let pads = &footprint(&engine, "Test:R").pads;
+    assert_eq!((pads[0].number.as_str(), pads[0].attribute, pads[0].shape(F_CU)), ("A", PadAttrib::Pth, PadShape::Oval));
+    assert_eq!((pads[0].size(F_CU), pads[0].pos, pads[0].padstack.drill.size), (V2::new(2_000_000, 1_000_000), V2::new(-2_000_000, 0), V2::new(800_000, 800_000)));
+    assert_eq!((pads[1].number.as_str(), pads[1].shape(F_CU), pads[1].pad_to_die_length), ("B", PadShape::Rectangle, 5_000));
+    assert!(refused(&mut engine, "footprint.edit_pads", json!({ "document": "Test:R", "rows": [{ "id": REFERENCE }] })).contains("not a pad"));
+    engine.undo().unwrap();
+    assert_eq!(footprint(&engine, "Test:R").pads[0].number, "1");
+    let _ = std::fs::remove_dir_all(library.parent().unwrap());
+}
+
+#[test]
+fn save_to_board_updates_the_footprint_the_editor_loaded_and_inserts_a_new_one_with_new_ids() {
+    use super::super::pcb_tests::board;
+    const ID: &str = "dddddddd-0000-4000-8000-000000000b01";
+    const BOARD_PAD: &str = "dddddddd-0000-4000-8000-000000000b02";
+    let text = format!(
+        "(footprint \"Test:Q\" (layer \"F.Cu\") (uuid \"{ID}\") (at 20 10 90)          (property \"Reference\" \"Q1\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000b03\") (effects (font (size 1 1) (thickness 0.15))))          (pad \"1\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{BOARD_PAD}\")))"
+    );
+    let mut engine = board("save-to-board", &text);
+    apply(&mut engine, "footprint.load_from_board", json!({ "footprint": ID }));
+    let pad = footprint(&engine, "Test:Q").pads[0].uuid.to_string();
+    apply(&mut engine, "footprint.set_pad_properties", json!({ "selection": [pad], "size_x": 2_000_000 }));
+    let board_footprint = |engine: &Engine, id: &str| engine.design().pcb().footprints.iter().find(|candidate| candidate.uuid.to_string() == id).cloned();
+    apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:Q", "add_new": false }));
+    let updated = board_footprint(&engine, ID).expect("the footprint keeps its id");
+    assert_eq!((updated.pos, updated.orient.0, updated.reference()), (V2::new(20_000_000, 10_000_000), 90.0, "Q1"));
+    assert_eq!(updated.pads[0].uuid.to_string(), BOARD_PAD, "the pad keeps its board id");
+    assert_eq!(updated.pads[0].size(crate::pcb::layer::F_CU).x, 2_000_000);
+    assert_eq!(engine.design().pcb().nets[updated.pads[0].net as usize], "N1", "the connection stays");
+    engine.undo().unwrap();
+    assert_eq!(board_footprint(&engine, ID).unwrap().pads[0].size(crate::pcb::layer::F_CU).x, 1_000_000, "one undo step");
+    apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:Q" }));
+    assert_eq!(engine.design().pcb().footprints.len(), 2);
+    let inserted = engine.design().pcb().footprints.iter().find(|candidate| candidate.uuid.to_string() != ID).unwrap();
+    assert_eq!(inserted.pos, V2::new(0, 0));
+    assert_ne!(inserted.pads[0].uuid.to_string(), BOARD_PAD, "an inserted footprint has new ids");
+    apply(&mut engine, "board_item.delete", json!({ "ids": [ID] }));
+    assert!(refused(&mut engine, "footprint.save_to_board", json!({ "document": "Test:Q", "add_new": false })).contains("Unable to find"));
+}
+
+#[test]
+fn export_file_returns_the_library_text_of_the_edited_footprint_under_its_name() {
+    let (mut engine, library) = project("export-file");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint.set_pad_properties", json!({ "selection": [PAD_1], "number": "A" }));
+    let file = engine.query("footprint.export_file", &json!({ "document": "Test:R" })).unwrap();
+    assert_eq!(file["file_name"], "R.kicad_mod");
+    let text = file["text"].as_str().unwrap();
+    assert!(text.starts_with("(footprint \"R\""), "{text}");
+    assert!(text.contains("(pad \"A\" smd rect"), "the edit that is not saved is in the file");
+    assert_eq!(read(&library.join("R.kicad_mod")).pads[0].number, "1", "nothing is written");
+    let _ = std::fs::remove_dir_all(library.parent().unwrap());
+}

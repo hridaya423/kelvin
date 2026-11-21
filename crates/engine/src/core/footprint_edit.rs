@@ -5,14 +5,17 @@
 mod anchor;
 mod check;
 mod export;
+mod export_file;
 #[cfg(test)]
 mod export_tests;
 mod from_board;
 mod items;
 mod library;
 mod pad_edit;
+mod pad_table;
 mod pads;
 mod properties;
+mod to_board;
 #[cfg(test)]
 mod tests;
 
@@ -37,12 +40,15 @@ use super::{CommandError, Diff, ItemChange};
 pub(super) use anchor::SET_ANCHOR;
 pub(super) use check::{CHECK, CHECKER};
 pub(super) use export::EXPORT_FOOTPRINTS;
+pub(super) use export_file::EXPORT_FILE;
 pub(super) use from_board::LOAD_FROM_BOARD;
 pub(super) use items::{ITEM_ADD, ITEM_DELETE, ITEM_DUPLICATE, ITEM_FLIP, ITEM_MIRROR, ITEM_MOVE, ITEM_REPLACE, ITEM_ROTATE};
 pub(super) use library::{CLOSE, COPY, DELETE, DUPLICATE, EDIT, IMPORT, NEW, PASTE, RENAME, REVERT, SAVE_AS};
 pub(super) use pad_edit::{EXPLODE_PAD, RECOMBINE_PAD};
+pub(super) use pad_table::{EDIT_PADS, PAD_TABLE};
 pub(super) use pads::{APPLY_PAD_SETTINGS, COPY_PAD_SETTINGS, PLACE_PAD, PUSH_PAD_SETTINGS, RENUMBER_PADS, SET_PAD_PROPERTIES};
 pub(super) use properties::SET_PROPERTIES;
+pub(super) use to_board::SAVE_TO_BOARD;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Child<'a> {

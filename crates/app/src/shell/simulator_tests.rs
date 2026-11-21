@@ -155,7 +155,7 @@ fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
     assert_eq!(sim(&mut s).run.as_ref().unwrap().analysis, "Small-Signal Analysis");
     s.simulator_select_tab(0);
     assert_eq!(sim(&mut s).run.as_ref().unwrap().command, first);
-    sim(&mut s).cursors = [Some(1.0e-3), None];
+    sim(&mut s).cursors = vec![Some(1.0e-3), None];
     s.simulator_save_workbook();
     let file = directory.join("sallen_key.wbk");
     let saved = std::fs::read_to_string(&file).unwrap();
@@ -167,7 +167,7 @@ fn analysis_tabs_keep_their_runs_and_the_workbook_brings_them_back() {
     assert_eq!((simulator.tabs.len(), simulator.active), (2, 0));
     assert_eq!(simulator.tabs[1].command, ".ac dec 10 1 1meg");
     assert_eq!(simulator.run.as_ref().unwrap().command, first);
-    assert_eq!(simulator.cursors, [Some(1.0e-3), None]);
+    assert_eq!(simulator.cursors, vec![Some(1.0e-3), None]);
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -320,5 +320,197 @@ fn the_signal_menu_adds_measurements_and_a_fourier_analysis_and_the_format_chang
     assert!(s.simulator.as_ref().unwrap().measurements[0].format.starts_with('6'));
     s.simulator_remove_fourier(0);
     assert!(s.simulator.as_ref().unwrap().fourier.is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook() {
+    let Some((directory, mut s)) = demo_copy("cursors-three") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let at = sim(&mut s).run.as_ref().unwrap().traces[0].x[10];
+    s.simulator_cursor_add();
+    s.simulator_cursor_set(at);
+    let texts = |s: &mut State| {
+        let simulator = sim(s);
+        crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_formats).into_iter().map(|line| (line.label, line.value)).collect::<Vec<_>>()
+    };
+    let before = texts(&mut s);
+    assert_eq!(sim(&mut s).cursors.len(), 3);
+    assert_eq!(before[0].0, "Cursor 3");
+    s.simulator_format_open_cursor(0);
+    sim(&mut s).format_form.as_mut().unwrap().digits = rune::TextEdit::new("6");
+    s.simulator_format_apply();
+    let after = texts(&mut s);
+    assert!(after[0].1.chars().filter(char::is_ascii_digit).count() > before[0].1.chars().filter(char::is_ascii_digit).count(), "{} then {}", before[0].1, after[0].1);
+    assert_eq!(after[1].1, before[1].1, "the format of the time axis leaves the values of the signal as they were");
+    assert!(sim(&mut s).cursor_formats.iter().all(|slot| slot[0].starts_with('6')));
+    s.simulator_save_workbook();
+    s.simulator_cursor_remove_last();
+    assert_eq!((sim(&mut s).cursors.len(), sim(&mut s).cursor_formats.len()), (2, 3));
+    s.simulator_open_workbook();
+    let simulator = sim(&mut s);
+    assert_eq!(simulator.cursors, vec![None, None, Some(at)]);
+    assert!(simulator.cursor_formats.len() == 4 && simulator.cursor_formats[3][0].starts_with('6'));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_wheel_zooms_and_pans_the_plot_as_the_preferences_say_and_fit_resets_the_view() {
+    let Some((directory, mut s)) = demo_copy("wheel") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let wheel = |s: &mut State, dy: f32, ctrl: bool| {
+        let mut event = rune::WheelEvent::new(0.0, dy).at(500.0, 300.0);
+        event.mods.ctrl = ctrl;
+        s.simulator_plot_wheel(&event, 1000.0, 600.0);
+    };
+    let span = |s: &mut State| sim(s).look.view_x.map(|(lo, hi)| (lo, hi));
+    assert_eq!(span(&mut s), None);
+    wheel(&mut s, 1.0, false);
+    let zoomed = span(&mut s).expect("the wheel zooms the x axis");
+    assert!(sim(&mut s).look.view_y[0].is_some(), "the unmodified wheel zooms both axes");
+    wheel(&mut s, -1.0, false);
+    let back = span(&mut s).unwrap();
+    wheel(&mut s, 1.0, false);
+    assert_ne!(zoomed, back);
+    wheel(&mut s, -1.0, false);
+    assert_eq!(span(&mut s), Some(back));
+    let before = span(&mut s).unwrap();
+    wheel(&mut s, 1.0, true);
+    let panned = span(&mut s).unwrap();
+    assert_ne!(panned, before, "Ctrl and the wheel pan left and right");
+    s.ui.eeschema.simulator_mouse_wheel_actions_vertical_with_ctrl = 0;
+    wheel(&mut s, 1.0, true);
+    assert_eq!(span(&mut s), Some(panned), "the action None leaves the view");
+    s.simulator_plot_fit();
+    assert_eq!((span(&mut s), sim(&mut s).look.view_y), (None, [None, None]));
+    s.ui.eeschema.simulator_mouse_wheel_actions_vertical_unmodified = 6;
+    wheel(&mut s, 1.0, false);
+    assert!(span(&mut s).is_none() && sim(&mut s).look.view_y[0].is_some(), "the action Zoom vertically zooms y only");
+    s.simulator_plot_fit();
+    sim(&mut s).look.fixed[0] = Some((-1.0, 1.0));
+    wheel(&mut s, 1.0, false);
+    assert_eq!(sim(&mut s).look.view_y, [None, None], "a fixed y scale blocks the vertical zoom");
+    s.ui.eeschema.simulator_mouse_wheel_actions_vertical_unmodified = 4;
+    wheel(&mut s, 1.0, false);
+    assert!(span(&mut s).is_some() && sim(&mut s).look.view_y == [None, None], "Zoom is horizontal only when y is fixed");
+    s.simulator_run_now();
+    assert_eq!(span(&mut s), None, "a new run fits the plot again");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_analysis_form_writes_the_command_of_each_page_and_reads_it_back() {
+    let Some((directory, mut s)) = demo_copy("analysis") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_analysis_open(false);
+    let form = sim(&mut s).analysis.as_mut().unwrap();
+    assert_eq!((form.page.as_str(), form.text("ac.points")), ("ac", "10"));
+    form.texts.insert("ac.points".to_owned(), rune::TextEdit::new("5"));
+    s.simulator_analysis_apply();
+    assert!(sim(&mut s).command.text.starts_with(".ac dec 5 "), "{}", sim(&mut s).command.text);
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("dc");
+    s.simulator_analysis_apply();
+    assert_eq!(sim(&mut s).analysis.as_ref().unwrap().error.as_deref(), Some("A DC source must be specified."));
+    s.simulator_analysis_choose("dc.source1", "V1");
+    for (key, value) in [("dc.start1", "0"), ("dc.stop1", "5"), ("dc.incr1", "0.5")] {
+        sim(&mut s).analysis.as_mut().unwrap().texts.insert(key.to_owned(), rune::TextEdit::new(value));
+    }
+    s.simulator_analysis_flip("dc.enable2");
+    s.simulator_analysis_choose("dc.source2", "V1");
+    for (key, value) in [("dc.start2", "0"), ("dc.stop2", "1"), ("dc.incr2", "1")] {
+        sim(&mut s).analysis.as_mut().unwrap().texts.insert(key.to_owned(), rune::TextEdit::new(value));
+    }
+    s.simulator_analysis_apply();
+    assert_eq!(sim(&mut s).analysis.as_ref().unwrap().error.as_deref(), Some("Source 1 and Source 2 must be different."));
+    s.simulator_analysis_flip("dc.enable2");
+    s.simulator_analysis_apply();
+    assert!(sim(&mut s).analysis.is_none() && sim(&mut s).tabs.len() == 2);
+    assert_eq!(sim(&mut s).command.text, ".dc V1 0 5 500m");
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("tran");
+    for (key, value) in [("tran.step", "1u"), ("tran.final", "10m")] {
+        sim(&mut s).analysis.as_mut().unwrap().texts.insert(key.to_owned(), rune::TextEdit::new(value));
+    }
+    s.simulator_analysis_flip("tran.uic");
+    s.simulator_analysis_apply();
+    assert_eq!(sim(&mut s).command.text, ".tran 1u 10m 0 1u uic");
+    s.simulator_analysis_open(false);
+    let form = sim(&mut s).analysis.as_ref().unwrap();
+    assert_eq!((form.page.as_str(), form.text("tran.initial"), form.text("tran.max_step"), form.flag("tran.uic")), ("tran", "0", "1u", true));
+    s.simulator_analysis_cancel();
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_analysis_form_writes_the_noise_pole_zero_fft_and_sparameter_commands() {
+    let Some((directory, mut s)) = demo_copy("analysis-pages") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_analysis_open(true);
+    let nets = sim(&mut s).analysis.as_ref().unwrap().nets.clone();
+    assert!(nets.len() >= 2, "{nets:?}");
+    let fill = |s: &mut State, values: &[(&str, &str)]| {
+        for (key, value) in values {
+            sim(s).analysis.as_mut().unwrap().texts.insert((*key).to_owned(), rune::TextEdit::new(*value));
+        }
+    };
+    let command = |s: &mut State| {
+        s.simulator_analysis_apply();
+        sim(s).command.text.clone()
+    };
+    s.simulator_analysis_page("noise");
+    fill(&mut s, &[("noise.points", "10"), ("noise.start", "10"), ("noise.stop", "100k")]);
+    s.simulator_analysis_choose("noise.measured", &nets[0]);
+    s.simulator_analysis_choose("noise.source", "V1");
+    assert_eq!(command(&mut s), format!(".noise v({}) V1 dec 10 10 100k 1", nets[0]));
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("pz");
+    s.simulator_analysis_choose("pz.input", &nets[0]);
+    s.simulator_analysis_choose("pz.input_ref", &nets[1]);
+    s.simulator_analysis_choose("pz.output", &nets[0]);
+    s.simulator_analysis_choose("pz.output_ref", &nets[1]);
+    s.simulator_analysis_choose("pz.find", "poles");
+    assert_eq!(command(&mut s), format!(".pz {} {} {} {} vol pol", nets[0], nets[1], nets[0], nets[1]));
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("sp");
+    fill(&mut s, &[("sp.points", "20"), ("sp.start", "1k"), ("sp.stop", "1Meg")]);
+    s.simulator_analysis_choose("sp.scale", "oct");
+    assert_eq!(command(&mut s), ".sp oct 20 1k 1Meg");
+    s.simulator_analysis_open(true);
+    s.simulator_analysis_page("fft");
+    let signal = sim(&mut s).analysis.as_ref().unwrap().signals.first().cloned();
+    if let Some(signal) = signal {
+        s.simulator_analysis_signal(&signal);
+        assert_eq!(command(&mut s), format!("linearize {signal}\nfft {signal}"));
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_analysis_form_sets_the_netlist_options_and_the_fixed_scale_of_the_plot() {
+    let Some((directory, mut s)) = demo_copy("analysis-settings") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    assert!(sim(&mut s).run.as_ref().unwrap().signals.iter().any(|signal| signal.starts_with("I(")));
+    s.simulator_analysis_open(false);
+    s.simulator_analysis_flip("options.currents");
+    s.simulator_analysis_flip("plot.grid");
+    s.simulator_analysis_flip("plot.lock0");
+    for (key, value) in [("plot.min0", "-40"), ("plot.max0", "10")] {
+        sim(&mut s).analysis.as_mut().unwrap().texts.insert(key.to_owned(), rune::TextEdit::new(value));
+    }
+    s.simulator_analysis_apply();
+    let simulator = sim(&mut s);
+    assert_eq!(simulator.options, 2544 & !0x80);
+    assert!(simulator.look.hide_grid);
+    assert_eq!(simulator.look.fixed, [Some((-40.0, 10.0)), None]);
+    assert!(!simulator.run.as_ref().unwrap().signals.iter().any(|signal| signal.starts_with("I(")), "the run leaves out the currents");
+    s.simulator_analysis_open(false);
+    let form = sim(&mut s).analysis.as_ref().unwrap();
+    assert!(!form.flag("options.currents") && form.flag("plot.lock0") && form.text("plot.min0") == "-40");
     let _ = std::fs::remove_dir_all(&directory);
 }

@@ -22,9 +22,36 @@ pub struct ParamEdit {
     pub edit: TextEdit,
 }
 
+pub enum SimTarget {
+    Instance { id: String, sheet_path: String },
+    Library { library: String, symbol: String },
+}
+
+impl SimTarget {
+    fn query(&self) -> &'static str {
+        match self {
+            SimTarget::Instance { .. } => "sim.model_editor",
+            SimTarget::Library { .. } => "sim.library_model_editor",
+        }
+    }
+
+    fn command(&self) -> &'static str {
+        match self {
+            SimTarget::Instance { .. } => "sim.set_model",
+            SimTarget::Library { .. } => "sim.set_library_model",
+        }
+    }
+
+    fn args(&self, session: &Value) -> Value {
+        match self {
+            SimTarget::Instance { id, sheet_path } => json!({ "id": id, "sheet_path": sheet_path, "session": session }),
+            SimTarget::Library { library, symbol } => json!({ "library": library, "symbol": symbol, "session": session }),
+        }
+    }
+}
+
 pub struct SimModelDialog {
-    pub id: String,
-    pub sheet_path: String,
+    pub target: SimTarget,
     pub session: Value,
     pub view: Value,
     pub params: Vec<ParamEdit>,
@@ -75,8 +102,19 @@ impl State {
         let (Some(engine), Some(sheets)) = (self.engine.as_ref(), self.sheets.as_ref()) else { return };
         let Some(schematic) = engine.design().schematic.as_ref() else { return };
         let sheet_path = schematic.hierarchy[sheets.current].path.as_string();
-        let args = json!({ "id": id.to_string(), "sheet_path": sheet_path });
-        let reply = match engine.query("sim.model_editor", &args) {
+        let target = SimTarget::Instance { id: id.to_string(), sheet_path };
+        self.start_sim_model_dialog(target);
+    }
+
+    pub fn open_library_sim_model_dialog(&mut self) {
+        let Some(p) = self.lib_properties.as_ref() else { return };
+        let target = SimTarget::Library { library: p.library.clone(), symbol: p.symbol.clone() };
+        self.start_sim_model_dialog(target);
+    }
+
+    fn start_sim_model_dialog(&mut self, target: SimTarget) {
+        let Some(engine) = self.engine.as_ref() else { return };
+        let reply = match engine.query(target.query(), &target.args(&Value::Null)) {
             Ok(reply) => reply,
             Err(error) => {
                 let reason = refused(error);
@@ -85,8 +123,7 @@ impl State {
             }
         };
         let mut dialog = SimModelDialog {
-            id: id.to_string(),
-            sheet_path,
+            target,
             session: Value::Null,
             view: Value::Null,
             params: Vec::new(),
@@ -106,9 +143,11 @@ impl State {
 
     pub fn sim_model_edit(&mut self, edit: Value) {
         let dialog = panel(self);
-        let args = json!({ "id": dialog.id, "sheet_path": dialog.sheet_path, "session": dialog.session, "edit": edit });
+        let mut args = dialog.target.args(&dialog.session);
+        args["edit"] = edit;
+        let query = dialog.target.query();
         let Some(engine) = self.engine.as_ref() else { return };
-        let reply = engine.query("sim.model_editor", &args);
+        let reply = engine.query(query, &args);
         let dialog = panel(self);
         match reply {
             Ok(reply) => {
@@ -142,7 +181,8 @@ impl State {
 
     pub fn apply_sim_model_dialog(&mut self) {
         let dialog = panel(self);
-        let call = Call { command: "sim.set_model".into(), args: json!({ "id": dialog.id, "sheet_path": dialog.sheet_path, "session": dialog.session }) };
+        let call = Call { command: dialog.target.command().into(), args: dialog.target.args(&dialog.session) };
+        let library = matches!(dialog.target, SimTarget::Library { .. });
         let applied = match self.engine_apply(call) {
             Ok(applied) => applied,
             Err(error) => {
@@ -154,5 +194,8 @@ impl State {
             self.toast(description, "The simulation model is written into the symbol.", true);
         }
         self.close_sim_model_dialog();
+        if library {
+            self.lib_properties_sim_applied();
+        }
     }
 }

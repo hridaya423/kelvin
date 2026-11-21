@@ -4,11 +4,11 @@ use kelvin_engine::remote_provider::settings::{RemoteProviderEntry, RemoteProvid
 use super::store;
 use crate::shell::{State, View};
 
-pub(super) fn entry(url: &str, name: &str, account: &str, status: &str) -> RemoteProviderEntry {
+pub(crate) fn entry(url: &str, name: &str, account: &str, status: &str) -> RemoteProviderEntry {
     RemoteProviderEntry { provider_id: RemoteProviderSettings::create_provider_id(url), metadata_url: url.to_owned(), display_name_override: name.to_owned(), last_account_label: account.to_owned(), last_auth_status: status.to_owned() }
 }
 
-pub(super) fn configured(s: &mut State) -> SecureTokenStore {
+pub(crate) fn configured(s: &mut State) -> SecureTokenStore {
     let settings = RemoteProviderSettings {
         providers: vec![
             entry("https://parts.example.test/.well-known/kicad-remote-provider", "Example Parts", "maker@example.test", "signed_in"),
@@ -49,4 +49,12 @@ pub fn failed(s: &mut State) {
     open(s);
     s.remote_symbols_select(1);
     s.remote_symbols.as_mut().expect("open").row_notice = Some(("Could not connect to library.example.test.".to_owned(), true));
+}
+
+pub fn signing_in(s: &mut State) {
+    open(s);
+    s.remote_symbols_select(1);
+    let form = s.remote_symbols.as_mut().expect("open");
+    form.signing_in = true;
+    form.row_notice = Some(("Finish signing in in your browser. The sign-in stops after 2 minutes.".to_owned(), false));
 }

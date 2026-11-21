@@ -221,7 +221,7 @@ impl State {
         editor.cursor = editor.rows.iter().position(|row| matches!(row, TreeRow::Symbol { nickname, name, .. } if open == Some(format!("{nickname}:{name}").as_str()))).unwrap_or(0);
     }
 
-    fn symbol_view(&self, nickname: &str, name: &str) -> Result<LibSymbol, String> {
+    pub(crate) fn symbol_view(&self, nickname: &str, name: &str) -> Result<LibSymbol, String> {
         let engine = self.engine.as_ref().ok_or_else(|| "No project is open.".to_owned())?;
         let library = engine.design().library_view(nickname).map_err(|error| format!("Library {nickname} did not load: {error}. Fix its path in Preferences > Manage Symbol Libraries."))?;
         library.symbol(name).map(|symbol| LibSymbol { parent_name: symbol.parent_name.clone(), ..library.flatten(symbol) }).ok_or_else(|| format!("Library {nickname} has no symbol {name}. Pick another symbol in the tree."))

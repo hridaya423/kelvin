@@ -59,6 +59,9 @@ mod pcb_swap_nets;
 mod pcb_expand;
 mod pcb_find;
 mod pcb_net_query;
+mod pcb_net_inspector;
+#[cfg(test)]
+mod pcb_net_inspector_tests;
 mod pcb_create;
 mod pcb_dimension;
 mod pcb_table_board;
@@ -107,6 +110,7 @@ mod project_import;
 mod project_import_board;
 mod project_import_geda;
 mod project_import_libs;
+mod project_import_settings;
 mod project_import_sch;
 mod project_pcm;
 pub mod queries;
@@ -168,6 +172,8 @@ pub mod variants;
 mod vcs;
 #[cfg(test)]
 mod project_import_altium_tests;
+#[cfg(test)]
+mod project_import_settings_tests;
 #[cfg(test)]
 mod pcb_connectivity_tests;
 #[cfg(test)]

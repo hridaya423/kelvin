@@ -90,6 +90,7 @@ pub struct Form {
     pub rows: Vec<usize>,
     pub picker: Option<usize>,
     pub details: Option<Box<Details>>,
+    pub targets: Vec<(String, [i64; 2], Vec<String>)>,
 }
 
 pub struct Export {
@@ -161,7 +162,7 @@ impl Field {
         field
     }
 
-    pub(super) fn set_choices(&mut self, values: &[String], chosen: Option<usize>) {
+    pub(crate) fn set_choices(&mut self, values: &[String], chosen: Option<usize>) {
         self.schema = json!({ "type": "string", "enum": values });
         self.input = Input::Choice(chosen);
     }
@@ -362,6 +363,7 @@ impl Form {
             rows: Vec::new(),
             picker: None,
             details: None,
+            targets: Vec::new(),
         }
     }
 
@@ -450,6 +452,13 @@ impl Form {
                         footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
                         field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.uuid.to_string(), color: None }).collect();
                     }
+                    Picker::References(none) => {
+                        field.pick_empty = none;
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        let mut footprints: Vec<_> = board.into_iter().flat_map(|board| board.footprints.iter()).collect();
+                        footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
+                        field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.reference().to_owned(), color: None }).collect();
+                    }
                     Picker::Generators(none) => {
                         field.pick_empty = none;
                         field.by_label = true;
@@ -479,7 +488,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None })
+        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new() })
     }
 
     pub fn values(&self) -> Values {
@@ -768,9 +777,19 @@ pub fn record_messages(s: &mut State) {
         .map(|message| (message["severity"].as_str().unwrap_or("info").to_owned(), message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().to_owned()))
         .collect();
     let details = Details::of(&s.last_output["details"]);
+    let targets: Vec<(String, [i64; 2], Vec<String>)> = rows
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let at = row["at"].as_array()?;
+            let items = row["items"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect();
+            Some((row["message"].as_str()?.to_owned(), [at.first()?.as_i64()?, at.get(1)?.as_i64()?], items))
+        })
+        .collect();
     if let Some(form) = s.palette.form.as_mut().filter(|form| form.dialog.is_some_and(|d| !d.report.is_empty())) {
         form.messages = messages;
         form.details = details;
+        form.targets = targets;
     }
 }
 
@@ -853,7 +872,7 @@ pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Un
         .children(field.unit(units).map(|u| text(u).font(ty::LABEL).color(c.ink_muted)))
 }
 
-fn chip(key: String, label: String, on: bool, c: &Colors) -> El {
+pub(crate) fn chip(key: String, label: String, on: bool, c: &Colors) -> El {
     el().key(key)
         .h(28.0)
         .px(10.0)
@@ -1101,6 +1120,7 @@ fn footer(form: &Form, c: &Colors) -> El {
         ),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
+        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.apply.is_empty()) => (String::new(), c.ink),
         Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
         Outcome::Preview(_) if form.creating.is_some() => (creating_summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
@@ -1157,7 +1177,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
     let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let fields = match form.dialog {
-        Some(dialog) if form.details.is_some() && dialog.controls.is_empty() => col().key("arg-fields"),
+        Some(dialog) if dialog.controls.is_empty() && form.table.is_none() => col().key("arg-fields"),
         Some(dialog) => dialog_fields(s, form, dialog, room, c),
         None if reported => col().key("arg-fields"),
         None => {

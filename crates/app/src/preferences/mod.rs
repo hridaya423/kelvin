@@ -12,6 +12,7 @@ use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_
 use kelvin_engine::settings::json_settings::JsonSettings;
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
+use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
 use rune::TextEdit;
 use rune_kit::Kit;
 use serde_json::Value;
@@ -33,7 +34,8 @@ pub struct Preferences {
     pub eeschema: JsonSettings<EeschemaSettings>,
     pub viewer3d: JsonSettings<Eda3dViewerSettings>,
     pub changed_viewer3d: Vec<&'static str>,
-    pub touched: [bool; 4],
+    pub symbol_editor: JsonSettings<SymbolEditorSettings>,
+    pub touched: [bool; 5],
     pub edits: Vec<Vec<TextEdit>>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
@@ -70,6 +72,7 @@ impl Preferences {
             File::Pcbnew => self.pcbnew.doc.get_json(path),
             File::Eeschema => self.eeschema.doc.get_json(path),
             File::Viewer3d => self.viewer3d.doc.get_json(path),
+            File::SymbolEditor => self.symbol_editor.doc.get_json(path),
         }
     }
 
@@ -93,6 +96,10 @@ impl Preferences {
                 if !self.changed_viewer3d.contains(&path) {
                     self.changed_viewer3d.push(path);
                 }
+            }
+            File::SymbolEditor => {
+                self.symbol_editor.doc.set(path, value);
+                self.symbol_editor.load();
             }
         }
         self.touched[file as usize] = true;
@@ -181,7 +188,8 @@ impl State {
             eeschema: loaded(new_eeschema_settings),
             viewer3d: self.viewer3d_for_preferences(),
             changed_viewer3d: Vec::new(),
-            touched: [false; 4],
+            symbol_editor: loaded(new_symbol_editor_settings),
+            touched: [false; 5],
             edits: Vec::new(),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
@@ -295,6 +303,9 @@ impl State {
             if preferences.touched[File::Eeschema as usize] {
                 preferences.eeschema.save_to_file(Some(&dir), false);
             }
+            if preferences.touched[File::SymbolEditor as usize] {
+                preferences.symbol_editor.save_to_file(Some(&dir), false);
+            }
             if !preferences.changed_viewer3d.is_empty() {
                 save_viewer3d_options(&preferences, &dir);
             }
@@ -304,6 +315,13 @@ impl State {
         }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = preferences.eeschema.values.clone();
+        }
+        if preferences.touched[File::SymbolEditor as usize] {
+            self.ui.symbol_editor = preferences.symbol_editor.values.clone();
+            self.symbol_editor.hide_electrical_types = !self.ui.symbol_editor.show_pin_electrical_type;
+            if self.symbol_editor.open.is_some() {
+                self.rebuild_symbol(false);
+            }
         }
     }
 }

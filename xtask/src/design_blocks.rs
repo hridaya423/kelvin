@@ -99,8 +99,7 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 fn kicad_cli(args: &[&str], file: &Path) -> Result<(), String> {
-    let cli = env::var("KICAD_CLI").map_err(|_| "KICAD_CLI is not set".to_string())?;
-    let mut command = Command::new(cli);
+    let mut command = crate::kicad_cli::command();
     command.args(args).arg(file);
     match run_captured(&mut command, &file.with_extension("log"), Duration::from_secs(600)) {
         Some((true, _)) => Ok(()),
@@ -110,8 +109,7 @@ fn kicad_cli(args: &[&str], file: &Path) -> Result<(), String> {
 }
 
 fn kicad_python() -> Result<PathBuf, String> {
-    let cli = PathBuf::from(env::var("KICAD_CLI").map_err(|_| "KICAD_CLI is not set".to_string())?);
-    Ok(cli.with_file_name("python.exe"))
+    Ok(crate::kicad_cli::install().join("bin/python.exe"))
 }
 
 fn mask_new_ids(text: &str, source_ids: &BTreeSet<String>) -> String {

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -112,8 +112,7 @@ fn time_libraries(files: &[PathBuf]) -> (Duration, Duration) {
 }
 
 fn stock_libraries() -> Vec<PathBuf> {
-    let cli = PathBuf::from(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
-    let dir = cli.parent().and_then(Path::parent).expect("kicad-cli is in <kicad>/bin").join("share/kicad/symbols");
+    let dir = crate::kicad_cli::install().join("share/kicad/symbols");
     let mut files: Vec<PathBuf> = fs::read_dir(&dir)
         .map(|entries| entries.flatten().map(|entry| entry.path()).filter(|p| p.extension().is_some_and(|e| e == "kicad_sym")).collect())
         .unwrap_or_default();
@@ -458,8 +457,7 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
         #[allow(clippy::permissions_set_readonly_false)]
         permissions.set_readonly(false);
         fs::set_permissions(&work, permissions).map_err(|e| e.to_string())?;
-        let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-        let output = Command::new(cli).args(subcommand).arg("--force").arg(&work).output().map_err(|e| e.to_string())?;
+        let output = crate::kicad_cli::command().args(subcommand).arg("--force").arg(&work).output().map_err(|e| e.to_string())?;
         if !output.status.success() {
             return Err(format!("kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
         }
@@ -485,8 +483,7 @@ fn upgraded_schematic(path: &Path) -> Result<String, String> {
             }
         }
         let work = work_root.join(relative);
-        let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-        let output = Command::new(cli).args(["sch", "upgrade", "--force"]).arg(&work).output().map_err(|e| e.to_string())?;
+        let output = crate::kicad_cli::command().args(["sch", "upgrade", "--force"]).arg(&work).output().map_err(|e| e.to_string())?;
         let result = if output.status.success() {
             fs::create_dir_all(expected.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
             let temporary = expected.with_extension(format!("expected.tmp-{}", std::process::id()));

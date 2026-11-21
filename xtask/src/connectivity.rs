@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -289,7 +289,7 @@ fn d356_oracle(board: &std::path::Path, copy: &std::path::Path) -> Result<Vec<u8
     for file in &files {
         fs::copy(file, dir.join(file.file_name().expect("a file name"))).map_err(|e| e.to_string())?;
     }
-    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+    let mut command = crate::kicad_cli::command();
     command.args(["pcb", "export", "ipcd356", "--output"]).arg(&out).arg(copy).stdout(Stdio::null()).stderr(Stdio::null());
     let finished = super::run_with_timeout(&mut command, D356_TIMEOUT);
     for file in &files {

@@ -285,7 +285,7 @@ pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, ids: &[Kiid
     Ok(())
 }
 
-fn appended_items(commit: &mut Commit, block: &Board) -> Result<Vec<BoardItem>, CommandError> {
+pub(in crate::core) fn appended_items(commit: &mut Commit, block: &Board) -> Result<Vec<BoardItem>, CommandError> {
     let mut text = String::new();
     let refs = block
         .footprints

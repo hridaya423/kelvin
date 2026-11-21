@@ -15,7 +15,7 @@ use super::{
     pcb_convert, pcb_convert_polys, pcb_create, pcb_delete, pcb_dimension, pcb_table_board, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item,
     pcb_embedded, pcb_modify_lines, pcb_origin, pcb_outset, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text,
     pcb_point, pcb_table_create, pcb_table_edit, pcb_track, pcb_via, pcb_zone_create, pcb_zone_derived, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw,
-    sch_edit, sch_fields, sch_find, sch_increment, sch_item, sch_justify, sch_label, sch_properties, sch_repeat, sch_sheet,
+    sch_edit, sch_fields, sch_find, sch_global_edit, sch_increment, sch_item, sch_justify, sch_label, sch_properties, sch_repeat, sch_sheet,
     sch_swap, sch_swap_labels, sch_symbol, symbol_edit, sync, variants,
 };
 
@@ -115,6 +115,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_sheet::SHEET_SAVE_COPY,
     sch_label::LABEL_CONVERT,
     sch_justify::TEXT_JUSTIFY,
+    sch_global_edit::SCH_EDIT_TEXT_AND_GRAPHICS,
     sch_increment::TEXT_INCREMENT,
     sch_clipboard::CLIPBOARD_PASTE,
     sch_clipboard::ITEM_DUPLICATE,

@@ -2,13 +2,13 @@
 
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
-use kelvin_engine::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, Zone, ZoneFillMode};
+use kelvin_engine::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, TeardropType, Zone, ZoneFillMode};
 use serde_json::{Value, json};
 
 use super::LENGTH;
 use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
-use crate::shell::palette::form::Form;
+use crate::shell::palette::form::{Creating, Form};
 
 const COPPER: usize = 32;
 const TECHNICAL: &str = "Layer";
@@ -32,7 +32,7 @@ const fn layer_row(at: usize) -> Control {
 
 const SHARED: usize = OUTLINE + FILL;
 const HEAD: usize = 2;
-const COPPER_ONLY: usize = 6;
+const COPPER_ONLY: usize = 7;
 const LOCKED: Control = Control::new(ArgDef::new("locked", ArgKind::Bool, "").default("false"), "Locked", "Zone");
 
 const SMOOTHING: Control = choice("corner_smoothing", &["none", "chamfer", "fillet"], &["None", "Chamfer", "Fillet"], "Corner smoothing", "Outline");
@@ -69,10 +69,21 @@ const COPPER_CONTROLS: [Control; COPPER_ONLY] = [
     length("spoke_width", "Thermal relief spoke width", "Electrical"),
     choice("island_removal", &["always", "never", "area"], &["Always", "Never", "Below area limit"], "Remove islands", "Electrical"),
     Control::new(ArgDef::new("min_island_area", ArgKind::Number, "Square millimetres."), "Minimum island area", "Electrical"),
+    Control::new(ArgDef::new("hatch_offsets", ArgKind::Text, "Layer, x and y in millimetres, one entry per layer, separated by semicolons."), "Hatch offsets", "Fill")
+        .help("A layer name, then x and y in mm, for each layer with an offset: F.Cu 0.5 0.25; B.Cu 0 1. A layer that is not named has no offset."),
 ];
 
 const COPPER_COUNT: usize = HEAD + 1 + COPPER + 1 + COPPER_ONLY + SHARED;
 const NON_COPPER_COUNT: usize = 2 + SHARED;
+const CONVERSION: usize = 3;
+const CONVERT_COPPER_COUNT: usize = CONVERSION + COPPER_COUNT;
+const CONVERT_NON_COPPER_COUNT: usize = CONVERSION + NON_COPPER_COUNT;
+
+const CONVERSION_CONTROLS: [Control; CONVERSION] = [
+    choice("strategy", &["centerline", "bounding_hull"], &["Use centerlines", "Create bounding hull"], "Conversion", "Conversion settings"),
+    length("gap", "Gap", "Conversion settings"),
+    Control::new(ArgDef::new("delete_originals", ArgKind::Bool, "").default("true"), "Delete source objects after conversion", "Conversion settings"),
+];
 
 const fn copy<const N: usize>(into: &mut [Control], mut next: usize, from: [Control; N]) -> usize {
     let mut at = 0;
@@ -109,6 +120,20 @@ const fn non_copper_controls() -> [Control; NON_COPPER_COUNT] {
     controls
 }
 
+const fn convert_copper_controls() -> [Control; CONVERT_COPPER_COUNT] {
+    let mut controls = [const { Control::new(ArgDef::new("copper_layers", ArgKind::Integer, ""), "", "") }; CONVERT_COPPER_COUNT];
+    let next = copy(&mut controls, 0, CONVERSION_CONTROLS);
+    copy(&mut controls, next, copper_controls());
+    controls
+}
+
+const fn convert_non_copper_controls() -> [Control; CONVERT_NON_COPPER_COUNT] {
+    let mut controls = [const { Control::new(ArgDef::new("layer", ArgKind::Text, ""), "", "") }; CONVERT_NON_COPPER_COUNT];
+    let next = copy(&mut controls, 0, CONVERSION_CONTROLS);
+    copy(&mut controls, next, non_copper_controls());
+    controls
+}
+
 static MANAGER_BUTTON: [Button; 1] = [Button { label: "Open Zone Manager", press: open_zone_manager }];
 
 fn open_zone_manager(s: &mut State) {
@@ -119,6 +144,8 @@ fn open_zone_manager(s: &mut State) {
 
 static COPPER_FORM: [Control; COPPER_COUNT] = copper_controls();
 static NON_COPPER_FORM: [Control; NON_COPPER_COUNT] = non_copper_controls();
+static CONVERT_COPPER_FORM: [Control; CONVERT_COPPER_COUNT] = convert_copper_controls();
+static CONVERT_NON_COPPER_FORM: [Control; CONVERT_NON_COPPER_COUNT] = convert_non_copper_controls();
 
 pub static COPPER_ZONE_PROPERTIES: Dialog = Dialog {
     report: "",
@@ -137,6 +164,69 @@ pub static COPPER_ZONE_PROPERTIES: Dialog = Dialog {
     default: None,
     modeless: false,
     selection: true,
+    load,
+    closed: no_close,
+};
+
+pub static LEGACY_TEARDROP_PROPERTIES: Dialog = Dialog {
+    report: "",
+    idle: "",
+    title: "Legacy Teardrop Properties",
+    command: "board.edit_zone",
+    controls: &COPPER_FORM,
+    args,
+    renamed: &[],
+    shown,
+    changed: unchanged,
+    key: title_key,
+    check: no_check,
+    apply: "OK",
+    buttons: &MANAGER_BUTTON,
+    default: None,
+    modeless: false,
+    selection: true,
+    load,
+    closed: no_close,
+};
+
+pub static CONVERT_TO_COPPER_ZONE: Dialog = Dialog {
+    report: "",
+    idle: "",
+    title: "Convert to Copper Zone",
+    command: "board_item.convert_to_zone",
+    controls: &CONVERT_COPPER_FORM,
+    args: convert_args,
+    renamed: &[],
+    shown,
+    changed: unchanged,
+    key: title_key,
+    check: no_check,
+    apply: "OK",
+    buttons: &[],
+    default: None,
+    modeless: false,
+    selection: false,
+    load,
+    closed: no_close,
+};
+
+pub static CONVERT_TO_NON_COPPER_ZONE: Dialog = Dialog {
+    report: "",
+    idle: "",
+    title: "Convert to Non Copper Zone",
+    command: "board_item.convert_to_zone",
+    controls: &CONVERT_NON_COPPER_FORM,
+    args: convert_args,
+    renamed: &[],
+    shown,
+    changed: unchanged,
+    key: title_key,
+    check: no_check,
+    apply: "OK",
+    buttons: &[],
+    default: None,
+    modeless: false,
+    selection: false,
     load,
     closed: no_close,
 };
@@ -174,8 +264,9 @@ fn shown(values: &Values, name: &str) -> bool {
     match name {
         "copper_layers" => false,
         "corner_radius" => text(values, "corner_smoothing") != "none",
-        "hatch_orientation" | "hatch_width" | "hatch_gap" | "smoothing_level" | "smoothing_value" => text(values, "fill_mode") == "hatched",
+        "hatch_orientation" | "hatch_width" | "hatch_gap" | "smoothing_level" | "smoothing_value" | "hatch_offsets" => text(values, "fill_mode") == "hatched",
         "min_island_area" => text(values, "island_removal") == "area",
+        "gap" => text(values, "strategy") == "bounding_hull",
         "outline_hatch_pitch" => text(values, "outline_style") != "none",
         _ => true,
     }
@@ -216,6 +307,7 @@ fn load(s: &State, form: &mut Form) {
             IslandRemovalMode::Area => "area",
         });
         form.fill_number("min_island_area", zone.min_island_area as f64 / 1e12);
+        form.fill("hatch_offsets", &offsets_text(s, zone));
     } else if let Some(layer) = s.doc.layers.iter().find(|layer| zone.layers.contains(PcbLayerId(i32::from(layer.id.0)))) {
         form.fill("layer", &layer.name);
     }
@@ -257,17 +349,57 @@ fn args(values: &Values, form: &Form) -> Values {
     args.insert("layers".into(), json!(layers));
     for field in &form.fields {
         let name = field.def.name;
-        if LAYER_NAMES.contains(&name) || matches!(name, "copper_layers" | "layer") || !shown(values, name) {
+        if LAYER_NAMES.contains(&name) || matches!(name, "copper_layers" | "layer" | "hatch_offsets") || !shown(values, name) {
             continue;
         }
         if let Some(value) = values.get(name).filter(|value| !value.is_null() && value.as_str() != Some("")) {
             args.insert(name.to_owned(), value.clone());
         }
     }
+    if copper && shown(values, "hatch_offsets") {
+        args.insert("hatch_offsets".into(), parse_offsets(text(values, "hatch_offsets")));
+    }
     if copper && !args.contains_key("net") {
         args.insert("net".into(), json!(""));
     }
     args
+}
+
+fn convert_args(values: &Values, form: &Form) -> Values {
+    let mut zone = args(values, form);
+    zone.remove("selection");
+    let mut out = Values::new();
+    for name in ["strategy", "gap", "delete_originals"] {
+        if let Some(value) = zone.remove(name) {
+            out.insert(name.into(), value);
+        }
+    }
+    if let Some(layer) = zone.get("layers").and_then(|layers| layers.get(0)).cloned() {
+        out.insert("layer".into(), layer);
+    }
+    out.insert("settings".into(), Value::Object(zone));
+    out
+}
+
+fn offsets_text(s: &State, zone: &Zone) -> String {
+    let mm = |nm: i32| format!("{}", f64::from(nm) / 1e6);
+    zone.layer_properties
+        .iter()
+        .filter_map(|(layer, at)| Some((s.doc.layers.iter().find(|row| i32::from(row.id.0) == layer.0)?, (*at)?)))
+        .map(|(row, at)| format!("{} {} {}", row.name, mm(at.x), mm(at.y)))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn parse_offsets(text: &str) -> Value {
+    let mut rows = serde_json::Map::new();
+    for entry in text.split(';').map(str::trim).filter(|entry| !entry.is_empty()) {
+        let parts: Vec<&str> = entry.rsplitn(3, ' ').collect();
+        let [y, x, layer] = parts[..] else { return json!(text) };
+        let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>()) else { return json!(text) };
+        rows.insert(layer.trim().to_owned(), json!([(x * 1e6).round() as i64, (y * 1e6).round() as i64]));
+    }
+    Value::Object(rows)
 }
 
 pub fn open_zone_properties(s: &mut State) {
@@ -276,6 +408,28 @@ pub fn open_zone_properties(s: &mut State) {
         s.toast("Zone Properties", "Select a zone first.", false);
         return;
     };
-    let dialog = if zone.layers.and(Lset::all_cu()).any() { &COPPER_ZONE_PROPERTIES } else { &NON_COPPER_ZONE_PROPERTIES };
-    crate::dialogs::open(s, dialog);
+    crate::dialogs::open(s, properties_of(zone));
+}
+
+pub fn properties_of(zone: &Zone) -> &'static Dialog {
+    if zone.teardrop_type != TeardropType::None {
+        &LEGACY_TEARDROP_PROPERTIES
+    } else if zone.layers.and(Lset::all_cu()).any() {
+        &COPPER_ZONE_PROPERTIES
+    } else {
+        &NON_COPPER_ZONE_PROPERTIES
+    }
+}
+
+pub fn open_convert_to_zone(s: &mut State) {
+    let ids: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
+    if ids.is_empty() {
+        s.toast("Create Zone from Selection", "Select the items first.", false);
+        return;
+    }
+    let Some(row) = s.doc.layer(s.doc.active_layer) else { return };
+    let layer = PcbLayerId(i32::from(row.id.0));
+    let dialog = if kelvin_engine::settings::layer_id::is_copper_layer(layer.0) { &CONVERT_TO_COPPER_ZONE } else { &CONVERT_TO_NON_COPPER_ZONE };
+    let creating = Creating { command: "board_item.convert_to_zone", base: json!({ "ids": ids }), layer, net: 0, flat: true };
+    crate::dialogs::open_new(s, dialog, creating);
 }

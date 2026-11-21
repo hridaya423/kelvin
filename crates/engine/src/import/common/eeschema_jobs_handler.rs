@@ -104,7 +104,7 @@ pub fn insert_by_name(symbols: &mut Vec<LibSymbol>, symbol: LibSymbol) {
     }
 }
 
-fn convert_library(plugin: &SymbolLibraryPlugin, old_path: &Path, new_path: &Path, log: &mut WxLog) -> bool {
+pub(crate) fn convert_library(plugin: &SymbolLibraryPlugin, old_path: &Path, new_path: &Path, log: &mut WxLog) -> bool {
     let Ok(symbols) = (plugin.enumerate_symbol_lib)(old_path, log) else { return false };
     let mut converted: Vec<LibSymbol> = Vec::new();
     for derived in [false, true] {

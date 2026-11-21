@@ -1140,6 +1140,7 @@ impl State {
             Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
             Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
+            Action::ConvertToZone => crate::dialogs::pcb::open_convert_to_zone(self),
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
             Action::GeneratorsManager => {
                 if self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(_, board)| board.generators.is_empty()) {
@@ -1167,6 +1168,7 @@ impl State {
             Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
+            Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
             Action::EditSymbolLibraryLinks => self.open_lib_links(),
             Action::SymbolLibraryFieldsTable => self.open_lib_fields(false),
@@ -1273,7 +1275,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.take_preferences_reveal(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
-    let asked = crate::project_manager::poll(s, tx);
+    let asked = crate::project_manager::poll(s, now, tx);
     let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
@@ -1507,6 +1509,18 @@ fn zone_scene(s: &mut State, hatched: bool) {
     }
 }
 
+fn convert_zone_scene(s: &mut State) {
+    inspector::scene(s, "zone", false);
+    s.run(Action::ConvertToZone);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.choose("strategy", "bounding_hull");
+        form.fill("gap", "0.5");
+        let dialog = form.dialog.expect("a dialog form");
+        (dialog.changed)(form, "strategy");
+        palette::form::check(s);
+    }
+}
+
 fn overlapping_zones(s: &mut State) {
     s.set_view(View::Board);
     let Some((at, nets)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| {
@@ -1690,6 +1704,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("zone-properties", |s| zone_scene(s, false)),
     ("zone-properties-hatched", |s| zone_scene(s, true)),
+    ("convert-to-zone", convert_zone_scene),
     ("rule-area-properties", |s| rule_area_scene(s, false)),
     ("rule-area-properties-placement", |s| rule_area_scene(s, true)),
     ("board-footprint-properties", |s| {
@@ -1820,6 +1835,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         (crate::dialogs::pcb::UPDATE_PCB.buttons[0].press)(s);
     }),
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
+    ("sch-edit-text-graphics", |s| sch_dialog_scene(s, Action::SchEditTextAndGraphics, &[("filter_reference", "R*"), ("text_size", "1.5")], &[])),
     ("update-symbols", |s| sch_dialog_scene(s, Action::UpdateSymbols, &[], &[])),
     ("update-symbols-match", |s| {
         sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
@@ -2408,6 +2424,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-libraries-project", crate::library_tables::scenes::project),
     ("symbol-libraries-error", crate::library_tables::scenes::error),
     ("symbol-libraries-bad-row", crate::library_tables::scenes::bad_row),
+    ("symbol-libraries-migrate", crate::library_tables::scenes::migrate),
     ("symbol-libraries-filter", crate::library_tables::scenes::filter),
     ("footprint-libraries", crate::library_tables::scenes::footprints),
     ("configure-paths", crate::configure_paths::scenes::open),

@@ -22,6 +22,7 @@ pub enum Status {
     Found { index: usize, total: usize },
     NotFound,
     End,
+    Replaced(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -50,6 +51,8 @@ pub struct FindBar {
     pub options: Options,
     pub more: bool,
     pub status: Status,
+    pub replace: TextEdit,
+    pub replacing: bool,
 }
 
 impl FindBar {
@@ -78,12 +81,12 @@ pub fn open(s: &mut State) {
     let mut options = Options::default();
     let text = if schematic(s) {
         let kept = find::bar_settings(s);
-        options = Options { match_case: kept.match_case, whole_word: kept.whole_word, wildcards: kept.wildcards, hidden: kept.hidden, pins: kept.pins, sheet_only: kept.sheet_only, ..options };
+        options = Options { match_case: kept.match_case, whole_word: kept.whole_word, wildcards: kept.wildcards, hidden: kept.hidden, pins: kept.pins, sheet_only: kept.sheet_only, references: kept.references, ..options };
         kept.find
     } else {
         s.find.pcb.text.clone()
     };
-    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle }));
+    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false }));
 }
 
 pub fn close(s: &mut State) {
@@ -95,10 +98,29 @@ pub fn close(s: &mut State) {
     }
 }
 
+fn schematic_query(bar: &FindBar) -> find::Bar {
+    let o = bar.options;
+    find::Bar { find: bar.text().to_owned(), match_case: o.match_case, whole_word: o.whole_word, wildcards: o.wildcards, hidden: o.hidden, pins: o.pins, sheet_only: o.sheet_only, references: o.references }
+}
+
+pub fn replace(s: &mut State, all: bool) {
+    let Some(bar) = s.find_bar.as_ref().filter(|bar| !bar.text().is_empty()) else { return };
+    let (replacement, query) = (bar.replace.text.clone(), schematic_query(bar));
+    find::bar_store(s, &query);
+    let counted = find::bar_replace(s, &replacement, all);
+    let status = match (counted, find::position(s)) {
+        (Some(count), _) => Status::Replaced(count),
+        (None, Some((index, total))) => Status::Found { index, total },
+        (None, None) => Status::NotFound,
+    };
+    if let Some(bar) = s.find_bar.as_mut() {
+        bar.status = status;
+    }
+}
+
 fn search_schematic(s: &mut State, forward: bool) {
     let Some(bar) = s.find_bar.as_ref() else { return };
-    let o = bar.options;
-    let query = find::Bar { find: bar.text().to_owned(), match_case: o.match_case, whole_word: o.whole_word, wildcards: o.wildcards, hidden: o.hidden, pins: o.pins, sheet_only: o.sheet_only };
+    let query = schematic_query(bar);
     let status = match find::bar_search(s, &query, !forward) {
         Some((index, total)) => Status::Found { index, total },
         None => Status::NotFound,
@@ -172,6 +194,7 @@ fn status_words(status: Status, find: &str) -> String {
         Status::Found { index, total } => format!("{index} of {total}"),
         Status::NotFound => format!("'{find}' not found"),
         Status::End => "No more items".to_owned(),
+        Status::Replaced(count) => format!("{count} replaced"),
     }
 }
 
@@ -297,6 +320,7 @@ pub fn view(s: &State) -> Option<El> {
         let schematic_only = [
             chip("find-pins", "Pin names and numbers", o.pins, c, |o| o.pins = !o.pins),
             chip("find-sheet", "Current sheet only", o.sheet_only, c, |o| o.sheet_only = !o.sheet_only),
+            chip("find-replace-references", "Replace in references", o.references, c, |o| o.references = !o.references),
         ];
         row().key("find-options")
             .px(10.0)
@@ -307,12 +331,71 @@ pub fn view(s: &State) -> Option<El> {
             .children(if sheet { Vec::new() } else { board.into() })
             .child(chip("find-hidden", "Hidden fields", o.hidden, c, |o| o.hidden = !o.hidden))
             .children(if sheet { schematic_only.into() } else { Vec::new() })
+            .children(sheet.then(|| {
+                row().key("find-replacing")
+                    .h(24.0)
+                    .px(8.0)
+                    .items_center()
+                    .radius(radius::ROW)
+                    .fill(if bar.replacing { c.accent_wash } else { rune::Color::TRANSPARENT })
+                    .hover(c.hover)
+                    .cursor(Cursor::Pointer)
+                    .focusable(true)
+                    .role("checkbox")
+                    .checked(bar.replacing)
+                    .label("Show the replace row")
+                    .child(text("Show replace").font(ty::LABEL).color(c.ink_muted))
+                    .on_press(|s: &mut State| {
+                        if let Some(bar) = s.find_bar.as_mut() {
+                            bar.replacing = !bar.replacing;
+                        }
+                    })
+            }))
             .child(el().grow(1.0))
             .child(caps(c, &["\u{21b5}".into()]))
             .child(text("next").font(ty::LABEL).color(c.ink_muted))
             .child(caps(c, &["Shift".into(), "\u{21b5}".into()]))
             .child(text("previous").font(ty::LABEL).color(c.ink_muted))
     });
-    let card = surface(c).key("find-bar").w(WIDTH).child(head).children(options).on_key(on_key);
+    let replacing = (sheet && bar.replacing).then(|| {
+        let input = text_input(&bar.replace, ty::BODY)
+            .key("find-replace-input")
+            .label("Replace with")
+            .single_line()
+            .grow(1.0)
+            .min_w(0.0)
+            .placeholder(" Replace with", c.ink_muted)
+            .caret(c.accent, c.accent_wash)
+            .on_edit(edit_access(|s: &mut State| match s.find_bar.as_mut().map(|bar| &mut bar.replace) {
+                Some(edit) => edit,
+                None => &mut s.palette.spare,
+            }))
+            .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx| match ev.key {
+                Key::Enter => {
+                    tx.instant();
+                    replace(s, false);
+                    true
+                }
+                Key::Escape => {
+                    tx.instant();
+                    close(s);
+                    true
+                }
+                _ => false,
+            });
+        let button = |key: &'static str, label: &'static str| {
+            row().key(key).h(24.0).px(10.0).items_center().radius(radius::ROW).border(0.5, c.rule).hover(c.hover).cursor(Cursor::Pointer).focusable(true).role("button").label(label).child(text(label).font(ty::LABEL).color(c.ink))
+        };
+        row().key("find-replace-row")
+            .px(10.0)
+            .pb(10.0)
+            .gap(6.0)
+            .items_center()
+            .child(icon(&glyphs::ARROW_RIGHT, 16.0).color(c.ink_muted))
+            .child(input)
+            .child(button("find-replace-one", "Replace").on_press(|s: &mut State| replace(s, false)))
+            .child(button("find-replace-all", "Replace all").on_press(|s: &mut State| replace(s, true)))
+    });
+    let card = surface(c).key("find-bar").w(WIDTH).child(head).children(replacing).children(options).on_key(on_key);
     Some(row().key("find-bar-row").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(card))
 }

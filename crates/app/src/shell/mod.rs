@@ -1674,6 +1674,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::Find);
         if let Some(bar) = s.find_bar.as_mut() {
             bar.edit = TextEdit::new("BAT43");
+            bar.replace = TextEdit::new("BAT54");
+            bar.replacing = true;
             bar.more = true;
         }
         find_bar::search(s, true);

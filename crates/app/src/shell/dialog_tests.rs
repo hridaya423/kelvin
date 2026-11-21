@@ -235,6 +235,13 @@ fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_s
     assert_eq!(find_words(&s), format!("2 of {total}"));
     super::find_bar::search(&mut s, false);
     assert_eq!(find_words(&s), format!("1 of {total}"), "Shift+Enter steps back");
+    s.find_bar.as_mut().unwrap().replace = rune::TextEdit::new("BAT54");
+    super::find_bar::replace(&mut s, false);
+    assert_eq!(find_words(&s), format!("1 of {}", total - 1), "Replace changes the hit and goes on to the next one");
+    super::find_bar::replace(&mut s, true);
+    assert!(find_words(&s).ends_with(" replaced") && !find_words(&s).starts_with("0 "), "{}", find_words(&s));
+    let replaced = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT54" })).unwrap();
+    assert!(replaced["matches"].as_array().unwrap().len() >= total, "every BAT43 is BAT54 now");
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("QQQ");
     super::find_bar::search(&mut s, true);
     assert_eq!(find_words(&s), "not found");
@@ -1739,6 +1746,7 @@ fn find_words(s: &State) -> String {
     s.find_bar.as_ref().map(|bar| match bar.status {
         super::find_bar::Status::Found { index, total } => format!("{index} of {total}"),
         super::find_bar::Status::NotFound => "not found".to_owned(),
+        super::find_bar::Status::Replaced(count) => format!("{count} replaced"),
         super::find_bar::Status::End => "no more".to_owned(),
         super::find_bar::Status::Idle => String::new(),
     }).unwrap_or_default()

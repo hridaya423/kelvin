@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::vcs::{HistoryConfig, HistoryFileData, HistoryManager, LocalHistory, PullResult, PushResult, Repo, clone_repository, flags, merge_pcb_text};
 

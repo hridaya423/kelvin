@@ -387,6 +387,41 @@ fn the_signal_menu_adds_measurements_and_a_fourier_analysis_and_the_format_chang
 }
 
 #[test]
+fn a_menu_measurement_covers_every_selected_signal_row_and_a_plain_click_plots_and_clears_the_selection() {
+    use crate::shell::palette::menu::{Pick, Row};
+    let Some((directory, mut s)) = demo_copy("signal-selection") else { return };
+    s.open_simulator();
+    sim(&mut s).command = rune::TextEdit::new(".tran 10u 2m");
+    s.simulator_run();
+    let signals: Vec<String> = s.simulator.as_ref().unwrap().run.as_ref().unwrap().signals.iter().filter(|signal| signal.starts_with("V(")).take(3).cloned().collect();
+    let ctrl = rune::Mods { ctrl: true, ..Default::default() };
+    let shift = rune::Mods { shift: true, ..Default::default() };
+    s.simulator_signal_press(&signals[0], ctrl);
+    s.simulator_signal_press(&signals[2], ctrl);
+    assert_eq!(s.simulator.as_ref().unwrap().selected_signals, [signals[0].clone(), signals[2].clone()]);
+    s.simulator_signal_menu(&signals[0], [10.0, 10.0]);
+    let max = s.palette.menu.as_ref().unwrap().rows.iter().find_map(|row| match row {
+        Row::Item { label, pick: Pick::Simulator(pick), .. } if label == "Measure Max" => Some(pick.clone()),
+        _ => None,
+    });
+    let mut tx = rune::Tx::default();
+    s.simulator_pick(&max.unwrap(), &mut tx);
+    let expressions: Vec<String> = s.simulator.as_ref().unwrap().measurements.iter().map(|measurement| measurement.expr.clone()).collect();
+    assert_eq!(expressions, [format!("MAX {}", signals[0]), format!("MAX {}", signals[2])]);
+    s.simulator_signal_press(&signals[0], shift);
+    let range = s.simulator.as_ref().unwrap().selected_signals.clone();
+    assert!(range.first() == Some(&signals[0]) && range.last() == Some(&signals[2]) && range.contains(&signals[1]), "shift selects the rows from the anchor to the click");
+    s.simulator_signal_press(&signals[2], shift);
+    assert_eq!(s.simulator.as_ref().unwrap().selected_signals, [signals[2].clone()]);
+    let chosen_before = s.simulator.as_ref().unwrap().chosen.contains(&signals[1]);
+    s.simulator_signal_press(&signals[1], rune::Mods::default());
+    let simulator = s.simulator.as_ref().unwrap();
+    assert!(simulator.selected_signals.is_empty(), "a plain click clears the selection");
+    assert_ne!(simulator.chosen.contains(&signals[1]), chosen_before, "a plain click plots or removes the trace");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook() {
     let Some((directory, mut s)) = demo_copy("cursors-three") else { return };
     s.open_simulator();

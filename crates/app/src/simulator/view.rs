@@ -60,7 +60,7 @@ fn line_row(s: &State, i: usize) -> El {
 
 const SWEEP_SWATCH_W: f32 = 16.0;
 
-fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
+fn signal_row(c: &Colors, run: &Run, chosen: &[String], selected: &[String], signal: &str) -> El {
     let at = chosen.iter().position(|name| name == signal);
     let drawn = at.is_some();
     let sweeps: Vec<usize> = run.traces.iter().enumerate().filter(|(_, trace)| trace.signal == signal).map(|(index, _)| index).collect();
@@ -69,7 +69,8 @@ fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
         _ => el().w(10.0).h(10.0).radius(5.0).fill(at.map_or(c.rule, |at| trace_color(sweeps.first().copied().unwrap_or(at)))),
     };
     let (name, menu_name) = (signal.to_owned(), signal.to_owned());
-    row().key(format!("sim-signal-{signal}"))
+    let selected_row = selected.iter().any(|name| name == signal);
+    let line = row().key(format!("sim-signal-{signal}"))
         .h(ROW_H)
         .px(8.0)
         .gap(8.0)
@@ -80,17 +81,18 @@ fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
         .motion(motion::FAST)
         .role("button")
         .label(format!("{} {signal}", if drawn { "Remove" } else { "Plot" }))
-        .on_press(move |s: &mut State| s.simulator_toggle(&name))
+        .on_press_tx(move |s: &mut State, tx| s.simulator_signal_press(&name, tx.mods()))
         .on_secondary_press(move |s: &mut State, at, _| s.simulator_signal_menu(&menu_name, [at.x, at.y]))
         .child(swatch)
-        .child(text(signal.to_owned()).font(if drawn { ty::LABEL_STRONG } else { ty::LABEL }).color(if drawn { c.ink } else { c.ink_muted }).truncate().min_w(0.0).shrink())
+        .child(text(signal.to_owned()).font(if drawn { ty::LABEL_STRONG } else { ty::LABEL }).color(if drawn { c.ink } else { c.ink_muted }).truncate().min_w(0.0).shrink());
+    if selected_row { line.fill(c.active) } else { line }
 }
 
 fn signals(s: &State, c: &Colors, w: f32, bordered: bool, rows: Option<usize>) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let head = row().h(32.0).px(16.0).items_center().child(text("Signals").font(ty::LABEL_STRONG).color(c.ink));
     let body = match simulator.run.as_ref() {
-        Some(run) if !run.signals.is_empty() => col().px(8.0).gap(0.0).children(run.signals.iter().map(|signal| signal_row(c, run, &simulator.chosen, signal))),
+        Some(run) if !run.signals.is_empty() => col().px(8.0).gap(0.0).children(run.signals.iter().map(|signal| signal_row(c, run, &simulator.chosen, &simulator.selected_signals, signal))),
         Some(run) if !run.points.is_empty() => col().px(16.0).child(text("An operating point has no trace to plot. Its values are in the plot area and on the schematic.").font(ty::LABEL).color(c.ink_muted).wrap()),
         Some(_) => col().px(16.0).child(text("This analysis offers no signal.").font(ty::LABEL).color(c.ink_muted).wrap()),
         None => col().px(16.0).child(text("Run the simulation to list its signals.").font(ty::LABEL).color(c.ink_muted).wrap()),

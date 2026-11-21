@@ -86,7 +86,13 @@ impl State {
 
     pub fn simulator_pick(&mut self, pick: &SimPick, tx: &mut Tx) {
         match pick {
-            SimPick::Measure(function, signal) => self.simulator_add_measurement_of(function, signal),
+            SimPick::Measure(function, signal) => {
+                let selected = &sim(self).selected_signals;
+                let signals = if selected.contains(signal) { selected.clone() } else { vec![signal.clone()] };
+                for signal in signals {
+                    self.simulator_add_measurement_of(function, &signal);
+                }
+            }
             SimPick::Fourier(signal) => {
                 let simulator = sim(self);
                 simulator.bottom = Bottom::Measurements;

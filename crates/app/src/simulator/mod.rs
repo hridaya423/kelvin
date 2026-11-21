@@ -244,6 +244,8 @@ pub struct Simulator {
     pub active: usize,
     pub command: TextEdit,
     pub chosen: Vec<String>,
+    pub selected_signals: Vec<String>,
+    pub signal_anchor: Option<String>,
     pub tuners: Vec<Tuner>,
     pub measurements: Vec<Measurement>,
     pub fourier: Vec<(String, String)>,
@@ -290,7 +292,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, options: DEFAULT_OPTIONS, cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, options: DEFAULT_OPTIONS, cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -316,6 +318,29 @@ impl State {
         self.simulator_stop();
         self.simulator = None;
         self.simulator_show_operating_points(Vec::new());
+    }
+
+    pub fn simulator_signal_press(&mut self, signal: &str, mods: rune::Mods) {
+        let simulator = sim(self);
+        if mods.cmd || mods.ctrl {
+            match simulator.selected_signals.iter().position(|selected| selected == signal) {
+                Some(at) => {
+                    simulator.selected_signals.remove(at);
+                }
+                None => simulator.selected_signals.push(signal.to_owned()),
+            }
+            simulator.signal_anchor = Some(signal.to_owned());
+        } else if mods.shift {
+            let signals = simulator.run.as_ref().map(|run| run.signals.clone()).unwrap_or_default();
+            let at = |wanted: &str| signals.iter().position(|name| name == wanted);
+            let from = simulator.signal_anchor.as_deref().and_then(at).or_else(|| at(signal)).unwrap_or(0);
+            let to = at(signal).unwrap_or(from);
+            simulator.selected_signals = signals[from.min(to)..=from.max(to)].to_vec();
+        } else {
+            simulator.selected_signals.clear();
+            simulator.signal_anchor = Some(signal.to_owned());
+            self.simulator_toggle(signal);
+        }
     }
 
     pub fn simulator_toggle(&mut self, signal: &str) {

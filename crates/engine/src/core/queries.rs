@@ -440,6 +440,7 @@ pub static QUERIES: &[QueryDef] = &[
         run: variants::variant_item,
     },
     super::pcb_select::SELECT_BOX,
+    super::pcb_filter_selection::FILTER_SELECTION,
     super::pcb_select::SELECT_LASSO,
     super::pcb_select_point::SELECT_POINT,
     super::pcb_corner::EDIT_POINTS,

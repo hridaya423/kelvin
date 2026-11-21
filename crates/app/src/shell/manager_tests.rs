@@ -173,6 +173,12 @@ fn the_version_control_menu_follows_the_git_settings() {
 }
 
 #[test]
+fn the_tree_of_a_project_given_by_a_relative_path_lists_its_folder() {
+    let files = Files::load(Path::new("relative.kicad_pro"));
+    assert!(files.project.is_absolute(), "the tree needs the folder of the project, which a bare file name does not give");
+}
+
+#[test]
 fn the_tree_follows_the_folder_of_the_project_once_a_second_and_ignores_the_history_folder() {
     let directory = std::env::temp_dir().join(format!("kelvin-tree-watch-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);

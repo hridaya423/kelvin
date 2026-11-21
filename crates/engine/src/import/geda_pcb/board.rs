@@ -10,6 +10,7 @@ use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
+use crate::pcb::net_settings::NetSettings;
 use crate::pcb::page::{PageInfo, PageSizeType};
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::PadShape;
@@ -545,5 +546,7 @@ pub(super) fn load_board(bytes: &[u8]) -> R<Board> {
         enabled.set(layer);
     }
     board.set_enabled_layers(enabled);
+    board.legacy.design_settings_loaded = true;
+    board.legacy.loaded_net_settings = Some(NetSettings::default().loaded());
     Ok(board)
 }

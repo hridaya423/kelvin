@@ -99,6 +99,7 @@ impl PcbIoEagle {
         }
         pad.padstack.drill.size = V2 { x: eagle_drillz, y: eagle_drillz };
         pad.padstack.layer_set = Lset::all_cu();
+        self.min_hole = self.min_hole.min(eagle_drillz);
         if e.common.stop != Some(false) {
             pad.padstack.layer_set.set(B_MASK).set(F_MASK);
         }

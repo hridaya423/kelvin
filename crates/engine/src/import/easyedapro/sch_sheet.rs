@@ -8,7 +8,7 @@ use crate::geom::box2::Box2I;
 use crate::geom::shape::FlipDirection;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::trigo::rotate_point_around;
-use crate::geom::eda_angle::ANGLE_90;
+use crate::geom::eda_angle::ANGLE_270;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
@@ -339,7 +339,7 @@ impl SchParser {
         let origin = to_v2(kstart);
         let mut left = angle;
         while left > 0.0 {
-            rotate_point_around(&mut bitmap.position, origin, ANGLE_90);
+            rotate_point_around(&mut bitmap.position, origin, ANGLE_270);
             left -= 90.0;
         }
         if flipped != 0 {

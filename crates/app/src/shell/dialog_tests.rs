@@ -941,9 +941,12 @@ fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_t
     assert_eq!(s.preferences.as_ref().unwrap().edits[14][3].text, "1", "the opacity stays between 0 and 1");
     s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("0.35");
     s.preferences_edited(14, 3);
+    assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
+    s.preferences_name(14, 4, "A3");
     s.preferences_ok();
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
     assert_eq!(s.gerbview.opacity, 0.35);
+    assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::A3, "the page size pick is the text A3 in the settings and the view opens that sheet");
 }
 
 #[test]

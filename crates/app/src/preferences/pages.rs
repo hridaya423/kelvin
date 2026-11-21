@@ -11,6 +11,7 @@ pub enum File {
 }
 
 pub type Options = &'static [(i64, &'static str)];
+pub type Names = &'static [(&'static str, &'static str)];
 
 pub enum Row {
     Group(&'static str),
@@ -18,6 +19,7 @@ pub enum Row {
     Inverted(&'static str, &'static str),
     Flag(&'static str, &'static str, i64),
     Pick(&'static str, &'static str, Options),
+    Name(&'static str, &'static str, Names),
     Number { label: &'static str, path: &'static str, unit: &'static str, scale: f64, whole: bool, range: Option<(f64, f64)> },
     Swatch(&'static str, &'static str, [f64; 3]),
     Text(&'static str, &'static str),
@@ -369,11 +371,12 @@ static GERBVIEW_EXCELLON: [Row; 8] = [
     Row::Pick("Format for inches, mantissa digits", "excellon_defaults.inch_mantissa_len", DIGITS),
 ];
 
-static GERBVIEW_DISPLAY: [Row; 4] = [
+static GERBVIEW_DISPLAY: [Row; 5] = [
     Row::Group("Display Options"),
     Row::Check("Show D codes", "appearance.show_dcodes"),
     Row::Check("Show page limits", "appearance.show_page_limit"),
     ranged_real("Forced opacity", "appearance.mode_opacity_value", "", 0.0, 1.0),
+    Row::Name("Page size", "appearance.page_type", &[("GERBER", "Full size"), ("A4", "A4"), ("A3", "A3"), ("A2", "A2"), ("A", "A"), ("B", "B"), ("C", "C")]),
 ];
 
 pub static PAGES: [Page; 15] = [
@@ -399,7 +402,7 @@ impl Row {
         match self {
             Row::Group(_) => None,
             Row::Preset(label, _) => Some(label),
-            Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
+            Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),
         }
     }

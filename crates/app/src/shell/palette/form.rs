@@ -733,6 +733,8 @@ pub fn apply(s: &mut State) {
             crate::shell::tools::pad_tool::settled(s, settings);
         } else if command == "board.place_tuning_pattern" {
             crate::shell::tools::tuning_settings_settled(s, settings);
+        } else if command == "board_item.convert_to_zone" {
+            s.engine_call(call);
         } else if command.starts_with("route.") {
             crate::shell::tools::route_settings_settled(s, command, settings);
         } else {
@@ -755,7 +757,7 @@ pub fn apply(s: &mut State) {
     }
 }
 
-fn creating_summary(form: &Form) -> String {
+pub(crate) fn creating_summary(form: &Form) -> String {
     let Some(creating) = &form.creating else { return String::new() };
     if creating.command == "footprint.renumber_pads" {
         return "Click the pads in the order of the numbers. Pad names hold 4 characters at most.".into();
@@ -768,6 +770,10 @@ fn creating_summary(form: &Form) -> String {
     }
     if creating.command == "route.set_sizes" {
         return "The pair keeps these dimensions for the next routes.".into();
+    }
+    if creating.command == "board_item.convert_to_zone" {
+        let count = creating.base["ids"].as_array().map_or(0, Vec::len);
+        return format!("Converts the {count} selected {} into a zone.", if count == 1 { "item" } else { "items" });
     }
     let what = if creating.command == "board.add_rule_area" { "rule area" } else { "zone" };
     format!("Draws a {what} on {}. Its outline follows.", creating.base["layer"].as_str().unwrap_or_default())

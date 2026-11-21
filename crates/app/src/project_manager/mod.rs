@@ -312,8 +312,9 @@ fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_e
     }
 }
 
-pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    let finished = jobs::take(s);
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let watched = s.manager.shown && s.manager.files.as_mut().is_some_and(|files| files.changed(now));
+    let finished = jobs::take(s) | watched;
     let Some(ask) = s.manager.ask.take() else { return finished };
     let project = s.manager.project().map(Path::to_path_buf);
     match ask {

@@ -6,7 +6,8 @@ mod view;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::library::LibraryKind;
+use kelvin_engine::library::migrate::{migrate_footprint_library, migrate_symbol_library};
+use kelvin_engine::library::{LibraryKind, TABLE_ROW_TYPE};
 use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::project::env_vars::{stock_data_dir, versioned_env_var_name};
 use kelvin_engine::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
@@ -39,6 +40,17 @@ pub struct Side {
     pub before: Vec<LibraryTableRow>,
 }
 
+pub enum Asking {
+    Replace,
+    Overwrite,
+}
+
+pub struct Migration {
+    pub row: usize,
+    pub asking: Asking,
+    pub question: String,
+}
+
 pub struct LibraryTables {
     pub kind: LibraryKind,
     pub tab: usize,
@@ -47,6 +59,7 @@ pub struct LibraryTables {
     pub filter: TextEdit,
     pub invalid: Option<(usize, usize)>,
     pub status: Option<String>,
+    pub migration: Option<Migration>,
     pub reveal: bool,
     pub substitutions: Vec<(String, String)>,
     pub kit: Kit,
@@ -196,6 +209,7 @@ impl State {
             filter: TextEdit::new(""),
             invalid: None,
             status: None,
+            migration: None,
             reveal: false,
             substitutions: Vec::new(),
             kit: kit(&self.theme.c),
@@ -215,6 +229,7 @@ impl State {
         tables.selected = None;
         tables.invalid = None;
         tables.status = None;
+        tables.migration = None;
         tables.reveal = true;
     }
 
@@ -258,6 +273,7 @@ impl State {
 
     pub fn library_tables_add(&mut self) {
         let tables = panel(self);
+        tables.migration = None;
         let tab = tables.tab;
         let Some(side) = tables.sides[tab].as_mut() else { return };
         let blank = LibraryTableRow { library_type: "KiCad".to_owned(), ..LibraryTableRow::default() };
@@ -288,6 +304,7 @@ impl State {
 
     pub fn library_tables_remove(&mut self) {
         let tables = panel(self);
+        tables.migration = None;
         let tab = tables.tab;
         let (Some(row), Some(side)) = (tables.selected, tables.sides[tab].as_mut()) else { return };
         if row >= side.entries.len() {
@@ -299,6 +316,7 @@ impl State {
 
     pub fn library_tables_move(&mut self, up: bool) {
         let tables = panel(self);
+        tables.migration = None;
         let tab = tables.tab;
         let (Some(row), Some(side)) = (tables.selected, tables.sides[tab].as_mut()) else { return };
         let other = if up { row.checked_sub(1) } else { Some(row + 1).filter(|next| *next < side.entries.len()) };
@@ -310,11 +328,88 @@ impl State {
 
     pub fn library_tables_reset(&mut self) {
         let tables = panel(self);
+        tables.migration = None;
         let rows = stock_rows(tables.kind);
         let Some(side) = tables.sides[0].as_mut() else { return };
         side.entries = rows.iter().map(entry_of).collect();
         tables.selected = None;
         tables.status = Some("The global table holds the libraries of the stock list. OK saves it.".to_owned());
+    }
+
+    fn migration_target(&self, row: usize) -> Option<(PathBuf, PathBuf)> {
+        let tables = self.library_tables.as_ref()?;
+        let entry = tables.side()?.entries.get(row)?;
+        let old = PathBuf::from(environment(self).expand(entry.cells[URI].text.trim(), false));
+        let new = match tables.kind {
+            LibraryKind::Symbol => old.with_extension("kicad_sym"),
+            LibraryKind::Footprint => old.with_file_name(format!("{}.pretty", old.file_stem()?.to_string_lossy())),
+        };
+        Some((old, new))
+    }
+
+    pub fn library_tables_migrate(&mut self) {
+        let tables = panel(self);
+        let kind = tables.kind;
+        let row = tables.selected.filter(|row| tables.side().is_some_and(|side| *row < side.entries.len()));
+        let entry = row.and_then(|row| tables.side().map(|side| &side.entries[row]));
+        let format = entry.map(|entry| entry.cells[FORMAT].text.trim().to_owned()).unwrap_or_default();
+        let live = [TABLE_ROW_TYPE, "KiCad"].contains(&format.as_str()) || (kind == LibraryKind::Symbol && ["Database", "HTTP"].contains(&format.as_str()));
+        let (Some(row), Some(entry), false) = (row, entry, live) else {
+            tables.migration = None;
+            tables.status = Some("Select one or more rows containing libraries to save as current KiCad format.".to_owned());
+            return;
+        };
+        let nickname = entry.cells[NICKNAME].text.trim().to_owned();
+        let question = match kind {
+            LibraryKind::Symbol => format!("Save '{nickname}' as current KiCad format (*.kicad_sym) and replace legacy entry in table?"),
+            LibraryKind::Footprint => format!("Save '{nickname}' as current KiCad format and replace entry in table?"),
+        };
+        tables.status = None;
+        tables.migration = Some(Migration { row, asking: Asking::Replace, question });
+    }
+
+    pub fn library_tables_answer(&mut self, yes: bool) {
+        let Some(migration) = panel(self).migration.take() else { return };
+        if !yes {
+            return;
+        }
+        let Some((old, new)) = self.migration_target(migration.row) else { return };
+        if matches!(migration.asking, Asking::Replace) {
+            let tables = panel(self);
+            let uri = tables.side().map(|side| side.entries[migration.row].cells[URI].text.trim().to_owned()).unwrap_or_default();
+            if !old.exists() {
+                tables.status = Some(format!("Library '{uri}' not found."));
+                return;
+            }
+            if new.exists() {
+                let question = match tables.kind {
+                    LibraryKind::Symbol => format!("File '{}' already exists. Do you want overwrite this file?", new.display()),
+                    LibraryKind::Footprint => format!("Folder '{}' already exists. Do you want overwrite any existing footprints?", new.display()),
+                };
+                tables.migration = Some(Migration { row: migration.row, asking: Asking::Overwrite, question });
+                return;
+            }
+        }
+        let tables = panel(self);
+        let migrated = match tables.kind {
+            LibraryKind::Symbol => migrate_symbol_library(&old, &new),
+            LibraryKind::Footprint => migrate_footprint_library(&old, &new),
+        };
+        let uri = shortened(&new.to_string_lossy().replace('\\', "/"), &tables.substitutions);
+        let tab = tables.tab;
+        if migrated.done {
+            if let Some(entry) = tables.sides[tab].as_mut().and_then(|side| side.entries.get_mut(migration.row)) {
+                entry.cells[URI] = TextEdit::new(uri);
+                entry.cells[FORMAT] = TextEdit::new("KiCad");
+                if tables.kind == LibraryKind::Symbol {
+                    entry.cells[OPTIONS] = TextEdit::new("");
+                }
+            }
+            tables.status = migrated.messages.first().cloned();
+        } else {
+            let what = if tables.kind == LibraryKind::Symbol { "symbol" } else { "footprint" };
+            tables.status = Some(format!("Failed to save {what} library file '{}'. {}", new.display(), migrated.messages.join(" ")));
+        }
     }
 
     fn library_tables_verify(&mut self) -> bool {

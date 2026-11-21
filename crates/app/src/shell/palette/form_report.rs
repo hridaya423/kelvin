@@ -173,7 +173,6 @@ const WELL_PAD: f32 = 4.0;
 const WELL_GAP: f32 = 4.0;
 const WELL_ROW: f32 = 16.0;
 const WELL_SHARE: f32 = 0.3;
-const WELL_H: f32 = WELL_PAD * 2.0 + WELL_ROWS * WELL_ROW + (WELL_ROWS - 1.0) * WELL_GAP;
 
 pub(super) fn summary(diff: &Diff, changed: Option<usize>) -> String {
     match changed {

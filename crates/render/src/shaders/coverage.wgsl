@@ -6,6 +6,8 @@ struct View {
     dim_normal: u32,
     lod_scale: f32,
     faint_alpha: f32,
+    min_line_px: f32,
+    spare: f32,
 };
 
 struct Prim {
@@ -192,7 +194,8 @@ fn culled() -> PrimOut {
 }
 
 fn thin(half_px: f32) -> vec2<f32> {
-    return vec2<f32>(max(half_px, 0.5), 1.0);
+    let covered = select(min(half_px * 2.0, 1.0), 1.0, view.min_line_px >= 1.0);
+    return vec2<f32>(max(half_px, 0.5), covered);
 }
 
 fn segment_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {

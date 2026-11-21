@@ -62,6 +62,7 @@ pub struct DisplayOptions {
     pub zone_display: ZoneDisplayMode,
     pub show_page_limits: bool,
     pub printing: bool,
+    pub plotting: bool,
 }
 
 impl Default for DisplayOptions {
@@ -80,6 +81,7 @@ impl Default for DisplayOptions {
             zone_display: ZoneDisplayMode::ShowFilled,
             show_page_limits: true,
             printing: false,
+            plotting: false,
         }
     }
 }

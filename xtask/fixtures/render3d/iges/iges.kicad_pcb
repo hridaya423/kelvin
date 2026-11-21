@@ -155,6 +155,23 @@
 			)
 		)
 	)
+	(footprint "fixture:quadrics"
+		(layer "F.Cu")
+		(uuid "b163e274-0a87-526f-e38d-5d7e9c2b5f07")
+		(at 55 8)
+		(attr through_hole)
+		(model "${KIPRJMOD}/quadrics.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
 	(gr_rect
 		(start 0 0)
 		(end 80 65)

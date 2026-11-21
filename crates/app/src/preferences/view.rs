@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp: the page list and the page of Preferences in Kelvin's look.
 
+use kelvin_engine::settings::color4d::Color4d;
 use rune::{Color, Cursor, El, Key, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, TextInput};
 
@@ -7,6 +8,8 @@ use super::pages::{PAGES, Row};
 use super::{Preferences, TITLE, edit_of, filter_of};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
+use crate::shell::inspector::color::{self, Host};
+use crate::shell::palette::form::chip;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 980.0;
@@ -21,7 +24,7 @@ const OPTION_H: f32 = 26.0;
 const ROW_H: f32 = 30.0;
 
 fn tree(p: &Preferences, c: &Colors) -> El {
-    let search = TextInput::new(&p.filter).width(None).label("Search settings").placeholder("Search settings").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("preferences-search");
+    let search = TextInput::new(&p.filter).width(None).label("Search settings").placeholder(" Search settings").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("preferences-search");
     let mut tree = col().w(TREE_W).px(8.0).py(8.0).gap(2.0).border_sides([0.0, 0.5, 0.0, 0.0], c.rule).child(row().pb(6.0).child(search.grow(1.0).min_w(0.0)));
     let mut group = "";
     for (index, page) in PAGES.iter().enumerate() {
@@ -59,21 +62,7 @@ fn labelled(c: &Colors, label: &'static str, control: El) -> El {
 }
 
 fn option(c: &Colors, (page, index): (usize, usize), value: i64, label: &'static str, on: bool) -> El {
-    row().key(format!("preferences-{page}-{index}-{value}"))
-        .h(OPTION_H)
-        .px(10.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
-        .hover(c.hover)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .role("radio")
-        .checked(on)
-        .label(label)
-        .motion(motion::FAST)
-        .child(text(label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
-        .on_press(move |s: &mut State| s.preferences_pick(page, index, value))
+    chip(format!("preferences-{page}-{index}-{value}"), label.to_owned(), on, c).on_press(move |s: &mut State| s.preferences_pick(page, index, value))
 }
 
 fn field(p: &Preferences, (page, index): (usize, usize), unit: &'static str, width: f32, c: &Colors) -> El {
@@ -103,11 +92,35 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::Pick(label, path, options) => {
             let now = p.number_of(file, path);
-            labelled(c, label, col().gap(2.0).children(options.iter().map(|(value, name)| option(c, at, *value, name, *value == now)))).pb(8.0)
+            labelled(c, label, row().role("radiogroup").label(*label).flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(options.iter().map(|(value, name)| option(c, at, *value, name, *value == now)))).pb(8.0)
         }
         Row::Number { label, unit, .. } => labelled(c, label, field(p, at, unit, FIELD_W, c)),
         Row::Text(label, _) => labelled(c, label, field(p, at, "", TEXT_W, c)),
+        Row::Swatch(label, path, _) => {
+            let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
+            let swatch = color::swatch(&current, 24.0, c)
+                .key(swatch_key(at))
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .role("button")
+                .label(*label)
+                .help("Change colour")
+                .on_press(move |s: &mut State| s.press_preference_swatch(page, index));
+            labelled(c, label, swatch)
+        }
     }
+}
+
+fn swatch_key((page, index): (usize, usize)) -> String {
+    format!("preferences-swatch-{page}-{index}")
+}
+
+pub fn picker_overlay(s: &State, window: [f32; 2]) -> Option<El> {
+    let picker = s.ui.layer_picker.as_ref()?;
+    let Host::Preference(..) = picker.host else { return None };
+    s.preferences.as_ref()?;
+    let inset = (window[0] - WIDTH.min(window[0] - 2.0 * space::EDGE)) / 2.0 + 16.0;
+    Some(row().key("preferences-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_end().pr(inset).modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme.c)))
 }
 
 fn found(p: &Preferences, c: &Colors, hits: &[(usize, usize)]) -> Vec<El> {

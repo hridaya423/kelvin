@@ -31,6 +31,10 @@ pub(super) fn board(name: &str, text: &str) -> Engine {
     open_board(name, text, false)
 }
 
+pub(super) fn board_with_project(name: &str, text: &str) -> Engine {
+    open_board(name, text, true)
+}
+
 fn open_board(name: &str, text: &str, with_project: bool) -> Engine {
     static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -813,6 +817,27 @@ fn add_zone_and_rule_area_take_the_zone_defaults_and_a_free_priority() {
 }
 
 #[test]
+fn add_zone_and_rule_area_take_the_settings_of_the_dialog_in_one_step() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
+    let mut engine = board("zone_settings", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
+    let settings = json!({ "name": "Shield", "net": "N2", "clearance": 300_000, "fill_mode": "hatched", "hatch_width": 400_000, "hatch_gap": 800_000, "locked": true });
+    engine.apply_batch(&[call("board.add_zone", json!({ "layer": "F.Cu", "points": square, "settings": settings }))]).unwrap();
+    let zone = engine.design().pcb().zones.last().unwrap().clone();
+    assert_eq!((zone.name.as_str(), engine.design().pcb().net_name(zone.net), zone.clearance, zone.fill_mode, zone.locked), ("Shield", "N2", 300_000, crate::pcb::zone::ZoneFillMode::HatchPattern, true));
+    engine.apply_batch(&[call("board.add_rule_area", json!({ "layer": "F.Cu", "points": square, "settings": { "keepout_vias": false, "keepout_zone_fills": true } }))]).unwrap();
+    let keepout = engine.design().pcb().zones.last().unwrap().clone();
+    assert!(keepout.is_rule_area && !keepout.do_not_allow_vias && keepout.do_not_allow_zone_fills && keepout.do_not_allow_tracks);
+    assert!(engine.apply_batch(&[call("board.add_zone", json!({ "layer": "F.Cu", "points": square, "settings": { "clearance": 99_000_000 } }))]).is_err());
+    let template = engine.zone_template(crate::pcb::layer::PcbLayerId(0), false).unwrap();
+    assert_eq!((template.clearance, template.is_rule_area, template.priority), (500_000, false, 1));
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn dimension_commands_take_the_board_defaults() {
     let mut engine = board("dimension", &footprint(""));
     let before = engine.design().render(DocId::Board);
@@ -1049,6 +1074,9 @@ fn move_exact_moves_then_turns_about_the_anchor() {
     };
     engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1)], "dx": 1_000_000, "angle": 90.0 }))]).unwrap();
     assert_eq!((line_start(&engine, 1), end(&engine, 1)), (V2::new(1_000_000, 0), V2::new(1_000_000, -2_000_000)));
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1)], "angle": 90.0, "anchor": "point", "anchor_x": 1_000_000, "anchor_y": 0 }))]).unwrap();
+    assert_eq!((line_start(&engine, 1), end(&engine, 1)), (V2::new(1_000_000, 1_000_000), V2::new(1_000_000, -1_000_000)), "a turn of 90 degrees about the local origin (1 mm, 0)");
     engine.undo().unwrap();
     engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1), line_id(2)], "angle": 180.0 }))]).unwrap();
     assert_eq!((line_start(&engine, 1), end(&engine, 2)), (V2::new(2_000_000, 4_000_000), V2::new(0, 0)));
@@ -1622,4 +1650,29 @@ fn cleanup_graphics_removes_null_and_duplicate_shapes_merges_rectangles_and_join
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before, "one undo step");
     assert!(engine.apply_batch(&[call("board.cleanup_graphics", json!({ "tolerance": -1 }))]).is_err());
+}
+
+#[test]
+fn group_properties_set_name_lock_link_and_members_and_refuse_a_cycle() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0), line(3, 0.0, 2.0, 8.0)].concat();
+    let mut engine = board("group-properties", &lines);
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    let inner = engine.design().pcb().groups[0].uuid.to_string();
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [inner, line_id(3)] }))]).unwrap();
+    let outer = engine.design().pcb().groups.iter().find(|group| group.members.len() == 2 && group.uuid.to_string() != inner).unwrap().uuid.to_string();
+    let refused = engine.apply_batch(&[call("board_group.set", json!({ "id": inner, "members": [outer] }))]);
+    assert!(refused.unwrap_err().error.to_string().contains("already contains the current group"));
+    let refused = engine.apply_batch(&[call("board_group.set", json!({ "id": inner, "members": [inner] }))]);
+    assert!(refused.unwrap_err().error.to_string().contains("cannot contain itself"));
+    engine.apply_batch(&[call("board_group.set", json!({ "id": inner, "name": "Block", "locked": true, "library_link": "Blocks:Power<1>", "members": [line_id(1)] }))]).unwrap();
+    let pcb = engine.design().pcb();
+    let group = pcb.groups.iter().find(|group| group.uuid.to_string() == inner).unwrap();
+    assert_eq!((group.name.as_str(), group.locked, group.lib_id.as_deref(), group.members.len()), ("Block", true, Some("Blocks:Power_1_"), 1));
+    let locked: Vec<bool> = pcb.drawings.iter().map(|drawing| matches!(drawing, Drawing::Shape(shape) if shape.locked)).collect();
+    assert_eq!(locked, vec![true, true, false], "the old members take the lock, the line left out keeps it");
+    engine.apply_batch(&[call("board_group.set", json!({ "id": inner, "library_link": "" }))]).unwrap();
+    assert_eq!(engine.design().pcb().groups.iter().find(|group| group.uuid.to_string() == inner).unwrap().lib_id, None);
+    engine.apply_batch(&[call("board_group.set", json!({ "id": outer, "members": [line_id(3), line_id(2)] }))]).unwrap();
+    let outer_group = engine.design().pcb().groups.iter().find(|group| group.uuid.to_string() == outer).unwrap();
+    assert_eq!(outer_group.members.len(), 2);
 }

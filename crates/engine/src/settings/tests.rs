@@ -318,16 +318,17 @@ fn layer_presets_read_and_write_as_param_layer_preset_3d() {
     let presets = LayerPresets3d::from_json(&file).expect("a list of presets reads");
     assert_eq!(presets.0.len(), 2);
     let blue = &presets.0[0];
-    assert_eq!(blue.colors.len(), LayerPreset3d::new("").colors.len() + 1);
+    assert_eq!(blue.colors.len(), 2);
     assert_eq!(blue.colors[&LAYER_3D_SOLDERMASK_TOP].to_css_string(), "rgb(26, 51, 204)");
     assert_eq!(blue.colors[&LAYER_3D_USER_3].to_css_string(), "rgba(0, 0, 0, 0.502)");
     assert!(blue.layers.test(LAYER_3D_BOARD));
-    assert_eq!(presets.0[1], LayerPreset3d::new("Defaults"));
+    assert!(presets.0[1].colors.is_empty());
+    assert_eq!(presets.0[1].layers, LayerPreset3d::new("Defaults").layers);
 
     let written = presets.to_json();
     assert_eq!(written[0]["layers"], serde_json::json!(["3d_axes", "board", "copper", "user_45"]));
-    assert_eq!(written[0]["colors"].as_array().map(Vec::len), Some(16));
-    assert_eq!(written[0]["colors"][0], serde_json::json!({ "layer": "background_bottom", "color": "rgb(102, 102, 128)" }));
+    assert_eq!(written[0]["colors"].as_array().map(Vec::len), Some(2));
+    assert_eq!(written[0]["colors"][0], serde_json::json!({ "layer": "soldermask_top", "color": "rgb(26, 51, 204)" }));
     let reread = LayerPresets3d::from_json(&written).expect("written presets read");
     assert_eq!(reread.to_json(), written);
 

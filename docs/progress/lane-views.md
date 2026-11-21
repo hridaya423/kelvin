@@ -118,6 +118,65 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-21 06:10, "Ledger order: render rows, symbol editor hidden pins and fields", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`.
+  Merged `dev` `bcd4c13b`. (1) Show Hidden Pins and Show Hidden Fields work in the symbol editor (keymap, menu check, command search, saved in the symbol editor settings, rebuild of the drawing). Test `hidden_pins_and_fields_leave_the_drawing_when_their_toggles_turn_off`. New scenes `symbol-hidden-shown` and `symbol-hidden-pins` (74LS280: the hidden NC pin 3 and the stacked hidden fields are gone when off). Snapshots judged by eye: `D:/kelvin/snaps/symbol-hidden/symbol-hidden-shown.png`, `symbol-hidden-pins.png`. (2) Ledger rows set to `done` with the gate numbers of today: `3D render to PNG or JPEG` and `kicad-cli pcb render` (render3d-compare 60 of 60, largest 3.0; -models 54 of 54, 0.9; -quality 27 of 27, 2.2; -presets 18 of 18, 0.1). The old "Open: --subst-models" was wrong: KiCad 10.0.8 has no such flag. (3) Rows `Schematic painter` and `3D model cache and loaders` keep `partial`; the note cells list each remainder with its reason or check.
+  Loop: `cargo te` 1,754 passed and 1 failed (`vcs::tests_savers::the_size_limit_keeps_the_newest_commits_and_the_tagged_ones`; it passes alone, 1 of 1; it is outside my scope; the failure appears under full-suite load); `cargo ti`, `cargo to ""` passed; `cargo test -p kelvin-app` 260 passed; `cargo xtask comments` 0; reference folder clean.
+- 2026-11-21 04:35, "While Moving and Anti-aliasing options", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`.
+  The four While Moving options and the Anti-aliasing mode of the Realtime Renderer page now act in the 3D view (`render_3d_opengl.rs` `redraw`, `canvas.rs`). Disabled gives one sample; 2x, 4x and 8x give four (wgpu guarantees 1 and 4; the 2x and 8x gap is in the ledger row). New scenes: `3d-aa-off` (aliased edges) and `3d-while-moving` (all four options on while a drag holds). Snapshots judged by eye: `D:/kelvin/snaps/prefs-3d/3d-aa-off.png`, `3d-while-moving.png`, compared with `3d-selected-model.png`. Loop: `cargo to ""` passed, `cargo test -p kelvin-app` 254 passed, `cargo xtask comments` 0; the engine did not change since the last `cargo te`.
+- 2026-11-21 03:45, "Rounds 47 and 48: Export 3D View dialog, selection scene, preset colours", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`.
+  Merged `dev` `50c6f507`. (1) `3d-export` now shows the Export 3D View dialog (port of `DIALOG_EXPORT_3D_IMAGE`) with its fields; the action waits for the first drawn frame. (2) `3d-selected-model` shows C2 tinted with the selection colour and `Selected  C2  220uF` in the status bar; `3d-hover-model` shows C1 tinted and `C1  100uF`. Earlier the scene picked the green LED, which the green selection colour hid; the scenes now name the reference they aim at. (3) The picker of Preferences opens at the right side inside the dialog; the swatch row, the chips and `Cancel` stay visible. (4) Found by the presets gate: kicad-cli renders a preset with only the colours that `3d_viewer.json` lists; the other layers are black. Kelvin now reads presets the same way. `render3d-compare-presets` colour difference 38.3 to 0.1 on 18 pictures; the gate now fails above 2.0.
+  Snapshots judged by eye (`D:/kelvin/snaps/prefs-3d/`): `3d-export-2.png`, `3d-hover-model.png`, `3d-selected-model.png`, `preferences-3d-swatch.png`.
+  Loop: `cargo te` 1,744 passed; `cargo ti` and `cargo to ""` passed; `cargo test -p kelvin-app` 254 passed; `cargo xtask render3d-compare-presets` 18 of 18; `cargo xtask comments` 0. Open: the ray traced view exports at the size of the view; the scene `3d-copy-image` is removed (headless clipboard run did not finish).
+- 2026-11-21 03:10, "Round 46: chips, picker inside the dialog, hover and selected scenes", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`.
+  Merged `dev` `02e6b790`. `Material properties` and `Anti-aliasing` now use the chip row of the other forms (`chip` in `shell/palette/form.rs`, wrapped row with `grow` and `min_w(0)` so long labels wrap). The colour picker is a centred modal scrim inside the Preferences dialog (`picker_overlay`), so it no longer covers `Cancel`.
+  New scenes in `crates/app/src/shell/mod.rs`: `3d-hover-model` (a model under the pointer, with its readout) and `3d-selected-model` (a model selected by click, pointer moved away, readout cleared). Both need a project argument, for example `kelvin-app D:/kelvin/ref/kicad/demos/pic_programmer/pic_programmer.kicad_pro --scene 3d-hover-model --snap OUT.png --size 1280x800 --at 40`. They use the scene-only hook `scene_aim` (`viewer3d/mod.rs`), which scans a 40 x 30 grid of pointer positions for the first footprint hit.
+  Snapshots judged by eye in `D:/kelvin/snaps/prefs-3d/`: `3d-hover-model.png`, `3d-selected-model.png`, `preferences-3d-general.png`, `preferences-3d-opengl.png`, `preferences-3d-swatch.png`, `preferences-mouse.png`.
+  Loop: `cargo te` 1,742 passed; `cargo test -p kelvin-app` 242 passed; `cargo ti` and `cargo to ""` passed; `cargo xtask comments` 0; reference folder clean.
+- 2026-11-21 02:00, "Export Image and Copy 3D image", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`.
+  Export Image writes the 3D view as PNG or JPEG through the save dialog; Copy puts the image on the clipboard. Loop:
+  `cargo test -p kelvin-app` 233 passed; `cargo to` all passed (render, cli); `cargo xtask comments` 0; reference folder clean.
+  Ledger: both rows `partial` (size dialog open; clipboard write not read back on this machine). Snapshot of the written file judged
+  by eye: `D:/kelvin/snaps/prefs-3d/export-test.png`. Fault found on the way: an export that ran before the first drawn frame
+  wrote a 1 x 1 picture; it now waits for the first frame.
+- 2026-11-21 01:20, "3D viewer option panels in Preferences", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag
+  `ok/views`. New pages `3D Viewer > General`, `Realtime Renderer`, `Raytracing Renderer` (all controls of the three KiCad
+  panels, colours through the colour picker, spin ranges as in KiCad). OK writes the changed paths to `3d_viewer.json`, applies
+  them to the live settings and rebuilds the open 3D view. Rotate-view actions use `camera.rotation_increment`. Loop:
+  `cargo test -p kelvin-app` 232 passed (one new test); `cargo ti` 100 passed; `cargo xtask comments` 0; reference folder
+  clean; engine and render unchanged since the previous report (`cargo te` 1,734, `cargo to` 302). Ledger: Raytracing options
+  `done`; General and Realtime options `partial` (stored, not yet read: Redraw while moving, Redraw speed, Anti-aliasing mode,
+  While Moving options). Snapshots judged: `D:/kelvin/snaps/prefs-3d/preferences-3d-*.png` (5 files). Fault found and fixed:
+  the colour picker opened behind the dialog. Known fault: the picker shows an opacity field that KiCad's panel does not.
+- 2026-11-21 00:15, "Answer to the missing cast shadow; ray tracer quality gate; hover and selection in the 3D view", model
+  `claude-sonnet-5-5`, branch `t3/resume-views-lane`. Answer (full text: `docs/progress/3d-viewer.md`, slice 3, item 7): the app's
+  ray tracer uses the viewer defaults (shadows, reflections, refractions, post-processing, procedural textures and
+  anti-aliasing on, floor off). The missing shadow is neither a setting nor an unported part. The gates ran at kicad-cli
+  quality `basic`, which switches those passes off, so no gate reached them. The new gate `cargo xtask render3d-compare-quality`
+  (quality `high`, pictures top, bottom and iso, nine boards) gives 27 of 27 pictures within 2 % coverage (0.00 to 0.13 %),
+  largest colour difference 2.2; the shadow, SSAO, reflection and texture code equals kicad-cli. The shadow is faint because
+  the default viewer lights the board from eleven lights at once; kicad-cli's picture of the same view has the same faint
+  shadow. Also fixed: the progress line `Rendering: Post processing shader`. Selection and hover: `IntersectBoardItem` is
+  ported (board-item tags on every 2D object by run starts, model triangles by footprint); in the OpenGL view the status bar
+  shows the item under the pointer, a click selects the footprint, hovered and selected models draw in the selection colour.
+  Snapshots judged by eye: `D:/kelvin/snaps/3d-raytrace/hover-pad.png`, `hover-model.png`, `hover-rv.png`, `pick-model.png`.
+  Ledger: `OpenGL renderer` and `Raytracing renderer` rows are `done`; `3D render to PNG or JPEG`, `pcb render`, the viewer
+  settings and the option panels stay `partial` or `not started` with their open items. Render time per `high` picture, debug
+  profile, models loading included: Kelvin 25 to 206 s, kicad-cli 5 to 33 s. Loop on the merged tree (`dev` `b78dff9c`):
+  `cargo te` 1,734 passed; `cargo ti` 100 passed (the first run failed once in `font_oracle`; two later runs passed; not
+  reproduced); `cargo to` 302 passed; `cargo test -p kelvin-app` 231 passed (the `State` size test passes); `cargo xtask
+  comments` 0; the KiCad reference folder is clean. Build directory 7.2 GB, drive C 50 GB free.
+- 2026-11-20 22:45, "Use raytracing in the app; gate numbers for the round 41 verdict", model `claude-sonnet-5-5`, branch
+  `t3/resume-views-lane`, tag `ok/views` (`dev` `c133b566` merged as `252b7f0c`). Before the merge: `cargo te` 1,693 passed;
+  `cargo ti` 100 passed; `cargo to` 284 passed; `cargo test -p kelvin-app` 215 passed; `cargo xtask comments` 0; the KiCad
+  reference folder is clean. On the merged tree (debug profile): `cargo xtask render3d-compare-models` 54 pictures, 54 within
+  2 % coverage (0.00 % on every picture), largest colour difference 0.9, 0 failed; `cargo xtask cli-jobs-compare "pcb render"`
+  13 of 13 equal. Render time of six pictures per board, kicad-cli against Kelvin (debug, models loading included):
+  ecc83-pp_v2 8.4 s / 29.4 s, ecc83-pp 6.7 / 33.7, video 17.3 / 121.9, backdrill 5.8 / 4.3, machining 23.8 / 5.2,
+  pic_programmer 6.8 / 16.4, kit-dev-coldfire 27.2 / 103.5, items 24.1 / 8.8, idf 5.4 / 5.5. The rule forbids release builds,
+  so Kelvin's figures are an upper bound. App: `Use raytracing` switches the 3D view to the ray tracer (scene, background
+  trace with quarter-size preview and cancel, picture through `Canvas3d::show_picture`); snapshots judged in
+  `D:/kelvin/snaps/3d-raytrace/`. Open: hover and click selection (needs a board-item tag on every 2D object, 96 call sites),
+  the raytracing options panel, the light configuration.
 - 2026-11-20 22:15, "Ray tracer open rows ported", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`
   at the commit "3d-viewer: ray tracer ports truncated cone, ..." (`dev` `544cf9f1` merged). Debug loop: `cargo te` 1,693
   passed; `cargo ti` 100 passed; `cargo to` 284 passed; `cargo xtask comments` 0; the KiCad reference folder is clean. Ported:
@@ -309,6 +368,8 @@ Newest first (rule 17 of `docs/briefs/lanes.md`).
   `17ac44e7`.
 
 ## For the orchestrator
+
+2026-11-21 06:10: remainders I cannot close in this lane. (1) IGES loader and the .emn path of the IDF plugin: the corpus (KiCad demos, qa data, the 3D model library) holds no .igs, .iges, .emn or .idf file, so no oracle and no test input exist; both stay in the ledger note with their checks. (2) The `te` failure `vcs::tests_savers::the_size_limit_keeps_the_newest_commits_and_the_tagged_ones` is a load-dependent failure of the folder removal retry (it passes alone): it belongs to the lane that owns `fs_retry`. (3) Hold on rule 21 is not needed: every gate of my scope passed.
 
 2026-11-20 20:40: ray tracer sub-slice 3 is written and committed (`502da31a`, and the `pcb render` wiring), but never compiled: your order of 20:22 forbids builds. Drive C shows 27 GB free at 20:27. I wait for your all-clear. First build steps after it: `cargo to raytracing` (fix compile errors), `cargo build --bin kelvin-app` is not needed for the CLI path, `cargo xtask render3d-compare-models` with a tolerance, then the full set and the tag. `pcb render` now calls the ray tracer; if it does not pass the gate I will keep the OpenGL path as the fallback in the same commit.
 

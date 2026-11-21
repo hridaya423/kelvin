@@ -16,7 +16,7 @@ use crate::libeval::dsn::DsnParseError;
 use crate::kiid::Kiid;
 use crate::libeval::layers::LayerSet;
 
-use crate::core::pcb_text::convert_cross_references_to_kiids;
+use crate::pcb::text_cross_refs::convert_cross_references_to_kiids;
 use crate::font::strings::{expand_text_vars, ExpandFlags};
 use super::super::board::Board;
 use super::super::design_settings::BoardDesignSettings;

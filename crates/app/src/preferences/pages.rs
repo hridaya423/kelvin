@@ -1,10 +1,12 @@
-// Port of KiCad 10.0.8 common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp and eeschema/dialogs/panel_eeschema_editing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
+// Port of KiCad 10.0.8 common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp, eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_sym_display_options.cpp, eeschema/dialogs/panel_sym_editing_options.cpp, 3d-viewer/dialogs/panel_3D_display_options.cpp, 3d-viewer/dialogs/panel_3D_opengl_options.cpp and 3d-viewer/dialogs/panel_3D_raytracing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum File {
     Common,
     Pcbnew,
     Eeschema,
+    SymbolEditor,
+    Viewer3d,
 }
 
 pub type Options = &'static [(i64, &'static str)];
@@ -15,7 +17,8 @@ pub enum Row {
     Inverted(&'static str, &'static str),
     Flag(&'static str, &'static str, i64),
     Pick(&'static str, &'static str, Options),
-    Number { label: &'static str, path: &'static str, unit: &'static str, scale: f64, whole: bool },
+    Number { label: &'static str, path: &'static str, unit: &'static str, scale: f64, whole: bool, range: Option<(f64, f64)> },
+    Swatch(&'static str, &'static str, [f64; 3]),
     Text(&'static str, &'static str),
 }
 
@@ -27,11 +30,19 @@ pub struct Page {
 }
 
 const fn whole(label: &'static str, path: &'static str, unit: &'static str) -> Row {
-    Row::Number { label, path, unit, scale: 1.0, whole: true }
+    Row::Number { label, path, unit, scale: 1.0, whole: true, range: None }
+}
+
+const fn ranged_whole(label: &'static str, path: &'static str, unit: &'static str, min: f64, max: f64) -> Row {
+    Row::Number { label, path, unit, scale: 1.0, whole: true, range: Some((min, max)) }
+}
+
+const fn ranged_real(label: &'static str, path: &'static str, unit: &'static str, min: f64, max: f64) -> Row {
+    Row::Number { label, path, unit, scale: 1.0, whole: false, range: Some((min, max)) }
 }
 
 const fn real(label: &'static str, path: &'static str, unit: &'static str, scale: f64) -> Row {
-    Row::Number { label, path, unit, scale, whole: false }
+    Row::Number { label, path, unit, scale, whole: false, range: None }
 }
 
 const MODIFIERS: Options = &[(0, "None"), (307, "Alt"), (308, "Ctrl"), (306, "Shift")];
@@ -176,19 +187,123 @@ static SCH_EDITING: [Row; 21] = [
     Row::Check("Never show Rescue Symbols tool", "system.never_show_rescue_dialog"),
 ];
 
-pub static PAGES: [Page; 5] = [
+static SYM_DISPLAY: [Row; 5] = [
+    Row::Group("Appearance"),
+    Row::Check("Show hidden pins", "show_hidden_lib_pins"),
+    Row::Check("Show hidden fields", "show_hidden_lib_fields"),
+    Row::Check("Show pin electrical type", "show_pin_electrical_type"),
+    Row::Check("Show pin alternate mode indicator icons", "show_pin_alt_icons"),
+];
+
+static SYM_EDITING: [Row; 11] = [
+    Row::Group("Defaults for New Objects"),
+    whole("Default line width", "defaults.line_width", "mils"),
+    whole("Default text size", "defaults.text_size", "mils"),
+    whole("Default pin length", "defaults.pin_length", "mils"),
+    whole("Default pin name size", "defaults.pin_name_size", "mils"),
+    whole("Default pin number size", "defaults.pin_num_size", "mils"),
+    Row::Group("Repeated Items"),
+    whole("Pin pitch", "repeat.pin_step", "mils"),
+    whole("Label increment", "repeat.label_delta", ""),
+    Row::Group("Editing"),
+    Row::Check("Drag pins along with edges of rectangle", "drag_pins_along_with_edges"),
+];
+
+static VIEWER3D_GENERAL: [Row; 10] = [
+    Row::Group("Render Options"),
+    Row::Check("Clip silkscreen at via annuli", "render.clip_silk_on_via_annulus"),
+    Row::Check("Clip silkscreen at solder mask edges", "render.subtract_mask_from_silk"),
+    Row::Check("Show filled areas in zones", "render.show_zones"),
+    Row::Check("Use bare copper color for unplated copper (slow)", "render.plated_and_bare_copper"),
+    Row::Pick("Material properties", "render.material_mode", &[(0, "Realistic"), (1, "Solid colors"), (2, "CAD colors")]),
+    Row::Group("Camera Options"),
+    ranged_real("Rotation increment", "camera.rotation_increment", "deg", 0.0, 359.0),
+    Row::Check("Redraw while moving", "camera.animation_enabled"),
+    ranged_whole("Redraw speed", "camera.moving_speed_multiplier", "", 1.0, 5.0),
+];
+
+static VIEWER3D_OPENGL: [Row; 11] = [
+    Row::Group("Rendering Options"),
+    Row::Check("Show model bounding boxes", "render.opengl_show_model_bbox"),
+    Row::Check("Show copper and tech layers thickness (slow)", "render.opengl_copper_thickness"),
+    Row::Check("Highlight items on rollover", "render.opengl_highlight_on_rollover"),
+    Row::Pick("Anti-aliasing", "render.opengl_AA_mode", &[(0, "Disabled"), (1, "2x"), (2, "4x"), (3, "8x")]),
+    Row::Swatch("Selection color", "render.opengl_selection_color", [0.0, 1.0, 0.0]),
+    Row::Group("While Moving"),
+    Row::Check("Disable anti-aliasing", "render.opengl_AA_disableOnMove"),
+    Row::Check("Disable thickness", "render.opengl_thickness_disableOnMove"),
+    Row::Check("Disable uVia holes", "render.opengl_vias_disableOnMove"),
+    Row::Check("Disable all plated holes", "render.opengl_holes_disableOnMove"),
+];
+
+const GREY: [f64; 3] = [0.5, 0.5, 0.5];
+
+static VIEWER3D_RAYTRACING: [Row; 45] = [
+    Row::Group("Rendering Options"),
+    Row::Check("Procedural textures (slow)", "render.raytrace_procedural_textures"),
+    Row::Check("Add floor (slow)", "render.raytrace_backfloor"),
+    Row::Check("Anti-aliasing (slow)", "render.raytrace_anti_aliasing"),
+    Row::Check("Screen space ambient occlusions and global illumination reflections (slow)", "render.raytrace_post_processing"),
+    Row::Group("Shadows, Reflections, Refractions"),
+    Row::Check("Shadows", "render.raytrace_shadows"),
+    ranged_whole("Shadows: number of samples", "render.raytrace_nrsamples_shadows", "", 1.0, 64.0),
+    real("Shadows: spread factor", "render.raytrace_spread_shadows", "%", 100.0),
+    Row::Check("Reflections", "render.raytrace_reflections"),
+    ranged_whole("Reflections: number of samples", "render.raytrace_nrsamples_reflections", "", 1.0, 32.0),
+    real("Reflections: spread factor", "render.raytrace_spread_reflections", "%", 100.0),
+    ranged_whole("Reflections: recursion level", "render.raytrace_recursivelevel_reflections", "", 1.0, 5.0),
+    Row::Check("Refractions", "render.raytrace_refractions"),
+    ranged_whole("Refractions: number of samples", "render.raytrace_nrsamples_refractions", "", 1.0, 5.0),
+    real("Refractions: spread factor", "render.raytrace_spread_refractions", "%", 100.0),
+    ranged_whole("Refractions: recursion level", "render.raytrace_recursivelevel_refractions", "", 1.0, 7.0),
+    Row::Group("Lights Configuration"),
+    Row::Swatch("Ambient camera light", "render.raytrace_lightColorCamera", GREY),
+    Row::Swatch("Top light", "render.raytrace_lightColorTop", GREY),
+    Row::Swatch("Bottom light", "render.raytrace_lightColorBottom", GREY),
+    Row::Swatch("Light 1", "render.raytrace_lightColor.0", GREY),
+    whole("Light 1 elevation", "render.raytrace_lightElevation.0", "deg"),
+    whole("Light 1 azimuth", "render.raytrace_lightAzimuth.0", "deg"),
+    Row::Swatch("Light 2", "render.raytrace_lightColor.1", GREY),
+    whole("Light 2 elevation", "render.raytrace_lightElevation.1", "deg"),
+    whole("Light 2 azimuth", "render.raytrace_lightAzimuth.1", "deg"),
+    Row::Swatch("Light 3", "render.raytrace_lightColor.2", GREY),
+    whole("Light 3 elevation", "render.raytrace_lightElevation.2", "deg"),
+    whole("Light 3 azimuth", "render.raytrace_lightAzimuth.2", "deg"),
+    Row::Swatch("Light 4", "render.raytrace_lightColor.3", GREY),
+    whole("Light 4 elevation", "render.raytrace_lightElevation.3", "deg"),
+    whole("Light 4 azimuth", "render.raytrace_lightAzimuth.3", "deg"),
+    Row::Swatch("Light 5", "render.raytrace_lightColor.4", GREY),
+    whole("Light 5 elevation", "render.raytrace_lightElevation.4", "deg"),
+    whole("Light 5 azimuth", "render.raytrace_lightAzimuth.4", "deg"),
+    Row::Swatch("Light 6", "render.raytrace_lightColor.5", GREY),
+    whole("Light 6 elevation", "render.raytrace_lightElevation.5", "deg"),
+    whole("Light 6 azimuth", "render.raytrace_lightAzimuth.5", "deg"),
+    Row::Swatch("Light 7", "render.raytrace_lightColor.6", GREY),
+    whole("Light 7 elevation", "render.raytrace_lightElevation.6", "deg"),
+    whole("Light 7 azimuth", "render.raytrace_lightAzimuth.6", "deg"),
+    Row::Swatch("Light 8", "render.raytrace_lightColor.7", GREY),
+    whole("Light 8 elevation", "render.raytrace_lightElevation.7", "deg"),
+    whole("Light 8 azimuth", "render.raytrace_lightAzimuth.7", "deg"),
+];
+
+pub static PAGES: [Page; 10] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
-    Page { group: "PCB Editor", title: "Editing Options", file: File::Pcbnew, rows: &PCB_EDITING },
+    Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
+    Page { group: "Symbol Editor", title: "Editing Options", file: File::SymbolEditor, rows: &SYM_EDITING },
     Page { group: "Schematic Editor", title: "Display Options", file: File::Eeschema, rows: &SCH_DISPLAY },
     Page { group: "Schematic Editor", title: "Editing Options", file: File::Eeschema, rows: &SCH_EDITING },
+    Page { group: "PCB Editor", title: "Editing Options", file: File::Pcbnew, rows: &PCB_EDITING },
+    Page { group: "3D Viewer", title: "General", file: File::Viewer3d, rows: &VIEWER3D_GENERAL },
+    Page { group: "3D Viewer", title: "Realtime Renderer", file: File::Viewer3d, rows: &VIEWER3D_OPENGL },
+    Page { group: "3D Viewer", title: "Raytracing Renderer", file: File::Viewer3d, rows: &VIEWER3D_RAYTRACING },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
             Row::Group(_) => None,
-            Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Text(label, _) => Some(label),
+            Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),
         }
     }

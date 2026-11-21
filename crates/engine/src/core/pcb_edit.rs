@@ -411,8 +411,10 @@ pub(super) const MOVE_EXACT: CommandDef = CommandDef {
         ArgDef::new("dx", ArgKind::Integer, "The offset to the right, in nanometres.").default("0"),
         ArgDef::new("dy", ArgKind::Integer, "The offset down, in nanometres.").default("0"),
         ArgDef::new("angle", ArgKind::Number, "The turn in degrees, counterclockwise on screen.").default("0"),
-        ArgDef::new("anchor", ArgKind::Text, "What each item turns about: item, selection_center or aux_origin.")
-            .values(&["item", "selection_center", "aux_origin"]),
+        ArgDef::new("anchor", ArgKind::Text, "What each item turns about: item, selection_center, aux_origin or point (anchor_x and anchor_y, the local coordinates origin).")
+            .values(&["item", "selection_center", "aux_origin", "point"]),
+        ArgDef::new("anchor_x", ArgKind::Integer, "The x of the point that anchor point turns about, in nanometres.").default("0"),
+        ArgDef::new("anchor_y", ArgKind::Integer, "The y of the point that anchor point turns about, in nanometres.").default("0"),
     ],
     kicad_actions: &["pcbnew.InteractiveEdit.moveExact"],
     run: item_move_exact,
@@ -464,6 +466,7 @@ fn item_move_exact(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     }
     let centre = match anchor {
         "selection_center" if !ids.is_empty() => selection_center(commit, &ids)? + translation,
+        "point" => commit.design().offset(DocId::Board, args.int("anchor_x"), args.int("anchor_y"))? + translation,
         _ => commit.design().pcb().design.aux_origin,
     };
     let max_error = commit.design().pcb().design.max_error;

@@ -26,6 +26,7 @@ mod pcb_property;
 mod pcb_select;
 mod pcb_select_point;
 mod pcb_corner;
+mod pcb_embedded;
 mod pcb_origin;
 mod pcb_snap;
 mod pcb_inspect;
@@ -41,6 +42,7 @@ mod pcb_swap;
 mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
+mod pcb_find;
 mod pcb_net_query;
 mod pcb_create;
 mod pcb_dimension;
@@ -54,6 +56,7 @@ pub mod pcb_import_graphics;
 mod pcb_global_delete;
 mod pcb_global_edit;
 mod pcb_global_tracks;
+mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
 mod pcb_footprint_properties;
 mod pcb_zone_edit;
@@ -62,15 +65,19 @@ pub(crate) mod pcb_text;
 mod pcb_track;
 mod pcb_point;
 mod pcb_table_create;
+mod pcb_table_edit;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_cleanup_graphics;
 mod pcb_cleanup_tracks;
+mod pcb_associations;
+mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
 mod pcb_zone_tools;
+mod pcb_autoroute;
 pub mod pcb_item;
 mod pcb_generators;
 mod pcb_route;
@@ -88,6 +95,7 @@ pub mod sch_bus;
 pub mod sch_change_symbols;
 pub mod sch_clipboard;
 pub mod sch_connection;
+pub mod sch_netclass_assign;
 pub mod sch_copy_text;
 pub mod sch_create;
 pub mod sch_cvpcb;
@@ -146,6 +154,10 @@ mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
 mod pcb_position_relative_tests;
 #[cfg(test)]
+mod pcb_find_tests;
+#[cfg(test)]
+mod pcb_reannotate_tests;
+#[cfg(test)]
 mod pcb_select_point_tests;
 #[cfg(test)]
 mod pcb_corner_tests;
@@ -157,6 +169,8 @@ mod pcb_barcode_tests;
 mod pcb_image_tests;
 #[cfg(test)]
 mod pcb_import_graphics_tests;
+#[cfg(test)]
+mod pcb_table_edit_tests;
 #[cfg(test)]
 mod pcb_inspect_tests;
 #[cfg(test)]
@@ -642,9 +656,7 @@ impl Engine {
     pub fn route_step(&mut self, name: &str, args: &Value) -> Result<RouteStep, CommandError> {
         let def = find_route_step(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         let args = Args::parse(def.args, args)?;
-        if self.route.tool.is_none() {
-            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
-        }
+        self.route_tool()?;
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         let note = (def.run)(tool, self.design.pcb(), &args)?;
         let status = tool.status();
@@ -661,6 +673,30 @@ impl Engine {
             end: [status.end.x, status.end.y],
             note,
         })
+    }
+
+    fn route_tool(&mut self) -> Result<&mut crate::router::router_tool::RouterTool, CommandError> {
+        if self.route.tool.is_none() {
+            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
+        }
+        let tool = self.route.tool.as_mut().expect("the tool was made above");
+        if let Some(settings) = self.route.settings.take() {
+            tool.change_settings(|current| *current = settings);
+        }
+        Ok(tool)
+    }
+
+    pub fn route_settings(&mut self) -> Result<serde_json::Value, CommandError> {
+        Ok(route_steps::settings_json(self.route_tool()?))
+    }
+
+    pub fn tuning_defaults(&self, mode: &str) -> serde_json::Value {
+        let mode = match mode {
+            "diff_pair" => crate::pcb::generator::TuningMode::DiffPair,
+            "diff_pair_skew" => crate::pcb::generator::TuningMode::DiffPairSkew,
+            _ => crate::pcb::generator::TuningMode::Single,
+        };
+        crate::router::pcb_tuning_pattern::defaults_json(self.project.as_ref().map(|project| &project.file), mode)
     }
 
     pub fn route_layer_pairs(&self) -> crate::project::layer_pairs::LayerPairSettings {
@@ -689,6 +725,11 @@ impl Engine {
 
     pub fn chosen_via_size(&self) -> Option<(i32, i32)> {
         self.route_sizes().chosen_via_size().filter(|size| size.drill > 0 && size.diameter > size.drill).map(|size| (size.diameter, size.drill))
+    }
+
+    pub fn zone_template(&self, layer: crate::pcb::layer::PcbLayerId, rule_area: bool) -> Option<crate::pcb::zone::Zone> {
+        let board = self.design.board.as_ref().map(|(_, board)| board)?;
+        Some(pcb_zone_create::zone_template(self.project.as_ref(), board, layer, rule_area))
     }
 
     pub fn via_zone_nets(&self, at: crate::geom::V2) -> Vec<String> {

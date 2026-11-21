@@ -39,7 +39,9 @@ use super::pns_tool_base::ToolBase;
 
 mod create;
 
-pub use create::place;
+pub use create::defaults_json;
+
+pub use create::{place, PlaceOptions};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternChange {
@@ -389,21 +391,31 @@ impl PcbTuningPattern {
         };
 
         if !found {
+            if self.tuning_mode != TuningMode::DiffPairSkew {
+                if let Some(enabled) = iface.tuning_profile_time_domain(net) {
+                    self.settings.is_time_domain = enabled;
+                }
+            }
             return Ok(());
-        }
-        if constraint.is_time_domain {
-            return Err("its length constraint is in the time domain, which the port does not tune".into());
         }
 
         let none = MinOptMax::default();
         if self.tuning_mode == TuningMode::DiffPairSkew {
-            self.settings.set_target_skew_delay_constraint(&none);
-            self.settings.set_target_skew_constraint(&constraint.value);
+            if constraint.is_time_domain {
+                self.settings.set_target_skew_delay_constraint(&constraint.value);
+                self.settings.set_target_skew_constraint(&none);
+            } else {
+                self.settings.set_target_skew_delay_constraint(&none);
+                self.settings.set_target_skew_constraint(&constraint.value);
+            }
+        } else if constraint.is_time_domain {
+            self.settings.set_target_length_delay_constraint(&constraint.value);
+            self.settings.set_target_length_constraint(&none);
         } else {
             self.settings.set_target_length_delay_constraint(&none);
             self.settings.set_target_length_constraint(&constraint.value);
         }
-        self.settings.is_time_domain = false;
+        self.settings.is_time_domain = constraint.is_time_domain;
         Ok(())
     }
 

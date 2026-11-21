@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/pin_numbers.cpp (PIN_NUMBERS::getNextSymbol and PIN_NUMBERS::Compare).
+// Port of KiCad 10.0.8 common/pin_numbers.cpp (PIN_NUMBERS::getNextSymbol, Compare, GetSummary, GetDuplicates) and common/pin_numbers.h (insert).
 
 fn next_symbol(chars: &[char], cursor: &mut usize) -> String {
     let Some(&first) = chars.get(*cursor) else { return String::new() };
@@ -57,9 +57,62 @@ pub fn compare(lhs: &str, rhs: &str) -> i32 {
     }
 }
 
+#[derive(Debug, Default)]
+pub struct PinNumbers {
+    pins: Vec<String>,
+    duplicate_pins: std::collections::BTreeSet<String>,
+}
+
+impl PinNumbers {
+    pub fn insert(&mut self, number: &str) {
+        match self.pins.binary_search_by(|known| compare(known, number).cmp(&0)) {
+            Ok(_) => {
+                self.duplicate_pins.insert(number.to_string());
+            }
+            Err(at) => self.pins.insert(at, number.to_string()),
+        }
+    }
+
+    pub fn get_summary(&self) -> String {
+        let mut summary = String::new();
+        let mut at = 0;
+        while at < self.pins.len() {
+            let begin_of_range = at;
+            while at + 1 < self.pins.len() && compare(&self.pins[at], &self.pins[at + 1]) == -1 {
+                at += 1;
+            }
+            summary.push_str(&self.pins[begin_of_range]);
+            if begin_of_range != at {
+                summary.push('-');
+                summary.push_str(&self.pins[at]);
+            }
+            at += 1;
+            if at < self.pins.len() {
+                summary.push(',');
+            }
+        }
+        summary
+    }
+
+    pub fn get_duplicates(&self) -> String {
+        if self.duplicate_pins.is_empty() { "none".to_string() } else { self.duplicate_pins.iter().cloned().collect::<Vec<_>>().join(",") }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::compare;
+    use super::{PinNumbers, compare};
+
+    #[test]
+    fn the_summary_joins_adjacent_numbers_into_ranges_and_the_duplicates_list_repeats() {
+        let mut numbers = PinNumbers::default();
+        for number in ["5", "1", "A2", "3", "2", "A1", "3", "10", "1v8", "1v8"] {
+            numbers.insert(number);
+        }
+        assert_eq!(numbers.get_summary(), "1,1v8,2-3,5,10,A1-A2");
+        assert_eq!(numbers.get_duplicates(), "1v8,3");
+        assert_eq!(PinNumbers::default().get_duplicates(), "none");
+    }
 
     #[test]
     fn compare_gives_the_results_of_kicads_qa_cases() {

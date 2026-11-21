@@ -787,6 +787,8 @@ fn checked(s: &State, action: Action) -> Option<bool> {
         Action::ToggleLayers => Some(s.ui.layers_open),
         Action::ToggleHierarchy => Some(s.ui.hierarchy_open),
         Action::ToggleDesignBlocks => Some(s.design_blocks.is_some()),
+        Action::SymbolShowHiddenPins => Some(s.ui.symbol_editor.show_hidden_lib_pins),
+        Action::SymbolShowHiddenFields => Some(s.ui.symbol_editor.show_hidden_lib_fields),
         Action::SymbolShowElectricalTypes => Some(!s.symbol_editor.hide_electrical_types),
         Action::SymbolShowPinNumbers => Some(s.symbol_editor.pin_numbers_forced),
         Action::SymbolSyncedPins => Some(s.synced_pins_on()),

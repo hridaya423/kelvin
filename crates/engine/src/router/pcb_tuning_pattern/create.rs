@@ -64,6 +64,18 @@ fn meander_defaults(project: Option<&ProjectFile>, mode: TuningMode) -> MeanderS
     }
 }
 
+pub fn defaults_json(project: Option<&ProjectFile>, mode: TuningMode) -> Value {
+    let settings = meander_defaults(project, mode);
+    serde_json::json!({
+        "min_amplitude": settings.min_amplitude,
+        "max_amplitude": settings.max_amplitude,
+        "spacing": settings.spacing,
+        "corner_style": if settings.corner_style == MeanderStyle::Chamfer { "chamfer" } else { "round" },
+        "corner_radius_percentage": settings.corner_radius_percentage,
+        "single_sided": settings.single_sided,
+    })
+}
+
 fn init_base_line(router: &Router<'_>, pns_layer: i32, board: &Board, start: &mut V2, end: &mut V2, net: i32) -> Option<ShapeLineChain> {
     *start = snap_to_nearest_track(*start, board, Some(net)).0;
     *end = snap_to_nearest_track(*end, board, Some(net)).0;
@@ -148,6 +160,24 @@ impl PcbTuningPattern {
     }
 }
 
+#[derive(Default)]
+pub struct PlaceOptions {
+    pub spacing_steps: i32,
+    pub amplitude_steps: i32,
+    pub min_amplitude: Option<i32>,
+    pub max_amplitude: Option<i32>,
+    pub spacing: Option<i32>,
+    pub rounded: Option<bool>,
+    pub corner_radius_percentage: Option<i32>,
+    pub single_sided: Option<bool>,
+    pub override_custom_rules: Option<bool>,
+    pub target_length: Option<i64>,
+    pub time_domain: Option<bool>,
+    pub target_delay: Option<i64>,
+    pub target_skew: Option<i32>,
+    pub target_skew_delay: Option<i32>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn place(
     board: &Board,
@@ -158,8 +188,33 @@ pub fn place(
     mode: TuningMode,
     at: V2,
     to: V2,
+    options: &PlaceOptions,
 ) -> Result<Regenerated, String> {
+    let (spacing_steps, amplitude_steps) = (options.spacing_steps, options.amplitude_steps);
     let mut pattern = PcbTuningPattern::create_new(project, track, mode);
+    let settings = &mut pattern.settings;
+    settings.min_amplitude = options.min_amplitude.unwrap_or(settings.min_amplitude);
+    settings.max_amplitude = options.max_amplitude.unwrap_or(settings.max_amplitude);
+    settings.spacing = options.spacing.unwrap_or(settings.spacing);
+    settings.corner_radius_percentage = options.corner_radius_percentage.unwrap_or(settings.corner_radius_percentage);
+    settings.single_sided = options.single_sided.unwrap_or(settings.single_sided);
+    settings.override_custom_rules = options.override_custom_rules.unwrap_or(settings.override_custom_rules);
+    if let Some(rounded) = options.rounded {
+        settings.corner_style = if rounded { MeanderStyle::Round } else { MeanderStyle::Chamfer };
+    }
+    if let Some(target) = options.target_length {
+        settings.set_target_length(target);
+    }
+    settings.is_time_domain = options.time_domain.unwrap_or(settings.is_time_domain);
+    if let Some(target) = options.target_delay {
+        settings.set_target_length_delay(target);
+    }
+    if let Some(target) = options.target_skew {
+        settings.set_target_skew(target);
+    }
+    if let Some(target) = options.target_skew_delay {
+        settings.set_target_skew_delay(target);
+    }
 
     let mut closest = V2::ZERO;
     if track.effective_shape(UNDEFINED_LAYER, board).as_ref().collide_point(at, i32::MAX / 2, None, Some(&mut closest)) {
@@ -184,6 +239,20 @@ pub fn place(
                 pattern.edit_start(board, iface, router)?;
                 pattern.update(board, iface, router);
             }
+        }
+
+        for (steps, spacing) in [(spacing_steps, true), (amplitude_steps, false)] {
+            for _ in 0..steps.abs() {
+                if spacing {
+                    router.spacing_step(steps.signum());
+                } else {
+                    router.amplitude_step(steps.signum());
+                }
+            }
+        }
+        if let Some(settings) = router.placer().and_then(|placer| placer.meander_settings()).filter(|_| spacing_steps != 0 || amplitude_steps != 0) {
+            pattern.settings.spacing = settings.spacing;
+            pattern.settings.max_amplitude = settings.max_amplitude;
         }
 
         iface.clear_generator_changes();

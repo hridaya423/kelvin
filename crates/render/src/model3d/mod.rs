@@ -72,8 +72,11 @@ pub struct Headless3d {
 
 impl Headless3d {
     pub fn new(scene: &OpenglScene, size: (u32, u32)) -> Headless3d {
+        Headless3d::from_lists(SceneLists::new(scene), size)
+    }
+
+    pub fn from_lists(lists: SceneLists, size: (u32, u32)) -> Headless3d {
         let (device, queue) = crate::headless::headless_device();
-        let lists = SceneLists::new(scene);
         let mut renderer = Renderer3d::new(&device, &queue, TARGET_FORMAT, SAMPLE_COUNT);
         renderer.upload(&device, &queue, &lists);
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
@@ -84,11 +87,15 @@ impl Headless3d {
     }
 
     pub fn draw_frame(&mut self, adapter: &BoardAdapter, camera: &TrackBall) {
-        let frame = redraw(adapter, &self.lists, &mut self.state, camera, None);
+        self.draw_frame_highlighted(adapter, camera, &[]);
+    }
+
+    pub fn draw_frame_highlighted(&mut self, adapter: &BoardAdapter, camera: &TrackBall, highlighted: &[usize]) {
+        let frame = redraw(adapter, &self.lists, &mut self.state, camera, None, highlighted, false);
         self.renderer.prepare(&self.device, &self.queue, &frame);
         let target_view = self.target.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("model3d") });
-        encode_frame(&self.renderer, &frame, &mut encoder, &self.multisampled, &self.depth, &target_view);
+        encode_frame(&self.renderer, &frame, &mut encoder, Some(&self.multisampled), &self.depth, &target_view);
         self.queue.submit([encoder.finish()]);
         self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the 3D frame");
     }

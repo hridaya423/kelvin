@@ -183,3 +183,30 @@ fn an_operating_point_run_puts_the_values_on_the_schematic_until_the_simulator_c
     assert!(s.sheets.as_ref().unwrap().op_values.is_empty());
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn mark_sim_exclusions_is_a_checked_toggle_of_the_schematic_view() {
+    use super::keymap::Action;
+    let mut s = State::blank();
+    let before = s.checked(Action::SchMarkSimExclusions).unwrap();
+    assert!(s.toggle_appearance(Action::SchMarkSimExclusions));
+    assert_eq!(s.checked(Action::SchMarkSimExclusions), Some(!before));
+}
+
+#[test]
+fn legend_dotted_and_dark_plot_flip_the_look_of_the_plot() {
+    use crate::simulator::Panel;
+    let Some((directory, mut s)) = demo_copy("look") else { return };
+    s.open_simulator();
+    let before = sim(&mut s).shown_look();
+    for panel in [Panel::Legend, Panel::Dotted, Panel::Dark] {
+        s.simulator_flip(panel);
+    }
+    let flipped = sim(&mut s).shown_look();
+    assert_eq!((flipped.legend, flipped.dotted, flipped.dark), (!before.legend, !before.dotted, !before.dark));
+    for panel in [Panel::Legend, Panel::Dotted, Panel::Dark] {
+        s.simulator_flip(panel);
+    }
+    assert_eq!(sim(&mut s).shown_look(), before);
+    let _ = std::fs::remove_dir_all(&directory);
+}

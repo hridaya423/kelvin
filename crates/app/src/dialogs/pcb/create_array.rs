@@ -5,7 +5,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
 use crate::shell::palette::form::Form;
 
 const GRID: &str = "Grid Array Size";
@@ -53,6 +53,11 @@ static CONTROLS: [Control; 20] = [
         .help(CONFLICT),
 ];
 
+static BUTTONS: [Button; 2] = [
+    Button { label: "Select Point...", press: |s| s.start_pick(false, "centre_x", "centre_y", None) },
+    Button { label: "Select Item...", press: |s| s.start_pick(true, "centre_x", "centre_y", None) },
+];
+
 pub static CREATE_ARRAY: Dialog = Dialog {
     report: "",
     idle: "",
@@ -66,7 +71,7 @@ pub static CREATE_ARRAY: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "OK",
-    buttons: &[],
+    buttons: &BUTTONS,
     default: None,
     modeless: false,
     selection: true,

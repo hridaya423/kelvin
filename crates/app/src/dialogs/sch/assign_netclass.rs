@@ -1,0 +1,120 @@
+// Port of KiCad 10.0.8 common/dialogs/dialog_assign_netclass_base.cpp as SCH_EDITOR_CONTROL::AssignNetclass
+// (eeschema/tools/sch_editor_control.cpp) shows it.
+
+use std::collections::HashSet;
+
+use kelvin_engine::core::{ArgDef, ArgKind, Call, DocId};
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::connectivity::netclass::Matcher;
+use kelvin_engine::sch::screen::SchItem;
+use serde_json::{Value, json};
+
+use super::text;
+use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key};
+use crate::shell::{State, View};
+use crate::shell::palette::form::{self, Form};
+
+static CONTROLS: [Control; 2] = [
+    Control::new(ArgDef::new("pattern", ArgKind::Text, "").required(), "Pattern", "")
+        .help("Note: complete netclass assignments can be edited in Schematic Setup > Project."),
+    Control::new(ArgDef::new("netclass", ArgKind::Text, "").required(), "Net class", ""),
+];
+
+pub static ASSIGN_NETCLASS: Dialog = Dialog {
+    report: "Currently matching nets",
+    idle: "No net matches the pattern.",
+    title: "Assign Netclass",
+    command: "netclass.assign",
+    controls: &CONTROLS,
+    args,
+    renamed: &[("patterns", "pattern")],
+    shown: |_, _| true,
+    changed,
+    key: title_key,
+    check: no_check,
+    apply: "OK",
+    buttons: &[],
+    default: None,
+    modeless: false,
+    selection: true,
+    load,
+    closed: no_close,
+};
+
+fn args(values: &Values, _: &Form) -> Values {
+    let mut args = Values::new();
+    args.insert("patterns".into(), json!([text(values, "pattern")]));
+    args.insert("netclass".into(), json!(text(values, "netclass")));
+    args
+}
+
+fn query_args(form: &Form) -> Value {
+    let mut args = json!({ "ids": form.ids });
+    if let Some(page) = &form.page {
+        args["page"] = json!(page);
+    }
+    args
+}
+
+pub fn open(s: &mut State) {
+    let ids: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
+    if ids.is_empty() {
+        s.toast(ASSIGN_NETCLASS.title, "No nets selected.", false);
+        return;
+    }
+    let mut args = json!({ "ids": ids });
+    if let Some(page) = form::sheet_of(s).1 {
+        args["page"] = json!(page);
+    }
+    match s.engine.as_ref().map(|engine| engine.query("schematic.netclass_assignment", &args)) {
+        Some(Err(error)) => s.toast(ASSIGN_NETCLASS.title, error.to_string(), false),
+        Some(Ok(_)) => crate::dialogs::open(s, &ASSIGN_NETCLASS),
+        None => {}
+    }
+}
+
+fn load(s: &State, form: &mut Form) {
+    let Some(answer) = s.engine.as_ref().and_then(|engine| engine.query("schematic.netclass_assignment", &query_args(form)).ok()) else { return };
+    let names = |key: &str| -> Vec<String> { answer[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() };
+    let classes = names("netclasses");
+    if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == "netclass") {
+        field.set_choices(&classes, (!classes.is_empty()).then(|| classes.len().min(2) - 1));
+    }
+    form.fill("pattern", answer["pattern"].as_str().unwrap_or_default());
+    form.pool = names("candidates");
+    changed(form, "pattern");
+}
+
+fn changed(form: &mut Form, name: &str) {
+    if name != "pattern" {
+        return;
+    }
+    let values = form.values();
+    let pattern = text(&values, "pattern");
+    form.messages = match pattern.is_empty() {
+        true => Vec::new(),
+        false => {
+            let matcher = Matcher::new(pattern);
+            form.pool.iter().filter(|net| matcher.starts_with(net, &net.chars().collect::<Vec<_>>())).map(|net| ("info".to_owned(), net.clone())).collect()
+        }
+    };
+}
+
+pub fn first_label_on_sheet(s: &State) -> Option<Kiid> {
+    let shown: HashSet<Kiid> = s.sheets.as_ref()?.items.iter().map(|item| item.uuid).collect();
+    let design = s.engine.as_ref()?.design();
+    design.documents().into_iter().filter(|doc| matches!(doc, DocId::Screen(_))).flat_map(|doc| design.screen(doc).items.iter()).find_map(|item| match item {
+        SchItem::Label(label) if shown.contains(&label.uuid) => Some(label.uuid),
+        _ => None,
+    })
+}
+
+pub fn scene(s: &mut State) {
+    s.set_view(View::Schematic);
+    let classes = json!({ "classes": [{ "name": "Default" }, { "name": "Power" }, { "name": "Signal" }], "patterns": [] });
+    if let Some(engine) = s.engine.as_mut() {
+        let _ = engine.apply_batch(&[Call { command: "net_classes.set".into(), args: classes }]);
+    }
+    s.selected = first_label_on_sheet(s).into_iter().collect();
+    open(s);
+}

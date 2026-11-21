@@ -14,10 +14,15 @@ mod pair_card;
 mod via_card;
 mod via_net_card;
 mod size_card;
-mod zone_card;
+pub mod zone_settings;
 mod edit;
 mod filter;
 mod grid;
+mod meander;
+mod footprint_place;
+pub mod pad_tool;
+mod pair_fixture;
+mod pick;
 mod measure;
 mod probe;
 mod route;
@@ -31,7 +36,7 @@ use kelvin_app::canvas::Canvas;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::Handle;
-use rune::{Drag, El, KeyEvent, Phase, PointerEvent, Tx};
+use rune::{Drag, El, KeyEvent, Mods, Phase, PointerEvent, Tx};
 
 use super::keymap::Action;
 use super::{BOARD, FOOTPRINT, State, View};
@@ -83,7 +88,11 @@ pub enum Active {
     Measure(measure::Measure),
     Move(edit::Move),
     Route(route::Route),
+    Meander(meander::Meander),
+    Pad(pad_tool::PadTool),
+    PlaceFootprint(footprint_place::PlaceFootprint),
     Draw(draw::Draw),
+    Pick(Box<pick::Pick>),
     Probe,
     Tune,
 }
@@ -98,6 +107,7 @@ pub struct Tools {
     via_nets: Option<via_net_card::ViaNets>,
     pub select: select::Select,
     router_mode: route::Mode,
+    tuning: Option<Box<serde_json::Value>>,
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
 }
@@ -140,7 +150,11 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
+        Some(Active::Meander(_)) => meander::primary(s, d, tx.mods()),
+        Some(Active::Pad(_)) => pad_tool::primary(s, d, tx.mods()),
+        Some(Active::PlaceFootprint(_)) => footprint_place::primary(s, d),
         Some(Active::Draw(_)) => draw::primary(s, d, tx),
+        Some(Active::Pick(_)) => pick::primary(s, d, tx.mods()),
         Some(Active::Probe) => probe::primary(s, d, false),
         Some(Active::Tune) => probe::primary(s, d, true),
         None => select::primary(s, d, tx),
@@ -170,8 +184,10 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Measure(_)) => measure::moved(s, point, tx.mods()),
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
+        Some(Active::Meander(_)) => meander::moved(s, point, tx.mods()),
+        Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
-        Some(Active::Probe | Active::Tune) => false,
+        Some(Active::Pick(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -191,7 +207,10 @@ pub fn cancel(s: &mut State) {
         Some(Active::Measure(m)) if m.measuring() => m.cancel(),
         Some(Active::Move(_)) => edit::cancel(s),
         Some(Active::Route(_)) => route::cancel(s),
+        Some(Active::Meander(_)) => meander::cancel(s),
+        Some(Active::Pad(_)) => pad_tool::cancel(s),
         Some(Active::Draw(_)) => draw::cancel(s),
+        Some(Active::Pick(_)) => pick::cancel(s),
         Some(_) => s.tools.active = None,
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None if s.sheets.as_ref().is_some_and(|x| x.entered.is_some()) => s.leave_group(false),
@@ -241,6 +260,18 @@ pub fn tuning(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Tune))
 }
 
+#[cfg(test)]
+pub fn pick_click(s: &mut State, at: V2) {
+    let point = screen(s, at);
+    pick::click(s, point, Mods::default());
+}
+
+pub use pick::pointer_snapped;
+
+pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
+    pick::start(s, item, x, y, then);
+}
+
 pub fn start_probe(s: &mut State) {
     probe::start(s, Active::Probe);
 }
@@ -259,8 +290,17 @@ pub fn start_move(s: &mut State) {
     }
 }
 
+pub fn start_move_at_origin(s: &mut State) {
+    start_move(s);
+    edit::carry_by_origin(s);
+}
+
 pub fn start_symbol_draw(s: &mut State, kind: SymbolDrawKind) {
     symbol_draw::start(s, kind);
+}
+
+pub fn finish_symbol_draw(s: &mut State, tx: &mut Tx) {
+    symbol_draw::finish(s, tx);
 }
 
 pub fn symbol_draw_scene(s: &mut State, kind: SymbolDrawKind, points: &[(i32, i32)], cursor: (i32, i32)) {
@@ -365,6 +405,14 @@ pub fn selection_tool(s: &mut State) {
     s.tools.active = None;
 }
 
+pub fn place_tuning_patterns(s: &mut State, count: usize) {
+    meander::place_patterns(s, count);
+}
+
+pub fn tune_scene(s: &mut State, state: &str) {
+    meander::scene(s, state);
+}
+
 pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
 }
@@ -453,6 +501,7 @@ pub fn board_tool(s: &State) -> Option<Action> {
     match &s.tools.active {
         Some(Active::Draw(d)) => Some(d.kind().action()),
         Some(Active::Measure(_)) => Some(Action::Measure),
+        Some(Active::Route(r)) if !r.dragging() && r.diff_pair() => Some(Action::RouteDiffPair),
         Some(Active::Route(r)) if !r.dragging() => Some(Action::RouteSingleTrack),
         _ => None,
     }
@@ -462,8 +511,60 @@ pub fn breakable_track(s: &State) -> bool {
     route::breakable(s)
 }
 
+pub fn steppable_selection(s: &State) -> bool {
+    route::steppable(s).is_some()
+}
+
+pub fn pad_scene(s: &mut State, state: &str) {
+    pad_tool::scene(s, state);
+}
+
+pub fn pad_action(s: &mut State, a: Action) -> bool {
+    pad_tool::action(s, a)
+}
+
+pub fn entered_pad(s: &State) -> Option<Kiid> {
+    pad_tool::entered_pad(s)
+}
+
+pub fn editable_pad(s: &State) -> Option<Kiid> {
+    pad_tool::editable_pad(s)
+}
+
+pub fn pair_dimensions_scene(s: &mut State) {
+    route::pair_dimensions_scene(s);
+}
+
+pub fn route_settings_scene(s: &mut State, mode: &str) {
+    route::settings_scene(s, mode);
+}
+
+pub fn tuning_settings_settled(s: &mut State, settings: serde_json::Value) {
+    meander::settings_settled(s, settings);
+}
+
+pub fn tuning_settings_scene(s: &mut State, target: bool) {
+    meander::settings_scene(s, target);
+}
+
+pub fn tuning_tool(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Meander(_)))
+}
+
+pub fn route_settings_settled(s: &mut State, command: &str, settings: serde_json::Value) {
+    route::settings_settled(s, command, settings);
+}
+
 pub fn route_action(s: &mut State, a: Action) -> bool {
-    route::action(s, a)
+    footprint_place::action(s, a) || meander::action(s, a) || route::action(s, a)
+}
+
+pub fn footprint_place_scene(s: &mut State, state: &str) {
+    footprint_place::scene(s, state);
+}
+
+pub fn footprint_chosen(s: &mut State, lib_id: String) {
+    footprint_place::chosen(s, lib_id);
 }
 
 pub fn set_lasso_mode(s: &mut State, lasso: bool) {
@@ -506,8 +607,10 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Measure(m)) => measure::overlay(s, m),
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
+        Some(Active::Meander(m)) => meander::overlay(s, m),
+        Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
-        Some(Active::Probe | Active::Tune) => Vec::new(),
+        Some(Active::Pick(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -519,9 +622,6 @@ pub fn layer(s: &State) -> Vec<El> {
     }
     if let Some(menu) = &s.tools.select.clarify {
         out.push(clarify::view(s, menu));
-    }
-    if let Some(Active::Draw(d)) = &s.tools.active {
-        out.extend(zone_card::view(s, d));
     }
     if let Some(card) = &s.tools.sizes {
         out.extend(size_card::view(s, card));
@@ -553,16 +653,29 @@ pub fn status(s: &State) -> Option<String> {
     if let Some(Active::Draw(d)) = &s.tools.active {
         return Some(draw::status(s, d));
     }
+    if let Some(Active::Meander(m)) = &s.tools.active {
+        return Some(meander::status(s, m));
+    }
+    if let Some(Active::Pad(p)) = &s.tools.active {
+        return Some(pad_tool::status(s, p));
+    }
+    if s.tools.active.is_none() && let Some(line) = pad_tool::edit_status(s) {
+        return Some(line);
+    }
     let action = match &s.tools.active {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
         Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
+        Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
+        Some(Active::Route(r)) if r.diff_pair() => Action::RouteDiffPair,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
-        Some(Active::Draw(_)) => return None,
+        Some(Active::Draw(_) | Active::Meander(_) | Active::Pad(_)) => return None,
+        Some(Active::PlaceFootprint(_)) => return Some(footprint_place::status(s)),
+        Some(Active::Pick(p)) => return Some(pick::hint(p).to_owned()),
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
@@ -575,4 +688,33 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::SheetDraw(d)) => format!("{name} · {}", d.hint()),
         _ => name,
     })
+}
+
+pub fn table_properties_scene(s: &mut State, filled: bool) {
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap_or_default();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [146_000_000, 80_000_000], "end": [236_000_000, 98_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    let samples = ["Layer", "Width", "Clearance", "Note", "F.Cu", "0.25", "0.2", "Signal", "In1.Cu", "0.2", "0.2", "Ground\\nplane", "B.Cu", "0.25", "${R1:VALUE}", ""];
+    if let Some(draft) = s.palette.form.as_mut().and_then(|form| form.table.as_mut()).filter(|_| filled) {
+        for (cell, sample) in draft.cells.iter_mut().zip(samples) {
+            *cell = rune::TextEdit::new(sample);
+        }
+    }
+    crate::shell::palette::form::check(s);
+}
+
+pub fn group_properties_scene(s: &mut State) {
+    let mut ids = Vec::new();
+    for (y, width) in [(90_000_000_i64, 250_000_i64), (93_000_000, 400_000)] {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: serde_json::json!({ "layer": "F.Cu", "start": [150_000_000, y], "end": [160_000_000, y], "width": width }) });
+        ids.extend(std::mem::take(&mut s.last_added));
+    }
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: serde_json::json!({ "ids": ids }) });
+    s.engine_call(kelvin_engine::core::Call { command: "board_group.set".into(), args: serde_json::json!({ "id": s.engine.as_ref().map(|engine| engine.design().pcb().groups[0].uuid.to_string()), "name": "Power stage", "library_link": "Blocks:Buck" }) });
+    let member = s.engine.as_ref().and_then(|engine| engine.design().pcb().groups[0].members.first().copied());
+    s.set_selection(member.into_iter().collect());
+    s.run(crate::shell::keymap::Action::GroupProperties);
 }

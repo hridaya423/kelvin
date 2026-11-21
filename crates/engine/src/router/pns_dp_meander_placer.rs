@@ -14,8 +14,8 @@ use super::pns_link_holder::LinkHolder;
 use super::pns_meander::{MeanderSettings, MeanderType, MeanderedLine};
 use super::pns_meander_placer::join_shapes;
 use super::pns_meander_placer_base::{
-    clearance, get_snapped_start_point, line_delay, line_length, pad_to_die, tune_line_length, FitLines, MeanderFit,
-    TuningStatus,
+    amplitude_step, clearance, get_snapped_start_point, line_delay, line_length, pad_to_die, tune_line_length, FitLines, MeanderFit,
+    spacing_step, TuningStatus,
 };
 use super::pns_node::{NodeId, World};
 use super::pns_router::commit_routing;
@@ -452,7 +452,7 @@ impl DpMeanderPlacer {
     pub fn fix_route(&mut self, ctx: &mut AlgoCtx<'_, '_>, _p: V2, _end_item: Option<ItemId>, _force_finish: bool) -> bool {
         let mut l_p = Line::from_base(self.origin_pair.pline(), self.final_shape_p.clone());
         let mut l_n = Line::from_base(self.origin_pair.nline(), self.final_shape_n.clone());
-        let node = self.current_node.expect("dp meander placer fixes without a current node");
+        let Some(node) = self.current_node else { return false };
         ctx.world.add_line(node, &mut l_p, false);
         ctx.world.add_line(node, &mut l_n, false);
         self.commit_placement(ctx);
@@ -499,6 +499,16 @@ impl DpMeanderPlacer {
 
     pub fn current_end(&self) -> V2 {
         self.current_end
+    }
+
+    pub fn spacing_step(&mut self, world: &World<'_>, sign: i32) {
+        let origin_p = self.origin_pair.pline().clone();
+        let clearance = clearance(world, (&origin_p).into(), self.current_layer(world), self.current_width);
+        spacing_step(&mut self.settings, self.current_width, clearance, sign);
+    }
+
+    pub fn amplitude_step(&mut self, sign: i32) {
+        amplitude_step(&mut self.settings, sign);
     }
 
     pub fn current_layer(&self, world: &World<'_>) -> i32 {

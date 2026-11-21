@@ -8,7 +8,8 @@ use crate::geom::direction45::CornerMode;
 use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
 use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
-use crate::router::pns_kicad_iface::SizeChoice;
+use crate::router::pns_kicad_iface::{DiffPairSize, SizeChoice};
+use crate::router::pns_routing_settings::{PnsMode, RoutingSettings};
 use crate::router::pns_via::ViaType;
 use crate::router::router_tool::{LayerEvent, RouterTool};
 
@@ -30,6 +31,7 @@ pub(super) struct RouteSession {
     pub(super) tool: Option<RouterTool>,
     pub(super) size_choice: Option<SizeChoice>,
     pub(super) layer_pairs: Option<LayerPairSettings>,
+    pub(super) settings: Option<RoutingSettings>,
 }
 
 impl std::fmt::Debug for RouteSession {
@@ -40,9 +42,10 @@ impl std::fmt::Debug for RouteSession {
 
 impl RouteSession {
     pub(super) fn drop_tool(&mut self) {
-        if let Some(tool) = self.tool.take() {
+        if let Some(mut tool) = self.tool.take() {
             self.size_choice = Some(tool.size_choice());
             self.layer_pairs = Some(tool.layer_pairs());
+            self.settings = Some(tool.settings());
         }
     }
 }
@@ -77,12 +80,14 @@ pub static ROUTE_STEPS: &[StepDef] = &[
             ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
             ArgDef::new("mode", ArgKind::Text, "The router mode.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
             ArgDef::new("via", ArgKind::Bool, "Start with a through via, as the via key pressed before the click does.").default("false"),
+            ArgDef::new("diff_pair", ArgKind::Bool, "Route the differential pair of the item at `at`, as Route Differential Pair does: the head is two tracks.").default("false"),
             ArgDef::new("width", ArgKind::Integer, "A custom track width in nanometres."),
             ArgDef::new("via_diameter", ArgKind::Integer, "A custom via diameter in nanometres."),
             ArgDef::new("via_drill", ArgKind::Integer, "A custom via drill in nanometres."),
         ],
         kicad_actions: &[
             "pcbnew.InteractiveRouter.SingleTrack",
+            "pcbnew.InteractiveRouter.DiffPair",
         ],
         run: start,
     },
@@ -293,6 +298,44 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         run: place_via,
     },
     StepDef {
+        name: "route.set_settings",
+        title: "Router settings",
+        description: "Sets the options of the Interactive Router Settings dialog: the mode and the switches of the router.                       An option that is not given keeps its value. A route in progress takes them at once; they stay for the next routes.",
+        args: &[
+            ArgDef::new("mode", ArgKind::Text, "The router mode.").values(&["walkaround", "shove", "mark_obstacles"]),
+            ArgDef::new("shove_vias", ArgKind::Bool, "Shove vias (shove mode)."),
+            ArgDef::new("jump_over_obstacles", ArgKind::Bool, "Jump over movable obstacles (shove mode)."),
+            ArgDef::new("remove_loops", ArgKind::Bool, "Remove redundant tracks."),
+            ArgDef::new("smart_pads", ArgKind::Bool, "Optimize pad connections."),
+            ArgDef::new("smooth_dragged_segments", ArgKind::Bool, "Smooth dragged segments."),
+            ArgDef::new("optimize_entire_dragged_track", ArgKind::Bool, "Optimize the entire track being dragged."),
+            ArgDef::new("auto_posture", ArgKind::Bool, "Pick the posture of the next corner from the mouse."),
+            ArgDef::new("fix_all_segments", ArgKind::Bool, "Fix all segments when a route is fixed."),
+            ArgDef::new("allow_drc_violations", ArgKind::Bool, "Allow DRC violations (mark obstacles mode)."),
+            ArgDef::new("free_angle_mode", ArgKind::Bool, "Free angle mode (mark obstacles mode)."),
+        ],
+        kicad_actions: &["pcbnew.InteractiveRouter.SettingsDialog"],
+        run: |tool, _, args| {
+            let given = |name| args.opt_bool(name);
+            tool.change_settings(|settings| {
+                if let Some(value) = args.opt_text("mode") {
+                    settings.set_mode(mode(value));
+                }
+                if let Some(value) = given("shove_vias") { settings.shove_vias = value; }
+                if let Some(value) = given("jump_over_obstacles") { settings.jump_over_obstacles = value; }
+                if let Some(value) = given("remove_loops") { settings.remove_loops = value; }
+                if let Some(value) = given("smart_pads") { settings.smart_pads = value; }
+                if let Some(value) = given("smooth_dragged_segments") { settings.smooth_dragged_segments = value; }
+                if let Some(value) = given("optimize_entire_dragged_track") { settings.optimize_entire_dragged_track = value; }
+                if let Some(value) = given("auto_posture") { settings.auto_posture = value; }
+                if let Some(value) = given("fix_all_segments") { settings.fix_all_segments = value; }
+                if let Some(value) = given("allow_drc_violations") { settings.allow_drc_violations = value; }
+                if let Some(value) = given("free_angle_mode") { settings.free_angle_mode = value; }
+            });
+            Ok(None)
+        },
+    },
+    StepDef {
         name: "route.set_sizes",
         title: "Track and via sizes",
         description: "Chooses the track and via sizes, as the size menu of the routing tool does: `custom` with the \
@@ -300,14 +343,18 @@ pub static ROUTE_STEPS: &[StepDef] = &[
                       `list` with an index into the project's track width and via size lists. A route in progress takes \
                       them at once; the choice stays for the next routes.",
         args: &[
-            ArgDef::new("choice", ArgKind::Text, "The kind of size choice.").required().values(&["custom", "auto", "net_class", "list", "track_width_next", "track_width_prev", "via_size_next", "via_size_prev"]),
+            ArgDef::new("choice", ArgKind::Text, "The kind of size choice.").required().values(&["custom", "auto", "net_class", "list", "track_width_next", "track_width_prev", "via_size_next", "via_size_prev", "diff_pair_custom", "diff_pair_net_class", "diff_pair_list"]),
+            ArgDef::new("diff_pair_width", ArgKind::Integer, "With diff_pair_custom: the track width of each track of the pair in nanometres."),
+            ArgDef::new("diff_pair_gap", ArgKind::Integer, "With diff_pair_custom: the gap between the tracks of the pair in nanometres, more than 0."),
+            ArgDef::new("diff_pair_via_gap", ArgKind::Integer, "With diff_pair_custom: the gap of the pair at a via in nanometres; without it, the gap of the tracks."),
+            ArgDef::new("diff_pair_index", ArgKind::Integer, "With diff_pair_list: the index in the differential pair dimension list; 0 is the net class."),
             ArgDef::new("width", ArgKind::Integer, "With custom: the track width in nanometres."),
             ArgDef::new("via_diameter", ArgKind::Integer, "With custom: the via diameter in nanometres."),
             ArgDef::new("via_drill", ArgKind::Integer, "With custom: the via drill in nanometres."),
             ArgDef::new("track_width_index", ArgKind::Integer, "With list: the index in the track width list; 0 is the net class."),
             ArgDef::new("via_size_index", ArgKind::Integer, "With list: the index in the via size list; 0 is the net class."),
         ],
-        kicad_actions: &["pcbnew.InteractiveRouter.CustomTrackViaSize", "pcbnew.EditorControl.trackViaSizeChanged"],
+        kicad_actions: &["pcbnew.InteractiveRouter.CustomTrackViaSize", "pcbnew.EditorControl.trackViaSizeChanged", "pcbnew.InteractiveRouter.DiffPairDialog"],
         run: set_sizes,
     },
     StepDef {
@@ -331,6 +378,28 @@ pub static ROUTE_STEPS: &[StepDef] = &[
     },
 ];
 
+pub(super) fn settings_json(tool: &mut RouterTool) -> serde_json::Value {
+    let settings = tool.settings();
+    let mode = match settings.mode() {
+        PnsMode::MarkObstacles => "mark_obstacles",
+        PnsMode::Shove => "shove",
+        PnsMode::Walkaround => "walkaround",
+    };
+    serde_json::json!({
+        "mode": mode,
+        "shove_vias": settings.shove_vias,
+        "jump_over_obstacles": settings.jump_over_obstacles,
+        "remove_loops": settings.remove_loops,
+        "smart_pads": settings.smart_pads,
+        "smooth_dragged_segments": settings.smooth_dragged_segments,
+        "optimize_entire_dragged_track": settings.optimize_entire_dragged_track,
+        "auto_posture": settings.auto_posture,
+        "fix_all_segments": settings.fix_all_segments,
+        "allow_drc_violations": settings.allow_drc_violations,
+        "free_angle_mode": settings.free_angle_mode,
+    })
+}
+
 pub fn find_route_step(name: &str) -> Option<&'static StepDef> {
     ROUTE_STEPS.iter().find(|def| def.name == name)
 }
@@ -344,6 +413,7 @@ fn start(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<Str
         return Err(CommandError::Refused("a route is in progress; fix, finish or cancel it first".to_string()));
     }
     tool.set_mode(mode(args.text("mode")));
+    tool.set_diff_pair(args.bool("diff_pair"));
     tool.set_active_layer(layer);
     if args.bool("via") {
         tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(refusal)?;
@@ -414,6 +484,18 @@ fn set_sizes(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<Str
         "via_size_next" => return Ok(Some(tool.step_sizes(true, true))),
         "via_size_prev" => return Ok(Some(tool.step_sizes(true, false))),
         "net_class" => tool.change_sizes(SizeChoice::use_net_class_values),
+        "diff_pair_custom" => {
+            let current = tool.size_choice().custom_diff_pair;
+            let gap = size(args, "diff_pair_gap")?.unwrap_or(current.gap);
+            let width = size(args, "diff_pair_width")?.unwrap_or(current.width);
+            let via_gap = size(args, "diff_pair_via_gap")?.unwrap_or(gap);
+            tool.change_sizes(|choice| choice.use_custom_diff_pair_sizes(DiffPairSize { width, gap, via_gap }));
+        }
+        "diff_pair_net_class" => tool.change_sizes(SizeChoice::use_net_class_diff_pair_values),
+        "diff_pair_list" => {
+            let index = index("diff_pair_index")?.unwrap_or(0);
+            tool.change_sizes(|choice| choice.choose_diff_pair(index));
+        }
         _ => {
             let (track_width, via_size) = (index("track_width_index")?, index("via_size_index")?);
             tool.change_sizes(|choice| {

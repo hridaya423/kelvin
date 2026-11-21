@@ -56,7 +56,7 @@ fn move_item_turns_polar_coordinates_into_the_offset_and_remembers_its_values() 
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &MOVE_EXACT);
     let id = s.palette.form.as_ref().unwrap().ids[0].clone();
-    assert_eq!(args(&s), json!({ "ids": [id], "dx": 0, "dy": 0, "angle": 0.0, "anchor": "item" }));
+    assert_eq!(args(&s), json!({ "ids": [id], "dx": 0, "dy": 0, "angle": 0.0, "anchor": "item", "anchor_x": 0, "anchor_y": 0 }));
     fill(&mut s, "x", "1");
     fill(&mut s, "y", "2");
     toggle(&mut s, "polar", true);
@@ -215,6 +215,38 @@ fn increment_annotations_names_its_controls_and_shows_the_engines_errors_at_them
     assert!(matches!(s.palette.form.as_ref().unwrap().outcome, Outcome::Preview(ref diff) if !diff.modified.is_empty()));
     form::apply(&mut s);
     assert!(s.palette.form.is_none() && s.engine.as_ref().unwrap().can_undo());
+}
+
+#[test]
+fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_sheet_in_view() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::Find);
+    assert!(s.find_bar.is_some() && s.palette.form.is_none() && !s.ui.palette_open, "Ctrl+F opens the bar on a schematic");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("BAT43");
+    let found = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT43" })).unwrap();
+    let items: Vec<String> = found["matches"].as_array().unwrap().iter().map(|m| m["item"].as_str().unwrap().to_owned()).collect();
+    let total = items.len();
+    assert!(total > 1);
+    let selected = |s: &State, item: &str| s.selected.contains(&Kiid::parse(item).unwrap());
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), format!("1 of {total}"));
+    assert!(items.iter().any(|item| selected(&s, item)));
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), format!("2 of {total}"));
+    super::find_bar::search(&mut s, false);
+    assert_eq!(find_words(&s), format!("1 of {total}"), "Shift+Enter steps back");
+    s.find_bar.as_mut().unwrap().replace = rune::TextEdit::new("BAT54");
+    super::find_bar::replace(&mut s, false);
+    assert_eq!(find_words(&s), format!("1 of {}", total - 1), "Replace changes the hit and goes on to the next one");
+    super::find_bar::replace(&mut s, true);
+    assert!(find_words(&s).ends_with(" replaced") && !find_words(&s).starts_with("0 "), "{}", find_words(&s));
+    let replaced = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT54" })).unwrap();
+    assert!(replaced["matches"].as_array().unwrap().len() >= total, "every BAT43 is BAT54 now");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("QQQ");
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), "not found");
+    super::find_bar::close(&mut s);
+    assert_eq!(s.ui.eeschema.base.params.find_replace_find_string, "QQQ", "the dialog and F3 use the text of the bar");
 }
 
 #[test]
@@ -817,23 +849,70 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     let custom = cursors(&s);
     s.preferences_toggle(0, 14);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
-    s.preferences_page(4);
-    s.preferences_toggle(4, 4);
-    s.preferences_pick(4, 1, 2);
-    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("200");
-    s.preferences_edited(4, 15);
-    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("wide");
-    s.preferences_edited(4, 15);
+    s.preferences_page(5);
+    s.preferences_toggle(5, 4);
+    s.preferences_pick(5, 1, 2);
+    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("200");
+    s.preferences_edited(5, 15);
+    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("wide");
+    s.preferences_edited(5, 15);
     let note = s.preferences.as_ref().unwrap().invalid_message();
     assert!(note.contains("Schematic Editor: Editing Options"), "the note names the page: {note}");
     s.preferences_ok();
     assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
-    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("200");
-    s.preferences_edited(4, 15);
+    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("200");
+    s.preferences_edited(5, 15);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
     assert_ne!((wires, mode, pitch), (!wires, 2, 200));
+}
+
+#[test]
+fn symbol_editor_preferences_reach_the_session_on_ok() {
+    let mut s = State::blank();
+    let (hidden, types, length) = (s.ui.symbol_editor.show_hidden_lib_pins, s.ui.symbol_editor.show_pin_electrical_type, s.ui.symbol_editor.defaults_pin_length);
+    s.open_preferences();
+    s.preferences_page(2);
+    s.preferences_toggle(2, 1);
+    s.preferences_toggle(2, 3);
+    s.preferences_page(3);
+    s.preferences.as_mut().unwrap().edits[3][3] = rune::TextEdit::new("150");
+    s.preferences_edited(3, 3);
+    s.preferences_ok();
+    assert!(s.preferences.is_none());
+    let settings = &s.ui.symbol_editor;
+    assert_eq!((settings.show_hidden_lib_pins, settings.show_pin_electrical_type, settings.defaults_pin_length), (!hidden, !types, 150));
+    assert_ne!(length, 150);
+    assert_eq!(s.symbol_editor.hide_electrical_types, types);
+}
+
+#[test]
+fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let zones = s.viewer3d.cfg.render_show_zones;
+    s.preferences_page(7);
+    s.preferences_toggle(7, 3);
+    s.preferences.as_mut().unwrap().edits[7][9] = rune::TextEdit::new("9");
+    s.preferences_edited(7, 9);
+    s.preferences_page(9);
+    s.preferences.as_mut().unwrap().edits[9][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(9, 8);
+    s.preferences.as_mut().unwrap().edits[9][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(9, 22);
+    s.preferences_page(8);
+    s.press_preference_swatch(8, 5);
+    assert!(s.ui.layer_picker.is_some());
+    s.apply_preference_color();
+    s.preferences_ok();
+    assert!(s.preferences.is_none());
+    let cfg = &s.viewer3d.cfg;
+    assert_eq!(cfg.render_show_zones, !zones);
+    assert_eq!(cfg.camera_moving_speed_multiplier, 5, "the redraw speed stops at its largest value");
+    assert!((cfg.render_raytrace_spread_shadows - 0.125).abs() < 1e-6);
+    assert_eq!(cfg.render_raytrace_light_elevation[0], -45);
+    assert_eq!(cfg.render_raytrace_light_elevation[1], 67, "a light that was not edited keeps its angle");
 }
 
 #[test]
@@ -1350,6 +1429,95 @@ fn the_cleanup_graphics_dialog_previews_the_changes_and_update_applies_them_in_o
 }
 
 #[test]
+fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_cannot_read() {
+    let Some(mut s) = board() else { return };
+    let dir = std::env::temp_dir().join(format!("kelvin-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let svg = dir.join("box.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
+    crate::dialogs::open(&mut s, &IMPORT_GRAPHICS);
+    let active = args(&s)["layer"].as_str().map(str::to_owned).expect("the layer is the active layer");
+    assert!(!active.is_empty() && args(&s).get("origin").is_none(), "placing with the pointer sets no origin");
+
+    fill(&mut s, "file", "nowhere.svg");
+    assert_eq!(error(&s, "file").as_deref(), Some("Could not read 'nowhere.svg'."));
+
+    fill(&mut s, "file", &svg.to_string_lossy());
+    assert!(error(&s, "file").is_none());
+    let size = |s: &State, name: &str| s.palette.form.as_ref().unwrap().values()[name].as_i64().unwrap();
+    assert_eq!(size(&s, "width"), 20_100_000);
+    assert_eq!(size(&s, "height"), 10_100_000);
+
+    fill(&mut s, "width", "40.2");
+    let form = s.palette.form.as_mut().unwrap();
+    (form.dialog.unwrap().changed)(form, "width");
+    form::check(&mut s);
+    assert_eq!(args(&s)["scale"].as_f64(), Some(2.0));
+    assert_eq!(size(&s, "height"), 20_200_000);
+
+    let form = s.palette.form.as_mut().unwrap();
+    form.choose("placement", "position");
+    form.fill("x", "5");
+    form.fill("y", "6");
+    assert_eq!(args(&s)["origin"], json!([5_000_000, 6_000_000]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn table_properties_edit_the_cell_texts_and_the_border() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    let form = s.palette.form.as_mut().expect("the dialog opens on the selected table");
+    assert_eq!(form.dialog.map(|d| d.title), Some("Table Properties"));
+    let draft = form.table.as_mut().expect("the grid is loaded");
+    let count = draft.cells.len();
+    draft.cells[0] = rune::TextEdit::new("Ref");
+    draft.cells[1] = rune::TextEdit::new("two\\nlines");
+    toggle(&mut s, "external_border", false);
+    toggle(&mut s, "header_border", false);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let table = |s: &State| {
+        s.engine.as_ref().unwrap().design().pcb().drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).unwrap()
+    };
+    let edited = table(&s);
+    assert_eq!(edited.cells.len(), count);
+    assert_eq!((edited.cells[0].textbox.text.text.as_str(), edited.cells[1].textbox.text.text.as_str()), ("Ref", "two\nlines"));
+    assert!(!edited.stroke_external && !edited.stroke_header_separator);
+    assert_eq!(edited.border_stroke.width, -1);
+    assert!(edited.stroke_rows, "the separators stay on");
+}
+
+#[test]
+fn group_properties_list_the_members_and_set_the_name_link_and_lock() {
+    let Some(mut s) = board() else { return };
+    let mut ids = Vec::new();
+    for y in [90_000_000, 95_000_000] {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [100_000_000, y], "end": [105_000_000, y], "width": 250_000 }) });
+        ids.extend(std::mem::take(&mut s.last_added));
+    }
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: json!({ "ids": ids }) });
+    let member = s.engine.as_ref().unwrap().design().pcb().groups[0].members[0];
+    s.set_selection(std::iter::once(member).collect());
+    s.run(Action::GroupProperties);
+    let form = s.palette.form.as_mut().expect("the dialog opens on the selected group");
+    assert_eq!(form.dialog.map(|d| d.title), Some("Group Properties"));
+    assert_eq!(form.messages.len(), 2, "the two members are listed");
+    form.fill("name", "Power");
+    form.fill("library_link", "Blocks:Regulator");
+    toggle(&mut s, "locked", true);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let edited = s.engine.as_ref().unwrap().design().pcb().groups[0].clone();
+    assert_eq!((edited.name.as_str(), edited.lib_id.as_deref(), edited.locked, edited.members.len()), ("Power", Some("Blocks:Regulator"), true, 2));
+}
+
+#[test]
 fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_and_update_applies_them_in_one_step() {
     let Some(mut s) = board() else { return };
     let track = json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 });
@@ -1404,24 +1572,54 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
     };
     assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "highest priority first");
     let rows = order(&s);
+    let third = s.palette.form.as_ref().unwrap().fields[rows[3]].source.as_ref().unwrap().value.clone();
     assert_eq!(s.palette.form.as_ref().unwrap().cursor, Some(rows[0]), "the first row has the focus");
     crate::dialogs::pcb::zone_manager::select(&mut s, rows[2]);
     let zone = s.palette.form.as_ref().unwrap().fields[rows[2]].source.as_ref().unwrap().value.clone();
     assert!(s.selected.iter().any(|id| id.to_string() == zone), "the zone of the row is selected on the canvas");
     crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Up);
     assert_eq!(order(&s)[1], rows[2], "Up moves the zone one row higher");
-    assert_eq!(priorities(&s), ["4", "3", "2", "1", "0"], "two zones of one priority are numbered apart when a zone moves");
+    assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "the priority values stay with the rows: a move swaps the values of two zones, as KiCad does");
     crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Top);
     assert_eq!(order(&s)[0], rows[2]);
     crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Bottom);
     assert_eq!(order(&s)[4], rows[2]);
-    assert_eq!(priorities(&s), ["4", "3", "2", "1", "0"]);
+    assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "equal numbers stay equal, so the last two zones are not ordered by the file");
     let sent = args(&s);
     assert_eq!(sent["priorities"][&zone].as_u64(), Some(0), "the moved zone is last");
     (crate::dialogs::pcb::ZONE_MANAGER.buttons[0].press)(&mut s);
     assert_eq!(s.palette.form.as_ref().and_then(|f| f.dialog).map(|d| d.title), Some("Copper Zone Properties"), "the properties of the chosen zone open after the order is applied");
     let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
-    assert!(board.zones.iter().any(|zone| zone.priority == 4), "the order is applied");
+    let fourth = board.zones.iter().find(|zone| zone.uuid.to_string() == third).expect("the zone is on the board");
+    assert_eq!(fourth.priority, 2, "the zone that moved up from row 4 took the number of the row");
+}
+
+#[test]
+fn space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_use_it() {
+    let Some(mut s) = board() else { return };
+    let position = |s: &State, reference: &str| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == reference).map(|footprint| footprint.pos).unwrap();
+    let (u1, u2) = (position(&s, "U1"), position(&s, "U2"));
+    s.focus_on_selection();
+    s.ui.pointer = Some(super::tools::screen(&s, u1));
+    s.run(Action::ResetLocalCoordinates);
+    let origin = s.local_origin;
+    assert!(origin != kelvin_engine::geom::V2::ZERO && (origin.x - u1.x).abs() < 3_000_000, "Space puts the local origin at the pointer");
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &MOVE_EXACT);
+    choose(&mut s, "anchor", "point");
+    let sent = args(&s);
+    assert_eq!((sent["anchor"].as_str(), sent["anchor_x"].as_i64(), sent["anchor_y"].as_i64()), (Some("point"), Some(i64::from(origin.x)), Some(i64::from(origin.y))));
+    form::close(&mut s);
+    select_footprints(&mut s, &["U1"]);
+    s.run(Action::PositionRelative);
+    choose(&mut s, "reference", "local_origin");
+    let sent = args(&s);
+    assert_eq!((sent["reference"].as_str(), sent["reference_x"].as_i64(), sent["reference_y"].as_i64()), (Some("point"), Some(i64::from(origin.x)), Some(i64::from(origin.y))));
+    (crate::dialogs::pcb::POSITION_RELATIVE.buttons[0].press)(&mut s);
+    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "Select Item waits for a click");
+    super::tools::pick_click(&mut s, u2);
+    let sent = args(&s);
+    assert_eq!((sent["reference"].as_str(), sent["reference_x"].as_i64(), sent["reference_y"].as_i64()), (Some("point"), Some(i64::from(u2.x)), Some(i64::from(u2.y))), "the item under the pointer is the reference, a footprint or not");
 }
 
 #[test]
@@ -1447,7 +1645,7 @@ fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_l
     fill(&mut s, "y", "2");
     let sent = args(&s);
     assert_eq!((sent["reference_x"].as_i64(), sent["reference_y"].as_i64(), sent["dx"].as_i64(), sent["dy"].as_i64()), (Some(10_000_000), Some(20_000_000), Some(1_000_000), Some(2_000_000)));
-    (crate::dialogs::pcb::POSITION_RELATIVE.buttons[0].press)(&mut s);
+    (crate::dialogs::pcb::POSITION_RELATIVE.buttons[2].press)(&mut s);
     let anchor = {
         let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
         let mut footprints: Vec<_> = board.footprints.iter().filter(|f| ["U1", "U2"].contains(&f.reference())).map(|f| f.pos).collect();
@@ -1536,10 +1734,14 @@ fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_canno
 
 #[test]
 fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
-    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue17971/issue17971.kicad_pcb");
+    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue22536.kicad_pcb");
     if !path.is_file() {
         return;
     }
+    let mut empty = board().expect("pic_programmer");
+    empty.run(Action::GeneratorsManager);
+    assert!(empty.palette.form.is_none(), "a board without generators opens no dialog");
+    assert_eq!(empty.ui.toasts.last().map(|t| t.detail.as_str()), Some("The board has no generators."));
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.run(Action::GeneratorsManager);
@@ -1584,4 +1786,235 @@ fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
     assert_eq!(types, ["pcb_drc", "pcb_export_drill"]);
     assert!(!s.manager.editor.as_ref().unwrap().dirty());
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_class() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::AssignNetclass);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No nets selected."));
+    let call = kelvin_engine::core::Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }) };
+    s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    let label = crate::dialogs::sch::assign_netclass::first_label_on_sheet(&s).expect("the sheet has a label");
+    s.selected = std::iter::once(label).collect();
+    s.run(Action::AssignNetclass);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a labeled net");
+    let text = |form: &form::Form, name: &str| match &form.fields.iter().find(|f| f.def.name == name).unwrap().input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => unreachable!(),
+    };
+    assert!(matches!(form.fields.iter().find(|f| f.def.name == "netclass").unwrap().input, Input::Choice(Some(1))), "the net class is a choice of the project classes");
+    assert_eq!(form.values().get("netclass"), Some(&json!("Power")));
+    let proposed = text(form, "pattern");
+    assert!(!proposed.is_empty() && !form.pool.is_empty());
+    assert!(form.messages.iter().any(|(_, net)| *net == proposed), "the net of the selection matches its own pattern");
+
+    let set_pattern = |s: &mut State, pattern: &str| {
+        let form = s.palette.form.as_mut().unwrap();
+        form.fill("pattern", pattern);
+        let dialog = form.dialog.unwrap();
+        (dialog.changed)(form, "pattern");
+        form::check(s);
+    };
+    set_pattern(&mut s, "no_such_net_*");
+    assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    set_pattern(&mut s, "*");
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.messages.len(), form.pool.len());
+    set_pattern(&mut s, &proposed);
+    assert_eq!(args(&s), json!({ "patterns": [proposed.clone()], "netclass": "Power" }));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
+    assert!(patterns.iter().any(|entry| entry.pattern == proposed && entry.netclass == "Power"));
+}
+
+#[test]
+fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in_one_undo_step() {
+    let Some(mut s) = board() else { return };
+    let references = |s: &State| -> Vec<String> { s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).collect() };
+    let before = references(&s);
+    s.run(Action::Reannotate);
+    let sent = args(&s);
+    assert_eq!((sent["sort"].as_i64(), sent["scope"].as_str(), sent["front_start"].as_i64()), (Some(0), Some("all"), Some(1)));
+    fill(&mut s, "back_start", "1000");
+    (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(&mut s);
+    let form = s.palette.form.as_ref().expect("the dialog stays open");
+    assert!(form.messages.iter().any(|(_, message)| message.contains(" -> ")), "the preview lists the new references: {:?} {:?}", form.messages, s.ui.toasts.last().map(|t| t.detail.clone()));
+    assert_eq!(references(&s), before, "the preview changes nothing");
+    form::apply(&mut s);
+    let renumbered = references(&s);
+    assert_ne!(renumbered, before, "Reannotate PCB renumbers the footprints");
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(references(&s), before, "one undo step");
+}
+
+#[test]
+fn the_footprint_associations_dialog_shows_the_library_link_and_the_schematic_link_of_the_selected_footprint() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    s.run(Action::FootprintAssociations);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a footprint");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Footprint Associations"));
+    assert!(form.details.is_some(), "the dialog shows a labelled view, not a list of messages");
+    let details = &s.last_output["details"];
+    assert_eq!(details["title"].as_str().map(|title| title.starts_with("U1 ")), Some(true), "{details}");
+    let groups = details["groups"].as_array().unwrap();
+    let label_of = |group: usize, index: usize| groups[group]["rows"][index]["label"].as_str().unwrap_or_default().to_owned();
+    assert_eq!((groups[0]["name"].as_str(), label_of(0, 0), label_of(0, 1)), (Some("Library link"), "Library".to_owned(), "Footprint".to_owned()));
+    assert!(!groups[0]["rows"][0]["note"].as_str().unwrap_or_default().is_empty() || !groups[0]["rows"][1]["note"].as_str().unwrap_or_default().is_empty(), "a description of the library or of the footprint shows");
+    let schematic = groups[1]["rows"].as_array().unwrap();
+    assert_eq!(groups[1]["name"].as_str(), Some("Schematic link"));
+    let symbol = schematic.last().expect("a symbol row");
+    assert_eq!((symbol["label"].as_str(), symbol["value"].as_str()), (Some("Symbol"), Some("U1")), "{schematic:?}");
+    assert!(schematic.iter().all(|row| row["value"].as_str().is_some_and(|value| value.len() != 36)), "no row shows a uuid: {schematic:?}");
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "the dialog changes nothing");
+}
+
+#[test]
+fn the_footprint_checker_dialog_lists_the_markers_of_the_open_footprint_and_changes_nothing() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::FootprintChecker);
+    assert!(s.palette.form.is_none(), "the footprint editor is not open");
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
+    s.engine_call(kelvin_engine::core::Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+    s.run(Action::FootprintChecker);
+    let form = s.palette.form.as_ref().expect("the dialog opens for the open footprint");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Footprint Checker"));
+    assert!(form.messages.iter().any(|(severity, message)| severity == "error" && message.contains(" mm")), "{:?}", form.messages);
+    let revision = s.engine.as_ref().unwrap().revision();
+    form::apply(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "the checker changes nothing");
+}
+
+fn find_words(s: &State) -> String {
+    s.find_bar.as_ref().map(|bar| match bar.status {
+        super::find_bar::Status::Found { index, total } => format!("{index} of {total}"),
+        super::find_bar::Status::NotFound => "not found".to_owned(),
+        super::find_bar::Status::Replaced(count) => format!("{count} replaced"),
+        super::find_bar::Status::End => "no more".to_owned(),
+        super::find_bar::Status::Idle => String::new(),
+    }).unwrap_or_default()
+}
+
+fn press_find(s: &mut State, index: usize) {
+    let press = s.palette.form.as_ref().and_then(|form| form.dialog).expect("a dialog is open").buttons[index].press;
+    press(s);
+}
+
+#[test]
+fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    assert!(s.find_bar.is_some() && s.palette.form.is_none(), "Ctrl+F opens the Find bar on a board, not a form over the canvas");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    let revision = s.engine.as_ref().unwrap().revision();
+    super::find_bar::search(&mut s, true);
+    let first = s.selected.clone();
+    let total: usize = find_words(&s).rsplit(" of ").next().unwrap().parse().unwrap();
+    assert!(find_words(&s).starts_with("1 of ") && total > 1 && !first.is_empty(), "{} {first:?}", find_words(&s));
+    super::find_bar::search(&mut s, true);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    assert_ne!(s.selected, first, "Find Next selects the next hit");
+    super::find_bar::search(&mut s, false);
+    assert_eq!(s.selected, first, "Find Previous goes back");
+    super::find_bar::search(&mut s, false);
+    assert_eq!(find_words(&s), format!("{total} of {total}"), "going back from the first hit wraps");
+    s.find_bar.as_mut().unwrap().options.wrap = false;
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), "no more", "without Wrap the end stops the search");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("no such text on the board");
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), "not found");
+    assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "a search changes nothing");
+    super::find_bar::close(&mut s);
+    assert!(s.find_bar.is_none());
+}
+
+#[test]
+fn get_and_move_footprint_selects_the_footprint_by_its_reference_in_any_case_and_carries_it() {
+    let Some(mut s) = board() else { return };
+    s.ui.pointer = Some([700.0, 400.0]);
+    s.run(Action::GetAndMoveFootprint);
+    assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog).map(|dialog| dialog.title), Some("Get and Move Footprint"));
+    fill(&mut s, "reference", "u1");
+    press_find(&mut s, 0);
+    let expected = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|footprint| footprint.reference() == "U1").map(|footprint| footprint.uuid).expect("the board has U1");
+    assert!(s.selected.contains(&expected), "the footprint U1 is selected");
+    assert!(s.palette.form.is_none(), "the dialog closes");
+    assert!(super::tools::moving(&s), "the move tool carries the footprint");
+    s.palette.form = None;
+    s.run(Action::GetAndMoveFootprint);
+    fill(&mut s, "reference", "U99");
+    press_find(&mut s, 0);
+    assert!(s.palette.form.is_some(), "an unknown reference keeps the dialog open");
+}
+
+#[test]
+fn a_press_on_a_footprint_checker_marker_selects_its_items_and_brings_its_place_into_view() {
+    let Some(mut s) = schematic() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
+    s.engine_call(kelvin_engine::core::Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+    s.run(Action::FootprintChecker);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    let (message, at, items) = form.targets.first().cloned().expect("a marker row has a place");
+    assert!(form.messages.iter().any(|(_, shown)| *shown == message));
+    assert!(!items.is_empty(), "the shorting marker names its pads");
+    s.set_selection(std::collections::HashSet::new());
+    let canvas = &mut s.canvases[super::FOOTPRINT];
+    canvas.center = [at[0] as f64 + 40_000_000.0, at[1] as f64 + 40_000_000.0];
+    s.go_to_marker(at, &items);
+    assert!(items.iter().filter_map(|id| Kiid::parse(id)).all(|id| s.selected.contains(&id)), "the items of the marker are selected");
+    let center = s.canvases[super::FOOTPRINT].center;
+    assert!((center[0] - at[0] as f64).abs() < 40_000_000.0 && (center[1] - at[1] as f64).abs() < 40_000_000.0, "the view moved toward the marker: {center:?} for {at:?}");
+}
+
+#[test]
+fn import_netlist_dialog_reports_a_dry_run_changes_nothing_and_update_pcb_follows_the_netlist() {
+    let Some((directory, mut s)) = project_copy("import-netlist") else { return };
+    s.set_view(View::Board);
+    let netlist = directory.join("only-r1.net");
+    std::fs::write(&netlist, r#"(export (version "E") (components (comp (ref "R1") (value "4k7") (footprint "") (libsource (lib "Device") (part "R")) (sheetpath (names "/") (tstamps "/")) (tstamps "00000000-0000-0000-0000-000000000000"))))"#).unwrap();
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::IMPORT_NETLIST);
+    let form = s.palette.form.as_mut().expect("the dialog opens");
+    assert_eq!(form.name, "board.import_netlist");
+    form.fill("netlist", &netlist.to_string_lossy());
+    form.choose("match", "reference");
+    (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(&mut s);
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(form.messages.iter().any(|(_, text)| text.starts_with("Reading netlist file '")), "the report names the file");
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "Load and Test Netlist changes nothing");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "the dialog stays open to show the report");
+    let value = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == "R1").map(|footprint| footprint.value().to_owned());
+    assert_eq!(value(&s).as_deref(), Some("4k7"), "Update PCB follows the netlist");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn create_array_select_point_and_select_item_take_the_centre_from_the_canvas() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &CREATE_ARRAY);
+    s.palette.form.as_mut().unwrap().choose("kind", "circular");
+    let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == "U1").map(|footprint| footprint.pos).unwrap();
+    s.focus_on_selection();
+    (CREATE_ARRAY.buttons[0].press)(&mut s);
+    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "the dialog waits while the pick tool runs");
+    super::tools::cancel(&mut s);
+    assert!(s.palette.form.is_some() && s.tools.active.is_none(), "Esc returns to the dialog");
+    assert_eq!(args(&s)["centre"], json!([0, 0]));
+    (CREATE_ARRAY.buttons[0].press)(&mut s);
+    super::tools::pick_click(&mut s, footprint);
+    let centre = args(&s)["centre"].clone();
+    assert!(s.palette.form.is_some() && centre != json!([0, 0]), "Select Point fills the centre");
+    assert!((centre[0].as_i64().unwrap() - i64::from(footprint.x)).abs() < 3_000_000 && (centre[1].as_i64().unwrap() - i64::from(footprint.y)).abs() < 3_000_000, "{centre} is the clicked point after snapping");
+    (CREATE_ARRAY.buttons[1].press)(&mut s);
+    super::tools::pick_click(&mut s, footprint);
+    assert_eq!(args(&s)["centre"], json!([footprint.x, footprint.y]), "Select Item takes the position of the item under the pointer");
 }

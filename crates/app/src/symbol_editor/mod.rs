@@ -123,6 +123,31 @@ impl State {
         self.open_library_symbol_at(lib_id, unit, body_style, true);
     }
 
+    pub fn export_symbol_view(&mut self) {
+        let Some(open) = self.symbol_editor.open.clone() else {
+            self.toast("Export View as PNG", "No symbol to export", false);
+            return;
+        };
+        let name = open.split_once(':').map_or(open.as_str(), |(_, name)| name).replace(['/', '\\'], "_");
+        let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+        self.export_symbol_view_to(&dir.join(format!("{name}.png")));
+    }
+
+    pub fn export_symbol_view_to(&mut self, path: &std::path::Path) {
+        let canvas = &self.canvases[SYMBOL];
+        let viewport = canvas.viewport();
+        let size = (viewport[0].round() as u32, viewport[1].round() as u32);
+        if size.0 == 0 || size.1 == 0 {
+            self.toast("Export View as PNG", "The view has no size yet.", false);
+            return;
+        }
+        let png = kelvin_render::render_png(&canvas.scene, &canvas.camera(1.0), size);
+        match std::fs::write(path, png) {
+            Ok(()) => self.toast("Export View as PNG", format!("The view is saved as {}.", path.display()), false),
+            Err(error) => self.toast("Export View as PNG", format!("Can't save file '{}': {error}", path.display()), false),
+        }
+    }
+
     pub fn selected_library_symbol(&self) -> Option<(String, i32, i32)> {
         let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
         schematic.screens.iter().flat_map(|loaded| &loaded.screen.items).find_map(|item| match item {
@@ -376,8 +401,23 @@ impl State {
     }
 
     fn apply_symbol_call(&mut self, command: &str, args: serde_json::Value) -> Result<(), String> {
+        self.apply_symbol_batch(vec![Call { command: command.to_owned(), args }])
+    }
+
+    pub fn symbol_library_target(&self) -> Option<(String, Option<String>)> {
+        let editor = &self.symbol_editor;
+        if let Some((library, symbol)) = editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')) {
+            return Some((library.to_owned(), Some(symbol.to_owned())));
+        }
+        match editor.rows.get(editor.cursor)? {
+            TreeRow::Library { nickname, .. } => Some((nickname.clone(), None)),
+            TreeRow::Symbol { nickname, name } => Some((nickname.clone(), Some(name.clone()))),
+        }
+    }
+
+    pub fn apply_symbol_batch(&mut self, calls: Vec<Call>) -> Result<(), String> {
         let engine = self.engine.as_mut().ok_or_else(|| "No project is open.".to_owned())?;
-        match engine.apply_batch(&[Call { command: command.to_owned(), args }]) {
+        match engine.apply_batch(&calls) {
             Ok(applied) => {
                 if !applied.diff.is_empty() {
                     self.toast(applied.description, "The library holds the change. Save writes it.", true);
@@ -444,9 +484,13 @@ impl State {
         }).max().map_or(1, |largest| largest + 1).to_string();
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
         let appearance = &self.ui.eeschema;
+        let symbol_prefs = &self.ui.symbol_editor;
         let electrical_types = !self.symbol_editor.hide_electrical_types;
         let shown = symbol_editor_scene(&symbol, unit, body_style, |render| {
             render.apply_appearance(appearance);
+            render.show_hidden_pins = symbol_prefs.show_hidden_lib_pins;
+            render.show_hidden_fields = symbol_prefs.show_hidden_lib_fields;
+            render.show_pin_alt_icons = symbol_prefs.show_pin_alt_icons;
             render.show_pins_electrical_type = electrical_types;
             render.layer_colors = colors.into_iter().collect();
         });
@@ -509,6 +553,12 @@ pub fn scene(s: &mut State, name: &str) {
     match name {
         "open" => s.open_library_symbol("Device:R".into(), true),
         "units" => s.open_library_symbol("Amplifier_Operational:LM358".into(), true),
+        "hidden-shown" => s.open_library_symbol("74xx:74LS280".into(), true),
+        "hidden-pins" => {
+            s.open_library_symbol("74xx:74LS280".into(), true);
+            s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
+            s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
+        }
         "filter" => {
             s.symbol_editor.filter = TextEdit::new("lm358");
             s.symbol_filter_changed();
@@ -538,7 +588,7 @@ pub fn scene(s: &mut State, name: &str) {
             }
             s.refresh(false);
         }
-        "selected" | "selected-field" | "selected-all" | "tool-pin" | "tool-rectangle" | "tool-circle" | "tool-arc" | "tool-lines" => {
+        "selected" | "selected-field" | "selected-all" | "tool-pin" | "tool-rectangle" | "tool-circle" | "tool-arc" | "tool-lines" | "tool-polygon" | "tool-textbox" | "tool-anchor" => {
             s.open_library_symbol("Device:R".into(), true);
             stage_tool(s, name);
         }
@@ -548,6 +598,10 @@ pub fn scene(s: &mut State, name: &str) {
         "derived" => {
             s.open_library_symbol("74xx:7400".into(), true);
             s.run(super::keymap::Action::PlacePin);
+        }
+        "export-view" => {
+            s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+            s.export_symbol_view_to(&std::env::temp_dir().join("kelvin-export-view.png"));
         }
         "many-pins" => s.open_library_symbol("FPGA_Xilinx_Virtex7:XC7VX1140T-FLG1930".into(), true),
         _ => {}
@@ -574,6 +628,9 @@ fn stage_tool(s: &mut State, name: &str) {
         "tool-pin" => tools::symbol_draw_scene(s, DrawKind::Pin, &[], (-30480, 0)),
         "tool-rectangle" => tools::symbol_draw_scene(s, DrawKind::Rectangle, &[(15240, -12700)], (35560, 12700)),
         "tool-circle" => tools::symbol_draw_scene(s, DrawKind::Circle, &[(25400, 0)], (38100, 0)),
+        "tool-polygon" => tools::symbol_draw_scene(s, DrawKind::Polygon, &[(20320, -12700), (30480, -5080), (20320, 5080)], (30480, 15240)),
+        "tool-textbox" => tools::symbol_draw_scene(s, DrawKind::TextBox, &[(15240, -12700)], (35560, 12700)),
+        "tool-anchor" => tools::symbol_draw_scene(s, DrawKind::Anchor, &[], (-5080, 7620)),
         "tool-arc" => tools::symbol_draw_scene(s, DrawKind::Arc, &[(20320, -12700), (30480, 0)], (20320, 12700)),
         _ => tools::symbol_draw_scene(s, DrawKind::Polyline, &[(20320, -12700), (30480, -5080), (20320, 5080)], (30480, 15240)),
     }

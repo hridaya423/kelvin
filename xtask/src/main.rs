@@ -102,12 +102,12 @@ fn main() -> ExitCode {
 }
 
 fn keep_kicad_cli_out_of_the_user_settings() {
-    if env::var_os("KICAD_CONFIG_HOME").is_none() {
-        let private = env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml");
-        unsafe { env::set_var("KICAD_CONFIG_HOME", private) };
-    }
+    let private = env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml");
     if env::var_os("KICAD_CACHE_HOME").is_none() {
-        unsafe { env::set_var("KICAD_CACHE_HOME", env::temp_dir().join("kicad-cache")) };
+        unsafe { env::set_var("KICAD_CACHE_HOME", Path::new(&private).with_file_name("kicad-cache")) };
+    }
+    if env::var_os("KICAD_CONFIG_HOME").is_none() {
+        unsafe { env::set_var("KICAD_CONFIG_HOME", private) };
     }
 }
 
@@ -182,6 +182,7 @@ fn run() -> ExitCode {
         ["render3d-compare-models", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Models, rest.first().copied()),
         ["render3d-compare-step", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Step, rest.first().copied()),
         ["render3d-compare-presets", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Presets, rest.first().copied()),
+        ["render3d-compare-quality", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Quality, rest.first().copied()),
         ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
         ["import-cadstar", rest @ ..] => import_cadstar_sch::run(rest),

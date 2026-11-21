@@ -6,6 +6,8 @@
 // the open board.
 
 pub mod appearance;
+mod export;
+pub mod export_dialog;
 mod gpu;
 mod raytrace;
 mod stage;
@@ -21,13 +23,17 @@ use kelvin_engine::pcb::export::vrml::loaded_board;
 use kelvin_engine::pcb::export::{Reporter, Severity};
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
+use kelvin_engine::pcb::model3d::viewer::board_item_ref::BoardItemRef;
+use kelvin_engine::pcb::net_settings::NetSettings;
+use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, RANGE_SCALE_3D};
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::settings::color_settings::{ColorSettings, create_builtin_color_settings};
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_render::model3d::camera::{CameraInterpolation, ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::glm::{self, Vec3};
-use kelvin_render::model3d::raytracing::render::TraceSettings;
+use kelvin_render::model3d::raytracing::ray::Ray;
+use kelvin_render::model3d::raytracing::render::{TraceSettings, intersect_board_item};
 use kelvin_render::model3d::raytracing::scene::{self as raytrace_scene, RaytraceScene};
 use kelvin_render::model3d::render_3d_opengl::SceneLists;
 use kelvin_render::model3d::spheres_gizmo::SpheresGizmo;
@@ -40,7 +46,6 @@ pub use gpu::Viewer3dGpu;
 pub use stage::{stage, status};
 
 pub const MARK: u32 = 0x6B33;
-const ROTATION_INCREMENT: f64 = 10.0;
 const DELTA_MOVE_STEP_FACTOR: f32 = 0.7;
 const WHEEL_ZOOM: f32 = 1.1;
 const ZOOM_STEP: f32 = 1.26;
@@ -50,7 +55,8 @@ const STAGES: [&str; 4] = ["Build board outline", "Load OpenGL: board", "Loading
 pub struct Built {
     pub adapter: BoardAdapter,
     pub lists: SceneLists,
-    pub raytrace: Option<raytrace::TraceInput>,
+    pub raytrace: raytrace::TraceInput,
+    pub scene_engine: i32,
     pub warning: Option<String>,
     pub seconds: f64,
 }
@@ -77,6 +83,11 @@ pub struct Viewer3d {
     pub preset_name: rune::TextEdit,
     pub presets_open: bool,
     pub tracing: raytrace::Tracing,
+    pub hover: rune::LiveText,
+    hovered: Option<BoardItemRef>,
+    export: Option<export::Request>,
+    pub export_dialog: Option<Box<export_dialog::ExportDialog>>,
+    pub scene_aim: Option<(bool, &'static str)>,
 }
 
 impl Default for Viewer3d {
@@ -98,6 +109,11 @@ impl Default for Viewer3d {
             preset_name: rune::TextEdit::new(""),
             presets_open: false,
             tracing: raytrace::Tracing::default(),
+            hover: rune::LiveText::new(""),
+            hovered: None,
+            export: None,
+            export_dialog: None,
+            scene_aim: None,
         }
     }
 }
@@ -125,11 +141,10 @@ fn build(board: Board, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, c
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     stage.store(3, Ordering::Relaxed);
     let lists = SceneLists::new(&scene);
-    let raytrace = (adapter.cfg.render_engine == 1).then(|| {
-        let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
-        raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] }
-    });
-    Ok(Built { adapter, lists, raytrace, warning, seconds: started.elapsed().as_secs_f64() })
+    let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
+    let raytrace = raytrace::TraceInput { scene: Arc::new(scene), settings: TraceSettings::from_adapter(&adapter), background: [adapter.bg_color_top, adapter.bg_color_bot] };
+    let scene_engine = adapter.cfg.render_engine;
+    Ok(Built { adapter, lists, raytrace, scene_engine, warning, seconds: started.elapsed().as_secs_f64() })
 }
 
 fn intersect(min: Vec3, max: Vec3, origin: Vec3, direction: Vec3) -> Option<f32> {
@@ -205,17 +220,67 @@ impl Viewer3d {
         self.finish_move();
     }
 
-    fn click_navigator(&mut self, native: [i32; 2]) {
-        if !self.cfg.render_show_navigator {
-            return;
+    fn click_navigator(&mut self, native: [i32; 2]) -> bool {
+        if !self.cfg.render_show_navigator || self.cfg.render_engine != 0 {
+            return false;
         }
         const VIEW_TABLE: [View3dType; 6] = [View3dType::Right, View3dType::Left, View3dType::Back, View3dType::Front, View3dType::Top, View3dType::Bottom];
         self.gizmo.handle_mouse_input(native[0], self.camera.window_size[1] - native[1]);
         self.gizmo.update_selection(&self.camera.get_rotation_matrix());
-        if let Some(index) = self.gizmo.selected_gizmo_sphere() {
+        let clicked = self.gizmo.selected_gizmo_sphere();
+        if let Some(index) = clicked {
             self.view(VIEW_TABLE[index]);
         }
         self.gizmo.reset_selected_gizmo_sphere();
+        clicked.is_some()
+    }
+
+    pub fn highlighted_footprints(&self, built: &Built, selected: &std::collections::HashSet<kelvin_engine::kiid::Kiid>) -> Vec<usize> {
+        let rollover = match self.hovered {
+            Some(BoardItemRef::Footprint(index)) if self.cfg.render_opengl_highlight_on_rollover => Some(index as usize),
+            _ => None,
+        };
+        let footprints = built.adapter.board.footprints.iter().enumerate();
+        footprints.filter(|(index, footprint)| selected.contains(&footprint.uuid) || rollover == Some(*index)).map(|(index, _)| index).collect()
+    }
+
+    fn aim_at_model(&mut self, reference: &str) -> bool {
+        let [width, height] = self.camera.window_size;
+        let centre = [width / 2, height / 2];
+        let mut nearest: Option<(i64, [i32; 2])> = None;
+        for row in 1..30 {
+            for column in 1..40 {
+                let at = [width * column / 40, height * row / 30];
+                self.camera.set_cur_mouse_position(at);
+                if self.item_under_pointer().is_some_and(|item| self.is_footprint_of(item, reference)) {
+                    let distance = i64::from(at[0] - centre[0]).pow(2) + i64::from(at[1] - centre[1]).pow(2);
+                    if nearest.is_none_or(|(best, _)| distance < best) {
+                        nearest = Some((distance, at));
+                    }
+                }
+            }
+        }
+        let Some((_, at)) = nearest else { return false };
+        self.camera.set_cur_mouse_position(at);
+        true
+    }
+
+    pub fn scene_options(&mut self, change: impl Fn(&mut Eda3dViewerSettings), moving: bool) {
+        self.cfg = appearance::load_settings();
+        change(&mut self.cfg);
+        self.settings_loaded = true;
+        self.mouse_is_moving = moving;
+    }
+
+    fn is_footprint_of(&self, item: BoardItemRef, reference: &str) -> bool {
+        let BoardItemRef::Footprint(index) = item else { return false };
+        self.built.as_ref().and_then(|built| built.adapter.board.footprints.get(index as usize)).is_some_and(|footprint| footprint.reference() == reference)
+    }
+
+    fn item_under_pointer(&self) -> Option<BoardItemRef> {
+        let built = self.built.as_ref()?;
+        let (origin, direction) = self.camera.make_ray_at_current_mouse_position()?;
+        intersect_board_item(&built.raytrace.scene, &Ray::init(origin, direction))
     }
 
     fn set_cfg(&mut self, change: impl Fn(&mut Eda3dViewerSettings)) {
@@ -281,6 +346,67 @@ impl State {
         viewer.running = Some(Running { result, stage });
     }
 
+    pub fn take_3d_scene_aim(&mut self) -> bool {
+        let viewer = &self.viewer3d;
+        let Some((click, reference)) = viewer.scene_aim else { return false };
+        if viewer.built.is_none() || viewer.camera.window_size[0] <= 0 || viewer.cfg.render_engine != 0 {
+            return false;
+        }
+        self.viewer3d.scene_aim = None;
+        if self.viewer3d.aim_at_model(reference) {
+            self.hover_3d();
+            if click {
+                self.pick_3d();
+                self.viewer3d.camera.set_cur_mouse_position([1, 1]);
+                self.hover_3d();
+            }
+        }
+        true
+    }
+
+    pub fn hover_3d(&mut self) {
+        let viewer = &mut self.viewer3d;
+        if viewer.cfg.render_engine != 0 || viewer.mouse_is_moving || viewer.camera.window_size[0] <= 0 {
+            return;
+        }
+        let item = viewer.item_under_pointer();
+        if item == viewer.hovered {
+            return;
+        }
+        viewer.hovered = item;
+        self.show_3d_status();
+    }
+
+    fn show_3d_status(&mut self) {
+        let Some((_, board)) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
+        let text = match self.viewer3d.hovered {
+            Some(item) => {
+                let project = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| &project.file);
+                describe_item(board, &NetSettings::load(project, &board.legacy), item)
+            }
+            None => {
+                let mut chosen = board.footprints.iter().filter(|footprint| self.selected.contains(&footprint.uuid));
+                match (chosen.next(), chosen.next()) {
+                    (Some(footprint), None) => format!("Selected  {}  {}", footprint.reference(), footprint.value()),
+                    _ => String::new(),
+                }
+            }
+        };
+        self.viewer3d.hover.set(text);
+    }
+
+    pub fn pick_3d(&mut self) {
+        let item = self.viewer3d.item_under_pointer();
+        let Some((_, board)) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
+        let footprint = item.and_then(|item| match item {
+            BoardItemRef::Footprint(index) | BoardItemRef::Field(index) | BoardItemRef::Pad { footprint: index, .. } => board.footprints.get(index as usize),
+            _ => None,
+        });
+        let selected = footprint.map(|footprint| footprint.uuid).into_iter().collect();
+        self.set_selection(selected);
+        self.show_3d_status();
+    }
+
     pub fn take_3d_build(&mut self, now: f64) -> bool {
         let viewer = &mut self.viewer3d;
         let Some(running) = &viewer.running else { return false };
@@ -324,7 +450,7 @@ impl State {
         let viewer = &mut self.viewer3d;
         viewer.set_cfg(|cfg| cfg.render_engine = i32::from(cfg.render_engine == 0));
         viewer.tracing.invalidate();
-        if viewer.cfg.render_engine != 0 && (viewer.running.is_some() || viewer.built.as_ref().is_some_and(|built| built.raytrace.is_none())) {
+        if viewer.cfg.render_engine != 0 && (viewer.running.is_some() || viewer.built.as_ref().is_some_and(|built| built.scene_engine == 0)) {
             self.new_3d_display();
         }
         true
@@ -364,7 +490,7 @@ impl State {
             return true;
         }
         let viewer = &mut self.viewer3d;
-        let rotation = ROTATION_INCREMENT.to_radians() as f32;
+        let rotation = viewer.cfg.camera_rotation_increment.to_radians() as f32;
         let delta_move = viewer.delta_move();
         match action {
             Action::V3dViewTop => viewer.view(View3dType::Top),
@@ -388,6 +514,8 @@ impl State {
             Action::V3dRotateZccw => viewer.camera.rotate_z(rotation),
             Action::V3dToggleOrtho => viewer.camera.toggle_projection(),
             Action::V3dToggleRaytracing => return self.toggle_raytracing(),
+            Action::V3dExportImage => self.request_3d_export(export::Request::Dialog),
+            Action::V3dCopyToClipboard => self.request_3d_export(export::Request::Clipboard),
             Action::ZoomIn | Action::V3dZoomInCenter => viewer.zoom_step(ZOOM_STEP),
             Action::ZoomOut | Action::V3dZoomOutCenter => viewer.zoom_step(1.0 / ZOOM_STEP),
             Action::ZoomSelection | Action::SelectAll | Action::Delete | Action::V3dZoomRedraw => {}
@@ -478,5 +606,38 @@ fn set_layer_shown(cfg: &mut Eda3dViewerSettings, action: Action, shown: bool) {
         Action::V3dShowBboxes => cfg.render_opengl_show_model_bbox = shown,
         Action::V3dShowNavigator => cfg.render_show_navigator = shown,
         _ => unreachable!("{action:?} is not a layer action"),
+    }
+}
+
+fn net_text(board: &Board, net_settings: &NetSettings, net: i32) -> String {
+    let name = board.net_name(net);
+    format!("Net {name}  Net class {}", net_settings.effective_net_class(name).human_readable_name())
+}
+
+fn describe_item(board: &Board, net_settings: &NetSettings, item: BoardItemRef) -> String {
+    match item {
+        BoardItemRef::Pad { footprint, pad } => {
+            let Some(pad) = board.footprints.get(footprint as usize).and_then(|footprint| footprint.pads.get(pad as usize)) else { return String::new() };
+            let number = if pad.number.is_empty() { String::new() } else { format!("Pad {}  ", pad.number) };
+            let net = if pad.is_on_copper_layer() { net_text(board, net_settings, pad.net) } else { String::new() };
+            format!("{number}{net}")
+        }
+        BoardItemRef::Footprint(index) => board.footprints.get(index as usize).map(|footprint| format!("{}  {}", footprint.reference(), footprint.value())).unwrap_or_default(),
+        BoardItemRef::Track(index) => match board.tracks.get(index as usize) {
+            Some(BoardTrack::Track(track)) => net_text(board, net_settings, track.net),
+            Some(BoardTrack::Via(via)) => net_text(board, net_settings, via.net),
+            None => String::new(),
+        },
+        BoardItemRef::Zone(index) => {
+            let Some(zone) = board.zones.get(index as usize) else { return String::new() };
+            let name = match (zone.name.is_empty(), zone.is_rule_area) {
+                (true, _) => String::new(),
+                (false, true) => format!("Rule area {}  ", zone.name),
+                (false, false) => format!("Zone {}  ", zone.name),
+            };
+            let net = if zone.is_on_copper_layer() { net_text(board, net_settings, zone.net) } else { String::new() };
+            format!("{name}{net}")
+        }
+        BoardItemRef::Field(_) | BoardItemRef::Other => String::new(),
     }
 }

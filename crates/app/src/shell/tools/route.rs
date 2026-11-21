@@ -3,9 +3,10 @@
 // over the routing steps of the engine, and of pcbnew/router/router_preview_item.cpp (the preview of the head, its
 // clearance and its vias).
 
-use kelvin_engine::core::CommandError;
+use kelvin_engine::core::{Call, CommandError};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::router::pns_kicad_iface::{Preview, PreviewItem, PreviewShape};
 use rune::{Color, Drag, El, LineCap, Mods, Phase, Shape, canvas};
@@ -16,6 +17,7 @@ use super::super::{BOARD, State};
 use super::super::model::LayerId;
 use super::grid::{self, Anchor, Snapper};
 use super::{Active, editor, screen, world};
+use crate::shell::palette::form::Creating;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Mode {
@@ -31,6 +33,14 @@ impl Mode {
             Mode::MarkObstacles => "Highlight collisions",
             Mode::Shove => "Shove",
             Mode::Walkaround => "Walk around",
+        }
+    }
+
+    fn of_name(name: &str) -> Mode {
+        match name {
+            "mark_obstacles" => Mode::MarkObstacles,
+            "shove" => Mode::Shove,
+            _ => Mode::Walkaround,
         }
     }
 
@@ -58,6 +68,7 @@ pub struct Route {
     routing: bool,
     dragging: bool,
     free_angle: bool,
+    diff_pair: bool,
     moved: bool,
     prior_net: Option<i32>,
     highlighting: bool,
@@ -78,9 +89,13 @@ impl Route {
     pub fn free_angle(&self) -> bool {
         self.free_angle
     }
+
+    pub fn diff_pair(&self) -> bool {
+        self.diff_pair
+    }
 }
 
-pub fn start(s: &mut State) {
+pub fn start(s: &mut State, diff_pair: bool) {
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() {
         return;
     }
@@ -93,6 +108,9 @@ pub fn start(s: &mut State) {
     }
     if route(s).is_some_and(|r| r.routing) {
         return;
+    }
+    if let Some(r) = route(s) {
+        r.diff_pair = diff_pair;
     }
     if let Some(point) = s.ui.pointer {
         moved(s, point, Mods::default());
@@ -113,10 +131,39 @@ pub fn routable(s: &State, ids: &[Kiid]) -> bool {
     tracks >= 1 || vias == 1
 }
 
-pub fn breakable(s: &State) -> bool {
-    let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return false };
+fn break_target(s: &State) -> Option<Kiid> {
+    let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b)?;
+    let plain = |id: Kiid| matches!(board.tracks.iter().find(|t| t.uuid() == id), Some(BoardTrack::Track(_)));
     let ids: Vec<Kiid> = s.selected.iter().copied().collect();
-    matches!(ids[..], [id] if matches!(board.tracks.iter().find(|t| t.uuid() == id), Some(BoardTrack::Track(_))))
+    match ids[..] {
+        [id] if plain(id) => Some(id),
+        [] => s.ui.pointer.and_then(|point| super::meander::track_at(s, world(s, point))).filter(|id| plain(*id)),
+        _ => None,
+    }
+}
+
+pub fn steppable(s: &State) -> Option<Vec<Kiid>> {
+    if s.ui.view != super::super::View::Board || s.tools.active.is_some() {
+        return None;
+    }
+    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+    let selection = s.shown_selection();
+    (!selection.is_empty() && selection.iter().all(|id| board.tracks.iter().any(|track| track.uuid() == *id))).then_some(selection)
+}
+
+fn step_selection(s: &mut State, a: Action) {
+    let Some(selection) = steppable(s) else { return };
+    let (what, direction) = match a {
+        Action::RouteWidthNext => ("track_width", "up"),
+        Action::RouteWidthPrev => ("track_width", "down"),
+        Action::RouteViaSizeNext => ("via_size", "up"),
+        _ => ("via_size", "down"),
+    };
+    s.engine_call(Call { command: "board.step_sizes".into(), args: json!({ "selection": selection.iter().map(Kiid::to_string).collect::<Vec<_>>(), "what": what, "direction": direction }) });
+}
+
+pub fn breakable(s: &State) -> bool {
+    break_target(s).is_some()
 }
 
 pub fn break_track(s: &mut State) {
@@ -124,8 +171,7 @@ pub fn break_track(s: &mut State) {
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
         return;
     }
-    let ids: Vec<Kiid> = s.selected.iter().copied().collect();
-    let [id] = ids[..] else { return };
+    let Some(id) = break_target(s) else { return };
     s.tools.select.cancel();
     s.tools.active = Some(Active::Route(Route::default()));
     moved(s, point, Mods::default());
@@ -185,11 +231,12 @@ pub fn scene(s: &mut State, kind: &str) {
         "highlight" => Mode::MarkObstacles,
         _ => Mode::Walkaround,
     };
-    s.tools.active = Some(Active::Route(Route { dragging: kind.starts_with("drag"), free_angle: kind == "drag-free", ..Route::default() }));
+    s.tools.active = Some(Active::Route(Route { dragging: kind.starts_with("drag"), free_angle: kind == "drag-free", diff_pair: kind == "pair", ..Route::default() }));
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
     let mode = s.tools.router_mode.name();
     match kind {
         "idle" => {}
+        "pair" => scene_pair(s, &layer, mode),
         "drag" | "drag-free" => scene_drag(s, kind == "drag-free", mode),
         _ => {
             let pairs = scene_pairs(s, kind == "highlight");
@@ -223,6 +270,13 @@ fn scene_pairs(s: &State, across: bool) -> Vec<(V2, V2)> {
     out.into_iter().take(60).map(|(_, _, a, b)| (a, b)).collect()
 }
 
+fn scene_pair(s: &mut State, layer: &str, mode: &str) {
+    let Some(start) = super::pair_fixture::add_pads(s) else { return };
+    if step(s, "route.start", json!({ "at": [start.x, start.y], "layer": layer, "mode": mode, "diff_pair": true })) {
+        step(s, "route.move", json!({ "at": [start.x + 14_000_000, start.y + 400_000] }));
+    }
+}
+
 fn scene_shoves(s: &mut State, a: V2, b: V2, layer: &str) -> bool {
     let Some(engine) = s.engine.as_mut() else { return false };
     let started = engine.route_step("route.start", &json!({ "at": [a.x, a.y], "layer": layer, "mode": "shove" })).is_ok()
@@ -250,11 +304,60 @@ fn scene_drag(s: &mut State, free_angle: bool, mode: &str) {
     }
 }
 
+pub fn open_settings(s: &mut State) {
+    let Some(current) = s.engine.as_mut().and_then(|engine| engine.route_settings().ok()) else { return };
+    let creating = Creating { command: "route.set_settings", base: json!({}), layer: PcbLayerId(0), net: 0, flat: true };
+    crate::dialogs::open_new(s, &crate::dialogs::pcb::ROUTER_SETTINGS, creating);
+    if let Some(form) = s.palette.form.as_mut() {
+        crate::dialogs::pcb::fill_router_settings(form, &current);
+    }
+    crate::shell::palette::form::check(s);
+}
+
+pub fn settings_scene(s: &mut State, mode: &str) {
+    s.ui.view = super::super::View::Board;
+    open_settings(s);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.choose("mode", mode);
+    }
+    crate::shell::palette::form::check(s);
+}
+
+pub fn pair_dimensions_scene(s: &mut State) {
+    s.ui.view = super::super::View::Board;
+    open_pair_dimensions(s);
+}
+
+pub fn settings_settled(s: &mut State, command: &str, settings: Value) {
+    if let Some(mode) = settings["mode"].as_str() {
+        s.tools.router_mode = Mode::of_name(mode);
+    }
+    if route(s).is_some_and(|r| r.routing) {
+        step(s, command, settings);
+    } else if let Some(Err(error)) = s.engine.as_mut().map(|engine| engine.route_step(command, &settings)) {
+        s.toast("Router settings", error.to_string(), false);
+    }
+}
+
+pub fn open_pair_dimensions(s: &mut State) {
+    let Some(sizes) = s.engine.as_ref().map(|engine| engine.route_sizes().custom_diff_pair) else { return };
+    let creating = Creating { command: "route.set_sizes", base: crate::dialogs::pcb::pair_dimensions_base(), layer: PcbLayerId(0), net: 0, flat: true };
+    crate::dialogs::open_new(s, &crate::dialogs::pcb::PAIR_DIMENSIONS, creating);
+    if let Some(form) = s.palette.form.as_mut() {
+        crate::dialogs::pcb::fill_pair_dimensions(form, sizes.width, sizes.gap, sizes.via_gap);
+    }
+    crate::shell::palette::form::check(s);
+}
+
 pub fn action(s: &mut State, a: Action) -> bool {
+    if matches!(a, Action::RouteWidthNext | Action::RouteWidthPrev | Action::RouteViaSizeNext | Action::RouteViaSizePrev) && s.tools.active.is_none() {
+        step_selection(s, a);
+        return true;
+    }
     let routing = route(s).is_some_and(|r| r.routing);
     let (name, args) = match a {
-        Action::RouteSingleTrack => {
-            start(s);
+        Action::RouteSingleTrack | Action::RouteDiffPair => {
+            start(s, a == Action::RouteDiffPair);
             return true;
         }
         Action::DragTrack45 | Action::DragTrackFree => {
@@ -265,6 +368,14 @@ pub fn action(s: &mut State, a: Action) -> bool {
         }
         Action::BreakTrack => {
             break_track(s);
+            return true;
+        }
+        Action::RouteSettings => {
+            open_settings(s);
+            return true;
+        }
+        Action::RoutePairDimensions => {
+            open_pair_dimensions(s);
             return true;
         }
         Action::RoutePlaceVia if !routing => {
@@ -450,8 +561,9 @@ fn begin(s: &mut State) {
     let Some(&(cursor, _)) = route(s).and_then(|r| r.cursor.as_ref()) else { return };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
     let via = route(s).is_some_and(|r| std::mem::take(&mut r.start_with_via));
+    let diff_pair = route(s).is_some_and(|r| r.diff_pair);
     let mode = s.tools.router_mode.name();
-    step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode }));
+    step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode, "diff_pair": diff_pair }));
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
@@ -565,3 +677,134 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     }
     out
 }
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn the_pair_dimensions_dialog_sets_the_custom_pair_of_the_router() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        pair_dimensions_scene(&mut s);
+        let form = s.palette.form.as_mut().expect("the dialog opens");
+        form.fill_length("width", 150_000);
+        form.fill_length("gap", 220_000);
+        form.toggle("via_gap_same", false);
+        form.fill_length("via_gap", 300_000);
+        crate::shell::palette::form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "OK closes the dialog");
+        let pair = s.engine.as_ref().unwrap().route_sizes().custom_diff_pair;
+        assert_eq!((pair.width, pair.gap, pair.via_gap), (150_000, 220_000, 300_000));
+        open_pair_dimensions(&mut s);
+        let values = s.palette.form.as_ref().unwrap().values();
+        assert_eq!(values.get("gap").and_then(Value::as_i64), Some(220_000), "the dialog opens with the current pair");
+    }
+
+    #[test]
+    fn the_pair_action_starts_a_route_whose_head_is_two_tracks() {
+        let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/skew_within_diff_pairs_drc.kicad_pcb");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        scene(&mut s, "pair");
+        let r = route(&mut s).expect("the routing tool is active");
+        assert!(r.routing() && r.diff_pair(), "the pair route is in progress");
+        assert!(r.preview.items.iter().filter(|item| item.head).count() >= 2, "the head holds two tracks");
+    }
+
+    #[test]
+    fn break_track_splits_the_track_under_the_pointer_in_one_undo_step() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        let count = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, b)| b.tracks.len()).unwrap();
+        let middle = s
+            .engine
+            .as_ref()
+            .and_then(|e| e.design().board.as_ref())
+            .and_then(|(_, board)| {
+                board.tracks.iter().find_map(|t| match t {
+                    BoardTrack::Track(t) if t.mid.is_none() && V2::new(t.end.x - t.start.x, 0).squared_euclidean_norm() > 8_000_000i64 * 8_000_000 && t.start.y == t.end.y => Some(V2::new((t.start.x + t.end.x) / 2, t.start.y)),
+                    _ => None,
+                })
+            })
+            .expect("the board has a long horizontal track");
+        s.selected.clear();
+        s.ui.pointer = Some(screen(&s, middle));
+        assert!(breakable(&s), "a track under the pointer needs no selection");
+        let before = count(&s);
+        break_track(&mut s);
+        assert_eq!(count(&s), before + 1);
+        s.history_apply(false).unwrap();
+        assert_eq!(count(&s), before, "one undo step");
+    }
+
+    #[test]
+    fn the_width_keys_step_the_selected_tracks_through_the_size_list_when_no_tool_is_active() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        let width = |s: &State, id: Kiid| {
+            let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board).unwrap();
+            board.tracks.iter().find_map(|track| match track {
+                BoardTrack::Track(track) if track.uuid == id => Some(track.width),
+                _ => None,
+            })
+        };
+        let id = s.engine.as_ref().unwrap().design().board.as_ref().and_then(|(_, board)| board.tracks.iter().find_map(|track| matches!(track, BoardTrack::Track(_)).then(|| track.uuid()))).unwrap();
+        s.engine_call(Call { command: "predefined_sizes.set".into(), args: json!({ "track_widths": [1_000_000, 1_200_000], "via_dimensions": [{ "diameter": 1_000_000, "drill": 500_000 }] }) });
+        s.set_selection(std::iter::once(id).collect());
+        assert!(steppable(&s).is_some());
+        s.run(Action::RouteWidthNext);
+        assert_eq!(width(&s, id), Some(1_000_000), "the key takes the first larger entry of the list");
+        s.run(Action::RouteWidthNext);
+        assert_eq!(width(&s, id), Some(1_200_000));
+        s.run(Action::RouteWidthPrev);
+        assert_eq!(width(&s, id), Some(1_000_000));
+        s.history_apply(false).unwrap();
+        assert_eq!(width(&s, id), Some(1_200_000), "one undo step for each press");
+        s.set_selection(Default::default());
+        assert!(steppable(&s).is_none(), "an empty selection steps nothing");
+    }
+
+    #[test]
+    fn the_router_settings_dialog_shows_the_engine_options_and_applies_them_without_a_board_change() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        settings_scene(&mut s, "shove");
+        let form = s.palette.form.as_mut().expect("the dialog opens");
+        assert_eq!(form.values().get("mode").and_then(Value::as_str), Some("shove"));
+        form.toggle("shove_vias", false);
+        let revision = s.engine.as_ref().unwrap().revision();
+        crate::shell::palette::form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "OK closes the dialog");
+        assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "the settings are not a board change");
+        assert!(s.tools.router_mode == Mode::Shove);
+        let read = s.engine.as_mut().unwrap().route_settings().unwrap();
+        assert_eq!((read["mode"].as_str(), read["shove_vias"].as_bool()), (Some("shove"), Some(false)));
+        open_settings(&mut s);
+        let again = s.palette.form.as_ref().unwrap().values();
+        assert_eq!((again.get("mode").and_then(Value::as_str), again.get("shove_vias").and_then(Value::as_bool)), (Some("shove"), Some(false)), "the dialog opens with the current options");
+    }
+}
+

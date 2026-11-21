@@ -408,13 +408,14 @@ struct ModelToRender<'a> {
     model: &'a ModelList,
     opacity: f32,
     is_transparent: bool,
+    is_selected: bool,
 }
 
 pub(super) fn radians(degrees: f32) -> f32 {
     degrees * 0.017_453_292_f32
 }
 
-fn get_3d_models_from_footprint<'a>(dst: &mut Vec<ModelToRender<'a>>, lists: &'a SceneLists, adapter: &BoardAdapter, footprint: &Footprint, render_transparent_only: bool) {
+fn get_3d_models_from_footprint<'a>(dst: &mut Vec<ModelToRender<'a>>, lists: &'a SceneLists, adapter: &BoardAdapter, footprint: &Footprint, render_transparent_only: bool, is_selected: bool) {
     let zpos = adapter.footprint_z_pos(footprint.is_flipped());
     let biu = adapter.biu_to_3d_units;
     let mut fp_matrix = glm::translation([(f64::from(footprint.pos.x) * biu) as f32, (f64::from(-footprint.pos.y) * biu) as f32, zpos]);
@@ -440,15 +441,15 @@ fn get_3d_models_from_footprint<'a>(dst: &mut Vec<ModelToRender<'a>>, lists: &'a
         mtx = glm::rotate(&mtx, radians(-rotation[0]), [1.0, 0.0, 0.0]);
         mtx = glm::scale_matrix(&mtx, scale);
         let opacity = if render_transparent_only { model.opacity as f32 } else { 1.0 };
-        dst.push(ModelToRender { model_world_mat: glm::mul(&fp_matrix, &mtx), model: list, opacity, is_transparent: render_transparent_only });
+        dst.push(ModelToRender { model_world_mat: glm::mul(&fp_matrix, &mtx), model: list, opacity, is_transparent: render_transparent_only, is_selected });
     }
 }
 
-fn get_3d_models<'a>(lists: &'a SceneLists, adapter: &BoardAdapter, render_transparent_only: bool) -> Vec<ModelToRender<'a>> {
+fn get_3d_models<'a>(lists: &'a SceneLists, adapter: &BoardAdapter, render_transparent_only: bool, highlighted: &[usize]) -> Vec<ModelToRender<'a>> {
     let mut list = Vec::new();
-    for footprint in &adapter.board.footprints {
+    for (index, footprint) in adapter.board.footprints.iter().enumerate() {
         if !footprint.models.is_empty() && adapter.is_footprint_shown(footprint) {
-            get_3d_models_from_footprint(&mut list, lists, adapter, footprint, render_transparent_only);
+            get_3d_models_from_footprint(&mut list, lists, adapter, footprint, render_transparent_only, adapter.is_board_view && highlighted.contains(&index));
         }
     }
     list
@@ -471,7 +472,7 @@ fn world_center(world: &Mat4, bbox: &Bbox3d) -> [f32; 3] {
 }
 
 impl Recorder<'_> {
-    fn render_model(&mut self, mtr: &ModelToRender, camera_world_pos: Option<[f32; 3]>, show_bbox: bool) {
+    fn render_model(&mut self, mtr: &ModelToRender, camera_world_pos: Option<[f32; 3]>, show_bbox: bool, selection_color: [f32; 3]) {
         if mtr.opacity <= f32::EPSILON {
             return;
         }
@@ -505,14 +506,20 @@ impl Recorder<'_> {
                 MaterialMode::DiffuseOnly | MaterialMode::CadMode => ([0.0; 3], [0.0; 3], 0.0),
             };
             let one = |v: [f32; 3]| [v[0], v[1], v[2], 1.0];
+            let (diffuse, selected) = if mtr.is_selected {
+                let color = selection_color;
+                ([color[0], color[1], color[2], (1.0 - material.transparency) * mtr.opacity], 2.0)
+            } else {
+                (one(material.diffuse), 0.0)
+            };
             self.draws.push(DrawUniform {
                 model: mtr.model_world_mat,
                 normal,
                 ambient: one(material.ambient),
-                diffuse: one(material.diffuse),
+                diffuse,
                 specular: one(specular),
                 emissive: one(emissive),
-                params: [shininess, 0.0, 0.0, mtr.opacity],
+                params: [shininess, selected, 0.0, mtr.opacity],
             });
             let start = model.first_index + mat.render_idx_buffer_offset;
             let indices = start..start + mat.render_idx_count;
@@ -525,14 +532,21 @@ impl Recorder<'_> {
     }
 }
 
-fn render_opaque_models(recorder: &mut Recorder, adapter: &BoardAdapter) {
-    for mtr in get_3d_models(recorder.lists, adapter, false) {
-        recorder.render_model(&mtr, None, adapter.cfg.render_opengl_show_model_bbox);
+fn selection_color(adapter: &BoardAdapter) -> [f32; 3] {
+    let color = &adapter.cfg.render_opengl_selection_color;
+    [color.r as f32, color.g as f32, color.b as f32]
+}
+
+fn render_opaque_models(recorder: &mut Recorder, adapter: &BoardAdapter, highlighted: &[usize]) {
+    let selection = selection_color(adapter);
+    for mtr in get_3d_models(recorder.lists, adapter, false, highlighted) {
+        recorder.render_model(&mtr, None, adapter.cfg.render_opengl_show_model_bbox, selection);
     }
 }
 
-fn render_transparent_models(recorder: &mut Recorder, adapter: &BoardAdapter, camera_pos: [f32; 3]) {
-    let models = get_3d_models(recorder.lists, adapter, true);
+fn render_transparent_models(recorder: &mut Recorder, adapter: &BoardAdapter, camera_pos: [f32; 3], highlighted: &[usize]) {
+    let selection = selection_color(adapter);
+    let models = get_3d_models(recorder.lists, adapter, true, highlighted);
     let mut sorted: Vec<(usize, &ModelToRender, f32)> = models
         .iter()
         .enumerate()
@@ -540,7 +554,7 @@ fn render_transparent_models(recorder: &mut Recorder, adapter: &BoardAdapter, ca
         .collect();
     sort_by_less(&mut sorted, |a, b| if a.2 != b.2 { a.2 > b.2 } else { a.0 > b.0 });
     for (_, mtr, _) in sorted {
-        recorder.render_model(mtr, Some(camera_pos), adapter.cfg.render_opengl_show_model_bbox);
+        recorder.render_model(mtr, Some(camera_pos), adapter.cfg.render_opengl_show_model_bbox, selection);
     }
 }
 
@@ -651,7 +665,7 @@ const IDENTITY_NORMAL: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.
 
 const DEPTH_ZERO_TO_ONE: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.5, 0.0], [0.0, 0.0, 0.5, 1.0]];
 
-pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, camera: &TrackBall, navigator: Option<&SpheresGizmo>) -> Frame {
+pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, camera: &TrackBall, navigator: Option<&SpheresGizmo>, highlighted: &[usize], is_moving: bool) -> Frame {
     let mut recorder = Recorder {
         lists,
         state,
@@ -680,11 +694,15 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
     };
     let cfg = &adapter.cfg;
     let layer_flags = adapter.visible_layers();
+    let skip_thickness = is_moving && cfg.render_opengl_thickness_disable_on_move;
+    let skip_render_holes = is_moving && cfg.render_opengl_holes_disable_on_move;
+    let skip_render_micro_vias = is_moving && cfg.render_opengl_vias_disable_on_move;
+    let show_thickness = !skip_thickness;
     set_layer_material(&mut recorder, adapter, B_CU);
-    if let Some(list) = lists.microvia_holes {
+    if let Some(list) = lists.microvia_holes.filter(|_| !(skip_render_micro_vias || skip_render_holes)) {
         recorder.draw_all(list);
     }
-    if let Some(list) = lists.pad_holes {
+    if let Some(list) = lists.pad_holes.filter(|_| !skip_render_holes) {
         recorder.draw_all(list);
     }
     for &(layer, list) in &lists.layers {
@@ -703,15 +721,15 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
             } else {
                 set_layer_material(&mut recorder, adapter, layer);
             }
-            let outer_th = lists.outer_through_holes;
-            let via_holes = lists.outer_layer_holes.get(&layer).copied();
+            let outer_th = lists.outer_through_holes.filter(|_| !skip_render_holes);
+            let via_holes = lists.outer_layer_holes.get(&layer).copied().filter(|_| !skip_render_holes);
             if let Some(anti_board) = lists.anti_board {
                 recorder.apply_scale_position_of(anti_board, list);
             }
             if let Some(outer_th) = outer_th {
                 recorder.apply_scale_position_of(outer_th, list);
             }
-            recorder.draw_culled(list, true, [outer_th, via_holes, lists.anti_board, None]);
+            recorder.draw_culled(list, show_thickness, [outer_th, via_holes, lists.anti_board, None]);
             let (plated, offboard) = match layer {
                 F_CU => (lists.plated_pads_front, lists.offboard_pads_front),
                 B_CU => (lists.plated_pads_back, lists.offboard_pads_back),
@@ -721,17 +739,22 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
                 recorder.offset = Offset::PlatedCopper;
                 set_layer_material(&mut recorder, adapter, layer);
                 if let Some(plated) = plated {
-                    recorder.draw_culled(plated, true, [outer_th, via_holes, lists.anti_board, None]);
+                    recorder.draw_culled(plated, show_thickness, [outer_th, via_holes, lists.anti_board, None]);
                 }
                 if let Some(offboard) = offboard {
-                    recorder.draw_culled(offboard, true, [outer_th, via_holes, None, None]);
+                    recorder.draw_culled(offboard, show_thickness, [outer_th, via_holes, None, None]);
                 }
             }
             recorder.offset = Offset::None;
         } else {
             set_layer_material(&mut recorder, adapter, layer);
-            let through_holes_outer =
-                if is_silk_layer && cfg.render_clip_silk_on_via_annulus { lists.outer_through_hole_rings } else { lists.outer_through_holes };
+            let through_holes_outer = if skip_render_holes {
+                None
+            } else if is_silk_layer && cfg.render_clip_silk_on_via_annulus {
+                lists.outer_through_hole_rings
+            } else {
+                lists.outer_through_holes
+            };
             let anti_board = if is_silk_layer && cfg.render_opengl_show_off_board_silk {
                 None
             } else if super::create_scene::is_physical_layer(layer) {
@@ -748,11 +771,11 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
                 recorder.apply_scale_position_of(subtract, list);
             }
             recorder.offset = Offset::NonCopper;
-            recorder.draw_culled(list, true, [solder_mask, through_holes_outer, anti_board, None]);
+            recorder.draw_culled(list, show_thickness, [solder_mask, through_holes_outer, anti_board, None]);
             recorder.offset = Offset::None;
         }
     }
-    render_opaque_models(&mut recorder, adapter);
+    render_opaque_models(&mut recorder, adapter, highlighted);
     if layer_flags.test(LAYER_3D_BOARD) {
         recorder.offset = Offset::Board;
         let mut epoxy = recorder.materials.epoxy_board;
@@ -760,12 +783,12 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         epoxy.transparency = 1.0 - adapter.board_body_color[3];
         recorder.materials.epoxy_board = epoxy;
         recorder.set_material(epoxy);
-        if let Some(list) = lists.board_with_holes {
+        if let Some(list) = if skip_render_holes { lists.board } else { lists.board_with_holes } {
             let thickness = adapter.board_body_thickness_3du;
             recorder.apply_scale_position(list, -thickness / 2.0, thickness);
             recorder.draw_all(list);
         }
-        if let Some(list) = lists.post_machine_plugs {
+        if let Some(list) = lists.post_machine_plugs.filter(|_| !skip_render_holes) {
             let thickness = adapter.board_body_thickness_3du;
             recorder.apply_scale_position(list, -thickness / 2.0, thickness);
             recorder.draw_all(list);
@@ -779,12 +802,12 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
         let order = if camera.pos[2] > 0.0 { [bottom, top] } else { [top, bottom] };
         for (layer, z_pos, visible) in order {
             if visible {
-                render_solder_mask_layer(&mut recorder, adapter, layer, z_pos);
+                render_solder_mask_layer(&mut recorder, adapter, layer, z_pos, show_thickness, skip_render_holes);
             }
         }
         recorder.offset = Offset::None;
     }
-    render_transparent_models(&mut recorder, adapter, camera.pos);
+    render_transparent_models(&mut recorder, adapter, camera.pos, highlighted);
     if grid_size_mm(cfg.render_grid_type).is_some() {
         let lines = lists.grid_lines[(cfg.render_grid_type - 1) as usize].clone();
         recorder.draw_lines(lines, glm::IDENTITY, 1.0, true);
@@ -826,18 +849,18 @@ fn render_navigator(recorder: &mut Recorder, gizmo: &SpheresGizmo, camera: &Trac
     Some(NavigatorFrame { uniform: navigator_uniform, rings: frame.rings, lines: [frame.labels, frame.axes].concat() })
 }
 
-fn render_solder_mask_layer(recorder: &mut Recorder, adapter: &BoardAdapter, layer: PcbLayerId, z_pos: f32) {
+fn render_solder_mask_layer(recorder: &mut Recorder, adapter: &BoardAdapter, layer: PcbLayerId, z_pos: f32, show_thickness: bool, skip_render_holes: bool) {
     let lists = recorder.lists;
     let Some(board) = lists.board else { return };
     let solder_mask = lists.layer(layer);
-    let via_holes = lists.outer_through_holes;
+    let via_holes = lists.outer_through_holes.filter(|_| !skip_render_holes);
     let thickness = adapter.non_copper_layer_thickness_3du;
     if let Some(via_holes) = via_holes {
         recorder.apply_scale_position(via_holes, z_pos, thickness);
     }
     recorder.apply_scale_position(board, z_pos, thickness);
     set_layer_material(recorder, adapter, layer);
-    recorder.draw_culled(board, true, [solder_mask, via_holes, None, None]);
+    recorder.draw_culled(board, show_thickness, [solder_mask, via_holes, None, None]);
     if layer == F_MASK && let Some(cover) = lists.via_front_cover {
         recorder.apply_scale_position(cover, z_pos, 4.0 * thickness);
         recorder.draw_top(cover, Step::Plain, 0);

@@ -202,3 +202,22 @@ Who and how often. A footprint designer edits pads all day (number, size, shape,
 - Who and how often: a designer who routes length-tuned nets rebuilds the tuning patterns after a routing change, a few times per board. The dialog is the whole surface.
 - Dialog `dialogs/pcb/generators.rs`: a list of the generators (`Picker::Generators`), Rebuild selected, Rebuild this type (all generators of the name of the chosen one, in board order), Rebuild all (OK, no ids). All three call `board.regenerate_generators`; the action `pcbnew.Generator.showManager` was added to its `kicad_actions`. Scene `generators`.
 - Not done: the notebook with one table for each generator name; selection of several rows.
+
+## Slice 21: Geographical Reannotation and the round 41 corrections (2026-11-21)
+
+- Who and how often: a designer renumbers the references once, before the schematic back-annotation, when a placement is final. The dialog is the whole surface.
+- Engine: `board.reannotate` ports `BuildFootprintList`, `BuildChangeArray` and `ReannotateBoard`. The front and the back both start at 1 by default and KiCad's duplicate check refuses that on a board with parts on both sides: use a different back start (or 0 to continue). Empty or invalid references stop the command unless `accept_invalid` (KiCad asks "Reannotate anyway?").
+- Dialog: eight orders as chips (rows or columns from a corner), location, sort grid, scope, exclusions, start numbers, prefixes, Preview changes, Reannotate PCB. Scene `reannotate`.
+- Zone Manager: a move now swaps the priority values of two rows, as `SwapZonePriority` does (round 41 ruling: KiCad's exact behaviour). `Form.rows` keeps the order of the rows. The scene draws four overlapping zones on two nets and two layers. Buttons shortened (Edit properties, Auto-assign) so that the footer text stays on one line; "No item changes." is now "No changes.".
+- Report dialogs: the list is four whole rows high (no cut row), has no empty band below the footer, and the label has no colon. A picker field shows its choices only after a key in the field or a press on the arrow at its right end. Layout test `a_dialog_taller_than_the_window_scrolls_its_fields_and_keeps_the_report_above_the_footer` checks the whole rows and the band.
+
+
+## Open rows after slice 21 (resume here)
+
+Rows of `docs/parity/11-dialogs.md` that stay with lane shell (lane output took the export, print, plot and job dialogs on 2026-11-21 22:40):
+
+- Partial, with the open items listed in the row: Zone Manager, Cleanup Tracks and Vias, Cleanup Graphics, Position Relative To, Update and Change Footprints, Generator Objects, Geographical Reannotation, Copper Zone Properties, Pad Properties, Create Array, Track and Via Properties, Edit Text and Graphic Properties, Delete Items.
+- Not started, with an engine command or data already present: Footprint Associations (read-only: library row and footprint description, symbol path; needs a query), Edit Mapping of Imported Layers, Import Netlist, Select Layer, Find, Filter Selected Items (selection only, no engine command), Get and Move Footprint (interactive), Pad Enumeration Settings (tool setting), Differential Pair Dimensions and Interactive Router Settings (router card of lane board), Track and Via Dimensions (probably the router size card `shell/tools/size_card.rs`: lane board confirms), Table Cell Properties, Tuning Pattern Properties, Migrate 3D Models, Footprint Checker, Generate Multichannel Rule Areas and Repeat Multichannel Layout (need `board.repeat_layout` and placement rule areas in the engine), Offset Item (the vector step of the interactive Offset tool).
+- Common dialogs: Report, HTML reporter, Display html text, Grid settings, Paste Special, Plugin options, Text entry, Title, list dialogs, Image editor, About.
+- Picker field: choices show after a key or a press on the arrow (`Form.picker`); Rune has no per-element focus event.
+- Known flake: `font_oracle::outline_font_matches_kicad_gerber` failed once when kicad-cli plotted into a folder of another stream.

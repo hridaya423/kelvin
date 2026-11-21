@@ -9,6 +9,7 @@ use crate::pcb::netclass;
 use crate::pcb::units::mm_to_iu;
 use crate::project::project_file::{NetClass, NetClassPattern, ProjectFile};
 use crate::properties::units::string_from_value;
+use crate::sch::connectivity::graph::wx_cmp;
 use crate::sch::connectivity::netclass::for_each_bus_member;
 use crate::settings::color4d::Color4d;
 
@@ -210,6 +211,96 @@ pub(super) fn net_classes_set(commit: &mut Commit, args: &Args) -> Result<(), Co
             std::iter::once(default).chain(classes).map(|class| serde_json::to_value(class).expect("a net class is JSON")).collect();
         file.set("net_settings.classes", Value::Array(classes));
         file.set("net_settings.netclass_patterns", serde_json::to_value(assigned).expect("patterns are JSON"));
+        Ok(())
+    })
+}
+
+fn merge_entry(class: &mut NetClass, entry: &Value) {
+    let nm = |key: &str| entry.get(key).and_then(Value::as_i64);
+    class.priority = Some(entry.get("priority").and_then(Value::as_i64).unwrap_or(0));
+    let mm = [
+        ("clearance", &mut class.clearance),
+        ("track_width", &mut class.track_width),
+        ("diff_pair_width", &mut class.diff_pair_width),
+        ("diff_pair_gap", &mut class.diff_pair_gap),
+        ("diff_pair_via_gap", &mut class.diff_pair_via_gap),
+        ("via_diameter", &mut class.via_diameter),
+        ("via_drill", &mut class.via_drill),
+    ];
+    for (key, field) in mm {
+        if let Some(value) = nm(key) {
+            *field = to_mm(Some(value));
+        }
+    }
+    let mils = [("wire_width", &mut class.wire_width), ("bus_width", &mut class.bus_width)];
+    for (key, field) in mils {
+        if let Some(value) = nm(key) {
+            *field = Some((value as f64 / SCH_IU_PER_MIL).round());
+        }
+    }
+    if let Some(text) = entry.get("pcb_color").and_then(Value::as_str) {
+        class.pcb_color = Some(css(text));
+    }
+    if let Some(text) = entry.get("schematic_color").and_then(Value::as_str) {
+        class.schematic_color = Some(css(text));
+    }
+    if let Some(text) = entry.get("tuning_profile").and_then(Value::as_str) {
+        class.tuning_profile = Some(text.to_string());
+    }
+}
+
+pub(super) fn net_classes_merge(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let given: Vec<Value> = serde_json::from_value(args.json("classes").clone()).map_err(|error| CommandError::argument("classes", error.to_string()))?;
+    let replace = args.opt_bool("replace").unwrap_or(false);
+    commit.edit_project(|file| {
+        let mut classes = file.net_settings().classes;
+        let mut default = classes.iter().position(NetClass::is_default).map(|at| classes.remove(at)).unwrap_or_else(built_in_default);
+        if replace {
+            classes.clear();
+        }
+        for entry in &given {
+            let name = entry.get("name").and_then(Value::as_str).unwrap_or_default();
+            if name == netclass::DEFAULT {
+                merge_entry(&mut default, entry);
+                continue;
+            }
+            let at = match classes.iter().position(|class| class.name == name) {
+                Some(at) => at,
+                None => {
+                    classes.push(NetClass {
+                        name: name.to_string(),
+                        tuning_profile: Some(String::new()),
+                        pcb_color: Some(unspecified()),
+                        schematic_color: Some(unspecified()),
+                        ..NetClass::default()
+                    });
+                    classes.len() - 1
+                }
+            };
+            merge_entry(&mut classes[at], entry);
+        }
+        classes.sort_by(|a, b| wx_cmp(&a.name, &b.name));
+        let classes: Vec<Value> = std::iter::once(default).chain(classes).map(|class| serde_json::to_value(class).expect("a net class is JSON")).collect();
+        file.set("net_settings.classes", Value::Array(classes));
+        Ok(())
+    })
+}
+
+pub(super) fn netclass_assign(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let class = args.text("netclass").to_string();
+    commit.edit_project(|file| {
+        let mut settings = file.net_settings();
+        if class != "Default" && !settings.classes.iter().any(|known| known.name == class) {
+            return Err(CommandError::argument("netclass", format!("the project has no net class {class:?}")));
+        }
+        for pattern in args.texts("patterns") {
+            for_each_bus_member(pattern, &mut |member| {
+                if !settings.netclass_patterns.iter().any(|known| known.pattern == member && known.netclass == class) {
+                    settings.netclass_patterns.push(NetClassPattern { pattern: member.to_string(), netclass: class.clone() });
+                }
+            });
+        }
+        file.set_net_settings(&settings);
         Ok(())
     })
 }

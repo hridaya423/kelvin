@@ -5,7 +5,7 @@ use bytemuck::{Pod, Zeroable};
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 
 use super::camera::TrackBall;
-use super::gpu::{Renderer3d, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT};
+use super::gpu::{sample_count, Renderer3d, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT};
 use super::render_3d_opengl::{redraw, Frame, GlState, SceneLists};
 use super::spheres_gizmo::SpheresGizmo;
 use super::TARGET_FORMAT;
@@ -22,7 +22,8 @@ struct Placement {
 
 struct Targets {
     size: (u32, u32),
-    multisampled: wgpu::TextureView,
+    samples: u32,
+    multisampled: Option<wgpu::TextureView>,
     depth: wgpu::TextureView,
     resolved_texture: wgpu::Texture,
     resolved: wgpu::TextureView,
@@ -30,7 +31,7 @@ struct Targets {
 }
 
 pub struct Canvas3d {
-    renderer: Renderer3d,
+    renderers: Vec<(u32, Renderer3d)>,
     state: GlState,
     targets: Option<Targets>,
     placement: wgpu::Buffer,
@@ -52,14 +53,14 @@ pub(super) fn texture(device: &wgpu::Device, label: &str, size: (u32, u32), form
     })
 }
 
-pub(super) fn encode_frame(renderer: &Renderer3d, frame: &Frame, encoder: &mut wgpu::CommandEncoder, multisampled: &wgpu::TextureView, depth: &wgpu::TextureView, resolve: &wgpu::TextureView) {
+pub(super) fn encode_frame(renderer: &Renderer3d, frame: &Frame, encoder: &mut wgpu::CommandEncoder, multisampled: Option<&wgpu::TextureView>, depth: &wgpu::TextureView, resolve: &wgpu::TextureView) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("model3d"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: multisampled,
+            view: multisampled.unwrap_or(resolve),
             depth_slice: None,
-            resolve_target: Some(resolve),
-            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
+            resolve_target: multisampled.map(|_| resolve),
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: if multisampled.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store } },
         })],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: depth,
@@ -74,7 +75,7 @@ pub(super) fn encode_frame(renderer: &Renderer3d, frame: &Frame, encoder: &mut w
 }
 
 impl Canvas3d {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Canvas3d {
+    pub fn new(device: &wgpu::Device) -> Canvas3d {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("model3d composite"),
             entries: &[
@@ -107,7 +108,7 @@ impl Canvas3d {
             mapped_at_creation: false,
         });
         Canvas3d {
-            renderer: Renderer3d::new(device, queue, TARGET_FORMAT, SAMPLE_COUNT),
+            renderers: Vec::new(),
             state: GlState::default(),
             targets: None,
             placement,
@@ -117,14 +118,14 @@ impl Canvas3d {
         }
     }
 
-    pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, lists: &SceneLists) {
-        self.renderer.upload(device, queue, lists);
+    pub fn reset_scene(&mut self) {
+        self.renderers.clear();
         self.state = GlState::default();
     }
 
-    fn ensure_targets(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+    fn ensure_targets(&mut self, device: &wgpu::Device, size: (u32, u32), samples: u32) {
         let size = (size.0.max(1), size.1.max(1));
-        if self.targets.as_ref().is_some_and(|targets| targets.size == size) {
+        if self.targets.as_ref().is_some_and(|targets| targets.size == size && targets.samples == samples) {
             return;
         }
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
@@ -140,8 +141,9 @@ impl Canvas3d {
         });
         self.targets = Some(Targets {
             size,
-            multisampled: texture(device, "model3d color", size, TARGET_FORMAT, SAMPLE_COUNT, attachment).create_view(&Default::default()),
-            depth: texture(device, "model3d depth", size, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT, attachment).create_view(&Default::default()),
+            samples,
+            multisampled: (samples > 1).then(|| texture(device, "model3d color", size, TARGET_FORMAT, samples, attachment).create_view(&Default::default())),
+            depth: texture(device, "model3d depth", size, DEPTH_STENCIL_FORMAT, samples, attachment).create_view(&Default::default()),
             resolved_texture,
             resolved,
             bind,
@@ -149,7 +151,7 @@ impl Canvas3d {
     }
 
     pub fn show_picture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, rgba: &[u8], size: (u32, u32)) {
-        self.ensure_targets(device, size);
+        self.ensure_targets(device, size, SAMPLE_COUNT);
         let targets = self.targets.as_ref().expect("made above");
         queue.write_texture(
             targets.resolved_texture.as_image_copy(),
@@ -169,13 +171,26 @@ impl Canvas3d {
         lists: &SceneLists,
         camera: &TrackBall,
         navigator: &SpheresGizmo,
+        highlighted: &[usize],
         size: (u32, u32),
+        is_moving: bool,
     ) {
-        self.ensure_targets(device, size);
+        let samples = sample_count(&adapter.cfg, is_moving);
+        self.ensure_targets(device, size, samples);
         let targets = self.targets.as_ref().expect("made above");
-        let frame = redraw(adapter, lists, &mut self.state, camera, Some(navigator));
-        self.renderer.prepare(device, queue, &frame);
-        encode_frame(&self.renderer, &frame, encoder, &targets.multisampled, &targets.depth, &targets.resolved);
+        let at = match self.renderers.iter().position(|(count, _)| *count == samples) {
+            Some(at) => at,
+            None => {
+                let mut renderer = Renderer3d::new(device, queue, TARGET_FORMAT, samples);
+                renderer.upload(device, queue, lists);
+                self.renderers.push((samples, renderer));
+                self.renderers.len() - 1
+            }
+        };
+        let renderer = &mut self.renderers[at].1;
+        let frame = redraw(adapter, lists, &mut self.state, camera, Some(navigator), highlighted, is_moving);
+        renderer.prepare(device, queue, &frame);
+        encode_frame(renderer, &frame, encoder, targets.multisampled.as_ref(), &targets.depth, &targets.resolved);
     }
 
     pub fn composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, target: CompositeTarget, rect: [f32; 4]) {

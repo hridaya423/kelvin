@@ -6,7 +6,61 @@ use super::form::Form;
 use crate::shell::State;
 use crate::theme::{Colors, motion, radius, text as ty};
 
+pub struct Details {
+    pub title: String,
+    groups: Vec<Group>,
+}
+
+struct Group {
+    name: String,
+    rows: Vec<[String; 3]>,
+    missing: Option<String>,
+}
+
+impl Details {
+    pub fn of(value: &serde_json::Value) -> Option<Box<Details>> {
+        let text = |value: &serde_json::Value, key: &str| value[key].as_str().unwrap_or_default().to_owned();
+        let groups = value["groups"]
+            .as_array()?
+            .iter()
+            .map(|group| Group {
+                name: text(group, "name"),
+                rows: group["rows"].as_array().into_iter().flatten().map(|row| [text(row, "label"), text(row, "value"), text(row, "note")]).collect(),
+                missing: group["missing"].as_str().map(str::to_owned),
+            })
+            .collect();
+        Some(Box::new(Details { title: text(value, "title"), groups }))
+    }
+}
+
+const DETAIL_LABEL_W: f32 = 72.0;
+
+fn details_panel(details: &Details, c: &Colors) -> El {
+    let group = |group: &Group| {
+        let rows = group.rows.iter().map(|[label, value, note]| {
+            let lines = col().gap(2.0).grow(1.0).min_w(0.0).child(text(value.clone()).font(ty::BODY).color(c.ink).wrap().w_full()).children((!note.is_empty()).then(|| text(note.clone()).font(ty::LABEL).color(c.ink_muted).wrap().w_full()));
+            row().gap(12.0).w_full().child(text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(DETAIL_LABEL_W)).child(lines)
+        });
+        let missing = group.missing.iter().map(|words| text(words.clone()).font(ty::LABEL).color(c.warning).wrap().w_full());
+        col().key(format!("details-{}", group.name)).gap(8.0).w_full().child(text(group.name.clone()).font(ty::LABEL_STRONG).color(c.ink)).children(rows).children(missing)
+    };
+    col()
+        .key("arg-details")
+        .px(12.0)
+        .pt(12.0)
+        .pb(12.0)
+        .gap(14.0)
+        .shrink()
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(text(details.title.clone()).font(ty::BODY_STRONG).color(c.ink))
+        .children(details.groups.iter().map(group))
+}
+
 pub(super) fn report_panel(form: &Form, c: &Colors) -> Option<El> {
+    if let Some(details) = form.details.as_deref() {
+        return Some(details_panel(details, c));
+    }
     if let Some(log) = form.export.as_ref().and_then(|export| export.log.as_ref()) {
         let title = form.export.as_ref().and_then(|export| export.spec.job).map_or("Report", |job| job.report);
         let lines: Vec<El> = log.iter().map(|line| text(line.trim_end().to_owned()).font(ty::LABEL).color(c.ink).wrap().w_full()).collect();
@@ -26,13 +80,20 @@ pub(super) fn report_panel(form: &Form, c: &Colors) -> Option<El> {
                     "warning" => c.warning,
                     _ => c.ink,
                 };
-                text(message.clone()).font(ty::LABEL).color(color).wrap().w_full()
+                let line = text(message.clone()).font(ty::LABEL).color(color).wrap().w_full();
+                match form.targets.iter().find(|(shown, _, _)| shown == message) {
+                    Some((_, at, items)) => {
+                        let (at, items) = (*at, items.clone());
+                        row().key(format!("marker-{message}")).w_full().hover(c.hover).cursor(Cursor::Pointer).focusable(true).role("button").label(message.clone()).child(line).on_press(move |s: &mut State| s.go_to_marker(at, &items))
+                    }
+                    None => line,
+                }
             })
             .collect()
     };
-    let well = col().key("arg-messages").w_full().grow(1.0).min_h(DIALOG_MESSAGES_H - 48.0).px(10.0).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
-    let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(FILTERS.iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)));
-    Some(col().grow(1.0).min_h(DIALOG_MESSAGES_H - 8.0).px(12.0).pb(10.0).gap(6.0).child(head).child(well))
+    let well = col().key("arg-messages").w_full().h(WELL_H).px(10.0).py(WELL_PAD).gap(WELL_GAP).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
+    let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(form.pool.is_empty().then(|| row().gap(6.0).children(FILTERS.iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)))));
+    Some(col().px(12.0).pt(8.0).pb(10.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(head).child(well))
 }
 
 const FILTERS: [(&str, &str); 5] = [("All", ""), ("Errors", "error"), ("Warnings", "warning"), ("Actions", "action"), ("Infos", "info")];
@@ -90,6 +151,10 @@ pub(super) fn counts(messages: &[(String, String)]) -> String {
 }
 
 const DIALOG_MESSAGES_H: f32 = 120.0;
+const WELL_ROWS: f32 = 4.0;
+const WELL_PAD: f32 = 4.0;
+const WELL_GAP: f32 = 4.0;
+const WELL_H: f32 = WELL_PAD * 2.0 + WELL_ROWS * 16.0 + (WELL_ROWS - 1.0) * WELL_GAP;
 
 pub(super) fn summary(diff: &Diff, changed: Option<usize>) -> String {
     match changed {
@@ -99,7 +164,7 @@ pub(super) fn summary(diff: &Diff, changed: Option<usize>) -> String {
     }
     let (added, removed, modified) = (diff.added.len(), diff.removed.len(), diff.modified.len());
     if added + removed + modified == 0 {
-        return "No item changes.".into();
+        return "No changes.".into();
     }
     let parts: Vec<String> = [(added, "added"), (removed, "removed"), (modified, "changed")]
         .into_iter()

@@ -6,17 +6,20 @@ use kelvin_engine::geom::vector2d::V2D;
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load};
+use crate::dialogs::{Control, Dialog, Values, no_check, no_close};
+use crate::shell::State;
 use crate::shell::palette::form::Form;
 
-static CONTROLS: [Control; 7] = [
+static CONTROLS: [Control; 9] = [
     Control::new(ArgDef::new("x", ArgKind::Integer, LENGTH).default("0"), "Move X", ""),
     Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH).default("0"), "Move Y", ""),
     Control::new(ArgDef::new("distance", ArgKind::Integer, LENGTH).default("0"), "Distance", ""),
     Control::new(ArgDef::new("theta", ArgKind::Number, ANGLE).default("0"), "Angle", ""),
     Control::new(ArgDef::new("rotate", ArgKind::Number, ANGLE).default("0"), "Rotate", ""),
-    Control::new(ArgDef::new("anchor", ArgKind::Text, "").values(&["item", "selection_center", "aux_origin"]), "Rotate around", "")
-        .choices(&["Item anchor", "Selection center", "Drill/place origin"]),
+    Control::new(ArgDef::new("anchor", ArgKind::Text, "").values(&["item", "selection_center", "aux_origin", "point"]), "Rotate around", "")
+        .choices(&["Item anchor", "Selection center", "Drill/place origin", "Local coordinates origin"]),
+    Control::new(ArgDef::new("anchor_x", ArgKind::Integer, LENGTH).default("0"), "Local origin X", ""),
+    Control::new(ArgDef::new("anchor_y", ArgKind::Integer, LENGTH).default("0"), "Local origin Y", ""),
     Control::new(ArgDef::new("polar", ArgKind::Bool, "").default("false"), "Use polar coordinates", ""),
 ];
 
@@ -37,7 +40,7 @@ pub static MOVE_EXACT: Dialog = Dialog {
     default: None,
     modeless: false,
     selection: true,
-    load: no_load,
+    load,
     closed: no_close,
 };
 
@@ -65,8 +68,10 @@ fn args(values: &Values, form: &Form) -> Values {
     args.insert("dx".into(), json!(dx));
     args.insert("dy".into(), json!(dy));
     args.insert("angle".into(), json!(number(values, "rotate")));
-    if let Some(anchor) = values.get("anchor") {
-        args.insert("anchor".into(), anchor.clone());
+    for name in ["anchor", "anchor_x", "anchor_y"] {
+        if let Some(value) = values.get(name) {
+            args.insert(name.into(), value.clone());
+        }
     }
     args
 }
@@ -75,8 +80,14 @@ fn shown(values: &Values, name: &str) -> bool {
     match name {
         "x" | "y" => !polar(values),
         "distance" | "theta" => polar(values),
+        "anchor_x" | "anchor_y" => false,
         _ => true,
     }
+}
+
+fn load(s: &State, form: &mut Form) {
+    form.fill_length("anchor_x", i64::from(s.local_origin.x));
+    form.fill_length("anchor_y", i64::from(s.local_origin.y));
 }
 
 fn changed(form: &mut Form, name: &str) {

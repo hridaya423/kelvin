@@ -2,6 +2,7 @@
 
 mod commit;
 mod document;
+mod embedded;
 mod flip;
 mod geometry;
 mod info;
@@ -31,12 +32,7 @@ pub use items::{drawing_type, resolve_item, ItemRef};
 
 const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.RunAction",
-    "kiapi.board.commands.SetBoardEnabledLayers",
-    "kiapi.board.commands.GetEmbeddedFiles",
-    "kiapi.board.commands.AddEmbeddedFiles",
-    "kiapi.board.commands.SetEmbeddedFiles",
     "kiapi.board.commands.InteractiveMoveItems",
-    "kiapi.board.commands.GetNetClassForNets",
     "kiapi.common.commands.SaveSelectionToString",
     "kiapi.board.commands.InjectDrcError",
 ];
@@ -110,6 +106,15 @@ impl PcbHandler {
             "kiapi.board.commands.GetConnectedItems" => {
                 run(request, |_, request: bc::GetConnectedItems| self.handle_get_connected_items(engine, &request))
             }
+            "kiapi.board.commands.GetNetClassForNets" => {
+                run(request, |_, request: bc::GetNetClassForNets| Ok(crate::net_classes::handle_get_net_class_for_nets(engine, &request)))
+            }
+            "kiapi.board.commands.SetBoardEnabledLayers" => {
+                run(request, |_, request: bc::SetBoardEnabledLayers| self.handle_set_board_enabled_layers(engine, &request))
+            }
+            "kiapi.board.commands.GetEmbeddedFiles" => run(request, |_, request: bc::GetEmbeddedFiles| self.handle_get_embedded_files(engine, &request)),
+            "kiapi.board.commands.AddEmbeddedFiles" => run(request, |_, request: bc::AddEmbeddedFiles| self.handle_add_embedded_files(engine, &request)),
+            "kiapi.board.commands.SetEmbeddedFiles" => run(request, |_, request: bc::SetEmbeddedFiles| self.handle_set_embedded_files(engine, &request)),
             "kiapi.board.commands.GetNets" => run(request, |_, request: bc::GetNets| self.handle_get_nets(engine, &request)),
             "kiapi.board.commands.GetItemsByNet" => run(request, |_, request: bc::GetItemsByNet| self.handle_get_items_by_net(engine, &request)),
             "kiapi.board.commands.GetItemsByNetClass" => {

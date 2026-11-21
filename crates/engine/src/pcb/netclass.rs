@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/netclass.cpp and include/netclass.h (the board parameters of a net class).
 
 use crate::libeval::units::wild_compare_string;
+use crate::settings::color4d::Color4d;
 
 use super::units::mm_to_iu;
 
@@ -31,10 +32,12 @@ impl Param {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NetClass {
     name: String,
     pub priority: i32,
+    pub pcb_color: Color4d,
+    pub schematic_color: Color4d,
     pub tuning_profile: String,
     pub tuning_profile_parent: String,
     pub clearance: Param,
@@ -57,6 +60,8 @@ impl NetClass {
         let mut nc = NetClass {
             name: name.to_string(),
             priority: -1,
+            pcb_color: Color4d::UNSPECIFIED,
+            schematic_color: Color4d::UNSPECIFIED,
             tuning_profile: String::new(),
             tuning_profile_parent: name.to_string(),
             clearance: Param::default(),
@@ -132,6 +137,10 @@ impl NetClass {
         self.constituents = names;
     }
 
+    pub fn raw_name(&self) -> &str {
+        &self.name
+    }
+
     pub fn name(&self) -> String {
         if self.constituents.len() == 1 { self.name.clone() } else { self.constituents.join(",") }
     }
@@ -174,6 +183,12 @@ impl NetClass {
             if let Some(value) = source.value {
                 target.set(value, &parent);
             }
+        }
+        if !nc.is_default() && nc.pcb_color != Color4d::UNSPECIFIED {
+            self.pcb_color = nc.pcb_color.clone();
+        }
+        if !nc.is_default() && nc.schematic_color != Color4d::UNSPECIFIED {
+            self.schematic_color = nc.schematic_color.clone();
         }
         if nc.has_tuning_profile() {
             self.tuning_profile = nc.tuning_profile.clone();

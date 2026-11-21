@@ -110,7 +110,7 @@ impl State {
             return;
         }
         let progress = tool(self).progress.clone();
-        let cached = self.footprint_cache.clone();
+        let cached = self.footprint_cache.as_deref().cloned();
         std::thread::Builder::new()
             .name("kelvin-footprint-list".into())
             .spawn(move || {
@@ -259,7 +259,7 @@ impl State {
 
     fn fp_loaded(&mut self, stamp: i64, list: FootprintList) {
         if stamp != 0 {
-            self.footprint_cache = Some((stamp, list.clone()));
+            self.footprint_cache = Some(Box::new((stamp, list.clone())));
         }
         let assign = tool(self);
         assign.loading = None;

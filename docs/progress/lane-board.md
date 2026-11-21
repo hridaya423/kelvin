@@ -67,6 +67,15 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-21 (round 42 notes, length tuning tool; `dev` `711bce76` merged), tagged `ok/board`:
+
+- Gates on the merged tree, debug: `cargo te` 1,726 passed, 0 failed, 3 ignored; `cargo ti` 12 binaries, 0 failed; `cargo to` 229 + 18 + 1 + 1 + 45 + 6 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.
+- Round 42 notes done: the DXF line width field carries its unit in the field (a length, as Tolerance); the placement toast says what was imported ("4 shapes imported as one group."). Merge of `dev`: the conflicts in `dialogs/pcb.rs`, `form.rs`, `form_export.rs` and `dialog_tests.rs` kept both sides (`DIALOGS` has 27 entries with `GENERATORS` and `TABLE_PROPERTIES`; the generators test of lane shell stays).
+- Ledger (note 6): "Import Graphics...", "Draw Filled Zones", "Draw Rule Areas" set to `done`; "Tune Length of a Single Track" set to `done`; the two pair tuning rows stay `partial` with a true note (no scene or test of the pair modes in the app). The rows of the footprint editor tools (Add Pad, Renumber Pads, Place the Footprint Anchor, Ctrl+E) stay as they were: the app footprint editor has no drawing or pad tools yet, and I take them next.
+- Length tuning tool (keys 7, 8, 9; `shell/tools/meander.rs`, note in `docs/progress/draw-board.md`): pick the track, move the cursor to set the end and the side with a live preview and a readout of length and status, click to place in one undo step; Esc steps back. Scenes `tune-hover`, `tune-preview`, `tune-commit` (board `qa/data/pcbnew/tuning_generators_load_save.kicad_pcb`, `PROJECT=... snap.sh`), judged by eye. Test `two_clicks_place_a_tuning_pattern_in_one_step_and_escape_goes_back_one_stage`.
+- Earlier in this round: zone and rule area settings at the first corner (report above, same tag).
+- Next: pad tools of the footprint editor (Add Pad, Renumber Pads, anchor) and the Ctrl+E pad edit mode.
+
 Report, 2026-11-21 (zone and rule area settings at the first corner; `dev` `386b25f8` merged), tagged `ok/board`:
 
 - Gates on the merged tree, debug, drive C 54 GB free, build directory 6,891 MB: `cargo te` 1,718 passed, 0 failed, 3 ignored; `cargo ti` 12 + 12 + 6 + 3 + 8 + 13 + 4 + 8 + 6 + 14 + 13 + 1 passed, 0 failed; `cargo to` 225 + 18 + 1 + 1 + 44 + 6 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.

@@ -1533,10 +1533,14 @@ fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_l
 
 #[test]
 fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
-    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue17971/issue17971.kicad_pcb");
+    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue22536.kicad_pcb");
     if !path.is_file() {
         return;
     }
+    let mut empty = board().expect("pic_programmer");
+    empty.run(Action::GeneratorsManager);
+    assert!(empty.palette.form.is_none(), "a board without generators opens no dialog");
+    assert_eq!(empty.ui.toasts.last().map(|t| t.detail.as_str()), Some("The board has no generators."));
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.run(Action::GeneratorsManager);
@@ -1558,6 +1562,47 @@ fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_t
 }
 
 #[test]
+fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_class() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::AssignNetclass);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No nets selected."));
+    let call = kelvin_engine::core::Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }) };
+    s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    let label = crate::dialogs::sch::assign_netclass::first_label_on_sheet(&s).expect("the sheet has a label");
+    s.selected = std::iter::once(label).collect();
+    s.run(Action::AssignNetclass);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a labeled net");
+    let text = |form: &form::Form, name: &str| match &form.fields.iter().find(|f| f.def.name == name).unwrap().input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => unreachable!(),
+    };
+    assert_eq!(text(form, "netclass"), "Power");
+    let proposed = text(form, "pattern");
+    assert!(!proposed.is_empty() && !form.pool.is_empty());
+    assert!(form.messages.iter().any(|(_, net)| *net == proposed), "the net of the selection matches its own pattern");
+
+    let set_pattern = |s: &mut State, pattern: &str| {
+        let form = s.palette.form.as_mut().unwrap();
+        form.fill("pattern", pattern);
+        let dialog = form.dialog.unwrap();
+        (dialog.changed)(form, "pattern");
+        form::check(s);
+    };
+    set_pattern(&mut s, "no_such_net_*");
+    assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    set_pattern(&mut s, "*");
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.messages.len(), form.pool.len());
+    set_pattern(&mut s, &proposed);
+    assert_eq!(args(&s), json!({ "patterns": [proposed.clone()], "netclass": "Power" }));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
+    assert!(patterns.iter().any(|entry| entry.pattern == proposed && entry.netclass == "Power"));
+}
+
+#[test]
 fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in_one_undo_step() {
     let Some(mut s) = board() else { return };
     let references = |s: &State| -> Vec<String> { s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).collect() };
@@ -1575,4 +1620,18 @@ fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in
     assert_ne!(renumbered, before, "Reannotate PCB renumbers the footprints");
     s.engine.as_mut().unwrap().undo().unwrap();
     assert_eq!(references(&s), before, "one undo step");
+}
+
+#[test]
+fn the_footprint_associations_dialog_lists_the_library_and_the_symbol_of_the_selected_footprint() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    s.run(Action::FootprintAssociations);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a footprint");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Footprint Associations"));
+    let messages: Vec<&str> = form.messages.iter().map(|(_, message)| message.as_str()).collect();
+    assert!(messages.iter().any(|message| message.starts_with("Library: ")), "{messages:?}");
+    assert!(messages.iter().any(|message| message.starts_with("Footprint: ")), "{messages:?}");
+    assert!(messages.iter().any(|message| message.starts_with("Symbol:")), "{messages:?}");
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "the dialog changes nothing");
 }

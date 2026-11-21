@@ -7,6 +7,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::library::{LibraryKind, LibraryManager, SymbolLibrary};
 use crate::pcb::board::{Board, BoardVariant, LayerDescr};
+use crate::pcb::embedded::EmbeddedFiles;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::layer::Lset;
@@ -812,6 +813,11 @@ impl Design {
     pub(super) fn swap_board_variants(&mut self, (variants, current): (Vec<BoardVariant>, String)) -> (Vec<BoardVariant>, String) {
         let board = self.pcb_mut();
         (std::mem::replace(&mut board.variants, variants), std::mem::replace(&mut board.current_variant, current))
+    }
+
+    pub(super) fn swap_board_embedded_files(&mut self, (files, embedded_fonts): (EmbeddedFiles, bool)) -> (EmbeddedFiles, bool) {
+        let board = self.pcb_mut();
+        (std::mem::replace(&mut board.embedded_files, files), std::mem::replace(&mut board.embedded_fonts, embedded_fonts))
     }
 
     pub fn lib_symbol(&self, doc: DocId, name: &str) -> Option<&LibSymbol> {

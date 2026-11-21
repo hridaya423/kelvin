@@ -208,6 +208,7 @@ fn schematic_menu() -> Vec<Entry> {
     add(&mut e, Grid, always, 1000);
     add(&mut e, Action("eeschema.InteractiveEdit.swap"), more_than_one, 200);
     add(&mut e, Action("eeschema.InteractiveEdit.properties"), one, 200);
+    add(&mut e, Action("eeschema.InteractiveEdit.assignNetclass"), connected_selection, 250);
     add(&mut e, Separator, always, 300);
     add(&mut e, Action("common.Interactive.paste"), always, 300);
     add(&mut e, Action("common.Interactive.delete"), not_empty, 300);
@@ -215,6 +216,25 @@ fn schematic_menu() -> Vec<Entry> {
     add(&mut e, Separator, always, 400);
     add(&mut e, Action("common.Interactive.selectAll"), always, 400);
     e
+}
+
+fn connected_selection(s: &State) -> bool {
+    use kelvin_engine::sch::items::LineLayer;
+    use kelvin_engine::sch::screen::SchItem;
+    let selected = s.shown_selection();
+    let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return false };
+    let connected = |id| {
+        design.documents().into_iter().filter(|doc| matches!(doc, kelvin_engine::core::DocId::Screen(_))).any(|doc| {
+            design.screen(doc).items.iter().any(|item| match item {
+                SchItem::Symbol(symbol) => symbol.pins.iter().any(|pin| pin.uuid == id),
+                SchItem::Sheet(sheet) => sheet.pins.iter().any(|pin| pin.uuid == id),
+                SchItem::Line(line) => item.uuid() == id && matches!(line.layer, LineLayer::Wire | LineLayer::Bus),
+                SchItem::BusEntry(_) | SchItem::Label(_) | SchItem::Junction(_) => item.uuid() == id,
+                _ => false,
+            })
+        })
+    };
+    !selected.is_empty() && selected.into_iter().all(connected)
 }
 
 fn sheet_selection(s: &State) -> bool {

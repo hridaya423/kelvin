@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use kelvin_engine::project::json;
-use kelvin_engine::settings::common_settings::new_common_settings;
+use kelvin_engine::settings::common_settings::{new_common_settings, CommonSettings};
 use kelvin_engine::settings::eda_3d_viewer_settings::new_eda_3d_viewer_settings;
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
@@ -337,13 +337,14 @@ fn run_kicad(home: &Path, probe: &[&str]) -> bool {
     }
 }
 
-fn kelvin_migrate<T: Params + Default>(make: &dyn Fn() -> JsonSettings<T>, dir: &Path, file: &str) -> Result<(), String> {
+fn kelvin_migrate<T: Params + Default>(make: &dyn Fn() -> JsonSettings<T>, dir: &Path, file: &str, before_save: &dyn Fn(&mut T)) -> Result<(), String> {
     let mut settings = make();
     let settings_dir = dir.join(SETTINGS_VERSION_DIR);
     match settings.load_from_file(Some(&settings_dir)) {
         Ok(()) | Err(SettingsError::MigrationFailed(_)) => {}
         Err(error) => return Err(error.to_string()),
     }
+    before_save(&mut settings.values);
     settings.save_to_file(Some(&settings_dir), true);
     if settings_dir.join(format!("{file}.json")).is_file() { Ok(()) } else { Err("no file written".to_string()) }
 }
@@ -366,7 +367,7 @@ fn read_json(path: &Path) -> Result<Value, String> {
     json::parse(&text).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-const RUN_TIME_VALUES: [&str; 2] = ["/api/interpreter_path", "/system/working_dir"];
+const RUN_TIME_VALUES: [&str; 1] = ["/system/working_dir"];
 
 fn compare(case: &Case, expected: &Value, actual: &Value) -> Vec<String> {
     let (mut want, mut got) = (BTreeMap::new(), BTreeMap::new());
@@ -410,12 +411,12 @@ pub fn compare_all(filter: Option<&str>) -> ExitCode {
             continue;
         }
         let migrated = match case.file {
-            "kicad_common" => kelvin_migrate(&new_common_settings, &kelvin_dir, case.file),
-            "eeschema" => kelvin_migrate(&new_eeschema_settings, &kelvin_dir, case.file),
-            "pcbnew" => kelvin_migrate(&new_pcbnew_settings, &kelvin_dir, case.file),
-            "symbol_editor" => kelvin_migrate(&new_symbol_editor_settings, &kelvin_dir, case.file),
-            "fpedit" => kelvin_migrate(&new_footprint_editor_settings, &kelvin_dir, case.file),
-            "3d_viewer" => kelvin_migrate(&new_eda_3d_viewer_settings, &kelvin_dir, case.file),
+            "kicad_common" => kelvin_migrate(&new_common_settings, &kelvin_dir, case.file, &CommonSettings::fill_session_values),
+            "eeschema" => kelvin_migrate(&new_eeschema_settings, &kelvin_dir, case.file, &|_| {}),
+            "pcbnew" => kelvin_migrate(&new_pcbnew_settings, &kelvin_dir, case.file, &|_| {}),
+            "symbol_editor" => kelvin_migrate(&new_symbol_editor_settings, &kelvin_dir, case.file, &|_| {}),
+            "fpedit" => kelvin_migrate(&new_footprint_editor_settings, &kelvin_dir, case.file, &|_| {}),
+            "3d_viewer" => kelvin_migrate(&new_eda_3d_viewer_settings, &kelvin_dir, case.file, &|_| {}),
             other => Err(format!("no Kelvin settings class for {other}")),
         };
         if let Err(error) = migrated {

@@ -22,6 +22,7 @@ pub mod params;
 pub mod pcb_calculator_settings;
 pub mod pcbnew_settings;
 pub mod pl_editor_settings;
+pub mod session_values;
 pub mod settings_manager;
 pub mod symbol_editor_settings;
 

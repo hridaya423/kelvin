@@ -9,7 +9,7 @@ use crate::settings_struct;
 
 use super::builtin_color_themes::{classic_theme, default_theme};
 use super::color_settings::{color_map_params, create_builtin_color_settings, new_color_settings};
-use super::common_settings::new_common_settings;
+use super::common_settings::{new_common_settings, CommonSettings};
 use super::bitmap2cmp_settings::new_bitmap2cmp_settings;
 use super::cvpcb_settings::new_cvpcb_settings;
 use super::eda_3d_viewer_settings::new_eda_3d_viewer_settings;
@@ -229,6 +229,15 @@ fn color_theme_not_rewritten_when_unchanged() {
     assert!(!cfg.save_to_file(None, false));
     assert_eq!(before, fs::read_to_string(&theme_path).unwrap());
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_session_values_are_the_process_folder_and_an_interpreter_that_is_kept() {
+    let mut common = CommonSettings::default();
+    common.api_interpreter_path = "C:/Python/python.exe".to_string();
+    common.fill_session_values();
+    assert_eq!(common.api_interpreter_path, "C:/Python/python.exe");
+    assert_eq!(common.system_working_dir, std::env::current_dir().unwrap().to_string_lossy());
 }
 
 #[test]

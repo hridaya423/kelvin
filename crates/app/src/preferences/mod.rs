@@ -337,6 +337,7 @@ impl State {
             && let Some(dir) = user_settings_dir()
         {
             if preferences.touched[File::Common as usize] {
+                preferences.common.values.fill_session_values();
                 preferences.common.save_to_file(Some(&dir), false);
             }
             if preferences.touched[File::Pcbnew as usize] {

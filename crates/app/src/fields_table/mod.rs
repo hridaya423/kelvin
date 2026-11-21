@@ -9,6 +9,7 @@ pub mod scenes;
 mod view;
 
 use kelvin_engine::core::Call;
+use kelvin_engine::kiid::Kiid;
 use rune::{TextEdit, Tx};
 use rune_kit::Kit;
 use serde_json::{Map, Value, json};
@@ -87,6 +88,7 @@ impl Column {
 pub struct Member {
     pub id: String,
     pub reference: String,
+    pub sheet: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -134,6 +136,7 @@ pub struct FieldsTable {
     pub naming: Option<TextEdit>,
     pub preset_error: Option<String>,
     pub tab: export::Tab,
+    pub probe: i32,
     pub export: export::Export,
     opened_with: Option<Value>,
     pub kit: Kit,
@@ -247,6 +250,7 @@ impl State {
             naming: None,
             preset_error: None,
             tab: export::Tab::Edit,
+            probe: self.ui.eeschema.field_editor_selection_mode,
             export: export::Export::blank(),
             opened_with: None,
             kit: kit(&self.theme.c),
@@ -257,8 +261,10 @@ impl State {
         self.fields_table_load();
         let opened = table(self).view_json("");
         table(self).opened_with = Some(opened);
+        let selected = self.selected.clone();
         let t = table(self);
-        t.active = (0, t.shown().first().map_or(0, |(at, _)| *at));
+        let row = t.rows.iter().position(|row| row.members.iter().any(|member| Kiid::parse(&member.id).is_some_and(|id| selected.contains(&id)))).unwrap_or(0);
+        t.active = (row, t.shown().first().map_or(0, |(at, _)| *at));
     }
 
     pub fn fields_table_load(&mut self) {
@@ -302,7 +308,7 @@ impl State {
                         inherited: row["inherited"].as_array().map(|flags| flags.iter().map(|flag| flag.as_bool().unwrap_or(false)).collect()).unwrap_or_default(),
                         members: row["symbols"]
                             .as_array()
-                            .map(|symbols| symbols.iter().map(|m| Member { id: text(m, "id"), reference: text(m, "reference") }).collect())
+                            .map(|symbols| symbols.iter().map(|m| Member { id: text(m, "id"), reference: text(m, "reference"), sheet: text(m, "sheet") }).collect())
                             .unwrap_or_default(),
                     })
                     .collect()
@@ -396,8 +402,38 @@ impl State {
 
     pub fn fields_table_activate(&mut self, row: usize, column: usize, tx: &mut Tx) {
         let t = table(self);
+        let moved = t.active.0 != row;
         t.active = (row, column);
         tx.focus_when_shown(cell_key(row, column), false);
+        if moved {
+            self.fields_table_probe();
+        }
+    }
+
+    pub fn fields_table_probe(&mut self) {
+        let t = table(self);
+        let mode = t.probe;
+        if t.tab != export::Tab::Edit || !(0..=1).contains(&mode) {
+            return;
+        }
+        let Some(row) = t.rows.get(t.active.0) else { return };
+        let Some(first) = row.members.first() else { return };
+        let sheet = first.sheet.clone();
+        let ids: Vec<Kiid> = row.members.iter().take(if mode == 0 { 1 } else { usize::MAX }).filter_map(|member| Kiid::parse(&member.id)).collect();
+        let index = self.sheets.as_ref().and_then(|sheets| sheets.entries.iter().position(|entry| entry.path == sheet));
+        if let Some(index) = index.filter(|&index| self.sheets.as_ref().is_some_and(|sheets| sheets.current != index)) {
+            self.go_to_sheet(index);
+        }
+        self.set_selection(ids.into_iter().collect());
+        self.focus_on_selection();
+    }
+
+    pub fn fields_table_cross_probe(&mut self, mode: i32) {
+        let current = &mut self.ui.eeschema.field_editor_selection_mode;
+        *current = if *current == mode { 2 } else { mode };
+        let now = *current;
+        table(self).probe = now;
+        crate::dialogs::save_app_settings(kelvin_engine::settings::eeschema_settings::new_eeschema_settings, &self.ui.eeschema);
     }
 
     pub fn fields_table_step(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
@@ -409,9 +445,13 @@ impl State {
         let at = shown.iter().position(|&c| c == t.active.1).unwrap_or(0) as isize;
         let column = shown[(at + columns).clamp(0, shown.len() as isize - 1) as usize];
         let row = (t.active.0 as isize + rows).clamp(0, t.rows.len() as isize - 1) as usize;
+        let moved = t.active.0 != row;
         t.active = (row, column);
         tx.scroll_into_view(row_key(t, row));
         tx.focus_when_shown(cell_key(row, column), true);
+        if moved {
+            self.fields_table_probe();
+        }
     }
 
     pub fn fields_table_jump(&mut self, to_end: bool, row_edge: bool, tx: &mut Tx) {

@@ -35,6 +35,20 @@ pub fn inherited(s: &mut State) {
     }
 }
 
+pub fn probe(s: &mut State) {
+    s.set_view(View::Schematic);
+    s.open_fields_table();
+    if s.fields_table.is_none() {
+        return;
+    }
+    let current = s.sheets.as_ref().map(|sheets| sheets.entries[sheets.current].path.clone()).unwrap_or_default();
+    let t = table(s);
+    t.probe = 1;
+    let row = t.rows.iter().position(|row| row.members.first().is_some_and(|member| member.sheet != current)).unwrap_or(0);
+    let column = t.active.1;
+    s.fields_table_activate(row, column, &mut rune::Tx::default());
+}
+
 pub fn grouped(s: &mut State) {
     open_on_sheet(s);
     if s.fields_table.is_some() {

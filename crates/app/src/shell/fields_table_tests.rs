@@ -41,3 +41,58 @@ fn an_attribute_that_a_sheet_sets_shows_on_and_the_cell_does_not_flip() {
     assert!(table(&mut s).status.as_ref().is_some_and(|status| status.text.starts_with("A sheet of the hierarchy")), "the status names the reason");
     assert!(!s.engine.as_ref().unwrap().can_undo(), "no edit was made");
 }
+
+fn opened_pic() -> Option<State> {
+    Path::new(PIC).parent().filter(|directory| directory.is_dir())?;
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    s.open_fields_table();
+    Some(s)
+}
+
+fn row_on_another_sheet(s: &mut State) -> usize {
+    let current = s.sheets.as_ref().map(|sheets| sheets.entries[sheets.current].path.clone()).unwrap();
+    let active = table(s).active.0;
+    table(s).rows.iter().enumerate().position(|(at, row)| at != active && row.members.first().is_some_and(|member| member.sheet != current)).expect("a row lists a symbol of another sheet")
+}
+
+#[test]
+fn moving_the_active_row_selects_its_symbols_on_the_sheet_that_holds_them() {
+    let Some(mut s) = opened_pic() else { return };
+    let row = row_on_another_sheet(&mut s);
+    table(&mut s).probe = 1;
+    let mut tx = rune::Tx::default();
+    s.fields_table_activate(row, 0, &mut tx);
+    let members = table(&mut s).rows[row].members.clone();
+    let sheets = s.sheets.as_ref().unwrap();
+    assert_eq!(sheets.entries[sheets.current].path, members[0].sheet, "the view goes to the sheet of the symbol");
+    let ids: std::collections::HashSet<_> = members.iter().filter_map(|member| kelvin_engine::kiid::Kiid::parse(&member.id)).collect();
+    assert!(ids.is_subset(&s.selected), "select mode selects every symbol of the row");
+}
+
+#[test]
+fn highlight_mode_marks_the_first_symbol_and_no_mode_leaves_the_selection() {
+    let Some(mut s) = opened_pic() else { return };
+    let row = row_on_another_sheet(&mut s);
+    let mut tx = rune::Tx::default();
+    table(&mut s).probe = 2;
+    s.fields_table_activate(row, 0, &mut tx);
+    assert!(s.selected.is_empty(), "cross-probe off changes nothing");
+    table(&mut s).probe = 0;
+    let other = (0..table(&mut s).rows.len()).find(|&at| at != row && table(&mut s).rows[at].members.len() > 1).unwrap_or(row);
+    s.fields_table_activate(other, 0, &mut tx);
+    let first = kelvin_engine::kiid::Kiid::parse(&table(&mut s).rows[other].members[0].id).unwrap();
+    assert!(s.selected.contains(&first), "highlight mode marks the first symbol of the row");
+}
+
+#[test]
+fn opening_the_table_starts_on_the_row_of_the_selected_symbol() {
+    let Some(mut s) = opened_pic() else { return };
+    let last = table(&mut s).rows.len() - 1;
+    let id = kelvin_engine::kiid::Kiid::parse(&table(&mut s).rows[last].members[0].id).unwrap();
+    s.fields_table = None;
+    s.set_selection([id].into_iter().collect());
+    s.open_fields_table();
+    assert_eq!(table(&mut s).active.0, last);
+}

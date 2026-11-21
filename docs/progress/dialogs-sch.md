@@ -89,8 +89,8 @@ Decision: the table is a task with its own flow (a spreadsheet of every symbol),
 | Variants panel (add, rename, copy, edit description, delete; the current variant) | open |
 | Export tab: delimiters, keep tabs and line breaks, format presets (apply, save, delete), output file, preview, Export | done (3d) |
 | Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | done (3e, lane views 2026-11-21) |
-| Selection sync with the canvas (`OnTableRangeSelected`, `OnSchItemsChanged`), the row of the selected symbol on opening | open |
-| `OnMenu`: Include DNP symbols, Include symbols excluded from the BOM as two checkboxes under the field list (cross-probe selection modes wait for the selection sync) | done, except cross-probe |
+| Selection sync with the canvas (`OnTableRangeSelected`), the row of the selected symbol on opening | done (3f, lane views 2026-11-21); `OnSchItemsChanged` (canvas selection moves the active row while the table stays open) is not needed: the table is modal |
+| `OnMenu`: Include DNP symbols, Include symbols excluded from the BOM as two checkboxes under the field list (two further checkboxes for the cross-probe modes) | done (3f) |
 
 Tests: engine `core::sch_fields_table_tests` (2); app `the_fields_table_sorts_filters_and_edits_a_cell_of_every_symbol_of_a_row`.
 Snapshots (`D:/kelvin/snaps/fields-table/`, judged): `s3-symbol-fields-table.png`, `s3-2x-symbol-fields-table.png`, `s3-symbol-fields-table-filter.png`, `s3-symbol-fields-table-edit.png`.
@@ -112,7 +112,7 @@ The user's task (the rule of 2026-11-19, step 2):
 - Keyboard: the filter has the focus on opening; Down or Enter enters the grid. In the grid only the active cell is a tab stop (Tab leaves the grid). Arrows, Home, End, Ctrl+Home, Ctrl+End, Page Up and Down move; Enter and F2 edit with the text selected; typed text replaces the cell; Space or Enter flips an attribute; Delete empties the cell; Enter commits and the next row of the column is active (the row that followed before the sort); Tab and Shift+Tab commit and move right and left; Escape cancels; Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y undo and redo with the history. A cell that the table computes says why in the footer.
 - Footer: the result of the last edit, in words ("Value of U6 changed."), with Undo; a refusal in the error colour.
 - Faults found by looking (`D:/kelvin/snaps/fields-table/3b-*.png`) and corrected: the open field's inputs overflowed the 300 px panel and its buttons were cut (inputs grow with `min_w(0)`; the arrows became icon buttons); the inputs were taller and larger than the rows (now 28 px, label size). `design-slop` audit of the snapshots: no decorative layer, no card repetition, no echo; the open field is a well inside the list because it is the one open item (hierarchy, not decoration).
-- Open items of the scope: see the table above (presets, variants, export tab, inherited attribute cells, cross-probe).
+- Open items of the scope: see the table above (variants, text variables in the output file name).
 - Decision: a removed field that the project's field name templates list comes back in the list unticked; `symbol.remove_field` then changes no symbol and the field says so.
 
 ## Slice 4: Plot Schematic (`dialog_plot_schematic`, `common.Control.plot`; written before the code, 19:50)

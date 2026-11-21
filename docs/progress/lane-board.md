@@ -53,6 +53,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## For the orchestrator
 
+- 2026-11-21, router rows needed from lane checks: the app has no entry for differential-pair routing (`RouteDiffPair`), Route Selected / Route Selected Tracks / Route Selected Footprints, or Autoroute: `RouterTool` offers no engine command for them. Place the Footprint Anchor (`pcbnew.InteractiveDrawing.setAnchor`) and Edit Footprint in Footprint Editor (`LoadFootprintFromBoard`) have no engine command either. I build the app side when the commands exist.
 - 2026-11-20 20:17, round 37: drive C is at 18.2 GB free, under the 21 GB floor, so I start no build. I applied rule 15 (the build directory went from 13.6 GB by file size, 6.9 GB by `du`, to 6.9 GB after the prune; `du -sm` is the figure of the rule). Work in this state needs no build: ledger and progress text, the reading of KiCad's source for the next row. The tag `ok/board` stays at `4c47a46f` (tested head of 19:59: `cargo te` 1,664, `cargo ti`, `cargo to` 202, `cargo xtask comments` 0 forbidden); it already holds both table-preview corrections of round 36 (`b0a44ad5`). `89005cae`, which round 37 merged, is the head before them. Commits after it (Import Graphics, `4c47a46f..HEAD`, merged with `dev` `3ba682e7`) passed `cargo te import`, `cargo to` (202) but not the full `cargo te`/`cargo ti` on the merged tree; I tag them when drive C allows the build.
 - Scope change of 20:20 taken: nothing of mine is uncommitted in `crates/engine/src/router` or in the zone fill code, and no engine slice there is open. State of the router rows for lane checks: `docs/progress/router-board.md` (leftovers: differential pairs, the `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, hotkey popup; all of them engine-side unless the file says app). I keep the app side of router and zones and the pad edit mode of the footprint editor.
 - 2026-11-20 21:50: scratch and KiCad settings rules in force (merged `dev` at `d833bd62`; `TMP` and `TEMP` are `C:/kelvin-build/tmp-board` from now; no `kicad-cli` started).
@@ -66,6 +67,16 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 - Keymap test `no_two_rows_of_one_view_share_a_key` got one exception: `pcbnew.Control.layerToggle` and `pcbnew.InteractiveRouter.PlaceVia` both have V in KiCad's default table. `ACTION_MANAGER::RunHotKey` runs the context action of the tool on the stack first, so the routing tool takes V while it is active; `route::action` does the same.
 
 ## Reports
+
+Report, 2026-11-21 (pad tools of the footprint editor, round 44 notes; `dev` `8d38a97c` merged), tagged `ok/board`:
+
+- Gates on the merged tree, debug: `cargo te` 1,736 passed, 0 failed; `cargo ti` 100 passed, 0 failed; `cargo to` 309 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files; `cargo xtask parity 2026-11-21` parses (`docs/parity.md` restored).
+- Round 44 notes: (1) the row was closed by the orchestrator; I ran `xtask parity` after the ledger edit. (2) `tune-hover` now puts the pointer on the track: the outline shows. (3) `tune-preview`: the readout stands at the pointer and does not cover the pattern; no change. (4) `board.place_tuning_pattern` stays as it is for lane shell; no question reached me.
+- Built: Add Pad and Renumber Pads tools (`shell/tools/pad_tool.rs`, dialog `renumber_pads.rs`, `DIALOGS` has 29 entries) and the Ctrl+E pad edit mode (`ExplodePad`, `RecombinePad`; the open pad is the engine's `entered` flag; status line names it). Ctrl+E decision: the two pad rows follow ContinueFromEnd in the table and the keymap test lists the three as one chord by design, the footprint view maps `RouteContinueFromEnd` (also Ctrl+E in KiCad) to the toggle, because the keymap test forbids one chord twice in a view and the footprint view has no router (draw-board.md).
+- Scenes (rule 13d), judged by eye in `D:/kelvin/snaps/board/`: `footprint-pad-place`, `footprint-pad-renumber-dialog`, `footprint-pad-renumber`, `footprint-pad-edit`.
+- Tests: four in `tools/pad_tool.rs` pass.
+- Ledger (note 6): "Renumber Pads...", "Add Pad", "Edit Pad as Graphic Shapes", "Finish Pad Edit" set to `done` with the faults named in the notes (no ghost rotate or flip, click order only, no dimming of other items).
+- Still open in order (4): router settings dialog, free-angle drag snapshot, break-track context menu. Diff-pair routing, Route Selected and Autoroute wait for `RouterTool` entry points of lane checks (see `## For the orchestrator`). Place the Footprint Anchor and Edit Footprint in Footprint Editor (Ctrl+E on a board footprint) need engine commands.
 
 Report, 2026-11-21 (round 42 notes, length tuning tool; `dev` `711bce76` merged), tagged `ok/board`:
 

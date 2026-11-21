@@ -786,6 +786,9 @@ impl State {
             return;
         }
         let view = self.ui.view.canvas();
+        if self.ui.view == View::Footprint && tools::pad_action(self, a) {
+            return;
+        }
         if self.ui.view == View::Board && (tools::draw_action(self, a) || tools::route_action(self, a)) {
             return;
         }
@@ -1106,6 +1109,7 @@ impl State {
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
+            Action::FootprintChecker => self.footprint_checker(),
             Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
             Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
             Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
@@ -1616,16 +1620,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(s);
     }),
     ("footprint-associations", |s| dialog_scene(s, Action::FootprintAssociations, &[], &[])),
+    ("generators-empty", |s| {
+        s.set_view(View::Board);
+        s.run(Action::GeneratorsManager);
+    }),
     ("generators", |s| {
+        s.set_view(View::Board);
+        tools::place_tuning_patterns(s, 2);
         fill_dialog(s, Action::GeneratorsManager, &[], &[]);
         if let Some(form) = s.palette.form.as_mut()
             && let Some(at) = form.fields.iter().position(|field| field.def.name == "generator")
         {
-            let second = form.fields[at].picks.get(1).map(|pick| pick.label.clone());
             form.picker = Some(at);
-            if let Some(value) = second {
-                form.fill("generator", &value);
-            }
             palette::form::check(s);
         }
     }),
@@ -1642,6 +1648,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
         s.run(Action::FootprintProperties);
+    }),
+    ("footprint-checker", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let pad = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.get(1)).map(|pad| pad.uuid);
+        if let Some(pad) = pad {
+            s.engine_call(Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+        }
+        s.run(Action::FootprintChecker);
     }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("update-pcb", |s| {
@@ -2315,6 +2330,22 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-de-morgan", |s| symbol_editor::scene(s, "de-morgan")),
     ("symbol-derived", |s| symbol_editor::scene(s, "derived")),
     ("symbol-many-pins", |s| symbol_editor::scene(s, "many-pins")),
+    ("footprint-pad-place", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "place");
+    }),
+    ("footprint-pad-renumber-dialog", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "dialog");
+    }),
+    ("footprint-pad-renumber", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "renumber");
+    }),
+    ("footprint-pad-edit", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "edit");
+    }),
     ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];
 

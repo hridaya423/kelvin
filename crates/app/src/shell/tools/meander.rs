@@ -353,6 +353,13 @@ fn candidate(s: &mut State) -> Option<(Kiid, V2, V2)> {
     None
 }
 
+pub fn place_patterns(s: &mut State, count: usize) {
+    for _ in 0..count {
+        let Some((track, at, to)) = candidate(s) else { return };
+        s.engine_call(place_call(Mode::Single, track, at, to));
+    }
+}
+
 pub fn scene(s: &mut State, state: &str) {
     s.ui.view = super::super::View::Board;
     start(s, Mode::Single);
@@ -361,13 +368,14 @@ pub fn scene(s: &mut State, state: &str) {
     let canvas = &mut s.canvases[super::super::BOARD];
     canvas.center = [f64::from(centre.x), f64::from(centre.y)];
     canvas.points_per_nm = 700.0 / f64::from((to - at).euclidean_norm().max(8_000_000) as i32) / 1.4;
-    let Some(m) = state_of(s) else { return };
     match state {
         "hover" => {
-            m.hover = Some(track);
-            m.cursor = at;
+            let point = screen(s, at);
+            s.ui.pointer = Some(point);
+            moved(s, point, Mods::default());
         }
         _ => {
+            let Some(m) = state_of(s) else { return };
             m.picked = Some((track, at));
             m.cursor = to;
             refresh(s);

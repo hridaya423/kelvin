@@ -209,7 +209,46 @@ fn project_roots(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn cases(reference: &Path, filter: Option<&str>) -> Vec<PathBuf> {
+struct Case {
+    name: String,
+    file: PathBuf,
+    kicad_args: Vec<String>,
+    snap_args: Vec<String>,
+    fixture: bool,
+}
+
+fn fixture_cases(filter: Option<&str>) -> Vec<Case> {
+    let Ok(entries) = fs::read_dir("xtask/fixtures/sch-scene") else { return Vec::new() };
+    let mut directories: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    directories.sort();
+    let mut cases = Vec::new();
+    for directory in directories {
+        let name = directory.file_name().expect("a directory has a name").to_string_lossy().into_owned();
+        let file = directory.join(format!("{name}.kicad_sch"));
+        if !file.is_file() || filter.is_some_and(|f| !format!("fixture_{name}").contains(f)) {
+            continue;
+        }
+        let description = fs::read_to_string(directory.join("case.txt")).unwrap_or_default();
+        let words = |key: &str| -> Vec<String> {
+            description.lines().filter_map(|line| line.strip_prefix(key)).flat_map(|rest| rest.split_whitespace().map(str::to_owned).collect::<Vec<_>>()).collect()
+        };
+        cases.push(Case { name: format!("fixture_{name}"), file, kicad_args: words("kicad "), snap_args: words("snap "), fixture: true });
+    }
+    cases
+}
+
+fn cases(reference: &Path, filter: Option<&str>) -> Vec<Case> {
+    let corpus = |file: PathBuf| {
+        let relative = file.strip_prefix(reference).expect("cases are under the reference root");
+        let name = relative.to_string_lossy().replace(['\\', '/', ' '], "_").trim_end_matches(".kicad_sch").to_string();
+        Case { name, file, kicad_args: Vec::new(), snap_args: Vec::new(), fixture: false }
+    };
+    let mut found: Vec<Case> = corpus_cases(reference, filter).into_iter().map(corpus).collect();
+    found.extend(fixture_cases(filter));
+    found
+}
+
+fn corpus_cases(reference: &Path, filter: Option<&str>) -> Vec<PathBuf> {
     let mut demos = Vec::new();
     project_roots(&reference.join("demos"), &mut demos);
     let mut qa = Vec::new();
@@ -272,17 +311,18 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     let cli = env::var("KICAD_CLI").unwrap_or_else(|_| "D:/KiCad/bin/kicad-cli.exe".to_string());
     let (mut passed, mut failed) = (0, 0);
     println!("{:<64} {:>9} {:>9} {:>6} {:>7} {:>8}  region (mm)", "sheet", "kelvin", "kicad", "IoU", "agree", "region");
-    for file in cases(&reference, filter) {
-        let relative = file.strip_prefix(&reference).expect("cases are under the reference root");
-        let name = relative.to_string_lossy().replace(['\\', '/', ' '], "_").trim_end_matches(".kicad_sch").to_string();
+    for Case { name, file, kicad_args, snap_args, fixture } in cases(&reference, filter) {
         let case_dir = root.join("cases").join(&name);
         let svg = case_dir.join(file.with_extension("svg").file_name().expect("a file has a name"));
+        if fixture {
+            let _ = fs::remove_dir_all(&case_dir);
+        }
         if !svg.is_file() {
             let work = session.join("work").join(&name);
             let _ = fs::remove_dir_all(&work);
             copy_project(file.parent().expect("a file has a parent"), &work);
             let mut command = Command::new(&cli);
-            command.args(["sch", "export", "svg", "-b", "--pages", "1", "-o"]).arg(&case_dir).arg(work.join(file.file_name().expect("a file has a name")));
+            command.args(["sch", "export", "svg", "-b", "--pages", "1"]).args(&kicad_args).arg("-o").arg(&case_dir).arg(work.join(file.file_name().expect("a file has a name")));
             let finished = run(&mut command, Duration::from_secs(300));
             let _ = fs::remove_dir_all(&work);
             if !finished || !svg.is_file() {
@@ -309,7 +349,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         let _ = fs::remove_file(&ours_pbm);
         let mut command = Command::new(&snap);
         command.arg(&file).arg("/").arg(format!("{px}x{py}")).arg("1").arg(&ours_pbm).arg("--plot-bw");
-        command.arg("--view").arg(format!("0,0,{w_mm},{h_mm}"));
+        command.arg("--view").arg(format!("0,0,{w_mm},{h_mm}")).args(&snap_args);
         run(&mut command, Duration::from_secs(300));
         let (Some(ours), Some(theirs)) = (Bitmap::read_pbm(&ours_pbm), Bitmap::read_pbm(&theirs_pbm)) else {
             println!("{name:<64} no raster (kelvin {}, kicad {})", ours_pbm.is_file(), theirs_pbm.is_file());

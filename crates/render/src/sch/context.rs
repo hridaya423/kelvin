@@ -400,7 +400,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("cross_reference.kicad_sch");
-        std::fs::write(&file, include_str!("cross_reference.kicad_sch")).unwrap();
+        std::fs::write(&file, include_str!("../../../../xtask/fixtures/sch-scene/cross_reference/cross_reference.kicad_sch")).unwrap();
         let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();
         let context = SheetContext::new(&loaded.schematic, 0, &[]);
         let text = context.items().iter().find_map(|item| match item {

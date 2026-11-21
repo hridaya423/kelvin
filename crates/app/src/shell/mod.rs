@@ -236,6 +236,7 @@ pub struct Ui {
     pub panels: bool,
     pub layers_open: bool,
     pub inspector_open: bool,
+    pub inspector_rows: usize,
     pub focus_properties: bool,
     pub checks_open: bool,
     pub hierarchy_open: bool,
@@ -429,6 +430,7 @@ impl State {
                 panels: true,
                 layers_open: true,
                 inspector_open: true,
+                inspector_rows: usize::MAX,
                 focus_properties: false,
                 checks_open: true,
                 hierarchy_open: true,
@@ -1526,7 +1528,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
-    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail();
+    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
         (Some(session), Some(last)) => {
@@ -1647,7 +1649,7 @@ fn right(s: &State, room: f32) -> El {
                     GAP + checks::COMPACT_H
                 }
             };
-            inspector::view(s, sel, inspector::rows_within(sel, room - below))
+            inspector::view(s, sel, inspector::rows_within(sel, room - below).min(s.ui.inspector_rows))
         } else {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });

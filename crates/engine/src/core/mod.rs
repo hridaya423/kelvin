@@ -20,6 +20,7 @@ mod pcb_commit;
 mod pcb_edit;
 mod pcb_edit_attributes;
 mod pcb_global_teardrops;
+mod pcb_teardrops;
 mod pcb_group;
 mod pcb_pad_properties;
 mod pcb_property;
@@ -70,6 +71,7 @@ mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
 mod pcb_footprint_properties;
 mod pcb_collect_models;
+mod pcb_footprint_models;
 mod pcb_zone_edit;
 mod pcb_swap_layers;
 pub(crate) mod pcb_text;
@@ -192,6 +194,8 @@ mod pcb_tests;
 mod pcb_barcode_tests;
 #[cfg(test)]
 mod pcb_collect_models_tests;
+#[cfg(test)]
+mod pcb_footprint_models_tests;
 #[cfg(test)]
 mod pcb_image_tests;
 #[cfg(test)]
@@ -802,7 +806,7 @@ impl Engine {
     fn commit_route(&mut self, changes: Vec<crate::router::pns_kicad_iface::BoardChange>) -> Result<Applied, CommandError> {
         self.route.drop_tool();
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
-        if let Err(error) = pcb_route::apply(&mut commit, changes) {
+        if let Err(error) = pcb_route::apply(&mut commit, changes).and_then(|()| pcb_teardrops::push_hook(&mut commit)) {
             commit.revert();
             return Err(error);
         }
@@ -835,7 +839,7 @@ impl Engine {
                 return Err(BatchError { index, command: call.command.clone(), error });
             }
         }
-        if let Err(error) = sch_wire::push_hook(&mut commit) {
+        if let Err(error) = sch_wire::push_hook(&mut commit).and_then(|()| pcb_teardrops::push_hook(&mut commit)) {
             commit.revert();
             let index = calls.len().saturating_sub(1);
             return Err(BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error });

@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/router/pns_tool_base.cpp (TOOL_BASE::Reset, pickSingleItem and snapToItem), for a
+// Port of KiCad 10.0.8 pcbnew/router/pns_tool_base.cpp (TOOL_BASE::Reset, pickSingleItem and snapToItem), with PCB_GRID_HELPER::AlignToSegment and AlignToArc of pcbnew/tools/pcb_grid_helper.cpp, for a
 // caller without a view: every layer is visible, the contrast is normal, and the grid does not align a point.
 
 use std::path::Path;
@@ -6,6 +6,7 @@ use std::path::Path;
 use self_cell::self_cell;
 
 use crate::geom::seg::Seg;
+use crate::geom::shape_arc::ShapeArc;
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::project::project_file::ProjectFile;
@@ -170,10 +171,60 @@ pub fn snap_to_item(router: &Router<'_>, item: Option<ItemId>, p: V2) -> V2 {
             let dist_b_sq = (p - b).squared_euclidean_norm();
             if dist_a_sq < w_sq || dist_b_sq < w_sq {
                 if dist_a_sq < dist_b_sq { a } else { b }
+            } else if item.kind() == SEGMENT_T {
+                align_to_segment(p, item.as_segment().expect("a segment item is a segment").seg())
             } else {
-                p
+                align_to_arc(p, &item.as_arc().expect("an arc item is an arc").arc)
             }
         }
         _ => p,
     }
+}
+
+const GRID_SNAP_EPSILON_SQ: i64 = 4;
+
+fn snap_axes(aligned: V2) -> [Seg; 4] {
+    [
+        Seg::new(aligned, aligned + V2::new(1, 0)),
+        Seg::new(aligned, aligned + V2::new(0, 1)),
+        Seg::new(aligned, aligned + V2::new(1, 1)),
+        Seg::new(aligned, aligned + V2::new(1, -1)),
+    ]
+}
+
+fn nearest_snap(point: V2, aligned: V2, ends: [V2; 2], intersections: &[V2]) -> V2 {
+    let mut nearest = aligned;
+    let mut min_d_sq = i64::MAX;
+    for end in ends {
+        let d_sq = (end - point).squared_euclidean_norm();
+        if d_sq < min_d_sq {
+            min_d_sq = d_sq;
+            nearest = end;
+        }
+    }
+    for &intersection in intersections {
+        let d_sq = (intersection - aligned).squared_euclidean_norm();
+        if d_sq < min_d_sq {
+            min_d_sq = d_sq;
+            nearest = intersection;
+        }
+    }
+    nearest
+}
+
+pub fn align_to_segment(point: V2, seg: &Seg) -> V2 {
+    let intersections: Vec<V2> = snap_axes(point)
+        .iter()
+        .filter_map(|axis| seg.intersect_lines(axis))
+        .filter(|hit| seg.squared_distance(*hit) <= GRID_SNAP_EPSILON_SQ)
+        .collect();
+    nearest_snap(point, point, [seg.a, seg.b], &intersections)
+}
+
+pub fn align_to_arc(point: V2, arc: &ShapeArc) -> V2 {
+    let mut intersections = Vec::new();
+    for axis in snap_axes(point) {
+        arc.intersect_line(&axis, &mut intersections);
+    }
+    nearest_snap(point, point, [arc.p0(), arc.p1()], &intersections)
 }

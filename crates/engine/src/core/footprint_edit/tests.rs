@@ -438,3 +438,30 @@ fn a_save_to_a_read_only_footprint_file_is_an_error_and_not_a_silent_skip() {
     assert_eq!(engine.save().unwrap(), [file.clone()], "the edit is still waiting and a save to the writable file writes it");
     assert_eq!(read(&file).pads.len(), 3);
 }
+
+#[test]
+fn graphics_drawn_with_a_document_go_into_the_footprint_and_undo_removes_them() {
+    let (mut engine, _) = project("draw-graphics");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let drawings = |engine: &Engine| engine.design().footprint(engine.design().document("Test:R").unwrap()).drawings.len();
+    let before = drawings(&engine);
+    apply(&mut engine, "board.add_line", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [-1_000_000, -2_000_000], "end": [1_000_000, -2_000_000] }));
+    apply(&mut engine, "board.add_rectangle", json!({ "document": "Test:R", "layer": "F.CrtYd", "start": [1_000_000, 1_000_000], "end": [-1_000_000, -1_000_000] }));
+    apply(&mut engine, "board.add_circle", json!({ "document": "Test:R", "layer": "F.Fab", "center": [0, 0], "point": [500_000, 0] }));
+    apply(&mut engine, "board.add_arc", json!({ "document": "Test:R", "layer": "F.SilkS", "center": [0, 0], "start": [1_000_000, 0], "end": [0, 1_000_000], "clockwise": true }));
+    apply(&mut engine, "board.add_bezier", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [0, 0], "c1": [500_000, 1_000_000], "c2": [1_000_000, 1_000_000], "end": [1_500_000, 0] }));
+    apply(&mut engine, "board.add_polygon", json!({ "document": "Test:R", "layer": "F.SilkS", "points": [[0, 0], [1_000_000, 0], [1_000_000, 1_000_000], [0, 1_500_000]] }));
+    assert_eq!(drawings(&engine), before + 6);
+    let rect = engine.design().footprint(engine.design().document("Test:R").unwrap()).drawings.iter().find_map(|drawing| match drawing {
+        crate::pcb::item::Drawing::Shape(shape) if shape.base.shape == crate::pcb::shape::ShapeType::Rectangle => Some(shape.base.start),
+        _ => None,
+    });
+    assert_eq!(rect, Some(V2::new(-1_000_000, -1_000_000)), "the rectangle is normalized");
+    let message = refused(&mut engine, "board.add_line", json!({ "document": "Test:R", "layer": "Nope.Cu", "start": [0, 0], "end": [1, 1_000_000] }));
+    assert!(message.contains("not an enabled layer"), "{message}");
+    for _ in 0..6 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(drawings(&engine), before);
+}
+

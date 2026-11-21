@@ -446,6 +446,33 @@ pub fn bus_entry_mirror(entry: &mut BusEntry, centre: i32, direction: FlipDirect
     }
 }
 
+pub fn shape_move(shape: &mut Shape, delta: V2) {
+    match shape.kind {
+        ShapeKind::Arc => {
+            shape.arc_center += delta;
+            if let Some(cache) = &mut shape.arc_mid {
+                cache.start += delta;
+                cache.end += delta;
+                cache.mid += delta;
+                cache.center += delta;
+            }
+            shape.start += delta;
+            shape.end += delta;
+        }
+        ShapeKind::Circle | ShapeKind::Rectangle => {
+            shape.start += delta;
+            shape.end += delta;
+        }
+        ShapeKind::Poly => shape.points.iter_mut().for_each(|point| *point += delta),
+        ShapeKind::Bezier => {
+            shape.start += delta;
+            shape.end += delta;
+            shape.bezier_c1 += delta;
+            shape.bezier_c2 += delta;
+        }
+    }
+}
+
 pub fn shape_rotate(shape: &mut Shape, centre: V2, ccw: bool) {
     let angle = rotation(ccw);
     let turn = |point: &mut V2| rotate_point_around(point, centre, angle);

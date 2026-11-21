@@ -6,6 +6,18 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 63 verdict and scope move
+
+- Merged `dev` 5b63cc4e. Hand-over tag for the scopes that leave the lane (`project-manager`, `dialogs-sch`, `ui-layers`): `3179d662`; no slice is in flight in them; their progress files carry a hand-over section.
+- Rule 25: the track/via app test of this slice stands in `shell/track_via_tests.rs`; `dialog_tests.rs` is as on dev.
+- Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
+- Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
+
+### 2026-11-21 Track & Via Properties, part 2
+
+- Done: IPC-4761 protection presets (engine `pcb/via_protection.rs`, command argument `protection`, dialog choice), blank Net and Solder mask expansion clear the value when the selected items share it (hidden control `mixed`), the dialog loads from the selection every time and not from the last values. Gates: `cargo te` 1,895 passed, `cargo test -p kelvin-app` 323 passed, `cargo xtask comments` 0 forbidden.
+- Open items of the row are in its note cell (padstack mode, net change of touching tracks, hotkey `e`).
+
 ### 2026-11-21 round 61 verdict
 
 - Merged `dev` cbdaed5d. Git again joined appended tests in `dialog_tests.rs` and wrote conflict markers into `docs/parity.md`; I took dev's `dialog_tests.rs`, added my Track & Via test to its end, and regenerated `docs/parity.md` with `cargo xtask parity 2026-11-21`. Dev's `Fp lib table` row said `partial` again (the merge of my older tag); I kept `done` (round 60 confirmation).

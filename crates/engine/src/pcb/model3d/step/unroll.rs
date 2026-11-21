@@ -14,6 +14,7 @@ const U_UNITS: f64 = 1e6;
 const V_UNITS: f64 = 1e5;
 const AREA_AGREEMENT: f64 = 0.02;
 const COINCIDENT: f64 = 1e-9;
+const CLOSURE: f64 = 1e-3;
 
 type Uv = (f64, f64);
 
@@ -34,7 +35,8 @@ fn unwrapped(surface: &Surface, points: &[Point3], period: f64, limit: f64) -> O
         parameters.push((u, v));
     }
     let (first, last) = (parameters.first()?, parameters.last()?);
-    ((first.0 - last.0).abs() < period / 2.0).then_some(parameters)
+    let turns = (first.0 - last.0) / period;
+    ((turns - turns.round()).abs() * period < CLOSURE).then_some(parameters)
 }
 
 fn signed_area(polygon: &[Uv]) -> f64 {

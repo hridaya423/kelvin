@@ -358,8 +358,8 @@ impl Filler<'_, '_> {
         } else if on_margin {
             gap = gap.max(self.eval_rules_for_items(DrcConstraintType::EdgeClearance, info.item, item, layer));
         }
-        if gap >= 0 && !self.add_graphic_knockout(item, layer, gap + EXTRA_CLEARANCE, ignore_line_widths, holes) {
-            self.state.unported_knockouts.set(self.state.unported_knockouts.get() + 1);
+        if gap >= 0 {
+            self.add_graphic_knockout(item, layer, gap + EXTRA_CLEARANCE, ignore_line_widths, holes);
         }
     }
 
@@ -665,9 +665,7 @@ impl Filler<'_, '_> {
         let mut clearance_holes = ShapePolySet::new();
         let mut knockout_graphic_item = |item: ItemId| {
             if self.is_knockout(item) && item.is_on_layer(board, layer) && self.item_bbox(item).intersects(&zone_boundingbox) {
-                if !self.add_graphic_knockout(item, layer, 0, true, &mut clearance_holes) {
-                    self.state.unported_knockouts.set(self.state.unported_knockouts.get() + 1);
-                }
+                self.add_graphic_knockout(item, layer, 0, true, &mut clearance_holes);
             }
         };
         for (f, fp) in board.footprints.iter().enumerate() {

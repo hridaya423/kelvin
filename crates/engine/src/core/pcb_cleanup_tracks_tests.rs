@@ -72,7 +72,7 @@ fn cleanup_tracks_removes_dangling_tracks_until_none_is_left_and_keeps_locked_an
     let mut engine = board("cleanup-dangling", &items);
     let before = engine.design().render(DocId::Board);
     let dry = clean(&mut engine, json!({ "dangling_tracks": true, "dry_run": true }));
-    assert_eq!(dry, ["Remove track not connected at both ends"; 2], "a dry run does not see the track that becomes dangling");
+    assert_eq!(dry, ["Remove track not connected at both ends"; 3], "a dry run sees the tracks that its own marks leave dangling, as the real run does");
     assert_eq!(clean(&mut engine, json!({ "dangling_tracks": true, "layer": "B.Cu" })).len(), 0, "the layer filter keeps the tracks on F.Cu");
     assert_eq!(clean(&mut engine, json!({ "dangling_tracks": true, "selected_only": true, "selection": [uuid(3)] })).len(), 1);
     engine.undo().unwrap();

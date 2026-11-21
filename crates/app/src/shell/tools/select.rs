@@ -28,18 +28,20 @@ pub struct Modifiers {
     pub additive: bool,
     pub subtractive: bool,
     pub exclusive_or: bool,
+    pub highlight_net: bool,
     pub drag_additive: bool,
     pub drag_subtractive: bool,
     pub skip_heuristics: bool,
 }
 
 impl Modifiers {
-    pub fn of(mods: Mods) -> Modifiers {
+    pub fn of(mods: Mods, ctrl_click_highlights: bool) -> Modifiers {
         let (shift, ctrl, alt) = (mods.shift, mods.cmd, mods.alt);
         Modifiers {
             subtractive: ctrl && shift,
             additive: !ctrl && shift,
-            exclusive_or: ctrl && !shift,
+            exclusive_or: ctrl && !shift && !ctrl_click_highlights,
+            highlight_net: ctrl && !shift && ctrl_click_highlights,
             drag_additive: (ctrl || shift) && !alt,
             drag_subtractive: ctrl && shift && !alt,
             skip_heuristics: !cfg!(windows) && alt,
@@ -102,7 +104,7 @@ impl Select {
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
-    let mods = Modifiers::of(tx.mods());
+    let mods = Modifiers::of(tx.mods(), s.ui.view == View::Board && s.ui.pcbnew.editing_ctrl_click_highlight);
     if s.tools.select.lasso.is_some() {
         lasso_drag(s, d, mods);
         return;
@@ -139,6 +141,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
             match (marquee, area) {
                 (Some(rect), Some(m)) => select_rect(s, rect, m),
                 _ if d.clicks >= 2 => double_click(s, [d.x, d.y], mods),
+                _ if pressed.is_some() && mods.highlight_net => s.highlight_net_at([d.x, d.y]),
                 _ if pressed.is_some() => select_point(s, [d.x, d.y], mods),
                 _ => {}
             }

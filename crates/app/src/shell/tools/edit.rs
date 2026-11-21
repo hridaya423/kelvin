@@ -42,6 +42,9 @@ pub fn grips(s: &State, point: [f32; 2]) -> bool {
     s.canvases[editor(s).canvas()].scene.hit_test(world(s, point), margin).iter().any(|(h, _)| moving.contains(h))
 }
 
+const TRACK_DRAG_MOVE: i32 = 0;
+const TRACK_DRAG_FREE_ANGLE: i32 = 2;
+
 pub fn drag_candidate(s: &State, c: &select::Candidate) -> bool {
     !s.engine.as_ref().and_then(|e| e.design().board.as_ref()).is_some_and(|(_, b)| b.zones.iter().any(|z| z.uuid == c.id))
 }
@@ -65,11 +68,12 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
     }
     let ed = editor(s);
     let moving = ed.moving(s);
-    if from_drag && s.ui.view == View::Board && super::route::routable(s, &moving.ids) {
+    let drag_action = s.ui.pcbnew.editing_track_drag_action;
+    if from_drag && s.ui.view == View::Board && drag_action != TRACK_DRAG_MOVE && super::route::routable(s, &moving.ids) {
         if hover {
             s.set_selection(HashSet::new());
         }
-        super::route::drag(s, point, false);
+        super::route::drag(s, point, drag_action == TRACK_DRAG_FREE_ANGLE);
         return;
     }
     if moving.locked > 0 {

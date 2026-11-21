@@ -98,8 +98,60 @@ Decisions: downloads read `file://` URLs and paths only; `http(s)` reports an er
 - `crates/engine/src/oauth/` (`pkce`, `session`, `loopback`, `token_store`): port of `common/oauth/*`. PKCE S256, authorization URL, loopback server (std `TcpListener` on 127.0.0.1, one connection, 120 s timeout), token set JSON, `SecureTokenStore` (service `org.kicad.remote_provider.<id>`) over a `SecretBackend` (platform credential store or memory).
 - `crates/engine/src/remote_provider/` (`metadata`, `models`, `settings`, `client`, `utils`, `symbol_import`): port of `common/remote_provider_*.cpp` and `eeschema/remote_symbol_*`. The client takes an HTTP closure; the default one is the engine transport (`get_bytes`, `post_bytes`, `get_with_headers` without redirects). Schema checks use the stock schemas through `KICAD_CLI`.
 - Tests: `cargo te -- remote_provider oauth` on head `f67691b5`: 30 passed, 1 ignored (the credential store round trip; this logon session cannot save credentials). Network tests run against a local server that the test starts.
-- App (2026-11-21 09:50): `crates/app/src/remote_symbols/` holds the Remote Symbol Settings dialog (port of `dialog_remote_symbol_config.cpp`). Action `Action::ToggleRemoteSymbols` (`eeschema.RemoteSymbols.showPanel`, Schematic scope, View > Panels) opens it. Refresh Metadata runs on a worker thread; Sign Out deletes the stored tokens; Browse uses the folder dialog and keeps a path inside the project as `${KIPRJMOD}/...`. 6 tests (`cargo test -p kelvin-app remote_symbols`; refresh against a local server). Snapshots judged: `remote-symbols-1x.png`, `remote-symbols-empty-1x.png`, `remote-symbols-invalid-1x.png` (fault found and fixed: the prefix hint touched the radio buttons).
+- App, second pass (2026-11-21 11:20). Task: the user adds a provider by its address, acts on one provider (name, refresh, sign out, remove) and says where the downloaded libraries go. Sent back by the orchestrator at 10:38 with five faults; all five fixed:
+  1. The raw auth status (`signed_in`) shows as plain words: Signed in as <account>, Signed in, Not signed in, Session expired.
+  2. No label ends in a colon.
+  3. An error shows at the row it belongs to (provider) or under the field (folder, prefix, address).
+  4. One field and one button add a provider. Refresh details, Sign out and Remove provider sit in the row of the selected provider, not in a column.
+  5. A provider without a name shows its host as its title.
+- `crates/app/src/remote_symbols/` (port of `dialog_remote_symbol_config.cpp`, arranged for the task). Action `Action::ToggleRemoteSymbols` (`eeschema.RemoteSymbols.showPanel`, Schematic scope, View > Panels). Refresh runs on a worker thread; adding a provider refreshes it at once to learn its name; Browse keeps a path inside the project as `${KIPRJMOD}/...`. 8 tests (`cargo test -p kelvin-app remote_symbols`).
+- Snapshots judged: `remote-symbols-1x.png`, `remote-symbols-empty-1x.png`, `remote-symbols-invalid-1x.png`, `remote-symbols-failed-1x.png` (new scene: a provider that cannot be reached).
+- Deviations from KiCad: Reset restores the folder and prefix and keeps the providers (KiCad also clears the providers); the address of an existing provider cannot be edited (remove it and add it again).
 - Open: the panel of `panel_remote_symbol.cpp` is a web view with an RPC channel to the provider page; Rune has no web view, so the panel, the interactive sign-in (`startInteractiveLogin`) and the token refresh before a request are not built. Placing an imported symbol in a schematic and registering libraries in the tables of a real frame are not built.
+
+### Render PCB Job Options (lane output, 2026-11-21)
+
+- `crates/app/src/render_job/` (`mod.rs` state and OK, `view.rs`, `scenes.rs`, `tests.rs`): port of `dialog_render_job.cpp`. The jobset editor shows "Render options..." on a selected `pcb_render` job (`project_manager/jobset.rs`); OK writes the typed job fields, sets the quality to job settings and rebuilds the option list (`jobset::refresh_options`).
+- Tests: `cargo test -p kelvin-app render_job`, 5 (defaults, every control written, clamp and number error, preset round trip, jobset text). App total 352 pass.
+- Snapshots judged: `render-job-1x.png`, `render-job-invalid-1x.png`. Faults found and fixed: the side control clipped at the dialog edge (now a list), the units of pivot and pan clipped, the background labels truncated.
+- Open: an unset size starts at 1920 by 1080 (KiCad: display size); the option dialogs of the other job types (copy files, execute command, and the rest) are generic text fields.
+
+### Copy Files and Execute Command job settings (lane output, 2026-11-21)
+
+- `crates/app/src/job_settings/` (ports of `dialog_copyfiles_job_settings.cpp` and `dialog_executecommand_job_settings.cpp`): "Job settings..." on a selected `special_copyfiles` or `special_execute` job of the jobset editor opens the dialog; OK writes the typed job and rebuilds the option list. The variable table takes the project text variables from `text_variables` of the `.kicad_pro` file (the helper `project_path_variables` also lists title block names that KiCad's table does not show).
+- Tests: `cargo test -p kelvin-app job_settings` 3. App total 355 pass in two runs. A race between app tests was fixed: `jobset::scene` wrote one shared temp file; it uses a folder per call now.
+- Snapshots judged: `job-copy-files-1x.png`, `job-execute-1x.png`. A fault found and fixed: the table listed COMMENT1 to COMMENT9 first.
+- Open: the command has no syntax colouring or completion; a row inserts at the end of the field.
+
+### DRC, ERC and board statistics job settings (lane output, 2026-11-21)
+
+- Task: the user sets what a check or statistics job writes (file, format) and what it counts (errors, warnings, holes, footprints) without reading option names.
+- `crates/app/src/check_job/` (ports of `dialog_rc_job.cpp`, `dialog_drc_job_config.cpp`, `dialog_erc_job_config.cpp`, `dialog_board_stats_job.cpp`): "Job settings..." on a selected `pcb_drc`, `sch_erc` or `pcb_export_stats` job. A format change rewrites the extension of the output file (rpt, json) as KiCad does.
+- Tests: `cargo test -p kelvin-app check_job` 4. Snapshots judged: `check-job-drc-1x.png`, `check-job-erc-1x.png`, `check-job-stats-1x.png`, `check-job-nothing-1x.png`. Fault found and fixed: the statistics scene showed the Report format beside a `.json` path.
+- Open: the export and upgrade job types still use the generic option fields.
+
+### Remainder slice (lane output, 2026-11-21, order of the orchestrator of 11:16)
+
+- Rows of size L in my scopes that were `partial`: 13. Ten carry a numbered remainder with sizes: `PDF plotter`, `Plugin And Content Manager`, `Applying Package Changes`, `Project manager: Plugin and Content Manager`, `Project manager: Remote providers`, `Jobsets: Jobset editor panel`, `Plot`, `Bill of Materials`, `Plot Schematic`, `Image converter: Bitmap to footprint`. Three have nothing open and carry the mark of rule 14 with the gate line: `Project file .kicad_pro`, `Render PCB Job Options`, `Authentication for remote providers`. Three S rows carry the mark too (`Rc job`, `Board stats job`, `%s Destination`).
+- Splits (parent row, new row or named row, size of the new row):
+  - `.kicad_pro` row: new row `schema migration from versions 1 and 2 to 3` (M, not started); new row `defaults for the params that a file lacks` (M, not started); typed access of the class and tuning settings: named row `Net classes, component classes, tuning profiles inside the project file`.
+  - `Plugin And Content Manager` and `Applying Package Changes`: byte progress moved to `Applying Package Changes`, icons kept in `Plugin And Content Manager`, library table entry and schema check moved to `Project manager: Plugin and Content Manager`, start-up update notice named to `Update Available` and `Packages and updates`; new row `run against the real KiCad repository` (S, not started).
+  - `Authentication for remote providers`: the sign-in flow named to `Project manager: Remote providers`.
+  - `Project manager: Remote providers`: new row `Remote symbol panel` (L, not started); the action row `Remote Symbols` names it.
+  - `Jobsets: Jobset editor panel`: run log named to `Jobset Run Log`; new row `option dialogs of the export and upgrade jobs` (L, not started).
+  - `Bill of Materials`: the Edit button named to `Open Text Editor`.
+- Weight added by the five new rows: 23. Gate: `cargo xtask parity 2026-11-21` ran (File formats 98 rows, weight 700; Dialogs 258 rows, weight 763; Other programs 193 rows, weight 654).
+- Closing order, from the next slice (weight divided by the size of the remainder): 1. `Jobsets: Jobset editor panel` (L, one [S]); 2. `Plugin And Content Manager` (L, one [S]); 3. `Applying Package Changes` (L, one [M]). Then `Image converter: Bitmap to footprint` (L, three [S] and a row that cannot close), `PDF plotter` (L, [S] and [M]), `Bill of Materials` (L, four [S]), `Plot Schematic` (L, [S] and [M]).
+- New test for rule 14 of the oauth row: `oauth::tests::the_token_store_does_not_serialize_into_the_provider_settings` (the eighth KiCad QA case; `cargo te oauth` 12 passed, 1 ignored).
+
+### Rows that cannot close
+
+- `Image converter: Bitmap to footprint`: cause: KiCad has no command for the converter, so no oracle. Proposed criterion: the writers equal the C++ by reading, the potracer reference tests pass (5), and the four scenes are judged.
+- `Remote symbol panel`: cause: Rune has no web view. Proposed criterion: a native panel that lists the parts of a provider and starts an import replaces the web page; the user decides whether that counts.
+- `Project manager: Plugin and Content Manager: run against the real KiCad repository`: cause: no test may contact an outside service. Proposed criterion: one run by the user, recorded in this file.
+- `Render PCB Job Options`: cause: Rune has no query for the display size, so an unset size starts at 1920 by 1080 (KiCad uses the display size). Proposed criterion: accept the documented deviation.
+- `Authentication for remote providers`: cause: the credential store round trip (`tokens_go_to_the_credential_manager_and_back`) cannot run in this logon session. Proposed criterion: the 8 QA cases pass and the user runs the ignored test once on the interactive session.
+- `Project file .kicad_pro` and its two new rows: cause: `kicad-cli` does not re-save or migrate a project file, and 1 corpus file (`keepout_disallow.kicad_pro`) was not written by KiCad. Proposed criterion: 312 identical, the 21 older files each explained, the different one explained; the two new rows close when the ported migration and default table reproduce the 21 older files after reading.
 
 ## Gates
 

@@ -352,6 +352,9 @@ impl State {
         if preferences.touched[File::Gerbview as usize] {
             self.apply_gerbview_display(&preferences.gerbview.values);
         }
+        if preferences.touched[File::Pcbnew as usize] {
+            self.ui.pcbnew = Box::new(preferences.pcbnew.values.clone());
+        }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = Box::new(preferences.eeschema.values.clone());
         }

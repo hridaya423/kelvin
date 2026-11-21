@@ -61,8 +61,9 @@ Decision: no dialog. `Properties` (E) shows the inspector on the selection (done
 | Update Symbol from Library | Button "Update from library" below the list: runs `symbol.update` on the selected symbol with the update defaults. One undo step, no confirmation | done |
 | Change Symbol | Button "Change symbol…": opens the palette form of `symbol.update` with the selected symbol as `ids`, the first field `new_lib_id` | done |
 | Pin table: Number, Base Name, Alternate Assignment, Electrical Type, Graphic Style | Inspector, group "Pins": one row for each pin of the symbol, sorted by `PIN_NUMBERS::Compare` (ported in `engine/src/sch/pin_numbers.rs`); the value is the alternate assignment for a pin whose library pin has alternates, else the base name; type and style are in the row's help. Left out for a symbol with several body styles, as KiCad disables the page | read-only; the alternate choice waits for the engine (below) |
-| Edit Symbol, Edit Library Symbol | Open. The app has no symbol editor view yet | open |
-| Simulation Model | Open. The `Sim.*` fields show as field rows; the model dialog (library, parameters, pin assignment) is a flow of its own and needs lane schematic's `sim` model API | open |
+| Edit Library Symbol | Button "Edit library symbol..." below the list: `edit_library_symbol` opens the library symbol in the symbol editor view | done (lane views 2026-11-21) |
+| Edit Symbol (the schematic copy of the library symbol, `SYMBOL_PROPS_EDIT_SCHEMATIC_SYMBOL`) | Open. The symbol editor opens library symbols only; the copy in the schematic needs a load and a save-back that the schematic lane owns | open |
+| Simulation Model | Button "Simulation model..." (`sim_model_dialog/`, `sim.model_editor` and `sim.set_model`) | done (sim lane) |
 | Embedded Files page | Open: the app has no embedded files panel | open |
 | Template field names not yet on the symbol | Open with the field rows | open |
 
@@ -86,11 +87,12 @@ Decision: the table is a task with its own flow (a spreadsheet of every symbol),
 | Add Field (name input under the field list), Rename Field (name input of the open field), Remove Field (button of the open field; no confirmation, the footer offers Undo): `symbol.add_field`, `symbol.rename_field` (new argument `keep_empty`, so that a field that was just added and is still empty survives a rename), `symbol.remove_field`. Mandatory and generated columns keep their name and stay; a name that a column has is refused with KiCad's message | done (3b) |
 | Column label edit (label input of the open field); column move (the two arrows of the open field, in place of the drag) | done (3b) |
 | BOM view presets (choice, Save preset..., Delete preset, `savePresetsToSchematic`), the view kept in the project's `schematic.bom_settings` and reopened | done (3c) |
-| Variants panel (add, rename, copy, edit description, delete; the current variant) | open |
+| Variants panel (add, rename, copy, edit description, delete; the current variant) | done (3g, lane views 2026-11-21): strip under the toolbar |
+| Cell edit while a variant is current (`ApplyData` with the variant) | open: refused with a sentence; needs `variant.set_field` and `variant.set_attribute` for each member of the row, with its sheet path |
 | Export tab: delimiters, keep tabs and line breaks, format presets (apply, save, delete), output file, preview, Export | done (3d) |
-| Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | open |
-| Selection sync with the canvas (`OnTableRangeSelected`, `OnSchItemsChanged`), the row of the selected symbol on opening | open |
-| `OnMenu`: Include DNP symbols, Include symbols excluded from the BOM as two checkboxes under the field list (cross-probe selection modes wait for the selection sync) | done, except cross-probe |
+| Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | done (3e, lane views 2026-11-21) |
+| Selection sync with the canvas (`OnTableRangeSelected`), the row of the selected symbol on opening | done (3f, lane views 2026-11-21); `OnSchItemsChanged` (canvas selection moves the active row while the table stays open) is not needed: the table is modal |
+| `OnMenu`: Include DNP symbols, Include symbols excluded from the BOM as two checkboxes under the field list (two further checkboxes for the cross-probe modes) | done (3f) |
 
 Tests: engine `core::sch_fields_table_tests` (2); app `the_fields_table_sorts_filters_and_edits_a_cell_of_every_symbol_of_a_row`.
 Snapshots (`D:/kelvin/snaps/fields-table/`, judged): `s3-symbol-fields-table.png`, `s3-2x-symbol-fields-table.png`, `s3-symbol-fields-table-filter.png`, `s3-symbol-fields-table-edit.png`.
@@ -112,7 +114,7 @@ The user's task (the rule of 2026-11-19, step 2):
 - Keyboard: the filter has the focus on opening; Down or Enter enters the grid. In the grid only the active cell is a tab stop (Tab leaves the grid). Arrows, Home, End, Ctrl+Home, Ctrl+End, Page Up and Down move; Enter and F2 edit with the text selected; typed text replaces the cell; Space or Enter flips an attribute; Delete empties the cell; Enter commits and the next row of the column is active (the row that followed before the sort); Tab and Shift+Tab commit and move right and left; Escape cancels; Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y undo and redo with the history. A cell that the table computes says why in the footer.
 - Footer: the result of the last edit, in words ("Value of U6 changed."), with Undo; a refusal in the error colour.
 - Faults found by looking (`D:/kelvin/snaps/fields-table/3b-*.png`) and corrected: the open field's inputs overflowed the 300 px panel and its buttons were cut (inputs grow with `min_w(0)`; the arrows became icon buttons); the inputs were taller and larger than the rows (now 28 px, label size). `design-slop` audit of the snapshots: no decorative layer, no card repetition, no echo; the open field is a well inside the list because it is the one open item (hierarchy, not decoration).
-- Open items of the scope: see the table above (presets, variants, export tab, inherited attribute cells, cross-probe).
+- Open items of the scope: see the table above (edit of a cell in a variant, text variables in the output file name).
 - Decision: a removed field that the project's field name templates list comes back in the list unticked; `symbol.remove_field` then changes no symbol and the field says so.
 
 ## Slice 4: Plot Schematic (`dialog_plot_schematic`, `common.Control.plot`; written before the code, 19:50)

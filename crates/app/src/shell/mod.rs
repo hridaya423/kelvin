@@ -40,6 +40,10 @@ mod manager_tests;
 #[cfg(test)]
 mod track_via_tests;
 #[cfg(test)]
+mod zone_properties_tests;
+#[cfg(test)]
+mod editing_options_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -66,6 +70,9 @@ mod footprint_clipboard_tests;
 mod footprint_draw_tests;
 #[cfg(test)]
 mod models_panel_tests;
+#[cfg(test)]
+mod fields_table_tests;
+mod symbol_properties_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
 #[cfg(test)]
@@ -100,6 +107,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
+use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
 use kelvin_render::Scene;
 use kelvin_render::pcb::{ViewOptions, Visibility};
@@ -211,6 +219,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: Box<EeschemaSettings>,
+    pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub annotate_auto: bool,
 }
@@ -268,6 +277,10 @@ pub struct State {
     pub image_converter_settings: crate::image_converter::Settings,
     pub pcm: Option<Box<crate::pcm_dialog::Pcm>>,
     pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
+    pub check_job: Option<Box<crate::check_job::CheckJob>>,
+    pub render_job: Option<Box<crate::render_job::RenderJob>>,
+    pub job_settings: Option<Box<crate::job_settings::JobSettings>>,
+    pub destination_dialog: Option<Box<crate::destination_dialog::DestinationDialog>>,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
     pub configure_paths: Option<Box<crate::configure_paths::ConfigurePaths>>,
@@ -309,6 +322,7 @@ pub fn init() -> State {
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
+    s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
@@ -386,6 +400,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: Box::default(),
+                pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 annotate_auto: true,
             },
@@ -438,6 +453,10 @@ impl State {
             image_converter_settings: crate::image_converter::Settings::default(),
             pcm: None,
             remote_symbols: None,
+            check_job: None,
+            render_job: None,
+            job_settings: None,
+            destination_dialog: None,
             preferences: None,
             library_tables: None,
             configure_paths: None,
@@ -1335,7 +1354,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1565,6 +1584,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.image_converter.as_ref().map(|p| crate::image_converter::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pcm.as_ref().map(|p| crate::pcm_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.remote_symbols.as_ref().map(|p| crate::remote_symbols::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.check_job.as_ref().map(|p| crate::check_job::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.render_job.as_ref().map(|p| crate::render_job::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.job_settings.as_ref().map(|p| crate::job_settings::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.destination_dialog.as_ref().map(|p| crate::destination_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
@@ -2175,6 +2198,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 0, 1)),
     ("track-via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 2, 2)),
     ("via-padstack", crate::dialogs::pcb::track_via_properties::scene_padstack),
+    ("track-net-change", crate::dialogs::pcb::track_via_properties::scene_net_change),
     ("inspect-zone", |s| inspector::scene(s, "zone", false)),
     ("inspect-zone-edit", |s| inspector::scene(s, "zone", true)),
     ("inspect-dimension", |s| inspector::scene(s, "dimension", false)),
@@ -2600,9 +2624,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pcm-progress", crate::pcm_dialog::scenes::progress),
     ("pcm-progress-failed", crate::pcm_dialog::scenes::progress_failed),
     ("pcm-repositories", crate::pcm_dialog::scenes::repositories),
+    ("destination-folder", crate::destination_dialog::scenes::folder),
+    ("destination-archive", crate::destination_dialog::scenes::archive),
+    ("job-copy-files", crate::job_settings::scenes::copy),
+    ("job-execute", crate::job_settings::scenes::execute),
+    ("check-job-drc", crate::check_job::scenes::drc),
+    ("check-job-erc", crate::check_job::scenes::erc),
+    ("check-job-stats", crate::check_job::scenes::stats),
+    ("check-job-nothing", crate::check_job::scenes::nothing),
+    ("render-job", crate::render_job::scenes::open),
+    ("render-job-invalid", crate::render_job::scenes::invalid),
     ("remote-symbols", crate::remote_symbols::scenes::open),
     ("remote-symbols-empty", crate::remote_symbols::scenes::empty),
     ("remote-symbols-invalid", crate::remote_symbols::scenes::invalid),
+    ("remote-symbols-failed", crate::remote_symbols::scenes::failed),
     ("footprint-assignment", crate::footprint_assignment::scenes::open),
     ("footprint-assignment-loading", crate::footprint_assignment::scenes::loading),
     ("footprint-assignment-equ", crate::footprint_assignment::scenes::equ),
@@ -2634,6 +2669,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
+    ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),
+    ("symbol-fields-table-probe", crate::fields_table::scenes::probe),
+    ("symbol-fields-table-variants", crate::fields_table::scenes::variants),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
     ("symbol-fields-table-export", crate::fields_table::scenes::export),
     ("symbol-fields-table-export-tsv", crate::fields_table::scenes::export_tsv),

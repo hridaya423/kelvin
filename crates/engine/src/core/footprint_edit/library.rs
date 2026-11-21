@@ -7,6 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
+use serde_json::{Value, json};
+
 use crate::kiid::Kiid;
 use crate::library::LibraryKind;
 use crate::pcb::footprint::{FP_SMD, Footprint, LibId};
@@ -17,7 +19,8 @@ use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::design::{Design, DocId, LibraryTarget};
-use super::super::CommandError;
+use super::super::queries::QueryDef;
+use super::super::{CommandError, Engine};
 use super::{footprint_document, modify_footprint};
 
 pub(in super::super) const NEW: CommandDef = CommandDef {
@@ -107,6 +110,24 @@ pub(in super::super) const DELETE: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.ModuleEditor.deleteFootprint", "pcbnew.ModuleEditor.cutFootprint"],
     run: delete,
 };
+
+pub(in super::super) const COPY: QueryDef = QueryDef {
+    name: "footprint.copy",
+    title: "Copy footprint",
+    description: "Returns a library footprint as KiCad footprint file text, as KiCad's Copy Footprint and Cut Footprint                   take it for the footprint clipboard: the open document's footprint with its unsaved edits, else the                   library file's. footprint.paste takes the text back.",
+    args: &[ArgDef::new("footprint", ArgKind::Text, "The library footprint, as Nickname:Name.").required()],
+    run: copy,
+};
+
+fn copy(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let design = engine.design();
+    let id = LibId::parse(args.text("footprint"));
+    let footprint = match open_document(design, &id.library, &id.item) {
+        Some(doc) => design.footprint(doc).clone(),
+        None => super::super::pcb_create::load_footprint(design, &id)?,
+    };
+    Ok(json!({ "footprint": id.format(), "text": crate::pcb::write_footprint(&footprint) }))
+}
 
 pub(in super::super) const PASTE: CommandDef = CommandDef {
     name: "footprint.paste",

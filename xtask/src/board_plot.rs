@@ -80,6 +80,31 @@ fn boards() -> Vec<Board> {
     boards
 }
 
+const PDF_ONLY_FIXTURE: &str = "fixture-phantom-text";
+
+struct Coverage {
+    board: &'static str,
+    case: &'static str,
+    file: &'static str,
+    markers: &'static [&'static str],
+}
+
+const COVERAGE: &[Coverage] = &[
+    Coverage { board: "fixture-embedded-font", case: "pdf-separate", file: "embedded-font-F_Silkscreen.pdf", markers: &["/FontFile2", "/ToUnicode", "/CIDFontType2", "/W [", "/FontDescriptor", "/CIDToGIDMap", "/Identity-H"] },
+    Coverage { board: "fixture-phantom-text", case: "pdf-separate", file: "phantom-text-F_Silkscreen.pdf", markers: &[" 3 Tr", "/KicadFont "] },
+];
+
+fn missing_coverage(board: &Board, key: &str, expected: &Path) -> Vec<String> {
+    COVERAGE
+        .iter()
+        .filter(|entry| entry.board == board.key && entry.case == key)
+        .flat_map(|entry| {
+            let text = crate::plot::pdf_text(&fs::read(expected.join(entry.file)).unwrap_or_default());
+            entry.markers.iter().filter(|marker| !text.contains(*marker)).map(|marker| format!("{}: the KiCad PDF has no `{marker}`: the fixture no longer reaches that code", entry.file)).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
     let mut argv: Vec<String> = ["pcb", "export", case.command].iter().map(|s| s.to_string()).collect();
     argv.extend(case.args.iter().map(|s| s.to_string()));
@@ -168,6 +193,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
             if case.boards.is_some_and(|only| !only.contains(&board.key.as_str())) {
                 continue;
             }
+            if board.key == PDF_ONLY_FIXTURE && case.command != "pdf" {
+                continue;
+            }
             let label = format!("{} {}-{}", board.key, case.command, case.name);
             let key = format!("{}-{}", case.command, case.name);
             if !tallies.iter().any(|(k, _)| *k == key) {
@@ -179,6 +207,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
                 tally.kicad_failed += 1;
                 println!("KICAD-FAILED {label}");
                 continue;
+            }
+            for problem in missing_coverage(board, &key, &expected) {
+                tally.different_files += 1;
+                println!("DIFF {label}: {problem}");
             }
             let actual = kelvin_root.join(&board.key).join(&key);
             let input = private_copy(board);

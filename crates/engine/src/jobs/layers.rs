@@ -24,7 +24,7 @@ pub fn layer_refs(layers: &[PcbLayerId]) -> Vec<LayerRef> {
     layers.iter().map(|layer| LayerRef::Name(layer.name())).collect()
 }
 
-fn all_layers_mask() -> Lset {
+pub fn all_layers_mask() -> Lset {
     let mut set = Lset::all_cu();
     for layer in (1..PCB_LAYER_ID_COUNT).step_by(2) {
         set.set(PcbLayerId(layer));

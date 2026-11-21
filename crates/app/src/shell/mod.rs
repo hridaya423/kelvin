@@ -46,6 +46,8 @@ mod editing_options_tests;
 #[cfg(test)]
 mod stackup_tests;
 #[cfg(test)]
+mod tool_events_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -94,6 +96,8 @@ mod netlist_tests;
 mod footprint_properties_tests;
 #[cfg(test)]
 mod route_drag_tests;
+#[cfg(test)]
+mod courtyard_tests;
 #[cfg(test)]
 mod footprint_chooser_tests;
 #[cfg(test)]
@@ -296,6 +300,7 @@ pub struct State {
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub image_converter: Option<Box<crate::image_converter::ImageConverter>>,
     pub image_converter_settings: crate::image_converter::Settings,
+    pub image_converter_history: Vec<String>,
     pub pcm: Option<Box<crate::pcm_dialog::Pcm>>,
     pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
     pub check_job: Option<Box<crate::check_job::CheckJob>>,
@@ -478,6 +483,7 @@ impl State {
             board_statistics: None,
             image_converter: None,
             image_converter_settings: crate::image_converter::Settings::default(),
+            image_converter_history: Vec::new(),
             pcm: None,
             remote_symbols: None,
             check_job: None,
@@ -594,6 +600,12 @@ impl State {
     pub fn layer_color(&self, id: LayerId) -> Color {
         let c = self.pcb.as_ref().map_or(Color4d::new(0.5, 0.5, 0.5, 1.0), |p| p.layer_color(i32::from(id.0)));
         Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 }
+    }
+
+    pub fn element_color(&self, layer: i32) -> Option<Color> {
+        let pcb = self.pcb.as_ref().filter(|pcb| pcb.element_visible(layer))?;
+        let c = pcb.layer_color(layer);
+        Some(Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 })
     }
 
     fn repaint_board_detail(&mut self) -> bool {
@@ -2096,6 +2108,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("move-courtyard-conflict", tools::courtyard_scene),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),
@@ -2657,6 +2670,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">layer");
     }),
     ("preferences", crate::preferences::scenes::open),
+    ("preferences-hotkey-options", crate::preferences::scenes::hotkey_options),
+    ("preferences-dimming", crate::preferences::scenes::dimming),
     ("preferences-mouse", crate::preferences::scenes::mouse),
     ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
     ("preferences-pcb", crate::preferences::scenes::pcb),

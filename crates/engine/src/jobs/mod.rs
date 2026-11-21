@@ -18,7 +18,7 @@ pub mod upgrade;
 use serde_json::{Map, Value};
 
 pub use other::*;
-pub use params::{JobBase, JobError, LayerRef, MillimetresInFile, Param};
+pub use params::{JobBase, JobChoices, JobError, LayerRef, MillimetresInFile, Param};
 pub use pcb::*;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -256,6 +256,10 @@ impl Job {
         }
     }
 
+    pub fn option_choices(&self, key: &str) -> Option<Vec<Value>> {
+        each_job!(self, inner => inner.option_choices(key))
+    }
+
     pub fn to_settings(&self) -> Value {
         let mut settings = Map::new();
         match self {
@@ -293,6 +297,18 @@ impl Job {
             Job::SpecialExecute(job) => job.write_params(&mut settings),
         }
         Value::Object(settings)
+    }
+}
+
+impl JobChoices for JobsetRun {
+    fn option_choices(&self, _key: &str) -> Option<Vec<Value>> {
+        None
+    }
+}
+
+impl JobChoices for UnknownJob {
+    fn option_choices(&self, _key: &str) -> Option<Vec<Value>> {
+        None
     }
 }
 

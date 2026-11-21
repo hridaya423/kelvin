@@ -1,6 +1,10 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod pages;
+#[cfg(test)]
+mod common_tests;
+#[cfg(test)]
+mod eeschema_tests;
 pub mod scenes;
 mod view;
 
@@ -252,7 +256,7 @@ impl State {
         let Row::Swatch(_, path, default) = &PAGES[page].rows[row] else { return };
         let preferences = panel(self);
         let current = preferences.json(PAGES[page].file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
-        self.ui.layer_picker = Some(Picker::new(current, Color4d::new(default[0], default[1], default[2], 1.0), Host::Preference(page, row)));
+        self.ui.layer_picker = Some(Picker::new(current, Color4d::new(default[0], default[1], default[2], default[3]), Host::Preference(page, row)));
     }
 
     pub fn apply_preference_color(&mut self) {
@@ -260,7 +264,9 @@ impl State {
         let Host::Preference(page, row) = picker.host else { return };
         let Row::Swatch(_, path, _) = &PAGES[page].rows[row] else { return };
         let mut color = picker.color();
-        color.a = 1.0;
+        if PAGES[page].file == File::Viewer3d {
+            color.a = 1.0;
+        }
         panel(self).put(PAGES[page].file, path, color.to_json());
     }
 
@@ -351,9 +357,6 @@ impl State {
         }
         if preferences.touched[File::Gerbview as usize] {
             self.apply_gerbview_display(&preferences.gerbview.values);
-        }
-        if preferences.touched[File::Pcbnew as usize] {
-            self.ui.pcbnew = Box::new(preferences.pcbnew.values.clone());
         }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = Box::new(preferences.eeschema.values.clone());

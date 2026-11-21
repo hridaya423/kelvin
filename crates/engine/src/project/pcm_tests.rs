@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::backup::sha256_hex;
-use super::pcm::{ContentManager, PackageState, prepare_package, repository_id, search_rank, split_archive_entry_name};
+use super::pcm::{ContentManager, PackageState, prepare_package, repository_id, search_rank, split_archive_entry_name, validate_json};
 use super::pcm_data::{Package, PackageType};
 use super::platform::LocalTime;
 use super::zip::ZipWriter;
@@ -106,7 +106,7 @@ fn repository(name: &str) -> Fixture {
             "description": "A colour theme",
             "description_full": "Colours.",
             "identifier": "org.example.theme",
-            "type": "hologram",
+            "type": "colortheme",
             "author": { "name": "C. Old", "contact": {} },
             "license": "MIT",
             "resources": {},
@@ -169,7 +169,7 @@ fn a_repository_on_disk_caches_and_its_packages_prepare() {
     assert_eq!(fancy.versions.iter().map(|v| v.version.as_str()).collect::<Vec<_>>(), ["2.0.0", "1.1.0", "1.0.0"]);
     assert_eq!(fancy.versions.iter().map(|v| v.compatible).collect::<Vec<_>>(), [false, true, true]);
     assert_eq!(packages[1].kind, PackageType::Fab);
-    assert_eq!(packages[2].kind, PackageType::Invalid);
+    assert_eq!(packages[2].kind, PackageType::Colortheme);
     let cache = fixture.root.join("cache/pcm").join(&id);
     assert!(cache.join("repository.json").is_file() && cache.join("packages.json").is_file());
     assert!(std::fs::read_to_string(cache.join("packages.json")).unwrap().starts_with("{\n    \"packages\": [\n        {\n"));
@@ -345,4 +345,38 @@ fn a_repository_on_a_local_http_server_caches_installs_and_reports_a_missing_fil
     assert!(matches!(super::pcm::download(&format!("{base}/fancy-1.1.0.zip"), 10), Err(super::pcm::PcmError::TooLarge(_))));
     let _ = std::fs::remove_dir_all(&fixture.root);
     let _ = std::fs::remove_dir_all(&listener_dir);
+}
+
+#[test]
+fn repository_and_package_files_are_checked_against_the_stock_schema_of_their_version() {
+    let repository = serde_json::json!({
+        "name": "Example repository",
+        "maintainer": { "name": "Example", "contact": {} },
+        "packages": { "url": "https://example.org/packages.json", "update_timestamp": 1_763_000_000u64 },
+    });
+    assert_eq!(validate_json(&repository, 1, "#/definitions/Repository"), Ok(()));
+    let mut unnamed = repository.clone();
+    unnamed.as_object_mut().unwrap().remove("name");
+    let error = validate_json(&unnamed, 1, "#/definitions/Repository").unwrap_err();
+    assert!(error.starts_with("At ") && error.contains("name"), "{error}");
+    let packages = serde_json::json!({ "packages": [{
+        "name": "Odd", "description": "d", "description_full": "d", "identifier": "org.example.odd", "type": "hologram",
+        "author": { "name": "A", "contact": {} }, "license": "MIT", "resources": {},
+        "versions": [{ "version": "1.0", "status": "stable", "kicad_version": "8.0" }],
+    }]});
+    let error = validate_json(&packages, 1, "#/definitions/PackageArray").unwrap_err();
+    assert!(error.contains("At /packages/0/type, value:\n\"hologram\"\n"), "{error}");
+}
+
+#[test]
+fn an_archive_whose_metadata_breaks_the_schema_is_refused_with_the_message_of_kicad() {
+    let root = scratch("bad-metadata");
+    let mut pcm = ContentManager::new(root.join("3rdparty"), root.join("settings"), root.join("cache")).0;
+    let time = LocalTime { year: 2026, month: 11, day: 21, hour: 12, minute: 0, second: 0 };
+    let mut zip = ZipWriter::new();
+    let metadata = serde_json::json!({ "name": "Odd", "identifier": "org.example.odd", "type": "hologram" });
+    zip.add("metadata.json", time, metadata.to_string().as_bytes());
+    let error = pcm.install_from_file(&zip.finish()).unwrap_err().to_string();
+    assert!(error.starts_with("Unable to parse package metadata:\n\nAt "), "{error}");
+    let _ = std::fs::remove_dir_all(&root);
 }

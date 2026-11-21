@@ -176,10 +176,6 @@ fn run(command: &mut Command) -> bool {
     }
 }
 
-fn kicad_cli() -> String {
-    env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml")
-}
-
 fn read(path: &Path) -> String {
     String::from_utf8_lossy(&fs::read(path).unwrap_or_default()).replace("\r\n", "\n")
 }
@@ -194,7 +190,7 @@ fn upgrade_unchanged(case: &Case, directory: &Path) -> bool {
     fs::create_dir_all(&work).expect("create the upgrade directory");
     let board = work.join("board.kicad_pcb");
     fs::write(&board, &case.board).expect("write the board");
-    let finished = run(Command::new(kicad_cli()).args(["pcb", "upgrade", "--force"]).arg(&board));
+    let finished = run(crate::kicad_cli::command().args(["pcb", "upgrade", "--force"]).arg(&board));
     let expected = case.board.replace("41.000001", "41").replace("25.000001", "25");
     let same = finished && read(&board) == expected;
     fs::write(&marker, if same { "same" } else { "different" }).expect("write the marker");
@@ -212,7 +208,7 @@ fn kicad_regions(case: &Case, directory: &Path) -> Option<Vec<Vec<(i64, i64)>>> 
         fs::create_dir_all(&output).expect("create the output directory");
         let board = work.join("board.kicad_pcb");
         fs::write(&board, &case.board).expect("write the board");
-        let finished = run(Command::new(kicad_cli())
+        let finished = run(crate::kicad_cli::command()
             .args(["pcb", "export", "gerbers", "--no-x2", "--no-netlist", "--precision", "6", "--layers", case.layer, "--output"])
             .arg(&output)
             .arg(&board));

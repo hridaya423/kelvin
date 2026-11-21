@@ -10,6 +10,7 @@ use crate::settings_struct;
 use super::builtin_color_themes::{classic_theme, default_theme};
 use super::color_settings::{color_map_params, create_builtin_color_settings, new_color_settings};
 use super::common_settings::new_common_settings;
+use super::bitmap2cmp_settings::new_bitmap2cmp_settings;
 use super::cvpcb_settings::new_cvpcb_settings;
 use super::eda_3d_viewer_settings::new_eda_3d_viewer_settings;
 use super::eeschema_settings::new_eeschema_settings;
@@ -249,6 +250,7 @@ fn every_settings_struct_round_trips_its_defaults() {
     defaults_round_trip(new_common_settings, 5);
     defaults_round_trip(new_kicad_settings, 3);
     defaults_round_trip(new_cvpcb_settings, 3);
+    defaults_round_trip(new_bitmap2cmp_settings, 3);
     defaults_round_trip(new_pcbnew_settings, 10);
     defaults_round_trip(new_eeschema_settings, 10);
     defaults_round_trip(new_symbol_editor_settings, 5);
@@ -334,4 +336,16 @@ fn layer_presets_read_and_write_as_param_layer_preset_3d() {
 
     assert_eq!(LayerPresets3d::from_json(&serde_json::json!([])), None);
     assert_eq!(LayerPresets3d::from_json(&serde_json::json!({ "name": "x" })), None);
+}
+
+#[test]
+fn the_bitmap_converter_file_of_schema_0_moves_its_layer_choice_to_the_new_order() {
+    for (old, new) in [(0, 1), (1, 2), (2, 7), (3, 3), (4, 4), (5, 5), (6, 6), (9, 1)] {
+        let dir = scratch_dir(&format!("bitmap2cmp_{old}"));
+        fs::write(dir.join("bitmap2component.json"), format!("{{\"meta\": {{\"filename\": \"bitmap2component.json\", \"version\": 0}}, \"last_mod_layer\": {old}, \"threshold\": 70}}")).unwrap();
+        let mut settings = new_bitmap2cmp_settings();
+        settings.load_from_file(Some(&dir)).unwrap();
+        assert_eq!((settings.values.last_layer, settings.values.threshold), (new, 70), "from {old}");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

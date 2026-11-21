@@ -251,6 +251,12 @@ pub struct ExportSchPlot {
     pub earlier_plots: Vec<SchPlotLevel>,
 }
 
+impl crate::jobs::params::JobChoices for ExportSchPlot {
+    fn option_choices(&self, key: &str) -> Option<Vec<serde_json::Value>> {
+        SchPlotLevel::choices(key)
+    }
+}
+
 impl ExportSchPlot {
     pub fn new(format: SchPlotFormat) -> ExportSchPlot {
         let output_is_directory = format != SchPlotFormat::Pdf;

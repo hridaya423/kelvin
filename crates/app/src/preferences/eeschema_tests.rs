@@ -1,0 +1,116 @@
+use rune::TextEdit;
+use serde_json::Value;
+
+use super::pages::{File, PAGES, Row};
+use crate::shell::State;
+use crate::shell::inspector::color::Channel;
+
+fn page() -> usize {
+    PAGES.iter().position(|page| page.group == "Schematic Editor" && page.title == "Editing Options").expect("the page exists")
+}
+
+fn label_of(row: &Row) -> Option<&'static str> {
+    match row {
+        Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
+        Row::Number { label, .. } => Some(label),
+        _ => None,
+    }
+}
+
+fn opened() -> State {
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(page());
+    s
+}
+
+fn row(label: &str) -> usize {
+    PAGES[page()].rows.iter().position(|row| label_of(row) == Some(label)).unwrap_or_else(|| panic!("the page has no row {label}"))
+}
+
+fn stored(s: &State, path: &str) -> i64 {
+    s.preferences.as_ref().unwrap().number_of(File::Eeschema, path)
+}
+
+fn flips(s: &mut State, label: &str, path: &str, stored_when_box_on: bool) {
+    let index = row(label);
+    let (Row::Check(..) | Row::Inverted(..)) = &PAGES[page()].rows[index] else { panic!("{label} is a check box") };
+    let box_before = s.preferences.as_ref().unwrap().flag(&PAGES[page()].rows[index], File::Eeschema);
+    s.preferences_toggle(page(), index);
+    let box_after = s.preferences.as_ref().unwrap().flag(&PAGES[page()].rows[index], File::Eeschema);
+    assert_ne!(box_before, box_after, "{label}: the box flips");
+    assert_eq!(stored(s, path) != 0, if stored_when_box_on { box_after } else { !box_after }, "{label}: the stored value follows the box");
+}
+
+fn typed(s: &mut State, label: &str, text: &str) {
+    let index = row(label);
+    s.preferences.as_mut().unwrap().edits[page()][index] = TextEdit::new(text);
+    s.preferences_edited(page(), index);
+}
+
+#[test]
+fn the_editing_group_writes_line_mode_arc_mode_and_the_four_options_and_the_drag_box_is_inverted() {
+    let mut s = opened();
+    for mode in 0..=2 {
+        s.preferences_pick(page(), row("Line drawing mode"), mode);
+        assert_eq!(stored(&s, "drawing.line_mode"), mode);
+        s.preferences_pick(page(), row("Arc editing mode"), mode);
+        assert_eq!(stored(&s, "editing.arc_edit_mode"), mode);
+    }
+    assert!(s.preferences.as_ref().unwrap().flag(&PAGES[page()].rows[row("Mouse drag performs Drag (G) operation")], File::Eeschema), "KiCad starts with drag performing Drag, so the box is on");
+    assert_eq!(stored(&s, "input.drag_is_move"), 0);
+    flips(&mut s, "Mouse drag performs Drag (G) operation", "input.drag_is_move", false);
+    assert_eq!(stored(&s, "input.drag_is_move"), 1, "the box off means a drag moves");
+    flips(&mut s, "Automatically start wires on unconnected pins", "drawing.auto_start_wires", true);
+    flips(&mut s, "<ESC> clears net highlighting", "input.esc_clears_net_highlight", true);
+    flips(&mut s, "Automatically annotate symbols", "annotation.automatic", true);
+    flips(&mut s, "Allow unconstrained pin swaps", "input.allow_unconstrained_pin_swaps", true);
+}
+
+#[test]
+fn the_power_symbol_choice_and_the_sheet_colours_are_written_with_their_alpha() {
+    let mut s = opened();
+    for choice in 0..=2 {
+        s.preferences_pick(page(), row("Power Symbols"), choice);
+        assert_eq!(stored(&s, "drawing.new_power_symbols"), choice, "Default, Global, Local");
+    }
+    for (label, path) in [("Sheet border", "drawing.default_sheet_border_color"), ("Sheet background", "drawing.default_sheet_background_color")] {
+        s.press_preference_swatch(page(), row(label));
+        let picker = s.ui.layer_picker.as_mut().expect("the swatch opens the colour picker");
+        *picker.field(Channel::Hex) = TextEdit::new("#33669940");
+        picker.edited(Channel::Hex);
+        s.apply_preference_color();
+        let written = s.preferences.as_ref().unwrap().json(File::Eeschema, path).and_then(kelvin_engine::settings::color4d::Color4d::from_json).expect("the colour is stored");
+        assert!((written.a - 0.25).abs() < 0.01 && (written.r - 0.2).abs() < 0.01 && (written.b - 0.6).abs() < 0.01, "{label}: the colour keeps its opacity: {written:?}");
+    }
+}
+
+#[test]
+fn the_field_autoplace_group_writes_its_three_switches() {
+    let mut s = opened();
+    flips(&mut s, "Automatically place symbol fields", "autoplace_fields.enable", true);
+    flips(&mut s, "Allow field autoplace to change justification", "autoplace_fields.allow_rejustify", true);
+    flips(&mut s, "Always align autoplaced fields to the 50 mil grid", "autoplace_fields.align_to_grid", true);
+}
+
+#[test]
+fn the_repeated_items_group_writes_the_pitch_in_mils_and_the_label_step() {
+    let mut s = opened();
+    assert_eq!((stored(&s, "drawing.default_repeat_offset_x"), stored(&s, "drawing.default_repeat_offset_y"), stored(&s, "drawing.repeat_label_increment")), (0, 100, 1), "KiCad defaults");
+    typed(&mut s, "Horizontal pitch", "150");
+    typed(&mut s, "Vertical pitch", "-50");
+    typed(&mut s, "Label increment", "2");
+    assert_eq!((stored(&s, "drawing.default_repeat_offset_x"), stored(&s, "drawing.default_repeat_offset_y"), stored(&s, "drawing.repeat_label_increment")), (150, -50, 2));
+    typed(&mut s, "Horizontal pitch", "wide");
+    assert_eq!(s.preferences.as_ref().unwrap().invalid.len(), 1, "a word is refused");
+}
+
+#[test]
+fn the_symbol_chooser_group_writes_the_footprint_preview_and_the_rescue_switch() {
+    let mut s = opened();
+    flips(&mut s, "Show footprint previews in Symbol Chooser", "appearance.footprint_preview", true);
+    flips(&mut s, "Never show Rescue Symbols tool", "system.never_show_rescue_dialog", true);
+    assert!(s.preferences.as_ref().unwrap().touched[File::Eeschema as usize]);
+    let text = s.preferences.as_ref().unwrap().json(File::Eeschema, "drawing.line_mode").and_then(Value::as_i64);
+    assert_eq!(text, Some(1), "an untouched setting keeps its default");
+}

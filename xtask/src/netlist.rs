@@ -218,8 +218,7 @@ fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
         let work = work_root().join(relative);
         let produced = work.with_extension(format!("kicad_sch.{format}"));
         let _ = fs::remove_file(&produced);
-        let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-        let mut command = Command::new(cli);
+        let mut command = crate::kicad_cli::command();
         if format == PYTHON_BOM {
             command.args(["sch", "export", "python-bom", "--output"]);
         } else {

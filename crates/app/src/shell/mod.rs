@@ -77,6 +77,8 @@ mod symbol_properties_tests;
 #[cfg(test)]
 mod sch_edit_text_tests;
 #[cfg(test)]
+mod layer_switch_tests;
+#[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
@@ -1140,6 +1142,13 @@ impl State {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };
                 self.ui.grid[view] = (self.ui.grid[view] + step) % n;
+            }
+            Action::LayerInner(n) => {
+                let layer = LayerId(2 + 2 * n);
+                if self.doc.active_layer != layer && self.copper().len() >= usize::from(n) + 2 {
+                    self.doc.active_layer = layer;
+                    self.show_layers();
+                }
             }
             Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom | Action::LayerToggle => {
                 match a {

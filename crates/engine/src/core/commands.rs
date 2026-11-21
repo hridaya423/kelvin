@@ -175,6 +175,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_annotate::ANNOTATION_INCREMENT,
     super::sch_point_editor::SHAPE_ADD_CORNER,
     super::sch_point_editor::SHAPE_REMOVE_CORNER,
+    super::sim_model_editor::SIM_SET_MODEL,
     super::sim_tuner::SIM_UPDATE_TUNER_VALUE,
     super::sch_bus::BUS_UNFOLD,
     super::sch_fields::SYMBOL_ADD_FIELD,

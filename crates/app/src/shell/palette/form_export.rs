@@ -186,6 +186,20 @@ pub fn run(s: &mut State) {
     }
     let title = form.title;
     let mut opens = None;
+    if let (Some(job), Value::Object(map)) = (spec.job, &mut args)
+        && let Some(overwrite) = job.asks_before_replacing
+        && !map.get(overwrite).and_then(Value::as_bool).unwrap_or(true)
+    {
+        if replace {
+            map.insert(overwrite.into(), Value::Bool(true));
+        } else if first.exists() {
+            if let Some(export) = form.export.as_mut() {
+                export.replace = true;
+            }
+            form.outcome = Outcome::Failed(format!("File '{}' already exists. Do you want to overwrite this file? Press Enter again to replace it.", first.display()));
+            return;
+        }
+    }
     let written = match spec.job {
         Some(job) => (job.run)(engine, &args, &first).map(|(files, notes)| {
             if job.opens {

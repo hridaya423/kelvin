@@ -131,6 +131,7 @@ pub struct JobSpec {
     pub verb: &'static str,
     pub placeholder: &'static str,
     pub suffix: fn(&Value) -> Option<&'static str>,
+    pub asks_before_replacing: Option<&'static str>,
 }
 
 pub type Shown = fn(&Value, &str) -> bool;

@@ -622,7 +622,11 @@ fn the_3d_export_form_follows_the_format_in_the_file_name_writes_the_file_and_ke
     s.palette.form.as_mut().unwrap().export.as_mut().unwrap().log = None;
     s.palette.form.as_mut().unwrap().toggle("overwrite", false);
     form::apply(&mut s);
-    assert!(footer(&s).contains("already exists"), "an existing file is not replaced without Overwrite old file: {}", footer(&s));
+    assert!(footer(&s).contains("already exists") && footer(&s).contains("Press Enter again"), "an existing file is asked about when Overwrite old file is off: {}", footer(&s));
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.export.as_ref().is_some_and(|export| export.log.is_none())), "nothing was exported yet");
+    std::fs::write(directory.join("board.stl"), "old").unwrap();
+    form::apply(&mut s);
+    assert!(std::fs::metadata(directory.join("board.stl")).unwrap().len() > 3, "the second Enter replaces the file: {}", footer(&s));
     let _ = std::fs::remove_dir_all(&directory);
 }
 

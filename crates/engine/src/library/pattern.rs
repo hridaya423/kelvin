@@ -188,6 +188,14 @@ impl CombinedMatcher {
         CombinedMatcher { pattern: pattern.to_string(), matchers }
     }
 
+    pub fn for_signal(pattern: &str) -> CombinedMatcher {
+        let mut matchers = Vec::new();
+        matchers.extend(PatternMatch::regex(pattern));
+        matchers.push(PatternMatch::wildcard(pattern));
+        matchers.push(PatternMatch::Substring(pattern.to_string()));
+        CombinedMatcher { pattern: pattern.to_string(), matchers }
+    }
+
     pub fn pattern(&self) -> &str {
         &self.pattern
     }
@@ -225,6 +233,16 @@ mod tests {
         terms.push(SearchTerm::new(keywords, 1, false));
         terms.push(SearchTerm::new(description, 1, false));
         terms
+    }
+
+    #[test]
+    fn the_signal_context_has_regex_wildcard_and_substring_and_no_relational_matcher() {
+        assert_eq!(CombinedMatcher::for_signal("V(*").find("V(OUT)"), Some(0));
+        assert_eq!(CombinedMatcher::for_signal("OUT").find("V(OUT)"), Some(2));
+        assert_eq!(CombinedMatcher::for_signal("^V[(].*$").find("V(OUT)"), Some(0));
+        assert_eq!(CombinedMatcher::for_signal("I(*").find("V(OUT)"), None);
+        assert_eq!(CombinedMatcher::for_signal("R>5k").find("R=6k"), None, "a relational pattern is a plain substring");
+        assert_eq!(CombinedMatcher::new("R>5k").find("R=6k"), Some(0));
     }
 
     #[test]

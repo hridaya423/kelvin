@@ -6,7 +6,7 @@ mod export;
 pub mod format;
 mod image;
 pub(crate) mod job;
-mod plot;
+pub(crate) mod plot;
 pub mod menu;
 pub mod scenes;
 mod tabs;
@@ -264,12 +264,12 @@ pub struct Simulator {
     pub missing: Option<String>,
     pub bottom: Bottom,
     pub options: u32,
+    pub compat: i64,
     pub cursors: Vec<Option<f64>>,
     pub cursor_signals: Vec<Option<String>>,
     pub cursor_formats: Vec<[String; 2]>,
     pub cursor: usize,
     pub look: Look,
-    pub legend_docked: bool,
     pub side: bool,
     pub expanded: bool,
     pub console: bool,
@@ -278,7 +278,7 @@ pub struct Simulator {
 
 impl Simulator {
     pub fn shown_look(&self) -> Look {
-        Look { legend: if self.expanded { self.look.legend } else { self.legend_docked }, ..self.look }
+        Look { legend: if self.expanded { self.look.legend } else { self.look.docked }, ..self.look }
     }
 }
 
@@ -292,7 +292,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, options: DEFAULT_OPTIONS, cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, options: DEFAULT_OPTIONS, compat: job::project_compatibility(self.engine.as_ref()), cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -379,7 +379,7 @@ impl State {
             Panel::Side => simulator.side = !simulator.side,
             Panel::Console => simulator.console = !simulator.console,
             Panel::Legend if simulator.expanded => simulator.look.legend = !simulator.look.legend,
-            Panel::Legend => simulator.legend_docked = !simulator.legend_docked,
+            Panel::Legend => simulator.look.docked = !simulator.look.docked,
             Panel::Dotted => simulator.look.dotted = !simulator.look.dotted,
             Panel::Dark => simulator.look.dark = !simulator.look.dark,
         }

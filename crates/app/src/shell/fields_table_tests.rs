@@ -123,10 +123,6 @@ fn the_variant_strip_adds_renames_copies_describes_and_deletes_the_variants_of_t
     name_variant(&mut s, VariantAction::Add, "assembly c");
     assert!(table(&mut s).variants.entry.as_ref().unwrap().error.is_some(), "a name that exists without regard to case is refused");
     s.fields_table_variant_cancel();
-    let mut tx = rune::Tx::default();
-    s.fields_table_begin(0, 1, Some("x"), &mut tx);
-    assert!(table(&mut s).status.as_ref().is_some_and(|status| status.text.starts_with("Edits of a variant")), "a variant is not edited through the table yet");
-    assert!(table(&mut s).cell.is_none());
     s.fields_table_variant_delete();
     assert_eq!(table(&mut s).variants.names, ["Assembly C_copy"]);
     assert!(table(&mut s).variants.is_default(), "the deleted current variant gives way to the default one");
@@ -134,6 +130,26 @@ fn the_variant_strip_adds_renames_copies_describes_and_deletes_the_variants_of_t
     assert_eq!(table(&mut s).variants.current, "Assembly C_copy");
     s.fields_table_choose_variant(crate::fields_table::DEFAULT_VARIANT);
     assert!(table(&mut s).variants.is_default());
+}
+
+#[test]
+fn a_cell_edit_while_a_variant_is_current_writes_the_value_of_the_variant_and_leaves_the_default() {
+    use crate::fields_table::VariantAction;
+    let Some(mut s) = opened_pic() else { return };
+    let value = table(&mut s).columns.iter().position(|column| column.name == "Value").expect("the table lists Value");
+    let before = table(&mut s).rows[0].cells[value].clone();
+    name_variant(&mut s, VariantAction::Add, "Assembly B");
+    let mut tx = rune::Tx::default();
+    s.fields_table_begin(0, value, Some("variant-value"), &mut tx);
+    assert!(table(&mut s).cell.is_some(), "a variant is edited through the table");
+    s.fields_table_commit(crate::fields_table::Step::Stay, &mut tx);
+    assert!(table(&mut s).rows.iter().any(|r| r.cells[value] == "variant-value"), "the table shows the value of the variant");
+    s.fields_table_choose_variant(crate::fields_table::DEFAULT_VARIANT);
+    assert_eq!(table(&mut s).rows[0].cells[value], before, "the default is unchanged");
+    s.fields_table_choose_variant("Assembly B");
+    assert!(table(&mut s).rows.iter().any(|r| r.cells[value] == "variant-value"), "the variant keeps its value");
+    s.fields_table_history(false);
+    assert!(table(&mut s).rows.iter().all(|r| r.cells[value] != "variant-value"), "undo takes the value of the variant back");
 }
 
 #[test]
@@ -155,5 +171,8 @@ fn the_output_file_name_of_the_export_tab_expands_text_variables_and_the_project
     assert_eq!(written.len(), 1);
     let name = written[0].file_name().to_string_lossy().into_owned();
     assert!(name.starts_with("pic_programmer-") && name.ends_with(".csv") && !name.contains('$'), "{name}");
+    table(&mut s).export.output = rune::TextEdit::new("${KIPRJMOD}/titled/${COMPANY}-rev${REVISION}-${ISSUE_DATE}.csv");
+    s.fields_table_export();
+    assert!(directory.join("titled/KiCad-rev2-05 jan 2014.csv").is_file(), "the title block of the current sheet gives the variables of the file name");
     let _ = std::fs::remove_dir_all(&directory);
 }

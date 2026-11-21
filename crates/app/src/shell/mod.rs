@@ -818,13 +818,21 @@ impl State {
     }
 
     pub(crate) fn engine_apply(&mut self, call: Call) -> Result<Option<(String, usize)>, String> {
-        self.engine_apply_with(call, false)
+        self.engine_apply_calls(&[call], false)
     }
 
     pub(crate) fn engine_apply_with(&mut self, call: Call, append_undo: bool) -> Result<Option<(String, usize)>, String> {
+        self.engine_apply_calls(&[call], append_undo)
+    }
+
+    pub(crate) fn engine_apply_all(&mut self, calls: &[Call]) -> Result<Option<(String, usize)>, String> {
+        self.engine_apply_calls(calls, false)
+    }
+
+    fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         self.last_added.clear();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
-        let applied = if append_undo { engine.apply_appending(&[call]) } else { engine.apply_batch(&[call]) };
+        let applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
         match applied {
             Ok(applied) if applied.diff.is_empty() => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();

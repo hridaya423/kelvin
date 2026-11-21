@@ -20,7 +20,7 @@ const ARGS: [ArgDef; 33] = [
     ArgDef::new("layers", ArgKind::Texts, "").required(),
     ArgDef::new("mirror", ArgKind::Bool, "").default("false"),
     ArgDef::new("negative", ArgKind::Bool, "").default("false"),
-    ArgDef::new("black_and_white", ArgKind::Bool, "").default("false"),
+    ArgDef::new("black_and_white", ArgKind::Text, "").values(&["Color", "Black and white"]).default("\"Color\""),
     ArgDef::new("use_x2_format", ArgKind::Bool, "Include the attributes as X2 attributes; unchecked, they are comments (X1)").default("true"),
     ArgDef::new("include_netlist_attributes", ArgKind::Bool, "Netlist metadata and aperture attributes, to check connectivity in CAM tools").default("true"),
     ArgDef::new("use_protel_file_extension", ArgKind::Bool, "Use .GTL, .GBL and the like. The official extension is .gbr").default("false"),
@@ -307,7 +307,6 @@ fn board_defaults(form: &mut Form, engine: &Engine) {
         ("use_drill_origin", params.use_aux_origin),
         ("mirror", params.mirror),
         ("negative", params.negative),
-        ("black_and_white", params.black_and_white),
         ("use_x2_format", params.use_gerber_x2_format),
         ("include_netlist_attributes", params.include_gerber_netlist_info),
         ("use_protel_file_extension", params.use_gerber_protel_extensions),
@@ -323,6 +322,7 @@ fn board_defaults(form: &mut Form, engine: &Engine) {
     ] {
         form.toggle(name, on);
     }
+    form.choose("black_and_white", if params.black_and_white { "Black and white" } else { "Color" });
     form.choose("dnp", if params.hide_dnp_fps_on_fab_layers { "hide" } else if params.crossout_dnp_fps_on_fab_layers || params.sketch_dnp_fps_on_fab_layers { "crossout" } else { "show" });
     form.choose("drill_shape", match params.drill_marks {
         SMALL_DRILL_SHAPE => "small",

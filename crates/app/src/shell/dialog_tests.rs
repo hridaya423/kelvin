@@ -2194,11 +2194,17 @@ fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
     jobset::add(&mut s, "pcb_drc");
     jobset::shift(&mut s, 2, -1);
     jobset::remove(&mut s, 0);
+    jobset::select(&mut s, 0);
+    jobset::type_option(&mut s, "description", "Check the board");
+    jobset::type_option(&mut s, "output_filename", "drc.rpt");
+    assert_eq!(s.manager.editor.as_ref().unwrap().error, None);
     assert!(s.manager.editor.as_ref().unwrap().dirty());
     assert!(jobset::save(&mut s));
     let saved = Jobset::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let types: Vec<&str> = saved.jobs.iter().map(|entry| entry.job_type.as_str()).collect();
     assert_eq!(types, ["pcb_drc", "pcb_export_drill"]);
+    assert_eq!(saved.jobs[0].description, "Check the board");
+    assert_eq!(saved.jobs[0].job.base().map(|base| base.output_path.as_str()), Some("drc.rpt"));
     assert!(!s.manager.editor.as_ref().unwrap().dirty());
     let _ = std::fs::remove_dir_all(&directory);
 }

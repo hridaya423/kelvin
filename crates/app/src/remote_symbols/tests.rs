@@ -161,9 +161,9 @@ fn a_destination_inside_the_project_is_kept_relative_to_it() {
     assert_eq!(dialog(&s).destination.text, "C:/elsewhere/libs");
 }
 
-const PROVIDER: &str = "https://provider.example.test";
+pub(crate) const PROVIDER: &str = "https://provider.example.test";
 
-static REVOKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+pub(crate) static REVOKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn provider_document(auth: serde_json::Value) -> String {
     json!({
@@ -181,7 +181,7 @@ fn provider_document(auth: serde_json::Value) -> String {
     .to_string()
 }
 
-fn answer(request: &HttpRequest, auth: serde_json::Value) -> Result<HttpResponse, String> {
+pub(crate) fn answer(request: &HttpRequest, auth: serde_json::Value) -> Result<HttpResponse, String> {
     let ok = |body: String| Ok(HttpResponse { status_code: 200, body });
     let url = request.url.as_str();
     if url.ends_with("/.well-known/kicad-remote-provider") {
@@ -198,17 +198,17 @@ fn answer(request: &HttpRequest, auth: serde_json::Value) -> Result<HttpResponse
     }
 }
 
-fn signed_in_provider() -> RemoteProviderClient {
+pub(crate) fn signed_in_provider() -> RemoteProviderClient {
     RemoteProviderClient::with_handler(Box::new(|request: &HttpRequest| {
         answer(request, json!({ "type": "oauth2", "metadata_url": format!("{PROVIDER}/.well-known/oauth-authorization-server"), "client_id": "kicad-desktop", "scopes": ["openid", "parts.read"] }))
     }))
 }
 
-fn open_provider() -> RemoteProviderClient {
+pub(crate) fn open_provider() -> RemoteProviderClient {
     RemoteProviderClient::with_handler(Box::new(|request: &HttpRequest| answer(request, json!({ "type": "none" }))))
 }
 
-fn call_back(authorization_url: &str, query: &str) {
+pub(crate) fn call_back(authorization_url: &str, query: &str) {
     let port: u16 = authorization_url.split("127.0.0.1%3A").nth(1).unwrap().split("%2F").next().unwrap().parse().unwrap();
     let state = authorization_url.split("&state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
     let request = format!("GET /oauth/callback?{query}&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
@@ -220,17 +220,17 @@ fn call_back(authorization_url: &str, query: &str) {
     });
 }
 
-fn approving_browser(url: &str) -> bool {
+pub(crate) fn approving_browser(url: &str) -> bool {
     call_back(url, "code=code-1");
     true
 }
 
-fn denying_browser(url: &str) -> bool {
+pub(crate) fn denying_browser(url: &str) -> bool {
     call_back(url, "error=access_denied");
     true
 }
 
-fn missing_browser(_: &str) -> bool {
+pub(crate) fn missing_browser(_: &str) -> bool {
     false
 }
 

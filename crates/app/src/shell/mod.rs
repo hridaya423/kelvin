@@ -870,6 +870,13 @@ impl State {
             }
             Action::SymbolPreviousUnit => self.step_symbol_unit(-1),
             Action::SymbolNextUnit => self.step_symbol_unit(1),
+            Action::SymbolShowHiddenPins | Action::SymbolShowHiddenFields => {
+                let prefs = &mut self.ui.symbol_editor;
+                let flag = if a == Action::SymbolShowHiddenPins { &mut prefs.show_hidden_lib_pins } else { &mut prefs.show_hidden_lib_fields };
+                *flag = !*flag;
+                crate::dialogs::save_app_settings(new_symbol_editor_settings, &self.ui.symbol_editor);
+                self.rebuild_symbol(false);
+            }
             Action::SymbolShowElectricalTypes => {
                 self.symbol_editor.hide_electrical_types = !self.symbol_editor.hide_electrical_types;
                 self.ui.symbol_editor.show_pin_electrical_type = !self.symbol_editor.hide_electrical_types;
@@ -2485,6 +2492,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),
     ("symbol-pin-table-duplicate", crate::pin_table::scenes::duplicate),
     ("symbol-units", |s| symbol_editor::scene(s, "units")),
+    ("symbol-hidden-shown", |s| symbol_editor::scene(s, "hidden-shown")),
+    ("symbol-hidden-pins", |s| symbol_editor::scene(s, "hidden-pins")),
     ("symbol-filter", |s| symbol_editor::scene(s, "filter")),
     ("symbol-no-match", |s| symbol_editor::scene(s, "no-match")),
     ("symbol-missing", |s| symbol_editor::scene(s, "missing")),

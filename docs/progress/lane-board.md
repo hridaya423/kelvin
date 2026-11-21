@@ -68,6 +68,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-21 (router settings dialog, pair routing and tuning, break track; `dev` `8d38a97c` merged), tagged `ok/board` after the gates below:
+
+- Built: Interactive Router Settings dialog (Ctrl+Shift+comma; scenes `route-settings`, `route-settings-shove`), Route Differential Pair (key 6; scene `route-pair`), scenes and a test for the two pair tuning modes (`tune-pair-preview`, `tune-skew-preview`), Break Track on the track under the pointer. Engine: `Engine::route_settings()` and the `route_tool()` helper in `core/mod.rs`. Details in `docs/progress/draw-board.md`.
+- Shared-file edit: `router/pns_dp_meander_placer.rs` (lane checks) `fix_route` returned by `expect` when the placer had no current node, which panicked when a pair pattern was committed in the first test of the pair modes; now `return false` (one line). Please tell lane checks.
+- Ledger: `Interactive Router Settings` (actions) stays `done`; dialog row `Interactive Router Settings` `partial` (no "Suggest track finish"); `Pad Enumeration Settings` `done`; `Zone properties` panel `partial`; `Tune Length/Skew of a Differential Pair` `done`; `Drag Free Angle` `done`; `Break Track` and `Route Differential Pair` `partial` with the open points named. `xtask parity` after the edits: both 53.0 %, app 66.9 %.
+- Keymap: the keymap test now lists Ctrl+E (`ContinueFromEnd`, `explodePad`, `recombinePad`) as one chord on purpose; KiCad binds all three to it and separates them by tool.
+- Open: Route Selected and Autoroute (no `RouterTool` entry point), Differential Pair Dimensions dialog, Length Tuning Settings dialog, Place the Footprint Anchor and Edit Footprint in Footprint Editor (no engine command).
+
 Report, 2026-11-21 (pad tools of the footprint editor, round 44 notes; `dev` `8d38a97c` merged), tagged `ok/board`:
 
 - Gates on the merged tree, debug: `cargo te` 1,736 passed, 0 failed; `cargo ti` 100 passed, 0 failed; `cargo to` 309 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files; `cargo xtask parity 2026-11-21` parses (`docs/parity.md` restored).

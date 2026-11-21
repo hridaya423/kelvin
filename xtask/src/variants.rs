@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -224,11 +224,10 @@ fn oracle(case: &Case, input: &Path, dir: &Path) -> Result<Option<i32>, String> 
     }
     let _ = fs::remove_dir_all(dir);
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let cli = env::var("KICAD_CLI").map_err(|_| "KICAD_CLI is not set".to_string())?;
     let log = dir.parent().expect("a case directory has a parent").join(format!("{}.log", dir.file_name().unwrap().to_string_lossy()));
     let file = fs::File::create(&log).map_err(|e| e.to_string())?;
     let copy = file.try_clone().map_err(|e| e.to_string())?;
-    let mut child = Command::new(cli)
+    let mut child = crate::kicad_cli::command()
         .args(expand(&case.args, input, dir))
         .stdin(Stdio::null())
         .stdout(file)

@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -171,8 +171,7 @@ fn prepare(dir: &Path, source: Option<&str>) -> Result<PathBuf, String> {
 }
 
 fn kicad_resave(file: &Path, out: &Path) -> Result<String, String> {
-    let cli = env::var("KICAD_CLI").map_err(|_| "KICAD_CLI is not set".to_string())?;
-    let mut command = Command::new(cli);
+    let mut command = crate::kicad_cli::command();
     command.args(["sym", "upgrade", "--force", "-o"]).arg(out).arg(file);
     match run_captured(&mut command, &out.with_extension("log"), Duration::from_secs(300)) {
         Some((true, _)) => fs::read_to_string(out).map(|text| text.replace("\r\n", "\n")).map_err(|error| format!("{}: {error}", out.display())),

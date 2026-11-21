@@ -117,11 +117,7 @@ pub fn corpus() -> ExitCode {
     if let Some(appdata) = env::var_os("APPDATA") {
         roots.push(PathBuf::from(appdata).join("kicad"));
     }
-    if let Some(cli) = env::var_os("KICAD_CLI") {
-        if let Some(install) = Path::new(&cli).parent().and_then(Path::parent) {
-            roots.push(install.to_path_buf());
-        }
-    }
+    roots.push(crate::kicad_cli::install());
 
     let _ = fs::remove_dir_all(&scratch_root);
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();

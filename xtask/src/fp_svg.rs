@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
-use std::{env, fs};
+use std::process::{ExitCode, Stdio};
+use std::fs;
 
 use crate::fab_export::{compare_file, files_under, oracle_root, run};
 
@@ -19,10 +19,7 @@ const CASES: &[Case] = &[
 ];
 
 fn private_library(name: &str) -> PathBuf {
-    let source = PathBuf::from(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("kicad-cli is in <install>/bin")
+    let source = crate::kicad_cli::install()
         .join("share/kicad/footprints")
         .join(format!("{name}.pretty"));
     let copy = oracle_root().parent().expect("the oracle directory has a parent").join("fp-svg-src").join(format!("{name}.pretty"));
@@ -49,8 +46,7 @@ fn run_oracle(library: &Path, name: &str, case: &Case) -> PathBuf {
     }
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).expect("create oracle directory");
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-    let mut command = Command::new(cli);
+    let mut command = crate::kicad_cli::command();
     command.args(arguments(case, library, &out)).stdout(Stdio::null()).stderr(Stdio::null()).stdin(Stdio::null());
     let code = run(&mut command).map_or("timeout".to_string(), |c| c.to_string());
     fs::write(out.join(".done"), format!("{code}\n")).expect("mark oracle run done");

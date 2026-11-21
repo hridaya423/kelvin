@@ -1,7 +1,7 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
 use kelvin_engine::import::common::wx_log::WxLog;
@@ -22,10 +22,6 @@ pub(crate) fn ref_root() -> PathBuf {
 
 pub(crate) fn work_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-eagle")
-}
-
-pub(crate) fn kicad_cli() -> String {
-    env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml")
 }
 
 fn corpus() -> Vec<PathBuf> {
@@ -112,7 +108,7 @@ pub(crate) fn kicad_resave(kind: &str, dir: &Path, name: &str, text: &str, expec
     fs::write(&copy, text).expect("write the copy for KiCad");
     let written = fs::metadata(&copy).and_then(|meta| meta.modified()).ok();
     let log = dir.join(format!("{name}.log"));
-    let mut command = Command::new(kicad_cli());
+    let mut command = crate::kicad_cli::command();
     command.args([kind, "upgrade", "--force"]).arg(&copy);
     command.stdout(Stdio::from(fs::File::create(&log).expect("create the log"))).stderr(Stdio::null());
     if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {

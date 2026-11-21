@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Instant;
 use std::{env, fs};
 
@@ -139,9 +139,8 @@ fn run_oracle(board: &Board, case: &Case) -> PathBuf {
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).expect("create oracle directory");
     let input = private_copy(board);
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (stdout_path, stderr_path) = (out.with_extension("stdout"), out.with_extension("stderr"));
-    let mut command = Command::new(cli);
+    let mut command = crate::kicad_cli::command();
     command.args(arguments(case, &out, &input));
     command.stdout(fs::File::create(&stdout_path).expect("create stdout capture")).stderr(fs::File::create(&stderr_path).expect("create stderr capture")).stdin(Stdio::null());
     let started = Instant::now();

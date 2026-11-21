@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
@@ -104,7 +104,7 @@ fn oracle() -> ExitCode {
                         }
                         let _ = fs::remove_dir_all(&out);
                         fs::create_dir_all(&out).expect("create variant directory");
-                        let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+                        let mut command = crate::kicad_cli::command();
                         command.args(variant.arguments).arg("-o").arg(&out);
                         if variant.name.starts_with("gerber") {
                             command.args(["--layers", &layer_list()]);

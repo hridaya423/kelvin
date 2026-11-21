@@ -200,3 +200,11 @@ fn a_zero_sized_pad_is_logged_and_left_out() {
     assert_eq!(footprint.pads.len(), 2);
     assert!(log.lines.iter().any(|line| line.contains("Invalid zero-sized pad ignored in\nfile: ")), "{:?}", log.lines);
 }
+
+#[test]
+fn a_geda_board_loads_the_default_design_settings_and_net_classes() {
+    let board = load("minimal_test.pcb").board;
+    assert!(board.legacy.design_settings_loaded);
+    let loaded = board.legacy.loaded_net_settings.clone().expect("the importer sets the flag of the loaded net classes");
+    assert_eq!(loaded, crate::pcb::net_settings::NetSettings::default().loaded());
+}

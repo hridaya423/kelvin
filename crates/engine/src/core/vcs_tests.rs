@@ -119,3 +119,34 @@ fn a_remote_with_a_password_or_key_checks_its_sign_in_before_it_changes_anything
     let repository = engine.query("vcs.repository", &json!({})).unwrap();
     assert_eq!((repository["connection"].as_str(), repository["remote_user"].as_str(), repository["has_password"].as_bool()), (Some("https"), Some("ada"), Some(false)));
 }
+
+fn clone_args(user: &str, password: &str, target: &std::path::Path) -> Value {
+    json!({ "url": "https://localhost:1/none.git", "path": target, "type": "https", "username": user, "password": password })
+}
+
+#[cfg(windows)]
+#[test]
+fn a_password_that_the_credential_store_refuses_stops_the_clone_and_is_not_kept() {
+    let target = std::env::temp_dir().join("vcs").join(format!("clone-refused-{}", std::process::id()));
+    let user = format!("kelvin-test-{}", std::process::id());
+    let error = vcs_command(None, "vcs.clone", &clone_args(&user, &"x".repeat(3000), &target)).unwrap_err().to_string();
+    assert!(error.contains("The credential store of the system did not keep the password."), "{error}");
+    assert!(!target.exists());
+    assert_eq!(crate::vcs::get_secret(&crate::vcs::remote_url("https://localhost:1/none.git", &user, crate::vcs::ConnType::Https), &user), None);
+}
+
+#[test]
+#[ignore = "writes to the Credential Manager of the user who runs the tests"]
+fn a_failed_clone_leaves_the_credential_store_as_it_was() {
+    let user = format!("kelvin-test-{}", std::process::id());
+    let service = crate::vcs::remote_url("https://localhost:1/none.git", &user, crate::vcs::ConnType::Https);
+    let target = std::env::temp_dir().join("vcs").join(format!("clone-failed-{}", std::process::id()));
+    let error = vcs_command(None, "vcs.clone", &clone_args(&user, "typed-password", &target)).unwrap_err();
+    assert!(matches!(error, CommandError::Refused(_)), "{error}");
+    assert_eq!(crate::vcs::get_secret(&service, &user), None);
+
+    assert!(crate::vcs::store_secret(&service, &user, "earlier-password"));
+    vcs_command(None, "vcs.clone", &clone_args(&user, "typed-password", &target)).unwrap_err();
+    assert_eq!(crate::vcs::get_secret(&service, &user).as_deref(), Some("earlier-password"));
+    crate::vcs::delete_secret(&service, &user);
+}

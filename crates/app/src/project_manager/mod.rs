@@ -7,7 +7,7 @@ mod jobset_tests;
 #[cfg(test)]
 mod lock_tests;
 mod new;
-mod repository;
+pub(crate) mod repository;
 pub mod tree_ops;
 mod view;
 
@@ -324,10 +324,6 @@ fn show_editor(s: &mut State, action: Action, view: Action, inactive: &str) {
     }
     s.manager.shown = false;
     s.run(view);
-}
-
-pub fn start_clone(s: &mut State) {
-    repository::start(s);
 }
 
 pub fn ask_folder(s: &mut State) {

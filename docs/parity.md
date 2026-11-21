@@ -13,17 +13,17 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1505 | 3225 | 85.4 % | 90.2 % | 83.1 % |
+| engine | 1506 | 3240 | 85.1 % | 89.8 % | 83.1 % |
 | app | 846 | 2064 | 53.7 % | 68.2 % | 48.0 % |
-| **both** | 2351 | 5289 | 73.0 % | 81.6 % | 70.4 % |
+| **both** | 2352 | 5304 | 72.9 % | 81.4 % | 70.5 % |
 
 A `done` row is without a KiCad oracle when its oracle column starts with `none` or its note starts with `No KiCad oracle: `; `cargo xtask parity-without-oracle` prints those rows.
 
 | Surface | Weighted done | Done with a KiCad oracle | Done without a KiCad oracle | `done` rows without | Their weight |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 85.4 % | 67.3 % | 18.1 % | 281 | 584 |
+| engine | 85.1 % | 67.0 % | 18.1 % | 282 | 585 |
 | app | 53.7 % | 8.9 % | 44.8 % | 338 | 924 |
-| **both** | 73.0 % | 44.5 % | 28.5 % | 619 | 1508 |
+| **both** | 72.9 % | 44.4 % | 28.5 % | 620 | 1509 |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -34,11 +34,11 @@ A `done` row is without a KiCad oracle when its oracle column starts with `none`
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 79.1 % | 85.1 % | 77.4 % |
 | Design rule checks | 186 | 275 | 89.1 % | 94.5 % | 88.7 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |
-| File formats, importers, exporters, plotters, netlists | 108 | 722 | 90.7 % | 94.1 % | 78.7 % |
+| File formats, importers, exporters, plotters, netlists | 108 | 722 | 90.9 % | 94.3 % | 79.6 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 100.0 % | 100.0 % | 100.0 % |
 | Dialogs and panels | 266 | 785 | 50.2 % | 67.2 % | 42.9 % |
-| Other programs and services | 196 | 668 | 75.3 % | 83.6 % | 77.0 % |
+| Other programs and services | 197 | 683 | 73.6 % | 82.0 % | 76.6 % |
 | Core libraries and engines | 153 | 700 | 74.7 % | 85.3 % | 73.2 % |
 <!-- weighted:end -->
 

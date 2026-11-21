@@ -53,6 +53,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## For the orchestrator
 
+- 2026-11-21, shared-file signature change: `shell/tools/meander.rs` `candidate(s, mode)` is now `candidate(s, mode, only: Option<&[Kiid]>)`. Lane shell's `place_patterns` calls it with `Mode::Single, None`. Merge faults of this kind show as a build error at that call.
 - 2026-11-21, router rows needed from lane checks: the app has no entry for differential-pair routing (`RouteDiffPair`), Route Selected / Route Selected Tracks / Route Selected Footprints, or Autoroute: `RouterTool` offers no engine command for them. Place the Footprint Anchor (`pcbnew.InteractiveDrawing.setAnchor`) and Edit Footprint in Footprint Editor (`LoadFootprintFromBoard`) have no engine command either. I build the app side when the commands exist.
 - 2026-11-20 20:17, round 37: drive C is at 18.2 GB free, under the 21 GB floor, so I start no build. I applied rule 15 (the build directory went from 13.6 GB by file size, 6.9 GB by `du`, to 6.9 GB after the prune; `du -sm` is the figure of the rule). Work in this state needs no build: ledger and progress text, the reading of KiCad's source for the next row. The tag `ok/board` stays at `4c47a46f` (tested head of 19:59: `cargo te` 1,664, `cargo ti`, `cargo to` 202, `cargo xtask comments` 0 forbidden); it already holds both table-preview corrections of round 36 (`b0a44ad5`). `89005cae`, which round 37 merged, is the head before them. Commits after it (Import Graphics, `4c47a46f..HEAD`, merged with `dev` `3ba682e7`) passed `cargo te import`, `cargo to` (202) but not the full `cargo te`/`cargo ti` on the merged tree; I tag them when drive C allows the build.
 - Scope change of 20:20 taken: nothing of mine is uncommitted in `crates/engine/src/router` or in the zone fill code, and no engine slice there is open. State of the router rows for lane checks: `docs/progress/router-board.md` (leftovers: differential pairs, the `RouteSelected` family, settings dialog, footprint drag, `m_TrackDragAction`, preset editing, hotkey popup; all of them engine-side unless the file says app). I keep the app side of router and zones and the pad edit mode of the footprint editor.
@@ -67,6 +68,15 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 - Keymap test `no_two_rows_of_one_view_share_a_key` got one exception: `pcbnew.Control.layerToggle` and `pcbnew.InteractiveRouter.PlaceVia` both have V in KiCad's default table. `ACTION_MANAGER::RunHotKey` runs the context action of the tool on the stack first, so the routing tool takes V while it is active; `route::action` does the same.
 
 ## Reports
+
+Report, 2026-11-21 (round 47: self-sufficient pair scenes; selection branch of the width and via size keys), tagged `ok/board` after the gates below:
+
+- Gates on the merged tree, debug: GATES.
+- Round 47: the scenes `route-pair`, `tune-pair-preview`, `tune-skew-preview` add their own pair to the open `pic_programmer` board (`shell/tools/pair_fixture.rs`: four pads, nets CLK_P and CLK_N, two 30 mm tracks 0.8 mm apart; CLK_N starts 1.5 mm later so the skew tool has a skew) and then show the tool on it. Judged by eye in `D:/kelvin/snaps/board/`: `route-pair` (head of two tracks), `tune-pair-preview` (pattern on both tracks, readout 49.191 mm tuned), `tune-skew-preview` (pattern on the shorter track, readout -0.000 mm). Ledger: `Tune Length of a Differential Pair` and `Tune Skew of a Differential Pair` `done`; `Route Differential Pair` stays `partial` (toolbar button).
+- Round 46 open items: the tuning hover ring was made stronger in round 46 and is in; the pad edit panel is gone (the footprint view has no inspector panel).
+- Built: engine command `board.step_sizes` (port of the selection branch of `TrackWidthInc`, `TrackWidthDec`, `ViaSizeInc`, `ViaSizeDec`; test in `core/pcb_step_sizes.rs`). App: W, Shift+W, quote and backslash step the selected tracks and vias when no tool is active (`tools/route.rs` `step_selection`; test `the_width_keys_step_the_selected_tracks_through_the_size_list_when_no_tool_is_active`). Ledger: `Increase Via Size` and `Decrease Via Size` `done`; the two track width rows stay `partial` (differential pair list).
+- Shared-file note: `meander.rs` `candidate` got a third argument (see "For the orchestrator").
+- Open: Route Selected and Autoroute (no `RouterTool` entry point), toolbar button for pair routing, Place the Footprint Anchor and Edit Footprint in Footprint Editor (no engine commands), Place Footprints interactive tool.
 
 Report, 2026-11-21 (tuning keys and Length Tuning Settings dialog), tagged `ok/board`:
 

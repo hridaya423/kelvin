@@ -162,3 +162,26 @@ fn copy_paste_nested_group_preserves_membership() {
     assert_eq!(inner.members.len(), 2);
     assert!(outer.members.contains(&inner.uuid), "the inner group is a member of the outer group");
 }
+
+#[test]
+fn a_bitmap_on_the_clipboard_pastes_as_a_reference_image_only_when_the_text_is_not_items() {
+    use crate::pcb::layer::F_CU;
+    use crate::sch::items::{base64_decode, base64_encode};
+
+    let png = super::pcb_image_tests::png_header(40, 20);
+    let mut engine = board("clip-image", &items());
+    let drawings = engine.design().pcb().drawings.len();
+    paste(&mut engine, json!({ "text": "", "image": base64_encode(&png), "at": [1_000_000, 2_000_000] })).unwrap();
+    let Some(Drawing::ReferenceImage(image)) = engine.design().pcb().drawings.last() else { panic!("no reference image") };
+    assert_eq!((image.pos, image.layer, image.scale), (V2::new(1_000_000, 2_000_000), F_CU, 1.0));
+    assert_eq!(base64_decode(&image.data), Some(png.clone()));
+    paste(&mut engine, json!({ "text": "not items", "image": base64_encode(b"not a png") })).unwrap();
+    assert_eq!(engine.design().pcb().drawings.len(), drawings + 1, "a bitmap that is not a PNG places nothing, and the text is not used");
+    let text = copy(&engine, &[LINE], None);
+    paste(&mut engine, json!({ "text": text, "image": base64_encode(&png) })).unwrap();
+    assert!(matches!(engine.design().pcb().drawings.last(), Some(Drawing::Shape(_))), "items on the clipboard come before a bitmap");
+    engine.undo().unwrap();
+    assert_eq!(engine.design().pcb().drawings.len(), drawings + 1);
+    engine.undo().unwrap();
+    assert_eq!(engine.design().pcb().drawings.len(), drawings, "each paste that places an item is one undo step");
+}

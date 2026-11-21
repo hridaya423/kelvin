@@ -9,7 +9,7 @@ use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
-use crate::pcb::layer::{B_CU, Lset};
+use crate::pcb::layer::{B_CU, F_CU, Lset};
 use crate::pcb::out::{CTL_OMIT_INITIAL_COMMENTS, Out};
 use crate::pcb::text::Text;
 use crate::pcb::text_polygons::draw_rotation;
@@ -243,6 +243,12 @@ pub(super) fn paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     };
     let text = args.text("text");
     let Some(mut clip) = parse(text) else {
+        if let Some(image) = args.opt_text("image") {
+            let bytes = crate::sch::items::base64_decode(image).unwrap_or_default();
+            let Some(mut image) = super::pcb_image::reference_image(&bytes, V2::ZERO, F_CU) else { return Ok(()) };
+            image.pos = at.unwrap_or(V2::ZERO);
+            return commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::ReferenceImage(image))));
+        }
         if text.is_empty() {
             return Ok(());
         }

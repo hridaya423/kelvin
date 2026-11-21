@@ -2,6 +2,11 @@
 // PlotStandardLayer, PlotSolderMaskLayer, PlotPolySet, PlotLayer) and common/lset.cpp (SeqStackupForPlotting, UIOrder).
 
 use crate::geom::box2::Box2I;
+use crate::geom::shape::Shape as GeomShape;
+use crate::geom::shape_compound::ShapeCompound;
+use crate::pcb::pad_geom::PadEffectiveShape;
+use crate::pcb::footprint::Footprint;
+use crate::pcb::item::Drawing;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::trigo::rotate_point_around;
@@ -31,6 +36,28 @@ use super::brditems::{light_gray, metadata, BoardPlotter, BrdItemsPlotter};
 use super::layer_outlines::plot_layer_outlines;
 use super::layer_poly::{plot_clipped_silk_layer, plot_solder_mask_layer};
 use super::params::{PlotParams, NO_DRILL_SHAPE};
+
+fn footprint_effective_shape(board: &Board, footprint: &Footprint) -> ShapeCompound {
+    let max_error = board.design.max_error;
+    let mut compound = ShapeCompound::new();
+    for pad in &footprint.pads {
+        let shapes = pad.build_effective_shapes(max_error);
+        compound.add_shape(match pad.effective_shape(&shapes, UNDEFINED_LAYER, true, board) {
+            PadEffectiveShape::Null => GeomShape::Null,
+            PadEffectiveShape::Hole(hole) => GeomShape::Segment(hole),
+            PadEffectiveShape::Circle(circle) => GeomShape::Circle(circle),
+            PadEffectiveShape::Layer(layer) => GeomShape::Compound(shapes.layers[&layer].clone()),
+        });
+    }
+    for item in &footprint.drawings {
+        match item {
+            Drawing::Shape(shape) => compound.add_shape(GeomShape::Compound(shape.effective_shape(max_error))),
+            Drawing::Barcode(barcode) => compound.add_shape(GeomShape::PolySet(barcode.effective_shape(board, Some(footprint), UNDEFINED_LAYER))),
+            _ => {}
+        }
+    }
+    compound
+}
 
 pub struct PlotBoard<'a> {
     pub board: &'a Board,
@@ -387,12 +414,15 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
             let courtyard = courtyard(footprint, crtyd);
             let center = footprint.pos;
             let orient = geom_angle(footprint.orient);
-            if courtyard.is_empty() {
-                todo!("DNP crossout of a footprint without a courtyard needs FOOTPRINT::GetEffectiveShape")
-            }
-            let mut temp = courtyard.clone();
-            temp.rotate(-orient, center);
-            let local_rect: Box2I = temp.bbox(0);
+            let local_rect: Box2I = if courtyard.is_empty() {
+                let mut shape = footprint_effective_shape(ctx.board, footprint);
+                shape.rotate(-orient, center);
+                shape.bbox(0)
+            } else {
+                let mut temp = courtyard.clone();
+                temp.rotate(-orient, center);
+                temp.bbox(0)
+            };
             let mut corners = [
                 V2::new(local_rect.left(), local_rect.top()),
                 V2::new(local_rect.right(), local_rect.top()),

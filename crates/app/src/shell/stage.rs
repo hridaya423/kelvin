@@ -126,6 +126,13 @@ impl State {
                 let picked = props::board_items(board, &self.selected);
                 (props::groups(&picked, Some(board)), props::item_actions(&picked))
             }
+            (View::Footprint, ..) => match self.footprint_editor.board.as_ref() {
+                Some(board) => {
+                    let picked = props::board_items(board, &self.selected);
+                    (props::groups(&picked, Some(board)), props::item_actions(&picked))
+                }
+                None => (Vec::new(), Vec::new()),
+            },
             _ => (Vec::new(), Vec::new()),
         };
         if shown.len() > 1 {

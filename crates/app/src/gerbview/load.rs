@@ -3,6 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::gerber::{self, ExcellonDefaults, GerberImage, JobFile, OUTDATED_JOB_FILE};
+use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
+
+use crate::dialogs::app_settings;
 
 use super::list::{Order, layer_from_filename};
 
@@ -53,8 +56,20 @@ fn image_report(name: &str, image: &GerberImage, excellon: bool) -> Option<Repor
     (!lines.is_empty()).then_some(Report { title, lines })
 }
 
+fn excellon_defaults() -> ExcellonDefaults {
+    let settings = app_settings(new_gerbview_settings);
+    ExcellonDefaults {
+        metric: settings.excellon_defaults_unit_mm,
+        leading_zero: settings.excellon_defaults_lz_format,
+        mm_integer_len: settings.excellon_defaults_mm_integer_len,
+        mm_mantissa_len: settings.excellon_defaults_mm_mantissa_len,
+        inch_integer_len: settings.excellon_defaults_inch_integer_len,
+        inch_mantissa_len: settings.excellon_defaults_inch_mantissa_len,
+    }
+}
+
 fn read(name: String, bytes: &[u8], excellon: bool, reports: &mut Vec<Report>) -> Loaded {
-    let image = if excellon { gerber::read_excellon(bytes, ExcellonDefaults::default()) } else { gerber::read_gerber(bytes) };
+    let image = if excellon { gerber::read_excellon(bytes, excellon_defaults()) } else { gerber::read_gerber(bytes) };
     reports.extend(image_report(&name, &image, excellon));
     Loaded { name, image, excellon, visible: true }
 }

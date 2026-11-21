@@ -1,6 +1,8 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod board_files;
+mod netlist;
 mod fab_board;
 mod bom;
 mod import;
@@ -937,8 +939,10 @@ impl State {
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
             Action::GenerateDrill | Action::GeneratePosition => self.fab_board(a),
+            Action::ExportIpc2581 | Action::ExportOdb | Action::Export3dModel => self.board_files(a),
             Action::Plot => self.plot(),
             Action::GenerateBom => self.generate_bom(),
+            Action::ExportNetlist => self.export_netlist(),
             Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
@@ -1194,7 +1198,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let connected = s.take_connected();
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
-    let asked = crate::project_manager::poll(s, tx);
+    let asked = crate::project_manager::poll(s, tx) | palette::form_export::poll(s);
     let built = s.take_3d_build(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
@@ -1855,6 +1859,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-tree-rename", |s| crate::project_manager::scene(s, "tree-rename")),
     ("manager-tree-folder", |s| crate::project_manager::scene(s, "tree-folder")),
     ("manager-tree-select", |s| crate::project_manager::scene(s, "tree-select")),
+    ("manager-jobset", |s| crate::project_manager::scene(s, "jobset")),
     ("manager-tree-jobs", |s| crate::project_manager::scene(s, "tree-jobs")),
     ("manager-tree-editor", |s| crate::project_manager::scene(s, "tree-editor")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),
@@ -2182,6 +2187,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("drill-files", fab_board::scenes::drill),
     ("drill-files-gerber", fab_board::scenes::drill_gerber),
     ("placement-files", fab_board::scenes::position),
+    ("export-ipc2581", board_files::scenes::ipc2581),
+    ("export-odb", board_files::scenes::odb),
+    ("export-3d-model", board_files::scenes::model),
+    ("export-netlist", netlist::scenes::open),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-empty", export::scenes::empty),

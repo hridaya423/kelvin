@@ -205,6 +205,7 @@ fn main_pane(s: &State, height: f32) -> El {
     let c = &s.theme.c;
     let inner = match (s.manager.pane, &s.manager.files) {
         (Pane::Files, Some(files)) => files_pane(s, files, height),
+        (Pane::Jobset, _) if s.manager.editor.is_some() => super::jobset::view(s, s.manager.editor.as_deref().expect("checked"), height),
         _ => pane(s, height),
     };
     surface(c).key("manager-main").grow(1.0).shrink().h(height).clip_rounded(radius::PANEL).child(inner)

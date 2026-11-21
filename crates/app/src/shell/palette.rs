@@ -1,6 +1,6 @@
 mod enable;
 pub mod form;
-mod form_export;
+pub mod form_export;
 mod form_many;
 pub mod form_import;
 mod form_report;

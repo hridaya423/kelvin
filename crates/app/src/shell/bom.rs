@@ -9,7 +9,7 @@ use kelvin_engine::settings::bom_settings::BomFmtPreset;
 use kelvin_engine::settings::params::ParamValue;
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, always, no_preview};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, always, no_preview, Runner};
 use super::plot::unsaved;
 use super::{State, View};
 
@@ -32,7 +32,7 @@ const JOB: JobSpec = JobSpec {
     output_note: "",
     default_output: output_file,
     notice,
-    run,
+    run: Runner::Now(run),
     opens: false,
     report: "",
     options,

@@ -1559,3 +1559,29 @@ fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_t
         assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
     }
 }
+
+#[test]
+fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
+    use crate::project_manager::{Pane, jobset};
+    use kelvin_engine::jobs::Jobset;
+    let directory = std::env::temp_dir().join(format!("kelvin-jobset-panel-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("release.kicad_jobset");
+    std::fs::write(&path, Jobset::new(Vec::new(), Vec::new()).to_text()).unwrap();
+    let mut s = State::blank();
+    jobset::open(&mut s, &path);
+    assert!(s.manager.editor.is_some() && s.manager.pane == Pane::Jobset);
+    jobset::add(&mut s, "pcb_export_gerbers");
+    jobset::add(&mut s, "pcb_export_drill");
+    jobset::add(&mut s, "pcb_drc");
+    jobset::shift(&mut s, 2, -1);
+    jobset::remove(&mut s, 0);
+    assert!(s.manager.editor.as_ref().unwrap().dirty());
+    assert!(jobset::save(&mut s));
+    let saved = Jobset::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let types: Vec<&str> = saved.jobs.iter().map(|entry| entry.job_type.as_str()).collect();
+    assert_eq!(types, ["pcb_drc", "pcb_export_drill"]);
+    assert!(!s.manager.editor.as_ref().unwrap().dirty());
+    let _ = std::fs::remove_dir_all(&directory);
+}

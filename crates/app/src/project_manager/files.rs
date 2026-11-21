@@ -137,6 +137,7 @@ pub fn activate(s: &mut State, path: &Path) {
         FileKind::SexprSchematic | FileKind::LegacySchematic if own => show(s, Action::ViewSchematic),
         FileKind::SexprPcb | FileKind::LegacyPcb if own => show(s, Action::ViewBoard),
         FileKind::SexprSchematic | FileKind::SexprPcb => super::open(s, &path, false),
+        FileKind::JobsetFile => super::jobset::open(s, &path),
         _ => launch(&path),
     }
 }
@@ -163,6 +164,7 @@ pub enum TreePick {
     NewDirectory(PathBuf),
     EditText(Vec<PathBuf>),
     RunJobs(PathBuf),
+    EditJobs(PathBuf),
     Rename(PathBuf),
     Delete(Vec<PathBuf>),
     Vcs(MenuAction),
@@ -222,6 +224,7 @@ pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
         rows.push(item("Edit in a Text Editor", "Open the file in a Text Editor", true, TreePick::EditText(paths.clone())));
     }
     if allowed.run_jobs && !many {
+        rows.push(item("Edit Jobs", "Edit the jobs and the destinations of the jobset file", true, TreePick::EditJobs(paths[0].clone())));
         rows.push(item("Run Jobs", "Run the jobs of the jobset file", true, TreePick::RunJobs(paths[0].clone())));
     }
     let rename = allowed.rename && !many;
@@ -250,6 +253,7 @@ pub fn pick(s: &mut State, choice: &TreePick) {
         TreePick::NewDirectory(path) => tree_ops::ask_new_directory(s, path),
         TreePick::EditText(paths) => tree_ops::edit_in_text_editor(s, paths),
         TreePick::RunJobs(path) => super::jobs::run(s, path),
+        TreePick::EditJobs(path) => super::jobset::open(s, path),
         TreePick::Rename(path) => tree_ops::ask_rename(s, path),
         TreePick::Delete(paths) => paths.iter().for_each(|path| tree_ops::delete(s, path)),
         TreePick::Vcs(action) => {

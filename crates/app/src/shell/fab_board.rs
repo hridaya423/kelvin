@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::keymap::Action;
 use super::job_run;
-use super::palette::form::{ExportSpec, Form, JobSpec};
+use super::palette::form::{ExportSpec, Form, JobSpec, Runner, Task};
 use super::State;
 
 const DRILL_ARGS: [ArgDef; 12] = [
@@ -36,7 +36,7 @@ const DRILL_JOB: JobSpec = JobSpec {
     output_note: "Absolute, or relative to the board file. Created when it does not exist.",
     default_output: output_directory,
     notice,
-    run: run_drill,
+    run: Runner::Worker(run_drill),
     opens: false,
     report: "",
     file: false,
@@ -98,7 +98,7 @@ const POS_JOB: JobSpec = JobSpec {
     output_note: "Absolute, or relative to the board file. Created when it does not exist.",
     default_output: output_directory,
     notice,
-    run: run_position,
+    run: Runner::Worker(run_position),
     opens: false,
     report: "",
     file: false,
@@ -131,7 +131,7 @@ const POSITION: ExportSpec = ExportSpec {
     choices: &[("format", &["Plain text", "CSV", "Gerber X3"]), ("units", &["Millimeters", "Inches"])],
 };
 
-fn no_options(_: &Engine) -> Vec<super::palette::form::JobOption> {
+pub(super) fn no_options(_: &Engine) -> Vec<super::palette::form::JobOption> {
     Vec::new()
 }
 
@@ -144,7 +144,7 @@ fn board_of(engine: &Engine) -> Option<&Path> {
     engine.design().board.as_ref().map(|(path, _)| path.as_path())
 }
 
-fn output_directory(engine: &Engine) -> Option<String> {
+pub(super) fn output_directory(engine: &Engine) -> Option<String> {
     Some(board_of(engine)?.parent()?.to_string_lossy().into_owned())
 }
 
@@ -174,7 +174,7 @@ fn drill_preview(_: &Engine, args: &Value) -> Vec<String> {
     files
 }
 
-fn run_drill(engine: &Engine, args: &Value, directory: &Path) -> Result<job_run::Written, String> {
+fn run_drill(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     let board = board_of(engine).ok_or("The project has no board.")?;
     let mut settings = args.clone();
     settings["excellon.oval_drill_route"] = json!(args["alt_drill_mode"].as_bool() == Some(false));
@@ -185,9 +185,12 @@ fn run_drill(engine: &Engine, args: &Value, directory: &Path) -> Result<job_run:
     job.read_params(&settings).map_err(|error| error.to_string())?;
     job.filename = board.to_string_lossy().into_owned();
     job.base.output_path = directory.to_string_lossy().into_owned();
-    let started = job_run::started();
-    let outcome = run_export_job(&Job::ExportPcbDrill(job)).ok_or("The drill job is not run here.")?;
-    job_run::finish(outcome, directory, started, None)
+    let directory = directory.to_path_buf();
+    Ok(Box::new(move || {
+        let started = job_run::started();
+        let outcome = run_export_job(&Job::ExportPcbDrill(job)).ok_or("The drill job is not run here.")?;
+        job_run::finish(outcome, &directory, started, None)
+    }))
 }
 
 fn position_shown(values: &Value, name: &str) -> bool {
@@ -219,11 +222,11 @@ fn position_preview(engine: &Engine, args: &Value) -> Vec<String> {
     position_names(&stem, args)
 }
 
-fn run_position(engine: &Engine, args: &Value, directory: &Path) -> Result<job_run::Written, String> {
+fn run_position(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     let board = board_of(engine).ok_or("The project has no board.")?;
-    let format = args["format"].as_str().unwrap_or("ascii");
+    let format = args["format"].as_str().unwrap_or("ascii").to_owned();
     let stem = board.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    let extension = match format {
+    let extension = match format.as_str() {
         "csv" => "csv",
         "gerber" => "gbr",
         _ => "pos",
@@ -234,10 +237,13 @@ fn run_position(engine: &Engine, args: &Value, directory: &Path) -> Result<job_r
     job.read_params(&settings).map_err(|error| error.to_string())?;
     job.filename = board.to_string_lossy().into_owned();
     job.base.output_path = directory.join(format!("{stem}.{extension}")).to_string_lossy().into_owned();
-    let started = job_run::started();
+    let directory = directory.to_path_buf();
     let job = Job::ExportPcbPos(job);
-    let outcome = if format == "gerber" { run_plot_job(&job) } else { run_export_job(&job) }.ok_or("The position job is not run here.")?;
-    job_run::finish(outcome, directory, started, None)
+    Ok(Box::new(move || {
+        let started = job_run::started();
+        let outcome = if format == "gerber" { run_plot_job(&job) } else { run_export_job(&job) }.ok_or("The position job is not run here.")?;
+        job_run::finish(outcome, &directory, started, None)
+    }))
 }
 
 fn spec_of(action: Action) -> Option<&'static ExportSpec> {

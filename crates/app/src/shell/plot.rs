@@ -11,7 +11,7 @@ use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::settings_manager::SettingsManager;
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, no_preview};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, no_preview, Runner};
 use super::{State, View};
 
 const IU_PER_MM: f64 = 10_000.0;
@@ -40,7 +40,7 @@ const JOB: JobSpec = JobSpec {
     output_note: "A PDF takes the name of the project.",
     default_output: output_directory,
     notice,
-    run,
+    run: Runner::Now(run),
     opens: false,
     report: "",
     file: false,

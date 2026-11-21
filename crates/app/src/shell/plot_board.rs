@@ -12,7 +12,7 @@ use kelvin_engine::pcb::plot::{FULL_DRILL_SHAPE, SMALL_DRILL_SHAPE};
 use serde_json::{Map, Value, json};
 
 use super::job_run;
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, Task};
 use super::State;
 
 const ARGS: [ArgDef; 33] = [
@@ -59,7 +59,7 @@ const JOB: JobSpec = JobSpec {
     output_note: "Absolute, or relative to the board file. Created when it does not exist.",
     default_output: output_directory,
     notice,
-    run,
+    run: Runner::Worker(run),
     opens: false,
     report: "",
     file: false,
@@ -219,7 +219,7 @@ fn single_file(args: &Value) -> bool {
     args["single_file"].as_bool() == Some(true) && matches!(args["format"].as_str(), Some("pdf" | "dxf"))
 }
 
-fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     let (board_path, _) = board_of(engine).ok_or("The project has no board.")?;
     let format = args["format"].as_str().unwrap_or("gerber");
     let settings = job_settings(args);
@@ -262,9 +262,13 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, 
             Job::ExportPcbGerbers(job)
         }
     };
-    let started = job_run::started();
-    let outcome = run_plot_job(&job).ok_or("This format is not plotted here.")?;
-    job_run::finish(outcome, directory, started, single_file(args).then_some(output.as_path()))
+    let directory = directory.to_path_buf();
+    let single = single_file(args);
+    Ok(Box::new(move || {
+        let started = job_run::started();
+        let outcome = run_plot_job(&job).ok_or("This format is not plotted here.")?;
+        job_run::finish(outcome, &directory, started, single.then_some(output.as_path()))
+    }))
 }
 
 fn preview(engine: &Engine, args: &Value) -> Vec<String> {

@@ -1,5 +1,6 @@
 pub mod files;
 mod jobs;
+pub mod jobset;
 mod new;
 pub mod tree_ops;
 mod view;
@@ -25,6 +26,7 @@ pub use view::{identity, prompt, view};
 pub enum Pane {
     New,
     Files,
+    Jobset,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +79,7 @@ pub struct Manager {
     pub files: Option<Files>,
     pub prompt: Option<Prompt>,
     jobs: Option<jobs::Run>,
+    pub editor: Option<Box<jobset::Editor>>,
     editing: Vec<PathBuf>,
     ask: Option<Ask>,
     locks: Vec<Lockfile>,
@@ -100,6 +103,7 @@ impl Default for Manager {
             files: None,
             prompt: None,
             jobs: None,
+            editor: None,
             editing: Vec::new(),
             ask: None,
             locks: Vec::new(),
@@ -116,6 +120,10 @@ fn project_of(path: &Path) -> PathBuf {
 }
 
 impl Manager {
+    pub fn jobs_running(&self) -> bool {
+        self.jobs.is_some()
+    }
+
     pub fn load_recent(&mut self) {
         let settings = ManagerSettings::load();
         self.recent = settings
@@ -395,6 +403,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
 pub fn scene(s: &mut State, name: &str) {
     start(s);
     match name {
+        "jobset" => jobset::scene(s),
         "files" => {
             s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
         }

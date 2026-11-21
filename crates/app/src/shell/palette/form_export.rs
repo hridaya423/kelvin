@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (ExportIDF, ExportHyperlynx, ExportVRML, ExportSpecctraDSN): the file dialog of File > Export and its output file, as the output field of the argument form of the export's query.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::TryRecvError;
 
 use kelvin_engine::core::args::schema;
 use kelvin_engine::core::{Engine, find_query};
@@ -8,7 +9,7 @@ use rune::{El, Key, TextEdit, col, edit_access, row, text, text_input};
 use serde_json::{Map, Value};
 
 use super::super::State;
-use super::form::{Export, ExportSpec, Field, Form, Input, JobSpec, Outcome, Pick};
+use super::form::{Export, ExportSpec, Field, Form, Input, JobSpec, Outcome, Pick, Runner, Running};
 use crate::theme::{Colors, radius, text as ty};
 
 const FIELD_H: f32 = 32.0;
@@ -85,7 +86,7 @@ impl Form {
             changed: None,
             cursor: None,
             import: None,
-            export: Some(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None }),
+            export: Some(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None, running: None }),
         };
         for (name, value) in spec.initial {
             if !form.fill(name, value) {
@@ -168,6 +169,9 @@ pub fn run(s: &mut State) {
         super::form::close(s);
         return;
     }
+    if s.palette.form.as_ref().and_then(|form| form.export.as_ref()).is_some_and(|export| export.running.is_some()) {
+        return;
+    }
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_ref()) else { return };
     check(form, engine);
     if !matches!(form.outcome, Outcome::Ready(_)) {
@@ -177,10 +181,34 @@ pub fn run(s: &mut State) {
     let (spec, replace) = (export.spec, export.replace);
     let first = PathBuf::from(export.path.text.trim());
     let args = form.query_args(&first);
-    let title = form.title;
     let mut opens = None;
     let written = match spec.job {
-        Some(job) => (job.run)(engine, &args, &first).map(|(files, notes)| {
+        Some(job) => match job.run {
+            Runner::Now(run) => run(engine, &args, &first),
+            Runner::Worker(prepare) => match prepare(engine, &args, &first) {
+                Err(message) => Err(message),
+                Ok(task) if rune::is_headless() || cfg!(test) => task(),
+                Ok(task) => {
+                    let (send, done) = std::sync::mpsc::channel();
+                    let waker = s.waker.clone();
+                    std::thread::Builder::new()
+                        .name("kelvin-output".into())
+                        .spawn(move || {
+                            let _ = send.send(task());
+                            if let Some(waker) = waker {
+                                waker();
+                            }
+                        })
+                        .expect("the output thread starts");
+                    if let Some(export) = form.export.as_mut() {
+                        export.running = Some(Box::new(Running { done }));
+                    }
+                    form.outcome = Outcome::Ready(format!("{} is working. Closing this dialog does not stop the files that are written.", job.title));
+                    return;
+                }
+            },
+        }
+        .map(|(files, notes)| {
             if job.opens {
                 opens = files.first().map(PathBuf::from);
             }
@@ -209,6 +237,28 @@ pub fn run(s: &mut State) {
             })
         }
     };
+    conclude(s, written, opens);
+}
+
+pub fn poll(s: &mut State) -> bool {
+    let Some(export) = s.palette.form.as_mut().and_then(|form| form.export.as_mut()) else { return false };
+    let Some(running) = export.running.as_ref() else { return false };
+    let result = match running.done.try_recv() {
+        Ok(result) => result,
+        Err(TryRecvError::Empty) => return false,
+        Err(TryRecvError::Disconnected) => Err("The job stopped.".to_owned()),
+    };
+    let first = PathBuf::from(export.path.text.trim());
+    export.running = None;
+    let written = result.map(|(files, notes)| (format!("Wrote {} into {}.", count(&files), first.display()), notes));
+    conclude(s, written, None);
+    true
+}
+
+fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens: Option<PathBuf>) {
+    let Some(form) = s.palette.form.as_mut() else { return };
+    let Some(spec) = form.export.as_ref().map(|export| export.spec) else { return };
+    let title = form.title;
     match written {
         Ok((wrote, notes)) => {
             let report = spec.job.is_some_and(|job| !job.report.is_empty());

@@ -82,6 +82,7 @@ pub struct Export {
     pub replace: bool,
     pub notice: Option<String>,
     pub log: Option<Vec<String>>,
+    pub running: Option<Box<Running>>,
 }
 
 impl Export {
@@ -98,6 +99,19 @@ pub struct JobOption {
     pub ticked: Option<Vec<bool>>,
 }
 
+pub type Written = (Vec<String>, Vec<String>);
+
+pub type Task = Box<dyn FnOnce() -> Result<Written, String> + Send>;
+
+pub enum Runner {
+    Now(fn(&Engine, &Value, &Path) -> Result<Written, String>),
+    Worker(fn(&Engine, &Value, &Path) -> Result<Task, String>),
+}
+
+pub struct Running {
+    pub done: std::sync::mpsc::Receiver<Result<Written, String>>,
+}
+
 pub struct JobSpec {
     pub title: &'static str,
     pub name: &'static str,
@@ -106,7 +120,7 @@ pub struct JobSpec {
     pub output_note: &'static str,
     pub default_output: fn(&Engine) -> Option<String>,
     pub notice: fn(&Engine) -> Option<String>,
-    pub run: fn(&Engine, &Value, &Path) -> Result<(Vec<String>, Vec<String>), String>,
+    pub run: Runner,
     pub opens: bool,
     pub report: &'static str,
     pub file: bool,
@@ -1005,7 +1019,7 @@ fn footer(form: &Form, c: &Colors) -> El {
                 .items_center()
                 .opacity(if ready { 1.0 } else { 0.4 })
                 .child(caps(c, &["\u{21b5}".into()]))
-                .child(text(form.export.as_ref().map_or("Apply", |export| if export.log.is_some() { "Close" } else { export.verb() })).font(ty::LABEL).color(c.ink_muted)),
+                .child(text(form.export.as_ref().map_or("Apply", |export| if export.log.is_some() { "Close" } else if export.running.is_some() { "Working" } else { export.verb() })).font(ty::LABEL).color(c.ink_muted)),
         );
     };
     let enter_cap = || caps(c, &["\u{21b5}".into()]);

@@ -37,6 +37,7 @@ mod pcb_delete;
 mod pcb_fillet_tracks;
 mod pcb_outset;
 mod pcb_convert;
+mod pcb_convert_polys;
 mod pcb_array;
 mod pcb_pack;
 mod pcb_swap;

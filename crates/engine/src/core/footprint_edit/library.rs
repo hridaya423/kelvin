@@ -168,7 +168,7 @@ pub(in super::super) const REVERT: CommandDef = CommandDef {
     run: revert,
 };
 
-fn library_dir(design: &Design, nickname: &str) -> Result<PathBuf, CommandError> {
+pub(super) fn library_dir(design: &Design, nickname: &str) -> Result<PathBuf, CommandError> {
     let Some(row) = design.library_manager.rows(LibraryKind::Footprint).iter().find(|row| !row.disabled && row.nickname == nickname) else {
         return Err(CommandError::Refused(format!("no footprint library table names the library {nickname:?}")));
     };
@@ -202,7 +202,7 @@ fn footprint_exists(design: &Design, nickname: &str, dir: &Path, name: &str) -> 
     file.is_file() && !leaves
 }
 
-fn check_name(name: &str) -> Result<(), CommandError> {
+pub(super) fn check_name(name: &str) -> Result<(), CommandError> {
     if name.is_empty() {
         return Err(CommandError::argument("name", "Footprint must have a name.".to_string()));
     }
@@ -220,7 +220,7 @@ fn read_footprint(file: &Path, nickname: &str, name: &str) -> Result<Footprint, 
     Ok(footprint)
 }
 
-fn set_field_text(footprint: &mut Footprint, id: FieldId, text: &str) {
+pub(super) fn set_field_text(footprint: &mut Footprint, id: FieldId, text: &str) {
     if let Some(field) = footprint.fields.iter_mut().find(|field| field.id == id) {
         field.text.base.text = text.to_string();
     }
@@ -254,7 +254,7 @@ fn open_or_load(commit: &mut Commit, nickname: &str, dir: &Path, name: &str) -> 
     commit.open_library_footprint(target, footprint, Some((file, saved)))
 }
 
-fn open_new(commit: &mut Commit, nickname: &str, dir: &Path, name: &str, mut footprint: Footprint) -> Result<DocId, CommandError> {
+pub(super) fn open_new(commit: &mut Commit, nickname: &str, dir: &Path, name: &str, mut footprint: Footprint) -> Result<DocId, CommandError> {
     footprint.fpid = LibId { library: nickname.to_string(), item: name.to_string() };
     let target = LibraryTarget { nickname: nickname.to_string(), name: name.to_string(), dir: dir.to_path_buf(), in_library: true };
     commit.open_library_footprint(target, footprint, None)
@@ -322,7 +322,7 @@ fn retarget(footprint: &mut Footprint, nickname: &str, old_name: &str, new_name:
     }
 }
 
-fn make_room(commit: &mut Commit, nickname: &str, dir: &Path, name: &str, overwrite: bool, except: Option<DocId>) -> Result<(), CommandError> {
+pub(super) fn make_room(commit: &mut Commit, nickname: &str, dir: &Path, name: &str, overwrite: bool, except: Option<DocId>) -> Result<(), CommandError> {
     if !footprint_exists(commit.design(), nickname, dir, name) {
         return Ok(());
     }

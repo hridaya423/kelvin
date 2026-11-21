@@ -107,3 +107,38 @@ fn cleanup_tracks_removes_a_track_that_touches_a_pad_of_another_net() {
     assert_eq!(clean(&mut engine, json!({ "remove_shorting": true })), ["Remove track shorting two nets"]);
     assert_eq!(track_count(&engine), 0);
 }
+
+#[test]
+fn the_tracks_cleaner_finds_the_items_that_kicads_regression_test_expects() {
+    let Ok(reference) = std::env::var("KELVIN_REF") else { return };
+    let corpus = std::path::Path::new(&reference).join("kicad/qa/data/pcbnew");
+    const CASES: [(&str, [bool; 6], usize); 6] = [
+        ("issue2904", [false, false, false, true, false, false], 9),
+        ("issue5093", [false, false, false, false, true, false], 117),
+        ("issue7004", [false, true, false, false, false, true], 25),
+        ("issue8883", [true, true, true, true, false, true], 81),
+        ("issue10916", [false, false, true, false, false, false], 0),
+        ("issue19574", [false, false, true, false, false, false], 2),
+    ];
+    let mut found = Vec::new();
+    for (name, [shorts, vias, tracks, dangling, in_pads, dangling_vias], expected) in CASES {
+        let relative = format!("qa/data/pcbnew/{name}.kicad_pcb");
+        if !corpus.join(format!("{name}.kicad_pcb")).is_file() {
+            continue;
+        }
+        let project = std::fs::read_to_string(corpus.join(format!("{name}.kicad_pro"))).ok();
+        let companions: Vec<(&str, &str)> = project.iter().map(|text| ("kicad_pro", text.as_str())).collect();
+        let mut engine = super::pcb_connectivity_tests::corpus_board_with(&relative, &companions);
+        engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
+        let args = json!({
+            "remove_shorting": shorts, "redundant_vias": vias, "merge_collinear": tracks,
+            "dangling_tracks": dangling, "tracks_in_pads": in_pads, "dangling_vias": dangling_vias, "dry_run": true,
+        });
+        let dry = clean(&mut engine, args.clone()).len();
+        let again = clean(&mut engine, args).len();
+        found.push((name, dry, again, expected));
+    }
+    for (name, dry, again, expected) in &found {
+        assert_eq!((*dry, *again), (*expected, *expected), "{name}: KiCad's FailedToCleanRegressionTests expects {expected} items");
+    }
+}

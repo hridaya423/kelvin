@@ -1,4 +1,6 @@
 pub mod files;
+#[cfg(test)]
+mod control_tests;
 mod jobs;
 pub mod jobset;
 mod jobset_options;
@@ -26,8 +28,8 @@ use kelvin_engine::project::template::{ProjectTemplate, TemplateFolders};
 use rune::{FileDialogOptions, TextEdit, Tx};
 use serde_json::json;
 
-use crate::shell::State;
 use crate::shell::keymap::Action;
+use crate::shell::{State, View};
 
 pub use files::Files;
 pub use view::{identity, prompt, view};
@@ -74,6 +76,8 @@ enum Ask {
     Archive,
     Unarchive,
     Editor,
+    NewJobset,
+    OpenJobset,
 }
 
 pub struct Manager {
@@ -290,6 +294,17 @@ pub fn saved(s: &State) {
     });
 }
 
+fn browse_directory(project: Option<&Path>) -> Option<PathBuf> {
+    project.and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path)
+}
+
+fn open_directory(ask: Ask, project: Option<&Path>) -> Option<PathBuf> {
+    match ask {
+        Ask::OpenDemo => kelvin_engine::project::env_vars::stock_data_dir().map(|d| d.join("demos")),
+        _ => browse_directory(project),
+    }
+}
+
 fn default_folder(s: &State) -> PathBuf {
     s.manager.project().and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path).unwrap_or_default()
 }
@@ -319,10 +334,17 @@ pub fn run(s: &mut State, action: Action) {
         Action::ArchiveProject if s.manager.project().is_some() => s.manager.ask = Some(Ask::Archive),
         Action::UnarchiveProject => s.manager.ask = Some(Ask::Unarchive),
         Action::BrowseProject => {
-            if let Some(dir) = s.manager.project().and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path) {
+            if let Some(dir) = browse_directory(s.manager.project()) {
                 files::launch(&dir);
             }
         }
+        Action::NewJobset => s.manager.ask = Some(Ask::NewJobset),
+        Action::OpenJobset => s.manager.ask = Some(Ask::OpenJobset),
+        Action::ManagerSymbolEditor if s.ui.view == View::Symbol && s.manager.project().is_some() => s.manager.shown = false,
+        Action::ManagerSymbolEditor => show_editor(s, action, Action::SymbolEditor, "Create (or open) a project to edit a symbol."),
+        Action::ManagerFootprintEditor if s.ui.view == View::Footprint && s.manager.project().is_some() => s.manager.shown = false,
+        Action::ManagerFootprintEditor => show_editor(s, action, Action::FootprintEditor, "Create (or open) a project to edit a footprint."),
+        Action::OpenTextEditor => tree_ops::edit_in_text_editor(s, &[]),
         Action::EditSchematic => show_editor(s, action, Action::ViewSchematic, "Create (or open) a project to edit a schematic."),
         Action::EditPcb => show_editor(s, action, Action::ViewBoard, "Create (or open) a project to edit a pcb."),
         Action::ManagerCalculator => {
@@ -388,15 +410,28 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             });
         }
         Ask::OpenProject | Ask::OpenDemo => {
-            let directory = match ask {
-                Ask::OpenDemo => kelvin_engine::project::env_vars::stock_data_dir().map(|d| d.join("demos")),
-                _ => project.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path),
-            };
+            let directory = open_directory(ask, project.as_deref());
             let title = if ask == Ask::OpenDemo { "Open Demo Project" } else { "Open Existing Project" };
             let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad Project Files", &["kicad_pro", "pro"]);
             tx.open_file(options, |s: &mut State, result, _| {
                 if let Ok(Some(path)) = result {
                     open(s, &path, false);
+                }
+            });
+        }
+        Ask::NewJobset => {
+            let options = FileDialogOptions { title: "Create New Jobset".into(), directory: project.as_deref().and_then(Path::parent).map(Path::to_path_buf), ..Default::default() }.filter("Jobset file", &["kicad_jobset"]);
+            tx.save_file(options, |s: &mut State, result, _| {
+                if let Ok(Some(path)) = result {
+                    jobset::create(s, &path);
+                }
+            });
+        }
+        Ask::OpenJobset => {
+            let options = FileDialogOptions { title: "Open Jobset".into(), directory: project.as_deref().and_then(Path::parent).map(Path::to_path_buf), ..Default::default() }.filter("Jobset file", &["kicad_jobset"]);
+            tx.open_file(options, |s: &mut State, result, _| {
+                if let Ok(Some(path)) = result {
+                    jobset::open(s, &path);
                 }
             });
         }

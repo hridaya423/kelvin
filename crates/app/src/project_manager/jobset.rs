@@ -66,6 +66,17 @@ pub fn open(s: &mut State, path: &Path) {
     load(s, path);
 }
 
+pub fn create(s: &mut State, path: &Path) {
+    if path.exists() && std::fs::remove_file(path).is_err() {
+        s.toast("Jobset", format!("Cannot replace {}", file_name(path)), false);
+        return;
+    }
+    match std::fs::write(path, Jobset::new(Vec::new(), Vec::new()).to_text()) {
+        Ok(()) => open(s, path),
+        Err(error) => s.toast("Jobset", format!("Cannot create {}: {error}", file_name(path)), false),
+    }
+}
+
 pub fn open_after_unsaved(s: &mut State, save_first: bool) {
     let Some(Prompt::UnsavedJobset { next, .. }) = s.manager.prompt.take() else { return };
     if save_first && !save(s) {

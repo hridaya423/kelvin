@@ -1326,6 +1326,11 @@ impl State {
             | Action::ArchiveProject
             | Action::UnarchiveProject
             | Action::BrowseProject
+            | Action::NewJobset
+            | Action::OpenJobset
+            | Action::ManagerSymbolEditor
+            | Action::ManagerFootprintEditor
+            | Action::OpenTextEditor
             | Action::EditSchematic
             | Action::EditPcb
             | Action::ManagerCalculator => crate::project_manager::run(self, a),

@@ -93,6 +93,8 @@ mod layer_presets_tests;
 #[cfg(test)]
 mod net_highlight_tests;
 #[cfg(test)]
+mod layer_view_tests;
+#[cfg(test)]
 mod net_color_tests;
 #[cfg(test)]
 mod net_inspector_tests;

@@ -778,6 +778,16 @@ pub fn apply(s: &mut State) {
         crate::shell::tools::begin_import(s, call.args);
         return;
     }
+    if crate::shell::import_sheet::is_sheet_import(&call.command) {
+        if let Some(form) = s.palette.form.as_mut() {
+            form_import::remember_file(form);
+        }
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        s.import_sheet_graphics(call);
+        return;
+    }
     if let Some(creating) = &form.creating {
         let command = creating.command;
         let settings = if creating.flat { call.args.clone() } else { call.args["settings"].clone() };

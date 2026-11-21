@@ -1,4 +1,5 @@
 mod board_statistics;
+mod bom_dialog;
 mod image_converter;
 mod configure_paths;
 mod footprint_assignment;

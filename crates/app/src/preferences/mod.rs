@@ -272,6 +272,12 @@ impl State {
         preferences.put(file, path, if as_flag { Value::Bool(value != 0) } else { Value::from(value) });
     }
 
+    pub fn preferences_name(&mut self, page: usize, row: usize, value: &'static str) {
+        let preferences = panel(self);
+        let Row::Name(_, path, _) = &PAGES[page].rows[row] else { return };
+        preferences.put(PAGES[page].file, path, Value::String(value.to_owned()));
+    }
+
     pub fn preferences_preset(&mut self, page: usize, row: usize) {
         let preferences = panel(self);
         let file = PAGES[page].file;

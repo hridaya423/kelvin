@@ -8,6 +8,7 @@ mod edit;
 mod export;
 mod fields_table;
 mod files;
+mod import_graphics;
 mod items;
 mod links;
 mod pin_table;
@@ -43,6 +44,7 @@ use super::design::{Design, DocId};
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
+pub(super) use import_graphics::LIB_IMPORT_GRAPHICS;
 pub(super) use draw::{LIB_PIN_ADD, LIB_PIN_REPEAT, LIB_PIN_SET, LIB_SHAPE_ADD, LIB_TEXT_ADD, LIB_TEXT_BOX_ADD};
 pub(super) use export::SCHEMATIC_EXPORT_SYMBOLS;
 pub(super) use fields_table::{SYMBOL_LIBRARY_APPLY_FIELDS_TABLE, SYMBOL_LIBRARY_FIELDS_TABLE};

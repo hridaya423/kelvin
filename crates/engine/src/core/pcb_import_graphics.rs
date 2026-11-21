@@ -59,12 +59,12 @@ pub fn import_preview(design: &Design, json: &serde_json::Value) -> Result<Impor
     build(design, &Args::parse(IMPORT_GRAPHICS.args, json)?)
 }
 
-fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
-    let layer = drawing_layer_of(design, args)?;
-    let scale = args.number("scale");
-    if scale <= 0.0 {
-        return Err(CommandError::argument("scale", "Import scale must be a positive number.".to_string()));
-    }
+pub(super) struct Source {
+    pub data: Vec<u8>,
+    pub dxf: bool,
+}
+
+pub(super) fn read_source(design: &Design, args: &Args) -> Result<Source, CommandError> {
     let name = args.text("file");
     if name.is_empty() {
         return Err(CommandError::argument("file", "Please select a file to import.".to_string()));
@@ -76,19 +76,34 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
     }
     let path = if path.is_absolute() { path.to_path_buf() } else { design.dir.join(path) };
     let data = std::fs::read(&path).map_err(|_| CommandError::argument("file", format!("Could not read '{name}'.")))?;
+    Ok(Source { data, dxf: extension == "dxf" })
+}
 
-    let dxf = extension == "dxf";
+pub(super) fn dxf_units(args: &Args) -> Result<DxfImportUnits, CommandError> {
+    let wanted = args.text("units");
+    DXF_IMPORT_UNIT_CHOICES
+        .iter()
+        .find(|(_, name)| name.eq_ignore_ascii_case(wanted))
+        .map(|choice| choice.0)
+        .ok_or_else(|| CommandError::argument("units", format!("'{wanted}' is not a unit: Inches, Feet, Millimeters, Centimeter or Mils.")))
+}
+
+fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
+    let layer = drawing_layer_of(design, args)?;
+    let scale = args.number("scale");
+    if scale <= 0.0 {
+        return Err(CommandError::argument("scale", "Import scale must be a positive number.".to_string()));
+    }
+    let source = read_source(design, args)?;
+    let dxf = source.dxf;
     let mut importer = PcbImporter::new(layer);
     importer.line_width_mm = 0.0;
     let mut unit = DxfImportUnits::Default;
     if dxf {
-        let wanted = args.text("units");
-        let Some(choice) = DXF_IMPORT_UNIT_CHOICES.iter().find(|(_, name)| name.eq_ignore_ascii_case(wanted)) else {
-            return Err(CommandError::argument("units", format!("'{wanted}' is not a unit: Inches, Feet, Millimeters, Centimeter or Mils.")));
-        };
-        unit = choice.0;
+        unit = dxf_units(args)?;
         importer.line_width_mm = (args.number("line_width") * 1.0e6).round() / 1.0e6;
     }
+    let data = source.data;
     if let Some([x, y]) = args.opt_point("origin") {
         let iu_to_mm = 1.0 / importer.millimeter_to_iu;
         importer.import_offset_mm = V2D::new(x as f64 / scale * iu_to_mm, y as f64 / scale * iu_to_mm);

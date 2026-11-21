@@ -78,6 +78,13 @@ Decisions: downloads read `file://` URLs and paths only; `http(s)` reports an er
 - Snapshots judged by eye (`D:/kelvin/snaps/output/`): `pcm-1x.png`, `pcm-details-1x.png`, `pcm-pending-1x.png`, `pcm-progress-1x.png`, `pcm-progress-failed-1x.png`, `pcm-repositories-1x.png`. Faults found and corrected: the list showed the newest incompatible version instead of the preferred one; the Pending category listed an updated package twice; the progress bar track was wider than its fill base (400 against 420 pixels). `design-slop` audit: no gradients, no decoration; every colour is a theme token.
 - Open: no byte progress of a download, no package icons, no library table entry after an install (`pcm_lib_auto_add`, `pcm_lib_auto_remove`, `pcm_lib_prefix`), no JSON schema check of repository and package files, no start-up update notice, no run against the real KiCad repository.
 
+### Remote providers, engine side (lane output, 2026-11-21)
+
+- `crates/engine/src/oauth/` (`pkce`, `session`, `loopback`, `token_store`): port of `common/oauth/*`. PKCE S256, authorization URL, loopback server (std `TcpListener` on 127.0.0.1, one connection, 120 s timeout), token set JSON, `SecureTokenStore` (service `org.kicad.remote_provider.<id>`) over a `SecretBackend` (platform credential store or memory).
+- `crates/engine/src/remote_provider/` (`metadata`, `models`, `settings`, `client`, `utils`, `symbol_import`): port of `common/remote_provider_*.cpp` and `eeschema/remote_symbol_*`. The client takes an HTTP closure; the default one is the engine transport (`get_bytes`, `post_bytes`, `get_with_headers` without redirects). Schema checks use the stock schemas through `KICAD_CLI`.
+- Tests: `cargo te -- remote_provider oauth` on head `f67691b5`: 30 passed, 1 ignored (the credential store round trip; this logon session cannot save credentials). Network tests run against a local server that the test starts.
+- Open: the app side (provider configuration dialog from `dialog_remote_symbol_config.cpp`, remote symbol panel from `panel_remote_symbol.cpp`, sign-in flow on a worker thread, action `eeschema.RemoteSymbols.showPanel`), and placing the imported symbol in a schematic.
+
 ## Gates
 
 Slice 1 on the merged head `74fcc64` (dev-next merged at `74fcc64`):

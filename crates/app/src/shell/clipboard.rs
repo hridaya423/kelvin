@@ -1,0 +1,75 @@
+use rune::Tx;
+use serde_json::json;
+
+use kelvin_engine::core::Call;
+
+use super::palette::form::current_document;
+use super::{State, View, tools};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clip {
+    Copy,
+    Cut,
+    Paste,
+}
+
+impl State {
+    pub fn request_clipboard(&mut self, clip: Clip) {
+        if matches!(self.ui.view, View::Board | View::Schematic) {
+            self.clipboard = Some(clip);
+        }
+    }
+
+    pub fn take_clipboard(&mut self, tx: &mut Tx) -> bool {
+        let Some(clip) = self.clipboard.take() else { return false };
+        match clip {
+            Clip::Copy => {
+                self.copy_selection(tx);
+            }
+            Clip::Cut => {
+                if self.copy_selection(tx) {
+                    self.run(super::keymap::Action::Delete);
+                }
+            }
+            Clip::Paste => tx.read_clipboard(|s: &mut State, content, _| s.paste_text(content.text())),
+        }
+        true
+    }
+
+    fn copy_selection(&mut self, tx: &mut Tx) -> bool {
+        let Some(text) = self.selection_text() else { return false };
+        tx.copy(text);
+        true
+    }
+
+    pub(super) fn selection_text(&mut self) -> Option<String> {
+        let ids: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
+        if ids.is_empty() {
+            return None;
+        }
+        match self.engine.as_ref()?.query("clipboard.copy", &json!({ "ids": ids })) {
+            Ok(result) => Some(result["text"].as_str().unwrap_or_default().to_owned()),
+            Err(error) => {
+                self.toast("Not done", error.to_string(), false);
+                None
+            }
+        }
+    }
+
+    pub(super) fn paste_text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let Some(document) = current_document(self) else { return };
+        let mut args = json!({ "document": document, "text": text });
+        if let Some(at) = tools::pointer_snapped(self) {
+            let nm_per_iu = if self.ui.view == View::Schematic { 100 } else { 1 };
+            args["at"] = json!([i64::from(at.x) * nm_per_iu, i64::from(at.y) * nm_per_iu]);
+        }
+        self.engine_call(Call { command: "clipboard.paste".into(), args });
+        let added: std::collections::HashSet<_> = std::mem::take(&mut self.last_added).into_iter().collect();
+        if !added.is_empty() {
+            self.set_selection(added);
+        }
+    }
+}

@@ -48,6 +48,13 @@ mod pcb;
 mod probe;
 mod props;
 mod chooser;
+mod clipboard;
+#[cfg(test)]
+mod clipboard_tests;
+#[cfg(test)]
+mod pad_table_tests;
+#[cfg(test)]
+mod footprint_to_board_tests;
 mod design_blocks;
 mod board_strip;
 mod sheet_pin;
@@ -210,6 +217,7 @@ pub struct State {
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
     pending: Option<PathBuf>,
+    clipboard: Option<clipboard::Clip>,
     keep_view: Option<View>,
     first_frame: bool,
     pub palette: palette::Session,
@@ -227,6 +235,7 @@ pub struct State {
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
+    pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
@@ -303,7 +312,12 @@ pub fn init() -> State {
     let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
     if at_once {
         match open::open(&path, s.look(), None) {
-            Ok(opened) => s.install(opened),
+            Ok(opened) => {
+                s.install(opened);
+                if args.scene.as_deref().is_some_and(|scene| scene.starts_with("gerber-") && scene != "gerber-empty") {
+                    s.open_plotted_board_in_gerber_viewer(&path);
+                }
+            }
             Err(message) => s.opening = Opening::Failed { path, message },
         }
     } else {
@@ -366,6 +380,7 @@ impl State {
             connecting: None,
             waker: None,
             pending: None,
+            clipboard: None,
             keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
@@ -383,6 +398,7 @@ impl State {
             rule_editor: None,
             fields_table: None,
             pin_table: None,
+            pad_table: None,
             lib_links: None,
             lib_fields: None,
             simulator: None,
@@ -896,6 +912,8 @@ impl State {
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
+            Action::ExportFootprint if self.ui.view == View::Footprint => self.footprint_editor.export_requested = true,
+            Action::InsertFootprint if self.ui.view == View::Footprint => self.save_footprint_to_board(true),
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
             Action::EditLibSymbol => self.edit_library_symbol(),
@@ -988,6 +1006,7 @@ impl State {
             Action::GenerateDrill | Action::GeneratePosition => self.fab_board(a),
             Action::ExportIpc2581 | Action::ExportOdb => self.board_files(a),
             Action::ExportStep => self.export_3d_model(),
+            Action::CollectModels => self.collect_3d_models(),
             Action::Plot => self.plot(),
             Action::GenerateBom => self.generate_bom(),
             Action::ExportNetlist => self.export_netlist(),
@@ -1000,6 +1019,9 @@ impl State {
                 };
                 self.set_selection(ids);
             }
+            Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
+            Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
+            Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
             Action::Delete if self.ui.view == View::Symbol => {
                 if self.symbol_edit_selection("lib_item.delete", json!({})) {
                     self.selected.clear();
@@ -1114,6 +1136,8 @@ impl State {
             Action::ShowSimulator => self.open_simulator(),
             Action::SimProbe => tools::start_probe(self),
             Action::SimTune => tools::start_tune(self),
+            Action::SimNewTab => self.simulator_analysis_open(true),
+            Action::SimEditAnalysis => self.simulator_analysis_open(false),
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -1180,6 +1204,7 @@ impl State {
             Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
+            Action::PadTable => self.open_pad_table(),
             Action::EditSymbolLibraryLinks => self.open_lib_links(),
             Action::SymbolLibraryFieldsTable => self.open_lib_fields(false),
             Action::SymbolRelatedLibraryFieldsTable => self.open_lib_fields(true),
@@ -1259,7 +1284,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1283,6 +1308,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s);
@@ -1311,7 +1337,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         tx.focus_when_shown(inspector::cell_key(&first), true);
     }
-    opened || connected || checked || versioned || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
+    opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -1478,6 +1504,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pin_table.as_ref().map(|t| crate::pin_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.pad_table.as_ref().map(|t| crate::pad_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1907,6 +1934,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board", |s| s.ui.view = View::Board),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
+    ("route-selected", |s| tools::route_scene(s, "selected")),
     ("route-shove", |s| tools::route_scene(s, "shove")),
     ("route-pair", |s| tools::route_scene(s, "pair")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
@@ -2147,6 +2175,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::RunErc);
     }),
     ("gerber-empty", |s| s.ui.view = View::Gerber),
+    ("collect-3d-models", |s| s.run(Action::CollectModels)),
     ("sheet-markers", |s| {
         s.set_view(View::Schematic);
         s.run(Action::RunErc);
@@ -2447,6 +2476,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-symbol-display", crate::preferences::scenes::symbol_display),
     ("preferences-symbol-editing", crate::preferences::scenes::symbol_editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
+    ("preferences-simulator", crate::preferences::scenes::simulator),
     ("preferences-search", crate::preferences::scenes::search),
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
@@ -2492,6 +2522,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-missing", crate::simulator::scenes::missing),
     ("simulator-focus", crate::simulator::scenes::focus),
     ("simulator-measure", crate::simulator::scenes::measure),
+    ("simulator-cursor-format", crate::simulator::scenes::cursor_format),
+    ("simulator-analysis", crate::simulator::scenes::analysis),
+    ("simulator-analysis-new", crate::simulator::scenes::analysis_new),
+    ("simulator-fixed-scale", crate::simulator::scenes::fixed_scale),
+    ("simulator-wheel", crate::simulator::scenes::wheel),
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
@@ -2589,6 +2624,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-library-references-orphans", crate::lib_links::scenes::orphans),
     ("symbol-library-references-edited", crate::lib_links::scenes::edited),
     ("symbol-library-references-invalid", crate::lib_links::scenes::invalid),
+    ("footprint-pad-table", crate::pad_table::scenes::open),
+    ("footprint-pad-table-edited", crate::pad_table::scenes::edited),
+    ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),

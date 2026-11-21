@@ -13,7 +13,6 @@ use serde_json::Value;
 use super::{DEFAULT_TRACES, Run, sim};
 use crate::shell::State;
 
-const OPTIONS: u32 = 2544;
 const TIMEOUT: u64 = 600;
 const REPAINT: Duration = Duration::from_millis(100);
 
@@ -74,7 +73,7 @@ impl State {
         let cancel = Arc::new(AtomicBool::new(false));
         let request = RunRequest {
             command: simulator.command.text.clone(),
-            options: OPTIONS,
+            options: simulator.options,
             timeout: TIMEOUT,
             signals: simulator.chosen.clone(),
             tuners: simulator.tuners.iter().map(|tuner| (tuner.reference.clone(), tuner.value)).collect(),
@@ -143,6 +142,8 @@ impl State {
                 }
                 simulator.chosen = chosen;
                 simulator.run = Some(run);
+                simulator.look.view_x = None;
+                simulator.look.view_y = [None, None];
                 simulator.error = None;
             }
             Err(message) if message == CANCELLED => {

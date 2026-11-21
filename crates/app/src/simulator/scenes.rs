@@ -135,6 +135,15 @@ pub fn cursors(s: &mut State) {
         s.simulator_cursor_set(1.0e3);
         s.simulator_cursor_pick(1);
         s.simulator_cursor_set(2.0e4);
+        s.simulator_cursor_add();
+        s.simulator_cursor_set(5.0e3);
+    }
+}
+
+pub fn cursor_format(s: &mut State) {
+    cursors(s);
+    if s.simulator.is_some() {
+        s.simulator_format_open_cursor(1);
     }
 }
 
@@ -172,5 +181,47 @@ pub fn format(s: &mut State) {
     measure(s);
     if s.simulator.is_some() {
         s.simulator_format_open(0);
+    }
+}
+
+pub fn analysis(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_analysis_open(false);
+    }
+}
+
+pub fn analysis_new(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_analysis_open(true);
+        s.simulator_analysis_page("dc");
+        s.simulator_analysis_choose("dc.source1", "V1");
+        s.simulator_analysis_flip("dc.enable2");
+    }
+}
+
+pub fn fixed_scale(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_analysis_open(false);
+        s.simulator_analysis_flip("plot.lock0");
+        for (key, value) in [("plot.min0", "-60"), ("plot.max0", "10")] {
+            super::sim(s).analysis.as_mut().expect("the form is open").texts.insert(key.to_owned(), rune::TextEdit::new(value));
+        }
+        s.simulator_analysis_flip("plot.grid");
+        s.simulator_analysis_apply();
+    }
+}
+
+pub fn wheel(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_cursor_set(1000.0);
+        for (dy, ctrl) in [(1.0, false), (1.0, false), (1.0, true)] {
+            let mut event = rune::WheelEvent::new(0.0, dy).at(400.0, 200.0);
+            event.mods.ctrl = ctrl;
+            s.simulator_plot_wheel(&event, 800.0, 440.0);
+        }
     }
 }

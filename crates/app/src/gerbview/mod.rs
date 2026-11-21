@@ -7,6 +7,7 @@ mod inspect;
 mod list;
 mod load;
 mod measure;
+mod own_files;
 mod panel;
 
 use std::collections::HashMap;

@@ -116,6 +116,17 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 08:05, Bill of Materials dialog (scope dialogs-sch), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `446e5fea`, debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,352 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. `cargo xtask parity 2026-11-21` ran after the ledger edits; I restored `docs/parity.md`.
+1. Rule 24: `git grep` on `dev` found no BOM generator dialog, no `bom_plugins` port and no `MakeCommandLine`. The action `eeschema.EditorControl.generateBOMLegacy` stood in the menu without a keymap row; it has one now (`Action::GenerateBomLegacy`).
+2. Engine: `sch/bom_plugins.rs` ports `BOM_GENERATOR_HANDLER` (search in the user and stock plugin folders, the commands of .py, .pyw and .xsl, the header after `@package`, the output extension), `MakeCommandLine` (%B %P %I %O) and the process step of `WriteNetListFile` (PYTHONHOME and PYTHONPATH removed, output and errors captured). `core/sch_bom.rs` gives the queries `sch.bom_generator` and `sch.bom_netlist` (the XML netlist of the open schematic; refuses an unannotated one with KiCad's message).
+3. App: `bom_dialog/` (list, Add with nickname, Remove, Reset to Defaults, Name, Command line, Messages, Generate; the list goes to `bom.plugins` and `bom.selected_plugin` at Close). Scenes `bom-dialog`, `bom-dialog-run` (it ran the stock `bom_csv_grouped_by_value.py` with the python of the PATH over a copy of pic_programmer: Done.) and `bom-dialog-missing` judged by eye.
+4. Tests: six engine tests (`cargo te bom`) and `the_bom_dialog_runs_a_generator_over_the_netlist_and_keeps_its_list_and_its_messages`, `the_bom_dialog_adds_a_generator_with_a_nickname_and_shows_a_missing_script` (`cargo test -p kelvin-app the_bom_dialog`).
+5. Ledger: `Bill of Materials` (L, app) is `partial`: remainder Show console window, Edit, Help window, the duplicate sheet name prompt, annotating power symbols first, opening Annotate on an unannotated schematic. The netlist generator row (sch-edit) names `bom_plugins.rs`. I did not touch the cli-jobs rows (`Legacy Python BOM XML (python-bom) and external BOM plugins` in 08-formats.md; the action row in 03-actions-sch.md): see the line for the orchestrator.
+6. Your note of 07:45 (Simulator page after Edit Options): I do that at the next merge of `dev`, as `dev` holds the Gerber viewer pages.
+Next: the Preferences order (after the merge), then the Simulation Model Editor or the rest of Plot tabs.
+
 ### 2026-11-21 07:15, Simulator wheel zoom and pan, Simulator preferences page (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate on head `53fd7899`, debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,344 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. `cargo xtask parity 2026-11-21` ran after the ledger edits; I restored `docs/parity.md`.
@@ -554,6 +565,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+08:05: Bill of Materials dialog and the generator handler are built (head `446e5fea`, gate 2,352 pass, 0 failed). For the cli-jobs lane: `sch/bom_plugins.rs` is the port of `eeschema/bom_plugins.cpp` (handler, command line); the rows `Legacy Python BOM XML (python-bom) and external BOM plugins` and `Generate Legacy Bill of Materials...` can name it. I did not edit them.
 
 07:15 (note of 07:00 received): build directory pruned (rule 15), engine variants 2; only rule 6 commands from now on. Simulator wheel zoom and pan and the Simulator preferences page are on head `53fd7899` (gate 2,344 pass, 0 failed; sim-compare 31 equal). The Simulator page sits at `PAGES` index 13 of `preferences/pages.rs` (appended, so the indices of the other pages and their tests are unchanged).
 

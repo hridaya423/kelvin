@@ -155,6 +155,8 @@ mod pcb_array_tests;
 #[cfg(test)]
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
+mod pcb_clipboard_tests;
+#[cfg(test)]
 mod pcb_convert_tests;
 #[cfg(test)]
 mod pcb_position_relative_tests;

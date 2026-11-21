@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::jobs::jobset::{Jobset, JobsetJob};
 use kelvin_engine::jobs::{Job, REGISTERED_TYPES};
 use kelvin_engine::kiid::Kiid;
-use rune::{Cursor, El, ScrollSpec, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, ScrollSpec, TextEdit, col, el, icon, row, spacer, text, text_input};
+use serde_json::{Number, Value};
 use rune_kit::glyphs;
 
 use super::new::button;
@@ -20,6 +21,39 @@ pub struct Editor {
     saved: String,
     pub adding: bool,
     pub error: Option<String>,
+    selected: Option<usize>,
+    options: Vec<OptionField>,
+}
+
+struct OptionField {
+    key: String,
+    description: bool,
+    value: Value,
+    edit: TextEdit,
+}
+
+fn shown(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn label_of(key: &str) -> String {
+    let mut label = key.replace('_', " ");
+    if let Some(first) = label.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    label
+}
+
+fn parse_like(original: &Value, text: &str) -> Result<Value, String> {
+    match original {
+        Value::String(_) => Ok(Value::String(text.to_owned())),
+        Value::Number(number) if number.is_f64() => text.trim().parse::<f64>().ok().and_then(Number::from_f64).map(Value::Number).ok_or_else(|| "A number is needed.".to_owned()),
+        Value::Number(_) => text.trim().parse::<i64>().map(Value::from).map_err(|_| "A whole number is needed.".to_owned()),
+        _ => serde_json::from_str(text).map_err(|error| error.to_string()),
+    }
 }
 
 impl Editor {
@@ -33,7 +67,7 @@ pub fn open(s: &mut State, path: &Path) {
     match loaded {
         Ok((_, jobset)) => {
             let saved = jobset.to_text();
-            s.manager.editor = Some(Box::new(Editor { path: path.to_path_buf(), jobset, saved, adding: false, error: None }));
+            s.manager.editor = Some(Box::new(Editor { path: path.to_path_buf(), jobset, saved, adding: false, error: None, selected: None, options: Vec::new() }));
             s.manager.pane = Pane::Jobset;
         }
         Err(error) => s.toast("Jobset", format!("Cannot open {}: {error}", file_name(path)), false),
@@ -76,8 +110,64 @@ pub(crate) fn add(s: &mut State, job_type: &'static str) {
     });
 }
 
+pub(crate) fn select(s: &mut State, index: usize) {
+    edit(s, |editor| {
+        if editor.selected == Some(index) {
+            editor.selected = None;
+            editor.options.clear();
+            return;
+        }
+        let Some(entry) = editor.jobset.jobs.get(index) else { return };
+        let mut options = vec![OptionField { key: "description".to_owned(), description: true, value: Value::String(entry.description.clone()), edit: TextEdit::new(&entry.description) }];
+        if let Value::Object(settings) = entry.job.to_settings() {
+            options.extend(settings.into_iter().map(|(key, value)| OptionField { edit: TextEdit::new(&shown(&value)), key, description: false, value }));
+        }
+        editor.selected = Some(index);
+        editor.options = options;
+    });
+}
+
+fn change(s: &mut State, k: usize, toggled: bool) {
+    edit(s, |editor| {
+        let (Some(index), Some(field)) = (editor.selected, editor.options.get_mut(k)) else { return };
+        let value = if toggled { Ok(Value::Bool(!field.value.as_bool().unwrap_or(false))) } else { parse_like(&field.value, &field.edit.text) };
+        let value = match value {
+            Ok(value) => value,
+            Err(message) => {
+                editor.error = Some(format!("{}: {message}", label_of(&field.key)));
+                return;
+            }
+        };
+        field.value = value.clone();
+        if toggled {
+            field.edit = TextEdit::new(&shown(&value));
+        }
+        let Some(entry) = editor.jobset.jobs.get_mut(index) else { return };
+        if field.description {
+            entry.description = shown(&value);
+            return;
+        }
+        let Value::Object(mut settings) = entry.job.to_settings() else { return };
+        settings.insert(field.key.clone(), value);
+        if let Err(error) = entry.job.read_params(&Value::Object(settings)) {
+            editor.error = Some(error.to_string());
+        }
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn type_option(s: &mut State, key: &str, value: &str) {
+    let Some(k) = s.manager.editor.as_ref().and_then(|editor| editor.options.iter().position(|field| field.key == key)) else { return };
+    if let Some(editor) = s.manager.editor.as_mut() {
+        editor.options[k].edit = TextEdit::new(value);
+    }
+    change(s, k, false);
+}
+
 pub(crate) fn remove(s: &mut State, index: usize) {
     edit(s, |editor| {
+        editor.selected = None;
+        editor.options.clear();
         let id = editor.jobset.jobs.remove(index).id;
         for destination in &mut editor.jobset.destinations {
             destination.only.retain(|only| *only != id);
@@ -90,6 +180,8 @@ pub(crate) fn shift(s: &mut State, index: usize, by: isize) {
         let to = index.saturating_add_signed(by);
         if to < editor.jobset.jobs.len() {
             editor.jobset.jobs.swap(index, to);
+            editor.selected = None;
+            editor.options.clear();
         }
     });
 }
@@ -117,7 +209,25 @@ fn icon_button(key: String, glyph: &'static rune::Icon, help: &str, enabled: boo
         .child(icon(glyph, 14.0).color(if enabled { c.ink_muted } else { c.rule }))
 }
 
-fn job_row(i: usize, entry: &JobsetJob, last: bool, c: &Colors) -> El {
+fn option_row(k: usize, field: &OptionField, c: &Colors) -> El {
+    let label = label_of(&field.key);
+    let input = match field.value.as_bool() {
+        Some(on) => button(&format!("jobset-option-{k}"), if on { "On" } else { "Off" }, on, c).on_press(move |s: &mut State| change(s, k, true)),
+        None => text_input(&field.edit, ty::BODY)
+            .key(format!("jobset-option-{k}"))
+            .label(label.clone())
+            .single_line()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .caret(c.accent, c.accent_wash)
+            .on_edit(move |s: &mut State| &mut s.manager.editor.as_mut().expect("an option field belongs to the open jobset").options[k].edit)
+            .on_input_change(move |s: &mut State, _| change(s, k, false)),
+    };
+    row().h(space::ROW_H + 4.0).gap(10.0).items_center().child(text(label).font(ty::LABEL).color(c.ink_muted).w(180.0)).child(input)
+}
+
+fn job_row(i: usize, entry: &JobsetJob, last: bool, selected: bool, c: &Colors) -> El {
     let description = if entry.description.is_empty() { entry.job.default_description() } else { entry.description.clone() };
     row().key(format!("jobset-job-{i}"))
         .h(space::ROW_H + 8.0)
@@ -126,8 +236,11 @@ fn job_row(i: usize, entry: &JobsetJob, last: bool, c: &Colors) -> El {
         .items_center()
         .radius(radius::ROW)
         .hover(c.hover)
+        .fill(if selected { c.active } else { rune::Color::TRANSPARENT })
+        .cursor(Cursor::Pointer)
         .role("listitem")
         .label(description.clone())
+        .on_press(move |s: &mut State| select(s, i))
         .child(text(format!("{}", i + 1)).font(ty::FIGURE).color(c.ink_muted).w(20.0))
         .child(col().shrink().child(text(description).font(ty::LABEL_STRONG).color(c.ink).truncate()).child(text(entry.job_type.clone()).font(ty::MICRO).color(c.ink_muted).truncate()))
         .child(spacer())
@@ -198,7 +311,11 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
         }))
         .child(button("jobset-run", if busy { "Running\u{2026}" } else { "Run all" }, true, c).on_press(|s: &mut State| run(s, None)));
     let count = editor.jobset.jobs.len();
-    let jobs = editor.jobset.jobs.iter().enumerate().map(|(i, entry)| job_row(i, entry, i + 1 == count, c));
+    let jobs = editor.jobset.jobs.iter().enumerate().flat_map(|(i, entry)| {
+        let selected = editor.selected == Some(i);
+        let options = selected.then(|| col().key("jobset-options").pl(40.0).pr(8.0).pb(8.0).gap(2.0).children(editor.options.iter().enumerate().map(|(k, field)| option_row(k, field, c))));
+        std::iter::once(job_row(i, entry, i + 1 == count, selected, c)).chain(options)
+    });
     let empty = (count == 0).then(|| col().px(space::ROW_PAD).py(8.0).child(text("This jobset has no job. Press Add job to choose one.").font(ty::LABEL).color(c.ink_muted)));
     let types = editor.adding.then(|| col().key("jobset-types").px(4.0).py(4.0).gap(1.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).children(REGISTERED_TYPES.iter().map(|job_type| type_row(job_type, c))));
     let destinations = (0..editor.jobset.destinations.len()).map(|i| destination_row(i, &editor.jobset, c));
@@ -235,4 +352,5 @@ pub fn scene(s: &mut State) {
     let destinations = vec![JobsetDestination { id: Kiid::random().to_string(), destination_type: DestinationType::Folder, description: "Fab package".to_owned(), only, output_path: "fab".to_owned() }];
     let _ = std::fs::write(&path, Jobset::new(jobs, destinations).to_text());
     open(s, &path);
+    select(s, 1);
 }

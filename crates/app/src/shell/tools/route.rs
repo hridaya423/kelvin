@@ -266,12 +266,29 @@ pub fn autoroute_selected(s: &mut State) {
             let text = match (routed, failed) {
                 (0, 0) => "Nothing to route for the selection.".to_string(),
                 (routed, 0) => format!("{routed} connections routed."),
-                (routed, failed) => format!("{routed} connections routed, {failed} could not be routed."),
+                (routed, failed) => format!("{routed} connections routed, {failed} to finish by hand."),
             };
             s.toast("Autoroute", text, false);
+            finish_by_hand(s);
         }
         Err(error) => s.toast("Not done", error, false),
     }
+}
+
+pub fn finish_by_hand(s: &mut State) {
+    let queue: VecDeque<V2> = s.last_output["failed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(V2::new(i32::try_from(entry["at"][0].as_i64()?).ok()?, i32::try_from(entry["at"][1].as_i64()?).ok()?)))
+        .collect();
+    if queue.is_empty() {
+        return;
+    }
+    s.tools.select.cancel();
+    s.set_selection(Default::default());
+    s.tools.active = Some(Active::Route(Route { queue, looping: true, original_layer: Some(s.doc.active_layer), ..Route::default() }));
+    advance(s);
 }
 
 pub fn break_track(s: &mut State) {
@@ -363,6 +380,7 @@ pub fn scene(s: &mut State, kind: &str) {
     match kind {
         "idle" => {}
         "selected" => scene_selected(s),
+        "autoroute" => scene_autoroute(s),
         "pair" => scene_pair(s, &layer, mode),
         "drag" | "drag-free" => scene_drag(s, kind == "drag-free", mode),
         "drag-footprint" => scene_drag_footprint(s, &layer, mode),
@@ -375,6 +393,19 @@ pub fn scene(s: &mut State, kind: &str) {
                 }
             }
         }
+    }
+}
+
+fn scene_autoroute(s: &mut State) {
+    s.tools.active = None;
+    let (id, _) = unrouted_pad(s);
+    let anchor = s.engine.as_ref().and_then(|engine| engine.query("board.route_selected_anchors", &json!({ "items": [id.to_string()] })).ok());
+    let Some(anchor) = anchor else { return };
+    let (at, other) = (anchor["anchors"][0]["at"].clone(), anchor["anchors"][0]["other"].clone());
+    s.last_output = json!({ "routed": 0, "failed": [{ "net": "", "at": at, "reason": "" }] });
+    finish_by_hand(s);
+    if other.is_array() {
+        step(s, "route.move", json!({ "at": other }));
     }
 }
 

@@ -116,6 +116,62 @@ fn a_changed_interpreter_makes_the_environment_again() {
 }
 
 #[test]
+fn a_changed_interpreter_stops_the_running_job_and_makes_the_environment_again() {
+    let root = scratch("cancel");
+    let first = interpreter(&root, "python-one");
+    let second = interpreter(&root, "python-two");
+    let Some(mut manager) = manager(&root, &first) else { return };
+    let directory = plugin(&root, "good", "org.example.python", Some("requests
+"));
+    fs::write(directory.join("slow.once"), "").expect("the marker is written");
+    manager.reload_plugins(&[root.join("plugins")]);
+    let runner = manager.start_jobs();
+
+    let environment = root.join("environments").join("org.example.python");
+    let venv_python = environment.join(if cfg!(windows) { "Scripts/pythonw.exe" } else { "bin/python" });
+    let started = std::time::Instant::now();
+    while !log(&venv_python).iter().any(|line| line.contains("--require-virtualenv")) {
+        assert!(started.elapsed() < std::time::Duration::from_secs(60), "the install job does not start");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!manager.is_ready("org.example.python"));
+
+    assert!(!manager.handle_python_interpreter_changed(&second));
+    runner.join().expect("the runner ends");
+
+    assert!(manager.take_messages().is_empty());
+    assert!(manager.is_ready("org.example.python"));
+    assert!(started.elapsed() < std::time::Duration::from_secs(100), "the job was not stopped");
+    assert!(log(&second).contains(&format!("-m venv --system-site-packages {}", environment.display())));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[ignore = "needs a Python 3 that is on the PATH and a network for the pip upgrade"]
+fn a_real_python_makes_the_environment_and_runs_the_entrypoint() {
+    let root = scratch("real");
+    let Some(python) = std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|directory| directory.join(if cfg!(windows) { "python.exe" } else { "python3" })).find(|candidate| candidate.is_file())) else { return };
+    let Some(mut manager) = manager(&root, &python) else { return };
+    let directory = plugin(&root, "good", "org.example.python", Some(""));
+    fs::write(directory.join("main.py"), "import sys
+print('out')
+sys.stderr.write('real-oops')
+sys.exit(3)
+").expect("the entrypoint is written");
+    manager.reload_plugins(&[root.join("plugins")]);
+    let messages = manager.run_jobs();
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(manager.is_ready("org.example.python"));
+
+    let reported = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&reported);
+    let handle = manager.invoke_action("org.example.python.run", "", "", Arc::new(move |message| sink.lock().expect("the lock is free").push(message))).expect("the process starts");
+    handle.join().expect("the watcher ends");
+    assert_eq!(*reported.lock().expect("the lock is free"), ["Plugin action 'Run': exited with code 3", "Plugin action 'Run': real-oops"]);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn an_action_of_a_plugin_that_is_not_ready_does_not_start() {
     let root = scratch("missing");
     let python = interpreter(&root, "python");

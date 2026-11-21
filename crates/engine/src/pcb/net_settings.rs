@@ -11,7 +11,7 @@ use crate::settings::color4d::Color4d;
 use crate::sch::connectivity::graph::wx_cmp;
 use crate::sch::connectivity::netclass::{for_each_bus_member, Matcher};
 
-use super::legacy_settings::{LegacyNetClassValues, LegacySettings};
+use super::legacy_settings::{LegacyNetClassValues, LegacySettings, LoadedNetSettings};
 use super::netclass::{NetClass, DEFAULT};
 use super::overbar::convert_to_new_overbar_notation;
 use super::units::mm_to_iu;
@@ -47,7 +47,27 @@ impl NetSettings {
         if !legacy.net_classes.is_empty() {
             settings.take_legacy(legacy);
         }
+        if let Some(loaded) = &legacy.loaded_net_settings {
+            settings.take_loaded(loaded);
+        }
         settings
+    }
+
+    pub fn loaded(&self) -> LoadedNetSettings {
+        LoadedNetSettings {
+            default_net_class: self.default_net_class.clone(),
+            net_classes: self.net_classes.clone(),
+            pattern_assignments: self.patterns.iter().map(|(matcher, name)| (matcher.pattern.clone(), name.clone())).collect(),
+        }
+    }
+
+    fn take_loaded(&mut self, loaded: &LoadedNetSettings) {
+        self.default_net_class = loaded.default_net_class.clone();
+        self.net_classes = loaded.net_classes.clone();
+        self.patterns.clear();
+        for (pattern, netclass) in &loaded.pattern_assignments {
+            self.set_netclass_pattern_assignment(pattern, netclass);
+        }
     }
 
     fn read(&mut self, json: &Map<String, Value>) {

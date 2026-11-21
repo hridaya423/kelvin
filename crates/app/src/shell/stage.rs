@@ -72,12 +72,56 @@ impl State {
     }
 
     pub fn set_net(&mut self, net: Option<i32>) {
+        if net != self.net && self.net.is_some() {
+            self.last_net = self.net;
+        }
+        self.current_net = net;
+        self.apply_net(net);
+    }
+
+    fn apply_net(&mut self, net: Option<i32>) {
         let changed = net != self.net;
         self.net = net;
         if changed {
             self.cross_probe_net();
         }
         self.emphasize();
+    }
+
+    pub fn clear_highlight(&mut self) {
+        self.set_net(None);
+        self.last_net = None;
+    }
+
+    pub fn toggle_net_highlight(&mut self) {
+        let turn_on = self.net.is_none() && self.current_net.is_some();
+        self.apply_net(if turn_on { self.current_net } else { None });
+    }
+
+    pub fn toggle_last_net_highlight(&mut self) {
+        let last = self.last_net;
+        self.last_net = self.net;
+        self.current_net = last;
+        self.apply_net(last);
+    }
+
+    pub fn highlight_net_selection(&mut self) {
+        let nets = match (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
+            (Some(pcb), Some((_, board))) => pcb.selection_nets(board, &self.selected),
+            _ => return,
+        };
+        match nets.first() {
+            Some(&net) => {
+                if self.net != Some(net) {
+                    self.set_net(Some(net));
+                }
+            }
+            None => {
+                if let Some(point) = self.ui.pointer {
+                    self.pick_net_at(point, false);
+                }
+            }
+        }
     }
 
     pub fn highlight_net_under_pointer(&mut self) {
@@ -87,11 +131,15 @@ impl State {
     }
 
     pub fn highlight_net_at(&mut self, point: [f32; 2]) {
+        self.pick_net_at(point, true);
+    }
+
+    fn pick_net_at(&mut self, point: [f32; 2], toggle: bool) {
         let (Some(pcb), Some((_, board))) = (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let canvas = &self.canvases[BOARD];
         let slop = (HIT_SLOP_POINTS / canvas.points_per_nm).round() as i32;
         let net = pcb.net_at(&canvas.scene, board, world(canvas, point), slop);
-        self.set_net(if net == self.net { None } else { net });
+        self.set_net(if toggle && net == self.net { None } else { net });
     }
 
     pub fn travel_to_net(&mut self, code: i32) {

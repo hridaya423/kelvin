@@ -476,6 +476,7 @@ impl AltiumPcb<'_> {
         if reader.get_remaining_bytes() != 0 {
             return Err(not_fully_parsed("Classes6"));
         }
+        self.net_classes_loaded = true;
         Ok(())
     }
 

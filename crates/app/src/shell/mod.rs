@@ -79,6 +79,10 @@ mod symbol_properties_tests;
 #[cfg(test)]
 mod sch_edit_text_tests;
 #[cfg(test)]
+mod layer_switch_tests;
+#[cfg(test)]
+mod net_highlight_tests;
+#[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
@@ -248,6 +252,8 @@ pub struct State {
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
     pub net: Option<i32>,
+    pub last_net: Option<i32>,
+    pub current_net: Option<i32>,
     pub net_filter: rune::TextEdit,
     probe_other: bool,
     pub cursor: LiveText,
@@ -336,6 +342,7 @@ pub fn init() -> State {
     s.calculator = calculator.map(Box::new);
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
+    s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     *s.ui.footprint_editor = crate::dialogs::app_settings(new_footprint_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
@@ -427,6 +434,8 @@ impl State {
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
+            last_net: None,
+            current_net: None,
             net_filter: TextEdit::new(""),
             probe_other: false,
             cursor: LiveText::new(""),
@@ -976,7 +985,11 @@ impl State {
             Action::PrevMarker => self.step_marker(false),
             Action::NextMarker => self.step_marker(true),
             Action::HighlightNet => self.highlight_net_under_pointer(),
-            Action::ClearHighlight => self.set_net(None),
+            Action::ClearHighlight => self.clear_highlight(),
+            Action::HighlightNetSelection => self.highlight_net_selection(),
+            Action::ToggleNetHighlight => self.toggle_net_highlight(),
+            Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
+            Action::ShowRatsnest => self.toggle_ratsnest(),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleDesignBlocks => design_blocks::toggle(self),
             Action::AssignFootprints => self.open_footprint_assignment(),
@@ -1160,6 +1173,13 @@ impl State {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };
                 self.ui.grid[view] = (self.ui.grid[view] + step) % n;
+            }
+            Action::LayerInner(n) => {
+                let layer = LayerId(2 + 2 * n);
+                if self.doc.active_layer != layer && self.copper().len() >= usize::from(n) + 2 {
+                    self.doc.active_layer = layer;
+                    self.show_layers();
+                }
             }
             Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom | Action::LayerToggle => {
                 match a {

@@ -13,6 +13,18 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 13:00 Remainder slice (orchestrator order of 11:16, items 1 to 4)
+
+- Ledger text only. Every `partial` L or XL row of my scopes (`app-wire`, `app-tools`, `setup-panels`, `dialogs-pcb`; no row of `ui-palette` or `ui-inspector` is `partial` at L or XL) now ends in a sized list `Remainder: 1. [S] ...; 2. [M] ...`, or it carries the rule 14 mark. 19 rows: 16 lists written or sized by me, 1 list of lane output (`Plot`), 2 marked READY (`Track & Via Properties`, `Zone properties`). Seen only in the file `docs/parity/14-unassigned.md`: the copies of rows `Edit options`, `Pad Properties`, `Eeschema display options`, `Mouse settings`, `Select item(s)`, `Common settings`, `Board stackup` carry the same text.
+- Splits (item 3), each remainder item moved or named, none dropped:
+  - (a) `Footprint Properties`: the 3D models page is the row `Fp properties 3d model` (footprint-editor); the embedded files page is the row `Embedded files`; Update Footprint from Library and Change Footprint are the rows `Update Footprint...` and `Change Footprint...` (02-actions-pcb.md).
+  - (a) `Tool framework`: the click frame on jetson, `pruneObscured`, `FilterCollectorForFootprints` and groups in the selection go to `Select item(s)`; snap lines, construction geometry and `PT_ON_ELEMENT` go to `Grid helper and snapping`; the drag of tracks through the router is `Drag 45 Degree Mode`.
+  - (a) `Select item(s)`: entering a group is `Enter Group` and `Leave Group`; the click on a group member stays.
+  - (a) `Board painter`: ratsnest drawing (app side) is `Show Ratsnest` and `Curved Ratsnest Lines` (ui-layers, lane views). `Edit options`: the curved ratsnest setting is `Curved Ratsnest Lines`.
+  - (b) `Edit options` -> five new rows directly below it, status `not started`: `Arc editing mode` (M), `Allow free pads` (M), `Show page limits` (S), `Show courtyard collisions when moving or dragging` (M), `Automatically refill zones` (M). `Board painter` -> new row `Net colours and net colour mode` (M, not started) directly below it. Row counts: dialogs 258 to 263, core 137 to 138.
+- Closing order (weight XL 20, L 8, M 3, S 1 divided by the sum of the remainder items with the same weights), top three: 1. `Board stackup` (L, remainder 2: [S] [S]; 4.0); 2. `Tool framework` (XL, remainder 12: [L] [S] [M]; 1.67); 3. `Common settings` (L, remainder 6: [S] [S] [M] [S]; 1.33), tied with `Board painter` (XL, remainder 15; 1.33). Then `Eeschema editing options`, `Settings manager`, `Grid helper and snapping` (1.14 each).
+- Gate: `cargo xtask parity 2026-11-21` runs (Dialogs and panels 263 rows, 36.5 % done).
+
 ### 2026-11-21 12:30 Build directory pruned (orchestrator order of 12:20)
 
 - `C:/kelvin-build/target-shell`: 11,884 MB (`du -sm`) before, 5,813 MB after; drive C 45 GB free after. Kept the 2 newest variants of each crate in `debug/deps` and `debug/incremental` (11.2 GB of files removed, by Python `os.remove` and `shutil.rmtree` with absolute paths). `C:/kelvin-build/tmp-shell`: 885 MB (`du -sm`) before, 2 MB after (kept `pp2` and three small scripts). The orchestrator measured 22 GB and 1.7 GB; `du` in my shell gives the smaller numbers (NTFS compression on).
@@ -641,6 +653,16 @@ Needs of other lanes, and decisions to check.
 
 - Lane interchange (2026-11-19), from the project tree's menu: the labels of `vcs::tree_entry` are not KiCad's ("Add project to version control" for "Add Project to Version Control...", "Other branch" for "Other..."); `Mark` has no Current, and KiCad marks a current file with a check; the menu has no "Disable Git Integration" row, and `git.enableGit` of the common settings is not read.
 - Lane schematic (2026-11-19): `common.Interactive.replaceAndFindNext` needs an engine command that replaces one match of the find, as `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext` does with `EDA_ITEM::Replace` on the found item (with the match's sheet path, for a reference). `schematic.replace_all` replaces every match. The Find and Replace dialog adds its Replace button when the command exists.
+
+## Rows that cannot close
+
+One line each: row, cause, proposed closing criterion. I do not close these rows myself.
+
+- `Select item(s)` (L): speed target on this GPU. The click frame on jetson is 12.7 to 27.7 ms against 8.33 ms. Criterion: the frame is under 8.33 ms on the RTX 4070 Ti and the UHD 770 value is recorded as a measured limit, or the orchestrator sets the target for the UHD 770.
+- `Rendering abstraction` (XL): speed target on this GPU (items 1 and 2, UHD 770 at about 17 ms for the whole board) and Rune outside this repository (item 7, present mode `AutoVsync`). Criterion: 120 fps on the RTX 4070 Ti is met now; the row closes when the UHD 770 target is met by culling and level of detail, or the orchestrator waives the target for the integrated GPU; the present mode needs a Rune change that the orchestrator decides.
+- `Board painter` (XL): speed target (`BoardScene::build` 2.5 to 3.2 s on jetson-agx-thor-baseboard) and the oracle by eye (47 of 210 thin-line layers fail on IoU only). Criterion: a build time target set by the orchestrator, and a comparison by stroke width for thin-line layers instead of IoU.
+- `Application settings JSON` (L): the input corpus lacks legacy settings files (item 1, migrations). Criterion: the corpus gets one legacy file per settings class and version, written by an older `kicad-cli`, or the orchestrator waives the migrations.
+- `Common settings` (L): item 4, icon scaling for fonts, is GTK only: no effect on Windows and macOS. Criterion: the row closes with that item marked not applicable on this platform.
 
 ## Polish phase
 

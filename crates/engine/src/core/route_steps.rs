@@ -32,6 +32,7 @@ pub(super) struct RouteSession {
     pub(super) size_choice: Option<SizeChoice>,
     pub(super) layer_pairs: Option<LayerPairSettings>,
     pub(super) settings: Option<RoutingSettings>,
+    pub(super) ratsnest_blocked: bool,
 }
 
 impl std::fmt::Debug for RouteSession {

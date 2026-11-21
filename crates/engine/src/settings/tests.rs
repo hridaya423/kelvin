@@ -9,7 +9,7 @@ use crate::settings_struct;
 
 use super::builtin_color_themes::{classic_theme, default_theme};
 use super::color_settings::{color_map_params, create_builtin_color_settings, new_color_settings};
-use super::common_settings::new_common_settings;
+use super::common_settings::{new_common_settings, CommonSettings};
 use super::bitmap2cmp_settings::new_bitmap2cmp_settings;
 use super::cvpcb_settings::new_cvpcb_settings;
 use super::eda_3d_viewer_settings::new_eda_3d_viewer_settings;
@@ -229,6 +229,35 @@ fn color_theme_not_rewritten_when_unchanged() {
     assert!(!cfg.save_to_file(None, false));
     assert_eq!(before, fs::read_to_string(&theme_path).unwrap());
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_session_values_are_the_process_folder_and_an_interpreter_that_is_kept() {
+    let mut common = CommonSettings::default();
+    common.api_interpreter_path = "C:/Python/python.exe".to_string();
+    common.fill_session_values();
+    assert_eq!(common.api_interpreter_path, "C:/Python/python.exe");
+    assert_eq!(common.system_working_dir, std::env::current_dir().unwrap().to_string_lossy());
+}
+
+#[test]
+fn colour_theme_migrations_follow_the_source() {
+    let mut theme = new_color_settings("legacy", true);
+    theme.doc.internals = serde_json::json!({
+        "meta": { "version": 0 },
+        "fpedit": { "background": "rgb(1, 2, 3)" },
+        "3d_viewer": { "copper": "rgba(10, 20, 30, 0.502)" },
+        "board": { "grid": "rgb(4, 5, 6)" },
+        "schematic": { "grid": "rgb(7, 8, 9)" },
+    });
+    assert!(theme.migrate(None));
+    let migrated = &theme.doc.internals;
+    assert_eq!(migrated["meta"]["version"], 5);
+    assert!(migrated.get("fpedit").is_none());
+    assert_eq!(migrated["board"]["via_hole"], "rgba(128, 102, 0, 0.800)");
+    assert_eq!(migrated["3d_viewer"]["copper"], "rgb(10, 20, 30)");
+    assert_eq!(migrated["board"]["page_limits"], "rgb(4, 5, 6)");
+    assert_eq!(migrated["schematic"]["page_limits"], "rgb(7, 8, 9)");
 }
 
 fn defaults_round_trip<T: Params + Default>(make: fn() -> JsonSettings<T>, entries: usize) {

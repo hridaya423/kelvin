@@ -5,6 +5,8 @@ use std::path::Path;
 
 use self_cell::self_cell;
 
+use crate::action::grid_helper::GridHelper;
+use crate::action::pcb_grid_helper;
 use crate::geom::seg::Seg;
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::V2;
@@ -181,50 +183,14 @@ pub fn snap_to_item(router: &Router<'_>, item: Option<ItemId>, p: V2) -> V2 {
     }
 }
 
-const GRID_SNAP_EPSILON_SQ: i64 = 4;
-
-fn snap_axes(aligned: V2) -> [Seg; 4] {
-    [
-        Seg::new(aligned, aligned + V2::new(1, 0)),
-        Seg::new(aligned, aligned + V2::new(0, 1)),
-        Seg::new(aligned, aligned + V2::new(1, 1)),
-        Seg::new(aligned, aligned + V2::new(1, -1)),
-    ]
-}
-
-fn nearest_snap(point: V2, aligned: V2, ends: [V2; 2], intersections: &[V2]) -> V2 {
-    let mut nearest = aligned;
-    let mut min_d_sq = i64::MAX;
-    for end in ends {
-        let d_sq = (end - point).squared_euclidean_norm();
-        if d_sq < min_d_sq {
-            min_d_sq = d_sq;
-            nearest = end;
-        }
-    }
-    for &intersection in intersections {
-        let d_sq = (intersection - aligned).squared_euclidean_norm();
-        if d_sq < min_d_sq {
-            min_d_sq = d_sq;
-            nearest = intersection;
-        }
-    }
-    nearest
+fn ungridded_helper() -> GridHelper {
+    GridHelper { manual_grid_snapping: false, ..GridHelper::default() }
 }
 
 pub fn align_to_segment(point: V2, seg: &Seg) -> V2 {
-    let intersections: Vec<V2> = snap_axes(point)
-        .iter()
-        .filter_map(|axis| seg.intersect_lines(axis))
-        .filter(|hit| seg.squared_distance(*hit) <= GRID_SNAP_EPSILON_SQ)
-        .collect();
-    nearest_snap(point, point, [seg.a, seg.b], &intersections)
+    pcb_grid_helper::align_to_segment(&ungridded_helper(), point, seg)
 }
 
 pub fn align_to_arc(point: V2, arc: &ShapeArc) -> V2 {
-    let mut intersections = Vec::new();
-    for axis in snap_axes(point) {
-        arc.intersect_line(&axis, &mut intersections);
-    }
-    nearest_snap(point, point, [arc.p0(), arc.p1()], &intersections)
+    pcb_grid_helper::align_to_arc(&ungridded_helper(), point, arc)
 }

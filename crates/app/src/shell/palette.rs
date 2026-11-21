@@ -2,7 +2,7 @@ mod enable;
 pub mod about;
 pub mod form;
 pub mod form_export;
-mod form_many;
+pub mod form_many;
 pub mod form_import;
 pub mod form_table;
 pub mod form_report;
@@ -64,6 +64,7 @@ pub struct Session {
     pub form: Option<form::Form>,
     pub recent: Vec<Target>,
     pub spare: TextEdit,
+    pub list_orders: std::collections::HashMap<&'static str, Vec<String>>,
     pub hotkeys: Option<super::keymap::editor::Editor>,
     pub about: Option<about::About>,
     pub menu: Option<menu::Menu>,

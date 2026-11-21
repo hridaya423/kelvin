@@ -26,3 +26,17 @@ pub fn edited(s: &mut State) {
     s.fp_fields_commit(0, 0, &mut tx);
     s.fp_fields_begin(1, 2, None, &mut tx);
 }
+
+pub fn layers(s: &mut State) {
+    open_on_footprint(s, "footprints:TO-92");
+    if s.fp_fields.is_some() {
+        s.fp_fields_begin(1, 7, None, &mut Tx::default());
+    }
+}
+
+pub fn orientations(s: &mut State) {
+    open_on_footprint(s, "footprints:TO-92");
+    if s.fp_fields.is_some() {
+        s.fp_fields_begin(1, 8, None, &mut Tx::default());
+    }
+}

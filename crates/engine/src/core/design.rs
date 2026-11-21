@@ -583,6 +583,10 @@ impl Design {
         self.connectivity.as_ref()
     }
 
+    pub(super) fn board_and_connectivity_mut(&mut self) -> Option<(&mut Board, &mut ConnectivityData)> {
+        self.board.as_mut().map(|(_, board)| board).zip(self.connectivity.as_mut())
+    }
+
     pub(super) fn recalculate_board(&mut self) -> Option<Vec<(ItemRef, i32)>> {
         let (data, board) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| board))?;
         data.recalculate_ratsnest(board);

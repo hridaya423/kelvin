@@ -97,6 +97,10 @@ mod footprint_to_board_tests;
 #[cfg(test)]
 mod plot_tests;
 #[cfg(test)]
+mod plot_board_tests;
+#[cfg(test)]
+mod netlist_tests;
+#[cfg(test)]
 mod footprint_properties_tests;
 #[cfg(test)]
 mod route_drag_tests;
@@ -1471,7 +1475,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s);
-    let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
+    let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
@@ -2199,6 +2203,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
     ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
+    ("place-footprint-chooser-3d", |s| tools::footprint_place_scene(s, "chooser3d")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
     ("place-footprint-chooser-browse", |s| tools::footprint_place_scene(s, "browse")),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
@@ -2809,6 +2814,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-board", plot_board::scenes::open),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-none", plot_board::scenes::none),
+    ("plot-board-drc", plot_board::scenes::drc),
+    ("plot-board-mask", plot_board::scenes::mask),
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
@@ -2821,6 +2828,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("export-ipc2581", board_files::scenes::ipc2581),
     ("export-odb", board_files::scenes::odb),
     ("export-netlist", netlist::scenes::open),
+    ("export-netlist-spice", netlist::scenes::spice),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-3d-model", export_3d::scenes::open),
@@ -2894,6 +2902,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
     ("footprint-fields", crate::fp_fields::scenes::open),
     ("footprint-fields-edited", crate::fp_fields::scenes::edited),
+    ("footprint-fields-layers", crate::fp_fields::scenes::layers),
+    ("footprint-fields-orientation", crate::fp_fields::scenes::orientations),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),

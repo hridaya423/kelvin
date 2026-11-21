@@ -83,6 +83,7 @@ const JOB: JobSpec = JobSpec {
     placeholder: "Path of the file to write",
     suffix,
     asks_before_replacing: Some("overwrite"),
+    extras: None,
     preview: no_preview,
 };
 

@@ -144,6 +144,7 @@ Decisions: downloads read `file://` URLs and paths only; `http(s)` reports an er
 - Closing order, from the next slice (weight divided by the size of the remainder): 1. `Jobsets: Jobset editor panel` (L, one [S]); 2. `Plugin And Content Manager` (L, one [S]); 3. `Applying Package Changes` (L, one [M]). Then `Image converter: Bitmap to footprint` (L, three [S] and a row that cannot close), `PDF plotter` (L, [S] and [M]), `Bill of Materials` (L, four [S]), `Plot Schematic` (L, [S] and [M]).
 - New test for rule 14 of the oauth row: `oauth::tests::the_token_store_does_not_serialize_into_the_provider_settings` (the eighth KiCad QA case; `cargo te oauth` 12 passed, 1 ignored).
 - Closing order 1 done (2026-11-21): `Jobsets: Jobset editor panel` has the unsaved-changes prompt (`Prompt::UnsavedJobset`, `jobset::open_after_unsaved`); 3 new tests in `project_manager/jobset_tests.rs`; snapshot `manager-jobset-unsaved-1x.png` judged; app tests 369 pass; the row carries the mark of rule 14.
+- Closing order 2 done (2026-11-21): `Plugin And Content Manager` shows the package icons in the list (`ContentManager::repository_package_icons`, `installed_package_icons`, `pcm_dialog::decode_icons`); engine test `package_icons_come_from_the_resources_zip_...`, app test `the_icon_of_a_package_comes_from_...`; scene `pcm` now has icons for 3 packages and a cube glyph for the others; snapshot `pcm-1x.png` judged. The row carries the mark of rule 14.
 
 ### Rows that cannot close
 

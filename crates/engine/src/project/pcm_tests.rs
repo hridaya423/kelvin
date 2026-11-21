@@ -219,6 +219,33 @@ fn packages_install_update_keep_files_and_uninstall() {
 }
 
 #[test]
+fn package_icons_come_from_the_resources_zip_of_the_repository_and_from_the_installed_resources_folder() {
+    let root = scratch("icons");
+    let mut pcm = ContentManager::new(root.join("3rdparty"), root.join("settings"), root.join("cache")).0;
+    pcm.set_repository_list(&[("Example".into(), "file:///none".into())]);
+    let id = pcm.repositories[0].0.clone();
+    let mut zip = ZipWriter::new();
+    let time = LocalTime { year: 2026, month: 11, day: 21, hour: 12, minute: 0, second: 0 };
+    zip.add("com.example.fancy/icon.png", time, b"png-one");
+    zip.add("com.example.fancy/readme.txt", time, b"text");
+    zip.add("com.example.fancy/deeper/icon.png", time, b"png-deep");
+    zip.add("icon.png", time, b"png-root");
+    let folder = pcm.cache_dir.join("pcm").join(&id);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("resources.zip"), zip.finish()).unwrap();
+    let icons = pcm.repository_package_icons(&id);
+    assert_eq!(icons.keys().collect::<Vec<_>>(), ["com.example.fancy"]);
+    assert_eq!(icons["com.example.fancy"], b"png-one");
+    assert!(pcm.repository_package_icons("missing").is_empty());
+    let installed = pcm.third_party.join("resources").join("com_example_other");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::write(installed.join("icon.png"), b"png-two").unwrap();
+    std::fs::create_dir_all(pcm.third_party.join("resources").join("no_icon")).unwrap();
+    assert_eq!(pcm.installed_package_icons().into_iter().collect::<Vec<_>>(), [("com.example.other".to_owned(), b"png-two".to_vec())]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_wrong_hash_refuses_the_archive() {
     let fixture = repository("hash");
     std::fs::write(fixture.root.join("repo/fancy-1.0.0.zip"), &fixture.v2).unwrap();

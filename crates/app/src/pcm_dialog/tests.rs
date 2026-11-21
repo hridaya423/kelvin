@@ -54,6 +54,29 @@ fn pick(s: &mut State, category: Category, id: &str, version: &str) {
 }
 
 #[test]
+fn the_icon_of_a_package_comes_from_the_resources_of_the_repository_or_the_installed_folder_and_the_others_have_none() {
+    let (root, setup) = served("icons");
+    super::scenes::write_icons(&setup, &[("org.example.fancy", [196, 90, 70]), ("org.example.damaged", [1, 2, 3])]);
+    let installed = root.join("3rdparty/resources/org_example_fab");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::write(installed.join("icon.png"), super::scenes::icon_png([90, 170, 110])).unwrap();
+    let broken = root.join("3rdparty/resources/org_example_broken");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("icon.png"), b"not a png").unwrap();
+    let mut s = State::blank();
+    s.open_pcm_with(setup);
+    let pcm = s.pcm.as_ref().unwrap();
+    assert!(pcm.icon("org.example.fancy").is_some(), "the repository icon");
+    assert!(pcm.icon("org.example.fab").is_some(), "the installed icon shows in the repository list too");
+    assert!(pcm.icon("org.example.connectors").is_none() && pcm.icon("org.example.broken").is_none());
+    let mut s = s;
+    s.pcm_category(Category::Installed);
+    let pcm = s.pcm.as_ref().unwrap();
+    assert!(pcm.icon("org.example.fancy").is_none() && pcm.icon("org.example.fab").is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn the_packages_of_a_repository_on_a_local_server_sort_into_the_categories() {
     let (mut s, root) = opened("categories");
     let pcm = s.pcm.as_ref().unwrap();

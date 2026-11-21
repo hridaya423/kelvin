@@ -367,6 +367,34 @@ impl ContentManager {
         Ok(reports)
     }
 
+    pub fn repository_package_icons(&self, id: &str) -> BTreeMap<String, Vec<u8>> {
+        let mut icons = BTreeMap::new();
+        let Ok(archive) = std::fs::read(self.repository_cache_dir(id).join("resources.zip")) else { return icons };
+        let Ok(entries) = zip::entries(&archive) else { return icons };
+        for entry in &entries {
+            let Some(parts) = split_archive_entry_name(&entry.name) else { continue };
+            if let [package, file] = parts.as_slice() {
+                if file == "icon.png" {
+                    if let Ok(data) = zip::read(&archive, entry) {
+                        icons.insert(package.clone(), data);
+                    }
+                }
+            }
+        }
+        icons
+    }
+
+    pub fn installed_package_icons(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut icons = BTreeMap::new();
+        let Ok(folders) = std::fs::read_dir(self.third_party.join("resources")) else { return icons };
+        for folder in folders.flatten().filter(|folder| folder.path().is_dir()) {
+            if let Ok(data) = std::fs::read(folder.path().join("icon.png")) {
+                icons.insert(folder.file_name().to_string_lossy().replace('_', "."), data);
+            }
+        }
+        icons
+    }
+
     pub fn repository_packages(&self, id: &str) -> &[Package] {
         self.cache.get(id).map_or(&[], |r| r.package_list.as_slice())
     }

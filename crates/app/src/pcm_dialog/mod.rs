@@ -7,13 +7,15 @@ mod tests;
 mod view;
 mod work;
 
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
 use kelvin_engine::project::archiver::Report;
 use kelvin_engine::project::pcm::{PackageState, search_rank};
 use kelvin_engine::project::pcm_data::{Package, PackageType, PluginCategory};
-use rune::{FileDialogOptions, TextEdit, Tx};
+use kelvin_engine::bitmap2component::image::SourceImage;
+use rune::{FileDialogOptions, Pixels, TextEdit, Tx};
 use rune_kit::Kit;
 
 pub use view::view;
@@ -122,6 +124,8 @@ pub struct Pcm {
     pub selected_repository: usize,
     pub repository_rows: Vec<Row>,
     pub installed_rows: Vec<Row>,
+    pub repository_icons: HashMap<String, Pixels>,
+    pub installed_icons: HashMap<String, Pixels>,
     pub category: Category,
     pub filter: TextEdit,
     pub selected: Option<String>,
@@ -143,7 +147,32 @@ fn panel(s: &mut State) -> &mut Pcm {
     s.pcm.as_mut().expect("the package manager is open")
 }
 
+pub fn decode_icons(png: &BTreeMap<String, Vec<u8>>) -> HashMap<String, Pixels> {
+    png.iter()
+        .filter_map(|(package, bytes)| {
+            let image = SourceImage::from_png(bytes).ok()?;
+            let mut rgba = Vec::with_capacity((image.width * image.height * 4) as usize);
+            for y in 0..image.height {
+                for x in 0..image.width {
+                    rgba.extend_from_slice(&image.pixel_rgba(x, y));
+                }
+            }
+            let mut pixels = Pixels::new();
+            pixels.set(image.width as u32, image.height as u32, rgba);
+            Some((package.clone(), pixels))
+        })
+        .collect()
+}
+
 impl Pcm {
+    pub fn icon(&self, package: &str) -> Option<&Pixels> {
+        if self.category == Category::Installed {
+            self.installed_icons.get(package)
+        } else {
+            self.repository_icons.get(package).or_else(|| self.installed_icons.get(package))
+        }
+    }
+
     pub fn rows(&self) -> Vec<&Row> {
         let wanted: Option<Category> = match self.category {
             Category::Installed | Category::Pending => None,
@@ -230,6 +259,8 @@ impl State {
             selected_repository,
             repository_rows: Vec::new(),
             installed_rows: Vec::new(),
+            repository_icons: HashMap::new(),
+            installed_icons: HashMap::new(),
             category: Category::Libraries,
             filter: TextEdit::new(""),
             selected: None,
@@ -247,6 +278,7 @@ impl State {
             kit: kit(&self.theme.c),
         };
         pcm.installed_rows = work::installed_rows(&pcm.setup);
+        pcm.installed_icons = decode_icons(&work::installed_icons(&pcm.setup));
         self.pcm = Some(Box::new(pcm));
         self.ui.palette_open = false;
         self.pcm_load(false);

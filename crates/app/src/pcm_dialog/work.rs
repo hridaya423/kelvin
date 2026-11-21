@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 kicad/pcm/pcm_task_manager.cpp (RunQueue, DownloadAndInstall, Uninstall, InstallFromFile) and kicad/pcm/dialogs/dialog_pcm.cpp (setRepositoryData, setInstalledPackages) on a worker thread.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
@@ -52,9 +53,9 @@ pub enum Job {
 }
 
 pub enum Message {
-    Loaded { repository: String, result: Result<Vec<Row>, String>, reports: Vec<Report> },
+    Loaded { repository: String, result: Result<Vec<Row>, String>, reports: Vec<Report>, icons: BTreeMap<String, Vec<u8>> },
     Step { index: usize, step: Step, reports: Vec<Report> },
-    Applied { installed: Vec<Row> },
+    Applied { installed: Vec<Row>, icons: BTreeMap<String, Vec<u8>> },
     Fetched { url: String, result: Result<String, String> },
 }
 
@@ -69,6 +70,10 @@ pub fn installed_rows(setup: &Setup) -> Vec<Row> {
             Row { package: entry.package, state, current: entry.current_version, update, pinned: entry.pinned, repository_id: entry.repository_id, repository_name: entry.repository_name }
         })
         .collect()
+}
+
+pub fn installed_icons(setup: &Setup) -> BTreeMap<String, Vec<u8>> {
+    setup.manager().0.installed_package_icons()
 }
 
 fn load(setup: &Setup, repository: &str, discard: bool) -> (Result<Vec<Row>, String>, Vec<Report>) {
@@ -119,7 +124,7 @@ fn apply(setup: &Setup, queue: &[Pending], tx: &Sender<Message>) {
         let _ = manager.save_installed_packages();
         let _ = tx.send(Message::Step { index, step, reports });
     }
-    let _ = tx.send(Message::Applied { installed: installed_rows(setup) });
+    let _ = tx.send(Message::Applied { installed: installed_rows(setup), icons: installed_icons(setup) });
 }
 
 fn install_file(setup: &Setup, path: &Path, tx: &Sender<Message>) {
@@ -132,7 +137,7 @@ fn install_file(setup: &Setup, path: &Path, tx: &Sender<Message>) {
     };
     let _ = manager.save_installed_packages();
     let _ = tx.send(Message::Step { index: 0, step, reports });
-    let _ = tx.send(Message::Applied { installed: installed_rows(setup) });
+    let _ = tx.send(Message::Applied { installed: installed_rows(setup), icons: installed_icons(setup) });
 }
 
 pub fn spawn(pcm: &mut Pcm, job: Job) {
@@ -142,7 +147,8 @@ pub fn spawn(pcm: &mut Pcm, job: Job) {
     let run = move || match job {
         Job::Load { repository, discard } => {
             let (result, reports) = load(&setup, &repository, discard);
-            let _ = tx.send(Message::Loaded { repository, result, reports });
+            let icons = if result.is_ok() { setup.manager().0.repository_package_icons(&repository) } else { BTreeMap::new() };
+            let _ = tx.send(Message::Loaded { repository, result, reports, icons });
         }
         Job::Apply(queue) => apply(&setup, &queue, &tx),
         Job::InstallFile(path) => install_file(&setup, &path, &tx),
@@ -189,12 +195,13 @@ pub fn drain(s: &mut State) -> bool {
         };
         changed = true;
         match message {
-            Message::Loaded { repository, result, reports } => {
+            Message::Loaded { repository, result, reports, icons } => {
                 if pcm.repositories.get(pcm.selected_repository).is_some_and(|(id, ..)| *id == repository) {
                     pcm.loading = false;
                     match result {
                         Ok(rows) => {
                             pcm.repository_rows = rows;
+                            pcm.repository_icons = super::decode_icons(&icons);
                             pcm.status = reports.iter().find_map(|r| match r {
                                 Report::Error(text) => Some((text.clone(), true)),
                                 Report::Info(_) => None,
@@ -221,8 +228,9 @@ pub fn drain(s: &mut State) -> bool {
                     progress.reports.extend(reports);
                 }
             }
-            Message::Applied { installed } => {
+            Message::Applied { installed, icons } => {
                 pcm.installed_rows = installed;
+                pcm.installed_icons = super::decode_icons(&icons);
                 pcm.pending.clear();
                 if let Some(progress) = pcm.progress.as_mut() {
                     progress.finished = true;

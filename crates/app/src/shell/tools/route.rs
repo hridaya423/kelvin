@@ -166,6 +166,31 @@ pub fn breakable(s: &State) -> bool {
     break_target(s).is_some()
 }
 
+pub fn autoroute_selected(s: &mut State) {
+    if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
+        return;
+    }
+    let items: Vec<String> = s.shown_selection().iter().map(Kiid::to_string).collect();
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    if items.is_empty() {
+        return;
+    }
+    let call = Call { command: "board.autoroute_selected".into(), args: json!({ "items": items, "layer": layer, "mode": s.tools.router_mode.name() }) };
+    match s.engine_apply(call) {
+        Ok(_) => {
+            let count = |key: &str| s.last_output.get(key).map_or(0, |v| v.as_u64().unwrap_or_else(|| v.as_array().map_or(0, |a| a.len() as u64)));
+            let (routed, failed) = (count("routed"), count("failed"));
+            let text = match (routed, failed) {
+                (0, 0) => "Nothing to route for the selection.".to_string(),
+                (routed, 0) => format!("{routed} connections routed."),
+                (routed, failed) => format!("{routed} connections routed, {failed} could not be routed."),
+            };
+            s.toast("Autoroute", text, false);
+        }
+        Err(error) => s.toast("Not done", error, false),
+    }
+}
+
 pub fn break_track(s: &mut State) {
     let Some(point) = s.ui.pointer else { return };
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
@@ -368,6 +393,10 @@ pub fn action(s: &mut State, a: Action) -> bool {
         }
         Action::BreakTrack => {
             break_track(s);
+            return true;
+        }
+        Action::RouteAutoroute => {
+            autoroute_selected(s);
             return true;
         }
         Action::RouteSettings => {
@@ -805,6 +834,44 @@ mod settings_tests {
         open_settings(&mut s);
         let again = s.palette.form.as_ref().unwrap().values();
         assert_eq!((again.get("mode").and_then(Value::as_str), again.get("shove_vias").and_then(Value::as_bool)), (Some("shove"), Some(false)), "the dialog opens with the current options");
+    }
+
+    #[test]
+    fn the_autoroute_action_routes_the_selected_pad_and_one_undo_step_takes_the_result_back() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        let track = {
+            let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| board).unwrap();
+            board.tracks.iter().find_map(|t| match t {
+                BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
+                _ => None,
+            })
+        }
+        .expect("the board has a horizontal track");
+        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [track.to_string()] }) }).unwrap();
+        let (id, before) = {
+            let design = s.engine.as_ref().unwrap().design();
+            let edge = design.connectivity().unwrap().unconnected_edges().into_iter().next().expect("the deleted track left an unrouted connection");
+            let board = design.board.as_ref().map(|(_, board)| board).unwrap();
+            (board.item_uuid(edge.source), board.tracks.len())
+        };
+        s.set_selection(std::collections::HashSet::from([id]));
+        assert!(crate::shell::palette::disabled(&s, &crate::shell::palette::Target::Command(Action::RouteAutoroute)).is_none());
+        autoroute_selected(&mut s);
+        let routed = s.last_output["routed"].as_u64().unwrap();
+        let failed = s.last_output["failed"].as_array().unwrap().len() as u64;
+        assert!(routed + failed >= 1, "the router tried the connection of the pad: {}", s.last_output);
+        let after = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.tracks.len()).unwrap();
+        assert_eq!(routed > 0, after > before);
+        if routed > 0 {
+            s.history_apply(false).unwrap();
+            assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.tracks.len()).unwrap(), before, "one undo step takes the routed tracks back");
+        }
     }
 }
 

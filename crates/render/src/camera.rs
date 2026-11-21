@@ -48,6 +48,8 @@ impl Camera {
             dim_normal: u32::from(scene.dim_normal),
             lod_scale: scene.lod_scale,
             faint_alpha: scene.faint_alpha,
+            min_line_px: scene.min_line_px,
+            spare: 0.0,
         }
     }
 }
@@ -62,4 +64,6 @@ pub(crate) struct View {
     pub dim_normal: u32,
     pub lod_scale: f32,
     pub faint_alpha: f32,
+    pub min_line_px: f32,
+    pub spare: f32,
 }

@@ -1756,5 +1756,24 @@ fn track_and_via_properties_set_the_dialog_fields_of_the_selection_and_leave_abs
     assert!(changed.teardrop.enabled && (changed.teardrop.best_length_ratio - 0.6).abs() < 1e-9);
     run(&mut engine, json!({ "selection": [TRACK], "solder_mask_margin": null, "net": "" })).unwrap();
     assert_eq!(the_track(&engine).local_solder_mask_margin, None, "null clears the override");
+    run(&mut engine, json!({ "selection": [TRACK], "solder_mask_margin": null })).unwrap();
+    assert_eq!(the_track(&engine).local_solder_mask_margin, None, "null on a track without the override leaves it without");
     assert!(run(&mut engine, json!({ "selection": ["cccccccc-0000-4000-8000-0000000000ff"] })).is_err());
+}
+
+#[test]
+fn via_protection_presets_set_and_read_back_the_tenting_plugging_covering_filling_and_capping() {
+    let via_id = "cccccccc-0000-4000-8000-000000000061";
+    let via = format!("(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"N1\") (uuid \"{via_id}\"))");
+    let mut engine = board("via-protection", &footprint(""));
+    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": via }))]).unwrap();
+    let preset = |engine: &Engine| match &engine.design().pcb().tracks[0] {
+        BoardTrack::Via(via) => crate::pcb::via_protection::preset_of(via),
+        BoardTrack::Track(_) => panic!("a via"),
+    };
+    assert_eq!(preset(&engine), "from_board");
+    for key in ["ib", "iiia_inverted", "iva", "via_inverted", "vii", "none", "from_board"] {
+        engine.apply_batch(&[call("board_item.set_track_via_properties", json!({ "selection": [via_id], "protection": key }))]).unwrap();
+        assert_eq!(preset(&engine), key);
+    }
 }

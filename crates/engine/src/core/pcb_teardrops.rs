@@ -1,0 +1,234 @@
+// Port of KiCad 10.0.8 pcbnew/board_commit.cpp: the teardrop part of BOARD_COMMIT::Push.
+
+use std::collections::BTreeMap;
+
+use crate::kiid::Kiid;
+use crate::pcb::board::Board;
+use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::design_settings::BoardDesignSettings;
+use crate::pcb::item::Drawing;
+use crate::pcb::item_bbox::pad_bbox;
+use crate::pcb::layer::{Lset, PcbLayerId};
+use crate::pcb::teardrop::{DirtyCopper, TeardropEdit};
+use crate::pcb::track::BoardTrack;
+use crate::pcb::zone::Zone;
+
+use super::commit::Commit;
+use super::design::{DocId, Item};
+use super::pcb_item::BoardItem;
+use super::CommandError;
+
+fn copper_layers(board: &Board, set: Lset) -> Vec<PcbLayerId> {
+    let board_copper = Lset::all_cu_mask(board.copper_layer_count);
+    set.cu_stack().into_iter().filter(|layer| board_copper.contains(*layer)).collect()
+}
+
+fn collect(commit: &Commit, board: &Board, max_error: i32) -> TeardropEdit {
+    let mut edit = TeardropEdit::default();
+    let live = commit.design().connectivity();
+    for (doc, before, after) in commit.touched() {
+        if doc != DocId::Board {
+            continue;
+        }
+        for (is_after, item) in [(false, before), (true, after)] {
+            let Some(Item::Board(item)) = item else { continue };
+            match &item {
+                BoardItem::Footprint(footprint) => {
+                    for pad in &footprint.pads {
+                        edit.pads_and_vias.insert(pad.uuid);
+                        let layers = copper_layers(board, pad.padstack.layer_set);
+                        edit.copper.push(DirtyCopper { bbox: pad_bbox(pad, max_error), net: pad.net, layers });
+                    }
+                    for drawing in &footprint.drawings {
+                        if let Drawing::Shape(shape) = drawing {
+                            let layers = copper_layers(board, shape.layer_set());
+                            if !layers.is_empty() {
+                                edit.copper.push(DirtyCopper { bbox: shape.base.bounding_box(max_error), net: shape.net, layers });
+                            }
+                        }
+                    }
+                }
+                BoardItem::Track(BoardTrack::Track(track)) => {
+                    edit.tracks.insert(track.uuid);
+                    edit.copper.push(DirtyCopper { bbox: track.bounding_box(board), net: track.net, layers: vec![track.layer] });
+                    let index = board.tracks.iter().position(|candidate| matches!(candidate, BoardTrack::Track(found) if found.uuid == track.uuid));
+                    if let (true, Some(index)) = (is_after, index) {
+                        let (pads, vias) = live.map(|data| data.connected_pads_and_vias(ItemRef::Track(index as u32))).unwrap_or_default();
+                        for pad in pads {
+                            if let ItemRef::Pad { footprint, pad } = pad {
+                                edit.pads_and_vias.insert(board.footprints[footprint as usize].pads[pad as usize].uuid);
+                            }
+                        }
+                        for via in vias {
+                            if let ItemRef::Track(via) = via
+                                && let BoardTrack::Via(via) = &board.tracks[via as usize]
+                            {
+                                edit.pads_and_vias.insert(via.uuid);
+                            }
+                        }
+                    }
+                }
+                BoardItem::Track(BoardTrack::Via(via)) => {
+                    edit.pads_and_vias.insert(via.uuid);
+                    let board_copper = Lset::all_cu_mask(board.copper_layer_count);
+                    let layers: Vec<PcbLayerId> = board_copper.cu_stack().into_iter().filter(|layer| via.is_on_layer(*layer, board)).collect();
+                    edit.copper.push(DirtyCopper { bbox: via.bounding_box(), net: via.net, layers });
+                }
+                BoardItem::Drawing(Drawing::Shape(shape)) => {
+                    let layers = copper_layers(board, shape.layer_set());
+                    if !layers.is_empty() {
+                        edit.copper.push(DirtyCopper { bbox: shape.base.bounding_box(max_error), net: shape.net, layers });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    edit
+}
+
+fn teardrops_possible(board: &Board, anchored: bool, track_enabled: bool) -> bool {
+    anchored
+        || track_enabled
+        || board.footprints.iter().flat_map(|footprint| &footprint.pads).any(|pad| pad.teardrop.enabled)
+        || board.tracks.iter().any(|track| matches!(track, BoardTrack::Via(via) if via.teardrop.enabled))
+}
+
+pub(super) fn push_hook(commit: &mut Commit) -> Result<(), CommandError> {
+    if commit.skips_teardrops() {
+        return Ok(());
+    }
+    let Some(anchors) = commit.teardrop_anchors().cloned() else { return Ok(()) };
+    let Some((path, board)) = &commit.design().board else { return Ok(()) };
+    if board.legacy_teardrops {
+        return Ok(());
+    }
+    let project = commit.project_file().ok();
+    let settings = BoardDesignSettings::load(project, board);
+    if !teardrops_possible(board, !anchors.is_empty(), settings.teardrop_track.enabled) {
+        return Ok(());
+    }
+    let edit = collect(commit, board, settings.max_error);
+    if edit.copper.is_empty() && edit.pads_and_vias.is_empty() && edit.tracks.is_empty() {
+        return Ok(());
+    }
+    let (path, mut rebuilt) = (path.clone(), board.clone());
+    crate::pcb::zone_fill::update_board_teardrops_after_edit(&mut rebuilt, &path, project, &anchors, edit);
+    merge_teardrops(commit, &rebuilt)
+}
+
+fn teardrop_zones(board: &Board) -> BTreeMap<Kiid, &Zone> {
+    board.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| (zone.uuid, zone)).collect()
+}
+
+fn merge_teardrops(commit: &mut Commit, rebuilt: &Board) -> Result<(), CommandError> {
+    let Some((_, board)) = &commit.design().board else { return Ok(()) };
+    let old = teardrop_zones(board);
+    let new = teardrop_zones(rebuilt);
+    let removed: Vec<Kiid> = old.keys().filter(|id| !new.contains_key(id)).copied().collect();
+    let changed: Vec<Zone> = new.iter().filter(|(id, zone)| old.get(id).is_some_and(|before| before != *zone)).map(|(_, zone)| (*zone).clone()).collect();
+    let added: Vec<Zone> = rebuilt.zones.iter().filter(|zone| zone.is_teardrop_area() && !old.contains_key(&zone.uuid)).cloned().collect();
+    for id in removed {
+        commit.remove(DocId::Board, id)?;
+    }
+    for zone in changed {
+        commit.modify(DocId::Board, zone.uuid, |slot| *slot = Item::Board(BoardItem::Zone(zone)))?;
+    }
+    for zone in added {
+        commit.add(DocId::Board, Item::Board(BoardItem::Zone(zone)))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::pcb_tests::{board, call};
+    use super::super::*;
+
+    const PARAMETERS: &str = "(teardrops (best_length_ratio 0.5) (max_length 1) (best_width_ratio 1) (max_width 2) (curved_edges no) (filter_ratio 0.9) (enabled yes) (allow_two_segments yes) (prefer_zone_connections yes))";
+    const VIA: &str = "dddddddd-0000-4000-8000-000000000001";
+    const TRACK: &str = "dddddddd-0000-4000-8000-000000000002";
+    const FAR_VIA: &str = "dddddddd-0000-4000-8000-000000000003";
+    const FAR_TRACK: &str = "dddddddd-0000-4000-8000-000000000004";
+
+    fn via(id: &str, x: f64, y: f64) -> String {
+        format!("(via (at {x} {y}) (size 1) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"N1\") {PARAMETERS} (uuid \"{id}\"))")
+    }
+
+    fn track(id: &str, x: f64, y: f64) -> String {
+        format!("(segment (start {x} {y}) (end {} {y}) (width 0.2) (layer \"F.Cu\") (net \"N1\") (uuid \"{id}\"))", x + 5.0)
+    }
+
+    fn add(engine: &mut Engine, text: String) {
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))]).unwrap();
+    }
+
+    fn teardrops(engine: &Engine) -> Vec<crate::pcb::zone::Zone> {
+        engine.design().pcb().zones.iter().filter(|zone| zone.is_teardrop_area()).cloned().collect()
+    }
+
+    fn two_pairs() -> Engine {
+        let mut engine = board("teardrop-edit", "");
+        add(&mut engine, via(VIA, 10.0, 10.0));
+        add(&mut engine, track(TRACK, 10.0, 10.0));
+        add(&mut engine, via(FAR_VIA, 60.0, 60.0));
+        add(&mut engine, track(FAR_TRACK, 60.0, 60.0));
+        engine
+    }
+
+    #[test]
+    fn adding_a_track_to_a_via_with_teardrops_creates_the_teardrop() {
+        let engine = two_pairs();
+        assert_eq!(teardrops(&engine).len(), 2, "one teardrop for each via and track");
+    }
+
+    #[test]
+    fn moving_a_via_rebuilds_only_its_teardrop_and_undo_restores_it() {
+        let mut engine = two_pairs();
+        let before = teardrops(&engine);
+        let ids = |zones: &[crate::pcb::zone::Zone]| zones.iter().map(|zone| zone.uuid).collect::<Vec<_>>();
+        engine.apply_batch(&[call("item.move", json!({ "ids": [VIA], "dx": 0, "dy": 100_000 }))]).unwrap();
+        let after = teardrops(&engine);
+        assert_eq!(ids(&before), ids(&after));
+        let changed: Vec<_> = before.iter().zip(&after).filter(|(old, new)| old != new).collect();
+        assert_eq!(changed.len(), 1, "only the teardrop of the moved via changes");
+        engine.undo().unwrap();
+        assert_eq!(teardrops(&engine), before);
+    }
+
+    #[test]
+    fn deleting_a_track_removes_its_teardrop_and_keeps_the_other() {
+        let mut engine = two_pairs();
+        let before = teardrops(&engine);
+        engine.apply_batch(&[call("item.delete", json!({ "ids": [TRACK] }))]).unwrap();
+        let after = teardrops(&engine);
+        assert_eq!(after.len(), 1);
+        assert!(before.contains(&after[0]));
+    }
+
+    #[test]
+    fn locking_a_via_leaves_the_teardrops_alone() {
+        let mut engine = two_pairs();
+        let before = teardrops(&engine);
+        engine.apply_batch(&[call("item.set", json!({ "id": VIA, "property": "locked", "value": true }))]).unwrap();
+        assert_eq!(teardrops(&engine), before);
+    }
+
+    #[test]
+    fn an_edit_gives_the_teardrops_of_a_full_rebuild() {
+        let mut engine = two_pairs();
+        engine.apply_batch(&[call("item.move", json!({ "ids": [VIA, FAR_TRACK], "dx": 100_000, "dy": 150_000 }))]).unwrap();
+        let mut rebuilt = engine.design().pcb().clone();
+        let project = crate::project::project_file::ProjectFile::parse("{}").unwrap();
+        crate::pcb::zone_fill::update_board_teardrops(&mut rebuilt, std::path::Path::new("none.kicad_pcb"), &project);
+        let full: Vec<_> = rebuilt.zones.iter().filter(|zone| zone.is_teardrop_area()).collect();
+        let incremental = teardrops(&engine);
+        assert_eq!(full.len(), incremental.len());
+        for zone in full {
+            let found = incremental.iter().find(|other| other.uuid == zone.uuid).expect("the same teardrop ids");
+            assert_eq!(found.outline, zone.outline);
+        }
+    }
+}

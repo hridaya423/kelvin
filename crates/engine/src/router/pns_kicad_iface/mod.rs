@@ -19,7 +19,6 @@ use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef as CnItemRef;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::expr::item::ItemId as BoardId;
-use crate::pcb::item::Drawing;
 use crate::pcb::layer::{PcbLayerId, B_CU, F_CU, UNDEFINED_LAYER};
 use crate::pcb::length_delay::length_delay_calculation::LengthDelayCalculation;
 use crate::pcb::length_delay::tuning_profiles::read_tuning_profiles;
@@ -97,19 +96,6 @@ pub fn pns_layer_from_board(copper_count: i32, layer: i32) -> i32 {
     (layer / 2) - 1
 }
 
-fn check_drawing(drawing: &Drawing) -> Result<(), KicadIfaceError> {
-    if !drawing.layer().is_copper() {
-        return Ok(());
-    }
-    let feature = match drawing {
-        Drawing::Dimension(_) => "dimensions on copper layers",
-        Drawing::Table(_) => "tables on copper layers",
-        Drawing::Barcode(_) => "barcodes on copper layers",
-        _ => return Ok(()),
-    };
-    Err(KicadIfaceError::Unsupported { feature, uuid: drawing.uuid() })
-}
-
 pub struct KicadIface<'b> {
     board: &'b Board,
     rules: &'b BoardRules,
@@ -134,10 +120,6 @@ impl<'b> KicadIface<'b> {
         project: Option<&ProjectFile>,
         use_connected_track_width: bool,
     ) -> Result<KicadIface<'b>, KicadIfaceError> {
-        for drawing in board.drawings.iter().chain(board.footprints.iter().flat_map(|fp| fp.drawings.iter())) {
-            check_drawing(drawing)?;
-        }
-
         let net_class_names = board.nets.iter().map(|name| rules.net_settings().effective_net_class(name).name()).collect();
         let max_error = rules.design().max_error;
         let mut length = LengthDelayCalculation::new(length::length_board(board, rules.design()));

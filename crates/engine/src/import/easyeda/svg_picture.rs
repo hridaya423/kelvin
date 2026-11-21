@@ -18,11 +18,11 @@ use crate::geom::shape::FlipDirection;
 
 use super::sch_parser::scale_size;
 
-fn import(data: &[u8], size: V2D, offset: V2D, flip_y: bool, mut importer: SchImporter) -> Option<SchImporter> {
+fn import(data: &[u8], size: V2D, offset: V2D, flip_y: bool, mut importer: SchImporter) -> Vec<SchGraphic> {
     let image = nanosvg::parse(data, "mm", svg::SVG_DPI);
     let (width, height) = (svg::image_width(&image), svg::image_height(&image));
     if width <= 0.0 || height <= 0.0 {
-        return None;
+        return Vec::new();
     }
     let mut scale = V2D::new(scale_size(size.x) / IU_PER_MM / width, scale_size(size.y) / IU_PER_MM / height);
     if flip_y {
@@ -31,14 +31,13 @@ fn import(data: &[u8], size: V2D, offset: V2D, flip_y: bool, mut importer: SchIm
     importer.scale = scale;
     importer.import_offset_mm = V2D::new(offset.x / IU_PER_MM, offset.y / IU_PER_MM);
     svg::import(&image).import_to(&mut importer);
-    Some(importer)
+    importer.items
 }
 
 pub fn symbol_items(data: &[u8], size: V2D, offset: V2D, upside_down: bool) -> Vec<LibItem> {
-    let imported = import(data, size, offset, upside_down, SchImporter::new(Some(0))).map(|importer| importer.items).unwrap_or_default();
-    imported
+    import(data, size, offset, upside_down, SchImporter::new(Some(0)))
         .into_iter()
-        .filter_map(|item| match item {
+        .filter_map(|graphic| match graphic {
             SchGraphic::Shape(shape) => Some(LibItem::Shape(shape)),
             SchGraphic::Text(text) => Some(LibItem::Text(text)),
             SchGraphic::Line(_) => None,
@@ -47,10 +46,9 @@ pub fn symbol_items(data: &[u8], size: V2D, offset: V2D, upside_down: bool) -> V
 }
 
 pub fn sheet_items(data: &[u8], size: V2D, offset: V2D) -> Vec<SchItem> {
-    let imported = import(data, size, offset, false, SchImporter::new(None)).map(|importer| importer.items).unwrap_or_default();
-    imported
+    import(data, size, offset, false, SchImporter::new(None))
         .into_iter()
-        .map(|item| match item {
+        .map(|graphic| match graphic {
             SchGraphic::Line(line) => SchItem::Line(line),
             SchGraphic::Shape(shape) => SchItem::Shape(shape),
             SchGraphic::Text(text) => SchItem::Text(text),

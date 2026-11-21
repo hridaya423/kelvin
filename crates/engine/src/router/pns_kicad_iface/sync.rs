@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_kicad_iface.cpp (SyncWorld, syncPad, syncTrack, syncArc, syncVia, syncZone,
-// syncTextItem and syncGraphicalItem).
+// syncTextItem, syncDimension, syncBarcode and syncGraphicalItem).
 
 use crate::geom::seg::Seg;
 use crate::geom::shape::{ErrorLoc, Shape};
@@ -9,6 +9,9 @@ use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::trigo::rotate_point;
 use crate::geom::V2;
 use crate::kiid::Kiid;
+use crate::pcb::barcode::Barcode;
+use crate::pcb::dimension::Dimension;
+use crate::pcb::dimension_geom::dimension_to_polygon;
 use crate::pcb::drc::cache::max_clearance_value;
 use crate::pcb::drc::geometry::zone_outline_poly_set;
 use crate::pcb::drc::item_props::clearance_overrides;
@@ -24,8 +27,10 @@ use crate::pcb::shape::Shape as PcbShape;
 use crate::pcb::shape_geom::geom_angle;
 use crate::pcb::text::{FieldId, Text};
 use crate::pcb::text_polygons::text_to_polygon;
+use crate::pcb::table::Table;
 use crate::pcb::track::{BoardTrack, Track, Via as PcbVia, ViaType as PcbViaType};
 use crate::pcb::zone::Zone;
+use crate::pcb::zone_fill::items::table_to_polygon;
 
 use super::super::pns_arc::Arc;
 use super::super::pns_hole::Hole;
@@ -309,6 +314,20 @@ impl KicadIface<'_> {
 
         let mut buffer = ShapePolySet::new();
         text_to_polygon(self.board, footprint, text, &mut buffer, 0, self.design_settings().max_error, ErrorLoc::Outside);
+        self.add_first_outline(world, node, buffer, layer, uuid)
+    }
+
+    fn sync_table(&self, world: &mut World<'_>, node: NodeId, table: &Table) -> bool {
+        if !table.layer.is_copper() {
+            return false;
+        }
+
+        let mut buffer = ShapePolySet::new();
+        table_to_polygon(table, &mut buffer, 0, self.design_settings().max_error, ErrorLoc::Outside);
+        self.add_first_outline(world, node, buffer, table.layer, table.uuid)
+    }
+
+    fn add_first_outline(&self, world: &mut World<'_>, node: NodeId, mut buffer: ShapePolySet, layer: PcbLayerId, uuid: Kiid) -> bool {
         buffer.simplify();
 
         if buffer.outline_count() == 0 {
@@ -322,6 +341,62 @@ impl KicadIface<'_> {
         solid.set_shape(Shape::Simple(simple_from_outline(&buffer, 0)));
         solid.base.routable = false;
         world.add_solid(node, solid);
+        true
+    }
+
+    fn add_outlines(&self, world: &mut World<'_>, node: NodeId, buffer: &ShapePolySet, layer: PcbLayerId, uuid: Kiid) {
+        for outline in 0..buffer.outline_count() {
+            let mut solid = Solid::default();
+            solid.base.set_layer(self.pns_layer(layer));
+            solid.base.net = crate::router::pns_item::NetHandle::NULL;
+            solid.base.set_parent(Some(self.parent_ref(uuid, BoardItemKind::Other, layer, None)));
+            solid.set_shape(Shape::Simple(simple_from_outline(buffer, outline)));
+            solid.base.routable = false;
+            world.add_solid(node, solid);
+        }
+    }
+
+    fn sync_dimension(&self, world: &mut World<'_>, node: NodeId, footprint: Option<&Footprint>, dimension: &Dimension, uuid: Kiid) -> bool {
+        let layer = dimension.text.layer;
+        if !layer.is_copper() {
+            return false;
+        }
+
+        let max_error = self.design_settings().max_error;
+        let mut corners = ShapePolySet::new();
+        dimension_to_polygon(self.board, footprint, dimension, &mut corners, 0, max_error, ErrorLoc::Outside);
+        corners.simplify();
+
+        if corners.outline_count() > 0 {
+            self.add_outlines(world, node, &corners, layer, uuid);
+        }
+
+        if dimension.text.base.visible && !dimension.text.base.text.is_empty() {
+            let mut text = ShapePolySet::new();
+            text_to_polygon(self.board, footprint, &dimension.text, &mut text, 0, max_error, ErrorLoc::Outside);
+            text.simplify();
+
+            if text.outline_count() > 0 {
+                self.add_outlines(world, node, &text, layer, uuid);
+            }
+        }
+
+        corners.outline_count() > 0 || !dimension.text.base.text.is_empty()
+    }
+
+    fn sync_barcode(&self, world: &mut World<'_>, node: NodeId, footprint: Option<&Footprint>, barcode: &Barcode) -> bool {
+        if !barcode.layer.is_copper() {
+            return false;
+        }
+
+        let mut corners = ShapePolySet::new();
+        barcode.bounding_hull(&barcode.assemble(self.board, footprint), &mut corners, barcode.layer, 0);
+
+        if corners.outline_count() == 0 {
+            return false;
+        }
+
+        self.add_outlines(world, node, &corners, barcode.layer, barcode.uuid);
         true
     }
 
@@ -405,7 +480,16 @@ impl KicadIface<'_> {
             Drawing::Text(text) => {
                 self.sync_text_item(world, node, footprint, text, text.uuid, true);
             }
-            Drawing::Dimension(_) | Drawing::Table(_) | Drawing::Barcode(_) | Drawing::Target(_) | Drawing::ReferenceImage(_) => {}
+            Drawing::Table(table) => {
+                self.sync_table(world, node, table);
+            }
+            Drawing::Barcode(barcode) => {
+                self.sync_barcode(world, node, footprint, barcode);
+            }
+            Drawing::Dimension(dimension) => {
+                self.sync_dimension(world, node, footprint, dimension, drawing.uuid());
+            }
+            Drawing::Target(_) | Drawing::ReferenceImage(_) => {}
         }
     }
 

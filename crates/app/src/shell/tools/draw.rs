@@ -257,8 +257,13 @@ pub fn selected_zone(s: &State) -> Option<Kiid> {
     board.zones.iter().any(|zone| zone.uuid == id && zone.teardrop_type == TeardropType::None).then_some(id)
 }
 
+fn footprint_kind(kind: Kind) -> bool {
+    matches!(kind, Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::Polygon)
+}
+
 pub fn start(s: &mut State, kind: Kind) {
-    if s.ui.view != View::Board || s.engine.is_none() {
+    let footprint = s.ui.view == View::Footprint && s.footprint_editor.open.is_some() && footprint_kind(kind);
+    if !(s.ui.view == View::Board || footprint) || s.engine.is_none() {
         return;
     }
     if let Some(d) = draw(s) {
@@ -298,7 +303,8 @@ pub(super) fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
     let row = s.doc.layer(s.doc.active_layer)?;
     let base = || line_thickness(s.engine.as_ref().and_then(|e| e.project.as_ref()), PcbLayerId(i32::from(row.id.0)));
     let width = d.width.filter(|(id, _)| *id == row.id).map_or_else(base, |(_, width)| width);
-    Some((row.name.clone(), width))
+    let name = if s.ui.view == View::Footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() };
+    Some((name, width))
 }
 
 fn constrained(d: &Draw, at: V2, mods: Mods) -> V2 {
@@ -663,6 +669,9 @@ fn commit(s: &mut State, mut args: Value) {
     if !matches!(kind, Kind::ZoneCutout | Kind::ZoneSimilar) {
         args["layer"] = json!(name);
     }
+    if s.ui.view == View::Footprint {
+        args["document"] = json!(s.footprint_editor.open);
+    }
     if overridden {
         args["width"] = json!(width);
     }
@@ -732,7 +741,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawBarcode => Kind::Barcode,
         Action::DrawReferenceImage => Kind::ReferenceImage,
         Action::DrawTextBox => Kind::TextBox,
-        Action::ImportGraphics => return draw_import::open_dialog(s),
+        Action::ImportGraphics => return (s.ui.view == View::Board || s.ui.view == View::Footprint) && draw_import::open_dialog(s),
         _ => return tool_action(s, a),
     };
     start(s, kind);
@@ -957,7 +966,9 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
 }
 
 pub fn scene(s: &mut State, kind: Kind, state: &str) {
-    s.ui.view = View::Board;
+    if s.ui.view != View::Footprint {
+        s.ui.view = View::Board;
+    }
     let scene_layer = if matches!(kind, Kind::Zone | Kind::RuleArea) { "top_layer" } else { "F.Silkscreen" };
     if let Some(row) = s.doc.layers.iter().find(|l| l.name == scene_layer) {
         s.doc.active_layer = row.id;
@@ -970,8 +981,9 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
         d.source = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid));
         s.set_selection(d.source.into_iter().collect());
     }
-    let centre = s.canvases[super::super::BOARD].center;
-    let at = |x: f64, y: f64| V2::new((centre[0] + x * 1e6) as i32, (centre[1] + y * 1e6) as i32);
+    let centre = s.canvases[s.ui.view.canvas()].center;
+    let unit = if s.ui.view == View::Footprint { 2e5 } else { 1e6 };
+    let at = |x: f64, y: f64| V2::new((centre[0] + x * unit) as i32, (centre[1] + y * unit) as i32);
     match (state, kind) {
         ("idle", _) => {}
         ("settings", _) => d.points = vec![at(-14.0, -6.0)],

@@ -34,7 +34,8 @@ fn glyph(action: Action) -> &'static Icon {
 }
 
 pub fn strip(s: &State) -> Option<El> {
-    if s.ui.view != View::Board || s.engine.as_ref().is_none_or(|engine| engine.design().board.is_none()) {
+    let footprint = s.ui.view == View::Footprint && s.footprint_editor.open.is_some();
+    if !footprint && (s.ui.view != View::Board || s.engine.as_ref().is_none_or(|engine| engine.design().board.is_none())) {
         return None;
     }
     let c = &s.theme.c;
@@ -53,7 +54,8 @@ pub fn strip(s: &State) -> Option<El> {
             .on_press(move |s: &mut State| s.run(action))
     };
     let mut items = vec![select];
-    for (i, group) in GROUPS.iter().enumerate() {
+    let groups = if footprint { &GROUPS[1..2] } else { &GROUPS[..] };
+    for (i, group) in groups.iter().enumerate() {
         items.push(el().key(format!("board-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge));
         items.extend(group.iter().map(|&action| button(action)));
     }

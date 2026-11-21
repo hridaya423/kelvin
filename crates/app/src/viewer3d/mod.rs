@@ -85,6 +85,7 @@ pub struct Viewer3d {
     pub hover: rune::LiveText,
     hovered: Option<BoardItemRef>,
     export: Option<export::Request>,
+    pub scene_aim: Option<bool>,
 }
 
 impl Default for Viewer3d {
@@ -109,6 +110,7 @@ impl Default for Viewer3d {
             hover: rune::LiveText::new(""),
             hovered: None,
             export: None,
+            scene_aim: None,
         }
     }
 }
@@ -239,6 +241,27 @@ impl Viewer3d {
         footprints.filter(|(index, footprint)| selected.contains(&footprint.uuid) || rollover == Some(*index)).map(|(index, _)| index).collect()
     }
 
+    fn aim_at_model(&mut self) -> bool {
+        let [width, height] = self.camera.window_size;
+        let centre = [width / 2, height / 2];
+        let mut nearest: Option<(i64, [i32; 2])> = None;
+        for row in 1..30 {
+            for column in 1..40 {
+                let at = [width * column / 40, height * row / 30];
+                self.camera.set_cur_mouse_position(at);
+                if matches!(self.item_under_pointer(), Some(BoardItemRef::Footprint(_))) {
+                    let distance = i64::from(at[0] - centre[0]).pow(2) + i64::from(at[1] - centre[1]).pow(2);
+                    if nearest.is_none_or(|(best, _)| distance < best) {
+                        nearest = Some((distance, at));
+                    }
+                }
+            }
+        }
+        let Some((_, at)) = nearest else { return false };
+        self.camera.set_cur_mouse_position(at);
+        true
+    }
+
     fn item_under_pointer(&self) -> Option<BoardItemRef> {
         let built = self.built.as_ref()?;
         let (origin, direction) = self.camera.make_ray_at_current_mouse_position()?;
@@ -306,6 +329,24 @@ impl State {
         viewer.stale = false;
         viewer.failed = None;
         viewer.running = Some(Running { result, stage });
+    }
+
+    pub fn take_3d_scene_aim(&mut self) -> bool {
+        let viewer = &self.viewer3d;
+        let Some(click) = viewer.scene_aim else { return false };
+        if viewer.built.is_none() || viewer.camera.window_size[0] <= 0 || viewer.cfg.render_engine != 0 {
+            return false;
+        }
+        self.viewer3d.scene_aim = None;
+        if self.viewer3d.aim_at_model() {
+            self.hover_3d();
+            if click {
+                self.pick_3d();
+                self.viewer3d.camera.set_cur_mouse_position([1, 1]);
+                self.hover_3d();
+            }
+        }
+        true
     }
 
     pub fn hover_3d(&mut self) {

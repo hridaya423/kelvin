@@ -6,6 +6,11 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 61 verdict
+
+- Merged `dev` cbdaed5d. Git again joined appended tests in `dialog_tests.rs` and wrote conflict markers into `docs/parity.md`; I took dev's `dialog_tests.rs`, added my Track & Via test to its end, and regenerated `docs/parity.md` with `cargo xtask parity 2026-11-21`. Dev's `Fp lib table` row said `partial` again (the merge of my older tag); I kept `done` (round 60 confirmation).
+- `manager-tree-menu` and `manager-vcs-menu` open the menu at (820, 300), right of the name, as `manager-tree-select` does. Judged both on `C:/kelvin-build/tmp-shell/pp2`: the row `notes.txt` and its mark stand clear. `cargo test -p kelvin-app` 320 passed; `cargo xtask comments` 0 forbidden.
+
 ### 2026-11-21 round 60 verdict
 
 - Merged `dev` 916017b6. Git merged two tests that both ended `dialog_tests.rs` into one broken function without a conflict marker (the build caught it, `cargo test -p kelvin-app` 303 passed after the repair); the ledger conflict in the Fp lib table row took dev's `done` text.

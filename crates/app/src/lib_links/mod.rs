@@ -87,7 +87,8 @@ impl State {
                 fixed += 1;
             }
         }
-        let message = if fixed < orphans { format!("{fixed} link(s) mapped, {} not found", orphans - fixed) } else { format!("All {fixed} link(s) resolved") };
+        let links_of = |n: usize| if n == 1 { "1 link".to_owned() } else { format!("{n} links") };
+        let message = if fixed < orphans { format!("{} mapped, {} not found", links_of(fixed), orphans - fixed) } else { format!("{} resolved", links_of(fixed)) };
         links.status = Some((message, false));
     }
 

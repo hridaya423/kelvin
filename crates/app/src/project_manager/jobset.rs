@@ -10,7 +10,7 @@ use serde_json::{Number, Value};
 use rune_kit::glyphs;
 
 use super::new::button;
-use super::{Pane, jobs};
+use super::{Pane, Prompt, jobs};
 use crate::shell::State;
 use crate::shell::chrome::face;
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -64,6 +64,29 @@ impl Editor {
 }
 
 pub fn open(s: &mut State, path: &Path) {
+    if let Some(editor) = s.manager.editor.as_ref() {
+        if editor.path == path {
+            s.manager.pane = Pane::Jobset;
+            return;
+        }
+        if editor.dirty() {
+            s.manager.prompt = Some(Prompt::UnsavedJobset { file: file_name(&editor.path), next: path.to_path_buf() });
+            return;
+        }
+    }
+    load(s, path);
+}
+
+pub fn open_after_unsaved(s: &mut State, save_first: bool) {
+    let Some(Prompt::UnsavedJobset { next, .. }) = s.manager.prompt.take() else { return };
+    if save_first && !save(s) {
+        s.manager.pane = Pane::Jobset;
+        return;
+    }
+    load(s, &next);
+}
+
+fn load(s: &mut State, path: &Path) {
     let loaded = std::fs::read_to_string(path).map_err(|error| error.to_string()).and_then(|text| Jobset::parse(&text).map(|jobset| (text, jobset)).map_err(|error| error.to_string()));
     match loaded {
         Ok((_, jobset)) => {
@@ -401,6 +424,15 @@ pub fn scene(s: &mut State) {
     let only = jobs.iter().filter(|entry| entry.job_type != "pcb_drc").map(|entry| entry.id.clone()).collect();
     let destinations = vec![JobsetDestination { id: Kiid::random().to_string(), destination_type: DestinationType::Folder, description: "Fab package".to_owned(), only, output_path: "fab".to_owned() }];
     let _ = std::fs::write(&path, Jobset::new(jobs, destinations).to_text());
+    s.manager.editor = None;
     open(s, &path);
     select(s, 1);
+}
+
+pub fn scene_unsaved(s: &mut State) {
+    scene(s);
+    add(s, "pcb_drc");
+    let other = s.manager.editor.as_ref().map(|editor| editor.path.with_file_name("assembly.kicad_jobset")).expect("the jobset is open");
+    let _ = std::fs::write(&other, Jobset::new(Vec::new(), Vec::new()).to_text());
+    open(s, &other);
 }

@@ -2257,6 +2257,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         crate::setup::scene_field_names_space(s);
     }),
     ("manager", |s| crate::project_manager::scene(s, "manager")),
+    ("manager-jobset-unsaved", |s| crate::project_manager::scene(s, "jobset-unsaved")),
     ("manager-files", |s| crate::project_manager::scene(s, "files")),
     ("manager-tree-menu", |s| crate::project_manager::scene(s, "tree-menu")),
     ("manager-tree-rename", |s| crate::project_manager::scene(s, "tree-rename")),
@@ -2618,6 +2619,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pcm-pending", crate::pcm_dialog::scenes::pending),
     ("pcm-progress", crate::pcm_dialog::scenes::progress),
     ("pcm-progress-failed", crate::pcm_dialog::scenes::progress_failed),
+    ("pcm-progress-download", crate::pcm_dialog::scenes::progress_download),
     ("pcm-repositories", crate::pcm_dialog::scenes::repositories),
     ("destination-folder", crate::destination_dialog::scenes::folder),
     ("destination-archive", crate::destination_dialog::scenes::archive),

@@ -238,7 +238,7 @@ pub struct Ui {
     pub hover: Option<(List, usize)>,
     pub layer_colors: LayerPalette,
     pub user_theme: Option<layers_panel::colors::Theme>,
-    pub layer_picker: Option<inspector::color::Picker>,
+    pub layer_picker: Option<Box<inspector::color::Picker>>,
     pub selected_violation: Option<u32>,
     pub toasts: Vec<Toast>,
     pub next_toast: u64,

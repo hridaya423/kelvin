@@ -93,6 +93,8 @@ mod layer_presets_tests;
 #[cfg(test)]
 mod net_highlight_tests;
 #[cfg(test)]
+mod layer_view_tests;
+#[cfg(test)]
 mod net_color_tests;
 #[cfg(test)]
 mod net_inspector_tests;
@@ -126,6 +128,9 @@ mod design_blocks;
 mod board_strip;
 mod board_display;
 mod sheet_pin;
+mod sheet_sync;
+#[cfg(test)]
+mod sheet_sync_tests;
 mod sheet_strip;
 mod sheets;
 mod stage;
@@ -308,6 +313,7 @@ pub struct State {
     pub chooser: Option<chooser::Chooser>,
     pub design_blocks: Option<Box<design_blocks::Panel>>,
     pub sheet_pin: Option<sheet_pin::Prompt>,
+    pub sheet_sync: Option<sheet_sync::Dialog>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: Box<viewer3d::Viewer3d>,
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
@@ -499,6 +505,7 @@ impl State {
             chooser: None,
             design_blocks: None,
             sheet_pin: None,
+            sheet_sync: None,
             ds: None,
             viewer3d: Box::default(),
             rule_editor: None,
@@ -1118,6 +1125,8 @@ impl State {
             Action::ExportFootprint if self.ui.view == View::Footprint => self.footprint_editor.export_requested = true,
             Action::InsertFootprint if self.ui.view == View::Footprint => self.save_footprint_to_board(true),
             Action::ImportSheetGraphics => self.open_sheet_import(),
+            Action::SyncSheetPins => sheet_sync::open_selected(self),
+            Action::SyncAllSheetsPins => sheet_sync::open_all(self),
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
             Action::EditLibSymbol => self.edit_library_symbol(),
@@ -1724,6 +1733,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(chooser::view(s, window_h))
         .children(sheet_pin::view(s, window_h))
+        .children(sheet_sync::view(s, window_h))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| !simulator_over))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
@@ -2537,6 +2547,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-drag", tools::drag_scene),
     ("sheet-tool-drop", tools::drop_scene),
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
+    ("sheet-sync", sheet_sync::scene),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),

@@ -31,6 +31,7 @@ mod library;
 mod project;
 mod fab;
 mod fab_export;
+mod gerber_export;
 mod import_cadstar_sch;
 mod import_pads_sch;
 mod import_project_sch;
@@ -164,6 +165,7 @@ fn run() -> ExitCode {
         ["plot-compare", rest @ ..] => plot::compare(rest),
         ["sym-compare", rest @ ..] => plot::sym_compare(rest),
         ["plot-order", rest @ ..] => plot_order::run(rest),
+        ["gerber-export-roundtrip", rest @ ..] if rest.len() <= 1 => gerber_export::run_gate(rest.first().copied()),
         ["variants", rest @ ..] if rest.len() <= 1 => variants::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["erc-compare", rest @ ..] => erc::compare(rest),

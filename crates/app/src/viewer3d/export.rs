@@ -114,6 +114,42 @@ impl State {
 mod tests {
     use super::*;
 
+    fn toast_detail(s: &State, title: &str) -> String {
+        s.ui.toasts.iter().find(|toast| toast.title == title).map(|toast| toast.detail.clone()).unwrap_or_else(|| panic!("no toast `{title}`"))
+    }
+
+    #[test]
+    fn the_export_commands_ask_for_the_dialog_and_for_the_clipboard_and_a_view_that_is_not_built_has_nothing_to_capture() {
+        use crate::shell::keymap::Action;
+        let mut s = State::blank();
+        assert!(s.run_3d(Action::V3dExportImage));
+        assert!(s.viewer3d.export == Some(Request::Dialog), "Export Image opens the size dialog first");
+        assert!(s.run_3d(Action::V3dCopyToClipboard));
+        assert!(s.viewer3d.export == Some(Request::Clipboard), "Copy to clipboard takes the picture at the size of the view");
+        assert_eq!(s.capture_3d(None).err(), Some("There is no 3D view to capture."));
+        assert_eq!(s.capture_3d(Some([64, 32])).err(), Some("There is no 3D view to capture."));
+    }
+
+    #[test]
+    fn a_saved_picture_is_a_png_or_a_jpeg_by_its_extension_gets_png_when_it_has_none_and_a_failed_write_says_so() {
+        let directory = std::env::temp_dir().join(format!("kelvin-3d-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let rgba: Vec<u8> = (0..4 * 4 * 4).map(|i| (i * 7) as u8).collect();
+        let mut s = State::blank();
+        s.save_3d_image(directory.join("view.png"), &rgba, [4, 4]);
+        s.save_3d_image(directory.join("view.JPG"), &rgba, [4, 4]);
+        s.save_3d_image(directory.join("plain"), &rgba, [4, 4]);
+        let png = [0x89, b'P', b'N', b'G'];
+        assert_eq!(std::fs::read(directory.join("view.png")).unwrap()[..4], png);
+        assert_eq!(std::fs::read(directory.join("view.JPG")).unwrap()[..2], [0xFF, 0xD8]);
+        assert_eq!(std::fs::read(directory.join("plain.png")).unwrap()[..4], png, "a name without an extension gets .png");
+        assert!(s.ui.toasts.iter().any(|toast| toast.title == "3D image saved"));
+        s.save_3d_image(directory.join("missing/view.png"), &rgba, [4, 4]);
+        assert!(toast_detail(&s, "3D image not saved").starts_with("Can't save file:"));
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
     #[test]
     fn the_extension_picks_the_format_and_png_is_the_default() {
         assert!(matches!(format_of(std::path::Path::new("a.JPG")), Format::Jpeg));

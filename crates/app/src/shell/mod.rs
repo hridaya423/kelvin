@@ -92,6 +92,8 @@ mod net_navigator_tests;
 #[cfg(test)]
 mod sch_highlight_tests;
 #[cfg(test)]
+mod sheet_zoom_tests;
+#[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
@@ -633,6 +635,20 @@ impl State {
         pcb.set_zoom(&mut canvas.scene, board, canvas.points_per_nm)
     }
 
+    fn repaint_sheet_detail(&mut self) -> bool {
+        if self.ui.view != View::Schematic || self.ghost() {
+            return false;
+        }
+        let Some(sheets) = self.sheets.as_ref() else { return false };
+        let zoom = self.canvases[SHEET].points_per_nm;
+        let stale = sheets.zoom <= 0.0 || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
+        if !stale || !self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).is_some_and(|schematic| sheets.zoom_dependent(schematic)) {
+            return false;
+        }
+        self.rebuild_sheet();
+        true
+    }
+
     pub fn board_drawn(&self) -> bool {
         self.canvases[BOARD].scene.layer_count() > 0
     }
@@ -749,6 +765,7 @@ impl State {
         if engine.design().schematic.is_none() {
             return;
         }
+        sheets.zoom = self.canvases[SHEET].points_per_nm;
         self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
         self.emphasize();
     }
@@ -1496,7 +1513,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
-    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail();
+    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
         (Some(session), Some(last)) => {

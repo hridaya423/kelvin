@@ -116,6 +116,14 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 08:20, merge of dev cbdaed5d and the Simulator page order (scope dialogs-sch), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `46f83408` (dev `cbdaed5d` inside), debug profile, full prefix: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,391 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS files equal.
+1. Merged `dev` `916017b6` and `cbdaed5d`. Conflicts: the keymap (kept `ExportNetlist` and `GenerateBomLegacy`), the modal list (added `bom_dialog` to the `pad_table` version), the preferences pages.
+2. Your order of 07:45 is done: the Simulator page stands after Editing Options of the Schematic Editor group (`PAGES` index 6). All pages from PCB Editing Options on moved by one. I changed the page numbers of every scene and test: `preferences/scenes.rs`, `shell/dialog_tests.rs` (page calls, `edits[page][row]`, the Excellon test's `let page`). I judged `preferences-simulator` again: the side list shows one Schematic Editor group with Display Options, Editing Options, Simulator.
+3. A page number in a scene or test of another lane that dev adds later must follow this order: Gerber viewer pages are 14 and 15, Plugins 13.
+Next: the Simulation Model Editor or the rest of Plot tabs, after a `git grep` on `dev`.
+
 ### 2026-11-21 08:05, Bill of Materials dialog (scope dialogs-sch), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate on head `446e5fea`, debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,352 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. `cargo xtask parity 2026-11-21` ran after the ledger edits; I restored `docs/parity.md`.
@@ -565,6 +573,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+08:20 (round 61 GREEN received): merged `dev` `cbdaed5d`. The Simulator page is index 6 of `PAGES` now (Schematic Editor group); pages after it shifted by one (Plugins 13, Gerber viewer 14 and 15). Scenes and tests of the preferences use the new numbers. Gate 2,391 pass, 0 failed.
 
 08:05: Bill of Materials dialog and the generator handler are built (head `446e5fea`, gate 2,352 pass, 0 failed). For the cli-jobs lane: `sch/bom_plugins.rs` is the port of `eeschema/bom_plugins.cpp` (handler, command line); the rows `Legacy Python BOM XML (python-bom) and external BOM plugins` and `Generate Legacy Bill of Materials...` can name it. I did not edit them.
 

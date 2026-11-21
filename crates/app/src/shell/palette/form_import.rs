@@ -7,7 +7,7 @@ use kelvin_engine::pcb::item::Drawing;
 use rune::{Color, Cursor, El, col, el, row, text};
 use serde_json::{Value, json};
 
-use super::form::{DIALOG_LABEL_W, FIELD_H, Form, Input, text_field};
+use super::form::{DIALOG_LABEL_W, FIELD_H, Form, Input, Outcome, text_field};
 use super::hotkeys::button;
 use super::super::State;
 use super::super::model::{Units, length};
@@ -83,6 +83,9 @@ pub fn link_size(form: &mut Form, name: &str) {
 }
 
 pub fn measure(form: &mut Form, engine: &Engine) {
+    if form.name != "board.import_graphics" {
+        return;
+    }
     let Some(draft) = form.import.as_ref() else { return };
     let mut args = form.call().args;
     args["scale"] = json!(1.0);
@@ -142,8 +145,18 @@ fn readout(form: &Form) -> Option<String> {
 
 pub fn summary(form: &Form) -> String {
     let Some(draft) = form.import.as_ref() else { return String::new() };
-    let items = draft.shapes + draft.texts;
-    let held = if draft.texts == 0 { format!("{} {}", draft.shapes, if draft.shapes == 1 { "shape" } else { "shapes" }) } else { format!("{items} items") };
+    let sheet = form.name != "board.import_graphics";
+    let items = match &form.outcome {
+        Outcome::Preview(diff) if sheet => diff.added.len(),
+        _ => draft.shapes + draft.texts,
+    };
+    let held = if sheet {
+        format!("{items} {}", if items == 1 { "item" } else { "items" })
+    } else if draft.texts == 0 {
+        format!("{} {}", draft.shapes, if draft.shapes == 1 { "shape" } else { "shapes" })
+    } else {
+        format!("{items} items")
+    };
     let grouped = form.values().get("group").and_then(Value::as_bool).unwrap_or(false) && items >= 2;
     let unit = match form.units {
         Units::Mm => "mm",
@@ -151,6 +164,8 @@ pub fn summary(form: &Form) -> String {
     };
     let after = if form.values().get("placement").and_then(Value::as_str) == Some("position") {
         format!("They land at X {} {unit}, Y {} {unit}.", text_of(form, "x").trim(), text_of(form, "y").trim())
+    } else if sheet {
+        "They land at the last point of the pointer on the sheet.".to_owned()
     } else {
         "They follow the pointer until you click.".to_owned()
     };

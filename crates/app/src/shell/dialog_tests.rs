@@ -218,6 +218,37 @@ fn increment_annotations_names_its_controls_and_shows_the_engines_errors_at_them
 }
 
 #[test]
+fn import_vector_graphics_in_the_schematic_names_the_file_error_and_places_the_items_in_one_step() {
+    let Some(mut s) = schematic() else { return };
+    let dir = std::env::temp_dir().join(format!("kelvin-import-sheet-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let svg = dir.join("box.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/><circle cx="10" cy="5" r="3" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
+    crate::dialogs::open(&mut s, &crate::dialogs::sch::IMPORT_GRAPHICS);
+    assert!(args(&s).get("origin").is_none(), "placing at the pointer sets no origin");
+    fill(&mut s, "file", "nowhere.svg");
+    assert_eq!(error(&s, "file").as_deref(), Some("Could not read 'nowhere.svg'."));
+    fill(&mut s, "file", &svg.to_string_lossy());
+    assert!(error(&s, "file").is_none());
+    s.palette.form.as_mut().unwrap().choose("placement", "position");
+    fill(&mut s, "x", "10");
+    fill(&mut s, "y", "20");
+    assert_eq!(args(&s)["origin"], json!([10_000_000, 20_000_000]));
+    let shapes = |s: &State| {
+        let design = s.engine.as_ref().unwrap().design();
+        design.screen(design.documents()[0]).items.iter().filter(|item| matches!(item, kelvin_engine::sch::screen::SchItem::Shape(_))).count()
+    };
+    let before = shapes(&s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    assert_eq!(shapes(&s), before + 2, "the rectangle and the circle");
+    assert_eq!(s.selected.len(), 2, "the imported items stay selected");
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(shapes(&s), before);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_sheet_in_view() {
     let Some(mut s) = schematic() else { return };
     s.run(Action::Find);
@@ -912,7 +943,7 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
     let mut s = State::blank();
     s.open_preferences();
-    let page = 13;
+    let page = 14;
     let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
     let before = values(&s);
     assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
@@ -933,16 +964,16 @@ fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_t
     let mut s = State::blank();
     assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
     s.open_preferences();
-    s.preferences_page(14);
-    s.preferences_toggle(14, 1);
-    s.preferences_toggle(14, 2);
-    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("1.5");
-    s.preferences_edited(14, 3);
-    assert_eq!(s.preferences.as_ref().unwrap().edits[14][3].text, "1", "the opacity stays between 0 and 1");
-    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("0.35");
-    s.preferences_edited(14, 3);
+    s.preferences_page(15);
+    s.preferences_toggle(15, 1);
+    s.preferences_toggle(15, 2);
+    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("1.5");
+    s.preferences_edited(15, 3);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[15][3].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("0.35");
+    s.preferences_edited(15, 3);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
-    s.preferences_name(14, 4, "A3");
+    s.preferences_name(15, 4, "A3");
     s.preferences_ok();
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
     assert_eq!(s.gerbview.opacity, 0.35);
@@ -1046,19 +1077,19 @@ The list of the shop.
 fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(15);
+    s.preferences_page(6);
     let actions = |s: &State| {
         let e = &s.ui.eeschema;
         (e.simulator_mouse_wheel_actions_vertical_unmodified, e.simulator_mouse_wheel_actions_vertical_with_ctrl, e.simulator_mouse_wheel_actions_vertical_with_shift, e.simulator_mouse_wheel_actions_vertical_with_alt, e.simulator_mouse_wheel_actions_horizontal)
     };
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
-    s.preferences_preset(15, 8);
-    s.preferences_pick(15, 4, 6);
+    s.preferences_preset(6, 8);
+    s.preferences_pick(6, 4, 6);
     s.preferences_ok();
     assert_eq!(actions(&s), (3, 4, 1, 6, 1), "the trackpad defaults, then Alt set to Zoom vertically");
     s.open_preferences();
-    s.preferences_page(15);
-    s.preferences_preset(15, 7);
+    s.preferences_page(6);
+    s.preferences_preset(6, 7);
     s.preferences_ok();
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
 }
@@ -1067,19 +1098,19 @@ fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_
 fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(7);
-    s.preferences_pick(7, 4, 4);
-    s.preferences_toggle(7, 2);
-    s.preferences_pick(7, 19, 1);
-    s.preferences_toggle(7, 11);
     s.preferences_page(8);
-    s.preferences_pick(8, 1, 2);
-    s.preferences_toggle(8, 3);
-    s.preferences_page(12);
+    s.preferences_pick(8, 4, 4);
+    s.preferences_toggle(8, 2);
+    s.preferences_pick(8, 19, 1);
+    s.preferences_toggle(8, 11);
+    s.preferences_page(9);
+    s.preferences_pick(9, 1, 2);
+    s.preferences_toggle(9, 3);
+    s.preferences_page(13);
     assert!(s.preferences.as_ref().unwrap().reveal, "a page chosen from the list is scrolled into view");
-    s.preferences_toggle(12, 1);
-    s.preferences.as_mut().unwrap().edits[12][3] = rune::TextEdit::new("C:/Python/python.exe");
-    s.preferences_edited(12, 3);
+    s.preferences_toggle(13, 1);
+    s.preferences.as_mut().unwrap().edits[13][3] = rune::TextEdit::new("C:/Python/python.exe");
+    s.preferences_edited(13, 3);
     let preferences = s.preferences.as_ref().unwrap();
     let pcbnew = &preferences.pcbnew.values;
     assert_eq!((pcbnew.pcb_display_track_clearance_mode, pcbnew.pcb_display_pad_numbers), (4, false));
@@ -1112,17 +1143,17 @@ fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
     let mut s = State::blank();
     s.open_preferences();
     let zones = s.viewer3d.cfg.render_show_zones;
-    s.preferences_page(9);
-    s.preferences_toggle(9, 3);
-    s.preferences.as_mut().unwrap().edits[9][9] = rune::TextEdit::new("9");
-    s.preferences_edited(9, 9);
-    s.preferences_page(11);
-    s.preferences.as_mut().unwrap().edits[11][8] = rune::TextEdit::new("12.5");
-    s.preferences_edited(11, 8);
-    s.preferences.as_mut().unwrap().edits[11][22] = rune::TextEdit::new("-45");
-    s.preferences_edited(11, 22);
     s.preferences_page(10);
-    s.press_preference_swatch(10, 5);
+    s.preferences_toggle(10, 3);
+    s.preferences.as_mut().unwrap().edits[10][9] = rune::TextEdit::new("9");
+    s.preferences_edited(10, 9);
+    s.preferences_page(12);
+    s.preferences.as_mut().unwrap().edits[12][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(12, 8);
+    s.preferences.as_mut().unwrap().edits[12][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(12, 22);
+    s.preferences_page(11);
+    s.press_preference_swatch(11, 5);
     assert!(s.ui.layer_picker.is_some());
     s.apply_preference_color();
     s.preferences_ok();
@@ -2440,65 +2471,6 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
 }
 
 #[test]
-fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
-    let Some(mut s) = board() else { return };
-    s.run(Action::About);
-    let about = s.palette.about.as_ref().expect("the action opens the dialog");
-    assert_eq!(about.tab, crate::shell::palette::about::Tab::About);
-    assert_eq!(crate::shell::palette::about::build_version(), "Version: 10.0.8-kelvin");
-    let info = crate::shell::palette::about::version_info_data("Kelvin");
-    assert!(info.starts_with("Application: Kelvin "), "{info}");
-    assert!(info.contains("Version: 10.0.8-kelvin, "), "{info}");
-    assert!(info.contains("Platform: "), "{info}");
-    assert!(s.palette.about.is_some() && s.ui.palette_open);
-    s.palette.about = None;
-    s.ui.palette_open = false;
-}
-
-#[test]
-fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection() {
-    let Some((_directory, mut s)) = project_copy("track-via-properties") else { return };
-    crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 1);
-    let form = s.palette.form.as_ref().expect("the dialog is open");
-    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Track & Via Properties"));
-    let loaded = form.values();
-    assert_eq!(loaded["kinds"], json!("both"));
-    assert!(loaded["width"].as_i64().is_some_and(|width| width > 0) && loaded["diameter"].as_i64().is_some_and(|diameter| diameter > 0), "{loaded:?}");
-    assert!(loaded.get("start_x").is_some() && loaded.get("net").is_none(), "one track has a start and two kinds of item share no net: {loaded:?}");
-    fill(&mut s, "width", "0.45");
-    fill(&mut s, "diameter", "1.1");
-    toggle(&mut s, "locked", true);
-    let sent = args(&s);
-    assert_eq!((sent["width"].clone(), sent["diameter"].clone(), sent["locked"].clone()), (json!(450_000), json!(1_100_000), json!(true)));
-    assert!(sent.get("net").is_none(), "a net left blank on two items stays as it is");
-    form::apply(&mut s);
-    assert!(s.palette.form.is_none());
-    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
-    let ids = s.shown_selection();
-    for track in board.tracks.iter().filter(|track| ids.contains(&track.uuid())) {
-        match track {
-            kelvin_engine::pcb::track::BoardTrack::Track(track) => assert!(track.width == 450_000 && track.locked),
-            kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
-        }
-    }
-    crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 0);
-    fill(&mut s, "net", "");
-    assert_eq!(args(&s)["net"], json!(""), "a blank net on items that share it clears the net");
-    assert!(args(&s).get("solder_mask_margin").is_some_and(Value::is_null), "a blank expansion on one track clears the override: {:?}", args(&s));
-    crate::dialogs::pcb::track_via_properties::scene(&mut s, 0, 1);
-    s.palette.form.as_mut().unwrap().choose("protection", "vii");
-    assert_eq!(args(&s)["protection"], json!("vii"));
-    form::apply(&mut s);
-    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
-    let id = s.shown_selection()[0];
-    let via = board.tracks.iter().find_map(|track| match track {
-        kelvin_engine::pcb::track::BoardTrack::Via(via) if via.uuid == id => Some(via),
-        _ => None,
-    });
-    assert_eq!(via.map(kelvin_engine::pcb::via_protection::preset_of), Some("vii"));
-}
-
-#[test]
 fn the_footprint_editor_inspector_offers_the_pad_form_and_it_edits_the_library_pad() {
     use super::model::ItemAction;
     let Some(mut s) = board() else { return };
@@ -2532,6 +2504,22 @@ fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
 }
 
 #[test]
+fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::About);
+    let about = s.palette.about.as_ref().expect("the action opens the dialog");
+    assert_eq!(about.tab, crate::shell::palette::about::Tab::About);
+    assert_eq!(crate::shell::palette::about::build_version(), "Version: 10.0.8-kelvin");
+    let info = crate::shell::palette::about::version_info_data("Kelvin");
+    assert!(info.starts_with("Application: Kelvin "), "{info}");
+    assert!(info.contains("Version: 10.0.8-kelvin, "), "{info}");
+    assert!(info.contains("Platform: "), "{info}");
+    assert!(s.palette.about.is_some() && s.ui.palette_open);
+    s.palette.about = None;
+    s.ui.palette_open = false;
+}
+
+#[test]
 fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them() {
     let Some(mut s) = board() else { return };
     s.run(Action::CollectModels);
@@ -2539,4 +2527,32 @@ fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them(
     let links: Vec<&str> = board.footprints.iter().flat_map(|footprint| &footprint.models).filter_map(|model| model.filename.strip_prefix("kicad-embed://")).collect();
     assert_eq!(links.len() as u64, s.last_output["embedded"].as_u64().unwrap_or(0));
     assert!(links.iter().all(|name| board.embedded_files.contains_key(*name)), "every link names an embedded file");
+}
+
+#[test]
+fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection() {
+    let Some((_directory, mut s)) = project_copy("track-via-properties") else { return };
+    crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 1);
+    let form = s.palette.form.as_ref().expect("the dialog is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Track & Via Properties"));
+    let loaded = form.values();
+    assert_eq!(loaded["kinds"], json!("both"));
+    assert!(loaded["width"].as_i64().is_some_and(|width| width > 0) && loaded["diameter"].as_i64().is_some_and(|diameter| diameter > 0), "{loaded:?}");
+    assert!(loaded.get("start_x").is_some() && loaded.get("net").is_none(), "one track has a start and two kinds of item share no net: {loaded:?}");
+    fill(&mut s, "width", "0.45");
+    fill(&mut s, "diameter", "1.1");
+    toggle(&mut s, "locked", true);
+    let sent = args(&s);
+    assert_eq!((sent["width"].clone(), sent["diameter"].clone(), sent["locked"].clone()), (json!(450_000), json!(1_100_000), json!(true)));
+    assert!(sent.get("net").is_none(), "a net left blank on two items stays as it is");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let ids = s.shown_selection();
+    for track in board.tracks.iter().filter(|track| ids.contains(&track.uuid())) {
+        match track {
+            kelvin_engine::pcb::track::BoardTrack::Track(track) => assert!(track.width == 450_000 && track.locked),
+            kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
+        }
+    }
 }

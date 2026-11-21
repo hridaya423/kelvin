@@ -316,15 +316,30 @@ pub fn settings_scene(s: &mut State, mode: &str) {
     crate::shell::palette::form::check(s);
 }
 
-pub fn settings_settled(s: &mut State, settings: Value) {
+pub fn pair_dimensions_scene(s: &mut State) {
+    s.ui.view = super::super::View::Board;
+    open_pair_dimensions(s);
+}
+
+pub fn settings_settled(s: &mut State, command: &str, settings: Value) {
     if let Some(mode) = settings["mode"].as_str() {
         s.tools.router_mode = Mode::of_name(mode);
     }
     if route(s).is_some_and(|r| r.routing) {
-        step(s, "route.set_settings", settings);
-    } else if let Some(Err(error)) = s.engine.as_mut().map(|engine| engine.route_step("route.set_settings", &settings)) {
+        step(s, command, settings);
+    } else if let Some(Err(error)) = s.engine.as_mut().map(|engine| engine.route_step(command, &settings)) {
         s.toast("Router settings", error.to_string(), false);
     }
+}
+
+pub fn open_pair_dimensions(s: &mut State) {
+    let Some(sizes) = s.engine.as_ref().map(|engine| engine.route_sizes().custom_diff_pair) else { return };
+    let creating = Creating { command: "route.set_sizes", base: crate::dialogs::pcb::pair_dimensions_base(), layer: PcbLayerId(0), net: 0, flat: true };
+    crate::dialogs::open_new(s, &crate::dialogs::pcb::PAIR_DIMENSIONS, creating);
+    if let Some(form) = s.palette.form.as_mut() {
+        crate::dialogs::pcb::fill_pair_dimensions(form, sizes.width, sizes.gap, sizes.via_gap);
+    }
+    crate::shell::palette::form::check(s);
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {
@@ -346,6 +361,10 @@ pub fn action(s: &mut State, a: Action) -> bool {
         }
         Action::RouteSettings => {
             open_settings(s);
+            return true;
+        }
+        Action::RoutePairDimensions => {
+            open_pair_dimensions(s);
             return true;
         }
         Action::RoutePlaceVia if !routing => {
@@ -651,6 +670,29 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn the_pair_dimensions_dialog_sets_the_custom_pair_of_the_router() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        pair_dimensions_scene(&mut s);
+        let form = s.palette.form.as_mut().expect("the dialog opens");
+        form.fill_length("width", 150_000);
+        form.fill_length("gap", 220_000);
+        form.toggle("via_gap_same", false);
+        form.fill_length("via_gap", 300_000);
+        crate::shell::palette::form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "OK closes the dialog");
+        let pair = s.engine.as_ref().unwrap().route_sizes().custom_diff_pair;
+        assert_eq!((pair.width, pair.gap, pair.via_gap), (150_000, 220_000, 300_000));
+        open_pair_dimensions(&mut s);
+        let values = s.palette.form.as_ref().unwrap().values();
+        assert_eq!(values.get("gap").and_then(Value::as_i64), Some(220_000), "the dialog opens with the current pair");
+    }
 
     #[test]
     fn the_pair_action_starts_a_route_whose_head_is_two_tracks() {

@@ -123,6 +123,31 @@ impl State {
         self.open_library_symbol_at(lib_id, unit, body_style, true);
     }
 
+    pub fn export_symbol_view(&mut self) {
+        let Some(open) = self.symbol_editor.open.clone() else {
+            self.toast("Export View as PNG", "No symbol to export", false);
+            return;
+        };
+        let name = open.split_once(':').map_or(open.as_str(), |(_, name)| name).replace(['/', '\\'], "_");
+        let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+        self.export_symbol_view_to(&dir.join(format!("{name}.png")));
+    }
+
+    pub fn export_symbol_view_to(&mut self, path: &std::path::Path) {
+        let canvas = &self.canvases[SYMBOL];
+        let viewport = canvas.viewport();
+        let size = (viewport[0].round() as u32, viewport[1].round() as u32);
+        if size.0 == 0 || size.1 == 0 {
+            self.toast("Export View as PNG", "The view has no size yet.", false);
+            return;
+        }
+        let png = kelvin_render::render_png(&canvas.scene, &canvas.camera(1.0), size);
+        match std::fs::write(path, png) {
+            Ok(()) => self.toast("Export View as PNG", format!("The view is saved as {}.", path.display()), false),
+            Err(error) => self.toast("Export View as PNG", format!("Can't save file '{}': {error}", path.display()), false),
+        }
+    }
+
     pub fn selected_library_symbol(&self) -> Option<(String, i32, i32)> {
         let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
         schematic.screens.iter().flat_map(|loaded| &loaded.screen.items).find_map(|item| match item {
@@ -448,9 +473,13 @@ impl State {
         }).max().map_or(1, |largest| largest + 1).to_string();
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
         let appearance = &self.ui.eeschema;
+        let symbol_prefs = &self.ui.symbol_editor;
         let electrical_types = !self.symbol_editor.hide_electrical_types;
         let shown = symbol_editor_scene(&symbol, unit, body_style, |render| {
             render.apply_appearance(appearance);
+            render.show_hidden_pins = symbol_prefs.show_hidden_lib_pins;
+            render.show_hidden_fields = symbol_prefs.show_hidden_lib_fields;
+            render.show_pin_alt_icons = symbol_prefs.show_pin_alt_icons;
             render.show_pins_electrical_type = electrical_types;
             render.layer_colors = colors.into_iter().collect();
         });
@@ -552,6 +581,10 @@ pub fn scene(s: &mut State, name: &str) {
         "derived" => {
             s.open_library_symbol("74xx:7400".into(), true);
             s.run(super::keymap::Action::PlacePin);
+        }
+        "export-view" => {
+            s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+            s.export_symbol_view_to(std::path::Path::new("C:/kelvin-build/tmp-schematic/export-view.png"));
         }
         "many-pins" => s.open_library_symbol("FPGA_Xilinx_Virtex7:XC7VX1140T-FLG1930".into(), true),
         _ => {}

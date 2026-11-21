@@ -13,15 +13,15 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1485 | 3178 | 67.7 % | 78.1 % | 76.8 % |
-| app | 818 | 1966 | 33.0 % | 51.4 % | 34.5 % |
-| **both** | 2303 | 5144 | 54.4 % | 67.9 % | 61.8 % |
+| engine | 1485 | 3178 | 68.0 % | 78.5 % | 77.1 % |
+| app | 818 | 1966 | 33.1 % | 51.8 % | 34.8 % |
+| **both** | 2303 | 5144 | 54.7 % | 68.3 % | 62.1 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 61.9 % | 81.0 % | 61.9 % |
-| Actions: PCB editor and footprint editor | 357 | 594 | 41.8 % | 52.6 % | 37.8 % |
-| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 62.1 % | 75.8 % | 65.0 % |
+| Actions: PCB editor and footprint editor | 357 | 594 | 41.9 % | 52.7 % | 38.1 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 62.4 % | 76.2 % | 65.5 % |
 | Actions: shared framework | 189 | 218 | 16.5 % | 24.3 % | 15.9 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 79.1 % | 84.3 % | 77.4 % |
 | Design rule checks | 186 | 275 | 89.1 % | 94.5 % | 88.7 % |
@@ -29,8 +29,8 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 | File formats, importers, exporters, plotters, netlists | 96 | 694 | 60.5 % | 77.7 % | 59.4 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 99.4 % | 99.7 % | 99.4 % |
-| Dialogs and panels | 258 | 763 | 25.7 % | 43.8 % | 27.5 % |
-| Other programs and services | 190 | 637 | 41.3 % | 58.2 % | 62.6 % |
+| Dialogs and panels | 258 | 763 | 26.1 % | 44.6 % | 28.7 % |
+| Other programs and services | 190 | 637 | 42.7 % | 59.6 % | 63.7 % |
 | Core libraries and engines | 137 | 653 | 47.9 % | 70.1 % | 65.7 % |
 <!-- weighted:end -->
 

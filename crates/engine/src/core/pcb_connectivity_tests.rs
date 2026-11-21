@@ -22,6 +22,10 @@ fn edges(data: &ConnectivityData) -> Vec<Edge> {
 }
 
 pub(super) fn corpus_board(relative: &str) -> Engine {
+    corpus_board_with(relative, &[])
+}
+
+pub(super) fn corpus_board_with(relative: &str, companions: &[(&str, &str)]) -> Engine {
     static COPIES: AtomicUsize = AtomicUsize::new(0);
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
     let source = Path::new(&reference).join("kicad").join(relative);
@@ -30,6 +34,9 @@ pub(super) fn corpus_board(relative: &str) -> Engine {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join(source.file_name().unwrap());
     std::fs::copy(&source, &file).unwrap();
+    for (extension, text) in companions {
+        std::fs::write(file.with_extension(extension), text).unwrap();
+    }
     Engine::open(&file).unwrap()
 }
 

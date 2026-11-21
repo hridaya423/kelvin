@@ -6,6 +6,24 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 48 verdict
+
+- Merged `dev` 50c6f507 (one conflict in `DIALOGS`: dev still had `FIND`; the list has `IMPORT_NETLIST` and no `FIND`, 33 entries).
+- Get and Move Footprint: the `None` chip is gone. `Picker::References` takes no label, and a picker shows its none chip only when its label is not empty (`Field::has_picker`). Snapshot `D:/kelvin/snaps/r48/get-footprint.png`.
+- Preferences caret: my round 46 answer was "Rune default"; the orchestrator is right that the picture shows the caret on the first letter of the placeholder (`D:/kelvin/snaps/r48/prefs-before.png`). Rune draws the caret at the text origin and the placeholder from the same origin. The placeholder of my fields now starts with a space (Preferences search, the Find bar, the net filter of the layers panel), so the caret stands in front of the first letter (`D:/kelvin/snaps/r48/prefs-crop.png`). About 35 other fields in the app use `.placeholder(..)` and show the same fault; the cause is in Rune's paint code, so a fix there serves all.
+- New: Import Netlist dialog over `board.import_netlist` (menu File, Netlist...; Action `ImportNetlist`). Judged `D:/kelvin/snaps/r48/import-netlist.png`. Parity row partial.
+- State: the Find memory of the board (`hit`, `text`) is one boxed field (`Find.pcb`), State stays under the limit.
+- Gates: `cargo te` 1,745; `cargo test -p kelvin-app` 254; `cargo ti` all passed; `cargo xtask comments` 0.
+
+### 2026-11-21 round 47 verdict
+
+- Merged `dev` 8a0b04b6 (no conflict).
+- `find` sent back, done: the modal Find dialog (`dialogs/pcb/find.rs`) is deleted. `shell/find_bar.rs` is a bar at the top edge of the board canvas, below the tool row. It does not dim the board. Focus stays in the search field (`autofocus`). Enter finds the next hit, Shift+Enter the previous one, Escape closes. The count reads `1 of 15`. A hit becomes the selection, and the view moves to it when it is off screen or under a panel (`focus_on_selection`). Options: Aa, Word, `*?` in the bar; Wrap, reference designators, values, net names, other text and hidden fields under More. State holds the bar as one boxed field (`find_bar`). Scene `find` shows the bar and the marked hit R18 together on `pic_programmer`: `D:/kelvin/snaps/r47/find.png`, judged by eye (board undimmed, R18 outlined and shown in the properties panel, `1 of 1` in the bar). The schematic Find can use the same container later.
+- `candidate(s, Mode::Single)` in `shell/tools/meander.rs` is the mode that `place_patterns` needs: the `generators` scene places single-track patterns. Build and scene pass.
+- Fault of my own, found by the gate: `board.update_from_schematic` read the argument `match` through the shared `options` function, which `board.import_netlist` introduced. The Update PCB test failed (`no argument match in the table`). `options` now takes the lookup mode from the caller, each command reads only its own arguments. New engine test `import_netlist_reports_the_file_and_the_match_mode_and_a_dry_run_changes_nothing`.
+- Gates on this head: `cargo te` 1,745 passed (3 ignored); `cargo test -p kelvin-app` 250 passed; `cargo ti` all passed; `cargo xtask comments` 0 forbidden.
+- Open from round 46: the Preferences caret and the Footprint Checker marker click are answered in the round 46 report below.
+
 ### 2026-11-21 round 46 verdict
 
 - Merged `dev` 02e6b790 (one conflict in `DIALOGS`: lane board's `RENUMBER_PADS` and my `FIND`, `GET_FOOTPRINT`; 33 entries).

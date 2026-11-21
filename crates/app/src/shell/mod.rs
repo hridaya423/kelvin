@@ -11,6 +11,7 @@ pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 mod gerbview;
 mod groups;
+mod find_bar;
 #[path = "../footprint_editor/mod.rs"]
 mod footprint_editor;
 #[path = "../symbol_editor/mod.rs"]
@@ -175,7 +176,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: EeschemaSettings,
-    pub symbol_editor: SymbolEditorSettings,
+    pub symbol_editor: Box<SymbolEditorSettings>,
     pub annotate_auto: bool,
 }
 
@@ -219,6 +220,7 @@ pub struct State {
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
+    pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
     pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
@@ -231,6 +233,7 @@ pub struct State {
     pub last_output: serde_json::Value,
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
+    pub find_bar: Option<Box<find_bar::FindBar>>,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -260,7 +263,7 @@ pub fn init() -> State {
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
-    s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
+    *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
@@ -332,7 +335,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: EeschemaSettings::default(),
-                symbol_editor: SymbolEditorSettings::default(),
+                symbol_editor: Box::default(),
                 annotate_auto: true,
             },
             doc: Document::default(),
@@ -371,6 +374,7 @@ impl State {
             rule_editor: None,
             fields_table: None,
             pin_table: None,
+            lib_links: None,
             simulator: None,
             assign: None,
             footprint_cache: None,
@@ -383,6 +387,7 @@ impl State {
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
             vcs: Box::default(),
+            find_bar: None,
         }
     }
 }
@@ -817,7 +822,7 @@ impl State {
         }
         match a {
             Action::Find if self.ui.view == View::Board && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some()) => {
-                crate::dialogs::open(self, &crate::dialogs::pcb::FIND);
+                find_bar::open(self);
             }
             Action::Palette | Action::Find => {
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
@@ -1087,6 +1092,7 @@ impl State {
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
             Action::ConfigurePaths => self.open_configure_paths(),
+            Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
@@ -1133,6 +1139,8 @@ impl State {
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::SymbolPinTable => self.open_pin_table(),
+            Action::EditSymbolLibraryLinks => self.open_lib_links(),
+            Action::GroupProperties => crate::dialogs::pcb::group_properties::open(self),
             Action::SymbolExportView => self.export_symbol_view(),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
@@ -1202,7 +1210,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_links.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1396,6 +1404,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.children(s.ui.panels.then(|| symbol_editor::tool_strip(s)).flatten())
         .children(s.ui.panels.then(|| sheet_strip::row_of(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w))).flatten())
         .children(s.ui.panels.then(|| board_strip::row_of(s)).flatten())
+        .children(find_bar::view(s))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
@@ -1413,6 +1422,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pin_table.as_ref().map(|t| crate::pin_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1644,12 +1654,22 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("find", |s| {
         s.set_view(View::Board);
         s.run(Action::Find);
-        if let Some(form) = s.palette.form.as_mut() {
-            form.fill("find", "R1");
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("R18");
         }
-        palette::form::check(s);
-        if let Some(press) = s.palette.form.as_ref().and_then(|form| form.dialog).map(|dialog| dialog.buttons[2].press) {
-            press(s);
+        find_bar::search(s, true);
+    }),
+    ("import-netlist", |s| {
+        s.set_view(View::Board);
+        let file = std::env::temp_dir().join("kelvin-scene-import.net");
+        let netlist = r#"(export (version "E") (components (comp (ref "R1") (value "4k7") (footprint "") (libsource (lib "Device") (part "R")) (sheetpath (names "/") (tstamps "/")) (tstamps "00000000-0000-0000-0000-000000000000"))))"#;
+        if std::fs::write(&file, netlist).is_ok() {
+            crate::dialogs::open(s, &crate::dialogs::pcb::IMPORT_NETLIST);
+            if let Some(form) = s.palette.form.as_mut() {
+                form.fill("netlist", &file.to_string_lossy());
+                form.choose("match", "reference");
+            }
+            (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(s);
         }
     }),
     ("get-footprint", |s| {
@@ -1799,6 +1819,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-table", |s| tools::draw_scene(s, "table", "started")),
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("table-properties", |s| tools::table_properties_scene(s, true)),
+    ("group-properties", tools::group_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
     ("draw-via-nets", tools::via_nets_scene),
@@ -1822,7 +1843,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-hover", |s| tools::tune_scene(s, "hover")),
     ("tune-preview", |s| tools::tune_scene(s, "preview")),
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
-    ("tune-settings", tools::tuning_settings_scene),
+    ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
+    ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
     ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
@@ -2383,6 +2405,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-empty", |s| symbol_editor::scene(s, "empty")),
     ("symbol-open", |s| symbol_editor::scene(s, "open")),
     ("symbol-export-view", |s| symbol_editor::scene(s, "export-view")),
+    ("symbol-library-references", crate::lib_links::scenes::open),
+    ("symbol-library-references-orphans", crate::lib_links::scenes::orphans),
+    ("symbol-library-references-edited", crate::lib_links::scenes::edited),
+    ("symbol-library-references-invalid", crate::lib_links::scenes::invalid),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),

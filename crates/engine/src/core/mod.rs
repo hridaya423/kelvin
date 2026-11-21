@@ -56,6 +56,7 @@ pub mod pcb_import_graphics;
 mod pcb_global_delete;
 mod pcb_global_edit;
 mod pcb_global_tracks;
+mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
 mod pcb_footprint_properties;
 mod pcb_zone_edit;
@@ -687,6 +688,15 @@ impl Engine {
 
     pub fn route_settings(&mut self) -> Result<serde_json::Value, CommandError> {
         Ok(route_steps::settings_json(self.route_tool()?))
+    }
+
+    pub fn tuning_defaults(&self, mode: &str) -> serde_json::Value {
+        let mode = match mode {
+            "diff_pair" => crate::pcb::generator::TuningMode::DiffPair,
+            "diff_pair_skew" => crate::pcb::generator::TuningMode::DiffPairSkew,
+            _ => crate::pcb::generator::TuningMode::Single,
+        };
+        crate::router::pcb_tuning_pattern::defaults_json(self.project.as_ref().map(|project| &project.file), mode)
     }
 
     pub fn route_layer_pairs(&self) -> crate::project::layer_pairs::LayerPairSettings {

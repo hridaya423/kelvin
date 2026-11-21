@@ -110,11 +110,20 @@ fn step_by(s: &mut State, key: &str, by: i64) {
     refresh(s);
 }
 
+fn settings_in_force(s: &mut State) -> Value {
+    let mode = state_of(s).map_or(Mode::Single, |m| m.mode);
+    let mut now = s.engine.as_ref().map_or_else(|| json!({}), |engine| engine.tuning_defaults(mode.arg()));
+    if let (Some(now), Some(set)) = (now.as_object_mut(), options(s).as_object()) {
+        now.extend(set.iter().map(|(key, value)| (key.clone(), value.clone())));
+    }
+    now
+}
+
 fn open_settings(s: &mut State) {
     if s.ui.view != super::super::View::Board || s.engine.is_none() {
         return;
     }
-    let current = options(s);
+    let current = settings_in_force(s);
     let creating = Creating { command: "board.place_tuning_pattern", base: json!({}), layer: PcbLayerId(0), net: 0, flat: true };
     crate::dialogs::open_new(s, &crate::dialogs::pcb::TUNING_SETTINGS, creating);
     if let Some(form) = s.palette.form.as_mut() {
@@ -139,8 +148,14 @@ pub fn settings_settled(s: &mut State, settings: Value) {
     refresh(s);
 }
 
-pub fn settings_scene(s: &mut State) {
+pub fn settings_scene(s: &mut State, target: bool) {
     s.ui.view = super::super::View::Board;
+    if target {
+        let mut now = options(s);
+        now["override_custom_rules"] = json!(true);
+        now["target_length"] = json!(50_000_000);
+        s.tools.tuning = Some(Box::new(now));
+    }
     open_settings(s);
 }
 
@@ -390,14 +405,14 @@ pub fn status(s: &State, m: &Meander) -> String {
     }
 }
 
-fn candidate(s: &mut State, mode: Mode) -> Option<(Kiid, V2, V2)> {
+fn candidate(s: &mut State, mode: Mode, only: Option<&[Kiid]>) -> Option<(Kiid, V2, V2)> {
     let engine = s.engine.as_mut()?;
     let board = engine.design().board.as_ref().map(|(_, board)| board)?;
     let mut straight: Vec<(Kiid, V2, V2, i64)> = board
         .tracks
         .iter()
         .filter_map(|track| match track {
-            BoardTrack::Track(track) if track.mid.is_none() && !board.generators.iter().any(|generator| generator.members.contains(&track.uuid)) => {
+            BoardTrack::Track(track) if track.mid.is_none() && only.is_none_or(|only| only.contains(&track.uuid)) && !board.generators.iter().any(|generator| generator.members.contains(&track.uuid)) => {
                 let length = i64::from((track.end - track.start).euclidean_norm());
                 Some((track.uuid, track.start, track.end, length))
             }
@@ -421,7 +436,7 @@ fn candidate(s: &mut State, mode: Mode) -> Option<(Kiid, V2, V2)> {
 
 pub fn place_patterns(s: &mut State, count: usize) {
     for _ in 0..count {
-        let Some((track, at, to)) = candidate(s, Mode::Single) else { return };
+        let Some((track, at, to)) = candidate(s, Mode::Single, None) else { return };
         s.engine_call(place_call(Mode::Single, track, at, to, &json!({})));
     }
 }
@@ -433,8 +448,9 @@ pub fn scene(s: &mut State, state: &str) {
         Some(("skew", rest)) => (Mode::DiffPairSkew, rest),
         _ => (Mode::Single, state),
     };
+    let fixture = if mode == Mode::Single { Vec::new() } else { super::pair_fixture::add(s) };
     start(s, mode);
-    let Some((track, at, to)) = candidate(s, mode) else { return };
+    let Some((track, at, to)) = candidate(s, mode, Some(&fixture).filter(|fixture| !fixture.is_empty()).map(Vec::as_slice)) else { return };
     let centre = V2::new((at.x + to.x) / 2, (at.y + to.y) / 2);
     let canvas = &mut s.canvases[super::super::BOARD];
     canvas.center = [f64::from(centre.x), f64::from(centre.y)];
@@ -476,7 +492,7 @@ mod tests {
         let generators = |s: &State| s.engine.as_ref().unwrap().design().pcb().generators.len();
         let before = generators(&s);
         start(&mut s, Mode::Single);
-        let (track, at, to) = candidate(&mut s, Mode::Single).expect("the board has a track that takes a pattern");
+        let (track, at, to) = candidate(&mut s, Mode::Single, None).expect("the board has a track that takes a pattern");
         click(&mut s, at + V2::new(0, 0));
         assert_eq!(state_of(&mut s).unwrap().picked.map(|(id, _)| id), Some(track), "the first click picks the track under it");
         assert!(matches!(state_of(&mut s).unwrap().preview, Some(Ok(_))), "the picked track shows a preview");
@@ -506,7 +522,7 @@ mod tests {
             let tracks = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks.len();
             let before = tracks(&s);
             start(&mut s, mode);
-            let (_, at, to) = candidate(&mut s, mode).expect("the board has a pair that takes a pattern");
+            let (_, at, to) = candidate(&mut s, mode, None).expect("the board has a pair that takes a pattern");
             click(&mut s, at);
             assert!(matches!(state_of(&mut s).unwrap().preview, Some(Ok(_))), "the picked pair shows a preview");
             state_of(&mut s).unwrap().cursor = to;
@@ -527,7 +543,7 @@ mod tests {
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.ui.view = crate::shell::View::Board;
         start(&mut s, Mode::Single);
-        let (_, at, to) = candidate(&mut s, Mode::Single).expect("the board has a track that takes a pattern");
+        let (_, at, to) = candidate(&mut s, Mode::Single, None).expect("the board has a track that takes a pattern");
         click(&mut s, at);
         state_of(&mut s).unwrap().cursor = to;
         refresh(&mut s);
@@ -540,7 +556,13 @@ mod tests {
         assert_eq!(s.tools.tuning.as_deref().and_then(|now| now["amplitude_steps"].as_i64()), Some(2));
         assert_ne!(strokes(&mut s), plain, "the amplitude steps change the preview");
         assert!(action(&mut s, Action::TuneSettings));
-        let form = s.palette.form.as_mut().expect("Ctrl+L opens the dialog");
+        let shown = s.palette.form.as_ref().expect("Ctrl+L opens the dialog").values();
+        let defaults = s.engine.as_ref().unwrap().tuning_defaults("single");
+        for key in ["min_amplitude", "max_amplitude", "spacing", "corner_radius_percentage"] {
+            assert!(defaults[key].as_i64().is_some_and(|value| shown.get(key).and_then(Value::as_i64) == Some(value)), "{key} shows the value in force");
+        }
+        assert_eq!(shown.get("corner_style"), Some(&defaults["corner_style"]));
+        let form = s.palette.form.as_mut().unwrap();
         form.fill_length("spacing", 900_000);
         form.toggle("single_sided", true);
         crate::shell::palette::form::apply(&mut s);

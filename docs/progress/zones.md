@@ -48,7 +48,7 @@ Lane `board`, 2026-11-18, head `e5788e1` plus the lifetime fix (release build in
 
 ## Remaining
 
-1. The 4 boards that `zones-compare` still finds different (gate numbers above): `teardrop_qfn_thermal_pad_zone` (one zone without a partner), `issue11814` (13 zones, one layer with a vertex 55 µm away), `issue14559` (2 zones, 1 nm), `One-Air-Max` (1 zone, the same area written another way). Teardrops themselves are ported (State).
+1. The 2 boards that `zones-compare` still finds different at `c3ef120e` (boards 145 equal, 2 different, 12 without oracle; zones 2,097 equal, 3 different): `issue14559` (2 zones, 1 nm) and `One-Air-Max` (1 zone, the same area written another way). `teardrop_qfn_thermal_pad_zone` and `issue11814` are equal now (a teardrop zone made in the running update has no triangulated fill, so `insideArea()` of a rule does not find it: `ExprBoard::untriangulated_teardrops`). Teardrops themselves are ported (State).
 2. Oracle for the 26 largest boards (`zones-oracle` resumes; one `kicad-cli` at a time).
 3. The knockout of dimensions: their lines and arrows (`updateGeometry`) are built only in `crates/render/src/pcb/paint/dimension.rs`, which the engine cannot import, and `ExprBoard::bounding_box` gives them an empty box, so the bounding-box test skips most of them before `FillReport::unported_knockouts` can count them. Needs the geometry in the engine (reported).
 4. Byte comparison of the saved boards, the connectivity check after refill, `kelvin pcb drc --refill-zones` output against kicad-cli, the rest of `test_zone_filler.cpp` (1 of 60 cases ported), timing on jetson-agx-thor-baseboard and vme-wren.

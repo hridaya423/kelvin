@@ -16,29 +16,29 @@ pub fn mouse(s: &mut State) {
 }
 
 pub fn pcb(s: &mut State) {
-    page(s, 2);
+    page(s, 6);
 }
 
 pub fn display(s: &mut State) {
-    page(s, 3);
-}
-
-pub fn editing(s: &mut State) {
     page(s, 4);
 }
 
-pub fn symbol_display(s: &mut State) {
+pub fn editing(s: &mut State) {
     page(s, 5);
 }
 
+pub fn symbol_display(s: &mut State) {
+    page(s, 2);
+}
+
 pub fn symbol_editing(s: &mut State) {
-    page(s, 6);
+    page(s, 3);
 }
 
 pub fn invalid(s: &mut State) {
     page(s, 0);
-    s.preferences.as_mut().expect("open").edits[4][15] = TextEdit::new("wide");
-    s.preferences_edited(4, 15);
+    s.preferences.as_mut().expect("open").edits[5][15] = TextEdit::new("wide");
+    s.preferences_edited(5, 15);
 }
 
 pub fn viewer3d_general(s: &mut State) {

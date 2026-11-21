@@ -111,7 +111,7 @@ pub fn body(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let k = panel_kit(c);
     let listed = if s.net_filter.text.trim().is_empty() { s.doc.nets.iter().filter(|net| !net.name.is_empty()).count() } else { shown(s).len() };
-    let filter = TextInput::new(&s.net_filter).width(None).label("Filter nets").placeholder("Filter nets").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&k).key("net-filter").w_full();
+    let filter = TextInput::new(&s.net_filter).width(None).label("Filter nets").placeholder(" Filter nets").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&k).key("net-filter").w_full();
     let button = |key: &'static str, title: &'static str, press: fn(&mut State)| Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(press).build(&k).key(key).grow(1.0);
     let toolbar = col().key("nets-toolbar").h(TOOLBAR_H).px(4.0).pt(4.0).gap(6.0).child(filter).child(row().gap(6.0).child(button("nets-show-all", "Show All", State::show_all_nets)).child(button("nets-hide-others", "Hide Others", State::hide_other_nets)));
     let classes = classes(s);

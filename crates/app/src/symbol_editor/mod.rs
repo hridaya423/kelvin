@@ -584,7 +584,7 @@ pub fn scene(s: &mut State, name: &str) {
         }
         "export-view" => {
             s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
-            s.export_symbol_view_to(std::path::Path::new("C:/kelvin-build/tmp-schematic/export-view.png"));
+            s.export_symbol_view_to(&std::env::temp_dir().join("kelvin-export-view.png"));
         }
         "many-pins" => s.open_library_symbol("FPGA_Xilinx_Virtex7:XC7VX1140T-FLG1930".into(), true),
         _ => {}

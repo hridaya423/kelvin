@@ -228,7 +228,7 @@ pub struct State {
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
-    pub vcs: crate::vcs::Vcs,
+    pub vcs: Box<crate::vcs::Vcs>,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -377,7 +377,7 @@ impl State {
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
-            vcs: crate::vcs::Vcs::default(),
+            vcs: Box::default(),
         }
     }
 }

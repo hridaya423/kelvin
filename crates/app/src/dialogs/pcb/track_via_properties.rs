@@ -4,6 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::libeval::layers::layer_name;
 use kelvin_engine::pcb::layer::F_CU;
 use kelvin_engine::pcb::padstack_backdrill::BackdrillMode;
+use kelvin_engine::pcb::via_protection;
 use kelvin_engine::pcb::padstack::{PostMachining, PostMachiningMode, UnconnectedLayerMode};
 use kelvin_engine::pcb::track::{BoardTrack, Track, Via, ViaType};
 use serde_json::{Value, json};
@@ -11,10 +12,11 @@ use serde_json::{Value, json};
 use super::{ANGLE, LENGTH};
 use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
-use crate::shell::palette::form::Form;
+use crate::shell::palette::form::{Form, Input};
+use rune::TextEdit;
 
 const BLANK: &str = "Empty: leave unchanged.";
-const CLEARS: &str = "Empty: leave unchanged. With one item selected, empty clears the value.";
+const CLEARS: &str = "Empty: clears the value, unless the selected items differ in it.";
 
 const fn length(name: &'static str, label: &'static str, section: &'static str) -> Control {
     Control::new(ArgDef::new(name, ArgKind::Integer, LENGTH), label, section).help(BLANK)
@@ -44,8 +46,9 @@ const RINGS: [&str; 4] = ["keep_all", "remove_unused_except_start_and_end", "rem
 
 const TRACK: [&str; 8] = ["start_x", "start_y", "end_x", "end_y", "width", "layer", "solder_mask", "solder_mask_margin"];
 
-static CONTROLS: [Control; 41] = [
+static CONTROLS: [Control; 43] = [
     Control::new(ArgDef::new("kinds", ArgKind::Text, "").values(&["tracks", "vias", "both"]), "Selected kinds", "Common"),
+    Control::new(ArgDef::new("mixed", ArgKind::Text, ""), "Fields that the items do not share", "Common"),
     Control::new(ArgDef::new("net", ArgKind::Text, ""), "Net", "Common").help(CLEARS).picker(Picker::Net("No net")),
     toggle("locked", "Locked", "Common"),
     length("start_x", "Start X", "Tracks"),
@@ -65,6 +68,7 @@ static CONTROLS: [Control; 41] = [
     layer("start_layer", "Start layer", "Vias", "Keep layer"),
     layer("end_layer", "End layer", "Vias", "Keep layer"),
     choice("annular_rings", &RINGS, &["All copper layers", "Start, end, and connected layers", "Connected layers only", "Start and end layers only"], "Annular rings", "Vias"),
+    choice("protection", &via_protection::KEYS, &via_protection::LABELS, "Protection features", "Vias"),
     choice("backdrill", &BACKDRILL, &["None", "Bottom", "Top", "Both"], "Backdrill", "Backdrill"),
     length("top_backdrill_size", "Top backdrill size", "Backdrill"),
     layer("top_backdrill_layer", "Top backdrill must-cut", "Backdrill", "Keep layer"),
@@ -119,7 +123,7 @@ fn shown(values: &Values, name: &str) -> bool {
     let machined = |side: &str| text(values, &format!("{side}_post_machining"));
     let side_of = |name: &str| if name.starts_with("top_") { "top" } else { "bottom" };
     match name {
-        "kinds" => false,
+        "kinds" | "mixed" => false,
         _ if TRACK.contains(&name) => kinds != "vias",
         "net" | "locked" => true,
         "top_backdrill_size" | "top_backdrill_layer" => kinds != "tracks" && !matches!(backdrill, "none" | "bottom"),
@@ -209,6 +213,7 @@ fn load_vias(form: &mut Form, vias: &[&Via]) {
         UnconnectedLayerMode::RemoveAll => "remove_all_unused",
         UnconnectedLayerMode::StartEndOnly => "start_and_end_only",
     }));
+    fill_choice(form, "protection", common(vias.iter().map(|v| via_protection::preset_of(v))).filter(|key| *key != via_protection::CUSTOM));
     fill_choice(form, "backdrill", common(vias.iter().map(|v| v.padstack.backdrill_mode())).map(|mode| match mode {
         BackdrillMode::NoBackdrill => "none",
         BackdrillMode::BackdrillBottom => "bottom",
@@ -245,6 +250,14 @@ fn load_vias(form: &mut Form, vias: &[&Via]) {
 }
 
 fn load(s: &State, form: &mut Form) {
+    for field in &mut form.fields {
+        match &mut field.input {
+            Input::Text(edit) => *edit = TextEdit::new(""),
+            Input::Toggle(state) => *state = None,
+            Input::Choice(index) => *index = None,
+            _ => {}
+        }
+    }
     let items = selected(s, &form.ids);
     let tracks: Vec<&Track> = items.iter().filter_map(|item| if let BoardTrack::Track(track) = item { Some(track) } else { None }).collect();
     let vias: Vec<&Via> = items.iter().filter_map(|item| if let BoardTrack::Via(via) = item { Some(via) } else { None }).collect();
@@ -259,31 +272,39 @@ fn load(s: &State, form: &mut Form) {
         BoardTrack::Track(track) => track.net,
         BoardTrack::Via(via) => via.net,
     }));
-    if let Some(code) = nets {
-        form.fill("net", &name_of(code));
+    let mut mixed = Vec::new();
+    match nets {
+        Some(code) => {
+            form.fill("net", &name_of(code));
+        }
+        None => mixed.push("net"),
     }
     fill_toggle(form, "locked", common(items.iter().map(|item| match item {
         BoardTrack::Track(track) => track.locked,
         BoardTrack::Via(via) => via.locked,
     })));
+    if tracks.len() > 1 && common(tracks.iter().map(|t| t.local_solder_mask_margin)).is_none() {
+        mixed.push("solder_mask_margin");
+    }
+    form.fill("mixed", &mixed.join(","));
     load_tracks(form, &tracks);
     load_vias(form, &vias);
 }
 
 fn args(values: &Values, form: &Form) -> Values {
-    let single = form.ids.len() == 1;
+    let mixed = text(values, "mixed");
     let mut args = Values::new();
     args.insert("selection".into(), json!(form.ids));
     for name in CONTROLS.iter().map(|control| control.def.name).filter(|name| shown(values, name)) {
         let value = values.get(name).filter(|value| !value.is_null() && value.as_str() != Some(""));
-        match (value, name, single) {
-            (Some(value), ..) => {
+        match (value, name) {
+            (Some(value), _) => {
                 args.insert(name.to_owned(), value.clone());
             }
-            (None, "net", true) => {
+            (None, "net") if !mixed.split(',').any(|field| field == "net") => {
                 args.insert("net".into(), json!(""));
             }
-            (None, "solder_mask_margin", true) => {
+            (None, "solder_mask_margin") if !mixed.split(',').any(|field| field == "solder_mask_margin") => {
                 args.insert(name.to_owned(), Value::Null);
             }
             _ => {}

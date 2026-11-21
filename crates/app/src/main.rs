@@ -3,6 +3,7 @@ mod bom_dialog;
 mod image_converter;
 mod pcm_dialog;
 mod remote_symbols;
+mod sim_model_dialog;
 mod configure_paths;
 mod footprint_assignment;
 mod library_tables;

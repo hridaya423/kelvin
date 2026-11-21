@@ -254,7 +254,7 @@ fn update_board_teardrops(drc: &mut DrcBoard) {
     let path = std::path::absolute(&drc.path).expect("a test board path is absolute");
     with_board_rules(&mut drc.board, &path, |board, rules| {
         update_teardrops(board, rules);
-        FillReport { refill_converged: true, unported_knockouts: 0 }
+        FillReport { refill_converged: true }
     });
 }
 
@@ -1242,4 +1242,26 @@ fn regression_coincident_pad_clearance() {
     }
     assert!(checked > 0, "no pad on another net than a filled zone");
     assert!(violations.is_empty(), "Found {} pads with missing zone clearance: {violations:#?}", violations.len());
+}
+
+#[test]
+fn a_dimension_on_a_copper_layer_knocks_out_the_pour() {
+    let dimension = format!(
+        "(dimension (type orthogonal) (layer \"F.Cu\") (uuid \"{}\") (pts (xy 93.25 78.75) (xy 119.75 76.25)) (height 3.75) (orientation 0) (format (prefix \"\") (suffix \"\") (units 3) (units_format 1) (precision 4)) (style (thickness 0.2) (arrow_length 1.27) (text_position_mode 0) (arrow_direction outward) (extension_height 0.58642) (extension_offset 0.5) (keep_text_aligned yes)) (gr_text \"26.5000 mm\" (at 106.5 80.7 0) (layer \"F.Cu\") (uuid \"{}\") (effects (font (size 1.5 1.5) (thickness 0.3)))))
+",
+        crate::kiid::Kiid::random(),
+        crate::kiid::Kiid::random()
+    );
+    let zone = gnd_hatch_zone("yes", 0.2, 0.5, 0.3, 70.0, 140.0).replace("(mode hatch)", "");
+    let mut drc = text_board("dimension-knockout", &format!("{dimension}{zone}"));
+    fill_zones(&mut drc);
+    let fill = drc.board.zones[0].fill_poly_set(F_CU);
+    assert!(fill.outline_count() > 0);
+    let crate::pcb::item::Drawing::Dimension(dimension) = &drc.board.drawings[0] else { panic!("the first drawing is the dimension") };
+    let mut holes = ShapePolySet::new();
+    crate::pcb::dimension_geom::dimension_to_polygon(&drc.board, None, dimension, &mut holes, 0, drc.design.max_error, ErrorLoc::Outside);
+    assert!(holes.outline_count() > 0);
+    holes.boolean_intersection(&fill);
+    assert_eq!(holes.outline_count(), 0, "copper under the dimension lines");
+    assert!(!fill.collide_point(crate::geom::V2::new(mm_to_iu(106.5), mm_to_iu(80.7)), 0, None, None), "copper under the dimension text");
 }

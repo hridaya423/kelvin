@@ -90,6 +90,7 @@ pub struct Form {
     pub rows: Vec<usize>,
     pub picker: Option<usize>,
     pub details: Option<Box<Details>>,
+    pub targets: Vec<(String, [i64; 2], Vec<String>)>,
 }
 
 pub struct Export {
@@ -362,6 +363,7 @@ impl Form {
             rows: Vec::new(),
             picker: None,
             details: None,
+            targets: Vec::new(),
         }
     }
 
@@ -480,7 +482,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new() })
     }
 
     pub fn values(&self) -> Values {
@@ -752,9 +754,19 @@ pub fn record_messages(s: &mut State) {
         .map(|message| (message["severity"].as_str().unwrap_or("info").to_owned(), message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().to_owned()))
         .collect();
     let details = Details::of(&s.last_output["details"]);
+    let targets: Vec<(String, [i64; 2], Vec<String>)> = rows
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let at = row["at"].as_array()?;
+            let items = row["items"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect();
+            Some((row["message"].as_str()?.to_owned(), [at.first()?.as_i64()?, at.get(1)?.as_i64()?], items))
+        })
+        .collect();
     if let Some(form) = s.palette.form.as_mut().filter(|form| form.dialog.is_some_and(|d| !d.report.is_empty())) {
         form.messages = messages;
         form.details = details;
+        form.targets = targets;
     }
 }
 
@@ -1142,7 +1154,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
     let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let fields = match form.dialog {
-        Some(dialog) if form.details.is_some() && dialog.controls.is_empty() => col().key("arg-fields"),
+        Some(dialog) if dialog.controls.is_empty() && form.table.is_none() => col().key("arg-fields"),
         Some(dialog) => dialog_fields(s, form, dialog, room, c),
         None if reported => col().key("arg-fields"),
         None => {

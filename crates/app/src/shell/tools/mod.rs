@@ -368,6 +368,7 @@ pub fn start_highlight_nets(s: &mut State) {
     highlight_net::start(s);
 }
 
+#[cfg(test)]
 pub fn highlighting_nets(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::HighlightNets))
 }

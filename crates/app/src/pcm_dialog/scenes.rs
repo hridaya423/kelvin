@@ -96,7 +96,8 @@ pub(super) fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> Str
     let packages_text = serde_json::to_string_pretty(&packages).expect("the packages serialize");
     std::fs::write(repo.join("packages.json"), &packages_text).expect("the repository folder is writable");
     let repository = json!({
-        "$schema": "https://go.kicad.org/pcm/schemas/v1#/definitions/Repository",
+        "$schema": "https://go.kicad.org/pcm/schemas/v2#/definitions/Repository",
+        "schema_version": 2,
         "name": "Example repository",
         "maintainer": { "name": "Example", "contact": {} },
         "packages": { "url": url("packages.json"), "sha256": sha256_hex(packages_text.as_bytes()), "update_timestamp": 1_763_000_000u64 },

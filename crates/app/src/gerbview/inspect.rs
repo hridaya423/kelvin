@@ -51,7 +51,7 @@ fn show_aperture_type(kind: ApertureKind) -> &'static str {
     }
 }
 
-fn scale(units: Units) -> (f64, &'static str) {
+pub(super) fn scale(units: Units) -> (f64, &'static str) {
     match units {
         Units::Mm => (GERB_IU_PER_MM, "mm"),
         Units::Mil => (GERB_IU_PER_MILS, "mil"),

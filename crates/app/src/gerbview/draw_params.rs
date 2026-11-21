@@ -8,6 +8,7 @@ use rune_kit::glyphs;
 use super::super::chrome::{face, icon_button, surface};
 use super::super::State;
 use super::export::button;
+use super::inspect::scale;
 use crate::theme::{motion, radius, space, text as ty};
 
 const SCOPES: [&str; 3] = ["Active layer", "All layers", "All visible layers"];
@@ -20,8 +21,8 @@ pub struct DrawParams {
     scope: usize,
 }
 
-fn millimetres(iu: i32) -> String {
-    let text = format!("{:.5}", f64::from(iu) / IU_PER_MM);
+fn in_units(iu: i32, per_unit: f64) -> String {
+    let text = format!("{:.5}", f64::from(iu) / per_unit);
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
@@ -64,12 +65,13 @@ impl super::Gerbview {
 
 impl State {
     pub fn open_draw_params(&mut self) {
+        let (per_unit, _) = scale(self.doc.cursor.units);
         let g = &self.gerbview;
         let Some(file) = g.file_at(g.active) else { return };
         let image = &file.image;
         self.gerbview.draw_params = Some(DrawParams {
-            offset_x: TextEdit::new(millimetres(image.display_offset.x)),
-            offset_y: TextEdit::new(millimetres(image.display_offset.y)),
+            offset_x: TextEdit::new(in_units(image.display_offset.x, per_unit)),
+            offset_y: TextEdit::new(in_units(image.display_offset.y, per_unit)),
             rotation: TextEdit::new(degrees(image.display_rotation)),
             scope: 0,
         });
@@ -86,7 +88,8 @@ impl State {
             }
         };
         let scope = params.scope;
-        self.gerbview.set_draw_params(scope, (x, y), rotation);
+        let to_mm = scale(self.doc.cursor.units).0 / IU_PER_MM;
+        self.gerbview.set_draw_params(scope, (x * to_mm, y * to_mm), rotation);
         self.gerbview.draw_params = None;
         self.rebuild_gerbers();
     }
@@ -145,6 +148,7 @@ fn scope_row(s: &State, index: usize, chosen: bool) -> El {
 pub fn panel(s: &State) -> Option<El> {
     let params = s.gerbview.draw_params.as_ref()?;
     let c = &s.theme.c;
+    let (_, unit) = scale(s.doc.cursor.units);
     let name = s.gerbview.file_at(s.gerbview.active).map(|file| std::path::Path::new(&file.name).file_name().map_or_else(|| file.name.clone(), |n| n.to_string_lossy().into_owned())).unwrap_or_default();
     let close = icon_button(c, "gerber-draw-close".into(), &glyphs::CLOSE, space::ROW_H, false).help("Cancel").on_press(|s: &mut State| s.gerbview.draw_params = None);
     let title = row().h(space::CONTROL).pl(12.0).pr(4.0).items_center().child(text("Layers Display Parameters").font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).child(close);
@@ -156,8 +160,8 @@ pub fn panel(s: &State) -> Option<El> {
                 .gap(4.0)
                 .child(title)
                 .child(layer)
-                .child(field(s, "gerber-draw-x", "Offset X", "mm", |s| &mut s.gerbview.draw_params.as_mut().expect("the panel is open").offset_x, &params.offset_x))
-                .child(field(s, "gerber-draw-y", "Offset Y", "mm", |s| &mut s.gerbview.draw_params.as_mut().expect("the panel is open").offset_y, &params.offset_y))
+                .child(field(s, "gerber-draw-x", "Offset X", unit, |s| &mut s.gerbview.draw_params.as_mut().expect("the panel is open").offset_x, &params.offset_x))
+                .child(field(s, "gerber-draw-y", "Offset Y", unit, |s| &mut s.gerbview.draw_params.as_mut().expect("the panel is open").offset_y, &params.offset_y))
                 .child(field(s, "gerber-draw-rot", "Rotation", "deg", |s| &mut s.gerbview.draw_params.as_mut().expect("the panel is open").rotation, &params.rotation))
                 .child(col().children((0..SCOPES.len()).map(|index| scope_row(s, index, params.scope == index))))
                 .child(footer),
@@ -200,9 +204,25 @@ mod tests {
 
     #[test]
     fn the_fields_read_and_write_millimetres_and_degrees() {
-        assert_eq!((millimetres(150_000), millimetres(-4_000), millimetres(0), degrees(12.5), degrees(0.0)), ("1.5".into(), "-0.04".into(), "0".into(), "12.5".into(), "0".into()));
+        assert_eq!((in_units(150_000, IU_PER_MM), in_units(-4_000, IU_PER_MM), in_units(0, IU_PER_MM), degrees(12.5), degrees(0.0)), ("1.5".into(), "-0.04".into(), "0".into(), "12.5".into(), "0".into()));
+        assert_eq!(in_units(25_400, scale(super::super::super::model::Units::Mil).0), "10", "a mil is 2,540 units of 10 nm");
         assert_eq!(number(&TextEdit::new(" 2,5 "), "Offset X"), Ok(2.5));
         assert_eq!(number(&TextEdit::new(""), "Offset X"), Ok(0.0));
         assert_eq!(number(&TextEdit::new("abc"), "Rotation"), Err("Rotation is not a number.".into()));
+    }
+
+    #[test]
+    fn the_panel_reads_and_writes_the_units_of_the_view() {
+        let mut s = State::blank();
+        s.doc.cursor.units = super::super::super::model::Units::Mil;
+        s.gerbview = three_layers();
+        s.gerbview.active = 0;
+        s.open_draw_params();
+        s.gerbview.draw_params.as_mut().unwrap().set_for_scene("10", "-5", "0");
+        s.apply_draw_params();
+        assert_eq!(s.gerbview.files[0].image.display_offset, kelvin_engine::geom::V2::new(25_400, -12_700));
+        s.open_draw_params();
+        let params = s.gerbview.draw_params.as_ref().unwrap();
+        assert_eq!((params.offset_x.text.as_str(), params.offset_y.text.as_str()), ("10", "-5"));
     }
 }

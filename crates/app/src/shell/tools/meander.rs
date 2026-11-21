@@ -355,7 +355,7 @@ fn candidate(s: &mut State, mode: Mode) -> Option<(Kiid, V2, V2)> {
 
 pub fn place_patterns(s: &mut State, count: usize) {
     for _ in 0..count {
-        let Some((track, at, to)) = candidate(s) else { return };
+        let Some((track, at, to)) = candidate(s, Mode::Single) else { return };
         s.engine_call(place_call(Mode::Single, track, at, to));
     }
 }

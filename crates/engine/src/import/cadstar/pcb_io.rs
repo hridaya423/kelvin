@@ -39,6 +39,8 @@ pub fn load_board(path: &Path, wx_log: &mut WxLog) -> std::result::Result<Board,
     wx_log_lines(&loader.a.context.log, wx_log);
     loaded.map_err(|e| e.0)?;
     let mut board = std::mem::take(&mut loader.board);
+    board.legacy.loaded_net_settings = Some(loader.net_settings.loaded());
+    board.legacy.design_settings_loaded = true;
     fill_render_caches(&mut board);
     Ok(board)
 }

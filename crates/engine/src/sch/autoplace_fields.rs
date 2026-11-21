@@ -89,6 +89,18 @@ fn flipped(align: HAlign) -> HAlign {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct AutoplaceOptions {
+    pub allow_rejustify: bool,
+    pub align_to_grid: bool,
+}
+
+impl Default for AutoplaceOptions {
+    fn default() -> AutoplaceOptions {
+        AutoplaceOptions { allow_rejustify: true, align_to_grid: true }
+    }
+}
+
 struct Autoplacer<'a> {
     lib: Option<&'a LibSymbol>,
     shown: &'a dyn Fn(&Field) -> String,
@@ -101,6 +113,7 @@ struct Autoplacer<'a> {
     fbox_size: V2,
     field_angle: f64,
     is_power_symbol: bool,
+    options: AutoplaceOptions,
 }
 
 impl<'a> Autoplacer<'a> {
@@ -122,8 +135,10 @@ impl<'a> Autoplacer<'a> {
             max_field_width = max_field_width.max(bbox.width() as i32);
             if !dynamic {
                 total_height += wire_v_spacing();
-            } else {
+            } else if self.options.align_to_grid {
                 total_height += round_n(bbox.height() as i32, mils_to_iu(50.0), true);
+            } else {
+                total_height += bbox.height() as i32 + mils_to_iu(15.0);
             }
         }
         V2::new(max_field_width, total_height)
@@ -353,9 +368,11 @@ impl<'a> Autoplacer<'a> {
     fn field_v_placement(&self, symbol: &Symbol, field: &Field, accumulated: &mut i32, dynamic: bool) -> i32 {
         let (field_height, padding) = if !dynamic {
             (wire_v_spacing() / 2, wire_v_spacing() / 2)
-        } else {
+        } else if self.options.align_to_grid {
             let height = self.field_box(symbol, field, field.text.angle).height() as i32;
             (height, round_n(height, mils_to_iu(50.0), true) - height)
+        } else {
+            (self.field_box(symbol, field, field.text.angle).height() as i32, mils_to_iu(15.0))
         };
         let placement = *accumulated + padding / 2 + field_height / 2;
         *accumulated += padding + field_height;
@@ -374,18 +391,22 @@ impl<'a> Autoplacer<'a> {
             }
             let mut field = symbol.fields[index].clone();
             field.text.angle = self.field_angle;
-            if side_and_pins.pins > 0 {
-                let side = if field_side == SIDE_TOP || field_side == SIDE_BOTTOM { SIDE_RIGHT } else { SIDE_TOP };
-                self.justify_field(symbol, &mut field, side);
-            } else {
-                self.justify_field(symbol, &mut field, field_side);
+            if self.options.allow_rejustify {
+                if side_and_pins.pins > 0 {
+                    let side = if field_side == SIDE_TOP || field_side == SIDE_BOTTOM { SIDE_RIGHT } else { SIDE_TOP };
+                    self.justify_field(symbol, &mut field, side);
+                } else {
+                    self.justify_field(symbol, &mut field, field_side);
+                }
             }
             let mut pos = V2::new(self.field_h_placement(symbol, &field, &field_box), self.field_v_placement(symbol, &field, &mut last_y, !force_wire_spacing));
-            if field_side.x != 0 {
-                pos.x = round_n(pos.x, mils_to_iu(50.0), field_side.x >= 0);
-            }
-            if field_side.y != 0 {
-                pos.y = round_n(pos.y, mils_to_iu(50.0), field_side.y >= 0);
+            if self.options.align_to_grid {
+                if field_side.x != 0 {
+                    pos.x = round_n(pos.x, mils_to_iu(50.0), field_side.x >= 0);
+                }
+                if field_side.y != 0 {
+                    pos.y = round_n(pos.y, mils_to_iu(50.0), field_side.y >= 0);
+                }
             }
             field.text.pos = pos;
             symbol.fields[index] = field;
@@ -415,6 +436,7 @@ pub fn autoplace_fields(
     screen: &[ScreenItemBox],
     drawable_area: Box2I,
     settings: &DrawingSettings,
+    options: AutoplaceOptions,
 ) {
     let mut fields: Vec<usize> = (0..symbol.fields.len()).filter(|&index| symbol.fields[index].text.visible && !symbol.fields[index].text.text.is_empty()).collect();
     crate::sch::std_sort::sort_by(&mut fields, |&a, &b| symbol.fields[a].ordinal() < symbol.fields[b].ordinal());
@@ -430,6 +452,7 @@ pub fn autoplace_fields(
         fbox_size: V2::ZERO,
         field_angle: if symbol.transform.y1 != 0 { 90.0 } else { 0.0 },
         is_power_symbol,
+        options,
     };
     placer.fbox_size = placer.compute_fbox_size(symbol, true);
     placer.possible_collisions(symbol, screen);

@@ -46,13 +46,13 @@ impl CompOutline {
     }
 }
 
-struct Fetched {
-    text: String,
-    comment: bool,
-    pos: usize,
+pub(super) struct Fetched {
+    pub text: String,
+    pub comment: bool,
+    pub pos: usize,
 }
 
-struct Lines<'a> {
+pub(super) struct Lines<'a> {
     lines: Vec<&'a str>,
     next: usize,
 }
@@ -62,11 +62,11 @@ fn is_space(byte: u8) -> bool {
 }
 
 impl<'a> Lines<'a> {
-    fn new(text: &'a str) -> Lines<'a> {
+    pub fn new(text: &'a str) -> Lines<'a> {
         Lines { lines: text.split('\n').collect(), next: 0 }
     }
 
-    fn fetch(&mut self) -> Option<Fetched> {
+    pub fn fetch(&mut self) -> Option<Fetched> {
         while self.next < self.lines.len() {
             let pos = self.next;
             self.next += 1;
@@ -84,12 +84,12 @@ impl<'a> Lines<'a> {
         None
     }
 
-    fn rewind(&mut self, pos: usize) {
+    pub fn rewind(&mut self, pos: usize) {
         self.next = pos;
     }
 }
 
-fn get_idf_string(line: &str, token: &mut String, quoted: &mut bool, index: &mut usize) -> bool {
+pub(super) fn get_idf_string(line: &str, token: &mut String, quoted: &mut bool, index: &mut usize) -> bool {
     let bytes = line.as_bytes();
     let len = bytes.len();
     let mut idx = *index;
@@ -153,21 +153,21 @@ fn number_end(bytes: &[u8], fraction: bool) -> Option<usize> {
     Some(end)
 }
 
-fn stream_double(token: &str) -> Option<f64> {
+pub(super) fn stream_double(token: &str) -> Option<f64> {
     let text = token.trim_start_matches(|c: char| c.is_ascii() && is_space(c as u8));
     text[..number_end(text.as_bytes(), true)?].parse().ok()
 }
 
-fn stream_int(token: &str) -> Option<i32> {
+pub(super) fn stream_int(token: &str) -> Option<i32> {
     let text = token.trim_start_matches(|c: char| c.is_ascii() && is_space(c as u8));
     text[..number_end(text.as_bytes(), false)?].parse().ok()
 }
 
-fn ends_section(token: &str) -> bool {
+pub(super) fn ends_section(token: &str) -> bool {
     token.get(..5).is_some_and(|start| compare_token(".END_", start))
 }
 
-fn invalid(violation: &str, line: &str) -> IdfError {
+pub(super) fn invalid(violation: &str, line: &str) -> IdfError {
     IdfError(format!("\n* invalid outline: COMPONENT OUTLINE\n* violation: {violation}\n* line: '{line}'"))
 }
 
@@ -182,7 +182,7 @@ fn field(line: &str, index: &mut usize, token: &mut String, quoted: &mut bool, n
     stream_double(token).ok_or_else(|| record(what))
 }
 
-fn read_outlines(lines: &mut Lines, unit: IdfUnit) -> Result<Vec<IdfOutline>, IdfError> {
+pub(super) fn read_outlines(lines: &mut Lines, unit: IdfUnit, single: bool) -> Result<Vec<IdfOutline>, IdfError> {
     let d_loc = 1e-5;
     let (mut closed, mut loop_idx, mut npts) = (false, -1, 0);
     let (mut entry, mut quoted) = (String::new(), false);
@@ -203,7 +203,7 @@ fn read_outlines(lines: &mut Lines, unit: IdfUnit) -> Result<Vec<IdfOutline>, Id
             return Ok(outlines);
         }
         let Some(tmp) = stream_int(&entry) else {
-            if compare_token("PROP", &entry) {
+            if single && compare_token("PROP", &entry) {
                 lines.rewind(line.pos);
                 return Ok(outlines);
             }
@@ -216,11 +216,24 @@ fn read_outlines(lines: &mut Lines, unit: IdfUnit) -> Result<Vec<IdfOutline>, Id
             if tmp < 0 {
                 return Err(invalid("RECORD 3, FIELD 1 is invalid", iline));
             }
-            if loop_idx != -1 {
-                return Err(invalid("section may only have one outline", iline));
-            }
-            if tmp != 0 && tmp != 1 {
-                return Err(invalid("RECORD 3, FIELD 1 is invalid (must be 0 or 1)", iline));
+            if loop_idx == -1 {
+                if single && tmp != 0 && tmp != 1 {
+                    return Err(invalid("RECORD 3, FIELD 1 is invalid (must be 0 or 1)", iline));
+                }
+                if !single && tmp != 0 {
+                    return Err(invalid("RECORD 3, FIELD 1 is invalid (must be 0)", iline));
+                }
+            } else {
+                if single {
+                    return Err(invalid("section may only have one outline", iline));
+                }
+                if tmp - loop_idx != 1 {
+                    return Err(invalid("section must have cutouts in numeric order from 1 onwards", iline));
+                }
+                let last = outlines.last().expect("a loop was started");
+                if (loop_idx == 0 && !last.is_ccw()) || (loop_idx > 0 && last.is_ccw() && !last.outline.first().is_some_and(IdfSegment::is_circle)) {
+                    return Err(invalid(&format!("violation of loop point order rules by Loop Index {loop_idx}"), iline));
+                }
             }
             outlines.push(IdfOutline::default());
             loop_idx = tmp;
@@ -262,7 +275,7 @@ fn read_outlines(lines: &mut Lines, unit: IdfUnit) -> Result<Vec<IdfOutline>, Id
     Err(IdfError("problems reading file (premature end of outline)".to_owned()))
 }
 
-fn read_properties(lines: &mut Lines) -> Result<BTreeMap<String, String>, IdfError> {
+pub(super) fn read_properties(lines: &mut Lines) -> Result<BTreeMap<String, String>, IdfError> {
     let mut props = BTreeMap::new();
     let (mut token, mut quoted) = (String::new(), false);
     while let Some(line) = lines.fetch() {
@@ -298,7 +311,7 @@ fn read_properties(lines: &mut Lines) -> Result<BTreeMap<String, String>, IdfErr
     Ok(props)
 }
 
-fn read_data(lines: &mut Lines, header: &str) -> Result<CompOutline, IdfError> {
+pub(super) fn read_data(lines: &mut Lines, header: &str) -> Result<CompOutline, IdfError> {
     let (mut token, mut quoted, mut idx) = (String::new(), false, 0);
     if !get_idf_string(header, &mut token, &mut quoted, &mut idx) {
         return Err(IdfError("\n* BUG: invalid invocation: blank header line".to_owned()));
@@ -347,7 +360,7 @@ fn read_data(lines: &mut Lines, header: &str) -> Result<CompOutline, IdfError> {
     if unit == IdfUnit::Thou {
         thickness *= IDF_THOU_TO_MM;
     }
-    let outlines = read_outlines(lines, unit)?;
+    let outlines = read_outlines(lines, unit, true)?;
     let props = if comp_type == CompType::Elec { read_properties(lines)? } else { BTreeMap::new() };
     let Some(line) = lines.fetch() else { return Err(IdfError("\n* invalid outline: COMPONENT OUTLINE\n* violation: premature end".to_owned())) };
     if line.comment {

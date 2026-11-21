@@ -117,6 +117,7 @@ pub mod sch_change_symbols;
 pub mod sch_clipboard;
 pub mod sch_bom;
 pub mod sch_connection;
+pub mod sch_move_to_sheet;
 pub mod sch_netclass_assign;
 pub mod sch_net_navigator;
 pub mod sch_copy_text;
@@ -128,6 +129,8 @@ pub mod sch_draw;
 mod sch_import_graphics;
 pub mod sch_place;
 pub mod sch_edit;
+#[cfg(test)]
+mod sch_group_boxes_tests;
 pub mod sch_fields;
 pub mod sch_fields_table;
 #[cfg(test)]
@@ -228,6 +231,8 @@ mod sch_global_edit_tests;
 #[cfg(test)]
 mod sch_import_graphics_tests;
 #[cfg(test)]
+mod sch_move_to_sheet_tests;
+#[cfg(test)]
 mod sch_text_tests;
 #[cfg(test)]
 mod sch_net_navigator_tests;
@@ -259,6 +264,7 @@ pub use args::{ArgDef, ArgKind, Args};
 pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
+pub use pcb_teardrops::free_teardrop_ids;
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
 pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query};

@@ -10,6 +10,10 @@ const NM_PER_IU: f64 = 100.0;
 
 pub fn highlight_net_under_pointer(s: &mut State) {
     let Some(point) = s.ui.pointer else { return };
+    highlight_net_at(s, point);
+}
+
+pub fn highlight_net_at(s: &mut State, point: [f32; 2]) {
     let canvas = &s.canvases[SHEET];
     let world = canvas.world_at([f64::from(point[0]), f64::from(point[1])]);
     let at = [(world[0] / NM_PER_IU).round() as i64, (world[1] / NM_PER_IU).round() as i64];

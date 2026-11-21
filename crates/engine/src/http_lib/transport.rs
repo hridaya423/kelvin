@@ -79,6 +79,10 @@ impl Url {
 }
 
 fn open(url: &Url) -> Result<Box<dyn Connected>, String> {
+    if crate::offline::network_is_forbidden() && !matches!(url.host.as_str(), "127.0.0.1" | "localhost" | "::1") {
+        crate::offline::record_refusal(&url.host);
+        return Err(format!("Network access is off in tests and snapshot runs: {}", url.host));
+    }
     let addresses = (url.host.as_str(), url.port).to_socket_addrs().map_err(|_| format!("Could not resolve host: {}", url.host))?;
     let mut last_error = None;
     for address in addresses {

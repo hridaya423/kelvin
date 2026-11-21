@@ -378,6 +378,21 @@ pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, Command
                     }),
                 }
             }
+            if let Some(setup) = tab.get("plot_setup") {
+                plot.dotted_secondary = setup["dotted"].as_bool().unwrap_or(false);
+                plot.grid_shown = setup["grid"].as_bool().unwrap_or(true);
+                plot.legend_shown = setup["legend"].as_bool().unwrap_or(false);
+                for (side, value) in [("top", &mut plot.margins.top), ("right", &mut plot.margins.right), ("bottom", &mut plot.margins.bottom), ("left", &mut plot.margins.left)] {
+                    if let Some(margin) = setup["margins"][side].as_i64() {
+                        *value = margin;
+                    }
+                }
+                for (axis, scale) in setup["fixed"].as_array().into_iter().flatten().enumerate().take(plot.y_scales.len()) {
+                    if let (Some(min), Some(max)) = (scale[0].as_f64(), scale[1].as_f64()) {
+                        plot.set_y_scale(axis, (min, max));
+                    }
+                }
+            }
             plot.measurements.extend(tab["measurements"].as_array().into_iter().flatten().filter_map(|m| Some((m["expr"].as_str()?.to_owned(), m["format"].as_str().unwrap_or_default().to_owned()))));
         }
     }
@@ -423,6 +438,13 @@ fn tab_json(workbook: &Workbook, index: usize, run: Option<&TabRun>) -> Value {
         tab_js["saved_cursor_signals"] = json!((1..i64::from(workbook.custom_cursors_cnt.max(3))).map(saved_signal).collect::<Vec<_>>());
         tab_js["traces"] = json!(traces);
         tab_js["measurements"] = json!(measurements);
+        tab_js["plot_setup"] = json!({
+            "dotted": plot.dotted_secondary,
+            "grid": plot.grid_shown,
+            "legend": plot.legend_shown,
+            "margins": { "top": plot.margins.top, "right": plot.margins.right, "bottom": plot.margins.bottom, "left": plot.margins.left },
+            "fixed": plot.y_scales.iter().map(|scale| scale.map(|(min, max)| json!([min, max]))).collect::<Vec<_>>(),
+        });
     }
     if let Some(run) = run {
         tab_js["x_axis"] = json!(run.simulation.results.get_x_axis(run.simulation.sim_type));

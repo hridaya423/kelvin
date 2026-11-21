@@ -5,18 +5,30 @@ use rune::{Color, El, LineCap, Shape, canvas, col, el, oklch, row, text};
 use super::{Run, Trace};
 use crate::theme::{Colors, text as ty};
 
-pub const LEFT: f32 = 62.0;
-pub const RIGHT: f32 = 62.0;
-pub const TOP: f32 = 24.0;
-pub const BOTTOM: f32 = 48.0;
 const MAX_POINTS: usize = 3000;
 const TICKS: usize = 6;
 const DASH: [f32; 2] = [3.0, 4.0];
 const HUES: [f32; 8] = [250.0, 45.0, 150.0, 320.0, 95.0, 200.0, 20.0, 285.0];
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Margins {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+impl Default for Margins {
+    fn default() -> Margins {
+        Margins { top: 30.0, right: 70.0, bottom: 45.0, left: 70.0 }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Look {
+    pub margins: Margins,
     pub dark: bool,
+    pub docked: bool,
     pub legend: bool,
     pub dotted: bool,
     pub hide_grid: bool,
@@ -205,8 +217,8 @@ impl Axis {
 }
 
 impl Axis {
-    pub fn at_pixel(self, w: f32, px: f32) -> f64 {
-        self.at_fraction(f64::from(((px - LEFT) / (w - LEFT - RIGHT)).clamp(0.0, 1.0)))
+    pub fn at_pixel(self, margins: Margins, w: f32, px: f32) -> f64 {
+        self.at_fraction(f64::from(((px - margins.left) / (w - margins.left - margins.right)).clamp(0.0, 1.0)))
     }
 
     pub fn at_fraction(self, u: f64) -> f64 {
@@ -251,7 +263,8 @@ pub struct Drawing {
 }
 
 pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f32, h: f32) -> Drawing {
-    let (x0, y0, x1, y1) = (LEFT, TOP, w - RIGHT, h - BOTTOM);
+    let Margins { top, right, bottom, left } = look.margins;
+    let (x0, y0, x1, y1) = (left, top, w - right, h - bottom);
     let (pw, ph) = (x1 - x0, y1 - y0);
     let log_x = run.x_axis.to_lowercase().contains("freq");
     let (x_axis, y_axes) = axes(run, look);
@@ -277,10 +290,10 @@ pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f3
         for tick in axis.ticks() {
             let y = y1 - axis.at(tick) * ph;
             let text = engineering(tick);
-            if slot == 0 { label(text, 0.0, y - 8.0, LEFT - 6.0, Align::Right) } else { label(text, x1 + 6.0, y - 8.0, RIGHT - 6.0, Align::Left) }
+            if slot == 0 { label(text, 0.0, y - 8.0, left - 6.0, Align::Right) } else { label(text, x1 + 6.0, y - 8.0, right - 6.0, Align::Left) }
         }
         let title = run.titles.y[slot].clone();
-        if slot == 0 { label(title, 0.0, 0.0, LEFT + 120.0, Align::Left) } else { label(title, x1 - 120.0, 0.0, 120.0 + RIGHT, Align::Right) }
+        if slot == 0 { label(title, 0.0, 0.0, left + 120.0, Align::Left) } else { label(title, x1 - 120.0, 0.0, 120.0 + right, Align::Right) }
     }
     for tick in x_axis.ticks() {
         let x = x0 + x_axis.at(tick) * pw;
@@ -325,7 +338,7 @@ pub fn plot(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f32, 
         }
     });
     let well = well.map(|[x0, y0, x1, y1]| el().pin(Some(x0), Some(y0), Some(w - x1), Some(h - y1)).fill(oklch(0.12, 0.0, 0.0)));
-    let key = look.legend.then(|| legend(c, run, TOP + 8.0, RIGHT + 8.0));
+    let key = look.legend.then(|| legend(c, run, look.margins.top + 8.0, look.margins.right + 8.0));
     el().w(w).h(h).children(well).child(canvas(shape).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))).children(labels).children(key)
 }
 
@@ -359,6 +372,6 @@ mod tests {
         assert_eq!(value_at(&trace, 2.0), Some(4.0));
         assert_eq!(value_at(&trace, 4.0), None);
         let log = Axis::fit(vec![10.0, 1.0e4], true);
-        assert!((log.at_pixel(500.0, super::LEFT + (500.0 - super::LEFT - super::RIGHT) / 3.0) / 100.0 - 1.0).abs() < 1e-4);
+        assert!((log.at_pixel(super::Margins::default(), 500.0, 70.0 + (500.0 - 70.0 - 70.0) / 3.0) / 100.0 - 1.0).abs() < 1e-4);
     }
 }

@@ -19,6 +19,7 @@ pub struct LegacySettings {
     pub micro_vias_min_size: Option<i32>,
     pub micro_vias_min_drill: Option<i32>,
     pub copper_edge_clearance: Option<i32>,
+    pub hole_clearance: Option<i32>,
     pub default_net_class: LegacyNetClassValues,
     pub net_classes: Vec<LegacyNetClass>,
     pub project_via_drills: HashMap<String, (i32, i32)>,

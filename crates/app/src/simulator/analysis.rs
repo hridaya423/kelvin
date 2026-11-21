@@ -5,10 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
+use kelvin_engine::library::pattern::CombinedMatcher;
 use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue};
 
+use super::plot::Margins;
 use super::{DEFAULT_OPTIONS, Simulator, TITLE, sim};
 use crate::shell::State;
+
+pub const MARGIN_SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
 
 const TEXTS: [&str; 19] = [
     "ac.points", "ac.start", "ac.stop", "sp.points", "sp.start", "sp.stop", "dc.start1", "dc.stop1", "dc.incr1", "dc.start2", "dc.stop2", "dc.incr2", "tran.step", "tran.final", "tran.initial", "tran.max_step", "noise.points", "noise.start", "noise.stop",
@@ -88,6 +92,10 @@ impl Form {
         self.flags.insert("plot.grid".to_owned(), !look.hide_grid);
         self.flags.insert("plot.legend".to_owned(), look.legend);
         self.flags.insert("plot.dotted".to_owned(), look.dotted);
+        self.choices.insert("options.compat".to_owned(), simulator.compat.to_string());
+        for (side, value) in MARGIN_SIDES.into_iter().zip([look.margins.top, look.margins.right, look.margins.bottom, look.margins.left]) {
+            self.texts.insert(format!("plot.margin_{side}"), TextEdit::new(&format!("{}", value.round())));
+        }
         if self.new_tab {
             return;
         }
@@ -103,6 +111,11 @@ impl Form {
             self.texts.insert(format!("plot.min{slot}"), TextEdit::new(&shown(fixed.map(|range| range.0))));
             self.texts.insert(format!("plot.max{slot}"), TextEdit::new(&shown(fixed.map(|range| range.1))));
         }
+    }
+
+    pub fn matching_signals(&self) -> impl Iterator<Item = &String> {
+        let matcher = CombinedMatcher::for_signal(&if self.filter.text.is_empty() { "*".to_owned() } else { self.filter.text.to_uppercase() });
+        self.signals.iter().filter(move |signal| matcher.find(&signal.to_uppercase()).is_some())
     }
 
     pub fn text(&self, key: &str) -> &str {
@@ -220,8 +233,11 @@ impl State {
         simulator.options = options;
         simulator.look.hide_grid = !form.flag("plot.grid");
         simulator.look.legend = form.flag("plot.legend");
-        simulator.legend_docked = form.flag("plot.legend");
+        simulator.look.docked = form.flag("plot.legend");
         simulator.look.dotted = form.flag("plot.dotted");
+        simulator.compat = form.choice("options.compat").parse().unwrap_or(simulator.compat);
+        let margin = |side: &str| form.text(&format!("plot.margin_{side}")).trim().parse::<f32>().map_or(0.0, f32::trunc);
+        simulator.look.margins = Margins { top: margin("top"), right: margin("right"), bottom: margin("bottom"), left: margin("left") };
         let number = |key: String| Some(form.text(&key)).filter(|text| !text.is_empty()).map(|text| SpiceValue::parse(text).to_double());
         for (slot, _) in &form.axes {
             let range = number(format!("plot.min{slot}")).zip(number(format!("plot.max{slot}")));

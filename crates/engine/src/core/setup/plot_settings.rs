@@ -1,10 +1,14 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_plot.cpp (DIALOG_PLOT::applyPlotSettings: the plot options that the Plot dialog writes into the board, with the layers that the board does not use selected).
 
+use serde_json::json;
+
 use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::plot::{FULL_DRILL_SHAPE, PlotParams, SMALL_DRILL_SHAPE};
 use crate::plot::PlotFormat;
 
 use super::{ArgDef, ArgKind, Args, CommandDef, CommandError, Commit};
+
+pub const LAST_PLOT_PATH: &str = "pcbnew.last_paths.plot";
 
 type Flag = fn(&mut PlotParams) -> &mut bool;
 
@@ -80,6 +84,7 @@ fn layer_set(names: &[String], argument: &str) -> Result<Vec<PcbLayerId>, Comman
 fn plot_settings_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let layers = args.opt_texts("layers").map(|names| layer_set(names, "layers")).transpose()?;
     let on_all_layers = args.opt_texts("layers_to_include_on_all_layers").map(|names| layer_set(names, "layers_to_include_on_all_layers")).transpose()?;
+    let last_path = args.opt_text("output_directory").map(|directory| directory.replace('\\', "/"));
     commit.edit_board_settings(|settings| {
         let plot = &mut settings.plot;
         if let Some(format) = args.opt_text("format") {
@@ -134,5 +139,12 @@ fn plot_settings_set(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
             }
         }
         Ok(())
-    })
+    })?;
+    match last_path {
+        Some(directory) => commit.edit_project(|file| {
+            file.set(LAST_PLOT_PATH, json!(directory));
+            Ok(())
+        }),
+        None => Ok(()),
+    }
 }

@@ -26,7 +26,7 @@ impl Param {
         self.value.is_some()
     }
 
-    fn set(&mut self, value: i32, parent: &str) {
+    pub fn set(&mut self, value: i32, parent: &str) {
         self.value = Some(value);
         self.parent = parent.to_string();
     }

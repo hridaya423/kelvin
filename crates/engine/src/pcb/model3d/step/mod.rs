@@ -24,8 +24,10 @@ use truck_topology::compress::{CompressedEdgeIndex, CompressedShell};
 
 use super::sg::{calc_triangle_normals, Appearance, FaceSet, Link, Scene, Shape, Transform};
 use assembly::{apply, Placements};
-use clamp::{clamp_curve, clamp_surface};
-use colours::{Colours, Rgb};
+use clamp::clamp_curve;
+pub(in crate::pcb::model3d) use clamp::clamp_surface;
+use colours::Colours;
+pub(in crate::pcb::model3d) use colours::Rgb;
 use fill::fill;
 use unroll::{unroll, winds_round};
 use guard::Guard;
@@ -108,7 +110,7 @@ fn length_unit_scale(entities: &[EntityInstance]) -> f64 {
 }
 
 #[derive(Default)]
-struct Meshes {
+pub(in crate::pcb::model3d) struct Meshes {
     by_colour: BTreeMap<Option<[u32; 3]>, Mesh>,
 }
 
@@ -119,12 +121,28 @@ struct Mesh {
 }
 
 impl Meshes {
+    pub(in crate::pcb::model3d) fn push(&mut self, colour: Option<Rgb>, positions: &[[f64; 3]], triangles: &[[usize; 3]], both_sides: bool) {
+        let mesh = self.mesh(colour);
+        let first = mesh.coords.len() as i32;
+        mesh.coords.extend(positions);
+        for [a, b, c] in triangles {
+            mesh.index.extend([first + *a as i32, first + *b as i32, first + *c as i32]);
+        }
+        if both_sides {
+            let second = mesh.coords.len() as i32;
+            mesh.coords.extend(positions);
+            for [a, b, c] in triangles {
+                mesh.index.extend([second + *b as i32, second + *a as i32, second + *c as i32]);
+            }
+        }
+    }
+
     fn mesh(&mut self, colour: Option<Rgb>) -> &mut Mesh {
         let colour = colour.map(|rgb| rgb.map(|channel| channel as f32));
         self.by_colour.entry(colour.map(|rgb| rgb.map(f32::to_bits))).or_insert_with(|| Mesh { colour, coords: Vec::new(), index: Vec::new() })
     }
 
-    fn into_scene(self) -> Result<Scene, StepError> {
+    pub(in crate::pcb::model3d) fn into_scene(self) -> Result<Scene, StepError> {
         let mut scene = Scene { transforms: vec![Transform::default()], ..Scene::default() };
         for mesh in self.by_colour.into_values() {
             let Some(normals) = calc_triangle_normals(&mesh.coords, &mesh.index) else { continue };
@@ -148,19 +166,19 @@ impl Meshes {
     }
 }
 
-type Compressed = CompressedShell<Point3, Curve3D, Surface>;
+pub(in crate::pcb::model3d) type Compressed = CompressedShell<Point3, Curve3D, Surface>;
 
 fn finite(point: Point3) -> bool {
     point.x.is_finite() && point.y.is_finite() && point.z.is_finite()
 }
 
-fn clamp_edges(shell: &mut Compressed) {
+pub(in crate::pcb::model3d) fn clamp_edges(shell: &mut Compressed) {
     for edge in &mut shell.edges {
         clamp_curve(&mut edge.curve);
     }
 }
 
-fn check_finite(shell: &Compressed) -> Result<(), StepError> {
+pub(in crate::pcb::model3d) fn check_finite(shell: &Compressed) -> Result<(), StepError> {
     if !shell.vertices.iter().all(|vertex| finite(*vertex)) {
         return Err(StepError::NonFinite);
     }
@@ -173,7 +191,7 @@ fn check_finite(shell: &Compressed) -> Result<(), StepError> {
     Ok(())
 }
 
-struct Extent {
+pub(in crate::pcb::model3d) struct Extent {
     low: [f64; 3],
     high: [f64; 3],
     reach_low: [f64; 3],
@@ -188,7 +206,7 @@ fn widen(low: &mut [f64; 3], high: &mut [f64; 3], point: [f64; 3]) {
 }
 
 impl Extent {
-    fn of(shell: &Compressed, every_edge: bool) -> Extent {
+    pub(in crate::pcb::model3d) fn of(shell: &Compressed, every_edge: bool) -> Extent {
         let mut low = [f64::MAX; 3];
         let mut high = [f64::MIN; 3];
         for vertex in &shell.vertices {
@@ -209,7 +227,7 @@ impl Extent {
         (0..3).map(|axis| (self.high[axis] - self.low[axis]).powi(2)).sum::<f64>().sqrt()
     }
 
-    fn tolerance(&self) -> f64 {
+    pub(in crate::pcb::model3d) fn tolerance(&self) -> f64 {
         (self.diameter() * TOLERANCE_PER_DIAMETER).max(MINIMUM_TOLERANCE)
     }
 
@@ -318,6 +336,25 @@ fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHol
     }
 }
 
+pub(in crate::pcb::model3d) fn mesh_piece(piece: &mut Compressed, extent: &Extent, tolerance: f64) -> Option<(Vec<[f64; 3]>, Vec<[usize; 3]>)> {
+    clamp_edges(piece);
+    clamp_surface(&mut piece.faces[0].surface);
+    let boundary_limit = tolerance * BOUNDARY_LIMIT_PER_TOLERANCE;
+    let meshed = (!winds_round(&*piece, tolerance, boundary_limit) && boundary_projects_onto_surface(&*piece, tolerance, boundary_limit)).then(|| {
+        let polygon = piece.robust_triangulation(tolerance).to_polygon();
+        (!is_wrapped(&piece.faces[0].surface, &polygon, tolerance * WRAPPED_LIMIT_PER_TOLERANCE)).then_some(polygon)
+    });
+    let meshed = meshed.flatten().map(|polygon| {
+        let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
+        (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
+    });
+    let face_extent = Extent::of(&*piece, true);
+    let inside = |(positions, _): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE);
+    let unrolled = || unroll(&*piece, tolerance, boundary_limit).map(|unrolled| (unrolled.positions, unrolled.triangles));
+    let filled = || fill(&*piece, tolerance).map(|filled| (filled.positions, filled.triangles));
+    meshed.filter(inside).or_else(|| unrolled().filter(inside)).or_else(|| filled().filter(inside))
+}
+
 fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &Guard, shell_id: u64, shell: &ShellHolder, scale: f64, meshes: &mut Meshes) -> Result<(), StepError> {
     let kept = shell.cfs_faces.iter().filter(|entry| !face_entity(table, entry).is_some_and(|face| guard.drops(face))).cloned().collect();
     let shell = &ShellHolder { label: shell.label.clone(), cfs_faces: kept };
@@ -334,38 +371,11 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
         if piece.faces.len() != 1 {
             continue;
         }
-        clamp_edges(&mut piece);
-        clamp_surface(&mut piece.faces[0].surface);
-        let boundary_limit = tolerance * BOUNDARY_LIMIT_PER_TOLERANCE;
-        let meshed = (!winds_round(&piece, tolerance, boundary_limit) && boundary_projects_onto_surface(&piece, tolerance, boundary_limit)).then(|| {
-            let polygon = piece.robust_triangulation(tolerance).to_polygon();
-            (!is_wrapped(&piece.faces[0].surface, &polygon, tolerance * WRAPPED_LIMIT_PER_TOLERANCE)).then_some(polygon)
-        });
-        let meshed = meshed.flatten().map(|polygon| {
-            let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
-            (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
-        });
-        let face_extent = Extent::of(&piece, true);
-        let inside = |(positions, _): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE);
-        let unrolled = || unroll(&piece, tolerance, boundary_limit).map(|unrolled| (unrolled.positions, unrolled.triangles));
-        let filled = || fill(&piece, tolerance).map(|filled| (filled.positions, filled.triangles));
-        let Some((corners, triangles)) = meshed.filter(inside).or_else(|| unrolled().filter(inside)).or_else(|| filled().filter(inside)) else { continue };
+        let Some((corners, triangles)) = mesh_piece(&mut piece, &extent, tolerance) else { continue };
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
-        let mesh = meshes.mesh(colour);
         for matrix in &matrices {
             let positions: Vec<[f64; 3]> = corners.iter().map(|p| apply(matrix, *p).map(|c| c * scale)).collect();
-            let first = mesh.coords.len() as i32;
-            mesh.coords.extend(&positions);
-            for [a, b, c] in &triangles {
-                mesh.index.extend([first + *a as i32, first + *b as i32, first + *c as i32]);
-            }
-            if both_sides {
-                let second = mesh.coords.len() as i32;
-                mesh.coords.extend(&positions);
-                for [a, b, c] in &triangles {
-                    mesh.index.extend([second + *b as i32, second + *a as i32, second + *c as i32]);
-                }
-            }
+            meshes.push(colour, &positions, &triangles, both_sides);
         }
     }
     Ok(())

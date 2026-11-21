@@ -366,7 +366,7 @@ impl State {
         }
         let current = adapter.layer_colors().get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
         let default = BoardAdapter::default_colors(&adapter.color_settings).get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
-        self.ui.layer_picker = Some(Picker::new(current, default, Host::Viewer3d(layer)));
+        self.ui.layer_picker = Some(Box::new(Picker::new(current, default, Host::Viewer3d(layer))));
     }
 
     pub fn apply_viewer3d_color(&mut self) {

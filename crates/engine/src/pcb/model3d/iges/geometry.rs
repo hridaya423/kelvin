@@ -1,0 +1,262 @@
+// Port of KiCad 10.0.8 plugins/3d/oce/loadmodel.cpp (readIGES): the curves and surfaces that IGESControl_Reader builds,
+// with truck in place of OpenCASCADE.
+
+use truck_meshalgo::prelude::*;
+use truck_stepio::r#in::alias::re_exports::{BSplineCurve, BSplineSurface, KnotVec, Line, NurbsCurve, NurbsSurface, Plane, PolylineCurve};
+use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface};
+
+use super::records::{Entry, Iges};
+
+const MAXIMUM_CHAIN: usize = 8;
+const ARC_SEGMENT: f64 = std::f64::consts::FRAC_PI_2;
+const SAMPLES_PER_CURVE: usize = 48;
+
+type Matrix = [[f64; 4]; 3];
+
+const IDENTITY: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+
+pub struct Builder<'a> {
+    pub iges: &'a Iges,
+}
+
+fn point(entry: &Entry, at: usize) -> Option<[f64; 3]> {
+    Some([entry.real(at)?, entry.real(at + 1)?, entry.real(at + 2)?])
+}
+
+fn to_point(p: [f64; 3]) -> Point3 {
+    Point3::new(p[0], p[1], p[2])
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn length(a: [f64; 3]) -> f64 {
+    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+
+fn unit(a: [f64; 3]) -> Option<[f64; 3]> {
+    let n = length(a);
+    (n > 1e-12).then(|| [a[0] / n, a[1] / n, a[2] / n])
+}
+
+impl Builder<'_> {
+    fn matrix(&self, entry: &Entry, depth: usize) -> Matrix {
+        if entry.transform == 0 || depth > MAXIMUM_CHAIN {
+            return IDENTITY;
+        }
+        let Some(matrix) = self.iges.entry(entry.transform).filter(|matrix| matrix.kind == 124) else { return IDENTITY };
+        let mut own = IDENTITY;
+        for row in 0..3 {
+            for column in 0..4 {
+                own[row][column] = matrix.real(row * 4 + column).unwrap_or(own[row][column]);
+            }
+        }
+        let outer = self.matrix(matrix, depth + 1);
+        let mut product = IDENTITY;
+        for row in 0..3 {
+            for column in 0..4 {
+                product[row][column] = (0..3).map(|k| outer[row][k] * own[k][column]).sum::<f64>() + if column == 3 { outer[row][3] } else { 0.0 };
+            }
+        }
+        product
+    }
+
+    fn mover(&self, entry: &Entry) -> impl Fn([f64; 3]) -> [f64; 3] {
+        let matrix = self.matrix(entry, 0);
+        move |p| std::array::from_fn(|row| matrix[row][0] * p[0] + matrix[row][1] * p[1] + matrix[row][2] * p[2] + matrix[row][3])
+    }
+
+    fn location(&self, de: usize) -> Option<[f64; 3]> {
+        let entry = self.iges.entry(de)?;
+        let place = self.mover(entry);
+        point(entry, 0).map(place)
+    }
+
+    fn direction(&self, de: usize) -> Option<[f64; 3]> {
+        let entry = self.iges.entry(de)?;
+        let place = self.mover(entry);
+        let d = point(entry, 0)?;
+        unit(sub(place(d), place([0.0; 3])))
+    }
+
+    pub fn curve(&self, de: usize) -> Option<Vec<Curve3D>> {
+        let entry = self.iges.entry(de)?;
+        match entry.kind {
+            110 => {
+                let place = self.mover(entry);
+                let (a, b) = (place(point(entry, 0)?), place(point(entry, 3)?));
+                (length(sub(a, b)) > 1e-12).then(|| vec![Curve3D::Line(Line(to_point(a), to_point(b)))])
+            }
+            100 => self.arc(entry).map(|curve| vec![curve]),
+            126 => self.bspline_curve(entry).map(|curve| vec![curve]),
+            106 => self.polyline(entry).map(|curve| vec![curve]),
+            102 => {
+                let count = entry.count(0)?;
+                let mut pieces = Vec::new();
+                for n in 0..count {
+                    pieces.extend(self.curve(entry.pointer(1 + n))?);
+                }
+                Some(pieces)
+            }
+            142 => self.curve(entry.pointer(3)),
+            _ => None,
+        }
+    }
+
+    pub fn curve_on_surface(&self, de: usize, surface: &Surface) -> Option<Vec<Curve3D>> {
+        let entry = self.iges.entry(de)?;
+        if entry.kind == 142 && entry.pointer(3) == 0 {
+            let flat = self.curve(entry.pointer(2))?;
+            return flat.into_iter().map(|curve| Some(lift(&curve, surface))).collect();
+        }
+        self.curve(de)
+    }
+
+    fn arc(&self, entry: &Entry) -> Option<Curve3D> {
+        let place = self.mover(entry);
+        let z = entry.real(0)?;
+        let (centre, start, end) = ([entry.real(1)?, entry.real(2)?], [entry.real(3)?, entry.real(4)?], [entry.real(5)?, entry.real(6)?]);
+        let radius = (start[0] - centre[0]).hypot(start[1] - centre[1]);
+        if radius <= 1e-12 {
+            return None;
+        }
+        let first = (start[1] - centre[1]).atan2(start[0] - centre[0]);
+        let mut last = (end[1] - centre[1]).atan2(end[0] - centre[0]);
+        if last <= first + 1e-12 {
+            last += std::f64::consts::TAU;
+        }
+        let sweep = last - first;
+        let segments = (sweep / ARC_SEGMENT - 1e-9).ceil().max(1.0) as usize;
+        let step = sweep / segments as f64;
+        let mut points = vec![place([centre[0] + radius * first.cos(), centre[1] + radius * first.sin(), z])];
+        let mut weights = vec![1.0];
+        for segment in 0..segments {
+            let a = first + step * segment as f64;
+            let middle = radius / (step / 2.0).cos();
+            points.push(place([centre[0] + middle * (a + step / 2.0).cos(), centre[1] + middle * (a + step / 2.0).sin(), z]));
+            weights.push((step / 2.0).cos());
+            points.push(place([centre[0] + radius * (a + step).cos(), centre[1] + radius * (a + step).sin(), z]));
+            weights.push(1.0);
+        }
+        let mut knots = vec![0.0; 3];
+        for segment in 1..segments {
+            knots.extend([segment as f64 / segments as f64; 2]);
+        }
+        knots.extend([1.0; 3]);
+        nurbs_curve(2, knots, &points, &weights)
+    }
+
+    fn bspline_curve(&self, entry: &Entry) -> Option<Curve3D> {
+        let place = self.mover(entry);
+        let (last, degree) = (entry.count(0)?, entry.count(1)?);
+        let n = last + 1;
+        let knot_count = n + degree + 1;
+        let knots: Option<Vec<f64>> = (0..knot_count).map(|i| entry.real(6 + i)).collect();
+        let weights: Option<Vec<f64>> = (0..n).map(|i| entry.real(6 + knot_count + i)).collect();
+        let points: Option<Vec<[f64; 3]>> = (0..n).map(|i| point(entry, 6 + knot_count + n + 3 * i).map(&place)).collect();
+        nurbs_curve(degree, knots?, &points?, &weights?)
+    }
+
+    fn polyline(&self, entry: &Entry) -> Option<Curve3D> {
+        let place = self.mover(entry);
+        let (flag, count) = (entry.int(0)?, entry.count(1)?);
+        let points: Option<Vec<[f64; 3]>> = match flag {
+            1 => {
+                let z = entry.real(2)?;
+                (0..count).map(|i| Some(place([entry.real(3 + 2 * i)?, entry.real(4 + 2 * i)?, z]))).collect()
+            }
+            2 => (0..count).map(|i| point(entry, 2 + 3 * i).map(&place)).collect(),
+            3 => (0..count).map(|i| point(entry, 2 + 6 * i).map(&place)).collect(),
+            _ => None,
+        };
+        let points = points?;
+        (points.len() >= 2).then(|| Curve3D::Polyline(PolylineCurve(points.into_iter().map(to_point).collect())))
+    }
+
+    pub fn surface(&self, de: usize) -> Option<Surface> {
+        let entry = self.iges.entry(de)?;
+        match entry.kind {
+            128 => self.bspline_surface(entry),
+            108 => {
+                let place = self.mover(entry);
+                let normal = unit([entry.real(0)?, entry.real(1)?, entry.real(2)?])?;
+                let along = entry.real(3)? / (entry.real(0)?.powi(2) + entry.real(1)?.powi(2) + entry.real(2)?.powi(2)).sqrt();
+                let origin = [normal[0] * along, normal[1] * along, normal[2] * along];
+                plane(place(origin), place([origin[0] + normal[0], origin[1] + normal[1], origin[2] + normal[2]]), None)
+            }
+            190 => {
+                let origin = self.location(entry.pointer(0))?;
+                let normal = self.direction(entry.pointer(1))?;
+                let reference = (entry.pointer(2) != 0).then(|| self.direction(entry.pointer(2))).flatten();
+                let place = self.mover(entry);
+                let moved = place(origin);
+                plane(moved, [moved[0] + normal[0], moved[1] + normal[1], moved[2] + normal[2]], reference)
+            }
+            _ => None,
+        }
+    }
+
+    fn bspline_surface(&self, entry: &Entry) -> Option<Surface> {
+        let place = self.mover(entry);
+        let (last_u, last_v, degree_u, degree_v) = (entry.count(0)?, entry.count(1)?, entry.count(2)?, entry.count(3)?);
+        let (nu, nv) = (last_u + 1, last_v + 1);
+        let (knots_u, knots_v) = (last_u + degree_u + 2, last_v + degree_v + 2);
+        let start = 9;
+        let u: Option<Vec<f64>> = (0..knots_u).map(|i| entry.real(start + i)).collect();
+        let v: Option<Vec<f64>> = (0..knots_v).map(|i| entry.real(start + knots_u + i)).collect();
+        let weights = start + knots_u + knots_v;
+        let points = weights + nu * nv;
+        let mut grid = vec![Vec::with_capacity(nv); nu];
+        for j in 0..nv {
+            for (i, column) in grid.iter_mut().enumerate() {
+                let w = entry.real(weights + j * nu + i)?;
+                let p = place(point(entry, points + 3 * (j * nu + i))?);
+                column.push(Vector4::new(p[0] * w, p[1] * w, p[2] * w, w));
+            }
+        }
+        let surface = BSplineSurface::try_new((KnotVec::try_from(u?).ok()?, KnotVec::try_from(v?).ok()?), grid).ok()?;
+        Some(Surface::NurbsSurface(Box::new(NurbsSurface::new(surface))))
+    }
+
+    pub fn natural_boundary(surface: &Surface) -> Option<Vec<Curve3D>> {
+        let Surface::NurbsSurface(surface) = surface else { return None };
+        let mut clamped = Surface::NurbsSurface(surface.clone());
+        super::super::step::clamp_surface(&mut clamped);
+        let Surface::NurbsSurface(clamped) = clamped else { return None };
+        Some(clamped.non_rationalized().splitted_boundary().into_iter().map(|curve| Curve3D::NurbsCurve(NurbsCurve::new(curve))).collect())
+    }
+}
+
+fn nurbs_curve(degree: usize, knots: Vec<f64>, points: &[[f64; 3]], weights: &[f64]) -> Option<Curve3D> {
+    if points.len() != weights.len() || knots.len() != points.len() + degree + 1 {
+        return None;
+    }
+    let control: Vec<Vector4> = points.iter().zip(weights).map(|(p, w)| Vector4::new(p[0] * w, p[1] * w, p[2] * w, *w)).collect();
+    let curve = BSplineCurve::try_new(KnotVec::try_from(knots).ok()?, control).ok()?;
+    Some(Curve3D::NurbsCurve(NurbsCurve::new(curve)))
+}
+
+fn plane(origin: [f64; 3], tip: [f64; 3], reference: Option<[f64; 3]>) -> Option<Surface> {
+    let normal = unit(sub(tip, origin))?;
+    let helper = if normal[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+    let u = reference.and_then(|r| unit(cross(cross(normal, r), normal))).or_else(|| unit(cross(normal, helper)))?;
+    let v = cross(normal, u);
+    let at = |d: [f64; 3]| to_point([origin[0] + d[0], origin[1] + d[1], origin[2] + d[2]]);
+    Some(Surface::ElementarySurface(Box::new(ElementarySurface::Plane(Plane::new(to_point(origin), at(u), at(v))))))
+}
+
+fn lift(curve: &Curve3D, surface: &Surface) -> Curve3D {
+    let (low, high) = curve.range_tuple();
+    let points = (0..=SAMPLES_PER_CURVE)
+        .map(|n| {
+            let flat = curve.subs(low + (high - low) * n as f64 / SAMPLES_PER_CURVE as f64);
+            surface.subs(flat.x, flat.y)
+        })
+        .collect();
+    Curve3D::Polyline(PolylineCurve(points))
+}

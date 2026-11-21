@@ -259,7 +259,7 @@ impl State {
         let Row::Swatch(_, path, default) = &PAGES[page].rows[row] else { return };
         let preferences = panel(self);
         let current = preferences.json(PAGES[page].file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
-        self.ui.layer_picker = Some(Picker::new(current, Color4d::new(default[0], default[1], default[2], default[3]), Host::Preference(page, row)));
+        self.ui.layer_picker = Some(Box::new(Picker::new(current, Color4d::new(default[0], default[1], default[2], default[3]), Host::Preference(page, row))));
     }
 
     pub fn apply_preference_color(&mut self) {
@@ -361,6 +361,10 @@ impl State {
         }
         if preferences.touched[File::Gerbview as usize] {
             self.apply_gerbview_display(&preferences.gerbview.values);
+        }
+        if preferences.touched[File::Common as usize] {
+            self.ui.common = Box::new(preferences.common.values.clone());
+            self.show_appearance();
         }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = Box::new(preferences.eeschema.values.clone());

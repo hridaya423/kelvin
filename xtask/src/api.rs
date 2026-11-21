@@ -20,7 +20,7 @@ use kelvin_api::nng::{RequestClient, RequestServer};
 use kelvin_api::pcb::{drawing_type, ItemRef};
 use kelvin_api::server::ApiServer;
 use kelvin_api::utils::{pack_any, pack_vector2, unpack_any};
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::{DocId, Engine, free_teardrop_ids};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_connected_item::ItemRef as ConnectedRef;
@@ -30,6 +30,8 @@ use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::netclass::NetClass;
 use kelvin_engine::pcb::track::{BoardTrack, Via};
 use kelvin_engine::pcb::write_board;
+use kelvin_engine::pcb::zone_fill::update_board_teardrops;
+use kelvin_engine::project::project_file::ProjectFile;
 use prost::Message;
 use prost_types::Any;
 
@@ -417,6 +419,7 @@ pub(crate) struct Snapshot {
     dir: PathBuf,
     net_items: Vec<Vec<ConnectedRef>>,
     net_settings: NetSettings,
+    taken_ids: BTreeSet<Kiid>,
 }
 
 impl Snapshot {
@@ -430,7 +433,11 @@ impl Snapshot {
         let types = [PCB_PAD_T, PCB_VIA_T, PCB_TRACE_T, PCB_ARC_T, PCB_SHAPE_T, PCB_ZONE_T];
         let net_items = (0..board.nets.len() as i32).map(|code| connectivity.net_items(code, &types)).collect();
         let net_settings = NetSettings::load(engine.project.as_ref().map(|project| &project.file), &board.legacy);
-        Snapshot { path, board, project_name, dir: engine.design().dir.clone(), net_items, net_settings }
+        let mut taken_ids = engine.design().reader_ids(DocId::Board);
+        for zone in board.zones.iter().filter(|zone| zone.is_teardrop_area()) {
+            taken_ids.remove(&zone.uuid);
+        }
+        Snapshot { path, board, project_name, dir: engine.design().dir.clone(), net_items, net_settings, taken_ids }
     }
 }
 
@@ -720,7 +727,7 @@ fn top_level_items(board: &Board, ctx: &BoardCtx) -> Vec<(Kiid, Any)> {
     let mut items: Vec<(Kiid, Any)> = board.footprints.iter().map(|fp| (fp.uuid, ItemRef::Footprint(fp).pack(ctx))).collect();
     items.extend(board.tracks.iter().map(|track| (track.uuid(), ItemRef::Track(track).pack(ctx))));
     items.extend(board.drawings.iter().filter(|d| !matches!(d, Drawing::Target(_))).map(|d| (d.uuid(), ItemRef::Drawing(d, None).pack(ctx))));
-    items.extend(board.zones.iter().filter(|zone| !zone.is_teardrop_area()).map(|zone| (zone.uuid, ItemRef::Zone(zone, None).pack(ctx))));
+    items.extend(board.zones.iter().map(|zone| (zone.uuid, ItemRef::Zone(zone, None).pack(ctx))));
     items.extend(board.groups.iter().map(|group| (group.uuid, ItemRef::Group(group, None).pack(ctx))));
     items.extend(board.points.iter().map(|point| (point.uuid, ItemRef::Point(point, None).pack(ctx))));
     items
@@ -790,9 +797,7 @@ fn run_commit_script(
     let saved = || {
         with_server(shared, |api| {
             let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
-            let mut copy = board.clone();
-            copy.zones.retain(|zone| !zone.is_teardrop_area());
-            write_board(&copy)
+            write_board(board)
         })
     };
 
@@ -813,12 +818,16 @@ fn run_commit_script(
     keep_shared(&mut kept_board.tracks, &board.tracks, |track| track.uuid(), &shared_ids);
     keep_shared(&mut kept_board.drawings, &board.drawings, |drawing| drawing.uuid(), &shared_ids);
     keep_shared(&mut kept_board.zones, &board.zones, |zone| zone.uuid, &shared_ids);
-    kept_board.zones.retain(|zone| !zone.is_teardrop_area());
     keep_shared(&mut kept_board.groups, &board.groups, |group| group.uuid, &shared_ids);
     keep_shared(&mut kept_board.points, &board.points, |point| point.uuid, &shared_ids);
     let unshared = |items: Vec<(Kiid, Any)>| -> Vec<(Kiid, Any)> { items.into_iter().filter(|(id, _)| !shared_ids.contains(id)).collect() };
     let all = unshared(top_level_items(board, &ctx));
     let kept_all = unshared(top_level_items(&kept_board, &ctx));
+    let mut rebuilt_board = kept_board.clone();
+    let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok()).unwrap_or_else(|| ProjectFile::parse("{}").expect("an empty project parses"));
+    update_board_teardrops(&mut rebuilt_board, path, &project);
+    free_teardrop_ids(&mut rebuilt_board, snapshot.taken_ids.clone());
+    let rebuilt_all = unshared(top_level_items(&rebuilt_board, &ctx));
     let server_items = || -> BTreeMap<Kiid, Any> {
         with_server(shared, |api| {
             let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
@@ -827,13 +836,13 @@ fn run_commit_script(
     };
     let check_items = |tally: &mut Tally, label: &str| {
         let after = server_items();
-        let changed = kept_all.iter().find(|(id, item)| after.get(id) != Some(item));
-        tally.check(name, label, changed.is_none() && after.len() == kept_all.len(), || match changed {
+        let changed = rebuilt_all.iter().find(|(id, item)| after.get(id) != Some(item));
+        tally.check(name, label, changed.is_none() && after.len() == rebuilt_all.len(), || match changed {
             Some((id, item)) => match after.get(id) {
                 Some(new) => format!("{id} {}: {}", item.type_url, any_difference(new, item)),
                 None => format!("{id} {} is missing", item.type_url),
             },
-            None => format!("{} items before, {} after", kept_all.len(), after.len()),
+            None => format!("{} items before, {} after", rebuilt_all.len(), after.len()),
         });
     };
     for range in request_chunks(&all) {
@@ -844,7 +853,7 @@ fn run_commit_script(
     let end = session.end(Some(id), cmd::CommitAction::CmaCommit, "api-compare: update every item");
     session.send(tally, "EndCommit", end, Some(ok(token, &cmd::EndCommitResponse {})));
     let updated_board = saved();
-    let expected_board = write_board(&kept_board);
+    let expected_board = write_board(&rebuilt_board);
     tally.check(name, "board after the update of every item", updated_board == expected_board, || first_line_difference(&expected_board, &updated_board));
     check_items(tally, "items after the update of every item");
 

@@ -223,7 +223,7 @@ fn toggle_library(s: &mut State, nickname: &str) {
     refresh_preview(s);
 }
 
-fn refresh_block_preview(s: &mut State, block: Option<String>) {
+pub(super) fn draw_block_preview(s: &mut State, block: Option<String>) -> bool {
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
     let appearance = &s.ui.eeschema;
     let file = block
@@ -242,6 +242,11 @@ fn refresh_block_preview(s: &mut State, block: Option<String>) {
         canvas.scene = shown.scene;
         canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
     }
+    drawn
+}
+
+fn refresh_block_preview(s: &mut State, block: Option<String>) {
+    let drawn = draw_block_preview(s, block);
     if let Some(chooser) = s.chooser.as_mut() {
         chooser.footprint.clear();
         chooser.drawn = drawn;

@@ -134,6 +134,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
@@ -237,7 +238,7 @@ pub struct Ui {
     pub hover: Option<(List, usize)>,
     pub layer_colors: LayerPalette,
     pub user_theme: Option<layers_panel::colors::Theme>,
-    pub layer_picker: Option<inspector::color::Picker>,
+    pub layer_picker: Option<Box<inspector::color::Picker>>,
     pub selected_violation: Option<u32>,
     pub toasts: Vec<Toast>,
     pub next_toast: u64,
@@ -247,6 +248,7 @@ pub struct Ui {
     pub grids: [Vec<i64>; 2],
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
+    pub common: Box<CommonSettings>,
     pub eeschema: Box<EeschemaSettings>,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
@@ -356,6 +358,7 @@ pub fn init() -> State {
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
+    s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
@@ -436,6 +439,7 @@ impl State {
                 grids: [grids("pcbnew"), grids("eeschema")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
+                common: Box::default(),
                 eeschema: Box::default(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
@@ -536,7 +540,7 @@ impl State {
         self.install(open::open(path, self.look(), None).unwrap());
     }
 
-    fn install(&mut self, opened: Opened) {
+    pub(crate) fn install(&mut self, opened: Opened) {
         eprintln!(
             "kelvin: {} opened: engine {:.0} ms, first sheet scene {:.0} ms, board scene {:.0} ms",
             opened.doc.project, opened.parse_ms, opened.scene_ms, opened.board_ms
@@ -580,7 +584,7 @@ impl State {
         }
     }
 
-    fn look(&self) -> Look {
+    pub(crate) fn look(&self) -> Look {
         let viewport = self.canvases[BOARD].viewport();
         Look {
             sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c),
@@ -589,6 +593,7 @@ impl State {
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
             eeschema: (*self.ui.eeschema).clone(),
             display: self.board_display_options(),
+            hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor,
         }
     }
 
@@ -711,7 +716,7 @@ impl State {
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.clone() };
         let active_layer = i32::from(self.doc.active_layer.0);
-        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), theme: self.board_theme(), ..ViewOptions::default() };
+        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), ..ViewOptions::default() };
         let canvas = &mut self.canvases[BOARD];
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
@@ -1019,6 +1024,7 @@ impl State {
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleNetNavigator => net_navigator::toggle(self),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
+            Action::SchHighlightNets => tools::start_highlight_nets(self),
             Action::SchClearHighlight => sch_highlight::clear(self),
             Action::FindNetInNavigator => net_navigator::find_net(self),
             Action::NextNetItem => net_navigator::step(self, true),
@@ -1271,6 +1277,7 @@ impl State {
             Action::RejectProposal => self.settle_proposal(false),
             Action::ProjectManager
             | Action::NewProject
+            | Action::CloneProject
             | Action::OpenProject
             | Action::CloseProject
             | Action::OpenDemoProject
@@ -2376,6 +2383,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-template", |s| crate::project_manager::scene(s, "template")),
     ("manager-calculator", |s| crate::project_manager::scene(s, "calculator")),
     ("manager-vcs-menu", |s| crate::project_manager::scene(s, "vcs-menu")),
+    ("manager-clone", |s| crate::project_manager::scene(s, "clone")),
+    ("manager-clone-ssh", |s| crate::project_manager::scene(s, "clone-ssh")),
+    ("manager-clone-local", |s| crate::project_manager::scene(s, "clone-local")),
+    ("manager-clone-error", |s| crate::project_manager::scene(s, "clone-error")),
     ("checks-sheet", |s| {
         s.set_view(View::Schematic);
         s.run(Action::RunErc);
@@ -2443,6 +2454,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-unfold", |s| tools::unfold_scene(s, true)),
     ("sheet-tool-next-unit", tools::next_unit_scene),
     ("sheet-tool-drag", tools::drag_scene),
+    ("sheet-tool-drop", tools::drop_scene),
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),

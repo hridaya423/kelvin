@@ -376,6 +376,27 @@ fn apply_editing_options(s: &State, command: &str, fields: &mut [Field]) {
                 fields[at].input = Input::Choice(position);
             }
         }
+        "item.autoplace_fields" => {
+            let settings = &s.ui.eeschema;
+            for (name, on) in [("allow_rejustify", settings.autoplace_fields_allow_rejustify), ("align_to_grid", settings.autoplace_fields_align_to_grid)] {
+                if let Some(at) = field(name, fields) {
+                    fields[at].input = Input::Toggle(Some(on));
+                }
+            }
+        }
+        "item.repeat" => {
+            let settings = &s.ui.eeschema;
+            let units = s.doc.cursor.units;
+            let offset = |mils: i32| trim_zeros(&length(i64::from(mils) * 25_400, units).0);
+            let seeds = [("dx", offset(settings.drawing_default_repeat_offset_x)), ("dy", offset(settings.drawing_default_repeat_offset_y)), ("increment", settings.drawing_repeat_label_increment.to_string())];
+            for (name, text) in seeds {
+                if let Some(at) = field(name, fields)
+                    && let Input::Text(edit) = &mut fields[at].input
+                {
+                    *edit = TextEdit::new(&text);
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -624,12 +645,14 @@ impl Form {
         }
     }
 
+    #[cfg(test)]
     pub fn ticks(&self, name: &str) -> Vec<(&str, bool)> {
         let Some(field) = self.fields.iter().find(|f| f.def.name == name) else { return Vec::new() };
         let Input::Many(ticked) = &field.input else { return Vec::new() };
         field.picks.iter().zip(ticked).map(|(pick, on)| (pick.value.as_str(), *on)).collect()
     }
 
+    #[cfg(test)]
     pub fn tick(&mut self, name: &str, value: &str, on: bool) -> bool {
         let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) else { return false };
         let Input::Many(ticked) = &mut field.input else { return false };

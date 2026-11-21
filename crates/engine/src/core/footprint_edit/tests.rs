@@ -458,6 +458,24 @@ fn export_file_returns_the_library_text_of_the_edited_footprint_under_its_name()
 }
 
 #[test]
+fn a_save_to_a_read_only_footprint_file_is_an_error_and_not_a_silent_skip() {
+    let (mut engine, library) = project("read-only");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint.place_pad", json!({ "document": "Test:R", "at": [0, 3_000_000] }));
+    let file = library.join("R.kicad_mod");
+    let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&file, permissions.clone()).unwrap();
+    let saved = engine.save();
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&file, permissions).unwrap();
+    assert!(saved.is_err(), "the editor must not report success when the file stays as it was");
+    assert_eq!(read(&file).pads.len(), 2, "the file kept its two pads");
+    assert_eq!(engine.save().unwrap(), [file.clone()], "the edit is still waiting and a save to the writable file writes it");
+    assert_eq!(read(&file).pads.len(), 3);
+}
+
+#[test]
 fn graphics_drawn_with_a_document_go_into_the_footprint_and_undo_removes_them() {
     let (mut engine, _) = project("draw-graphics");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));

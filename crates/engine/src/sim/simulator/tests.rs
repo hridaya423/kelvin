@@ -334,3 +334,56 @@ fn a_workbook_with_four_cursors_and_formats_loads_back_with_the_same_cursors_and
     assert_eq!(trace.cursors.iter().map(|(id, x)| (*id, *x)).collect::<Vec<_>>(), [(1, 0.001), (2, 0.002), (3, 0.003)]);
     assert_eq!(workbook.cursor_formats[3][0].to_format_string(), "5ms");
 }
+
+fn ngspice_run(netlist: &str) -> Option<super::ngspice::SimResults> {
+    use std::time::Duration;
+
+    use super::ngspice::{Ngspice, Session};
+
+    let ngspice = Ngspice::locate().ok()?;
+    let session = Session { before: Vec::new(), netlist: netlist.to_string(), after_load: Vec::new(), after_run: Vec::new(), input_dir: None, timeout: Some(Duration::from_secs(60)) };
+    Some(ngspice.run(&session).unwrap())
+}
+
+#[test]
+fn an_sp_run_gives_the_scattering_parameters_of_a_series_resistor() {
+    let Some(results) = ngspice_run(".title series
+V1 in 0 dc 0 ac 1 portnum 1 z0 50
+R1 in out 50
+V2 out 0 dc 0 ac 0 portnum 2 z0 50
+.sp dec 3 1k 1Meg
+.end
+") else { return };
+    assert_eq!(super::circuit_model::command_to_sim_type(".sp dec 3 1k 1Meg"), super::SimType::Sp);
+    let vectors = results.all_vectors();
+    let s11 = results.get_complex_vector("s_1_1", None);
+    let s21 = results.get_complex_vector("s_2_1", None);
+    assert_eq!(s11.len(), 10, "{vectors:?}");
+    for ((re11, im11), (re21, im21)) in s11.iter().zip(&s21) {
+        assert!((re11 - 1.0 / 3.0).abs() < 1e-6 && im11.abs() < 1e-6, "S11 of a 50 ohm series resistor between 50 ohm ports is 1/3: {re11} {im11}");
+        assert!((re21 - 2.0 / 3.0).abs() < 1e-6 && im21.abs() < 1e-6, "S21 is 2/3: {re21} {im21}");
+    }
+}
+
+#[test]
+fn a_pz_run_gives_the_pole_of_an_rc_low_pass_and_a_disto_run_gives_no_distortion_for_a_linear_circuit() {
+    let circuit = "V1 in 0 dc 0 ac 1
+R1 in out 1k
+C1 out 0 159.15494309n
+";
+    let Some(poles) = ngspice_run(&format!(".title rc
+{circuit}.pz in 0 out 0 vol pol
+.end
+")) else { return };
+    assert_eq!(super::circuit_model::command_to_sim_type(".pz in 0 out 0 vol pol"), super::SimType::Pz);
+    let pole = poles.get_complex_vector("pole(1)", None);
+    assert_eq!(pole.len(), 1, "{:?}", poles.all_vectors());
+    assert!((pole[0].0 + 6283.185).abs() < 1.0 && pole[0].1.abs() < 1e-3, "the pole of 1 kohm and 159.155 nF is at -2*pi*1000 rad/s: {:?}", pole[0]);
+    let distortion = ngspice_run(&format!(".title rc
+{circuit}.disto dec 3 100 10k
+.end
+")).unwrap();
+    assert_eq!(super::circuit_model::command_to_sim_type(".disto dec 3 100 10k"), super::SimType::Disto);
+    assert_eq!(distortion.get_real_vector("frequency", None).len(), 7);
+    assert!(distortion.all_vectors().iter().all(|name| !name.starts_with("d2") && !name.starts_with("d3")) || distortion.get_real_vector("d2", None).iter().all(|value| value.abs() < 1e-12));
+}

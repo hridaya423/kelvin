@@ -15,6 +15,11 @@ pub fn mouse(s: &mut State) {
     page(s, 1);
 }
 
+pub fn mouse_resets(s: &mut State) {
+    page(s, 1);
+    s.preferences.as_mut().expect("open").filter = TextEdit::new("reset to");
+}
+
 pub fn pcb(s: &mut State) {
     page(s, 6);
 }

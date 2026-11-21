@@ -877,6 +877,25 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 }
 
 #[test]
+fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defaults_of_kicad() {
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(1);
+    let input = |s: &State| {
+        let v = &s.preferences.as_ref().unwrap().common.values;
+        (v.input_scroll_modifier_zoom, v.input_scroll_modifier_pan_h, v.input_scroll_modifier_pan_v, v.input_reverse_scroll_zoom, v.input_reverse_scroll_pan_h, v.input_horizontal_pan)
+    };
+    let (mouse, trackpad) = (19, 20);
+    s.preferences_toggle(1, 14);
+    s.preferences_preset(1, trackpad);
+    assert_eq!(input(&s), (308, 306, 0, false, false, true), "Ctrl zooms, Shift pans left/right, no key pans up/down, horizontal panning on");
+    s.preferences_toggle(1, 17);
+    s.preferences_pick(1, 13, 307);
+    s.preferences_preset(1, mouse);
+    assert_eq!(input(&s), (0, 308, 306, false, false, false), "no key zooms, Ctrl pans left/right, Shift pans up/down, horizontal panning off");
+}
+
+#[test]
 fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();

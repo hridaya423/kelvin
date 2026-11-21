@@ -20,6 +20,7 @@ pub enum Row {
     Number { label: &'static str, path: &'static str, unit: &'static str, scale: f64, whole: bool, range: Option<(f64, f64)> },
     Swatch(&'static str, &'static str, [f64; 3]),
     Text(&'static str, &'static str),
+    Preset(&'static str, &'static [(&'static str, i64)]),
 }
 
 pub struct Page {
@@ -85,7 +86,25 @@ static COMMON: [Row; 31] = [
     real("Maximum total backup size", "auto_backup.limit_total_size", "MB", 1.0 / 1_048_576.0),
 ];
 
-static MOUSE: [Row; 19] = [
+const MOUSE_DEFAULTS: &[(&str, i64)] = &[
+    ("input.scroll_modifier_zoom", 0),
+    ("input.scroll_modifier_pan_h", 308),
+    ("input.scroll_modifier_pan_v", 306),
+    ("input.reverse_scroll_zoom", 0),
+    ("input.reverse_scroll_pan_h", 0),
+    ("input.horizontal_pan", 0),
+];
+
+const TRACKPAD_DEFAULTS: &[(&str, i64)] = &[
+    ("input.scroll_modifier_zoom", 308),
+    ("input.scroll_modifier_pan_h", 306),
+    ("input.scroll_modifier_pan_v", 0),
+    ("input.reverse_scroll_zoom", 0),
+    ("input.reverse_scroll_pan_h", 0),
+    ("input.horizontal_pan", 1),
+];
+
+static MOUSE: [Row; 21] = [
     Row::Group("Pan and Zoom"),
     Row::Check("Center and warp cursor on zoom", "input.center_on_zoom"),
     Row::Check("Automatically pan while moving object", "input.auto_pan"),
@@ -105,6 +124,8 @@ static MOUSE: [Row; 19] = [
     Row::Pick("Pan left/right", "input.scroll_modifier_pan_h", MODIFIERS),
     Row::Check("Reverse pan left/right", "input.reverse_scroll_pan_h"),
     Row::Check("Pan left/right with horizontal movement", "input.horizontal_pan"),
+    Row::Preset("Reset to Mouse Defaults", MOUSE_DEFAULTS),
+    Row::Preset("Reset to Trackpad Defaults", TRACKPAD_DEFAULTS),
 ];
 
 static PCB_EDITING: [Row; 22] = [
@@ -354,6 +375,7 @@ impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
             Row::Group(_) => None,
+            Row::Preset(label, _) => Some(label),
             Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),
         }

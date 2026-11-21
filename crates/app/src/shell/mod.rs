@@ -2363,6 +2363,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("preferences", crate::preferences::scenes::open),
     ("preferences-mouse", crate::preferences::scenes::mouse),
+    ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),

@@ -1891,6 +1891,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board", |s| s.ui.view = View::Board),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
+    ("route-selected", |s| tools::route_scene(s, "selected")),
     ("route-shove", |s| tools::route_scene(s, "shove")),
     ("route-pair", |s| tools::route_scene(s, "pair")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),

@@ -47,3 +47,16 @@ fn saving_a_footprint_loaded_from_the_board_updates_the_board_and_insert_adds_a_
     assert_eq!(s.ui.view, View::Board);
     assert_eq!(s.shown_selection().len(), 1, "the inserted footprint is selected");
 }
+
+#[test]
+fn the_export_action_asks_for_a_file_in_the_footprint_editor_only() {
+    use super::keymap::Action;
+    let Some((mut s, _)) = loaded() else { return };
+    s.run(Action::ExportFootprint);
+    assert!(s.footprint_editor.export_requested);
+    assert!(s.take_footprint_export(&mut rune::Tx::default()), "the dialog is requested");
+    assert!(!s.footprint_editor.export_requested);
+    s.set_view(View::Board);
+    s.run(Action::ExportFootprint);
+    assert!(!s.footprint_editor.export_requested, "the board view has no footprint to export");
+}

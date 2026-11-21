@@ -902,6 +902,7 @@ impl State {
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
+            Action::ExportFootprint if self.ui.view == View::Footprint => self.footprint_editor.export_requested = true,
             Action::InsertFootprint if self.ui.view == View::Footprint => self.save_footprint_to_board(true),
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
@@ -1289,7 +1290,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx);

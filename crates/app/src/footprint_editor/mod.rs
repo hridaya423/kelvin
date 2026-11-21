@@ -11,7 +11,7 @@ use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::footprint_editor::holder_board;
 use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
 use kelvin_render::pcb::ViewOptions;
-use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
+use rune::{Color, Cursor, FileDialogOptions, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 use serde_json::json;
 
@@ -48,6 +48,7 @@ pub struct FootprintEditor {
     pub reveal: bool,
     pub board: Option<Board>,
     pub pcb: Option<Pcb>,
+    pub export_requested: bool,
 }
 
 impl State {
@@ -187,6 +188,37 @@ impl State {
             }
             Err(error) => self.toast("Not saved", error.to_string(), false),
         }
+    }
+
+    pub fn take_footprint_export(&mut self, tx: &mut Tx) -> bool {
+        if !std::mem::take(&mut self.footprint_editor.export_requested) {
+            return false;
+        }
+        let Some(document) = self.footprint_editor.open.clone() else {
+            self.toast("Nothing to export", "No footprint is open.", false);
+            return true;
+        };
+        let Some(engine) = self.engine.as_ref() else { return true };
+        let file = match engine.query("footprint.export_file", &json!({ "document": document })) {
+            Ok(file) => file,
+            Err(error) => {
+                self.toast("Not exported", error.to_string(), false);
+                return true;
+            }
+        };
+        let text = file["text"].as_str().unwrap_or_default().to_owned();
+        let directory = engine.project.as_ref().and_then(|project| project.path.parent().map(std::path::PathBuf::from));
+        let options = FileDialogOptions { title: "Export Footprint".into(), directory, file_name: file["file_name"].as_str().map(str::to_owned), ..Default::default() }.filter("KiCad footprint files", &["kicad_mod"]);
+        tx.save_file(options, move |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                let path = if path.extension().is_none_or(|extension| extension != "kicad_mod") { path.with_extension("kicad_mod") } else { path };
+                match std::fs::write(&path, &text) {
+                    Ok(()) => s.toast("Export Footprint", format!("The footprint is saved as {}.", path.display()), false),
+                    Err(error) => s.toast("Export Footprint", format!("Insufficient permissions to write file '{}': {error}", path.display()), false),
+                }
+            }
+        });
+        true
     }
 
     pub fn save_footprint_to_board(&mut self, add_new: bool) {

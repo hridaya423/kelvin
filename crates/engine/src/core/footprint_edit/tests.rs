@@ -406,3 +406,17 @@ fn save_to_board_updates_the_footprint_the_editor_loaded_and_inserts_a_new_one_w
     apply(&mut engine, "board_item.delete", json!({ "ids": [ID] }));
     assert!(refused(&mut engine, "footprint.save_to_board", json!({ "document": "Test:Q", "add_new": false })).contains("Unable to find"));
 }
+
+#[test]
+fn export_file_returns_the_library_text_of_the_edited_footprint_under_its_name() {
+    let (mut engine, library) = project("export-file");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint.set_pad_properties", json!({ "selection": [PAD_1], "number": "A" }));
+    let file = engine.query("footprint.export_file", &json!({ "document": "Test:R" })).unwrap();
+    assert_eq!(file["file_name"], "R.kicad_mod");
+    let text = file["text"].as_str().unwrap();
+    assert!(text.starts_with("(footprint \"R\""), "{text}");
+    assert!(text.contains("(pad \"A\" smd rect"), "the edit that is not saved is in the file");
+    assert_eq!(read(&library.join("R.kicad_mod")).pads[0].number, "1", "nothing is written");
+    let _ = std::fs::remove_dir_all(library.parent().unwrap());
+}

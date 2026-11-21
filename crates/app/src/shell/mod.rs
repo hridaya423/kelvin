@@ -256,7 +256,7 @@ pub struct State {
     pub doc: Document,
     pub engine: Option<Engine>,
     pub sheets: Option<Sheets>,
-    pub net_navigator: Option<net_navigator::NetNavigator>,
+    pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub pcb: Option<Pcb>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,

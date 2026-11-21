@@ -153,7 +153,7 @@ pub fn toggle(s: &mut State) {
     if s.net_navigator.take().is_some() {
         return;
     }
-    s.net_navigator = Some(NetNavigator::default());
+    s.net_navigator = Some(Box::default());
     refresh(s);
 }
 
@@ -164,7 +164,7 @@ pub fn find_net(s: &mut State) {
         return;
     };
     if s.net_navigator.is_none() {
-        s.net_navigator = Some(NetNavigator::default());
+        s.net_navigator = Some(Box::default());
     }
     if let Some(sheets) = s.sheets.as_mut() {
         sheets.highlighted.clear();

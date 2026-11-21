@@ -96,3 +96,42 @@ fn opening_the_table_starts_on_the_row_of_the_selected_symbol() {
     s.open_fields_table();
     assert_eq!(table(&mut s).active.0, last);
 }
+
+fn name_variant(s: &mut State, action: crate::fields_table::VariantAction, text: &str) {
+    s.fields_table_variant_begin(action);
+    table(s).variants.entry.as_mut().unwrap().input = rune::TextEdit::new(text);
+    s.fields_table_variant_commit();
+}
+
+#[test]
+fn the_variant_strip_adds_renames_copies_describes_and_deletes_the_variants_of_the_schematic() {
+    use crate::fields_table::VariantAction;
+    let Some(mut s) = opened_pic() else { return };
+    assert!(table(&mut s).variants.names.is_empty(), "the project has no variant");
+    assert!(table(&mut s).variants.is_default());
+    name_variant(&mut s, VariantAction::Add, "Assembly B");
+    assert_eq!(table(&mut s).variants.names, ["Assembly B"]);
+    assert_eq!(table(&mut s).variants.current, "Assembly B", "a new variant becomes the current one");
+    name_variant(&mut s, VariantAction::Description, "Without the sockets");
+    assert_eq!(table(&mut s).variants.descriptions["Assembly B"], "Without the sockets");
+    name_variant(&mut s, VariantAction::Rename, "Assembly C");
+    assert_eq!(table(&mut s).variants.names, ["Assembly C"]);
+    s.fields_table_variant_begin(VariantAction::Copy);
+    assert_eq!(table(&mut s).variants.entry.as_ref().unwrap().input.text, "Assembly C_copy", "KiCad proposes the name with _copy");
+    s.fields_table_variant_commit();
+    assert_eq!(table(&mut s).variants.names.len(), 2);
+    name_variant(&mut s, VariantAction::Add, "assembly c");
+    assert!(table(&mut s).variants.entry.as_ref().unwrap().error.is_some(), "a name that exists without regard to case is refused");
+    s.fields_table_variant_cancel();
+    let mut tx = rune::Tx::default();
+    s.fields_table_begin(0, 1, Some("x"), &mut tx);
+    assert!(table(&mut s).status.as_ref().is_some_and(|status| status.text.starts_with("Edits of a variant")), "a variant is not edited through the table yet");
+    assert!(table(&mut s).cell.is_none());
+    s.fields_table_variant_delete();
+    assert_eq!(table(&mut s).variants.names, ["Assembly C_copy"]);
+    assert!(table(&mut s).variants.is_default(), "the deleted current variant gives way to the default one");
+    s.fields_table_choose_variant("Assembly C_copy");
+    assert_eq!(table(&mut s).variants.current, "Assembly C_copy");
+    s.fields_table_choose_variant(crate::fields_table::DEFAULT_VARIANT);
+    assert!(table(&mut s).variants.is_default());
+}

@@ -6,7 +6,10 @@ mod fields;
 mod panel;
 mod presets;
 pub mod scenes;
+mod variants;
 mod view;
+
+pub use variants::{Action as VariantAction, DEFAULT as DEFAULT_VARIANT};
 
 use kelvin_engine::core::Call;
 use kelvin_engine::kiid::Kiid;
@@ -137,6 +140,7 @@ pub struct FieldsTable {
     pub preset_error: Option<String>,
     pub tab: export::Tab,
     pub probe: i32,
+    pub variants: variants::Variants,
     pub export: export::Export,
     opened_with: Option<Value>,
     pub kit: Kit,
@@ -251,6 +255,7 @@ impl State {
             preset_error: None,
             tab: export::Tab::Edit,
             probe: self.ui.eeschema.field_editor_selection_mode,
+            variants: variants::Variants::default(),
             export: export::Export::blank(),
             opened_with: None,
             kit: kit(&self.theme.c),
@@ -258,6 +263,7 @@ impl State {
         self.ui.palette_open = false;
         self.fields_table_load_presets();
         self.fields_table_load_formats();
+        self.fields_table_load_variants();
         self.fields_table_load();
         let opened = table(self).view_json("");
         table(self).opened_with = Some(opened);
@@ -480,6 +486,12 @@ impl State {
         let (Some(c), Some(r)) = (t.columns.get(column).cloned(), t.rows.get(row)) else { return };
         let shown = r.cells.get(column).cloned().unwrap_or_default();
         t.active = (row, column);
+        if !c.derived() {
+            if let Some(reason) = variants::editing_refusal(t) {
+                t.status = Some(Status { text: reason.into(), error: false, undo: false });
+                return;
+            }
+        }
         if c.derived() {
             let reason = match c.name.as_str() {
                 "Reference" => "The reference comes from the symbols. Change it in the inspector or with Annotate.",

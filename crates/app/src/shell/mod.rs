@@ -2592,6 +2592,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),
     ("symbol-fields-table-probe", crate::fields_table::scenes::probe),
+    ("symbol-fields-table-variants", crate::fields_table::scenes::variants),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
     ("symbol-fields-table-export", crate::fields_table::scenes::export),
     ("symbol-fields-table-export-tsv", crate::fields_table::scenes::export_tsv),

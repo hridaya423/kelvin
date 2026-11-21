@@ -49,6 +49,19 @@ pub fn probe(s: &mut State) {
     s.fields_table_activate(row, column, &mut rune::Tx::default());
 }
 
+pub fn variants(s: &mut State) {
+    s.set_view(View::Schematic);
+    s.open_fields_table();
+    if s.fields_table.is_none() {
+        return;
+    }
+    for name in ["Without sockets", "Assembly B"] {
+        s.fields_table_variant_begin(super::VariantAction::Add);
+        table(s).variants.entry.as_mut().expect("a variant is being named").input = rune::TextEdit::new(name);
+        s.fields_table_variant_commit();
+    }
+}
+
 pub fn grouped(s: &mut State) {
     open_on_sheet(s);
     if s.fields_table.is_some() {

@@ -87,7 +87,8 @@ Decision: the table is a task with its own flow (a spreadsheet of every symbol),
 | Add Field (name input under the field list), Rename Field (name input of the open field), Remove Field (button of the open field; no confirmation, the footer offers Undo): `symbol.add_field`, `symbol.rename_field` (new argument `keep_empty`, so that a field that was just added and is still empty survives a rename), `symbol.remove_field`. Mandatory and generated columns keep their name and stay; a name that a column has is refused with KiCad's message | done (3b) |
 | Column label edit (label input of the open field); column move (the two arrows of the open field, in place of the drag) | done (3b) |
 | BOM view presets (choice, Save preset..., Delete preset, `savePresetsToSchematic`), the view kept in the project's `schematic.bom_settings` and reopened | done (3c) |
-| Variants panel (add, rename, copy, edit description, delete; the current variant) | open |
+| Variants panel (add, rename, copy, edit description, delete; the current variant) | done (3g, lane views 2026-11-21): strip under the toolbar |
+| Cell edit while a variant is current (`ApplyData` with the variant) | open: refused with a sentence; needs `variant.set_field` and `variant.set_attribute` for each member of the row, with its sheet path |
 | Export tab: delimiters, keep tabs and line breaks, format presets (apply, save, delete), output file, preview, Export | done (3d) |
 | Attribute cells inherited from the sheet read-only (`rowAttributeInheritedFromSheet`) | done (3e, lane views 2026-11-21) |
 | Selection sync with the canvas (`OnTableRangeSelected`), the row of the selected symbol on opening | done (3f, lane views 2026-11-21); `OnSchItemsChanged` (canvas selection moves the active row while the table stays open) is not needed: the table is modal |
@@ -113,7 +114,7 @@ The user's task (the rule of 2026-11-19, step 2):
 - Keyboard: the filter has the focus on opening; Down or Enter enters the grid. In the grid only the active cell is a tab stop (Tab leaves the grid). Arrows, Home, End, Ctrl+Home, Ctrl+End, Page Up and Down move; Enter and F2 edit with the text selected; typed text replaces the cell; Space or Enter flips an attribute; Delete empties the cell; Enter commits and the next row of the column is active (the row that followed before the sort); Tab and Shift+Tab commit and move right and left; Escape cancels; Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y undo and redo with the history. A cell that the table computes says why in the footer.
 - Footer: the result of the last edit, in words ("Value of U6 changed."), with Undo; a refusal in the error colour.
 - Faults found by looking (`D:/kelvin/snaps/fields-table/3b-*.png`) and corrected: the open field's inputs overflowed the 300 px panel and its buttons were cut (inputs grow with `min_w(0)`; the arrows became icon buttons); the inputs were taller and larger than the rows (now 28 px, label size). `design-slop` audit of the snapshots: no decorative layer, no card repetition, no echo; the open field is a well inside the list because it is the one open item (hierarchy, not decoration).
-- Open items of the scope: see the table above (variants, text variables in the output file name).
+- Open items of the scope: see the table above (edit of a cell in a variant, text variables in the output file name).
 - Decision: a removed field that the project's field name templates list comes back in the list unticked; `symbol.remove_field` then changes no symbol and the field says so.
 
 ## Slice 4: Plot Schematic (`dialog_plot_schematic`, `common.Control.plot`; written before the code, 19:50)

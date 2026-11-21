@@ -7,6 +7,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Select, SelectAppea
 
 use super::export::Tab;
 use super::export_view::{self, tabs};
+use super::variants;
 use super::panel::{SIDE_W, controls};
 use super::{Column, FieldsTable, Scope, Step, TITLE, cell_key, row_key, table};
 use crate::shell::chrome::caps;
@@ -254,7 +255,7 @@ pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {
     let mut layer = Vec::new();
     let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(tabs(t, c)).child(spacer()).child(caps(c, &["Esc".into()]));
     let (side, body) = match t.tab {
-        Tab::Edit => (controls(t, c), col().grow(1.0).min_w(0.0).h(room).child(toolbar(t, c, &mut layer)).child(grid(s, t, c))),
+        Tab::Edit => (controls(t, c), col().grow(1.0).min_w(0.0).h(room).child(toolbar(t, c, &mut layer)).child(variants::strip(t, c, &mut layer)).child(grid(s, t, c))),
         Tab::Export => (export_view::side(t, c), export_view::body(t, c).h(room)),
     };
     let sheet = col()

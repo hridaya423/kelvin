@@ -1,9 +1,11 @@
 mod board_statistics;
+mod bom_dialog;
 mod configure_paths;
 mod footprint_assignment;
 mod library_tables;
 mod dialogs;
 mod fields_table;
+mod pad_table;
 mod pin_table;
 mod lib_fields;
 mod lib_links;

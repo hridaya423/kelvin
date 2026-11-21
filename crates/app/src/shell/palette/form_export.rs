@@ -1,14 +1,15 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (ExportIDF, ExportHyperlynx, ExportVRML, ExportSpecctraDSN): the file dialog of File > Export and its output file, as the output field of the argument form of the export's query.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::TryRecvError;
 
 use kelvin_engine::core::args::schema;
-use kelvin_engine::core::find_query;
+use kelvin_engine::core::{Engine, find_query};
 use rune::{El, Key, TextEdit, col, edit_access, row, text, text_input};
 use serde_json::{Map, Value};
 
 use super::super::State;
-use super::form::{Export, ExportSpec, Field, Form, Input, Outcome};
+use super::form::{Export, ExportSpec, Field, Form, Input, JobSpec, Outcome, Pick, Runner, Running};
 use crate::theme::{Colors, radius, text as ty};
 
 const FIELD_H: f32 = 32.0;
@@ -56,7 +57,13 @@ impl Form {
             .filter_map(|mut field| match options.iter().find(|option| option.arg == field.def.name) {
                 Some(option) if option.values.is_empty() => None,
                 Some(option) => {
-                    field.set_choices(&option.values, option.chosen);
+                    match &option.ticked {
+                        Some(ticked) => {
+                            let picks = option.values.iter().map(|value| Pick { value: value.clone(), label: value.clone(), color: kelvin_engine::pcb::layer::PcbLayerId::name_to_layer(value).map(|layer| s.layer_color(super::super::LayerId(layer.0 as u8))) }).collect();
+                            field.set_many(picks, ticked.clone());
+                        }
+                        None => field.set_choices(&option.values, option.chosen),
+                    }
                     field.follows = option.follows.clone();
                     Some(field)
                 }
@@ -86,14 +93,14 @@ impl Form {
             picker: None,
             details: None,
             targets: Vec::new(),
-            export: Some(Box::new(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None, suffix: None })),
+            export: Some(Box::new(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None, suffix: None, running: None })),
         };
         for (name, value) in spec.initial {
             if !form.fill(name, value) {
                 form.choose(name, value);
             }
         }
-        check(&mut form);
+        check(&mut form, engine);
         Some(form)
     }
 
@@ -106,6 +113,16 @@ impl Form {
             args.insert("current_page".into(), Value::String(page.clone()));
         }
         Value::Object(args)
+    }
+}
+
+fn listing(job: &JobSpec, engine: &Engine, form: &Form) -> String {
+    let files = (job.preview)(engine, &Value::Object(form.values()));
+    match files.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, second, third, rest @ ..] if rest.len() > 1 => format!("{first}, {second}, {third} and {} more files", rest.len()),
+        [init @ .., last] => format!("{} and {last}", init.join(", ")),
     }
 }
 
@@ -142,7 +159,7 @@ fn follow_suffix(form: &mut Form) {
     }
 }
 
-pub fn check(form: &mut Form) {
+pub fn check(form: &mut Form, engine: &Engine) {
     follow_choices(form);
     for field in &mut form.fields {
         field.error = None;
@@ -156,6 +173,7 @@ pub fn check(form: &mut Form) {
     form.outcome = if missing.is_empty() {
         let target = Path::new(export.path.text.trim());
         let words = match export.spec.job {
+            Some(job) if !listing(job, engine, form).is_empty() => format!("Writes {} into {}.", listing(job, engine, form), target.display()),
             Some(job) if job.opens => format!("Imports {} and reloads the project.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             Some(job) if job.file => format!("Writes {}.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             Some(_) => format!("Writes into {}.", target.display()),
@@ -172,8 +190,11 @@ pub fn run(s: &mut State) {
         super::form::close(s);
         return;
     }
+    if s.palette.form.as_ref().and_then(|form| form.export.as_ref()).is_some_and(|export| export.running.is_some()) {
+        return;
+    }
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_ref()) else { return };
-    check(form);
+    check(form, engine);
     if !matches!(form.outcome, Outcome::Ready(_)) {
         return;
     }
@@ -184,7 +205,6 @@ pub fn run(s: &mut State) {
     if let (Value::Object(map), Some(_)) = (&mut args, spec.job) {
         map.insert("selection".into(), s.selected.iter().map(|id| Value::String(id.to_string())).collect());
     }
-    let title = form.title;
     let mut opens = None;
     if let (Some(job), Value::Object(map)) = (spec.job, &mut args)
         && let Some(overwrite) = job.asks_before_replacing
@@ -201,7 +221,32 @@ pub fn run(s: &mut State) {
         }
     }
     let written = match spec.job {
-        Some(job) => (job.run)(engine, &args, &first).map(|(files, notes)| {
+        Some(job) => match job.run {
+            Runner::Now(run) => run(engine, &args, &first),
+            Runner::Worker(prepare) => match prepare(engine, &args, &first) {
+                Err(message) => Err(message),
+                Ok(task) if rune::is_headless() || cfg!(test) => task(),
+                Ok(task) => {
+                    let (send, done) = std::sync::mpsc::channel();
+                    let waker = s.waker.clone();
+                    std::thread::Builder::new()
+                        .name("kelvin-output".into())
+                        .spawn(move || {
+                            let _ = send.send(task());
+                            if let Some(waker) = waker {
+                                waker();
+                            }
+                        })
+                        .expect("the output thread starts");
+                    if let Some(export) = form.export.as_mut() {
+                        export.running = Some(Box::new(Running { done }));
+                    }
+                    form.outcome = Outcome::Ready(format!("{} is working. Closing this dialog does not stop the files that are written.", job.title));
+                    return;
+                }
+            },
+        }
+        .map(|(files, notes)| {
             if job.opens {
                 opens = files.first().map(PathBuf::from);
             }
@@ -230,6 +275,28 @@ pub fn run(s: &mut State) {
             })
         }
     };
+    conclude(s, written, opens);
+}
+
+pub fn poll(s: &mut State) -> bool {
+    let Some(export) = s.palette.form.as_mut().and_then(|form| form.export.as_mut()) else { return false };
+    let Some(running) = export.running.as_ref() else { return false };
+    let result = match running.done.try_recv() {
+        Ok(result) => result,
+        Err(TryRecvError::Empty) => return false,
+        Err(TryRecvError::Disconnected) => Err("The job stopped.".to_owned()),
+    };
+    let first = PathBuf::from(export.path.text.trim());
+    export.running = None;
+    let written = result.map(|(files, notes)| (format!("Wrote {} into {}.", count(&files), first.display()), notes));
+    conclude(s, written, None);
+    true
+}
+
+fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens: Option<PathBuf>) {
+    let Some(form) = s.palette.form.as_mut() else { return };
+    let Some(spec) = form.export.as_ref().map(|export| export.spec) else { return };
+    let title = form.title;
     match written {
         Ok((wrote, notes)) => {
             let report = spec.job.is_some_and(|job| !job.report.is_empty());
@@ -300,8 +367,8 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
                 if let Some(export) = form.export.as_mut() {
                     export.replace = false;
                 }
-                check(form);
             }
+            super::form::check(s);
         })
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {

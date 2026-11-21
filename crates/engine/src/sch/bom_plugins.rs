@@ -1,0 +1,187 @@
+// Port of KiCad 10.0.8 eeschema/bom_plugins.cpp (BOM_GENERATOR_HANDLER), NETLIST_EXPORTER_BASE::MakeCommandLine of eeschema/netlist_exporters/netlist_exporter_base.cpp and the command step of SCH_EDIT_FRAME::WriteNetListFile of eeschema/netlist_exporters/netlist_generator.cpp.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::project::env_vars::stock_data_dir;
+use crate::project::platform::user_document_path;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BomGenerator {
+    pub stored_path: String,
+    pub file: PathBuf,
+    pub name: String,
+    pub command: String,
+    pub info: String,
+    pub is_ok: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Execution {
+    pub code: i32,
+    pub output: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+pub fn user_plugins_path() -> Option<PathBuf> {
+    Some(user_document_path()?.join("plugins"))
+}
+
+pub fn stock_plugins_path() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let cli = PathBuf::from(std::env::var_os("KICAD_CLI")?);
+        Some(cli.parent()?.join("scripting").join("plugins"))
+    } else {
+        Some(stock_data_dir()?.join("plugins"))
+    }
+}
+
+fn native(path: &Path) -> String {
+    let text = path.to_string_lossy().into_owned();
+    if cfg!(windows) { text.replace('/', "\\") } else { text }
+}
+
+impl BomGenerator {
+    pub fn new(stored_path: &str) -> BomGenerator {
+        let mut generator = BomGenerator { stored_path: stored_path.to_owned(), file: PathBuf::from(stored_path), name: String::new(), command: String::new(), info: String::new(), is_ok: false };
+        if !generator.file.is_file() {
+            generator.file = generator.find_file_path();
+        }
+        if !generator.file.is_file() {
+            generator.info = format!("Script file:\n{stored_path}\nnot found. Script not available.");
+            return generator;
+        }
+        generator.is_ok = true;
+        generator.name = generator.file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let extension = generator.file.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let full_path = native(&generator.file);
+        let in_folder = format!("{}/{}", generator.file.parent().map(native).unwrap_or_default(), generator.file.file_name().map(|name| name.to_string_lossy()).unwrap_or_default());
+        match extension.as_str() {
+            "xsl" => {
+                generator.info = generator.read_header("-->");
+                generator.command = format!("xsltproc -o \"%O{}\" \"{full_path}\" \"%I\"", output_extension(&generator.info));
+            }
+            "py" => {
+                generator.info = generator.read_header("\"\"\"");
+                let extension = output_extension(&generator.info);
+                generator.command = if cfg!(windows) { format!("python \"{in_folder}\" \"%I\" \"%O{extension}\"") } else { format!("python3 \"{full_path}\" \"%I\" \"%O{extension}\"") };
+            }
+            "pyw" if cfg!(windows) => {
+                generator.info = generator.read_header("\"\"\"");
+                generator.command = format!("pythonw \"{in_folder}\" \"%I\" \"%O{}\"", output_extension(&generator.info));
+            }
+            _ => generator.command = full_path,
+        }
+        generator
+    }
+
+    pub fn find_file_path(&self) -> PathBuf {
+        if self.file.is_absolute() && self.file.is_file() {
+            return self.file.clone();
+        }
+        let Some(name) = self.file.file_name() else { return self.file.clone() };
+        [user_plugins_path(), stock_plugins_path()].into_iter().flatten().map(|folder| folder.join(name)).find(|candidate| candidate.is_file()).unwrap_or_else(|| self.file.clone())
+    }
+
+    fn read_header(&self, end_section: &str) -> String {
+        let Ok(bytes) = std::fs::read(&self.file) else { return String::new() };
+        let data = String::from_utf8_lossy(&bytes);
+        let Some(found) = data.find("@package") else { return String::new() };
+        let start = found + "@package".len();
+        let Some(end) = data[start..].find(end_section).map(|at| at + start) else { return String::new() };
+        let skipped = data[start..].bytes().take_while(|byte| *byte < b' ').count();
+        data.get(start + skipped..end).unwrap_or_default().to_owned()
+    }
+}
+
+fn output_extension(header: &str) -> String {
+    let argument = "\"%O";
+    let Some(found) = header.find(argument) else { return String::new() };
+    let start = found + argument.len();
+    header[start..].find('"').map(|end| header[start..start + end].to_owned()).unwrap_or_default()
+}
+
+pub fn make_command_line(format: &str, netlist_file: &Path, final_file: &Path, project_path: &str) -> String {
+    let base_name = final_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut output = native(final_file);
+    if cfg!(windows) && !output.starts_with("\\\\") {
+        output = output.replace('\\', "/");
+    }
+    format.replace("%P", project_path).replace("%B", &base_name).replace("%I", &native(netlist_file)).replace("%O", &output)
+}
+
+pub fn execute(command_line: &str) -> Execution {
+    let mut command = shell(command_line);
+    command.env_remove("PYTHONHOME").env_remove("PYTHONPATH").stdin(Stdio::null());
+    match command.output() {
+        Ok(result) => Execution { code: result.status.code().unwrap_or(-1), output: lines(&result.stdout), errors: lines(&result.stderr) },
+        Err(error) => Execution { code: -1, output: Vec::new(), errors: vec![error.to_string()] },
+    }
+}
+
+#[cfg(windows)]
+fn shell(command_line: &str) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new("cmd");
+    command.arg("/S").arg("/C").raw_arg(format!("\"{command_line}\""));
+    command
+}
+
+#[cfg(not(windows))]
+fn shell(command_line: &str) -> Command {
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(command_line);
+    command
+}
+
+fn lines(bytes: &[u8]) -> Vec<String> {
+    String::from_utf8_lossy(bytes).lines().map(str::to_owned).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kelvin-bom-plugins-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_python_generator_gets_its_command_and_its_header_from_the_script() {
+        let dir = scratch("python");
+        let script = dir.join("grouped.py");
+        std::fs::write(&script, "\"\"\"\n    @package\n    Generates a list.\n    Command line:\n    python \"pathToFile/grouped.py\" \"%I\" \"%O.csv\"\n\"\"\"\nprint(1)\n").unwrap();
+        let generator = BomGenerator::new(&script.to_string_lossy());
+        assert!(generator.is_ok);
+        assert_eq!(generator.name, "grouped");
+        assert!(generator.info.trim_start().starts_with("Generates a list."), "{:?}", generator.info);
+        assert!(generator.command.ends_with("\"%I\" \"%O.csv\""), "{}", generator.command);
+        assert!(generator.command.contains("grouped.py"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_xsl_generator_runs_xsltproc_and_a_missing_script_says_so() {
+        let dir = scratch("xsl");
+        let script = dir.join("list.xsl");
+        std::fs::write(&script, "<!--\n@package\nText.\nCommand line:\nxsltproc -o \"%O.html\" \"x\" \"%I\"\n-->\n").unwrap();
+        let generator = BomGenerator::new(&script.to_string_lossy());
+        assert!(generator.command.starts_with("xsltproc -o \"%O.html\" \""), "{}", generator.command);
+        let missing = BomGenerator::new("C:/nowhere/absent_generator.py");
+        assert!(!missing.is_ok);
+        assert_eq!(missing.info, "Script file:\nC:/nowhere/absent_generator.py\nnot found. Script not available.");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_command_line_expands_the_four_symbols_and_the_command_runs() {
+        let line = make_command_line("run %B %P %I %O", Path::new("D:/p/s.xml"), Path::new("D:/p/s"), "D:/p");
+        assert_eq!(line, format!("run s D:/p {} D:/p/s", native(Path::new("D:/p/s.xml"))));
+        let result = execute("echo done");
+        assert_eq!((result.code, result.output), (0, vec!["done".to_owned()]));
+        assert_ne!(execute("exit 3").code, 0);
+    }
+}

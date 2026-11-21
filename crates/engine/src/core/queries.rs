@@ -6,6 +6,7 @@ use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
+use crate::sim::simulator::command_dialog;
 use crate::sim::simulator::queries as sim;
 use super::{
     CommandError, Engine, calc, drawing_sheet, drc_rules, item_properties, library, listing, pcb_item, pcb_property, sch_annotate, sch_bus, sch_cvpcb,
@@ -124,6 +125,8 @@ pub static QUERIES: &[QueryDef] = &[
     super::inspection::INSPECT_VIOLATION,
     super::inspection::DIFF_FOOTPRINT,
     super::sch_inspection::DIFF_SYMBOL,
+    super::sch_bom::BOM_GENERATOR,
+    super::sch_bom::BOM_NETLIST,
     sch_cvpcb::FOOTPRINT_ASSIGNMENTS,
     sch_cvpcb::FOOTPRINT_CANDIDATES,
     sch_cvpcb::FOOTPRINT_AUTO_ASSOCIATE,
@@ -232,6 +235,20 @@ pub static QUERIES: &[QueryDef] = &[
                       saved text then holds what the run changed (deleted traces, measurement units).",
         args: &sim::WORKBOOK_ARGS,
         run: sim::sim_workbook,
+    },
+    QueryDef {
+        name: "sim.command_form",
+        title: "Simulation command dialog fields",
+        description: "Returns the fields of the Simulation Analysis dialog for a simulation command, as the dialog fills them from the command (or for a new tab with *): the page, the fields of every page, the nets, the sources that a DC sweep can take (voltage, current, resistor, TEMP), the voltage sources that a noise analysis can take, and the simulation command of the schematic's directives.",
+        args: &command_dialog::FORM_ARGS,
+        run: command_dialog::sim_command_form,
+    },
+    QueryDef {
+        name: "sim.command_build",
+        title: "Simulation command from the dialog fields",
+        description: "Returns the simulation command that the Simulation Analysis dialog writes for the fields of one page, or the dialog's message for a field that is empty or not valid.",
+        args: &command_dialog::BUILD_ARGS,
+        run: command_dialog::sim_command_build,
     },
     QueryDef {
         name: "sim.workbook_text",
@@ -425,6 +442,7 @@ pub static QUERIES: &[QueryDef] = &[
         run: variants::variant_item,
     },
     super::pcb_select::SELECT_BOX,
+    super::pcb_filter_selection::FILTER_SELECTION,
     super::pcb_select::SELECT_LASSO,
     super::pcb_select_point::SELECT_POINT,
     super::pcb_corner::EDIT_POINTS,
@@ -447,6 +465,8 @@ pub static QUERIES: &[QueryDef] = &[
     super::setup::TUNING_CALCULATE,
     super::footprint_edit::CHECK,
     super::footprint_edit::COPY,
+    super::footprint_edit::PAD_TABLE,
+    super::footprint_edit::EXPORT_FILE,
     super::symbol_edit::LIB_SYMBOL_TEXT,
     super::symbol_edit::LIB_SYMBOL_ITEMS,
     super::symbol_edit::LIB_SYMBOL_CHECK,

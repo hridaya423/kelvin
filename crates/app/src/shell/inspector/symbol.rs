@@ -17,7 +17,11 @@ impl State {
             ItemAction::RuleAreaProperties => crate::dialogs::open(self, &crate::dialogs::pcb::RULE_AREA_PROPERTIES),
             ItemAction::ZoneProperties => crate::dialogs::pcb::open_zone_properties(self),
             ItemAction::FootprintProperties => crate::dialogs::open(self, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES),
+            ItemAction::PadProperties if self.ui.view == super::super::View::Footprint => {
+                crate::dialogs::open(self, &crate::dialogs::pcb::FOOTPRINT_PAD_PROPERTIES);
+            }
             ItemAction::PadProperties => crate::dialogs::open(self, &crate::dialogs::pcb::BOARD_PAD_PROPERTIES),
+            ItemAction::TrackViaProperties => crate::dialogs::open(self, &crate::dialogs::pcb::TRACK_VIA_PROPERTIES),
             ItemAction::TableProperties => crate::dialogs::open(self, &crate::dialogs::pcb::TABLE_PROPERTIES),
         }
     }

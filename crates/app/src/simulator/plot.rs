@@ -7,18 +7,22 @@ use crate::theme::{Colors, text as ty};
 
 pub const LEFT: f32 = 62.0;
 pub const RIGHT: f32 = 62.0;
-const TOP: f32 = 24.0;
-const BOTTOM: f32 = 48.0;
+pub const TOP: f32 = 24.0;
+pub const BOTTOM: f32 = 48.0;
 const MAX_POINTS: usize = 3000;
 const TICKS: usize = 6;
 const DASH: [f32; 2] = [3.0, 4.0];
 const HUES: [f32; 8] = [250.0, 45.0, 150.0, 320.0, 95.0, 200.0, 20.0, 285.0];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Look {
     pub dark: bool,
     pub legend: bool,
     pub dotted: bool,
+    pub hide_grid: bool,
+    pub fixed: [Option<(f64, f64)>; 2],
+    pub view_x: Option<(f64, f64)>,
+    pub view_y: [Option<(f64, f64)>; 2],
 }
 
 pub fn trace_color(index: usize) -> Color {
@@ -139,9 +143,65 @@ fn legend(c: &Colors, run: &Run, top: f32, right: f32) -> El {
     col().w(width).px(8.0).py(4.0).fill(c.raised).radius(4.0).border(0.5, c.edge).pin(None, Some(top), Some(right), None).children(rows)
 }
 
-pub fn x_axis_of(run: &Run) -> Axis {
-    let log_x = run.x_axis.to_lowercase().contains("freq");
-    Axis::fit(run.traces.iter().flat_map(decimated).map(|(x, _)| x).collect(), log_x)
+fn clip_segment(from: [f32; 2], to: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+    let (mut enter, mut leave) = (0.0f32, 1.0f32);
+    for (p, q) in [(-dx, from[0]), (dx, 1.0 - from[0]), (-dy, from[1]), (dy, 1.0 - from[1])] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let t = q / p;
+        if p < 0.0 { enter = enter.max(t) } else { leave = leave.min(t) }
+    }
+    (enter <= leave).then(|| ([from[0] + enter * dx, from[1] + enter * dy], [from[0] + leave * dx, from[1] + leave * dy]))
+}
+
+fn clipped(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
+    let mut pieces: Vec<Vec<[f32; 2]>> = Vec::new();
+    let mut open = false;
+    for pair in points.windows(2) {
+        let Some((a, b)) = clip_segment(pair[0], pair[1]) else {
+            open = false;
+            continue;
+        };
+        match pieces.last_mut().filter(|_| open && a == pair[0]) {
+            Some(piece) => piece.push(b),
+            None => pieces.push(vec![a, b]),
+        }
+        open = b == pair[1];
+    }
+    pieces
+}
+
+pub fn x_axis_of(run: &Run, look: Look) -> Axis {
+    let log = run.x_axis.to_lowercase().contains("freq");
+    look.view_x.map_or_else(|| Axis::fit(run.traces.iter().flat_map(decimated).map(|(x, _)| x).collect(), log), |(lo, hi)| Axis { lo, hi, log })
+}
+
+pub fn axes(run: &Run, look: Look) -> (Axis, [Option<Axis>; 2]) {
+    let y_axes = [0, 1].map(|slot| {
+        let values: Vec<f64> = run.traces.iter().filter(|t| t.axis == slot).flat_map(decimated).map(|(_, y)| y).collect();
+        (!values.is_empty()).then(|| look.fixed[slot].or(look.view_y[slot]).map_or_else(|| Axis::fit(values, false), |(lo, hi)| Axis { lo, hi, log: false }))
+    });
+    (x_axis_of(run, look), y_axes)
+}
+
+impl Axis {
+    pub fn zoomed(self, at: f64, factor: f64) -> (f64, f64) {
+        let (lo, hi) = if self.log { (self.lo.log10(), self.hi.log10()) } else { (self.lo, self.hi) };
+        let span = (hi - lo) / factor;
+        let start = lo + at * (hi - lo) - at * span;
+        if self.log { (10f64.powf(start), 10f64.powf(start + span)) } else { (start, start + span) }
+    }
+
+    pub fn panned(self, fraction: f64) -> (f64, f64) {
+        let (lo, hi) = if self.log { (self.lo.log10(), self.hi.log10()) } else { (self.lo, self.hi) };
+        let shift = fraction * (hi - lo);
+        if self.log { (10f64.powf(lo + shift), 10f64.powf(hi + shift)) } else { (lo + shift, hi + shift) }
+    }
 }
 
 impl Axis {
@@ -187,26 +247,22 @@ pub struct Drawing {
     pub labels: Vec<Label>,
 }
 
-pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: f32, h: f32) -> Drawing {
+pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f32, h: f32) -> Drawing {
     let (x0, y0, x1, y1) = (LEFT, TOP, w - RIGHT, h - BOTTOM);
     let (pw, ph) = (x1 - x0, y1 - y0);
     let log_x = run.x_axis.to_lowercase().contains("freq");
-    let x_axis = x_axis_of(run);
-    let y_axes: [Option<Axis>; 2] = [0, 1].map(|slot| {
-        let values: Vec<f64> = run.traces.iter().filter(|t| t.axis == slot).flat_map(decimated).map(|(_, y)| y).collect();
-        (!values.is_empty()).then(|| Axis::fit(values, false))
-    });
+    let (x_axis, y_axes) = axes(run, look);
     let (grid, frame) = if look.dark { (oklch(0.32, 0.0, 0.0), oklch(0.7, 0.0, 0.0)) } else { (c.rule, c.edge) };
     let corner = |u: f32, v: f32| [x0 + u * pw, y1 - v * ph];
     let line = |from: [f32; 2], to: [f32; 2], color: Color| Stroke { points: vec![from, to], closed: false, width: 1.0, cap: LineCap::Butt, color };
     let mut strokes = Vec::new();
-    if let Some(axis) = y_axes[0].or(y_axes[1]) {
+    if let Some(axis) = y_axes[0].or(y_axes[1]).filter(|_| !look.hide_grid) {
         for tick in axis.ticks() {
             let v = axis.at(tick);
             strokes.push(line(corner(0.0, v), corner(1.0, v), grid));
         }
     }
-    for tick in x_axis.ticks() {
+    for tick in x_axis.ticks().into_iter().filter(|_| !look.hide_grid) {
         let u = x_axis.at(tick);
         strokes.push(line(corner(u, 0.0), corner(u, 1.0), grid));
     }
@@ -230,14 +286,14 @@ pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: 
     label(run.titles.x.clone(), x0, y1 + 24.0, pw, Align::Center);
     for (index, trace) in run.traces.iter().enumerate() {
         let Some(y_axis) = y_axes[trace.axis.min(1)] else { continue };
-        let points: Vec<[f32; 2]> = decimated(trace)
-            .filter(|(x, y)| x.is_finite() && y.is_finite() && (!log_x || *x > 0.0))
-            .map(|(x, y)| corner(x_axis.at(x).clamp(-0.05, 1.05), y_axis.at(y).clamp(-0.05, 1.05)))
-            .collect();
+        let unit: Vec<[f32; 2]> = decimated(trace).filter(|(x, y)| x.is_finite() && y.is_finite() && (!log_x || *x > 0.0)).map(|(x, y)| [x_axis.at(x), y_axis.at(y)]).collect();
         let color = trace_color(index);
-        let pieces = if look.dotted && trace.axis == 1 { dashed(&points) } else { vec![points] };
-        for points in pieces {
-            strokes.push(Stroke { points, closed: false, width: 1.5, cap: LineCap::Round, color });
+        for piece in clipped(&unit) {
+            let points: Vec<[f32; 2]> = piece.into_iter().map(|[u, v]| corner(u, v)).collect();
+            let pieces = if look.dotted && trace.axis == 1 { dashed(&points) } else { vec![points] };
+            for points in pieces {
+                strokes.push(Stroke { points, closed: false, width: 1.5, cap: LineCap::Round, color });
+            }
         }
     }
     for (number, at) in cursors.iter().enumerate().filter_map(|(number, at)| Some((number, (*at)?))) {
@@ -250,7 +306,7 @@ pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: 
     Drawing { well: look.dark.then_some([x0, y0, x1, y1]), strokes, labels }
 }
 
-pub fn plot(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2], w: f32, h: f32) -> El {
+pub fn plot(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f32, h: f32) -> El {
     let Drawing { well, strokes, labels } = drawing(c, run, look, cursors, w, h);
     let mut shape = Shape::new().view_box(w, h);
     for stroke in strokes {
@@ -281,6 +337,16 @@ mod tests {
         assert_eq!(axis.ticks().last(), Some(&1.0e6));
         let partial = Axis::fit(vec![3.0, 4.5e5], true);
         assert_eq!(partial.ticks(), vec![10.0, 100.0, 1.0e3, 1.0e4, 1.0e5]);
+    }
+
+    #[test]
+    fn a_trace_is_cut_at_the_frame_and_keeps_its_slope() {
+        let pieces = super::clipped(&[[-1.0, 0.0], [0.5, 0.5], [2.0, 1.0], [2.0, 3.0], [0.25, 0.25]]);
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces[0][0][0] == 0.0 && (pieces[0][0][1] - 1.0 / 3.0).abs() < 1e-6);
+        assert_eq!(pieces[0].len(), 3);
+        assert!(pieces[0][2][0] == 1.0 && (pieces[0][2][1] - 2.0 / 3.0).abs() < 1e-6);
+        assert!((pieces[1][0][1] - 1.0).abs() < 1e-6 && pieces[1].last() == Some(&[0.25, 0.25]));
     }
 
     #[test]

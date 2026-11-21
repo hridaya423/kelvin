@@ -9,6 +9,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eda_3d_viewer_settings::{Eda3dViewerSettings, new_eda_3d_viewer_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
+use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
 use kelvin_engine::settings::json_settings::JsonSettings;
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
@@ -36,7 +37,8 @@ pub struct Preferences {
     pub viewer3d: JsonSettings<Eda3dViewerSettings>,
     pub changed_viewer3d: Vec<&'static str>,
     pub symbol_editor: JsonSettings<SymbolEditorSettings>,
-    pub touched: [bool; 5],
+    pub gerbview: JsonSettings<GerbviewSettings>,
+    pub touched: [bool; 6],
     pub edits: Vec<Vec<TextEdit>>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
@@ -74,6 +76,7 @@ impl Preferences {
             File::Eeschema => self.eeschema.doc.get_json(path),
             File::Viewer3d => self.viewer3d.doc.get_json(path),
             File::SymbolEditor => self.symbol_editor.doc.get_json(path),
+            File::Gerbview => self.gerbview.doc.get_json(path),
         }
     }
 
@@ -101,6 +104,10 @@ impl Preferences {
             File::SymbolEditor => {
                 self.symbol_editor.doc.set(path, value);
                 self.symbol_editor.load();
+            }
+            File::Gerbview => {
+                self.gerbview.doc.set(path, value);
+                self.gerbview.load();
             }
         }
         self.touched[file as usize] = true;
@@ -191,7 +198,8 @@ impl State {
             viewer3d: self.viewer3d_for_preferences(),
             changed_viewer3d: Vec::new(),
             symbol_editor: loaded(new_symbol_editor_settings),
-            touched: [false; 5],
+            gerbview: loaded(new_gerbview_settings),
+            touched: [false; 6],
             edits: Vec::new(),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
@@ -264,6 +272,12 @@ impl State {
         preferences.put(file, path, if as_flag { Value::Bool(value != 0) } else { Value::from(value) });
     }
 
+    pub fn preferences_name(&mut self, page: usize, row: usize, value: &'static str) {
+        let preferences = panel(self);
+        let Row::Name(_, path, _) = &PAGES[page].rows[row] else { return };
+        preferences.put(PAGES[page].file, path, Value::String(value.to_owned()));
+    }
+
     pub fn preferences_preset(&mut self, page: usize, row: usize) {
         let preferences = panel(self);
         let file = PAGES[page].file;
@@ -325,12 +339,18 @@ impl State {
             if preferences.touched[File::SymbolEditor as usize] {
                 preferences.symbol_editor.save_to_file(Some(&dir), false);
             }
+            if preferences.touched[File::Gerbview as usize] {
+                preferences.gerbview.save_to_file(Some(&dir), false);
+            }
             if !preferences.changed_viewer3d.is_empty() {
                 save_viewer3d_options(&preferences, &dir);
             }
         }
         if !preferences.changed_viewer3d.is_empty() {
             self.apply_viewer3d_options(&preferences.viewer3d, &preferences.changed_viewer3d);
+        }
+        if preferences.touched[File::Gerbview as usize] {
+            self.apply_gerbview_display(&preferences.gerbview.values);
         }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = Box::new(preferences.eeschema.values.clone());

@@ -23,6 +23,7 @@ mod pcb_global_teardrops;
 mod pcb_group;
 mod pcb_pad_properties;
 mod pcb_property;
+mod pcb_filter_selection;
 mod pcb_select;
 mod pcb_select_point;
 mod pcb_corner;
@@ -35,6 +36,11 @@ mod pcb_modify_lines;
 mod pcb_polygon_boolean;
 mod pcb_delete;
 mod pcb_fillet_tracks;
+mod ar_autoplacer;
+mod ar_matrix;
+mod pcb_autoplace;
+#[cfg(test)]
+mod pcb_autoplace_tests;
 mod pcb_clipboard;
 mod pcb_outset;
 mod pcb_convert;
@@ -59,9 +65,11 @@ pub mod pcb_import_graphics;
 mod pcb_global_delete;
 mod pcb_global_edit;
 mod pcb_global_tracks;
+mod pcb_track_via_properties;
 mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
 mod pcb_footprint_properties;
+mod pcb_collect_models;
 mod pcb_zone_edit;
 mod pcb_swap_layers;
 pub(crate) mod pcb_text;
@@ -97,6 +105,7 @@ pub mod sch_annotate;
 pub mod sch_bus;
 pub mod sch_change_symbols;
 pub mod sch_clipboard;
+pub mod sch_bom;
 pub mod sch_connection;
 pub mod sch_netclass_assign;
 pub mod sch_copy_text;
@@ -109,6 +118,8 @@ pub mod sch_place;
 pub mod sch_edit;
 pub mod sch_fields;
 pub mod sch_fields_table;
+#[cfg(test)]
+mod sch_bom_tests;
 #[cfg(test)]
 mod sch_fields_table_tests;
 pub mod sch_find;
@@ -173,6 +184,8 @@ mod pcb_corner_tests;
 mod pcb_tests;
 #[cfg(test)]
 mod pcb_barcode_tests;
+#[cfg(test)]
+mod pcb_collect_models_tests;
 #[cfg(test)]
 mod pcb_image_tests;
 #[cfg(test)]

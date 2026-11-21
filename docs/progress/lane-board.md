@@ -53,6 +53,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## For the orchestrator
 
+- 2026-11-21, shared-file edit: `shell/chooser.rs` (lane shell) got a footprint mode for Place Footprints: field `Chooser::footprints`, `open_footprints`, a footprint branch in `search_again`, `refresh_preview`, `pick`, the title and the hints. The symbol and block paths are unchanged (`footprints` is false there). `Field::unit` in `palette/form.rs` now gives `%` to integer fields with "percent" in the note.
 - 2026-11-21, shared-file signature change: `shell/tools/meander.rs` `candidate(s, mode)` is now `candidate(s, mode, only: Option<&[Kiid]>)`. Lane shell's `place_patterns` calls it with `Mode::Single, None`. Merge faults of this kind show as a build error at that call.
 - 2026-11-21, router rows needed from lane checks: the app has no entry for differential-pair routing (`RouteDiffPair`), Route Selected / Route Selected Tracks / Route Selected Footprints, or Autoroute: `RouterTool` offers no engine command for them. Place the Footprint Anchor (`pcbnew.InteractiveDrawing.setAnchor`) and Edit Footprint in Footprint Editor (`LoadFootprintFromBoard`) have no engine command either. I build the app side when the commands exist.
 - 2026-11-20 20:17, round 37: drive C is at 18.2 GB free, under the 21 GB floor, so I start no build. I applied rule 15 (the build directory went from 13.6 GB by file size, 6.9 GB by `du`, to 6.9 GB after the prune; `du -sm` is the figure of the rule). Work in this state needs no build: ledger and progress text, the reading of KiCad's source for the next row. The tag `ok/board` stays at `4c47a46f` (tested head of 19:59: `cargo te` 1,664, `cargo ti`, `cargo to` 202, `cargo xtask comments` 0 forbidden); it already holds both table-preview corrections of round 36 (`b0a44ad5`). `89005cae`, which round 37 merged, is the head before them. Commits after it (Import Graphics, `4c47a46f..HEAD`, merged with `dev` `3ba682e7`) passed `cargo te import`, `cargo to` (202) but not the full `cargo te`/`cargo ti` on the merged tree; I tag them when drive C allows the build.
@@ -68,6 +69,12 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 - Keymap test `no_two_rows_of_one_view_share_a_key` got one exception: `pcbnew.Control.layerToggle` and `pcbnew.InteractiveRouter.PlaceVia` both have V in KiCad's default table. `ACTION_MANAGER::RunHotKey` runs the context action of the tool on the stack first, so the routing tool takes V while it is active; `route::action` does the same.
 
 ## Reports
+
+Report, 2026-11-21 (Place Footprints tool), tagged `ok/board` after the gates below:
+
+- Gates on the merged tree, debug: GATES.
+- Built: Place Footprints (key A, `PlaceFootprint`; `shell/tools/footprint_place.rs`). The tool opens the footprint chooser (shared `chooser.rs`, footprint mode: engine library search, footprint preview), the chosen footprint follows the snapped cursor through the move tool (`edit.rs` `placing`), a click puts it down as one undo step (`board.place_footprint`), Esc puts it back, a second Esc ends the tool. Scenes (rule 13d), judged by eye in `D:/kelvin/snaps/board/`: `place-footprint-chooser` (chooser with the R_0603 hits and the preview; the reference text is larger than the footprint and clipped by the preview well, as the real footprint is drawn), `place-footprint` (the footprint at the cursor, selected, status line names the tool). Test: `a_click_places_the_chosen_footprint_in_one_undo_step_and_escape_puts_one_back`.
+- Faults named in the ledger (row `Place Footprints` `done`): the footprint is in the engine while it follows the cursor (undone on Esc; KiCad keeps it uncommitted), no rotate or flip while placing, no footprint history in the chooser.
 
 Report, 2026-11-21 (round 48: Tuning Pattern Properties shows the values in force; `dev` `50c6f507` merged), tagged `ok/board` after the gates below:
 

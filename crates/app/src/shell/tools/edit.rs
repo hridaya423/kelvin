@@ -140,6 +140,10 @@ pub fn carry_by_origin(s: &mut State) {
 }
 
 impl Move {
+    pub fn placing(&self) -> bool {
+        self.placing.is_some()
+    }
+
     pub fn keeps_connections(&self) -> bool {
         self.keep_connections
     }

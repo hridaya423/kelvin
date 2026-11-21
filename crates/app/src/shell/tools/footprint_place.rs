@@ -54,6 +54,11 @@ pub fn chosen(s: &mut State, lib_id: String) {
     }
 }
 
+pub fn placing_status(s: &State) -> String {
+    let name = s.keymap.binding(Action::PlaceFootprint).name.trim_end_matches("...").to_owned();
+    format!("{name} · click to place · Esc puts it back")
+}
+
 pub fn status(s: &State) -> String {
     let name = s.keymap.binding(Action::PlaceFootprint).name.trim_end_matches("...").to_owned();
     format!("{name} · click to choose a footprint · Esc ends")
@@ -68,6 +73,7 @@ pub fn scene(s: &mut State, state: &str) {
     super::super::chooser::search_again(s);
     if state == "follow" {
         let [x, y] = s.canvases[super::super::BOARD].center;
+        s.canvases[super::super::BOARD].points_per_nm *= 4.0;
         s.ui.pointer = Some(screen(s, V2::new(x as i32, y as i32)));
         super::super::chooser::pick(s, None);
     }

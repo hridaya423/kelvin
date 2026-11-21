@@ -72,6 +72,7 @@ mod footprint_draw_tests;
 mod models_panel_tests;
 #[cfg(test)]
 mod fields_table_tests;
+#[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;

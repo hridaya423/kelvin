@@ -418,6 +418,7 @@ pub static PAGES: [Page; 16] = [
     Page { group: "Symbol Editor", title: "Editing Options", file: File::SymbolEditor, rows: &SYM_EDITING },
     Page { group: "Schematic Editor", title: "Display Options", file: File::Eeschema, rows: &SCH_DISPLAY },
     Page { group: "Schematic Editor", title: "Editing Options", file: File::Eeschema, rows: &SCH_EDITING },
+    Page { group: "Schematic Editor", title: "Simulator", file: File::Eeschema, rows: &SIMULATOR },
     Page { group: "PCB Editor", title: "Editing Options", file: File::Pcbnew, rows: &PCB_EDITING },
     Page { group: "PCB Editor", title: "Display Options", file: File::Pcbnew, rows: &PCB_DISPLAY },
     Page { group: "PCB Editor", title: "Origin & Axes", file: File::Pcbnew, rows: &PCB_ORIGIN },
@@ -427,7 +428,6 @@ pub static PAGES: [Page; 16] = [
     Page { group: "Plugins", title: "KiCad API", file: File::Common, rows: &PLUGINS },
     Page { group: "Gerber Viewer", title: "Excellon Settings", file: File::Gerbview, rows: &GERBVIEW_EXCELLON },
     Page { group: "Gerber Viewer", title: "Display Options", file: File::Gerbview, rows: &GERBVIEW_DISPLAY },
-    Page { group: "Schematic Editor", title: "Simulator", file: File::Eeschema, rows: &SIMULATOR },
 ];
 
 impl Row {

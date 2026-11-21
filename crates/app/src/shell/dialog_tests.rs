@@ -943,7 +943,7 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
     let mut s = State::blank();
     s.open_preferences();
-    let page = 13;
+    let page = 14;
     let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
     let before = values(&s);
     assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
@@ -964,16 +964,16 @@ fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_t
     let mut s = State::blank();
     assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
     s.open_preferences();
-    s.preferences_page(14);
-    s.preferences_toggle(14, 1);
-    s.preferences_toggle(14, 2);
-    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("1.5");
-    s.preferences_edited(14, 3);
-    assert_eq!(s.preferences.as_ref().unwrap().edits[14][3].text, "1", "the opacity stays between 0 and 1");
-    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("0.35");
-    s.preferences_edited(14, 3);
+    s.preferences_page(15);
+    s.preferences_toggle(15, 1);
+    s.preferences_toggle(15, 2);
+    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("1.5");
+    s.preferences_edited(15, 3);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[15][3].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("0.35");
+    s.preferences_edited(15, 3);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
-    s.preferences_name(14, 4, "A3");
+    s.preferences_name(15, 4, "A3");
     s.preferences_ok();
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
     assert_eq!(s.gerbview.opacity, 0.35);
@@ -1077,19 +1077,19 @@ The list of the shop.
 fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(15);
+    s.preferences_page(6);
     let actions = |s: &State| {
         let e = &s.ui.eeschema;
         (e.simulator_mouse_wheel_actions_vertical_unmodified, e.simulator_mouse_wheel_actions_vertical_with_ctrl, e.simulator_mouse_wheel_actions_vertical_with_shift, e.simulator_mouse_wheel_actions_vertical_with_alt, e.simulator_mouse_wheel_actions_horizontal)
     };
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
-    s.preferences_preset(15, 8);
-    s.preferences_pick(15, 4, 6);
+    s.preferences_preset(6, 8);
+    s.preferences_pick(6, 4, 6);
     s.preferences_ok();
     assert_eq!(actions(&s), (3, 4, 1, 6, 1), "the trackpad defaults, then Alt set to Zoom vertically");
     s.open_preferences();
-    s.preferences_page(15);
-    s.preferences_preset(15, 7);
+    s.preferences_page(6);
+    s.preferences_preset(6, 7);
     s.preferences_ok();
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
 }
@@ -1098,19 +1098,19 @@ fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_
 fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(7);
-    s.preferences_pick(7, 4, 4);
-    s.preferences_toggle(7, 2);
-    s.preferences_pick(7, 19, 1);
-    s.preferences_toggle(7, 11);
     s.preferences_page(8);
-    s.preferences_pick(8, 1, 2);
-    s.preferences_toggle(8, 3);
-    s.preferences_page(12);
+    s.preferences_pick(8, 4, 4);
+    s.preferences_toggle(8, 2);
+    s.preferences_pick(8, 19, 1);
+    s.preferences_toggle(8, 11);
+    s.preferences_page(9);
+    s.preferences_pick(9, 1, 2);
+    s.preferences_toggle(9, 3);
+    s.preferences_page(13);
     assert!(s.preferences.as_ref().unwrap().reveal, "a page chosen from the list is scrolled into view");
-    s.preferences_toggle(12, 1);
-    s.preferences.as_mut().unwrap().edits[12][3] = rune::TextEdit::new("C:/Python/python.exe");
-    s.preferences_edited(12, 3);
+    s.preferences_toggle(13, 1);
+    s.preferences.as_mut().unwrap().edits[13][3] = rune::TextEdit::new("C:/Python/python.exe");
+    s.preferences_edited(13, 3);
     let preferences = s.preferences.as_ref().unwrap();
     let pcbnew = &preferences.pcbnew.values;
     assert_eq!((pcbnew.pcb_display_track_clearance_mode, pcbnew.pcb_display_pad_numbers), (4, false));
@@ -1143,17 +1143,17 @@ fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
     let mut s = State::blank();
     s.open_preferences();
     let zones = s.viewer3d.cfg.render_show_zones;
-    s.preferences_page(9);
-    s.preferences_toggle(9, 3);
-    s.preferences.as_mut().unwrap().edits[9][9] = rune::TextEdit::new("9");
-    s.preferences_edited(9, 9);
-    s.preferences_page(11);
-    s.preferences.as_mut().unwrap().edits[11][8] = rune::TextEdit::new("12.5");
-    s.preferences_edited(11, 8);
-    s.preferences.as_mut().unwrap().edits[11][22] = rune::TextEdit::new("-45");
-    s.preferences_edited(11, 22);
     s.preferences_page(10);
-    s.press_preference_swatch(10, 5);
+    s.preferences_toggle(10, 3);
+    s.preferences.as_mut().unwrap().edits[10][9] = rune::TextEdit::new("9");
+    s.preferences_edited(10, 9);
+    s.preferences_page(12);
+    s.preferences.as_mut().unwrap().edits[12][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(12, 8);
+    s.preferences.as_mut().unwrap().edits[12][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(12, 22);
+    s.preferences_page(11);
+    s.press_preference_swatch(11, 5);
     assert!(s.ui.layer_picker.is_some());
     s.apply_preference_color();
     s.preferences_ok();

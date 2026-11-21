@@ -48,6 +48,8 @@ mod clipboard;
 mod clipboard_tests;
 #[cfg(test)]
 mod pad_table_tests;
+#[cfg(test)]
+mod footprint_to_board_tests;
 mod design_blocks;
 mod board_strip;
 mod sheet_pin;
@@ -900,6 +902,7 @@ impl State {
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
+            Action::InsertFootprint if self.ui.view == View::Footprint => self.save_footprint_to_board(true),
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
             Action::EditLibSymbol => self.edit_library_symbol(),

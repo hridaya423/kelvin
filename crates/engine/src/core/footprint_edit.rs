@@ -14,6 +14,7 @@ mod pad_edit;
 mod pad_table;
 mod pads;
 mod properties;
+mod to_board;
 #[cfg(test)]
 mod tests;
 
@@ -45,6 +46,7 @@ pub(super) use pad_edit::{EXPLODE_PAD, RECOMBINE_PAD};
 pub(super) use pad_table::{EDIT_PADS, PAD_TABLE};
 pub(super) use pads::{APPLY_PAD_SETTINGS, COPY_PAD_SETTINGS, PLACE_PAD, PUSH_PAD_SETTINGS, RENUMBER_PADS, SET_PAD_PROPERTIES};
 pub(super) use properties::SET_PROPERTIES;
+pub(super) use to_board::SAVE_TO_BOARD;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Child<'a> {

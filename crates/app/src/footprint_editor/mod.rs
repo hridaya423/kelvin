@@ -174,6 +174,10 @@ impl State {
             self.toast("Nothing to save", "No footprint is open.", false);
             return;
         };
+        if engine.design().library_footprint(doc).board_origin.is_some() {
+            self.save_footprint_to_board(false);
+            return;
+        }
         match engine.save_footprint(doc) {
             Ok(files) if files.is_empty() => self.toast("Nothing to save", "The footprint equals its library file.", false),
             Ok(files) => {
@@ -182,6 +186,25 @@ impl State {
                 self.refresh(false);
             }
             Err(error) => self.toast("Not saved", error.to_string(), false),
+        }
+    }
+
+    pub fn save_footprint_to_board(&mut self, add_new: bool) {
+        let Some(document) = self.footprint_editor.open.clone() else {
+            self.toast("Nothing to insert", "No footprint is open.", false);
+            return;
+        };
+        let call = Call { command: "footprint.save_to_board".into(), args: json!({ "document": document, "add_new": add_new }) };
+        if let Err(error) = self.engine_apply(call) {
+            self.toast("Not done", error, false);
+            return;
+        }
+        let id = self.last_output["footprint"].as_str().and_then(kelvin_engine::kiid::Kiid::parse);
+        self.toast(if add_new { "Insert Footprint" } else { "Update Footprint" }, if add_new { "The footprint is in the board." } else { "The footprint of the board is updated." }, true);
+        if let Some(id) = id.filter(|_| add_new) {
+            self.set_view(View::Board);
+            self.set_selection(std::iter::once(id).collect());
+            self.start_move_at_origin();
         }
     }
 

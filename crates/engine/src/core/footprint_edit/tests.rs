@@ -376,3 +376,33 @@ fn the_pad_table_lists_the_pads_and_the_edit_sets_every_row_in_one_undo_step() {
     assert_eq!(footprint(&engine, "Test:R").pads[0].number, "1");
     let _ = std::fs::remove_dir_all(library.parent().unwrap());
 }
+
+#[test]
+fn save_to_board_updates_the_footprint_the_editor_loaded_and_inserts_a_new_one_with_new_ids() {
+    use super::super::pcb_tests::board;
+    const ID: &str = "dddddddd-0000-4000-8000-000000000b01";
+    const BOARD_PAD: &str = "dddddddd-0000-4000-8000-000000000b02";
+    let text = format!(
+        "(footprint \"Test:Q\" (layer \"F.Cu\") (uuid \"{ID}\") (at 20 10 90)          (property \"Reference\" \"Q1\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000b03\") (effects (font (size 1 1) (thickness 0.15))))          (pad \"1\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{BOARD_PAD}\")))"
+    );
+    let mut engine = board("save-to-board", &text);
+    apply(&mut engine, "footprint.load_from_board", json!({ "footprint": ID }));
+    let pad = footprint(&engine, "Test:Q").pads[0].uuid.to_string();
+    apply(&mut engine, "footprint.set_pad_properties", json!({ "selection": [pad], "size_x": 2_000_000 }));
+    let board_footprint = |engine: &Engine, id: &str| engine.design().pcb().footprints.iter().find(|candidate| candidate.uuid.to_string() == id).cloned();
+    apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:Q", "add_new": false }));
+    let updated = board_footprint(&engine, ID).expect("the footprint keeps its id");
+    assert_eq!((updated.pos, updated.orient.0, updated.reference()), (V2::new(20_000_000, 10_000_000), 90.0, "Q1"));
+    assert_eq!(updated.pads[0].uuid.to_string(), BOARD_PAD, "the pad keeps its board id");
+    assert_eq!(updated.pads[0].size(crate::pcb::layer::F_CU).x, 2_000_000);
+    assert_eq!(engine.design().pcb().nets[updated.pads[0].net as usize], "N1", "the connection stays");
+    engine.undo().unwrap();
+    assert_eq!(board_footprint(&engine, ID).unwrap().pads[0].size(crate::pcb::layer::F_CU).x, 1_000_000, "one undo step");
+    apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:Q" }));
+    assert_eq!(engine.design().pcb().footprints.len(), 2);
+    let inserted = engine.design().pcb().footprints.iter().find(|candidate| candidate.uuid.to_string() != ID).unwrap();
+    assert_eq!(inserted.pos, V2::new(0, 0));
+    assert_ne!(inserted.pads[0].uuid.to_string(), BOARD_PAD, "an inserted footprint has new ids");
+    apply(&mut engine, "board_item.delete", json!({ "ids": [ID] }));
+    assert!(refused(&mut engine, "footprint.save_to_board", json!({ "document": "Test:Q", "add_new": false })).contains("Unable to find"));
+}

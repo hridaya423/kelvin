@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_find.cpp (DIALOG_FIND::search: Find Next and Find Previous over the hit list of the command `board.find`, the wrap, the status text and the selection of the hit) as a bar over the canvas, so that the hit stays in view.
+// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_find.cpp (DIALOG_FIND::search: Find Next and Find Previous over the hit list of the command `board.find`, the wrap, the status text and the selection of the hit) and of the Find part of eeschema/dialogs/dialog_sch_find.cpp as a bar over the canvas, so that the hit stays in view.
 
 use std::collections::HashSet;
 
@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::chrome::{caps, surface};
 use super::{State, View, board_strip};
+use crate::dialogs::sch::find;
 use crate::theme::{Colors, motion, radius, text as ty};
 
 const WIDTH: f32 = 620.0;
@@ -34,11 +35,13 @@ pub struct Options {
     pub nets: bool,
     pub texts: bool,
     pub hidden: bool,
+    pub pins: bool,
+    pub sheet_only: bool,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { match_case: false, whole_word: false, wildcards: false, wrap: true, references: true, values: true, nets: true, texts: true, hidden: false }
+        Options { match_case: false, whole_word: false, wildcards: false, wrap: true, references: true, values: true, nets: true, texts: true, hidden: false, pins: false, sheet_only: false }
     }
 }
 
@@ -67,14 +70,41 @@ impl FindBar {
     }
 }
 
+fn schematic(s: &State) -> bool {
+    s.ui.view == View::Schematic
+}
+
 pub fn open(s: &mut State) {
-    let text = s.find.pcb.text.clone();
-    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options: Options::default(), more: false, status: Status::Idle }));
+    let mut options = Options::default();
+    let text = if schematic(s) {
+        let kept = find::bar_settings(s);
+        options = Options { match_case: kept.match_case, whole_word: kept.whole_word, wildcards: kept.wildcards, hidden: kept.hidden, pins: kept.pins, sheet_only: kept.sheet_only, ..options };
+        kept.find
+    } else {
+        s.find.pcb.text.clone()
+    };
+    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle }));
 }
 
 pub fn close(s: &mut State) {
     if let Some(bar) = s.find_bar.take() {
         s.find.pcb.text = bar.edit.text.clone();
+        if schematic(s) {
+            find::bar_closed(s);
+        }
+    }
+}
+
+fn search_schematic(s: &mut State, forward: bool) {
+    let Some(bar) = s.find_bar.as_ref() else { return };
+    let o = bar.options;
+    let query = find::Bar { find: bar.text().to_owned(), match_case: o.match_case, whole_word: o.whole_word, wildcards: o.wildcards, hidden: o.hidden, pins: o.pins, sheet_only: o.sheet_only };
+    let status = match find::bar_search(s, &query, !forward) {
+        Some((index, total)) => Status::Found { index, total },
+        None => Status::NotFound,
+    };
+    if let Some(bar) = s.find_bar.as_mut() {
+        bar.status = status;
     }
 }
 
@@ -82,6 +112,9 @@ pub fn search(s: &mut State, forward: bool) {
     let Some(bar) = s.find_bar.as_ref() else { return };
     if bar.text().is_empty() {
         return;
+    }
+    if schematic(s) {
+        return search_schematic(s, forward);
     }
     let (args, wrap, find) = (bar.args(), bar.options.wrap, bar.text().to_owned());
     let signature = args.to_string();
@@ -195,7 +228,8 @@ fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
 }
 
 pub fn view(s: &State) -> Option<El> {
-    let bar = s.find_bar.as_deref().filter(|_| s.ui.view == View::Board)?;
+    let bar = s.find_bar.as_deref().filter(|_| matches!(s.ui.view, View::Board | View::Schematic))?;
+    let sheet = s.ui.view == View::Schematic;
     let c = &s.theme.c;
     let o = bar.options;
     let input = text_input(&bar.edit, ty::BODY)
@@ -205,7 +239,7 @@ pub fn view(s: &State) -> Option<El> {
         .autofocus()
         .grow(1.0)
         .min_w(0.0)
-        .placeholder(" Find on the board", c.ink_muted)
+        .placeholder(if sheet { " Find in the schematic" } else { " Find on the board" }, c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| match s.find_bar.as_mut().map(|bar| &mut bar.edit) {
             Some(edit) => edit,
@@ -253,18 +287,26 @@ pub fn view(s: &State) -> Option<El> {
         )
         .child(icon_button("find-close", "Close find", &glyphs::CLOSE, c).on_press(close));
     let options = bar.more.then(|| {
+        let board = [
+            chip("find-wrap", "Wrap", o.wrap, c, |o| o.wrap = !o.wrap),
+            chip("find-references", "Reference designators", o.references, c, |o| o.references = !o.references),
+            chip("find-values", "Values", o.values, c, |o| o.values = !o.values),
+            chip("find-nets", "Net names", o.nets, c, |o| o.nets = !o.nets),
+            chip("find-texts", "Other text", o.texts, c, |o| o.texts = !o.texts),
+        ];
+        let schematic_only = [
+            chip("find-pins", "Pin names and numbers", o.pins, c, |o| o.pins = !o.pins),
+            chip("find-sheet", "Current sheet only", o.sheet_only, c, |o| o.sheet_only = !o.sheet_only),
+        ];
         row().key("find-options")
             .px(10.0)
             .pb(10.0)
             .gap(6.0)
             .flex_wrap()
             .items_center()
-            .child(chip("find-wrap", "Wrap", o.wrap, c, |o| o.wrap = !o.wrap))
-            .child(chip("find-references", "Reference designators", o.references, c, |o| o.references = !o.references))
-            .child(chip("find-values", "Values", o.values, c, |o| o.values = !o.values))
-            .child(chip("find-nets", "Net names", o.nets, c, |o| o.nets = !o.nets))
-            .child(chip("find-texts", "Other text", o.texts, c, |o| o.texts = !o.texts))
+            .children(if sheet { Vec::new() } else { board.into() })
             .child(chip("find-hidden", "Hidden fields", o.hidden, c, |o| o.hidden = !o.hidden))
+            .children(if sheet { schematic_only.into() } else { Vec::new() })
             .child(el().grow(1.0))
             .child(caps(c, &["\u{21b5}".into()]))
             .child(text("next").font(ty::LABEL).color(c.ink_muted))

@@ -218,6 +218,31 @@ fn increment_annotations_names_its_controls_and_shows_the_engines_errors_at_them
 }
 
 #[test]
+fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_sheet_in_view() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::Find);
+    assert!(s.find_bar.is_some() && s.palette.form.is_none() && !s.ui.palette_open, "Ctrl+F opens the bar on a schematic");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("BAT43");
+    let found = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT43" })).unwrap();
+    let items: Vec<String> = found["matches"].as_array().unwrap().iter().map(|m| m["item"].as_str().unwrap().to_owned()).collect();
+    let total = items.len();
+    assert!(total > 1);
+    let selected = |s: &State, item: &str| s.selected.contains(&Kiid::parse(item).unwrap());
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), format!("1 of {total}"));
+    assert!(items.iter().any(|item| selected(&s, item)));
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), format!("2 of {total}"));
+    super::find_bar::search(&mut s, false);
+    assert_eq!(find_words(&s), format!("1 of {total}"), "Shift+Enter steps back");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("QQQ");
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), "not found");
+    super::find_bar::close(&mut s);
+    assert_eq!(s.ui.eeschema.base.params.find_replace_find_string, "QQQ", "the dialog and F3 use the text of the bar");
+}
+
+#[test]
 fn find_next_walks_the_matches_in_page_order_and_wraps_and_replace_all_keeps_the_dialog_open() {
     let Some(mut s) = schematic() else { return };
     crate::dialogs::sch::find::next(&mut s, false);

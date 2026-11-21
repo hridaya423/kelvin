@@ -819,7 +819,10 @@ impl State {
             return;
         }
         match a {
-            Action::Find if self.ui.view == View::Board && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some()) => {
+            Action::Find
+                if (self.ui.view == View::Schematic && self.sheets.is_some())
+                    || (self.ui.view == View::Board && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some())) =>
+            {
                 find_bar::open(self);
             }
             Action::Palette | Action::Find => {
@@ -1665,6 +1668,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             }
             (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(s);
         }
+    }),
+    ("find-schematic", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("BAT43");
+            bar.more = true;
+        }
+        find_bar::search(s, true);
     }),
     ("get-footprint", |s| {
         s.set_view(View::Board);

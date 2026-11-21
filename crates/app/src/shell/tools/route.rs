@@ -159,7 +159,7 @@ fn step_selection(s: &mut State, a: Action) {
         Action::RouteViaSizeNext => ("via_size", "up"),
         _ => ("via_size", "down"),
     };
-    s.engine_call(Call { command: "board.step_sizes".into(), args: json!({ "selection": selection, "what": what, "direction": direction }) });
+    s.engine_call(Call { command: "board.step_sizes".into(), args: json!({ "selection": selection.iter().map(Kiid::to_string).collect::<Vec<_>>(), "what": what, "direction": direction }) });
 }
 
 pub fn breakable(s: &State) -> bool {

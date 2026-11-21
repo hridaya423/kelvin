@@ -62,6 +62,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         {
             Some("Start the routing tool first.")
         }
+        Action::RouteAutoroute if s.ui.view != View::Board => Some("The board editor routes."),
+        Action::RouteAutoroute if s.shown_selection().is_empty() => Some("Select pads, footprints, tracks or vias first."),
         Action::RouteSettings | Action::RoutePairDimensions if s.ui.view != View::Board => Some("The board editor sets up the router."),
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint | Action::DrawCloseOutline | Action::DrawDimensionArrows if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
         Action::DrawTable if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),

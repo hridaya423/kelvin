@@ -23,6 +23,8 @@ mod footprint_editor;
 #[path = "../symbol_editor/mod.rs"]
 mod symbol_editor;
 mod hierarchy;
+mod net_navigator;
+mod sch_highlight;
 mod history;
 mod hud;
 pub(crate) mod icons;
@@ -85,6 +87,10 @@ mod layer_switch_tests;
 #[cfg(test)]
 mod net_highlight_tests;
 #[cfg(test)]
+mod net_navigator_tests;
+#[cfg(test)]
+mod sch_highlight_tests;
+#[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
@@ -92,6 +98,8 @@ mod footprint_to_board_tests;
 mod plot_tests;
 #[cfg(test)]
 mod plot_board_tests;
+#[cfg(test)]
+mod netlist_tests;
 #[cfg(test)]
 mod footprint_properties_tests;
 #[cfg(test)]
@@ -253,6 +261,7 @@ pub struct State {
     pub doc: Document,
     pub engine: Option<Engine>,
     pub sheets: Option<Sheets>,
+    pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub pcb: Option<Pcb>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
@@ -436,6 +445,7 @@ impl State {
             doc: Document::default(),
             engine: None,
             sheets: None,
+            net_navigator: None,
             pcb: None,
             canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
@@ -669,6 +679,7 @@ impl State {
                 fresh.forward = std::mem::take(&mut old.forward);
             }
             fresh.markers = std::mem::take(&mut old.markers);
+            fresh.bus_members = old.bus_members;
             fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
             fresh.set_operating_points(schematic, engine.project.as_ref(), std::mem::take(&mut old.op_values));
             *old = fresh;
@@ -692,6 +703,7 @@ impl State {
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
         self.sync_check_settings();
+        net_navigator::refresh(self);
     }
 
     fn rebuild_board(&mut self) {
@@ -1005,6 +1017,12 @@ impl State {
             Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
             Action::ShowRatsnest => self.toggle_ratsnest(),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
+            Action::ToggleNetNavigator => net_navigator::toggle(self),
+            Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
+            Action::SchClearHighlight => sch_highlight::clear(self),
+            Action::FindNetInNavigator => net_navigator::find_net(self),
+            Action::NextNetItem => net_navigator::step(self, true),
+            Action::PreviousNetItem => net_navigator::step(self, false),
             Action::ToggleDesignBlocks => design_blocks::toggle(self),
             Action::AssignFootprints => self.open_footprint_assignment(),
             Action::PageSettings => {
@@ -1457,7 +1475,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s);
-    let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
+    let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
@@ -1546,7 +1564,7 @@ fn left(s: &State, room: f32) -> Option<El> {
         }),
         (View::Schematic, Some(sheets)) => {
             let sheets = if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) };
-            Some(col().gap(8.0).child(sheets).children(design_blocks::view(s)))
+            Some(col().gap(8.0).child(sheets).children(net_navigator::view(s)).children(design_blocks::view(s)))
         }
         (View::Board3d, _) if s.viewer3d.built.is_some() => if s.viewer3d.panel_shown() { viewer3d::appearance::view(s, room) } else { Some(viewer3d::appearance::collapsed(s)) },
         _ => None,
@@ -2185,6 +2203,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
     ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
+    ("place-footprint-chooser-3d", |s| tools::footprint_place_scene(s, "chooser3d")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
     ("place-footprint-chooser-browse", |s| tools::footprint_place_scene(s, "browse")),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
@@ -2427,6 +2446,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
+    ("sheet-net-navigator", |s| net_navigator::scene(s, false)),
+    ("sheet-net-highlight", |s| sch_highlight::scene(s, false)),
+    ("sheet-net-highlight-members", |s| sch_highlight::scene(s, true)),
+    ("sheet-net-navigator-find", |s| net_navigator::scene(s, true)),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),
     ("sheet-group-inner", |s| groups::scene(s, true, false)),
@@ -2805,6 +2828,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("export-ipc2581", board_files::scenes::ipc2581),
     ("export-odb", board_files::scenes::odb),
     ("export-netlist", netlist::scenes::open),
+    ("export-netlist-spice", netlist::scenes::spice),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-3d-model", export_3d::scenes::open),
@@ -2878,6 +2902,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
     ("footprint-fields", crate::fp_fields::scenes::open),
     ("footprint-fields-edited", crate::fp_fields::scenes::edited),
+    ("footprint-fields-layers", crate::fp_fields::scenes::layers),
+    ("footprint-fields-orientation", crate::fp_fields::scenes::orientations),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),

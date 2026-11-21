@@ -1,13 +1,14 @@
 // Port of KiCad 10.0.8 common/settings/cvpcb_settings.cpp.
 
 use crate::settings_struct;
-use super::params::{Param};
-use super::app_settings::AppSettingsBase;
+use super::params::{Param, Prefixed};
+use super::app_settings::{AppSettingsBase, WindowSettings};
 use super::json_settings::{JsonSettings, SettingsLoc};
 
 settings_struct! {
     pub struct CvpcbSettings {
         group base: AppSettingsBase = AppSettingsBase::new("cvpcb"),
+        group footprint_viewer_window: Prefixed<WindowSettings> = Prefixed::new("footprint_viewer", WindowSettings::new("cvpcb", 0, 0)),
         param filter_footprint: i32 = Param::new("filter_footprint", 0),
         param filter_footprint_text: String = Param::new("filter_footprint_text", "".to_string()),
         param libraries_pane_width: i32 = Param::new("libraries_pane_width", 0),

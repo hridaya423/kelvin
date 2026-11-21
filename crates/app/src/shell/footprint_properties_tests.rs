@@ -38,24 +38,32 @@ fn footprint(s: &State) -> &kelvin_engine::pcb::footprint::Footprint {
 }
 
 #[test]
-fn the_dialog_sets_the_name_the_custom_stackup_and_the_private_layers_and_refuses_a_technical_private_layer() {
+fn the_dialog_sets_the_name_the_custom_stackup_and_the_private_layers_from_check_lists_that_offer_no_technical_layer() {
     let Some(mut s) = editor() else { return };
     let held = args(&s);
     assert_eq!(held["name"], json!("SOIC-8_3.9x4.9mm_P1.27mm"));
     assert_eq!(held["custom_layers"], Value::Null);
     assert_eq!(held["private_layers"], json!([]));
 
-    fill(&mut s, "private_layers", "F.SilkS");
-    form::apply(&mut s);
-    assert!(s.palette.form.is_some(), "the engine refuses a technical layer as a private layer");
-    assert!(footprint(&s).private_layers.count() == 0);
+    let private: Vec<String> = s.palette.form.as_ref().unwrap().ticks("private_layers").into_iter().map(|(name, _)| name.to_owned()).collect();
+    for forbidden in ["F.Cu", "In1.Cu", "B.Cu", "F.SilkS", "B.Fab", "F.CrtYd", "Edge.Cuts", "Margin"] {
+        assert!(!private.iter().any(|name| name == forbidden), "{forbidden} is not offered as a private layer");
+        assert!(!s.palette.form.as_mut().unwrap().tick("private_layers", forbidden, true), "{forbidden} cannot be ticked");
+    }
+    for allowed in ["Dwgs.User", "Cmts.User", "Eco1.User", "Eco2.User", "User.1", "User.45"] {
+        assert!(private.iter().any(|name| name == allowed), "{allowed} is offered as a private layer: {private:?}");
+    }
+    let custom: Vec<String> = s.palette.form.as_ref().unwrap().ticks("user_layers").into_iter().map(|(name, _)| name.to_owned()).collect();
+    assert_eq!(custom.len(), 45, "the custom layers are User.1 to User.45");
+    assert!(custom.iter().all(|name| name.starts_with("User.")), "{custom:?}");
 
     fill(&mut s, "name", "SOIC-8_edited");
-    fill(&mut s, "private_layers", "Dwgs.User, User.2");
+    assert!(s.palette.form.as_mut().unwrap().tick("private_layers", "Dwgs.User", true));
+    assert!(s.palette.form.as_mut().unwrap().tick("private_layers", "User.2", true));
     s.palette.form.as_mut().unwrap().toggle("custom_stackup", true);
     form::check(&mut s);
     s.palette.form.as_mut().unwrap().choose("copper_layers", "4");
-    fill(&mut s, "user_layers", "User.1");
+    assert!(s.palette.form.as_mut().unwrap().tick("user_layers", "User.1", true));
     form::apply(&mut s);
     assert!(s.palette.form.is_none());
     let edited = footprint(&s);

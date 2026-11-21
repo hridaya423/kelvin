@@ -239,12 +239,15 @@ impl State {
 
     pub fn focus_on_selection(&mut self) {
         let Some((lo, hi)) = self.selection_bounds() else { return };
+        self.focus_on_location([(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0]);
+    }
+
+    pub fn focus_on_location(&mut self, at: [f64; 2]) {
         let [left, top, right, bottom] = self.panel_insets(self.ui.view);
         let dialog = self.dialog_rect();
         let canvas = &mut self.canvases[index_of(self.ui.view)];
         let [width, height] = canvas.viewport();
         let screen = [left, top, width - right, height - bottom];
-        let at = [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0];
         let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
         let on_screen = [width / 2.0 + mirror * (at[0] - canvas.center[0]) * canvas.points_per_nm, height / 2.0 + (at[1] - canvas.center[1]) * canvas.points_per_nm];
         let shrink = (screen[2] - screen[0]) / 10.0;

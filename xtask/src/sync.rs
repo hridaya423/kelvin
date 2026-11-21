@@ -6,6 +6,7 @@ use std::{env, fs};
 
 use kelvin_engine::core::{Call, DocId, Engine};
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::zone::Zone;
 use kelvin_engine::pcb::text::FieldId;
 use serde_json::{Value, json};
 
@@ -82,15 +83,42 @@ fn update(board: &Path) -> Outcome {
         };
         *kinds.entry(shown.to_string()).or_default() += 1;
     }
-    let teardrop = |board: &Board, id: &str| board.zones.iter().any(|zone| zone.uuid.to_string() == id && zone.is_teardrop_area());
-    let added: Vec<_> = applied.diff.added.iter().filter(|change| !teardrop(after, &change.id)).collect();
-    let removed: Vec<_> = applied.diff.removed.iter().filter(|change| !teardrop(&before, &change.id)).collect();
+    let teardrop = |board: &Board, id: &str| board.zones.iter().find(|zone| zone.uuid.to_string() == id && zone.is_teardrop_area()).cloned();
+    let added: Vec<_> = applied.diff.added.iter().filter(|change| teardrop(after, &change.id).is_none()).collect();
+    let removed: Vec<_> = applied.diff.removed.iter().filter(|change| teardrop(&before, &change.id).is_none()).collect();
     if !added.is_empty() || !removed.is_empty() {
         return Outcome::Changed(format!("{} added, {} removed without a report row", added.len(), removed.len()));
     }
-    let rebuilt = applied.diff.added.len() - added.len();
-    if rebuilt > 0 {
-        *kinds.entry("teardrop zones rebuilt (BOARD_COMMIT::Push)".to_string()).or_default() += rebuilt;
+    let mut old_zones: Vec<_> = applied.diff.removed.iter().filter_map(|change| teardrop(&before, &change.id)).collect();
+    let new_zones: Vec<_> = applied.diff.added.iter().filter_map(|change| teardrop(after, &change.id)).collect();
+    let as_rebuilt = |old: &Zone, zone: &Zone| {
+        let mut same = old.clone();
+        same.uuid = zone.uuid;
+        same.priority = zone.priority;
+        if same.name.starts_with("$teardrop_") && zone.name.is_empty() {
+            same.name.clear();
+        }
+        same
+    };
+    for zone in &new_zones {
+        let partner = old_zones.iter().position(|old| as_rebuilt(old, zone) == *zone);
+        match partner {
+            Some(at) => {
+                old_zones.remove(at);
+            }
+            None => {
+                let shown = format!("{zone:?}");
+                let nearest = old_zones.iter().find(|old| old.net == zone.net).map(|old| format!("{:?}", as_rebuilt(old, zone)));
+                let difference = nearest.as_deref().and_then(|old| old.split(", ").zip(shown.split(", ")).find(|(old, new)| old != new)).map(|(old, new)| format!(": {old} became {new}")).unwrap_or_default();
+                return Outcome::Changed(format!("a teardrop zone on net {} has no equal zone that the update removed{difference}", zone.net));
+            }
+        }
+    }
+    if !old_zones.is_empty() {
+        return Outcome::Changed(format!("{} removed teardrop zones have no equal zone that the update added", old_zones.len()));
+    }
+    if !new_zones.is_empty() {
+        *kinds.entry("teardrop zones rebuilt, equal but for the identifier (BOARD_COMMIT::Push)".to_string()).or_default() += new_zones.len();
     }
     Outcome::Unchecked(kinds)
 }

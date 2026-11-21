@@ -786,6 +786,7 @@ fn checked(s: &State, action: Action) -> Option<bool> {
         Action::ToggleInspector => Some(s.ui.inspector_open),
         Action::ToggleLayers => Some(s.ui.layers_open),
         Action::ToggleHierarchy => Some(s.ui.hierarchy_open),
+        Action::ToggleNetNavigator => Some(s.net_navigator.is_some()),
         Action::ToggleDesignBlocks => Some(s.design_blocks.is_some()),
         Action::ToggleRemoteSymbols => Some(s.remote_symbols.is_some()),
         Action::SymbolShowHiddenPins => Some(s.ui.symbol_editor.show_hidden_lib_pins),

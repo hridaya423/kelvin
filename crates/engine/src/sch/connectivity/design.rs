@@ -154,6 +154,10 @@ impl<'a> Design<'a> {
         self.sheets_on_path(sheet).any(|s| s.excluded_from_sim)
     }
 
+    pub fn excluded_from_sim_below(&self, sheet: usize, depth: usize) -> bool {
+        self.sheets_on_path(sheet).skip(depth.saturating_sub(1)).any(|s| s.excluded_from_sim)
+    }
+
     pub fn dnp(&self, sheet: usize) -> bool {
         self.sheets_on_path(sheet).any(|s| s.dnp)
     }

@@ -4,7 +4,10 @@
 
 use std::collections::BTreeSet;
 
+use kelvin_engine::action::grid_helper::{GridHelper, SNAPPABLE};
+use kelvin_engine::action::pcb_grid_helper::{AnchorSpec, pad_anchors, track_anchors};
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::vector2d::V2D;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::geom::point_types::{PT_CENTER, PT_CORNER, PT_END, PT_MID, PT_NONE, PT_QUADRANT};
 use kelvin_engine::pcb::board::Board;
@@ -36,8 +39,7 @@ pub fn align(p: V2, grid: f64, origin: V2) -> V2 {
     if grid <= 0.0 {
         return p;
     }
-    let axis = |v: i32, o: i32| ((f64::from(v - o) / grid).round() * grid).round() as i32 + o;
-    V2::new(axis(p.x, origin.x), axis(p.y, origin.y))
+    GridHelper { manual_grid: V2D::new(grid, grid), manual_origin: origin, ..GridHelper::default() }.align(p)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -131,18 +133,21 @@ impl Magnetic {
     }
 }
 
+fn snappable(specs: Vec<AnchorSpec>) -> impl Iterator<Item = Anchor> {
+    specs.into_iter().filter(|spec| spec.flags & SNAPPABLE != 0).map(|spec| Anchor { pos: spec.pos, types: spec.point_type })
+}
+
 fn item_anchors(b: &Board, item: ItemId, magnetic: Magnetic, out: &mut Vec<Anchor>) {
     match item.view(b) {
         ItemRef::PcbShape(shape) if magnetic.graphics => shape_anchors(&shape.base, out),
         ItemRef::PcbTextBox(textbox) if magnetic.graphics => shape_anchors(&textbox.shape, out),
-        ItemRef::Pad(pad) if magnetic.pads => out.push(Anchor { pos: pad.pos, types: PT_CENTER }),
-        ItemRef::Via(via) if magnetic.tracks => out.push(Anchor { pos: via.pos, types: PT_CENTER }),
-        ItemRef::Track(track) if magnetic.tracks => {
-            out.extend([Anchor { pos: track.start, types: PT_END }, Anchor { pos: track.end, types: PT_END }]);
-            if track.mid.is_none() {
-                out.push(Anchor { pos: V2::new(track.start.x + (track.end.x - track.start.x) / 2, track.start.y + (track.end.y - track.start.y) / 2), types: PT_MID });
+        ItemRef::Pad(pad) if magnetic.pads => {
+            for layer in pad.padstack.unique_layers() {
+                out.extend(snappable(pad_anchors(pad, layer, b.design.max_error, false)));
             }
         }
+        ItemRef::Via(via) if magnetic.tracks => out.push(Anchor { pos: via.pos, types: PT_CENTER }),
+        ItemRef::Track(track) if magnetic.tracks => out.extend(snappable(track_anchors(track, false))),
         ItemRef::Target(target) => out.push(Anchor { pos: target.pos, types: PT_CENTER }),
         ItemRef::Point(point) => out.push(Anchor { pos: point.pos, types: PT_CENTER }),
         ItemRef::Zone(zone) => out.extend(zone.outline.iter().flat_map(|chain| chain.points.iter()).map(|&pos| Anchor { pos, types: PT_CORNER })),

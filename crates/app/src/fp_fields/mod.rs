@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp (the Fields page: the grid of PCB_FIELDS_GRID_TABLE with Add Field and Delete Field, OK and Cancel) for the footprint editor.
 
 pub mod scenes;
+pub mod pick;
 mod view;
 
 use kelvin_engine::core::Call;
@@ -50,6 +51,7 @@ pub const COLUMNS: [Column; 14] = [
 
 const NAME: usize = 0;
 const LAYER: usize = 7;
+const ORIENTATION: usize = 8;
 const MIRRORED: usize = 13;
 const NEW_SIZE: &str = "1000000";
 const NEW_THICKNESS: &str = "150000";
@@ -72,6 +74,7 @@ pub struct FpFields {
     pub display: Units,
     pub kit: Kit,
     pub removed: bool,
+    pub pick: Option<pick::Pick>,
 }
 
 fn table(s: &mut State) -> &mut FpFields {
@@ -173,6 +176,7 @@ impl State {
             display: self.doc.cursor.units,
             kit: kit(&self.theme.c),
             removed: false,
+            pick: None,
         }));
         self.kept_form = self.palette.form.take().map(Box::new);
         self.ui.palette_open = false;
@@ -218,6 +222,15 @@ impl State {
         if column == NAME && t.rows[row].mandatory {
             return;
         }
+        if column == LAYER {
+            t.pick = pick::open(t, row, column);
+            t.cell = None;
+            t.status = None;
+            if let Some(index) = t.pick.as_ref().and_then(|pick| pick.index) {
+                tx.scroll_into_view_in(pick::LIST, pick::option_key(index));
+            }
+            return;
+        }
         if COLUMNS[column].kind == Kind::Flag {
             let flipped = if t.rows[row].cells[column] == "true" { "false" } else { "true" };
             self.fp_fields_set(row, column, flipped);
@@ -231,12 +244,14 @@ impl State {
         edit.focused = true;
         t.edit = edit;
         t.cell = Some((row, column));
+        t.pick = pick::open(t, row, column);
         t.status = None;
         tx.focus_when_shown(view::EDIT, true);
     }
 
     pub fn fp_fields_commit(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
         let t = table(self);
+        t.pick = None;
         let Some((row, column)) = t.cell.take() else { return };
         let value = t.edit.text.trim().to_owned();
         let raw = match COLUMNS[column].kind {
@@ -264,9 +279,21 @@ impl State {
 
     pub fn fp_fields_cancel(&mut self, tx: &mut Tx) {
         let t = table(self);
-        if let Some((row, column)) = t.cell.take() {
+        let pick = t.pick.take().map(|pick| (pick.row, pick.column));
+        if let Some((row, column)) = t.cell.take().or(pick) {
             tx.focus_when_shown(cell_key(row, column), true);
         }
+    }
+
+    pub fn fp_fields_choose(&mut self, index: usize, tx: &mut Tx) {
+        let t = table(self);
+        let Some(pick) = t.pick.take() else { return };
+        t.cell = None;
+        let Some(choice) = pick.choices.get(index) else { return };
+        if choice.value != t.rows[pick.row].cells[pick.column] {
+            self.fp_fields_set(pick.row, pick.column, &choice.value.clone());
+        }
+        tx.focus_when_shown(cell_key(pick.row, pick.column), true);
     }
 
     fn fp_fields_set(&mut self, row: usize, column: usize, value: &str) {

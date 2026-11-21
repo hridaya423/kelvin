@@ -618,6 +618,26 @@ impl Form {
         }
     }
 
+    pub fn set_ticks(&mut self, name: &str, picks: Vec<Pick>, ticked: Vec<bool>) {
+        if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
+            field.set_many(picks, ticked);
+        }
+    }
+
+    pub fn ticks(&self, name: &str) -> Vec<(&str, bool)> {
+        let Some(field) = self.fields.iter().find(|f| f.def.name == name) else { return Vec::new() };
+        let Input::Many(ticked) = &field.input else { return Vec::new() };
+        field.picks.iter().zip(ticked).map(|(pick, on)| (pick.value.as_str(), *on)).collect()
+    }
+
+    pub fn tick(&mut self, name: &str, value: &str, on: bool) -> bool {
+        let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) else { return false };
+        let Input::Many(ticked) = &mut field.input else { return false };
+        let Some(at) = field.picks.iter().position(|pick| pick.value == value) else { return false };
+        ticked[at] = on;
+        true
+    }
+
     pub fn tick_all(&mut self, name: &str, on: bool) {
         if let Some(Input::Many(ticked)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
             ticked.iter_mut().for_each(|tick| *tick = on);
@@ -1162,7 +1182,7 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         Input::Text(edit) => text_field(field, index, edit, form.units, c).w(DIALOG_INPUT_W),
         Input::Choice(chosen) => choice_field(field, index, *chosen, inline.map(|(at, input)| (at, inline_input(form, input, c))), c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
-        Input::Many(ticked) => super::form_many::many_field(field, index, ticked, c),
+        Input::Many(ticked) => col().grow(1.0).min_w(0.0).child(super::form_many::many_field(field, index, ticked, c)),
     };
     let first_line = (matches!(field.input, Input::Choice(_)) || field.has_picker()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
     let mut label = row().w(DIALOG_LABEL_W).items_center().gap(6.0);

@@ -10,6 +10,7 @@ mod export;
 pub mod export_dialog;
 pub mod models_panel;
 mod gpu;
+pub mod preview;
 mod raytrace;
 mod stage;
 mod viewports;
@@ -96,6 +97,7 @@ pub struct Viewer3d {
     export: Option<export::Request>,
     pub export_dialog: Option<Box<export_dialog::ExportDialog>>,
     pub models_panel: Option<Box<models_panel::ModelsPanel>>,
+    pub preview: preview::Preview3d,
     pub scene_aim: Option<(bool, &'static str)>,
     pub scene_viewports: bool,
     moving: Option<Moving>,
@@ -133,6 +135,7 @@ impl Default for Viewer3d {
             export: None,
             export_dialog: None,
             models_panel: None,
+            preview: preview::Preview3d::default(),
             scene_aim: None,
             scene_viewports: false,
             moving: None,
@@ -796,5 +799,23 @@ mod tests {
         too_far[3][2] *= 1000.0;
         viewer.apply_matrix(too_far);
         assert_eq!(viewer.camera.zoom, viewer.camera.max_zoom, "a stored view beyond the zoom limit is held at the limit");
+    }
+
+    #[test]
+    fn a_board_of_one_library_footprint_builds_a_scene_with_its_model() {
+        let path = Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = crate::shell::State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        let engine = s.engine.as_ref().unwrap();
+        let footprint = engine.libraries().footprint("Package_TO_SOT_THT:TO-92_Inline").expect("the stock library has the footprint");
+        assert!(!footprint.models.is_empty(), "the footprint names a model");
+        let mut board = Board::default();
+        board.footprints.push(footprint);
+        let cache = Mutex::new(ModelCache::new(engine.project.as_ref(), Path::new("")));
+        let built = build(board, engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), &cache, &AtomicU8::new(0)).expect("a board without an outline builds");
+        assert!(!built.lists.vertices.is_empty(), "the scene holds the model");
     }
 }

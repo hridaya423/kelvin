@@ -152,6 +152,15 @@ impl<'a> Netlist<'a> {
         }
     }
 
+    pub fn write_spice_from_sheet(&self, format: SchNetlistFormat, page: &str) -> Result<String, String> {
+        let sheet = self.hierarchy().find(|&sheet| self.design.sheets[sheet].page_number == page).ok_or_else(|| format!("The schematic has no sheet with the page number {page}."))?;
+        let model = format == SchNetlistFormat::SpiceModel;
+        let mut exporter = spice::SpiceExporter::new(self, model).with_current_sheet(sheet);
+        let options = spice::OPTION_CUR_SHEET_AS_ROOT | if model { 0 } else { spice::OPTION_SIM_COMMAND };
+        let text = exporter.write_netlist(options);
+        if exporter.reporter.has_error() { Err(exporter.reporter.text()) } else { Ok(text) }
+    }
+
     pub fn hierarchy(&self) -> impl Iterator<Item = usize> + '_ {
         self.loaded.hierarchy.iter().copied()
     }

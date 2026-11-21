@@ -1,8 +1,11 @@
 // Port of KiCad 10.0.8 common/settings/common_settings.cpp.
 
+use std::fs;
+use std::path::Path;
+
 use serde_json::Value;
 use crate::settings_struct;
-use super::params::{Param, ParamEnum, lambda_json};
+use super::params::{Lambda, Param, ParamEnum, lambda_json};
 use super::json_settings::{at_mut, erase, JsonSettings, SettingsLoc};
 use crate::project::json;
 
@@ -12,7 +15,7 @@ settings_struct! {
         param appearance_app_theme: i32 = ParamEnum::new("appearance.app_theme", 2, 0, 2),
         param appearance_use_icons_in_menus: bool = Param::new("appearance.use_icons_in_menus", true),
         param appearance_show_scrollbars: bool = Param::new("appearance.show_scrollbars", false),
-        param appearance_hicontrast_dimming_factor: f64 = Param::new("appearance.hicontrast_dimming_factor", 0.8),
+        param appearance_hicontrast_dimming_factor: f64 = Param::new("appearance.hicontrast_dimming_factor", f64::from(0.8_f32)),
         param appearance_text_editor_zoom: i32 = Param::new("appearance.text_editor_zoom", 0),
         param appearance_toolbar_icon_size: i32 = Param::new("appearance.toolbar_icon_size", 24).limits(16, 64),
         param appearance_grid_striping: bool = Param::new("appearance.grid_striping", false),
@@ -85,11 +88,22 @@ settings_struct! {
         param git_updat_interval: i32 = Param::new("git.updatInterval", 5),
         param api_interpreter_path: String = Param::new("api.interpreter_path", "".to_string()),
         param api_enable_server: bool = Param::new("api.enable_server", false),
-        param dialog_controls: Value = lambda_json("dialog.controls", serde_json::json!({})),
+        param dialog_controls: Value = Lambda::new("dialog.controls", serde_json::json!({}), Value::clone, dialog_controls_from_json).clear_unknown_keys(),
     }
 }
 
 pub const COMMON_SCHEMA_VERSION: i32 = 6;
+
+fn dialog_controls_from_json(json: &Value) -> Value {
+    let Some(dialogs) = json.as_object() else { return Value::Object(Default::default()) };
+    Value::Object(
+        dialogs
+            .iter()
+            .filter(|(_, dialog)| dialog.as_object().is_some_and(|controls| !controls.is_empty()))
+            .map(|(name, dialog)| (name.clone(), dialog.clone()))
+            .collect(),
+    )
+}
 const WXK_CONTROL: i32 = 308;
 const WXK_SHIFT: i32 = 306;
 const MOUSE_DRAG_ACTION_SELECT: i32 = 0;
@@ -100,7 +114,7 @@ pub fn new_common_settings() -> JsonSettings<CommonSettings> {
     let mut settings = JsonSettings::new("kicad_common", SettingsLoc::User, COMMON_SCHEMA_VERSION);
     settings.register_migration(0, 1, migrate_schema_0_to_1);
     settings.register_migration(1, 2, migrate_schema_1_to_2);
-    settings.register_migration(2, 3, migrate_schema_2_to_3);
+    settings.register_directory_migration(2, 3, migrate_schema_2_to_3);
     settings.register_migration(3, 4, migrate_schema_3_to_4);
     settings.register_migration(4, 5, migrate_schema_4_to_5);
     settings.register_migration(5, 6, migrate_schema_5_to_6);
@@ -130,7 +144,82 @@ fn migrate_schema_1_to_2(internals: &mut Value) -> bool {
     true
 }
 
-fn migrate_schema_2_to_3(_internals: &mut Value) -> bool {
+struct Legacy3dSearchPath {
+    alias: String,
+    pathvar: String,
+}
+
+fn read_legacy_3d_hollerith(line: &str, index: &mut usize) -> Option<String> {
+    let bytes = line.as_bytes();
+    if *index >= bytes.len() {
+        return None;
+    }
+    let mut i2 = line[*index..].find('"')? + *index + 1;
+    if i2 >= bytes.len() {
+        return None;
+    }
+    let digits_start = i2;
+    while bytes.get(i2).is_some_and(u8::is_ascii_digit) {
+        i2 += 1;
+    }
+    let digits = &line[digits_start..i2];
+    let colon = bytes.get(i2).copied();
+    i2 += 1;
+    if digits.is_empty() || colon != Some(b':') {
+        return None;
+    }
+    let chars: usize = digits.parse().ok()?;
+    if i2 + chars >= bytes.len() {
+        return None;
+    }
+    let result = String::from_utf8_lossy(&bytes[i2..i2 + chars]).into_owned();
+    i2 += chars;
+    if bytes.get(i2) != Some(&b'"') {
+        return None;
+    }
+    *index = i2 + 1;
+    Some(result)
+}
+
+fn read_legacy_3d_resolver_cfg(text: &str) -> Vec<Legacy3dSearchPath> {
+    const SYSTEM_ALIASES: [&str; 5] = ["${KICAD10_3DMODEL_DIR}", "${KIPRJMOD}", "$(KIPRJMOD)", "${KISYS3DMOD}", "$(KISYS3DMOD)"];
+    let mut paths = Vec::new();
+    for (index, line) in text.split('\n').enumerate() {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if line.is_empty() {
+            continue;
+        }
+        if index == 0 && line.starts_with("#V") {
+            continue;
+        }
+        let mut at = 0;
+        let Some(alias) = read_legacy_3d_hollerith(line, &mut at) else { continue };
+        if SYSTEM_ALIASES.contains(&alias.as_str()) {
+            continue;
+        }
+        let Some(pathvar) = read_legacy_3d_hollerith(line, &mut at) else { continue };
+        if read_legacy_3d_hollerith(line, &mut at).is_none() {
+            continue;
+        }
+        paths.push(Legacy3dSearchPath { alias, pathvar });
+    }
+    paths
+}
+
+fn environment_variable_name(alias: &str) -> String {
+    alias.to_uppercase().replace('-', "_").chars().filter(|c| matches!(c, 'A'..='Z' | '0'..='9' | '_')).collect()
+}
+
+fn migrate_schema_2_to_3(internals: &mut Value, settings_dir: Option<&Path>) -> bool {
+    let Some(config) = settings_dir.map(|dir| dir.join("3d").join("3Dresolver.cfg")) else { return true };
+    let Ok(bytes) = fs::read(&config) else { return true };
+    for path in read_legacy_3d_resolver_cfg(&String::from_utf8_lossy(&bytes)) {
+        let key = environment_variable_name(&path.alias);
+        if json::at(internals, "environment.vars").and_then(|vars| vars.get(&key)).is_none() {
+            json::set(internals, &format!("environment.vars.{key}"), Value::String(path.pathvar.trim().to_string()));
+        }
+    }
+    let _ = fs::remove_file(&config);
     true
 }
 

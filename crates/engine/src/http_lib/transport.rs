@@ -157,29 +157,26 @@ fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Vec
     }
 }
 
-fn fetch(url: &Url, token: &str) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+fn fetch(url: &Url, headers: &[(String, String)]) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     let mut stream = open(url)?;
-    let request = format!(
-        "GET {} HTTP/1.1\r\nHost: {}\r\nAccept: application/json\r\nAuthorization: Token {token}\r\nUser-Agent: Kelvin\r\nConnection: close\r\n\r\n",
-        url.target,
-        url.host_header()
-    );
+    let extra: String = headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect();
+    let request = format!("GET {} HTTP/1.1\r\nHost: {}\r\n{extra}User-Agent: Kelvin\r\nConnection: close\r\n\r\n", url.target, url.host_header());
     stream.write_all(request.as_bytes()).map_err(|error| format!("Failed sending data to the peer: {error}"))?;
     stream.flush().map_err(|error| format!("Failed sending data to the peer: {error}"))?;
 
     let mut pending = Vec::new();
     let status_line = read_line(stream.as_mut(), &mut pending)?.ok_or_else(|| "Server returned nothing (no headers, no data)".to_string())?;
     let status: u16 = status_line.split_whitespace().nth(1).and_then(|code| code.parse().ok()).ok_or_else(|| "Weird server reply".to_string())?;
-    let mut headers = Vec::new();
+    let mut received = Vec::new();
     while let Some(line) = read_line(stream.as_mut(), &mut pending)? {
         if line.is_empty() {
             break;
         }
         if let Some((name, value)) = line.split_once(':') {
-            headers.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
+            received.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
         }
     }
-    let header = |name: &str| headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
+    let header = |name: &str| received.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
     let body = if header("transfer-encoding").is_some_and(|value| value.to_ascii_lowercase().contains("chunked")) {
         read_chunked(stream.as_mut(), &mut pending)?
     } else if let Some(length) = header("content-length").and_then(|value| value.parse::<usize>().ok()) {
@@ -187,21 +184,27 @@ fn fetch(url: &Url, token: &str) -> Result<(u16, Vec<(String, String)>, Vec<u8>)
     } else {
         read_to_end(stream.as_mut(), &mut pending)?
     };
-    Ok((status, headers, body))
+    Ok((status, received, body))
 }
 
 pub fn get(url: &str, token: &str) -> Result<(u16, String), String> {
+    let headers = [("Accept".to_string(), "application/json".to_string()), ("Authorization".to_string(), format!("Token {token}"))];
+    let (status, body) = get_bytes(url, &headers)?;
+    Ok((status, String::from_utf8_lossy(&body).into_owned()))
+}
+
+pub fn get_bytes(url: &str, request_headers: &[(String, String)]) -> Result<(u16, Vec<u8>), String> {
     let mut current = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let parsed = Url::parse(&current)?;
-        let (status, headers, body) = fetch(&parsed, token)?;
+        let (status, headers, body) = fetch(&parsed, request_headers)?;
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some((_, location)) = headers.iter().find(|(name, _)| name == "location") {
                 current = parsed.resolve(location);
                 continue;
             }
         }
-        return Ok((status, String::from_utf8_lossy(&body).into_owned()));
+        return Ok((status, body));
     }
     Err("Maximum (30) redirects followed".to_string())
 }

@@ -1,6 +1,7 @@
 pub mod files;
 mod jobs;
 pub mod jobset;
+mod jobset_options;
 #[cfg(test)]
 mod jobset_tests;
 mod new;

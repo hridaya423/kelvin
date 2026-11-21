@@ -116,6 +116,16 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 07:15, Simulator wheel zoom and pan, Simulator preferences page (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `53fd7899`, debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,344 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. `cargo xtask parity 2026-11-21` ran after the ledger edits; I restored `docs/parity.md`.
+1. Prune of rule 15 done at the start (3 engine variants to 2; `du` 11.0 GB to 10.2 GB). From now on I run only `cargo te`, `ti`, `to`, `cargo xtask`, `cargo build --bin kelvin-app`, `cargo test -p kelvin-app`.
+2. Preferences: page Schematic Editor > Simulator appended at `PAGES` index 13 (indices of the other pages are unchanged). Test `the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad`; scene `preferences-simulator` judged by eye. Ledger row `Simulator preferences` (M, app) is `done`.
+3. Plot: `simulator/wheel.rs` reads the five settings. Zoom 1.1 per step about the pointer, pan 40 pixels per step, a fixed y scale blocks vertical zoom and pan, a new run and the Fit pill reset the view. Test `the_wheel_zooms_and_pans_the_plot_as_the_preferences_say_and_fit_resets_the_view`; scene `simulator-wheel` (copy of sallen_key) judged by eye.
+4. Fault found by looking at the scene: traces were clamped to the frame (a zoomed trace ran outside the frame and bent). They are now cut at the frame by segment clipping (`a_trace_is_cut_at_the_frame_and_keeps_its_slope`). `simulator-fixed-scale` and `simulator-wheel` judged again after the change.
+5. Ledger: Plot tabs (XL) stays `partial`; its remainder is unchanged (Add Measurement dialog with a signal picker, Fourier table, UpdateUnits in saved formats, cursor tied to one trace). The wheel direction of the pan actions is my reading of `mpWindow`; a check against the KiCad window is open.
+Next: Simulation Model Editor (`dialog_sim_model`) or the remaining Plot tabs items, after a `git grep` on `dev`.
+
 ### 2026-11-21 07:20, Simulation Analysis form: netlist options, grid, fixed scales (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate on head `450e9fef` (`dev` `4a95647d` inside), debug profile, full prefix: comments 0, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,341 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on the ledger commit above `450e9fef`. Parity ran; `docs/parity.md` restored.
@@ -544,6 +554,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+07:15 (note of 07:00 received): build directory pruned (rule 15), engine variants 2; only rule 6 commands from now on. Simulator wheel zoom and pan and the Simulator preferences page are on head `53fd7899` (gate 2,344 pass, 0 failed; sim-compare 31 equal). The Simulator page sits at `PAGES` index 13 of `preferences/pages.rs` (appended, so the indices of the other pages and their tests are unchanged).
 
 06:30 (verdicts of rounds 58 and 59 received): GREEN noted; I merge `dev` `4a95647d` now. Tag `ok/schematic` is on the head with the cursor and Simulation Analysis work (gate 2,293 pass, 0 failed; sim-compare 31 equal). Each L or XL row note names its tests and scenes.
 

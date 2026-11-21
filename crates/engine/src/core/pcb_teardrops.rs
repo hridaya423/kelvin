@@ -4,10 +4,11 @@ use std::collections::BTreeMap;
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
-use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::item::Drawing;
-use crate::pcb::item_bbox::pad_bbox;
+use crate::pcb::dimension_geom::dimension_bbox;
+use crate::pcb::footprint::Footprint;
+use crate::pcb::item_bbox::{drawing_bbox, pad_bbox, text_bbox};
 use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::teardrop::{DirtyCopper, TeardropEdit};
 use crate::pcb::track::BoardTrack;
@@ -23,14 +24,29 @@ fn copper_layers(board: &Board, set: Lset) -> Vec<PcbLayerId> {
     set.cu_stack().into_iter().filter(|layer| board_copper.contains(*layer)).collect()
 }
 
+fn drawing_copper(edit: &mut TeardropEdit, board: &Board, footprint: Option<&Footprint>, drawing: &Drawing) {
+    let layers = copper_layers(board, drawing.layer_set());
+    if layers.is_empty() {
+        return;
+    }
+    let (bbox, net) = match drawing {
+        Drawing::Shape(shape) => (shape.base.bounding_box(board.design.max_error), shape.net),
+        Drawing::Dimension(dimension) => (dimension_bbox(board, footprint, dimension), 0),
+        _ => match drawing_bbox(board, footprint, drawing) {
+            Some(bbox) => (bbox, 0),
+            None => return,
+        },
+    };
+    edit.copper.push(DirtyCopper { bbox, net, layers });
+}
+
 fn collect(commit: &Commit, board: &Board, max_error: i32) -> TeardropEdit {
     let mut edit = TeardropEdit::default();
-    let live = commit.design().connectivity();
     for (doc, before, after) in commit.touched() {
         if doc != DocId::Board {
             continue;
         }
-        for (is_after, item) in [(false, before), (true, after)] {
+        for item in [before, after] {
             let Some(Item::Board(item)) = item else { continue };
             match &item {
                 BoardItem::Footprint(footprint) => {
@@ -40,33 +56,19 @@ fn collect(commit: &Commit, board: &Board, max_error: i32) -> TeardropEdit {
                         edit.copper.push(DirtyCopper { bbox: pad_bbox(pad, max_error), net: pad.net, layers });
                     }
                     for drawing in &footprint.drawings {
-                        if let Drawing::Shape(shape) = drawing {
-                            let layers = copper_layers(board, shape.layer_set());
-                            if !layers.is_empty() {
-                                edit.copper.push(DirtyCopper { bbox: shape.base.bounding_box(max_error), net: shape.net, layers });
-                            }
+                        drawing_copper(&mut edit, board, Some(footprint), drawing);
+                    }
+                    for field in &footprint.fields {
+                        let layers = copper_layers(board, Lset::of(&[field.text.layer]));
+                        if !layers.is_empty() {
+                            edit.copper.push(DirtyCopper { bbox: text_bbox(board, Some(footprint), &field.text), net: 0, layers });
                         }
                     }
                 }
                 BoardItem::Track(BoardTrack::Track(track)) => {
                     edit.tracks.insert(track.uuid);
                     edit.copper.push(DirtyCopper { bbox: track.bounding_box(board), net: track.net, layers: vec![track.layer] });
-                    let index = board.tracks.iter().position(|candidate| matches!(candidate, BoardTrack::Track(found) if found.uuid == track.uuid));
-                    if let (true, Some(index)) = (is_after, index) {
-                        let (pads, vias) = live.map(|data| data.connected_pads_and_vias(ItemRef::Track(index as u32))).unwrap_or_default();
-                        for pad in pads {
-                            if let ItemRef::Pad { footprint, pad } = pad {
-                                edit.pads_and_vias.insert(board.footprints[footprint as usize].pads[pad as usize].uuid);
-                            }
-                        }
-                        for via in vias {
-                            if let ItemRef::Track(via) = via
-                                && let BoardTrack::Via(via) = &board.tracks[via as usize]
-                            {
-                                edit.pads_and_vias.insert(via.uuid);
-                            }
-                        }
-                    }
+                    edit.pads_and_vias.extend(commit.track_links(&track.uuid));
                 }
                 BoardItem::Track(BoardTrack::Via(via)) => {
                     edit.pads_and_vias.insert(via.uuid);
@@ -74,12 +76,7 @@ fn collect(commit: &Commit, board: &Board, max_error: i32) -> TeardropEdit {
                     let layers: Vec<PcbLayerId> = board_copper.cu_stack().into_iter().filter(|layer| via.is_on_layer(*layer, board)).collect();
                     edit.copper.push(DirtyCopper { bbox: via.bounding_box(), net: via.net, layers });
                 }
-                BoardItem::Drawing(Drawing::Shape(shape)) => {
-                    let layers = copper_layers(board, shape.layer_set());
-                    if !layers.is_empty() {
-                        edit.copper.push(DirtyCopper { bbox: shape.base.bounding_box(max_error), net: shape.net, layers });
-                    }
-                }
+                BoardItem::Drawing(drawing) => drawing_copper(&mut edit, board, None, drawing),
                 _ => {}
             }
         }
@@ -230,5 +227,27 @@ mod tests {
             let found = incremental.iter().find(|other| other.uuid == zone.uuid).expect("the same teardrop ids");
             assert_eq!(found.outline, zone.outline);
         }
+    }
+
+    #[test]
+    fn copper_text_barcodes_and_dimensions_are_dirty_copper_and_silk_is_not() {
+        let item = |layer: &str| {
+            format!(
+                "(gr_text \"T\" (at 10 10 0) (layer \"{layer}\") (uuid \"dddddddd-0000-4000-8000-0000000000a1\") (effects (font (size 1 1) (thickness 0.15))))
+(barcode (at 20 20 0) (layer \"{layer}\") (size 5 5) (text \"a\") (text_height 1) (type qr) (ecc_level M) (hide no) (knockout no) (uuid \"dddddddd-0000-4000-8000-0000000000a2\"))
+(dimension (type orthogonal) (layer \"{layer}\") (uuid \"dddddddd-0000-4000-8000-0000000000a3\") (pts (xy 30 30) (xy 40 33)) (height 3) (orientation 0) (format (prefix \"\") (suffix \"\") (units 3) (units_format 1) (precision 4)) (style (thickness 0.2) (arrow_length 1.27) (text_position_mode 0) (arrow_direction outward) (extension_height 0.5) (extension_offset 0.5) (keep_text_aligned yes)) (gr_text \"3\" (at 35 35 0) (layer \"{layer}\") (uuid \"dddddddd-0000-4000-8000-0000000000a4\") (effects (font (size 1 1) (thickness 0.15)))))"
+            )
+        };
+        let dirty = |layer: &str| {
+            let text = format!("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A3\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user) (37 \"F.SilkS\" user)) (setup (pad_to_mask_clearance 0)) {})", item(layer));
+            let board = crate::pcb::parse_board(&text).expect("the board parses");
+            let mut edit = crate::pcb::teardrop::TeardropEdit::default();
+            for drawing in &board.drawings {
+                super::drawing_copper(&mut edit, &board, None, drawing);
+            }
+            edit.copper.len()
+        };
+        assert_eq!(dirty("F.Cu"), 3);
+        assert_eq!(dirty("F.SilkS"), 0);
     }
 }

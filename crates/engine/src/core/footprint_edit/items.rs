@@ -172,7 +172,7 @@ pub(super) fn child_mut(footprint: &mut Footprint, id: Kiid) -> Option<ChildMut<
     footprint.groups.iter_mut().find(|group| group.uuid == id).map(ChildMut::Group)
 }
 
-fn expand(footprint: &Footprint, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
+pub(super) fn expand(footprint: &Footprint, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
     let mut out: Vec<Kiid> = Vec::new();
     let mut pending: Vec<Kiid> = ids.iter().rev().copied().collect();
     while let Some(id) = pending.pop() {

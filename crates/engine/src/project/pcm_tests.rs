@@ -13,7 +13,14 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+thread_local! {
+    static BASE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
 fn url(path: &Path) -> String {
+    if let Some(base) = BASE.with(|base| base.borrow().clone()) {
+        return format!("{base}/{}", path.file_name().expect("a file name").to_string_lossy());
+    }
     format!("file:///{}", path.to_string_lossy().replace('\\', "/").trim_start_matches('/'))
 }
 
@@ -116,6 +123,30 @@ fn repository(name: &str) -> Fixture {
     });
     std::fs::write(repo.join("repository.json"), serde_json::to_string_pretty(&repository).unwrap()).unwrap();
     Fixture { repository_url: url(&repo.join("repository.json")), root, v1, v2 }
+}
+
+fn serve(directory: PathBuf) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free local port");
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let served = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = served.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut request = vec![0u8; 4096];
+            let read = stream.read(&mut request).unwrap_or(0);
+            let head = String::from_utf8_lossy(&request[..read]).into_owned();
+            let target = head.split_whitespace().nth(1).unwrap_or("/").trim_start_matches('/').to_string();
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let reply = match std::fs::read(directory.join(&target)) {
+                Ok(body) => [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes(), body].concat(),
+                _ => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+            };
+            let _ = stream.write_all(&reply);
+        }
+    });
+    (base, served)
 }
 
 fn manager(fixture: &Fixture) -> ContentManager {
@@ -244,4 +275,30 @@ fn search_ranks_and_versions_follow_kicad() {
     assert_eq!(search_rank(&package, "Fancy footprints"), 500 * 2 + 100 + 10 * 2);
     assert_eq!(search_rank(&package, "mit"), 0);
     assert_eq!(search_rank(&package, "MIT"), 0);
+}
+
+#[test]
+fn a_repository_on_a_local_http_server_caches_installs_and_reports_a_missing_file() {
+    let listener_dir = scratch("http-serve");
+    let (base, served) = serve(listener_dir.clone());
+    BASE.with(|slot| *slot.borrow_mut() = Some(base.clone()));
+    let fixture = repository("http");
+    BASE.with(|slot| *slot.borrow_mut() = None);
+    for entry in std::fs::read_dir(fixture.root.join("repo")).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), listener_dir.join(entry.file_name())).unwrap();
+    }
+    let repository_url = format!("{base}/repository.json");
+    let mut pcm = manager(&Fixture { root: fixture.root.clone(), repository_url: repository_url.clone(), v1: fixture.v1.clone(), v2: fixture.v2.clone() });
+    let id = repository_id(&repository_url);
+    pcm.cache_repository(&id).unwrap();
+    assert_eq!(pcm.repository_packages(&id).len(), 3);
+    pcm.download_and_install(&id, "org.example.fancy", "1.1.0", false).unwrap();
+    let third = fixture.root.join("3rdparty");
+    assert_eq!(std::fs::read_to_string(third.join("footprints/org_example_fancy/Fancy.pretty/A.kicad_mod")).unwrap(), "(footprint \"A2\")");
+    assert!(served.load(std::sync::atomic::Ordering::SeqCst) >= 3, "the repository, the packages and the archive came over the socket");
+    assert!(matches!(super::pcm::download(&format!("{base}/missing"), 1000), Err(super::pcm::PcmError::Download(_))));
+    assert!(matches!(super::pcm::download(&format!("{base}/fancy-1.1.0.zip"), 10), Err(super::pcm::PcmError::TooLarge(_))));
+    let _ = std::fs::remove_dir_all(&fixture.root);
+    let _ = std::fs::remove_dir_all(&listener_dir);
 }

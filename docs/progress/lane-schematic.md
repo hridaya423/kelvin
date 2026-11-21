@@ -116,6 +116,14 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 07:20, Simulation Analysis form: netlist options, grid, fixed scales (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `450e9fef` (`dev` `4a95647d` inside), debug profile, full prefix: comments 0, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,341 test results), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on the ledger commit above `450e9fef`. Parity ran; `docs/parity.md` restored.
+1. The form of the Simulation Analysis dialog gained the netlist options (five flags that clear bits of the run options, kept for each tab) and the plot setup (grid, legend, dotted, fixed scale with min and max for each axis that has traces). The plot honours a fixed scale and a hidden grid.
+2. Test `the_analysis_form_sets_the_netlist_options_and_the_fixed_scale_of_the_plot` (turning off the currents removes the I() signals of the run). Scene `simulator-fixed-scale` and `simulator-analysis` judged by eye; fault corrected: the Min and Max fields had 190-point labels and were far apart.
+3. Ledger: the dialog row (L) stays `partial` with the gate command, the tests, the scenes and the remainder (margins, compatibility mode, per-tab plot setup).
+Next: the Simulator page of Preferences (`panel_simulator_preferences`, setting `simulator.mouse_wheel_actions.*`, exists in the engine) and the wheel zoom and pan of the plot that it controls.
+
 ### 2026-11-21 06:30, Plot tabs cursors and Simulation Analysis form (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate on head `2b650b34` (`dev` `505bf8a1` inside), debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,293 test results over all packages), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on the ledger commit above `2b650b34`. `cargo xtask parity 2026-11-21` ran after the ledger edits; I restored `docs/parity.md`.

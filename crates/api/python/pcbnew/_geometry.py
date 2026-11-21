@@ -7,8 +7,22 @@ IU_PER_MILS = 25400
 
 
 def KiROUND(value):
-    value = float(value)
-    return int(math.floor(value + 0.5)) if value >= 0 else -int(math.floor(-value + 0.5))
+    magnitude = abs(float(value))
+    whole = math.floor(magnitude)
+    rounded = whole + 1 if magnitude - whole >= 0.5 else whole
+    return int(rounded) if value >= 0 else -int(rounded)
+
+
+def euclidean_norm(x, y, integral):
+    if abs(x) == abs(y):
+        value = abs(x) * 1.4142135623730951
+    elif x == 0:
+        value = abs(y)
+    elif y == 0:
+        value = abs(x)
+    else:
+        value = math.hypot(x, y)
+    return KiROUND(value) if integral else float(value)
 
 
 def FromMM(value):
@@ -16,7 +30,7 @@ def FromMM(value):
         return type(value)(FromMM(value.x), FromMM(value.y))
     if isinstance(value, (tuple, list)):
         return tuple(FromMM(item) for item in value)
-    return KiROUND(value * IU_PER_MM)
+    return int(value * IU_PER_MM)
 
 
 def ToMM(value):
@@ -28,7 +42,7 @@ def ToMM(value):
 
 
 def FromMils(value):
-    return KiROUND(value * IU_PER_MILS)
+    return int(value * IU_PER_MILS)
 
 
 def ToMils(value):
@@ -67,8 +81,13 @@ class VECTOR2I:
     def __ne__(self, other):
         return not self == other
 
-    def __hash__(self):
-        return hash((self.x, self.y))
+    __hash__ = None
+
+    def __len__(self):
+        return 2
+
+    def __str__(self):
+        return f"({self.x}, {self.y})"
 
     def __add__(self, other):
         return self._make(self.x + other.x, self.y + other.y)
@@ -78,13 +97,6 @@ class VECTOR2I:
 
     def __neg__(self):
         return self._make(-self.x, -self.y)
-
-    def __mul__(self, factor):
-        if isinstance(factor, (VECTOR2I, wxPoint, wxSize)):
-            return self.x * factor.x + self.y * factor.y
-        if isinstance(factor, float):
-            return self._make(KiROUND(self.x * factor), KiROUND(self.y * factor))
-        return self._make(self.x * factor, self.y * factor)
 
     def __truediv__(self, divisor):
         return self._make(KiROUND(self.x / divisor), KiROUND(self.y / divisor))
@@ -120,10 +132,12 @@ class VECTOR2I:
         return self.x * self.x + self.y * self.y
 
     def EuclideanNorm(self):
-        return KiROUND(math.sqrt(self.SquaredEuclideanNorm()))
+        return euclidean_norm(self.x, self.y, True)
 
     def Distance(self, other):
-        return math.hypot(self.x - other.x, self.y - other.y)
+        if type(other) is not VECTOR2L:
+            raise TypeError("in method 'VECTOR2I_Distance', argument 2 of type 'VECTOR2< VECTOR2< int >::extended_type > const &'")
+        return euclidean_norm(float(other.x - self.x), float(other.y - self.y), False)
 
     def SquaredDistance(self, other):
         return (self.x - other.x) ** 2 + (self.y - other.y) ** 2
@@ -270,7 +284,7 @@ class BOX2I:
         return self._origin.y + self._size.y
 
     def GetCenter(self):
-        return VECTOR2I(KiROUND(self._origin.x + self._size.x / 2.0), KiROUND(self._origin.y + self._size.y / 2.0))
+        return VECTOR2I(self._origin.x + int(self._size.x / 2), self._origin.y + int(self._size.y / 2))
 
     Centre = GetCenter
 

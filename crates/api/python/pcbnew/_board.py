@@ -14,6 +14,8 @@ from ._session import Session
 __all__ = [
     "BOARD",
     "TITLE_BLOCK",
+    "NETNAMES_MAP",
+    "NETINFO_LIST",
     "LoadBoard",
     "SaveBoard",
     "GetBoard",
@@ -184,32 +186,61 @@ class BOARD(items.BOARD_ITEM):
         return self._cache["nets"]
 
     def _net_class_name(self, net_name):
-        return "Default"
+        if "net_classes" not in self._cache:
+            names = list(self._nets())
+            self._cache["net_classes"] = self._session.net_classes(names) if self._session is not None else {}
+        return self._cache["net_classes"].get(net_name, "Default")
+
+    def _bounding_box(self, item, mode):
+        key = ("boxes", mode)
+        if key not in self._cache:
+            self._cache[key] = {}
+        boxes = self._cache[key]
+        identity = item.m_Uuid.AsString()
+        if identity not in boxes:
+            from kipy.proto.common.types import base_types_pb2
+
+            pools = {
+                editor_commands.BoundingBoxMode.BBM_ITEM_ONLY: (self._footprints(), self._all_pads(), self._tracks(), self._drawings(), self._zones()),
+                editor_commands.BoundingBoxMode.BBM_ITEM_AND_CHILD_TEXT: (self._footprints(),),
+            }[mode]
+            ids = []
+            for pool in pools:
+                for member in pool:
+                    kiid = base_types_pb2.KIID()
+                    kiid.value = member.m_Uuid.AsString()
+                    ids.append(kiid)
+            for value, box in self._session.bounding_boxes(ids, mode).items():
+                boxes[value] = BOX2I(VECTOR2I(box.position.x_nm, box.position.y_nm), VECTOR2I(box.size.x_nm, box.size.y_nm))
+        return boxes.get(identity)
 
     def GetFootprints(self):
-        return items.ItemList(self._footprints())
+        return list(self._footprints())
 
-    Footprints = GetFootprints
+    def Footprints(self):
+        return tuple(self._footprints())
 
     def GetFirstFootprint(self):
         footprints = self._footprints()
         return footprints[0] if footprints else None
 
     def GetPads(self):
-        return items.ItemList(self._all_pads())
+        return tuple(self._all_pads())
 
     def GetTracks(self):
-        return items.ItemList(self._tracks())
+        return list(self._tracks())
 
-    Tracks = GetTracks
+    def Tracks(self):
+        return items.TRACKS(self._tracks())
 
     def GetDrawings(self):
-        return items.ItemList(self._drawings())
+        return list(self._drawings())
 
-    Drawings = GetDrawings
+    def Drawings(self):
+        return items.DRAWINGS(self._drawings())
 
     def Zones(self):
-        return items.ItemList(self._zones())
+        return tuple(self._zones())
 
     def GetZoneList(self, include_zones_in_footprints=False):
         zones = list(self._zones())
@@ -234,7 +265,7 @@ class BOARD(items.BOARD_ITEM):
         return NETINFO_LIST(self)
 
     def GetNetsByName(self):
-        return dict(self._nets())
+        return NETNAMES_MAP(self._nets())
 
     def GetNetsByNetcode(self):
         return {net.GetNetCode(): net for net in self._nets().values()}
@@ -295,7 +326,7 @@ class BOARD(items.BOARD_ITEM):
         return LSET(layer_from_proto(layer) for layer in self._enabled().layers)
 
     def GetVisibleLayers(self):
-        return self.GetEnabledLayers()
+        return LSET(range(0, 128))
 
     def GetLayerName(self, layer):
         if self._session is None:
@@ -314,19 +345,34 @@ class BOARD(items.BOARD_ITEM):
         return layer_id_from_canonical_name(name)
 
     def GetBoardEdgesBoundingBox(self):
-        box = BOX2I()
-        for drawing in self._drawings():
-            if isinstance(drawing, items.PCB_SHAPE) and drawing.GetLayer() == C.Edge_Cuts:
-                box.Merge(drawing._bounding_box())
-        return box
+        return self.ComputeBoundingBox(True)
 
     def ComputeBoundingBox(self, board_edges_only=False, physical_layers_only=False):
-        if board_edges_only:
-            return self.GetBoardEdgesBoundingBox()
         box = BOX2I()
-        for pool in (self._footprints(), self._tracks(), self._drawings(), self._zones()):
-            for item in pool:
-                box.Merge(item.GetBoundingBox())
+        visible = set(self.GetVisibleLayers().Seq())
+        if physical_layers_only:
+            visible &= set(range(0, 64))
+        if board_edges_only:
+            visible.add(C.Edge_Cuts)
+        for drawing in self._drawings():
+            if board_edges_only and (drawing.GetLayer() != C.Edge_Cuts or drawing.Type() != C.PCB_SHAPE_T):
+                continue
+            if set(drawing.GetLayerSet().Seq()) & visible:
+                box.Merge(drawing.GetBoundingBox())
+        for footprint in self._footprints():
+            if board_edges_only:
+                for edge in footprint._graphics:
+                    if edge.GetLayer() == C.Edge_Cuts and edge.Type() == C.PCB_SHAPE_T:
+                        box.Merge(edge.GetBoundingBox())
+            elif set(footprint.GetLayerSet().Seq()) & visible:
+                box.Merge(footprint.GetBoundingBox(True))
+        if not board_edges_only:
+            for track in self._tracks():
+                if set(track.GetLayerSet().Seq()) & visible:
+                    box.Merge(track.GetBoundingBox())
+            for zone in self._zones():
+                if set(zone.GetLayerSet().Seq()) & visible:
+                    box.Merge(zone.GetBoundingBox())
         return box
 
     def GetBoundingBox(self):
@@ -382,6 +428,23 @@ class BOARD(items.BOARD_ITEM):
             self._session.delete_items(ids)
         if changed or created or self._removed:
             self._added, self._removed, self._changed, self._cache = [], [], {}, {}
+
+
+class NETNAMES_MAP(dict):
+    def asdict(self):
+        return dict(self)
+
+    def has_key(self, key):
+        return key in self
+
+    def size(self):
+        return len(self)
+
+    def empty(self):
+        return len(self) == 0
+
+    def count(self, key):
+        return 1 if key in self else 0
 
 
 class NETINFO_LIST:

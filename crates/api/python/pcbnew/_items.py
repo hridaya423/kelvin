@@ -1,10 +1,13 @@
 import math
 
 from kipy.proto.board import board_types_pb2 as proto
+from kipy.proto.common.commands import editor_commands_pb2 as editor_commands
 from kipy.proto.common.types import base_types_pb2 as base
 
+from ._session import Session
+
 from . import _constants as C
-from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND
+from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
 
 PAD_SHAPES = {
@@ -54,6 +57,18 @@ class ItemList(list):
 
     def push_back(self, item):
         self.append(item)
+
+
+class TRACKS(ItemList):
+    pass
+
+
+class DRAWINGS(ItemList):
+    pass
+
+
+class PADS(ItemList):
+    pass
 
 
 class KIID:
@@ -175,6 +190,8 @@ class BOARD_ITEM(EDA_ITEM):
         self._touch()
 
     def GetLayerName(self):
+        if self._board is not None:
+            return self._board.GetLayerName(self.GetLayer())
         return canonical_layer_name(self.GetLayer())
 
     def GetLayerSet(self):
@@ -229,21 +246,33 @@ class BOARD_ITEM(EDA_ITEM):
     def GetParentFootprint(self):
         return self._parent if isinstance(self._parent, FOOTPRINT) else None
 
-    def GetBoundingBox(self):
-        return BOX2I(self.GetPosition(), VECTOR2I(0, 0))
+    def _bounding_box_mode(self):
+        return editor_commands.BoundingBoxMode.BBM_ITEM_ONLY
 
-    def GetStroke(self):
-        raise NotImplementedError(f"{self._class_name}.GetStroke")
+    def GetBoundingBox(self):
+        board = self._board
+        if board is not None and board._session is not None and self.m_Uuid.AsString():
+            box = board._bounding_box(self, self._bounding_box_mode())
+            if box is not None:
+                return box
+        return BOX2I(self.GetPosition(), VECTOR2I(0, 0))
 
 
 class BOARD_CONNECTED_ITEM(BOARD_ITEM):
     _class_name = "BOARD_CONNECTED_ITEM"
 
+    def _net_message(self):
+        return self._proto.net
+
     def GetNetCode(self):
-        return self._proto.net.code.value
+        message = self._net_message()
+        if message.code.value == 0 and message.name and self._board is not None:
+            net = self._board.FindNet(message.name)
+            return net.GetNetCode() if net is not None else 0
+        return message.code.value
 
     def GetNetname(self):
-        return self._proto.net.name
+        return self._net_message().name
 
     def GetShortNetname(self):
         name = self.GetNetname()
@@ -259,15 +288,15 @@ class BOARD_CONNECTED_ITEM(BOARD_ITEM):
     def SetNetCode(self, code):
         if self._board is not None:
             net = self._board.FindNet(code)
-            self._proto.net.code.value = code
-            self._proto.net.name = net.GetNetname() if net is not None else ""
+            self._net_message().code.value = code
+            self._net_message().name = net.GetNetname() if net is not None else ""
         else:
-            self._proto.net.code.value = code
+            self._net_message().code.value = code
         self._touch()
 
     def SetNet(self, net):
-        self._proto.net.code.value = net.GetNetCode()
-        self._proto.net.name = net.GetNetname()
+        self._net_message().code.value = net.GetNetCode()
+        self._net_message().name = net.GetNetname()
         self._touch()
 
     def GetNetClassName(self):
@@ -384,16 +413,10 @@ class PCB_TRACK(BOARD_CONNECTED_ITEM):
 
     def GetLength(self):
         start, end = self.GetStart(), self.GetEnd()
-        return math.hypot(end.x - start.x, end.y - start.y)
+        return euclidean_norm(float(end.x - start.x), float(end.y - start.y), False)
 
     def IsNull(self):
         return self.GetStart() == self.GetEnd()
-
-    def GetBoundingBox(self):
-        start, end = self.GetStart(), self.GetEnd()
-        half = (self.GetWidth() + 1) // 2
-        box = BOX2I.ByCorners(VECTOR2I(min(start.x, end.x), min(start.y, end.y)), VECTOR2I(max(start.x, end.x), max(start.y, end.y)))
-        return box.Inflate(half)
 
     def GetEffectiveShape(self, *_arguments):
         raise NotImplementedError("PCB_TRACK.GetEffectiveShape")
@@ -501,6 +524,19 @@ class PCB_VIA(PCB_TRACK):
         self._proto.pad_stack.drill.diameter.y_nm = int(drill)
         self._touch()
 
+    def GetLayerSet(self):
+        from ._layers import copper_layers_in_order
+        from ._lset import LSET
+
+        if self.GetViaType() == C.VIATYPE_THROUGH:
+            return LSET(copper_layers_in_order(self._board.GetCopperLayerCount() if self._board is not None else 2))
+        count = self._board.GetCopperLayerCount() if self._board is not None else 2
+        stack = copper_layers_in_order(count)
+        top, bottom = self.TopLayer(), self.BottomLayer()
+        if top not in stack or bottom not in stack:
+            return LSET()
+        return LSET(stack[stack.index(top) : stack.index(bottom) + 1])
+
     def GetViaType(self):
         return VIA_TYPES.get(self._proto.type, C.VIATYPE_NOT_DEFINED)
 
@@ -532,10 +568,6 @@ class PCB_VIA(PCB_TRACK):
     def IsNull(self):
         return False
 
-    def GetBoundingBox(self):
-        position = self.GetPosition()
-        half = (self.GetWidth() + 1) // 2
-        return BOX2I(VECTOR2I(position.x - half, position.y - half), VECTOR2I(2 * half, 2 * half))
 
 
 class PAD(BOARD_CONNECTED_ITEM):
@@ -578,6 +610,12 @@ class PAD(BOARD_CONNECTED_ITEM):
     def GetSize(self, *_layer):
         layer = self._first_layer()
         return vector(layer.size) if layer is not None else VECTOR2I(0, 0)
+
+    def GetSizeX(self):
+        return self.GetSize().x
+
+    def GetSizeY(self):
+        return self.GetSize().y
 
     def SetSize(self, *arguments):
         size = arguments[-1]
@@ -652,9 +690,9 @@ class PAD(BOARD_CONNECTED_ITEM):
 
         return LSET([layer_from_proto(layer) for layer in self._proto.pad_stack.layers])
 
-    def GetBoundingBox(self):
-        position, size = self.GetPosition(), self.GetSize()
-        return BOX2I(VECTOR2I(position.x - size.x // 2, position.y - size.y // 2), size)
+    def GetLayer(self):
+        layers = sorted(layer_from_proto(layer) for layer in self._proto.pad_stack.layers)
+        return layers[0] if layers else C.UNDEFINED_LAYER
 
 
 class FOOTPRINT(BOARD_ITEM):
@@ -669,16 +707,30 @@ class FOOTPRINT(BOARD_ITEM):
         self._pads = []
         self._graphics = []
         self._zones = []
+        for packed in self._proto.definition.items:
+            child = Session.unpack(packed)
+            wrapped = wrap(child, board) if child is not None else None
+            if wrapped is None or isinstance(wrapped, PAD):
+                continue
+            wrapped._parent = self
+            (self._zones if isinstance(wrapped, ZONE) else self._graphics).append(wrapped)
 
     @classmethod
     def _new_message(cls):
         return proto.FootprintInstance()
 
+    _include_text = True
+
+    def _bounding_box_mode(self):
+        if self._include_text:
+            return editor_commands.BoundingBoxMode.BBM_ITEM_AND_CHILD_TEXT
+        return editor_commands.BoundingBoxMode.BBM_ITEM_ONLY
+
     def Pads(self):
-        return ItemList(self._pads)
+        return PADS(self._pads)
 
     def GetPads(self):
-        return ItemList(self._pads)
+        return list(self._pads)
 
     def GetPadCount(self, *_arguments):
         return len(self._pads)
@@ -690,7 +742,15 @@ class FOOTPRINT(BOARD_ITEM):
         return None
 
     def GraphicalItems(self):
-        return ItemList(self._graphics)
+        return DRAWINGS(self._graphics)
+
+    def GetFieldsText(self):
+        return {
+            "Reference": self.GetReference(),
+            "Value": self.GetValue(),
+            "Datasheet": self._proto.datasheet_field.text.text.text,
+            "Description": self._proto.description_field.text.text.text,
+        }
 
     def Zones(self):
         return ItemList(self._zones)
@@ -755,18 +815,20 @@ class FOOTPRINT(BOARD_ITEM):
     def GetSheetname(self):
         return self._proto.symbol_sheet_name
 
-    def GetDescription(self):
+    def GetLibDescription(self):
         return self._proto.definition.attributes.description
+
+    GetDesc = GetLibDescription
+
+    def SetLibDescription(self, text):
+        self._proto.definition.attributes.description = text
+        self._touch()
 
     def GetKeywords(self):
         return self._proto.definition.attributes.keywords
 
     def GetAttributes(self):
-        attributes = self._proto.attributes
-        bits = 0
-        if attributes.not_in_schematic:
-            bits |= C.FP_EXCLUDE_FROM_BOM and 0
-        return self._attribute_bits(attributes)
+        return self._attribute_bits(self._proto.attributes)
 
     @staticmethod
     def _attribute_bits(attributes):
@@ -785,13 +847,12 @@ class FOOTPRINT(BOARD_ITEM):
             bits |= C.FP_BOARD_ONLY
         return bits
 
-    def GetBoundingBox(self, *_arguments):
-        box = BOX2I()
-        for pad in self._pads:
-            box.Merge(pad.GetBoundingBox())
-        if not box.IsValid():
-            box.Merge(self.GetPosition())
-        return box
+    def GetBoundingBox(self, include_text=True, include_invisible_text=True):
+        self._include_text = bool(include_text)
+        try:
+            return super().GetBoundingBox()
+        finally:
+            self._include_text = True
 
 
 class PCB_FIELD:
@@ -862,6 +923,9 @@ class ZONE(BOARD_CONNECTED_ITEM):
     def _new_message(cls):
         return proto.Zone()
 
+    def _net_message(self):
+        return self._proto.copper_settings.net
+
     def GetZoneName(self):
         return self._proto.name
 
@@ -898,6 +962,11 @@ class ZONE(BOARD_CONNECTED_ITEM):
             return VECTOR2I(0, 0)
         node = outline[0].outline.nodes[0]
         return vector(node.point)
+
+    def GetLayerSet(self):
+        from ._lset import LSET
+
+        return LSET(layer_from_proto(layer) for layer in self._proto.layers)
 
     def GetMinThickness(self):
         return self._proto.copper_settings.min_thickness.value_nm
@@ -1072,6 +1141,35 @@ class PCB_DIMENSION_BASE(BOARD_ITEM):
     _class_name = "PCB_DIMENSION_BASE"
     _type = C.PCB_DIM_ALIGNED_T
 
+    @classmethod
+    def _new_message(cls):
+        return proto.Dimension()
+
+
+class PCB_DIM_ALIGNED(PCB_DIMENSION_BASE):
+    _class_name = "PCB_DIM_ALIGNED"
+    _type = C.PCB_DIM_ALIGNED_T
+
+
+class PCB_DIM_ORTHOGONAL(PCB_DIM_ALIGNED):
+    _class_name = "PCB_DIM_ORTHOGONAL"
+    _type = C.PCB_DIM_ORTHOGONAL_T
+
+
+class PCB_DIM_RADIAL(PCB_DIMENSION_BASE):
+    _class_name = "PCB_DIM_RADIAL"
+    _type = C.PCB_DIM_RADIAL_T
+
+
+class PCB_DIM_LEADER(PCB_DIMENSION_BASE):
+    _class_name = "PCB_DIM_LEADER"
+    _type = C.PCB_DIM_LEADER_T
+
+
+class PCB_DIM_CENTER(PCB_DIMENSION_BASE):
+    _class_name = "PCB_DIM_CENTER"
+    _type = C.PCB_DIM_CENTER_T
+
 
 class PCB_BARCODE(BOARD_ITEM):
     _class_name = "PCB_BARCODE"
@@ -1105,7 +1203,15 @@ def wrap(message, board):
     if isinstance(message, proto.Group):
         return PCB_GROUP(message, board)
     if isinstance(message, proto.Dimension):
-        return PCB_DIMENSION_BASE(message, board)
+        kind = message.WhichOneof("dimension_style") or ""
+        classes = {
+            "aligned": PCB_DIM_ALIGNED,
+            "orthogonal": PCB_DIM_ORTHOGONAL,
+            "radial": PCB_DIM_RADIAL,
+            "leader": PCB_DIM_LEADER,
+            "center": PCB_DIM_CENTER,
+        }
+        return classes.get(kind, PCB_DIM_ALIGNED)(message, board)
     if isinstance(message, proto.Barcode):
         return PCB_BARCODE(message, board)
     if isinstance(message, proto.ReferenceImage):

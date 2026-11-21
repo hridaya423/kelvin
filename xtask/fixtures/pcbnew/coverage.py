@@ -1,0 +1,53 @@
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "..", "crates", "api", "python")))
+
+import pcbnew
+
+surface = json.load(open(os.path.join(HERE, "surface.json")))
+
+
+def inherited(name, classes):
+    names = set()
+    pending = [name]
+    while pending:
+        current = pending.pop()
+        if current in classes:
+            names.update(classes[current]["members"])
+            pending.extend(classes[current]["bases"])
+    return names
+
+
+rows = []
+total_present = total_members = 0
+classes_present = 0
+for name, entry in sorted(surface["classes"].items()):
+    members = set(entry["members"])
+    value = getattr(pcbnew, name, None)
+    if value is None:
+        rows.append((name, 0, len(members), "class absent"))
+        total_members += len(members)
+        continue
+    classes_present += 1
+    present = {member for member in members if hasattr(value, member)}
+    total_present += len(present)
+    total_members += len(members)
+    rows.append((name, len(present), len(members), ", ".join(sorted(members - present))))
+for name in surface["functions"]:
+    total_members += 1
+    if hasattr(pcbnew, name):
+        total_present += 1
+functions_present = sum(1 for name in surface["functions"] if hasattr(pcbnew, name))
+integers_present = sum(1 for name in surface["integers"] if hasattr(pcbnew, name))
+detail = "--detail" in sys.argv
+print("| class | present | in KiCad | not yet present |")
+print("| --- | --- | --- | --- |")
+for name, present, total, missing in rows:
+    if present == total and not detail:
+        print(f"| {name} | {present} | {total} | none |")
+    else:
+        print(f"| {name} | {present} | {total} | {missing if detail else str(total - present) + ' methods'} |")
+print(f"coverage: classes {classes_present} of {len(surface['classes'])}, class members {total_present - functions_present} of {total_members - len(surface['functions'])}, functions {functions_present} of {len(surface['functions'])}, integers {integers_present} of {len(surface['integers'])}")

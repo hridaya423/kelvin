@@ -49,6 +49,7 @@ results = []
 
 
 def call(name, function):
+    print(json.dumps({"begin": name}), flush=True)
     try:
         outcome = {"call": name, "ok": True, "value": normalize(function())}
     except Exception as error:
@@ -77,7 +78,7 @@ def items_of(items, label, getters):
             call(f"{label}[{identity}].{method}{list(arguments) if arguments else ''}", lambda: getattr(item, method)(*arguments))
 
 
-UNIT_CASES = [0, 1, -1, 0.1, 0.0000004, 0.0000005, -0.0000005, 1.27, 2.54, 3.3333333, 100.0, 1e-7, 12345.6789]
+UNIT_CASES = [0, 1, -1, 0.1, 0.0000004, 0.0000005, -0.0000005, 0.0000006, -0.0000006, 0.7, 1.27, 1.9999, 2.54, 3.3333333, 100.0, 100.5, 1e-7, 12345.6789]
 for value in UNIT_CASES:
     call(f"FromMM({value})", lambda: pcbnew.FromMM(value))
     call(f"ToMM({value})", lambda: pcbnew.ToMM(int(value * 1e6)))
@@ -143,7 +144,11 @@ FOOTPRINT_GETTERS = [
     "GetPadCount",
     "GetSheetname",
     "GetSheetfile",
-    "GetDescription",
+    "GetLibDescription",
+    "GetDesc",
+    "GetFieldsText",
+    "GetLayerSet",
+    ("GetBoundingBox", (True,)),
     "GetKeywords",
     "GetAttributes",
     "Type",
@@ -169,9 +174,12 @@ PAD_GETTERS = [
     "GetLayer",
     "GetLayerSet",
     "GetParent",
+    "GetSizeX",
+    "GetSizeY",
     "Type",
     "GetClass",
     "IsLocked",
+    "GetBoundingBox",
 ]
 TRACK_GETTERS = [
     "GetStart",
@@ -190,6 +198,7 @@ TRACK_GETTERS = [
     "GetPosition",
     "IsNull",
     "IsLocked",
+    "GetLayerSet",
     "Type",
     "GetClass",
     "GetBoundingBox",
@@ -197,7 +206,7 @@ TRACK_GETTERS = [
 VIA_GETTERS = [
     "GetPosition",
     "GetStart",
-    "GetWidth",
+    ("GetWidth", (pcbnew.F_Cu,)),
     "GetDrill",
     "GetDrillValue",
     "GetViaType",
@@ -209,6 +218,7 @@ VIA_GETTERS = [
     "IsBuriedVia",
     "IsMicroVia",
     "IsLocked",
+    "GetLayerSet",
     "Type",
     "GetClass",
     "GetBoundingBox",
@@ -227,6 +237,9 @@ ZONE_GETTERS = [
     "IsLocked",
     "Type",
     "GetClass",
+    "GetLayerSet",
+    "GetFirstLayer",
+    "GetBoundingBox",
 ]
 SHAPE_GETTERS = [
     "GetShape",
@@ -235,7 +248,6 @@ SHAPE_GETTERS = [
     "GetEnd",
     "GetLayer",
     "GetLayerName",
-    "IsFilled",
     "IsLocked",
     "Type",
     "GetClass",
@@ -256,6 +268,7 @@ TEXT_GETTERS = [
     "IsBold",
     "Type",
     "GetClass",
+    "GetBoundingBox",
 ]
 
 call("board.GetFileName", lambda: os.path.basename(board.GetFileName()))
@@ -263,19 +276,29 @@ call("board.GetCopperLayerCount", lambda: board.GetCopperLayerCount())
 call("board.GetEnabledLayers", lambda: board.GetEnabledLayers())
 call("board.GetNetCount", lambda: board.GetNetCount())
 call("board.GetNetInfo.GetNetCount", lambda: board.GetNetInfo().GetNetCount())
-call("board.GetNetsByName.keys", lambda: sorted(board.GetNetsByName().keys()))
-call("board.GetNetsByName.codes", lambda: sorted((name, net.GetNetCode()) for name, net in board.GetNetsByName().items()))
-call("board.footprints.size", lambda: board.GetFootprints().size())
+call("board.GetNetsByName.keys", lambda: sorted(str(key) for key in board.GetNetsByName().keys()))
+call("board.GetNetsByName.codes", lambda: sorted((str(name), net.GetNetCode()) for name, net in board.GetNetsByName().items()))
+call("board.GetFootprints.type", lambda: type(board.GetFootprints()).__name__)
+call("board.GetTracks.type", lambda: type(board.GetTracks()).__name__)
+call("board.GetPads.type", lambda: type(board.GetPads()).__name__)
+call("board.GetDrawings.type", lambda: type(board.GetDrawings()).__name__)
+call("board.Footprints.type", lambda: type(board.Footprints()).__name__)
+call("board.Tracks.type", lambda: type(board.Tracks()).__name__)
+call("board.Drawings.type", lambda: type(board.Drawings()).__name__)
+call("board.Zones.type", lambda: type(board.Zones()).__name__)
+call("board.GetNetsByName.type", lambda: type(board.GetNetsByName()).__name__)
+call("board.GetVisibleLayers", lambda: board.GetVisibleLayers())
+call("board.footprints.size", lambda: len(board.GetFootprints()))
 call("board.footprints.uuids", lambda: sorted(uuid_of(item) for item in board.GetFootprints()))
 call("board.footprints.order", lambda: [uuid_of(item) for item in board.GetFootprints()])
-call("board.pads.size", lambda: board.GetPads().size())
-call("board.tracks.size", lambda: board.GetTracks().size())
+call("board.pads.size", lambda: len(board.GetPads()))
+call("board.tracks.size", lambda: board.Tracks().size())
 call("board.tracks.order", lambda: [uuid_of(item) for item in board.GetTracks()])
 call("board.tracks.types", lambda: sorted(set(item.Type() for item in board.GetTracks())))
-call("board.drawings.size", lambda: board.GetDrawings().size())
+call("board.drawings.size", lambda: board.Drawings().size())
 call("board.drawings.order", lambda: [uuid_of(item) for item in board.GetDrawings()])
 call("board.drawings.classes", lambda: sorted(item.GetClass() for item in board.GetDrawings()))
-call("board.zones.size", lambda: board.Zones().size())
+call("board.zones.size", lambda: len(board.Zones()))
 call("board.GetAreaCount", lambda: board.GetAreaCount())
 call("board.GetFirstFootprint", lambda: board.GetFirstFootprint())
 call("board.GetTitleBlock.GetTitle", lambda: board.GetTitleBlock().GetTitle())
@@ -308,6 +331,9 @@ for footprint in sample(footprints, uuid_of):
     call(f"FOOTPRINT[{identity}].GetFPID.GetLibItemName", lambda: str(footprint.GetFPID().GetLibItemName()))
     call(f"FOOTPRINT[{identity}].GetFPID.GetLibNickname", lambda: str(footprint.GetFPID().GetLibNickname()))
     call(f"FOOTPRINT[{identity}].GetBoundingBox", lambda: footprint.GetBoundingBox(False))
+    call(f"FOOTPRINT[{identity}].Pads.type", lambda: type(footprint.Pads()).__name__)
+    call(f"FOOTPRINT[{identity}].GraphicalItems.type", lambda: type(footprint.GraphicalItems()).__name__)
+    call(f"FOOTPRINT[{identity}].GraphicalItems.classes", lambda: sorted(item.GetClass() for item in footprint.GraphicalItems()))
 
 pads = []
 for footprint in footprints:

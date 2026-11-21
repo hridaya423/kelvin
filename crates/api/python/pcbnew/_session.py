@@ -88,19 +88,37 @@ class Session:
             command.header.document.CopyFrom(self.document)
         return self.client.send(command, response_type)
 
+    @staticmethod
+    def unpack(packed):
+        message_class = ITEM_MESSAGES.get(packed.type_url.rsplit("/", 1)[-1])
+        if message_class is None:
+            return None
+        message = message_class()
+        packed.Unpack(message)
+        return message
+
     def get_items(self, kinds):
         command = editor_commands_pb2.GetItems()
         command.types.extend(kinds)
         response = self.send(command, editor_commands_pb2.GetItemsResponse)
-        items = []
-        for packed in response.items:
-            message_class = ITEM_MESSAGES.get(packed.type_url.rsplit("/", 1)[-1])
-            if message_class is None:
-                continue
-            message = message_class()
-            packed.Unpack(message)
-            items.append(message)
-        return items
+        return [message for message in map(self.unpack, response.items) if message is not None]
+
+    def bounding_boxes(self, ids, mode):
+        command = editor_commands_pb2.GetBoundingBox()
+        command.items.extend(ids)
+        command.mode = mode
+        response = self.send(command, editor_commands_pb2.GetBoundingBoxResponse)
+        return {kiid.value: box for kiid, box in zip(response.items, response.boxes)}
+
+    def net_classes(self, net_names):
+        from kipy.proto.board import board_commands_pb2 as board_commands
+        from kipy.proto.common.types import base_types_pb2
+
+        command = board_commands.GetNetClassForNets()
+        for name in net_names:
+            command.net.add().name = name
+        response = self.client.send(command, board_commands.NetClassForNetsResponse)
+        return {name: net_class.name for name, net_class in response.classes.items()}
 
     def update_items(self, messages):
         self._commit(editor_commands_pb2.UpdateItems, editor_commands_pb2.UpdateItemsResponse, messages)

@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGE_PATH = os.path.normpath(os.path.join(HERE, "..", "..", "..", "crates", "api", "python"))
 CALLS = os.path.join(HERE, "calls.py")
 MISSING_ERRORS = ("AttributeError", "NotImplementedError")
-RUN_LIMIT = int(os.environ.get("KELVIN_PCBNEW_LIMIT", "900"))
+RUN_LIMIT = int(os.environ.get("KELVIN_PCBNEW_LIMIT", "400"))
 CALLS_HASH = hashlib.sha256(open(CALLS, "rb").read()).hexdigest()[:12]
 
 
@@ -27,13 +27,26 @@ def copy_project(board, destination):
     return os.path.join(destination, name)
 
 
+def stop_tree(process):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        process.kill()
+
+
 def run_calls(command, environment, log_path):
     with open(log_path, "w", encoding="utf-8") as log:
+        process = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=log, text=True, encoding="utf-8")
         try:
-            completed = subprocess.run(command, env=environment, stdout=subprocess.PIPE, stderr=log, text=True, encoding="utf-8", timeout=RUN_LIMIT)
-        except subprocess.TimeoutExpired as expired:
-            return expired.stdout or "", f"timeout after {RUN_LIMIT} s"
-    return completed.stdout, None
+            output, _ = process.communicate(timeout=RUN_LIMIT)
+            return output, None
+        except subprocess.TimeoutExpired:
+            stop_tree(process)
+            output, _ = process.communicate()
+            return output or "", f"timeout after {RUN_LIMIT} s"
+
+
+last_begin = [None]
 
 
 def parse(output):
@@ -43,6 +56,9 @@ def parse(output):
         if not line.startswith("{"):
             continue
         record = json.loads(line)
+        if "begin" in record:
+            last_begin[0] = record["begin"]
+            continue
         calls[record["call"]] = record
         order.append(record["call"])
     return calls, order
@@ -86,9 +102,10 @@ def main():
         environment = dict(os.environ, KELVIN_BINARY=kelvin, KELVIN_PCBNEW_PATH=PACKAGE_PATH)
         kelvin_output, kelvin_problem = run_calls([sys.executable, "-I", CALLS, kelvin_board], environment, os.path.join(work, f"{stem}-kelvin.log"))
         oracle_calls, oracle_order = parse(oracle_output)
+        oracle_last = last_begin[0]
         kelvin_calls, _ = parse(kelvin_output)
         if oracle_problem:
-            print(f"{stem}: oracle: {oracle_problem}")
+            print(f"{stem}: oracle: {oracle_problem}; the last call that started: {oracle_last}")
         if kelvin_problem:
             print(f"{stem}: kelvin: {kelvin_problem}")
         if not oracle_calls:

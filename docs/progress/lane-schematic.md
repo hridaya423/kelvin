@@ -809,3 +809,8 @@ Answered at 07:14, and done:
 - Orchestrator items of 21:26: `resize_unit_names` and `lib_properties_unit_count` are wired (the Number of units input calls them on change). The half rows at the end of the Device and Device type lists stay open for a later slice.
 - Tests: `cargo te sim_model_editor` 9 passed; `cargo test -p kelvin-app --bin kelvin-app simulation_model_editor` 4 passed.
 - The row Simulation Model Editor keeps 4 [S] items in its remainder.
+
+## 2026-11-22 02:00 Gates and tag after the Simulation Model Editor remainder
+
+- Merged `dev` (rule 27). `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo te` 2,288 passed, 0 failed, 4 ignored; `cargo ti` and `cargo to` together with `cargo te` 3,030 passed, 0 failed; `cargo xtask network-check` `0 attempts, guard active`. `cargo xtask netlist-compare` ran after the text variable change (kicadsexpr, kicadxml, orcadpcb2, cadstar 239 equal, 0 different).
+- The tag `ok/schematic` is set to the commit of this entry. Open next: the half rows of the Device lists, Design block lib table, User-defined Signals, the 4 S items of the Simulation Model Editor, Text variables item 3 (one resolver).

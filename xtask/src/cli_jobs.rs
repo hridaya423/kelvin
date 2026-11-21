@@ -477,7 +477,7 @@ fn jobset_cases(project_filter: Option<&str>) -> Vec<Case> {
     cases
 }
 
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)?.flatten() {
         let path = entry.path();

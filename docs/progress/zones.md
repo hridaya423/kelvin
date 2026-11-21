@@ -65,14 +65,12 @@ Rejected, with evidence:
 
 The step left: the intersect with `preDeflate` of two near-parallel edges after the offset round trip in `post_knockout_min_width_prune`, or a 1 to 2 nm difference inside the deflate and inflate chain. Next test: log the polygon before and after each step of that function for the reduced board on both sides (KiCad needs a build with logging, so no oracle for the middle steps exists; compare only the end result).
 
-### Cases of `test_zone_filler.cpp` still open (2026-11-21, 9 of 53)
+### Cases of `test_zone_filler.cpp` still open (2026-11-21, 1 of 53)
 
-BasicZoneFills, CrossingTrackTeardropOnPadStaysOnTrack, CrossingTrackTeardropOnViaStaysOnTrack, HatchZoneFullViaStaysConnected, HatchZoneViaConnectionRespectsSetting, RegressionCoincidentPadClearance, RegressionNetTie, SameNetBorderIdenticalAcrossFillModes, ZoneFillDependencyKnockoutMargin.
-The other 44 are ported and pass (`RegressionHatchedZonePriorityRefill` only its iterative half; `RegressionSameNetZoneFillScheduler` runs 4 passes and checks that all 4 give the same copper area, because Kelvin fills on one thread and has no scheduler to tear down). The 9 are open for these reasons:
-- The two crossing-track teardrop cases, the two Hatch via cases and `ZoneFillDependencyKnockoutMargin` build their board in code (a text board and a loader for it are the work). `ZoneFillDependencyKnockoutMargin` also tests a thread race that Kelvin does not have: it fills in `HigherPriority` order on one thread.
-- `RegressionNetTie` and `RegressionCoincidentPadClearance` need the distance between two effective shapes (`GetClearance`), which Kelvin has only inside the DRC engine.
-- `BasicZoneFills` needs the items of the DRC violations after a pad and arc edit.
-- `SameNetBorderIdenticalAcrossFillModes` compares the iterative fill with the one-shot fill; Kelvin has no one-shot fill path (nothing sets `m_ZoneFillIterativeRefill` to off).
+SameNetBorderIdenticalAcrossFillModes.
+The other 52 are ported and pass. Boards that the C++ builds in code are written as `.kicad_pcb` text in the test (`text_board`) and loaded through `DrcBoard::load`; `ZoneFillDependencyKnockoutMargin` needs a `.kicad_pro` copy with the default net class clearance 2 mm. Where the C++ test checks a thread race (`RegressionSameNetZoneFillScheduler`, `ZoneFillDependencyKnockoutMargin`), Kelvin fills on one thread, so the port checks the result instead: 4 passes with equal copper area, and the knocked-out gap above the threshold (measured: fill of zone A starts 2.5 um behind its outline, gap 2.0055 mm against the threshold 2.00425 mm).
+`RegressionHatchedZonePriorityRefill`, `RegressionDiffNetOverlappingZones` and `RegressionKeepoutBoundaryMissingFill` have only their iterative half.
+The open case compares the iterative fill with the one-shot fill (`m_ZoneFillIterativeRefill` off). Kelvin has no one-shot path: the engine fills as if the setting were on, and nothing sets it. The path is six branches in `fillSingleZone` and `Fill` (zone clearances in `clearanceHoles`, keepout holes, spoke-test clearances, pre-knockout cache, same-net apron, pre-hatch solid cache) plus the seeding loop; porting it would also unlock the one-shot halves of `RegressionDiffNetOverlappingZones`, `RegressionKeepoutBoundaryMissingFill`, `RegressionZoneClearanceWithIterativeRefill` and the issue 23515 test.
 
 ## Decisions
 

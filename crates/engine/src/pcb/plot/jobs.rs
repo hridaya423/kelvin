@@ -501,7 +501,8 @@ fn do_fp_export_svg(job: &FpExportSvg, footprint: &Footprint, out_path: &Path, l
         pad.net = 0;
     }
     if fp.pos != V2::default() || fp.orient.degrees() != 0.0 {
-        todo!("FOOTPRINT::SetOrientation and SetPosition for a library footprint that is not at the origin");
+        reporter.report(format!("The footprint '{}' is not at the origin of its library; Kelvin exports only footprints that are.\n", footprint.fpid.item), Severity::Error);
+        return ERR_UNKNOWN;
     }
     board.footprints.push(fp);
     let output_file = out_path.join(format!("{}.svg", footprint.fpid.item));

@@ -909,6 +909,44 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 }
 
 #[test]
+fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = 13;
+    let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
+    let before = values(&s);
+    assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
+    assert_eq!((before.excellon_defaults_mm_integer_len, before.excellon_defaults_mm_mantissa_len, before.excellon_defaults_inch_integer_len, before.excellon_defaults_inch_mantissa_len), (3, 3, 2, 4));
+    s.preferences_page(page);
+    s.preferences_pick(page, 1, 1);
+    s.preferences_pick(page, 2, 0);
+    s.preferences_pick(page, 4, 5);
+    s.preferences_pick(page, 7, 6);
+    let after = values(&s);
+    assert!(after.excellon_defaults_unit_mm && !after.excellon_defaults_lz_format);
+    assert_eq!((after.excellon_defaults_mm_integer_len, after.excellon_defaults_mm_mantissa_len, after.excellon_defaults_inch_integer_len, after.excellon_defaults_inch_mantissa_len), (5, 3, 2, 6));
+    assert!(s.preferences.as_ref().unwrap().touched[5], "the page marks the Gerber viewer file as changed");
+}
+
+#[test]
+fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_the_view_on_ok() {
+    let mut s = State::blank();
+    assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
+    s.open_preferences();
+    s.preferences_page(14);
+    s.preferences_toggle(14, 1);
+    s.preferences_toggle(14, 2);
+    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("1.5");
+    s.preferences_edited(14, 3);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[14][3].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("0.35");
+    s.preferences_edited(14, 3);
+    s.preferences_ok();
+    assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
+    assert_eq!(s.gerbview.opacity, 0.35);
+}
+
+#[test]
 fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
@@ -1947,6 +1985,40 @@ fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_l
 }
 
 #[test]
+fn the_fab_forms_write_gerber_layers_drill_files_and_placement_files_and_name_errors_before_the_write() {
+    use super::keymap::Action;
+    let Some((directory, mut s)) = project_copy("fab") else { return };
+    s.set_view(View::Board);
+    let out = directory.join("fab-out");
+    let set = |s: &mut State| {
+        s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
+        form::check(s);
+    };
+    s.plot_board();
+    set(&mut s);
+    s.palette.form.as_mut().unwrap().tick_all("layers", false);
+    form::check(&mut s);
+    assert!(footer(&s).starts_with("missing"), "no layer chosen is named before the write: {}", footer(&s));
+    s.palette.form.as_mut().unwrap().tick_all("layers", true);
+    form::check(&mut s);
+    assert!(footer(&s).contains("and 18 more files"), "the preview counts every layer file and the job file: {}", footer(&s));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "a plot that wrote closes the form");
+    let names: Vec<String> = std::fs::read_dir(&out).unwrap().filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert!(names.iter().any(|n| n.ends_with("-job.gbrjob")) && names.len() > 3, "{names:?}");
+    s.fab_board(Action::GenerateDrill);
+    set(&mut s);
+    form::apply(&mut s);
+    assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "drl")), "the Excellon drill files are written");
+    s.fab_board(Action::GeneratePosition);
+    set(&mut s);
+    choose(&mut s, "format", "csv");
+    form::apply(&mut s);
+    assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "csv")), "the CSV placement files are written");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
     let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue22536.kicad_pcb");
     if !path.is_file() {
@@ -1974,6 +2046,32 @@ fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_t
         assert!(!s.ui.toasts.is_empty(), "button {button} calls the engine");
         assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
     }
+}
+
+#[test]
+fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
+    use crate::project_manager::{Pane, jobset};
+    use kelvin_engine::jobs::jobset::Jobset;
+    let directory = std::env::temp_dir().join(format!("kelvin-jobset-panel-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("release.kicad_jobset");
+    std::fs::write(&path, Jobset::new(Vec::new(), Vec::new()).to_text()).unwrap();
+    let mut s = State::blank();
+    jobset::open(&mut s, &path);
+    assert!(s.manager.editor.is_some() && s.manager.pane == Pane::Jobset);
+    jobset::add(&mut s, "pcb_export_gerbers");
+    jobset::add(&mut s, "pcb_export_drill");
+    jobset::add(&mut s, "pcb_drc");
+    jobset::shift(&mut s, 2, -1);
+    jobset::remove(&mut s, 0);
+    assert!(s.manager.editor.as_ref().unwrap().dirty());
+    assert!(jobset::save(&mut s));
+    let saved = Jobset::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let types: Vec<&str> = saved.jobs.iter().map(|entry| entry.job_type.as_str()).collect();
+    assert_eq!(types, ["pcb_drc", "pcb_export_drill"]);
+    assert!(!s.manager.editor.as_ref().unwrap().dirty());
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -2244,6 +2342,7 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
 }
 
 #[test]
+<<<<<<< HEAD
 fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
     let Some(mut s) = board() else { return };
     s.run(Action::About);
@@ -2285,4 +2384,36 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
             kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
         }
     }
+=======
+fn the_footprint_editor_inspector_offers_the_pad_form_and_it_edits_the_library_pad() {
+    use super::model::ItemAction;
+    let Some(mut s) = board() else { return };
+    super::footprint_editor::scene(&mut s, "pad-selected");
+    let selection = s.doc.selection.clone().expect("the pad of the open footprint is described");
+    assert!(selection.groups.iter().flat_map(|g| &g.props).any(|p| p.name == "Pad Type"));
+    assert_eq!(selection.actions, [ItemAction::PadProperties]);
+    s.item_action(ItemAction::PadProperties);
+    let form = s.palette.form.as_ref().expect("the pad form is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Pad Properties of a Library Footprint"));
+    choose(&mut s, "shape", "oval");
+    s.engine_call(kelvin_engine::core::Call { command: "footprint.set_pad_properties".into(), args: args(&s) });
+    let id = s.shown_selection()[0].to_string();
+    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Pad Number", "value": "9" }) });
+    let number = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].pads[0].number.clone());
+    assert_eq!(number.as_deref(), Some("9"), "an inspector row edits the library pad");
+    let shape = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].pads[0].padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.shape);
+    assert_eq!(shape, Some(kelvin_engine::pcb::padstack::PadShape::Oval));
+}
+
+#[test]
+fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
+    let Some(mut s) = board() else { return };
+    super::footprint_editor::scene(&mut s, "edited");
+    assert!(s.doc.dirty, "the status bar shows Edited after a footprint edit");
+    let Some(mut s) = board() else { return };
+    super::footprint_editor::scene(&mut s, "open");
+    let document = s.footprint_editor.open.clone().unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [1_000_000, 1_000_000] }) });
+    assert!(s.doc.dirty, "the status bar shows Edited after the anchor edit");
+>>>>>>> dev
 }

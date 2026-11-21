@@ -1,7 +1,8 @@
 mod enable;
 pub mod about;
 pub mod form;
-mod form_export;
+pub mod form_export;
+mod form_many;
 pub mod form_import;
 pub mod form_table;
 pub mod form_report;

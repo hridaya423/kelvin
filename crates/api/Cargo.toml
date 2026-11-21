@@ -17,3 +17,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 [build-dependencies]
 prost-build = "0.14"
 protox = "0.10"
+
+[[bin]]
+name = "fake_python"
+path = "tests/support/fake_python.rs"
+test = false

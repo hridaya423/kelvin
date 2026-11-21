@@ -43,7 +43,7 @@ fn a_scan_loads_what_kicad_loads() {
     write_plugin(&root, "f", "{ not json");
     write_plugin(&root, "g", &manifest("org.example.odd", "java", "[]").replace("\"runtime\": { \"type\": \"java\" }", "\"runtime\": 5"));
 
-    let mut manager = PluginManager::new(&schema).expect("the schema loads");
+    let mut manager = PluginManager::new(&schema, Path::new("python"), &root.join("environments")).expect("the schema loads");
     let messages = manager.reload_plugins(&[root.clone()]);
     let strip = |message: &String| message.replace(root.to_str().expect("a path"), "<root>").replace('\\', "/");
     let messages: Vec<String> = messages.iter().map(strip).collect();
@@ -79,7 +79,7 @@ fn a_schema_violation_is_recorded_and_the_plugin_still_loads() {
     let Some(schema) = schema_file() else { return };
     let root = scratch("schema");
     write_plugin(&root, "a", &manifest("org.example.loose", "java", "[]"));
-    let mut manager = PluginManager::new(&schema).expect("the schema loads");
+    let mut manager = PluginManager::new(&schema, Path::new("python"), &root.join("environments")).expect("the schema loads");
     assert!(manager.reload_plugins(&[root.clone()]).is_empty());
     let plugin = manager.plugin("org.example.loose").expect("the plugin loads as in KiCad");
     assert_eq!(plugin.runtime, PluginRuntimeType::Invalid);
@@ -104,7 +104,7 @@ fn an_exec_action_runs_with_the_socket_and_token() {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(directory.join(name), fs::Permissions::from_mode(0o755)).expect("the script is executable");
     }
-    let mut manager = PluginManager::new(&schema).expect("the schema loads");
+    let mut manager = PluginManager::new(&schema, Path::new("python"), &root.join("environments")).expect("the schema loads");
     assert!(manager.reload_plugins(&[root.clone()]).is_empty());
     let reported = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&reported);

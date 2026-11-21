@@ -36,6 +36,7 @@ mod measure;
 mod probe;
 mod route;
 mod select;
+mod unconnected;
 mod sheet;
 mod sheet_draw;
 mod symbol;
@@ -720,6 +721,18 @@ pub fn toggle_filter(s: &mut State) {
 
 pub fn select_net(s: &mut State) {
     select::select_net(s);
+}
+
+pub fn select_unconnected(s: &mut State) {
+    unconnected::select(s);
+}
+
+pub fn grab_unconnected(s: &mut State) {
+    unconnected::grab(s);
+}
+
+pub fn deselect_net(s: &mut State) {
+    unconnected::deselect_net(s);
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {

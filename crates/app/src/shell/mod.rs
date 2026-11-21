@@ -75,6 +75,8 @@ mod fp_fields_tests;
 #[cfg(test)]
 mod drill_origin_tests;
 #[cfg(test)]
+mod unconnected_tests;
+#[cfg(test)]
 mod placed_item_tests;
 #[cfg(test)]
 mod footprint_clipboard_tests;
@@ -1111,6 +1113,9 @@ impl State {
             Action::SelectRect => tools::set_lasso_mode(self, false),
             Action::SelectLasso => tools::set_lasso_mode(self, true),
             Action::SelectNet => tools::select_net(self),
+            Action::DeselectNet => tools::deselect_net(self),
+            Action::SelectUnconnected => tools::select_unconnected(self),
+            Action::GrabUnconnected => tools::grab_unconnected(self),
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
             Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),

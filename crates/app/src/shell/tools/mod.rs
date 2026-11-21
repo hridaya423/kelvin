@@ -93,8 +93,8 @@ pub enum Active {
     Pad(pad_tool::PadTool),
     PlaceFootprint(footprint_place::PlaceFootprint),
     Draw(draw::Draw),
-    Block(block::Block),
     Pick(Box<pick::Pick>),
+    Block(block::Block),
     Probe,
     Tune,
 }
@@ -190,7 +190,7 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Meander(_)) => meander::moved(s, point, tx.mods()),
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
-        Some(Active::Block(_) | Active::Pick(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => false,
+        Some(Active::Pick(_) | Active::Block(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -264,15 +264,6 @@ pub fn tuning(s: &State) -> bool {
 }
 
 #[cfg(test)]
-pub fn place_board_block(s: &mut State, at: V2) {
-    block::place_at(s, at);
-}
-
-pub fn start_board_block(s: &mut State, id: String, linked: bool) {
-    block::start(s, id, linked);
-}
-
-#[cfg(test)]
 pub fn pick_click(s: &mut State, at: V2) {
     let point = screen(s, at);
     pick::click(s, point, Mods::default());
@@ -282,6 +273,15 @@ pub use pick::pointer_snapped;
 
 pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
     pick::start(s, item, x, y, then);
+}
+
+#[cfg(test)]
+pub fn place_board_block(s: &mut State, at: V2) {
+    block::place_at(s, at);
+}
+
+pub fn start_board_block(s: &mut State, id: String, linked: bool) {
+    block::start(s, id, linked);
 }
 
 pub fn start_probe(s: &mut State) {
@@ -623,7 +623,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Meander(m)) => meander::overlay(s, m),
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
-        Some(Active::Block(_) | Active::Pick(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Pick(_) | Active::Block(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -687,9 +687,9 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Route(r)) if r.diff_pair() => Action::RouteDiffPair,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
         Some(Active::Draw(_) | Active::Meander(_) | Active::Pad(_)) => return None,
-        Some(Active::Block(b)) => return Some(format!("{} · {} · Esc ends", s.keymap.binding(Action::PlaceDesignBlock).name.trim_end_matches("..."), b.label())),
         Some(Active::PlaceFootprint(_)) => return Some(footprint_place::status(s)),
         Some(Active::Pick(p)) => return Some(pick::hint(p).to_owned()),
+        Some(Active::Block(b)) => return Some(format!("{} · {} · Esc ends", s.keymap.binding(Action::PlaceDesignBlock).name.trim_end_matches("..."), b.label())),
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),

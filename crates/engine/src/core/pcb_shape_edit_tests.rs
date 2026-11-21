@@ -223,3 +223,127 @@ fn outset_draws_a_stadium_round_a_segment_and_a_box_round_a_rectangle() {
     let new = shapes(&engine)[1];
     assert_eq!(new, (ShapeType::Rectangle, V2::new(-1_000_000, -1_000_000), V2::new(11_000_000, 11_000_000)));
 }
+
+#[test]
+fn convert_to_arc_makes_a_bulging_arc_from_a_segment_and_a_straight_track() {
+    let mut engine = board("convert-arc-line", &segment_text(1, (0.0, 0.0), (10.0, 0.0)));
+    engine.apply_batch(&[call("board_item.convert_to_arc", json!({ "ids": [line_id(1)] }))]).unwrap();
+    let arc = shapes(&engine).into_iter().find(|(kind, _, _)| *kind == ShapeType::Arc).expect("an arc is added");
+    assert_eq!((arc.1, arc.2), (V2::new(0, 0), V2::new(10_000_000, 0)));
+    assert_eq!(shapes(&engine).len(), 2);
+
+    let mut engine = board("convert-arc-track", &segment(1, (0.0, 0.0), (10.0, 0.0)));
+    engine.apply_batch(&[call("board_item.convert_to_arc", json!({ "ids": [line_id(1)] }))]).unwrap();
+    let all = tracks(&engine);
+    assert!(all.contains(&(V2::new(0, 0), Some(V2::new(5_000_000, 1_000_000)), V2::new(10_000_000, 0))), "{all:?}");
+    assert_eq!(all.len(), 2);
+}
+
+#[test]
+fn convert_to_arc_refuses_a_rectangle_and_ignores_a_polygon() {
+    let mut engine = board("convert-arc-rect", &rect_text(1, (0.0, 0.0), (10.0, 10.0)));
+    assert!(engine.apply_batch(&[call("board_item.convert_to_arc", json!({ "ids": [line_id(1)] }))]).is_err());
+
+    let poly = format!(
+        "(gr_poly (pts (xy 0 0) (xy 5 0) (xy 5 5)) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\")) ",
+        line_id(2)
+    );
+    let mut engine = board("convert-arc-poly", &poly);
+    let before = shapes(&engine).len();
+    let _ = engine.apply_batch(&[call("board_item.convert_to_arc", json!({ "ids": [line_id(2)] }))]);
+    assert_eq!(shapes(&engine).len(), before);
+}
+
+#[test]
+fn convert_to_lines_and_tracks_split_a_rectangle_into_its_edges() {
+    let mut engine = board("convert-lines", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
+    engine.apply_batch(&[call("board_item.convert_to_lines", json!({ "ids": [line_id(1)], "layer": "F.SilkS" }))]).unwrap();
+    let all = shapes(&engine);
+    assert_eq!(all.len(), 4, "{all:?}");
+    assert!(all.iter().all(|(kind, _, _)| *kind == ShapeType::Segment));
+    assert!(all.iter().any(|(_, a, b)| [*a, *b].contains(&V2::new(10_000_000, 5_000_000)) && [*a, *b].contains(&V2::new(10_000_000, 0))));
+
+    let mut engine = board("convert-tracks", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
+    engine.apply_batch(&[call("board_item.convert_to_tracks", json!({ "ids": [line_id(1)] }))]).unwrap();
+    assert_eq!(tracks(&engine).len(), 4);
+    assert!(shapes(&engine).is_empty());
+
+    let mut engine = board("convert-tracks-silk", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
+    let silk = engine.apply_batch(&[call("board_item.convert_to_tracks", json!({ "ids": [line_id(1)], "layer": "F.SilkS" }))]);
+    assert!(silk.is_err());
+}
+
+#[test]
+fn convert_to_lines_keeps_the_originals_on_request() {
+    let mut engine = board("convert-keep", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
+    let keep = json!({ "ids": [line_id(1)], "layer": "F.SilkS", "delete_originals": false });
+    engine.apply_batch(&[call("board_item.convert_to_lines", keep)]).unwrap();
+    assert_eq!(shapes(&engine).len(), 5);
+}
+
+fn square_of_segments() -> String {
+    segment_text(1, (0.0, 0.0), (10.0, 0.0))
+        + &segment_text(2, (10.0, 0.0), (10.0, 10.0))
+        + &segment_text(3, (10.0, 10.0), (0.0, 10.0))
+        + &segment_text(4, (0.0, 10.0), (0.0, 0.0))
+}
+
+#[test]
+fn convert_to_polygon_closes_a_chain_of_segments_and_a_rectangle() {
+    let mut engine = board("convert-poly-chain", &square_of_segments());
+    let ids = json!([line_id(1), line_id(2), line_id(3), line_id(4)]);
+    engine.apply_batch(&[call("board_item.convert_to_polygon", json!({ "ids": ids }))]).unwrap();
+    let outlines = polygons(&engine);
+    assert_eq!(outlines.len(), 1, "{outlines:?}");
+    assert_eq!(outlines[0].len(), 4, "{outlines:?}");
+    assert_eq!(shapes(&engine).len(), 1);
+
+    let mut engine = board("convert-poly-rect", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
+    engine.apply_batch(&[call("board_item.convert_to_polygon", json!({ "ids": [line_id(1)], "delete_originals": false }))]).unwrap();
+    assert_eq!(shapes(&engine).len(), 2);
+    assert_eq!(polygons(&engine)[0].len(), 4);
+}
+
+#[test]
+fn convert_to_polygon_refuses_an_open_chain_and_hulls_it_on_request() {
+    let open = segment_text(1, (0.0, 0.0), (10.0, 0.0)) + &segment_text(2, (10.0, 0.0), (10.0, 10.0));
+    let mut engine = board("convert-poly-open", &open);
+    let ids = json!([line_id(1), line_id(2)]);
+    let refused = engine.apply_batch(&[call("board_item.convert_to_polygon", json!({ "ids": ids, "strategy": "centerline" }))]);
+    assert!(refused.is_err());
+    engine.apply_batch(&[call("board_item.convert_to_polygon", json!({ "ids": ids, "strategy": "bounding_hull", "gap": 500_000 }))]).unwrap();
+    assert_eq!(polygons(&engine).len(), 1);
+    assert_eq!(shapes(&engine).len(), 1);
+}
+
+#[test]
+fn convert_to_zone_and_rule_area_take_the_outline_of_a_chain() {
+    let mut engine = board("convert-zone", &square_of_segments());
+    let ids = json!([line_id(1), line_id(2), line_id(3), line_id(4)]);
+    engine.apply_batch(&[call("board_item.convert_to_zone", json!({ "ids": ids, "layer": "F.Cu" }))]).unwrap();
+    let zones = &engine.design().pcb().zones;
+    assert_eq!((zones.len(), zones[0].is_rule_area, zones[0].priority), (1, false, 0));
+    assert_eq!(zones[0].outline[0].points.len(), 4);
+    assert!(shapes(&engine).is_empty());
+
+    let mut engine = board("convert-rule-area", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
+    engine.apply_batch(&[call("board_item.convert_to_rule_area", json!({ "ids": [line_id(1)] }))]).unwrap();
+    assert!(engine.design().pcb().zones[0].is_rule_area);
+}
+
+#[test]
+fn convert_to_polygon_takes_a_circle_and_a_closed_polygon() {
+    let circle = format!(
+        "(gr_circle (center 5 5) (end 8 5) (stroke (width 0.2) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\")) \
+         (gr_poly (pts (xy 20 0) (xy 30 0) (xy 30 10)) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\"))",
+        line_id(1),
+        line_id(2)
+    );
+    let mut engine = board("convert-poly-circle", &circle);
+    engine.apply_batch(&[call("board_item.convert_to_polygon", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    let all = polygons(&engine);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert!(all.iter().any(|outline| outline.len() == 3), "{all:?}");
+    assert!(all.iter().any(|outline| outline.len() > 8), "{all:?}");
+    assert_eq!(shapes(&engine).len(), 2);
+}

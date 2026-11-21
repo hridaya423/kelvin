@@ -54,6 +54,17 @@ Lane `board`, 2026-11-18, head `e5788e1` plus the lifetime fix (release build in
 4. Byte comparison of the saved boards, the connectivity check after refill, `kelvin pcb drc --refill-zones` output against kicad-cli, the rest of `test_zone_filler.cpp` (1 of 60 cases ported), timing on jetson-agx-thor-baseboard and vme-wren.
 5. `zone_settings.cpp`, `zone_utils.cpp`, and the parity rows of `docs/parity/14-unassigned.md` for stream `zones`.
 
+### 1 nm investigation, 2026-11-21 (head `20f46199`, no fix)
+
+Reproduction: `D:/kelvin/repro/z14559-min` holds a 4-zone reduction of `issue14559` (`ref/` and `orc/` are the `KELVIN_REF` and `KELVIN_ORACLE` roots; the board is `m2`). `zc.sh m2` runs `cargo xtask zones-compare m2` in the loop of one second per zone. The vertex that differs is near (76.0307, 105.7504) on In2.Cu.
+
+Rejected, with evidence:
+- `SimplifyPaths` after the offset: KiCad's `inflate2` with `aSimplify` calls `Clipper2Lib::SimplifyPaths` and discards the result, so it does nothing. Kelvin's `execute_offset` correctly omits it. Adding it made 436 of 449 zones differ.
+- Fused multiply-add in `get_line_intersect_pt` and in the offset arithmetic: no change in the output.
+- Negative `gap` guard in the deflate step: no change.
+
+The step left: the intersect with `preDeflate` of two near-parallel edges after the offset round trip in `post_knockout_min_width_prune`, or a 1 to 2 nm difference inside the deflate and inflate chain. Next test: log the polygon before and after each step of that function for the reduced board on both sides (KiCad needs a build with logging, so no oracle for the middle steps exists; compare only the end result).
+
 ## Decisions
 
 - KiCad fills on a thread pool by a dependency DAG; the port fills in `HigherPriority` order on one thread. A fill reads only the fills of its higher-priority dependencies, so the result is the same.

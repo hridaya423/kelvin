@@ -393,8 +393,30 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     true
 }
 
+const SCENE_FILES: [&str; 4] = ["notes.txt", "todo.txt", "plot.gbr", "run.kicad_jobset"];
+
+fn scene_files(s: &mut State) {
+    let Some(directory) = s.manager.files.as_ref().and_then(|files| files.project.parent().map(Path::to_path_buf)) else { return };
+    let _ = std::fs::create_dir_all(directory.join("out"));
+    for name in SCENE_FILES {
+        let file = directory.join(name);
+        if !file.exists() {
+            let _ = std::fs::write(&file, if name.ends_with("jobset") { "{}" } else { "scene\n" });
+        }
+    }
+    if let Some(files) = s.manager.files.as_mut() {
+        files.refresh();
+    }
+}
+
 pub fn scene(s: &mut State, name: &str) {
     start(s);
+    let tree = name.starts_with("tree-") || name == "vcs-menu";
+    if tree {
+        s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
+        scene_files(s);
+    }
+    let find = |s: &State, name: &str| s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| r.item.path.file_name().is_some_and(|n| n == name)).map(|r| r.item.path.clone()));
     match name {
         "files" => {
             s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
@@ -422,52 +444,55 @@ pub fn scene(s: &mut State, name: &str) {
         }
         "calculator" => s.run(Action::ManagerCalculator),
         "vcs-menu" => {
-            s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
-            let marked = s.manager.files.as_ref().and_then(|f| f.rows.iter().map(|r| &r.item.path).find(|p| files::mark(s, &f.project, p).is_some()).cloned());
-            if let Some(path) = marked {
+            s.vcs.info = Some(crate::vcs::Info {
+                repository: true,
+                prefix: "boards/pic/".into(),
+                branch: "main".into(),
+                has_head: true,
+                changes: vec![crate::vcs::Change { path: "boards/pic/notes.txt".into(), status: "Modified", staged: false }],
+                branches: vec!["main".into(), "rev-b".into()],
+                marks: std::collections::BTreeMap::from([("boards/pic/notes.txt".to_owned(), crate::vcs::Mark::Modified)]),
+                ..crate::vcs::Info::default()
+            });
+            if let Some(path) = find(s, "notes.txt") {
                 files::context_menu(s, &path, [560.0, 280.0]);
             }
             if let Some(menu) = s.palette.menu.as_mut() {
                 menu.open = menu.rows.iter().position(|r| matches!(r, crate::shell::palette::menu::Row::Submenu { .. }));
             }
         }
-        "tree-select" | "tree-jobs" | "tree-editor" => {
-            s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
-            let find = |s: &State, ext: &str| s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| r.item.path.extension().is_some_and(|e| e == ext)).map(|r| r.item.path.clone()));
+        "tree-select" => {
             let ctrl = rune::Mods { cmd: true, ctrl: true, ..Default::default() };
-            match name {
-                "tree-select" => {
-                    for (ext, mods) in [("txt", rune::Mods::default()), ("csv", ctrl)] {
-                        if let Some(path) = find(s, ext) {
-                            files::press(s, &path, mods);
-                        }
-                    }
-                    if let Some(path) = find(s, "csv") {
-                        files::context_menu(s, &path, [820.0, 300.0]);
-                    }
+            for (file, mods) in [("notes.txt", rune::Mods::default()), ("todo.txt", ctrl)] {
+                if let Some(path) = find(s, file) {
+                    files::press(s, &path, mods);
                 }
-                "tree-jobs" => {
-                    if let Some(path) = find(s, "kicad_jobset") {
-                        files::press(s, &path, rune::Mods::default());
-                        files::context_menu(s, &path, [820.0, 300.0]);
-                    }
-                }
-                _ => s.manager.prompt = find(s, "txt").map(|file| Prompt::ChooseEditor { files: vec![file] }),
+            }
+            if let Some(path) = find(s, "todo.txt") {
+                files::context_menu(s, &path, [820.0, 300.0]);
             }
         }
-        "tree-menu" | "tree-rename" | "tree-folder" => {
-            s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
-            let wanted = |kind| if name == "tree-folder" { kind == kelvin_engine::project::tree::FileKind::Directory } else { tree_ops::can_change(kind) };
-            let row = s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| wanted(r.item.kind)).map(|r| r.item.path.clone()));
-            if let Some(path) = row {
-                match name {
-                    "tree-rename" => tree_ops::ask_rename(s, &path),
-                    "tree-folder" => {
-                        tree_ops::ask_new_directory(s, &path);
-                        s.manager.entry = TextEdit::new("svg");
-                    }
-                    _ => files::context_menu(s, &path, [560.0, 280.0]),
-                }
+        "tree-jobs" => {
+            if let Some(path) = find(s, "run.kicad_jobset") {
+                files::press(s, &path, rune::Mods::default());
+                files::context_menu(s, &path, [820.0, 300.0]);
+            }
+        }
+        "tree-editor" => s.manager.prompt = find(s, "notes.txt").map(|file| Prompt::ChooseEditor { files: vec![file] }),
+        "tree-menu" => {
+            if let Some(path) = find(s, "notes.txt") {
+                files::context_menu(s, &path, [560.0, 280.0]);
+            }
+        }
+        "tree-rename" => {
+            if let Some(path) = find(s, "notes.txt") {
+                tree_ops::ask_rename(s, &path);
+            }
+        }
+        "tree-folder" => {
+            if let Some(path) = find(s, "out") {
+                tree_ops::ask_new_directory(s, &path);
+                s.manager.entry = TextEdit::new("svg");
             }
         }
         _ => {}

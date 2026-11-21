@@ -6,6 +6,14 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 59 verdict
+
+- Merged `dev` 4a95647d (no conflict).
+- Cause of the empty `manager-tree-*` snapshots: the app got the project as a bare file name, `parent()` was empty and the tree listed no folder. `Files::load` makes the path absolute now (test `the_tree_of_a_project_given_by_a_relative_path_lists_its_folder`). The scenes are self-contained: each writes the files that it needs (notes.txt, todo.txt, plot.gbr, run.kicad_jobset, out/) into the project copy and `manager-vcs-menu` sets its own marks. I judged `manager-files`, `manager-tree-menu`, `manager-tree-select` (two rows selected and the menu of the selection), `manager-tree-jobs` (Run Jobs), `manager-tree-editor`, `manager-tree-rename`, `manager-tree-folder`, `manager-vcs-menu` (mark M and the Version Control submenu) on a fresh copy of `D:/kelvin/shell/projects/pic_programmer` in `C:/kelvin-build/tmp-shell/pp2`, started with a relative path; the folder under `D:/kelvin/shell` was only copied from, never opened.
+- Gates: `cargo te` 1,869 passed, `cargo test -p kelvin-app` 295 passed (one test needed the filter dialog named as a query), `cargo ti` passed, `cargo xtask comments` 0 forbidden.
+- Rule 14: Project tree, Fp lib table and Sym lib table (size L) stay `partial` with the note READY FOR CONFIRMATION, the scene names and the tests; I do not set them to done.
+- New with this slice: row Filter Selected Items (M) done: engine query `board.filter_selection`, dialog, action `pcbnew.InteractiveSelection.FilterSelection`, scene `filter-selection`, test `filter_selected_items_trims_the_selection_to_the_kinds_that_stay_checked`; dialogs may now be built on an engine query (`Form::of_dialog` and `check` accept it).
+
 ### 2026-11-21 Library tables: options editor and nested tables
 
 - Rows Fp lib table and Sym lib table are `done` (Migrate Libraries, options editor, nested tables; decisions in the row notes: one selected row, footer message instead of the HTML report).

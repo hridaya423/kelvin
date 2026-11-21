@@ -1606,6 +1606,33 @@ fn set_zone_priorities_sets_copper_zones_only_in_one_undo_step_and_changes_nothi
 }
 
 #[test]
+fn the_zone_manager_ok_sequence_edits_settings_priorities_and_deletes_in_one_undo_step() {
+    const A: &str = "cccccccc-0000-4000-8000-0000000000a1";
+    const B: &str = "cccccccc-0000-4000-8000-0000000000b1";
+    const C: &str = "cccccccc-0000-4000-8000-0000000000c1";
+    let zones = format!("{}
+{}
+{}", filled_zone("N3", "F.Cu", 20, A), filled_zone("N2", "F.Cu", 40, B), filled_zone("N1", "B.Cu", 60, C));
+    let mut engine = board("zone-manager-ok", &zones);
+    let before = engine.design().render(DocId::Board);
+    engine
+        .apply_batch(&[
+            call("item.set", json!({ "id": A, "property": "Name", "value": "power" })),
+            call("item.set", json!({ "id": A, "property": "Minimum Width", "value": 300_000 })),
+            call("zone.set_priorities", json!({ "priorities": { A: 2, B: 5 } })),
+            call("board_item.delete", json!({ "ids": [C] })),
+        ])
+        .unwrap();
+    let find = |engine: &Engine, id: &str| engine.design().pcb().zones.iter().find(|zone| zone.uuid.to_string() == id).cloned();
+    let a = find(&engine, A).unwrap();
+    assert_eq!((a.name.as_str(), a.min_thickness, a.priority), ("power", 300_000, 2));
+    assert_eq!(find(&engine, B).unwrap().priority, 5);
+    assert!(find(&engine, C).is_none(), "the zone that the dialog deletes is gone");
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before, "the whole sequence is one undo step");
+}
+
+#[test]
 fn cleanup_graphics_removes_null_and_duplicate_shapes_merges_rectangles_and_joins_the_outline() {
     use crate::pcb::item::Drawing;
     use crate::pcb::shape::ShapeType;

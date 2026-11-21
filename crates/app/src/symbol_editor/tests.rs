@@ -196,3 +196,18 @@ fn the_library_references_dialog_relinks_a_symbol_and_reports_a_missing_library_
     assert!(rows.as_array().unwrap().iter().any(|row| row["lib_id"] == "Device:R" && row["references"] == "U1"), "{rows}");
     s.history_apply(false).unwrap();
 }
+
+#[test]
+fn a_pin_number_that_two_rows_share_marks_both_rows_in_the_pin_table() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_pin_table();
+    let mut tx = rune::Tx::default();
+    assert!(!(0..8).any(|at| s.pin_table.as_ref().unwrap().is_duplicate(at)));
+    s.pin_table_begin(0, 0, Some("2"), &mut tx);
+    s.pin_table_commit(0, 0, &mut tx);
+    let t = s.pin_table.as_ref().unwrap();
+    let marked: Vec<usize> = (0..8).filter(|at| t.is_duplicate(*at)).collect();
+    assert_eq!(marked, vec![0, 1]);
+    assert_eq!(t.length_unit(), "mm");
+}

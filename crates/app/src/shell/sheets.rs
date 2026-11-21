@@ -50,6 +50,7 @@ pub struct Sheets {
     nets: Vec<SheetNets>,
     pub markers: Vec<ScreenMarker>,
     pub highlighted: String,
+    pub bus_members: bool,
     highlights: Vec<NetHighlight>,
     pub op_values: HashMap<String, f64>,
     operating: Vec<OperatingOverlay>,
@@ -88,6 +89,7 @@ impl Sheets {
             nets,
             markers: Vec::new(),
             highlighted: String::new(),
+            bus_members: false,
             highlights: Vec::new(),
             op_values: HashMap::new(),
             operating: Vec::new(),
@@ -152,7 +154,7 @@ impl Sheets {
     }
 
     pub fn highlight(&mut self, schematic: &Schematic, project: Option<&Project>, connection: String) {
-        self.highlights = if connection.is_empty() { Vec::new() } else { net_highlights(schematic, project.map(|p| &p.file), &self.settings, &connection, false) };
+        self.highlights = if connection.is_empty() { Vec::new() } else { net_highlights(schematic, project.map(|p| &p.file), &self.settings, &connection, self.bus_members) };
         self.highlighted = connection;
     }
 

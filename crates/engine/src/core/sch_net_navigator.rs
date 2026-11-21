@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/net_navigator.cpp (GetNetNavigatorItemText, MakeNetNavigatorNode, RefreshNetNavigator, SelectNextPrevNetNavigatorItem).
+// Port of KiCad 10.0.8 eeschema/net_navigator.cpp (GetNetNavigatorItemText, MakeNetNavigatorNode, RefreshNetNavigator, SelectNextPrevNetNavigatorItem) and of the connection pick of eeschema/tools/sch_editor_control.cpp (highlightNet).
 
 use std::collections::BTreeSet;
 
@@ -13,7 +13,7 @@ use crate::sch::bounding_box as bbox;
 use crate::sch::common::unescape_string;
 use crate::sch::connectivity::design::Design as Resolver;
 use crate::sch::connectivity::graph::{ConnectionGraph, SgId, wx_cmp};
-use crate::sch::connectivity::items::{GraphItem, ItemType};
+use crate::sch::connectivity::items::{GraphItem, ItemType, test_segment_hit};
 use crate::sch::label::LabelKind;
 use crate::sch::lib_symbol::LibItem;
 use crate::sch::screen::SchItem;
@@ -248,4 +248,62 @@ fn leaf_of(resolver: &Resolver, design: &super::design::Design, item: &GraphItem
         }
         _ => None,
     }
+}
+
+pub(super) const CONNECTION_AT: QueryDef = QueryDef {
+    name: "schematic.connection_at",
+    title: "Connection at a point",
+    description: "Returns the name of the connection that KiCad's Highlight Net action finds under a point of a sheet: the                   pin or sheet pin whose box holds the point first, then a label, then a wire or bus, then a junction.                   The name is empty when no connected item is there. The sheet is the index of the sheet in the hierarchy.",
+    args: &[
+        ArgDef::new("sheet", ArgKind::Integer, "The index of the sheet in the hierarchy.").required(),
+        ArgDef::new("at", ArgKind::Point, "The point, in schematic units.").required(),
+        ArgDef::new("slop", ArgKind::Integer, "The reach of a hit in schematic units."),
+    ],
+    run: connection_at,
+};
+
+fn connection_at(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let design = engine.design();
+    let schematic = design.schematic();
+    let sheet = usize::try_from(args.int("sheet")).ok().filter(|&sheet| sheet < schematic.hierarchy.len()).ok_or_else(|| CommandError::argument("sheet", "no such sheet".to_string()))?;
+    let [x, y] = args.point("at");
+    let point = V2::new(x as i32, y as i32);
+    let slop = args.opt_int("slop").unwrap_or(0) as i32;
+    let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
+    let graph = recalculate(design, &resolver);
+    let screen_index = schematic.hierarchy[sheet].screen;
+    let screen = resolver.screen(screen_index);
+    let work = Work::new(design, DocId::Screen(screen_index));
+    let near = |bbox: crate::geom::box2::Box2I| bbox.inflated_by(slop).contains(point);
+    let mut best: Option<(u8, String)> = None;
+    for (id, item) in graph.table.items.iter().enumerate().filter(|(_, item)| item.screen == screen_index) {
+        let rank = match (item.ty, &screen.items[item.index]) {
+            (ItemType::Pin, SchItem::Symbol(symbol)) => {
+                let lib = resolver.lib_symbol(item.screen, symbol);
+                let lib_pin = symbol.pins[item.sub].lib_pin.and_then(|i| lib.and_then(|lib| lib.items.get(i))).and_then(|lib_item| match lib_item {
+                    LibItem::Pin(lib_pin) => Some(lib_pin),
+                    _ => None,
+                });
+                match (lib, lib_pin) {
+                    (Some(lib), Some(lib_pin)) if near(bbox::symbol_pin_bbox(symbol, lib, lib_pin)) => Some(0),
+                    _ => None,
+                }
+            }
+            (ItemType::SheetPin, SchItem::Sheet(sch_sheet)) => near(bbox::sheet_pin_bbox(&sch_sheet.pins[item.sub], &design.drawing)).then_some(0),
+            (ItemType::Label(_), label @ SchItem::Label(_)) => near(work.bbox(label)).then_some(1),
+            (ItemType::Wire | ItemType::Bus, _) => test_segment_hit(point, item.start, item.end, slop.max(item.pen_width / 2)).then_some(2),
+            (ItemType::Junction, junction @ SchItem::Junction(_)) => near(work.bbox(junction)).then_some(3),
+            _ => None,
+        };
+        let Some(rank) = rank else { continue };
+        if best.as_ref().is_some_and(|(held, _)| *held <= rank) {
+            continue;
+        }
+        let Some(conn) = graph.connection(id, sheet) else { continue };
+        let name = graph.conns.name(conn, false);
+        if !name.is_empty() {
+            best = Some((rank, name.to_string()));
+        }
+    }
+    Ok(json!({ "net": best.map(|(_, name)| name).unwrap_or_default() }))
 }

@@ -1,9 +1,12 @@
 // Port of KiCad 10.0.8 pcbnew/teardrop/teardrop.cpp.
 
+mod edit;
 mod polygon;
 #[cfg(test)]
 mod tests;
 mod utils;
+
+pub use edit::{teardrop_anchors, update_teardrops_after_edit, DirtyCopper, TeardropEdit, ZoneAnchors};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -65,6 +68,10 @@ pub fn update_teardrops(board: &mut Board, rules: &FillRules) {
         return;
     }
     board.zones.retain(|zone| !zone.is_teardrop_area());
+    rebuild(board, rules, None);
+}
+
+pub(super) fn rebuild(board: &mut Board, rules: &FillRules, dirty: Option<&TeardropEdit>) {
     let connectivity = ConnectivityData::build(board);
     let (engine, max_clearance, caches) = {
         let expr = expr_board(board, rules, &connectivity);
@@ -91,18 +98,27 @@ pub fn update_teardrops(board: &mut Board, rules: &FillRules) {
     for index in 0..board.tracks.len() as u32 {
         let BoardTrack::Track(track) = &board.tracks[index as usize] else { continue };
         let track = track.clone();
+        let force_update = dirty.is_none_or(|dirty| dirty.tracks.contains(&track.uuid));
         let (pads, vias) = connectivity.connected_pads_and_vias(ItemRef::Track(index));
         for pad in pads {
             let ItemRef::Pad { footprint, pad } = pad else { unreachable!("a connected pad is a pad") };
+            let uuid = board.footprints[footprint as usize].pads[pad as usize].uuid;
+            if !force_update && !dirty.is_some_and(|dirty| dirty.pads_and_vias.contains(&uuid)) {
+                continue;
+            }
             manager.teardrops_on_pad(board, index, &track, footprint, pad);
         }
         for via in vias {
             let ItemRef::Track(via) = via else { unreachable!("a connected via is a track item") };
+            let BoardTrack::Via(via_item) = &board.tracks[via as usize] else { unreachable!("a connected via is a via") };
+            if !force_update && !dirty.is_some_and(|dirty| dirty.pads_and_vias.contains(&via_item.uuid)) {
+                continue;
+            }
             manager.teardrops_on_via(board, index, &track, via);
         }
     }
-    if rules.design.teardrop_track.enabled {
-        manager.add_teardrops_on_tracks(board);
+    if rules.design.teardrop_track.enabled && dirty.is_none_or(|dirty| !dirty.tracks.is_empty()) {
+        manager.add_teardrops_on_tracks(board, dirty.map(|dirty| &dirty.tracks));
     }
     manager.set_teardrop_priorities(board);
 }
@@ -115,7 +131,7 @@ fn teardrop_uuid(track: &Track, candidate: Kiid, slot: i32) -> Kiid {
     uuid
 }
 
-fn mask_uuid_for(copper_uuid: Kiid) -> Kiid {
+pub(super) fn mask_uuid_for(copper_uuid: Kiid) -> Kiid {
     let mut uuid = copper_uuid;
     uuid.increment();
     uuid
@@ -383,7 +399,7 @@ impl<'r> TeardropManager<'r> {
         }
     }
 
-    fn add_teardrops_on_tracks(&mut self, board: &mut Board) {
+    fn add_teardrops_on_tracks(&mut self, board: &mut Board, dirty_tracks: Option<&BTreeSet<Kiid>>) {
         let mut params = self.rules.design.teardrop_track;
         let width = |board: &Board, t: u32| track_at(board, t).width;
         let groups: Vec<Vec<u32>> = std::mem::take(&mut self.track_lookup_list).into_values().collect();
@@ -401,6 +417,7 @@ impl<'r> TeardropManager<'r> {
                 let index = sublist[ii];
                 let track = track_at(board, index).clone();
                 let track_len = track_length(&track) as i32;
+                let track_needs_update = dirty_tracks.is_none_or(|dirty| dirty.contains(&track.uuid));
                 params.filter_ratio = params.filter_ratio.max(0.1);
                 let threshold = 1.0 / params.filter_ratio;
                 let min_width = crate::geom::util::ki_round(track.width as f64 * threshold);
@@ -415,7 +432,13 @@ impl<'r> TeardropManager<'r> {
                         position = candidate_track.end;
                         match_points = is_point_on_ends(&track, position, self.tolerance);
                     }
-                    if match_points == 0 || self.pad_or_via_at(board, index, position) {
+                    if match_points == 0 {
+                        continue;
+                    }
+                    if !track_needs_update && !dirty_tracks.is_some_and(|dirty| dirty.contains(&candidate_track.uuid)) {
+                        continue;
+                    }
+                    if self.pad_or_via_at(board, index, position) {
                         continue;
                     }
                     let uuid = teardrop_uuid(&track, candidate_track.uuid, 0);

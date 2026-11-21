@@ -72,6 +72,19 @@ pub fn fill_board_zones(board: &mut Board, path: &Path) -> FillReport {
     with_board_rules(board, path, fill_all_zones)
 }
 
+pub fn update_board_teardrops_after_edit(
+    board: &mut Board,
+    path: &Path,
+    project: Option<&ProjectFile>,
+    anchors: &std::collections::BTreeMap<crate::kiid::Kiid, super::teardrop::ZoneAnchors>,
+    edit: super::teardrop::TeardropEdit,
+) {
+    with_project_rules(board, path, project.cloned(), |board, rules| {
+        super::teardrop::update_teardrops_after_edit(board, rules, anchors, edit);
+        FillReport { refill_converged: true, unported_knockouts: 0 }
+    });
+}
+
 pub fn update_board_teardrops(board: &mut Board, path: &Path, project: &ProjectFile) {
     with_project_rules(board, path, Some(project.clone()), |board, rules| {
         update_teardrops(board, rules);

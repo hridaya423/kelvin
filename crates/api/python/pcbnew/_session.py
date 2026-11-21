@@ -1,0 +1,141 @@
+import atexit
+import os
+import subprocess
+
+from kipy import KiCad
+from kipy.proto.board import board_types_pb2
+from kipy.proto.common.commands import editor_commands_pb2
+from kipy.proto.common.types import KiCadObjectType as KOT
+
+ITEM_MESSAGES = {
+    "kiapi.board.types.Track": board_types_pb2.Track,
+    "kiapi.board.types.Arc": board_types_pb2.Arc,
+    "kiapi.board.types.Via": board_types_pb2.Via,
+    "kiapi.board.types.Pad": board_types_pb2.Pad,
+    "kiapi.board.types.FootprintInstance": board_types_pb2.FootprintInstance,
+    "kiapi.board.types.BoardGraphicShape": board_types_pb2.BoardGraphicShape,
+    "kiapi.board.types.BoardText": board_types_pb2.BoardText,
+    "kiapi.board.types.BoardTextBox": board_types_pb2.BoardTextBox,
+    "kiapi.board.types.Zone": board_types_pb2.Zone,
+    "kiapi.board.types.Group": board_types_pb2.Group,
+    "kiapi.board.types.Dimension": board_types_pb2.Dimension,
+    "kiapi.board.types.Barcode": board_types_pb2.Barcode,
+    "kiapi.board.types.ReferenceImage": board_types_pb2.ReferenceImage,
+}
+MESSAGE_TYPE_URL = {message: name for name, message in ITEM_MESSAGES.items()}
+
+_servers = []
+
+
+def _stop_servers():
+    for process in _servers:
+        if process.poll() is None:
+            process.terminate()
+
+
+atexit.register(_stop_servers)
+
+
+class Session:
+    def __init__(self, kicad, board, process=None):
+        self.kicad = kicad
+        self.board = board
+        self.client = board._kicad
+        self.document = board._doc
+        self.process = process
+        self.filename = ""
+
+    @staticmethod
+    def attach():
+        kicad = KiCad(timeout_ms=int(os.environ.get("KELVIN_API_TIMEOUT_MS", "120000")))
+        return Session(kicad, kicad.get_board())
+
+    @staticmethod
+    def serve(filename):
+        binary = os.environ.get("KELVIN_BINARY")
+        if not binary:
+            raise RuntimeError("LoadBoard needs the Kelvin program: set KELVIN_BINARY, or run inside a plugin with KICAD_API_SOCKET")
+        process = subprocess.Popen(
+            [binary, "api", "serve", filename],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        values = {}
+        for _ in range(2):
+            line = process.stdout.readline().strip()
+            name, _, value = line.partition("=")
+            values[name] = value
+        if "KICAD_API_SOCKET" not in values:
+            process.kill()
+            raise RuntimeError("kelvin api serve did not print its socket")
+        _servers.append(process)
+        kicad = KiCad(
+            socket_path=values["KICAD_API_SOCKET"],
+            kicad_token=values.get("KICAD_API_TOKEN"),
+            timeout_ms=int(os.environ.get("KELVIN_API_TIMEOUT_MS", "120000")),
+        )
+        session = Session(kicad, kicad.get_board(), process)
+        session.filename = filename
+        return session
+
+    def close(self):
+        if self.process is not None and self.process.poll() is None:
+            self.process.terminate()
+
+    def send(self, command, response_type):
+        if hasattr(command, "header"):
+            command.header.document.CopyFrom(self.document)
+        return self.client.send(command, response_type)
+
+    def get_items(self, kinds):
+        command = editor_commands_pb2.GetItems()
+        command.types.extend(kinds)
+        response = self.send(command, editor_commands_pb2.GetItemsResponse)
+        items = []
+        for packed in response.items:
+            message_class = ITEM_MESSAGES.get(packed.type_url.rsplit("/", 1)[-1])
+            if message_class is None:
+                continue
+            message = message_class()
+            packed.Unpack(message)
+            items.append(message)
+        return items
+
+    def update_items(self, messages):
+        self._commit(editor_commands_pb2.UpdateItems, editor_commands_pb2.UpdateItemsResponse, messages)
+
+    def create_items(self, messages):
+        return self._commit(editor_commands_pb2.CreateItems, editor_commands_pb2.CreateItemsResponse, messages)
+
+    def delete_items(self, ids):
+        if not ids:
+            return
+        command = editor_commands_pb2.DeleteItems()
+        command.item_ids.extend(ids)
+        self.send(command, editor_commands_pb2.DeleteItemsResponse)
+
+    def _commit(self, command_type, response_type, messages):
+        if not messages:
+            return None
+        commit = self.client.send(editor_commands_pb2.BeginCommit(), editor_commands_pb2.BeginCommitResponse)
+        command = command_type()
+        for message in messages:
+            command.items.add().Pack(message)
+        end = editor_commands_pb2.EndCommit()
+        end.id.CopyFrom(commit.id)
+        try:
+            response = self.send(command, response_type)
+        except Exception:
+            end.action = editor_commands_pb2.CommitAction.CMA_DROP
+            self.client.send(end, editor_commands_pb2.EndCommitResponse)
+            raise
+        end.action = editor_commands_pb2.CommitAction.CMA_COMMIT
+        self.client.send(end, editor_commands_pb2.EndCommitResponse)
+        return response
+
+    def save(self):
+        self.board.save()
+
+    def save_as(self, filename):
+        self.board.save_as(filename, overwrite=True, include_project=False)

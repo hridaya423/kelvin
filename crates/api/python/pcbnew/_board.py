@@ -1,0 +1,484 @@
+import os
+
+from kipy.proto.board import board_commands_pb2 as board_commands
+from kipy.proto.common.commands import editor_commands_pb2 as editor_commands
+from kipy.proto.common.types import KiCadObjectType as KOT
+
+from . import _constants as C
+from . import _items as items
+from ._geometry import BOX2I, VECTOR2I
+from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
+from ._lset import LSET
+from ._session import Session
+
+__all__ = [
+    "BOARD",
+    "TITLE_BLOCK",
+    "LoadBoard",
+    "SaveBoard",
+    "GetBoard",
+    "NewBoard",
+    "CreateEmptyBoard",
+    "Refresh",
+    "Version",
+    "GetBuildVersion",
+    "FullVersion",
+    "GetMajorMinorVersion",
+    "GetBaseVersion",
+    "GetSemanticVersion",
+    "GetMajorMinorPatchVersion",
+    "GetMajorMinorPatchTuple",
+    "IsNightlyVersion",
+    "GetBuildDate",
+    "GetCommitHash",
+]
+
+_current = {"board": None}
+
+FOOTPRINT_KINDS = [KOT.KOT_PCB_FOOTPRINT]
+TRACK_KINDS = [KOT.KOT_PCB_TRACE, KOT.KOT_PCB_ARC, KOT.KOT_PCB_VIA]
+DRAWING_KINDS = [
+    KOT.KOT_PCB_SHAPE,
+    KOT.KOT_PCB_TEXT,
+    KOT.KOT_PCB_TEXTBOX,
+    KOT.KOT_PCB_DIMENSION,
+    KOT.KOT_PCB_BARCODE,
+    KOT.KOT_PCB_REFERENCE_IMAGE,
+]
+
+
+class TITLE_BLOCK:
+    def __init__(self, info=None, board=None):
+        self._values = {"title": "", "date": "", "revision": "", "company": ""}
+        self._comments = [""] * 9
+        self._board = board
+        if info is not None:
+            self._values.update(title=info.title, date=info.date, revision=info.revision, company=info.company)
+            self._comments = [getattr(info, f"comment{index}") for index in range(1, 10)]
+
+    def GetTitle(self):
+        return self._values["title"]
+
+    def GetDate(self):
+        return self._values["date"]
+
+    def GetRevision(self):
+        return self._values["revision"]
+
+    def GetCompany(self):
+        return self._values["company"]
+
+    def GetComment(self, index):
+        return self._comments[index] if 0 <= index < 9 else ""
+
+    def SetTitle(self, value):
+        self._values["title"] = value
+        self._push()
+
+    def SetDate(self, value):
+        self._values["date"] = value
+        self._push()
+
+    def SetRevision(self, value):
+        self._values["revision"] = value
+        self._push()
+
+    def SetCompany(self, value):
+        self._values["company"] = value
+        self._push()
+
+    def SetComment(self, index, value):
+        if 0 <= index < 9:
+            self._comments[index] = value
+            self._push()
+
+    def Clear(self):
+        self._values = {"title": "", "date": "", "revision": "", "company": ""}
+        self._comments = [""] * 9
+        self._push()
+
+    def _push(self):
+        if self._board is not None:
+            self._board._title_block_changed(self)
+
+
+class BOARD(items.BOARD_ITEM):
+    _class_name = "BOARD"
+    _type = C.PCB_T
+
+    def __init__(self, session=None):
+        super().__init__(None, None)
+        self._board = self
+        self._session = session
+        self._cache = {}
+        self._added = []
+        self._removed = []
+        self._changed = {}
+        self._title_block = None
+        self._net_classes = None
+        self._detached_footprints = []
+        self._detached_tracks = []
+        self._detached_drawings = []
+        self._detached_zones = []
+
+    @property
+    def m_Uuid(self):
+        return items.KIID("")
+
+    def _mark_changed(self, item):
+        if id(item) not in self._changed:
+            self._changed[id(item)] = item
+
+    def _title_block_changed(self, title_block):
+        self._title_block = title_block
+        self._title_block_dirty = True
+
+    def _load(self, name, kinds):
+        if self._session is None:
+            return None
+        if name not in self._cache:
+            self._cache[name] = [items.wrap(message, self) for message in self._session.get_items(kinds)]
+        return self._cache[name]
+
+    def _footprints(self):
+        if "footprints" not in self._cache:
+            if self._session is None:
+                self._cache["footprints"] = list(self._detached_footprints)
+            else:
+                footprints = self._load("footprints", FOOTPRINT_KINDS)
+                by_id = {footprint.m_Uuid.AsString(): footprint for footprint in footprints}
+                for pad in self._load("pads", [KOT.KOT_PCB_PAD]):
+                    owner = by_id.get(pad._proto.parent.value)
+                    if owner is not None:
+                        pad._parent = owner
+                        owner._pads.append(pad)
+        return self._cache["footprints"]
+
+    def _all_pads(self):
+        if self._session is None:
+            return [pad for footprint in self._footprints() for pad in footprint._pads]
+        self._footprints()
+        return self._cache["pads"]
+
+    def _tracks(self):
+        loaded = self._load("tracks", TRACK_KINDS)
+        return loaded if loaded is not None else self._detached_tracks
+
+    def _drawings(self):
+        loaded = self._load("drawings", DRAWING_KINDS)
+        return loaded if loaded is not None else self._detached_drawings
+
+    def _zones(self):
+        loaded = self._load("zones", [KOT.KOT_PCB_ZONE])
+        return loaded if loaded is not None else self._detached_zones
+
+    def _nets(self):
+        if "nets" not in self._cache:
+            nets = {}
+            if self._session is not None:
+                command = board_commands.GetNets()
+                command.board.CopyFrom(self._session.document)
+                for net in self._session.client.send(command, board_commands.NetsResponse).nets:
+                    nets[net.name] = items.NETINFO_ITEM(net.name, net.code.value, self)
+            self._cache["nets"] = nets
+        return self._cache["nets"]
+
+    def _net_class_name(self, net_name):
+        return "Default"
+
+    def GetFootprints(self):
+        return items.ItemList(self._footprints())
+
+    Footprints = GetFootprints
+
+    def GetFirstFootprint(self):
+        footprints = self._footprints()
+        return footprints[0] if footprints else None
+
+    def GetPads(self):
+        return items.ItemList(self._all_pads())
+
+    def GetTracks(self):
+        return items.ItemList(self._tracks())
+
+    Tracks = GetTracks
+
+    def GetDrawings(self):
+        return items.ItemList(self._drawings())
+
+    Drawings = GetDrawings
+
+    def Zones(self):
+        return items.ItemList(self._zones())
+
+    def GetZoneList(self, include_zones_in_footprints=False):
+        zones = list(self._zones())
+        if include_zones_in_footprints:
+            for footprint in self._footprints():
+                zones.extend(footprint._zones)
+        return zones
+
+    def GetAreaCount(self):
+        return len(self._zones())
+
+    def GetArea(self, index):
+        zones = self._zones()
+        return zones[index] if 0 <= index < len(zones) else None
+
+    def Groups(self):
+        return items.ItemList(self._load("groups", [KOT.KOT_PCB_GROUP]) or [])
+
+    GetGroups = Groups
+
+    def GetNetInfo(self):
+        return NETINFO_LIST(self)
+
+    def GetNetsByName(self):
+        return dict(self._nets())
+
+    def GetNetsByNetcode(self):
+        return {net.GetNetCode(): net for net in self._nets().values()}
+
+    def GetNetCount(self):
+        return len(self._nets())
+
+    def FindNet(self, key):
+        nets = self._nets()
+        if isinstance(key, str):
+            return nets.get(key)
+        for net in nets.values():
+            if net.GetNetCode() == key:
+                return net
+        return None
+
+    def FindFootprintByReference(self, reference):
+        for footprint in self._footprints():
+            if footprint.GetReference() == reference:
+                return footprint
+        return None
+
+    def FindFootprintByPath(self, path):
+        return None
+
+    def GetFileName(self):
+        if self._session is None:
+            return ""
+        return self._session.filename
+
+    def SetFileName(self, name):
+        if self._session is not None:
+            self._session.filename = name
+
+    def GetTitleBlock(self):
+        if self._title_block is None:
+            info = None
+            if self._session is not None:
+                command = editor_commands.GetTitleBlockInfo()
+                command.document.CopyFrom(self._session.document)
+                from kipy.proto.common.types import base_types_pb2
+
+                info = self._session.client.send(command, base_types_pb2.TitleBlockInfo)
+            self._title_block = TITLE_BLOCK(info, self)
+        return self._title_block
+
+    def _enabled(self):
+        if "enabled" not in self._cache:
+            command = board_commands.GetBoardEnabledLayers()
+            command.board.CopyFrom(self._session.document)
+            self._cache["enabled"] = self._session.client.send(command, board_commands.BoardEnabledLayersResponse)
+        return self._cache["enabled"]
+
+    def GetCopperLayerCount(self):
+        return self._enabled().copper_layer_count
+
+    def GetEnabledLayers(self):
+        return LSET(layer_from_proto(layer) for layer in self._enabled().layers)
+
+    def GetVisibleLayers(self):
+        return self.GetEnabledLayers()
+
+    def GetLayerName(self, layer):
+        if self._session is None:
+            return canonical_layer_name(layer)
+        from ._layers import layer_to_proto
+
+        command = board_commands.GetBoardLayerName()
+        command.board.CopyFrom(self._session.document)
+        command.layer = layer_to_proto(layer)
+        return self._session.client.send(command, board_commands.BoardLayerNameResponse).name
+
+    def GetLayerID(self, name):
+        for layer in self.GetEnabledLayers().Seq():
+            if canonical_layer_name(layer) == name or self.GetLayerName(layer) == name:
+                return layer
+        return layer_id_from_canonical_name(name)
+
+    def GetBoardEdgesBoundingBox(self):
+        box = BOX2I()
+        for drawing in self._drawings():
+            if isinstance(drawing, items.PCB_SHAPE) and drawing.GetLayer() == C.Edge_Cuts:
+                box.Merge(drawing._bounding_box())
+        return box
+
+    def ComputeBoundingBox(self, board_edges_only=False, physical_layers_only=False):
+        if board_edges_only:
+            return self.GetBoardEdgesBoundingBox()
+        box = BOX2I()
+        for pool in (self._footprints(), self._tracks(), self._drawings(), self._zones()):
+            for item in pool:
+                box.Merge(item.GetBoundingBox())
+        return box
+
+    def GetBoundingBox(self):
+        return self.ComputeBoundingBox()
+
+    def GetItemByUuid(self, uuid):
+        text = uuid.AsString() if hasattr(uuid, "AsString") else uuid
+        for pool in (self._footprints(), self._all_pads(), self._tracks(), self._drawings(), self._zones()):
+            for item in pool:
+                if item.m_Uuid.AsString() == text:
+                    return item
+        return None
+
+    def GetPad(self, *arguments):
+        position = arguments[0]
+        for pad in self._all_pads():
+            if pad.GetBoundingBox().Contains(position):
+                return pad
+        return None
+
+    def Add(self, item, *_mode):
+        item._board = self
+        if isinstance(item, items.FOOTPRINT):
+            self._cache.setdefault("footprints", [])
+            self._detached_footprints.append(item)
+        self._added.append(item)
+
+    def Remove(self, item, *_mode):
+        self._removed.append(item)
+
+    Delete = Remove
+
+    def Refresh(self):
+        self._flush()
+
+    def _flush(self):
+        if self._session is None:
+            return
+        created = [item for item in self._added]
+        changed = [item for item in self._changed.values() if item not in created and item not in self._removed]
+        if changed:
+            self._session.update_items([item._proto for item in changed])
+        if created:
+            self._session.create_items([item._proto for item in created])
+        if self._removed:
+            from kipy.proto.common.types import base_types_pb2
+
+            ids = []
+            for item in self._removed:
+                kiid = base_types_pb2.KIID()
+                kiid.value = item.m_Uuid.AsString()
+                ids.append(kiid)
+            self._session.delete_items(ids)
+        if changed or created or self._removed:
+            self._added, self._removed, self._changed, self._cache = [], [], {}, {}
+
+
+class NETINFO_LIST:
+    def __init__(self, board):
+        self._board = board
+
+    def GetNetCount(self):
+        return self._board.GetNetCount()
+
+    def NetsByName(self):
+        return self._board.GetNetsByName()
+
+    def NetsByNetcode(self):
+        return self._board.GetNetsByNetcode()
+
+    def GetNetItem(self, key):
+        return self._board.FindNet(key)
+
+    def FindNet(self, key):
+        return self._board.FindNet(key)
+
+
+def LoadBoard(filename, *_format):
+    filename = os.path.abspath(filename)
+    session = Session.serve(filename)
+    board = BOARD(session)
+    session.filename = filename
+    _current["board"] = board
+    return board
+
+
+def GetBoard():
+    if _current["board"] is None:
+        _current["board"] = BOARD(Session.attach())
+    return _current["board"]
+
+
+def NewBoard(filename):
+    raise NotImplementedError("NewBoard")
+
+
+CreateEmptyBoard = NewBoard
+
+
+def SaveBoard(filename, board, *_arguments):
+    board._flush()
+    if board._session is None:
+        raise NotImplementedError("SaveBoard of a board that is not loaded from a file")
+    board._session.save_as(os.path.abspath(filename)) if os.path.abspath(filename) != board._session.filename else board._session.save()
+    return True
+
+
+def Refresh():
+    board = _current["board"]
+    if board is not None:
+        board.Refresh()
+
+
+def Version():
+    return "10.0.8"
+
+
+def GetBuildVersion():
+    return "10.0.8"
+
+
+def FullVersion():
+    return "10.0.8"
+
+
+def GetMajorMinorVersion():
+    return "10.0"
+
+
+def GetBaseVersion():
+    return "10.0.8"
+
+
+def GetSemanticVersion():
+    return "10.0.8"
+
+
+def GetMajorMinorPatchVersion():
+    return "10.0.8"
+
+
+def GetMajorMinorPatchTuple():
+    return (10, 0, 8)
+
+
+def IsNightlyVersion():
+    return False
+
+
+def GetBuildDate():
+    return ""
+
+
+def GetCommitHash():
+    return ""

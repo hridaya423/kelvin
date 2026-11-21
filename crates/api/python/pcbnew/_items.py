@@ -1,0 +1,1113 @@
+import math
+
+from kipy.proto.board import board_types_pb2 as proto
+from kipy.proto.common.types import base_types_pb2 as base
+
+from . import _constants as C
+from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND
+from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
+
+PAD_SHAPES = {
+    proto.PadStackShape.PSS_CIRCLE: C.PAD_SHAPE_CIRCLE,
+    proto.PadStackShape.PSS_RECTANGLE: C.PAD_SHAPE_RECT,
+    proto.PadStackShape.PSS_OVAL: C.PAD_SHAPE_OVAL,
+    proto.PadStackShape.PSS_TRAPEZOID: C.PAD_SHAPE_TRAPEZOID,
+    proto.PadStackShape.PSS_ROUNDRECT: C.PAD_SHAPE_ROUNDRECT,
+    proto.PadStackShape.PSS_CHAMFEREDRECT: C.PAD_SHAPE_CHAMFERED_RECT,
+    proto.PadStackShape.PSS_CUSTOM: C.PAD_SHAPE_CUSTOM,
+}
+PAD_SHAPES_TO_PROTO = {value: key for key, value in PAD_SHAPES.items()}
+PAD_ATTRIBUTES = {
+    proto.PadType.PT_PTH: C.PAD_ATTRIB_PTH,
+    proto.PadType.PT_SMD: C.PAD_ATTRIB_SMD,
+    proto.PadType.PT_EDGE_CONNECTOR: C.PAD_ATTRIB_CONN,
+    proto.PadType.PT_NPTH: C.PAD_ATTRIB_NPTH,
+}
+PAD_ATTRIBUTES_TO_PROTO = {value: key for key, value in PAD_ATTRIBUTES.items()}
+VIA_TYPES = {
+    proto.ViaType.VT_THROUGH: C.VIATYPE_THROUGH,
+    proto.ViaType.VT_BLIND_BURIED: C.VIATYPE_BLIND,
+    proto.ViaType.VT_MICRO: C.VIATYPE_MICROVIA,
+    proto.ViaType.VT_BLIND: C.VIATYPE_BLIND,
+    proto.ViaType.VT_BURIED: C.VIATYPE_BURIED,
+}
+VIA_TYPES_TO_PROTO = {
+    C.VIATYPE_THROUGH: proto.ViaType.VT_THROUGH,
+    C.VIATYPE_BLIND: proto.ViaType.VT_BLIND,
+    C.VIATYPE_BURIED: proto.ViaType.VT_BURIED,
+    C.VIATYPE_MICROVIA: proto.ViaType.VT_MICRO,
+}
+
+
+class ItemList(list):
+    def size(self):
+        return len(self)
+
+    def empty(self):
+        return len(self) == 0
+
+    def front(self):
+        return self[0]
+
+    def back(self):
+        return self[-1]
+
+    def push_back(self, item):
+        self.append(item)
+
+
+class KIID:
+    def __init__(self, text=""):
+        self._text = text
+
+    def AsString(self):
+        return self._text
+
+    AsLegacyTimestampString = AsString
+
+    def __eq__(self, other):
+        return isinstance(other, KIID) and self._text == other._text
+
+    def __hash__(self):
+        return hash(self._text)
+
+    def __str__(self):
+        return self._text
+
+    def __repr__(self):
+        return f"KIID({self._text!r})"
+
+
+def vector(message):
+    return VECTOR2I(message.x_nm, message.y_nm)
+
+
+def set_vector(message, value):
+    message.x_nm = int(value.x)
+    message.y_nm = int(value.y)
+
+
+class EDA_ITEM:
+    _type = C.NOT_USED
+    _class_name = "EDA_ITEM"
+
+    def __init__(self, message=None, board=None):
+        self._proto = message if message is not None else self._new_message()
+        self._board = board
+        self._parent = None
+        self._flags = 0
+
+    @classmethod
+    def _new_message(cls):
+        return None
+
+    def _touch(self):
+        if self._board is not None:
+            self._board._mark_changed(self)
+
+    @property
+    def m_Uuid(self):
+        return KIID(self._proto.id.value if hasattr(self._proto, "id") else "")
+
+    def GetUUID(self):
+        return self.m_Uuid
+
+    def Type(self):
+        return self._type
+
+    def GetClass(self):
+        return self._class_name
+
+    PyGetClass = GetClass
+
+    def GetParent(self):
+        return self._parent if self._parent is not None else self._board
+
+    def GetBoard(self):
+        return self._board
+
+    def IsType(self, types):
+        return self._type in types
+
+    def GetFlags(self):
+        return self._flags
+
+    def SetFlags(self, flags):
+        self._flags |= flags
+
+    def ClearFlags(self, flags=0xFFFFFFFF):
+        self._flags &= ~flags
+
+    def HasFlag(self, flag):
+        return bool(self._flags & flag)
+
+    def IsSelected(self):
+        return False
+
+    def IsNew(self):
+        return False
+
+    def IsModified(self):
+        return False
+
+    def Clone(self):
+        copy = self.__class__(self._proto.__class__(), None)
+        copy._proto.CopyFrom(self._proto)
+        return copy
+
+    def __eq__(self, other):
+        return isinstance(other, EDA_ITEM) and other._proto.__class__ is self._proto.__class__ and other.m_Uuid == self.m_Uuid and self.m_Uuid.AsString() != ""
+
+    def __hash__(self):
+        return hash((self._class_name, self.m_Uuid.AsString(), id(self) if not self.m_Uuid.AsString() else 0))
+
+
+class BOARD_ITEM(EDA_ITEM):
+    _class_name = "BOARD_ITEM"
+    _layer_field = "layer"
+    _position_field = None
+
+    def GetLayer(self):
+        return layer_from_proto(getattr(self._proto, self._layer_field))
+
+    def SetLayer(self, layer):
+        setattr(self._proto, self._layer_field, layer_to_proto(layer))
+        self._touch()
+
+    def GetLayerName(self):
+        return canonical_layer_name(self.GetLayer())
+
+    def GetLayerSet(self):
+        from ._lset import LSET
+
+        return LSET([self.GetLayer()])
+
+    def IsOnLayer(self, layer):
+        return self.GetLayer() == layer
+
+    def IsOnCopperLayer(self):
+        from ._layers import is_copper_layer
+
+        return is_copper_layer(self.GetLayer())
+
+    def IsLocked(self):
+        return getattr(self._proto, "locked", base.LockedState.LS_UNLOCKED) == base.LockedState.LS_LOCKED
+
+    def SetLocked(self, locked):
+        self._proto.locked = base.LockedState.LS_LOCKED if locked else base.LockedState.LS_UNLOCKED
+        self._touch()
+
+    def GetPosition(self):
+        return vector(getattr(self._proto, self._position_field))
+
+    def SetPosition(self, position):
+        set_vector(getattr(self._proto, self._position_field), position)
+        self._touch()
+
+    SetPos = SetPosition
+
+    def GetX(self):
+        return self.GetPosition().x
+
+    def GetY(self):
+        return self.GetPosition().y
+
+    def SetX(self, value):
+        position = self.GetPosition()
+        self.SetPosition(VECTOR2I(value, position.y))
+
+    def SetY(self, value):
+        position = self.GetPosition()
+        self.SetPosition(VECTOR2I(position.x, value))
+
+    def GetCenter(self):
+        return self.GetPosition()
+
+    def Move(self, offset):
+        self.SetPosition(self.GetPosition() + offset)
+
+    def GetParentFootprint(self):
+        return self._parent if isinstance(self._parent, FOOTPRINT) else None
+
+    def GetBoundingBox(self):
+        return BOX2I(self.GetPosition(), VECTOR2I(0, 0))
+
+    def GetStroke(self):
+        raise NotImplementedError(f"{self._class_name}.GetStroke")
+
+
+class BOARD_CONNECTED_ITEM(BOARD_ITEM):
+    _class_name = "BOARD_CONNECTED_ITEM"
+
+    def GetNetCode(self):
+        return self._proto.net.code.value
+
+    def GetNetname(self):
+        return self._proto.net.name
+
+    def GetShortNetname(self):
+        name = self.GetNetname()
+        return name.rsplit("/", 1)[-1]
+
+    def GetNet(self):
+        if self._board is not None:
+            net = self._board.FindNet(self.GetNetCode())
+            if net is not None:
+                return net
+        return NETINFO_ITEM(self.GetNetname(), self.GetNetCode())
+
+    def SetNetCode(self, code):
+        if self._board is not None:
+            net = self._board.FindNet(code)
+            self._proto.net.code.value = code
+            self._proto.net.name = net.GetNetname() if net is not None else ""
+        else:
+            self._proto.net.code.value = code
+        self._touch()
+
+    def SetNet(self, net):
+        self._proto.net.code.value = net.GetNetCode()
+        self._proto.net.name = net.GetNetname()
+        self._touch()
+
+    def GetNetClassName(self):
+        if self._board is not None:
+            return self._board._net_class_name(self.GetNetname())
+        return "Default"
+
+
+class NETINFO_ITEM(BOARD_ITEM):
+    _class_name = "NETINFO_ITEM"
+    _type = C.PCB_NETINFO_T
+
+    def __init__(self, name="", code=0, board=None):
+        super().__init__(None, board)
+        self._name = name if isinstance(name, str) else ""
+        self._code = code
+
+    def GetNetname(self):
+        return self._name
+
+    def GetNetCode(self):
+        return self._code
+
+    def GetShortNetname(self):
+        return self._name.rsplit("/", 1)[-1]
+
+    def GetDisplayNetname(self):
+        return self._name
+
+    def GetNetClassName(self):
+        return self._board._net_class_name(self._name) if self._board is not None else "Default"
+
+    def SetNetname(self, name):
+        self._name = name
+
+    def SetNetCode(self, code):
+        self._code = code
+
+    def HasAutoGeneratedNetname(self):
+        return self._name.startswith("Net-(") or self._name.startswith("unconnected-(")
+
+    @property
+    def m_Uuid(self):
+        return KIID("")
+
+
+class PCB_TRACK(BOARD_CONNECTED_ITEM):
+    _class_name = "PCB_TRACK"
+    _type = C.PCB_TRACE_T
+
+    def __init__(self, message=None, board=None):
+        if message is not None and not hasattr(message, "DESCRIPTOR"):
+            board, message = message, None
+        super().__init__(message, board)
+
+    @classmethod
+    def _new_message(cls):
+        return proto.Track()
+
+    def GetStart(self):
+        return vector(self._proto.start)
+
+    def GetEnd(self):
+        return vector(self._proto.end)
+
+    def GetStartX(self):
+        return self._proto.start.x_nm
+
+    def GetStartY(self):
+        return self._proto.start.y_nm
+
+    def GetEndX(self):
+        return self._proto.end.x_nm
+
+    def GetEndY(self):
+        return self._proto.end.y_nm
+
+    def SetStart(self, point):
+        set_vector(self._proto.start, point)
+        self._touch()
+
+    def SetEnd(self, point):
+        set_vector(self._proto.end, point)
+        self._touch()
+
+    def SetStartX(self, value):
+        self._proto.start.x_nm = int(value)
+        self._touch()
+
+    def SetStartY(self, value):
+        self._proto.start.y_nm = int(value)
+        self._touch()
+
+    def SetEndX(self, value):
+        self._proto.end.x_nm = int(value)
+        self._touch()
+
+    def SetEndY(self, value):
+        self._proto.end.y_nm = int(value)
+        self._touch()
+
+    def GetWidth(self):
+        return self._proto.width.value_nm
+
+    def SetWidth(self, width):
+        self._proto.width.value_nm = int(width)
+        self._touch()
+
+    def GetPosition(self):
+        return self.GetStart()
+
+    def SetPosition(self, position):
+        self.SetStart(position)
+
+    def GetLength(self):
+        start, end = self.GetStart(), self.GetEnd()
+        return math.hypot(end.x - start.x, end.y - start.y)
+
+    def IsNull(self):
+        return self.GetStart() == self.GetEnd()
+
+    def GetBoundingBox(self):
+        start, end = self.GetStart(), self.GetEnd()
+        half = (self.GetWidth() + 1) // 2
+        box = BOX2I.ByCorners(VECTOR2I(min(start.x, end.x), min(start.y, end.y)), VECTOR2I(max(start.x, end.x), max(start.y, end.y)))
+        return box.Inflate(half)
+
+    def GetEffectiveShape(self, *_arguments):
+        raise NotImplementedError("PCB_TRACK.GetEffectiveShape")
+
+
+class PCB_ARC(PCB_TRACK):
+    _class_name = "PCB_ARC"
+    _type = C.PCB_ARC_T
+
+    @classmethod
+    def _new_message(cls):
+        return proto.Arc()
+
+    def GetMid(self):
+        return vector(self._proto.mid)
+
+    def SetMid(self, point):
+        set_vector(self._proto.mid, point)
+        self._touch()
+
+    def _circle(self):
+        start, mid, end = self.GetStart(), self.GetMid(), self.GetEnd()
+        d = 2 * (start.x * (mid.y - end.y) + mid.x * (end.y - start.y) + end.x * (start.y - mid.y))
+        if d == 0:
+            return None
+        ux = ((start.x**2 + start.y**2) * (mid.y - end.y) + (mid.x**2 + mid.y**2) * (end.y - start.y) + (end.x**2 + end.y**2) * (start.y - mid.y)) / d
+        uy = ((start.x**2 + start.y**2) * (end.x - mid.x) + (mid.x**2 + mid.y**2) * (start.x - end.x) + (end.x**2 + end.y**2) * (mid.x - start.x)) / d
+        return ux, uy
+
+    def GetRadius(self):
+        circle = self._circle()
+        if circle is None:
+            return 0
+        start = self.GetStart()
+        return KiROUND(math.hypot(start.x - circle[0], start.y - circle[1]))
+
+    def GetLength(self):
+        circle = self._circle()
+        if circle is None:
+            return PCB_TRACK.GetLength(self)
+        radius = math.hypot(self.GetStart().x - circle[0], self.GetStart().y - circle[1])
+        return radius * math.radians(abs(self.GetAngle().AsDegrees()))
+
+    def GetAngle(self):
+        circle = self._circle()
+        if circle is None:
+            return EDA_ANGLE(0)
+        start, mid, end = self.GetStart(), self.GetMid(), self.GetEnd()
+        angle = lambda point: math.atan2(point.y - circle[1], point.x - circle[0])
+        a0, a1, a2 = angle(start), angle(mid), angle(end)
+        swing = (a2 - a0) % (2 * math.pi)
+        through = (a1 - a0) % (2 * math.pi)
+        if through > swing:
+            swing -= 2 * math.pi
+        return EDA_ANGLE(math.degrees(swing))
+
+
+class PCB_VIA(PCB_TRACK):
+    _class_name = "PCB_VIA"
+    _type = C.PCB_VIA_T
+    _position_field = "position"
+
+    @classmethod
+    def _new_message(cls):
+        return proto.Via()
+
+    def GetStart(self):
+        return vector(self._proto.position)
+
+    GetEnd = GetStart
+
+    def GetPosition(self):
+        return vector(self._proto.position)
+
+    def SetPosition(self, position):
+        set_vector(self._proto.position, position)
+        self._touch()
+
+    def SetStart(self, point):
+        self.SetPosition(point)
+
+    SetEnd = SetStart
+
+    def GetWidth(self, *_layer):
+        layers = self._proto.pad_stack.copper_layers
+        return layers[0].size.x_nm if len(layers) else 0
+
+    def SetWidth(self, *arguments):
+        diameter = int(arguments[-1])
+        stack = self._proto.pad_stack
+        if not len(stack.copper_layers):
+            stack.copper_layers.add()
+        for layer in stack.copper_layers:
+            layer.size.x_nm = diameter
+            layer.size.y_nm = diameter
+        self._touch()
+
+    def GetDrill(self):
+        return self._proto.pad_stack.drill.diameter.x_nm
+
+    GetDrillValue = GetDrill
+
+    def SetDrill(self, drill):
+        self._proto.pad_stack.drill.diameter.x_nm = int(drill)
+        self._proto.pad_stack.drill.diameter.y_nm = int(drill)
+        self._touch()
+
+    def GetViaType(self):
+        return VIA_TYPES.get(self._proto.type, C.VIATYPE_NOT_DEFINED)
+
+    def SetViaType(self, via_type):
+        self._proto.type = VIA_TYPES_TO_PROTO[via_type]
+        self._touch()
+
+    def IsBlindVia(self):
+        return self.GetViaType() == C.VIATYPE_BLIND
+
+    def IsBuriedVia(self):
+        return self.GetViaType() == C.VIATYPE_BURIED
+
+    def IsMicroVia(self):
+        return self.GetViaType() == C.VIATYPE_MICROVIA
+
+    def TopLayer(self):
+        return layer_from_proto(self._proto.pad_stack.drill.start_layer)
+
+    def BottomLayer(self):
+        return layer_from_proto(self._proto.pad_stack.drill.end_layer)
+
+    def GetLayer(self):
+        return self.TopLayer()
+
+    def GetLength(self):
+        return 0.0
+
+    def IsNull(self):
+        return False
+
+    def GetBoundingBox(self):
+        position = self.GetPosition()
+        half = (self.GetWidth() + 1) // 2
+        return BOX2I(VECTOR2I(position.x - half, position.y - half), VECTOR2I(2 * half, 2 * half))
+
+
+class PAD(BOARD_CONNECTED_ITEM):
+    _class_name = "PAD"
+    _type = C.PCB_PAD_T
+    _position_field = "position"
+
+    def __init__(self, message=None, board=None):
+        if message is not None and not hasattr(message, "DESCRIPTOR"):
+            self._owner, message = message, None
+        else:
+            self._owner = None
+        super().__init__(message, board)
+
+    @classmethod
+    def _new_message(cls):
+        return proto.Pad()
+
+    def _first_layer(self):
+        layers = self._proto.pad_stack.copper_layers
+        return layers[0] if len(layers) else None
+
+    def GetNumber(self):
+        return self._proto.number
+
+    GetName = GetNumber
+
+    def GetPadName(self):
+        return self._proto.number
+
+    def SetNumber(self, number):
+        self._proto.number = number
+        self._touch()
+
+    SetName = SetNumber
+
+    def SetPadName(self, number):
+        self.SetNumber(number)
+
+    def GetSize(self, *_layer):
+        layer = self._first_layer()
+        return vector(layer.size) if layer is not None else VECTOR2I(0, 0)
+
+    def SetSize(self, *arguments):
+        size = arguments[-1]
+        stack = self._proto.pad_stack
+        if not len(stack.copper_layers):
+            stack.copper_layers.add()
+        for layer in stack.copper_layers:
+            set_vector(layer.size, size)
+        self._touch()
+
+    def GetShape(self, *_layer):
+        layer = self._first_layer()
+        return PAD_SHAPES.get(layer.shape, C.PAD_SHAPE_CIRCLE) if layer is not None else C.PAD_SHAPE_CIRCLE
+
+    def SetShape(self, *arguments):
+        shape = arguments[-1]
+        stack = self._proto.pad_stack
+        if not len(stack.copper_layers):
+            stack.copper_layers.add()
+        for layer in stack.copper_layers:
+            layer.shape = PAD_SHAPES_TO_PROTO[shape]
+        self._touch()
+
+    def GetOffset(self, *_layer):
+        layer = self._first_layer()
+        return vector(layer.offset) if layer is not None else VECTOR2I(0, 0)
+
+    def GetDrillSize(self):
+        drill = self._proto.pad_stack.drill
+        return VECTOR2I(drill.diameter.x_nm, drill.diameter.y_nm)
+
+    def GetDrillSizeX(self):
+        return self._proto.pad_stack.drill.diameter.x_nm
+
+    def GetDrillSizeY(self):
+        return self._proto.pad_stack.drill.diameter.y_nm
+
+    def SetDrillSize(self, size):
+        set_vector(self._proto.pad_stack.drill.diameter, size)
+        self._touch()
+
+    def GetAttribute(self):
+        return PAD_ATTRIBUTES.get(self._proto.type, C.PAD_ATTRIB_SMD)
+
+    def SetAttribute(self, attribute):
+        self._proto.type = PAD_ATTRIBUTES_TO_PROTO[attribute]
+        self._touch()
+
+    def GetOrientation(self):
+        return EDA_ANGLE(self._proto.pad_stack.angle.value_degrees)
+
+    def GetOrientationDegrees(self):
+        return self._proto.pad_stack.angle.value_degrees
+
+    def SetOrientation(self, angle):
+        self._proto.pad_stack.angle.value_degrees = angle.AsDegrees()
+        self._touch()
+
+    def SetOrientationDegrees(self, degrees):
+        self._proto.pad_stack.angle.value_degrees = float(degrees)
+        self._touch()
+
+    def GetRoundRectRadiusRatio(self, *_layer):
+        layer = self._first_layer()
+        return layer.corner_rounding_ratio if layer is not None else 0.0
+
+    def GetPadToDieLength(self):
+        return self._proto.pad_to_die_length.value_nm
+
+    def GetLayerSet(self):
+        from ._lset import LSET
+
+        return LSET([layer_from_proto(layer) for layer in self._proto.pad_stack.layers])
+
+    def GetBoundingBox(self):
+        position, size = self.GetPosition(), self.GetSize()
+        return BOX2I(VECTOR2I(position.x - size.x // 2, position.y - size.y // 2), size)
+
+
+class FOOTPRINT(BOARD_ITEM):
+    _class_name = "FOOTPRINT"
+    _type = C.PCB_FOOTPRINT_T
+    _position_field = "position"
+
+    def __init__(self, message=None, board=None):
+        if message is not None and not hasattr(message, "DESCRIPTOR"):
+            board, message = message, None
+        super().__init__(message, board)
+        self._pads = []
+        self._graphics = []
+        self._zones = []
+
+    @classmethod
+    def _new_message(cls):
+        return proto.FootprintInstance()
+
+    def Pads(self):
+        return ItemList(self._pads)
+
+    def GetPads(self):
+        return ItemList(self._pads)
+
+    def GetPadCount(self, *_arguments):
+        return len(self._pads)
+
+    def FindPadByNumber(self, number, *_hint):
+        for pad in self._pads:
+            if pad.GetNumber() == number:
+                return pad
+        return None
+
+    def GraphicalItems(self):
+        return ItemList(self._graphics)
+
+    def Zones(self):
+        return ItemList(self._zones)
+
+    def Add(self, item, *_mode):
+        item._parent = self
+        if isinstance(item, PAD):
+            self._pads.append(item)
+        elif isinstance(item, ZONE):
+            self._zones.append(item)
+        else:
+            self._graphics.append(item)
+        self._touch()
+
+    def GetReference(self):
+        return self._proto.reference_field.text.text.text
+
+    def SetReference(self, reference):
+        self._proto.reference_field.text.text.text = reference
+        self._touch()
+
+    def GetValue(self):
+        return self._proto.value_field.text.text.text
+
+    def SetValue(self, value):
+        self._proto.value_field.text.text.text = value
+        self._touch()
+
+    def Reference(self):
+        return PCB_FIELD(self._proto.reference_field, self, self._board)
+
+    def Value(self):
+        return PCB_FIELD(self._proto.value_field, self, self._board)
+
+    def GetFPIDAsString(self):
+        identifier = self._proto.definition.id
+        return f"{identifier.library_nickname}:{identifier.entry_name}" if identifier.library_nickname else identifier.entry_name
+
+    def GetFPID(self):
+        return LIB_ID(self._proto.definition.id)
+
+    def GetOrientation(self):
+        return EDA_ANGLE(self._proto.orientation.value_degrees)
+
+    def GetOrientationDegrees(self):
+        return self._proto.orientation.value_degrees
+
+    def SetOrientation(self, angle):
+        self._proto.orientation.value_degrees = angle.AsDegrees()
+        self._touch()
+
+    def SetOrientationDegrees(self, degrees):
+        self._proto.orientation.value_degrees = float(degrees)
+        self._touch()
+
+    def IsFlipped(self):
+        return self.GetLayer() == C.B_Cu
+
+    def GetSheetfile(self):
+        return self._proto.symbol_sheet_filename
+
+    def GetSheetname(self):
+        return self._proto.symbol_sheet_name
+
+    def GetDescription(self):
+        return self._proto.definition.attributes.description
+
+    def GetKeywords(self):
+        return self._proto.definition.attributes.keywords
+
+    def GetAttributes(self):
+        attributes = self._proto.attributes
+        bits = 0
+        if attributes.not_in_schematic:
+            bits |= C.FP_EXCLUDE_FROM_BOM and 0
+        return self._attribute_bits(attributes)
+
+    @staticmethod
+    def _attribute_bits(attributes):
+        bits = 0
+        if attributes.mounting_style == proto.FootprintMountingStyle.FMS_THROUGH_HOLE:
+            bits |= C.FP_THROUGH_HOLE
+        if attributes.mounting_style == proto.FootprintMountingStyle.FMS_SMD:
+            bits |= C.FP_SMD
+        if attributes.exclude_from_position_files:
+            bits |= C.FP_EXCLUDE_FROM_POS_FILES
+        if attributes.exclude_from_bill_of_materials:
+            bits |= C.FP_EXCLUDE_FROM_BOM
+        if attributes.do_not_populate:
+            bits |= C.FP_DNP
+        if attributes.not_in_schematic:
+            bits |= C.FP_BOARD_ONLY
+        return bits
+
+    def GetBoundingBox(self, *_arguments):
+        box = BOX2I()
+        for pad in self._pads:
+            box.Merge(pad.GetBoundingBox())
+        if not box.IsValid():
+            box.Merge(self.GetPosition())
+        return box
+
+
+class PCB_FIELD:
+    _class_name = "PCB_FIELD"
+    _type = C.PCB_FIELD_T
+
+    def __init__(self, message, footprint, board):
+        self._proto = message
+        self._footprint = footprint
+        self._board = board
+
+    def GetText(self):
+        return self._proto.text.text.text
+
+    def SetText(self, text):
+        self._proto.text.text.text = text
+        self._footprint._touch()
+
+    GetShownText = GetText
+
+    def GetName(self):
+        return self._proto.name
+
+    def GetPosition(self):
+        return vector(self._proto.text.text.position)
+
+    def IsVisible(self):
+        return self._proto.visible
+
+    def GetLayer(self):
+        return layer_from_proto(self._proto.text.layer)
+
+    def GetTextHeight(self):
+        return self._proto.text.text.attributes.size.y_nm
+
+    def GetTextWidth(self):
+        return self._proto.text.text.attributes.size.x_nm
+
+
+class LIB_ID:
+    def __init__(self, message):
+        self._library = message.library_nickname
+        self._name = message.entry_name
+
+    def GetLibNickname(self):
+        return self._library
+
+    def GetLibItemName(self):
+        return self._name
+
+    def Format(self):
+        return f"{self._library}:{self._name}" if self._library else self._name
+
+    def __str__(self):
+        return self.Format()
+
+
+class ZONE(BOARD_CONNECTED_ITEM):
+    _class_name = "ZONE"
+    _type = C.PCB_ZONE_T
+
+    def __init__(self, message=None, board=None):
+        if message is not None and not hasattr(message, "DESCRIPTOR"):
+            board, message = message, None
+        super().__init__(message, board)
+
+    @classmethod
+    def _new_message(cls):
+        return proto.Zone()
+
+    def GetZoneName(self):
+        return self._proto.name
+
+    def SetZoneName(self, name):
+        self._proto.name = name
+        self._touch()
+
+    def GetAssignedPriority(self):
+        return self._proto.priority
+
+    def SetAssignedPriority(self, priority):
+        self._proto.priority = priority
+        self._touch()
+
+    def GetLayer(self):
+        layers = self._proto.layers
+        return layer_from_proto(layers[0]) if len(layers) else C.UNDEFINED_LAYER
+
+    def GetFirstLayer(self):
+        return self.GetLayer()
+
+    def IsFilled(self):
+        return self._proto.filled
+
+    def GetIsRuleArea(self):
+        return self._proto.type == proto.ZoneType.ZT_RULE_AREA
+
+    def GetNumCorners(self):
+        return sum(len(chain.nodes) for polygon in self._proto.outline.polygons for chain in [polygon.outline])
+
+    def GetPosition(self):
+        outline = self._proto.outline.polygons
+        if not len(outline) or not len(outline[0].outline.nodes):
+            return VECTOR2I(0, 0)
+        node = outline[0].outline.nodes[0]
+        return vector(node.point)
+
+    def GetMinThickness(self):
+        return self._proto.copper_settings.min_thickness.value_nm
+
+    def GetLocalClearance(self):
+        return self._proto.copper_settings.clearance.value_nm
+
+
+class PCB_SHAPE(BOARD_CONNECTED_ITEM):
+    _class_name = "PCB_SHAPE"
+    _type = C.PCB_SHAPE_T
+
+    def __init__(self, message=None, board=None, shape_type=None):
+        if message is not None and not hasattr(message, "DESCRIPTOR"):
+            board, message = message, None
+        super().__init__(message, board)
+
+    @classmethod
+    def _new_message(cls):
+        return proto.BoardGraphicShape()
+
+    def GetShape(self):
+        which = self._proto.shape.WhichOneof("geometry")
+        return {
+            "segment": C.SHAPE_T_SEGMENT,
+            "rectangle": C.SHAPE_T_RECT,
+            "arc": C.SHAPE_T_ARC,
+            "circle": C.SHAPE_T_CIRCLE,
+            "polygon": C.SHAPE_T_POLY,
+            "bezier": C.SHAPE_T_BEZIER,
+        }.get(which, C.SHAPE_T_UNDEFINED)
+
+    def GetWidth(self):
+        return self._proto.shape.attributes.stroke.width.value_nm
+
+    def GetStart(self):
+        which = self._proto.shape.WhichOneof("geometry")
+        if which == "segment":
+            return vector(self._proto.shape.segment.start)
+        if which == "rectangle":
+            return vector(self._proto.shape.rectangle.top_left)
+        if which == "arc":
+            return vector(self._proto.shape.arc.start)
+        if which == "circle":
+            return vector(self._proto.shape.circle.center)
+        return VECTOR2I(0, 0)
+
+    def GetEnd(self):
+        which = self._proto.shape.WhichOneof("geometry")
+        if which == "segment":
+            return vector(self._proto.shape.segment.end)
+        if which == "rectangle":
+            return vector(self._proto.shape.rectangle.bottom_right)
+        if which == "arc":
+            return vector(self._proto.shape.arc.end)
+        if which == "circle":
+            return vector(self._proto.shape.circle.radius_point)
+        return VECTOR2I(0, 0)
+
+    def GetPosition(self):
+        return self.GetStart()
+
+    def GetStartX(self):
+        return self.GetStart().x
+
+    def GetStartY(self):
+        return self.GetStart().y
+
+    def GetEndX(self):
+        return self.GetEnd().x
+
+    def GetEndY(self):
+        return self.GetEnd().y
+
+    def IsFilled(self):
+        return self._proto.shape.attributes.fill.fill_type == base.GraphicFillType.GFT_FILLED
+
+
+class PCB_TEXT(BOARD_ITEM):
+    _class_name = "PCB_TEXT"
+    _type = C.PCB_TEXT_T
+
+    def __init__(self, message=None, board=None):
+        if message is not None and not hasattr(message, "DESCRIPTOR"):
+            board, message = message, None
+        super().__init__(message, board)
+
+    @classmethod
+    def _new_message(cls):
+        return proto.BoardText()
+
+    def GetText(self):
+        return self._proto.text.text
+
+    GetShownText = GetText
+
+    def SetText(self, text):
+        self._proto.text.text = text
+        self._touch()
+
+    def GetPosition(self):
+        return vector(self._proto.text.position)
+
+    def SetPosition(self, position):
+        set_vector(self._proto.text.position, position)
+        self._touch()
+
+    def GetTextAngle(self):
+        return EDA_ANGLE(self._proto.text.attributes.angle.value_degrees)
+
+    def GetTextAngleDegrees(self):
+        return self._proto.text.attributes.angle.value_degrees
+
+    def GetTextHeight(self):
+        return self._proto.text.attributes.size.y_nm
+
+    def GetTextWidth(self):
+        return self._proto.text.attributes.size.x_nm
+
+    def GetTextThickness(self):
+        return self._proto.text.attributes.stroke_width.value_nm
+
+    def IsVisible(self):
+        return self._proto.text.attributes.visible
+
+    def IsMirrored(self):
+        return self._proto.text.attributes.mirrored
+
+    def IsItalic(self):
+        return self._proto.text.attributes.italic
+
+    def IsBold(self):
+        return self._proto.text.attributes.bold
+
+
+class PCB_TEXTBOX(PCB_TEXT):
+    _class_name = "PCB_TEXTBOX"
+    _type = C.PCB_TEXTBOX_T
+
+    @classmethod
+    def _new_message(cls):
+        return proto.BoardTextBox()
+
+    def GetText(self):
+        return self._proto.textbox.text
+
+    GetShownText = GetText
+
+    def GetStart(self):
+        return vector(self._proto.textbox.top_left)
+
+    def GetEnd(self):
+        return vector(self._proto.textbox.bottom_right)
+
+    def GetPosition(self):
+        return self.GetStart()
+
+
+class PCB_GROUP(BOARD_ITEM):
+    _class_name = "PCB_GROUP"
+    _type = C.PCB_GROUP_T
+
+    @classmethod
+    def _new_message(cls):
+        return proto.Group()
+
+    def GetName(self):
+        return self._proto.name
+
+
+class PCB_DIMENSION_BASE(BOARD_ITEM):
+    _class_name = "PCB_DIMENSION_BASE"
+    _type = C.PCB_DIM_ALIGNED_T
+
+
+class PCB_BARCODE(BOARD_ITEM):
+    _class_name = "PCB_BARCODE"
+    _type = C.PCB_BARCODE_T
+
+
+class PCB_REFERENCE_IMAGE(BOARD_ITEM):
+    _class_name = "PCB_REFERENCE_IMAGE"
+    _type = C.PCB_REFERENCE_IMAGE_T
+
+
+def wrap(message, board):
+    if isinstance(message, proto.Track):
+        return PCB_TRACK(message, board)
+    if isinstance(message, proto.Arc):
+        return PCB_ARC(message, board)
+    if isinstance(message, proto.Via):
+        return PCB_VIA(message, board)
+    if isinstance(message, proto.Pad):
+        return PAD(message, board)
+    if isinstance(message, proto.FootprintInstance):
+        return FOOTPRINT(message, board)
+    if isinstance(message, proto.BoardGraphicShape):
+        return PCB_SHAPE(message, board)
+    if isinstance(message, proto.BoardText):
+        return PCB_TEXT(message, board)
+    if isinstance(message, proto.BoardTextBox):
+        return PCB_TEXTBOX(message, board)
+    if isinstance(message, proto.Zone):
+        return ZONE(message, board)
+    if isinstance(message, proto.Group):
+        return PCB_GROUP(message, board)
+    if isinstance(message, proto.Dimension):
+        return PCB_DIMENSION_BASE(message, board)
+    if isinstance(message, proto.Barcode):
+        return PCB_BARCODE(message, board)
+    if isinstance(message, proto.ReferenceImage):
+        return PCB_REFERENCE_IMAGE(message, board)
+    return None

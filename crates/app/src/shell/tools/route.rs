@@ -653,6 +653,20 @@ mod settings_tests {
     use super::*;
 
     #[test]
+    fn the_pair_action_starts_a_route_whose_head_is_two_tracks() {
+        let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/skew_within_diff_pairs_drc.kicad_pcb");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        scene(&mut s, "pair");
+        let r = route(&mut s).expect("the routing tool is active");
+        assert!(r.routing() && r.diff_pair(), "the pair route is in progress");
+        assert!(r.preview.items.iter().filter(|item| item.head).count() >= 2, "the head holds two tracks");
+    }
+
+    #[test]
     fn break_track_splits_the_track_under_the_pointer_in_one_undo_step() {
         let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !path.is_file() {

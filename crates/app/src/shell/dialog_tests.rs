@@ -909,6 +909,44 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 }
 
 #[test]
+fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = 13;
+    let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
+    let before = values(&s);
+    assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
+    assert_eq!((before.excellon_defaults_mm_integer_len, before.excellon_defaults_mm_mantissa_len, before.excellon_defaults_inch_integer_len, before.excellon_defaults_inch_mantissa_len), (3, 3, 2, 4));
+    s.preferences_page(page);
+    s.preferences_pick(page, 1, 1);
+    s.preferences_pick(page, 2, 0);
+    s.preferences_pick(page, 4, 5);
+    s.preferences_pick(page, 7, 6);
+    let after = values(&s);
+    assert!(after.excellon_defaults_unit_mm && !after.excellon_defaults_lz_format);
+    assert_eq!((after.excellon_defaults_mm_integer_len, after.excellon_defaults_mm_mantissa_len, after.excellon_defaults_inch_integer_len, after.excellon_defaults_inch_mantissa_len), (5, 3, 2, 6));
+    assert!(s.preferences.as_ref().unwrap().touched[5], "the page marks the Gerber viewer file as changed");
+}
+
+#[test]
+fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_the_view_on_ok() {
+    let mut s = State::blank();
+    assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
+    s.open_preferences();
+    s.preferences_page(14);
+    s.preferences_toggle(14, 1);
+    s.preferences_toggle(14, 2);
+    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("1.5");
+    s.preferences_edited(14, 3);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[14][3].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("0.35");
+    s.preferences_edited(14, 3);
+    s.preferences_ok();
+    assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
+    assert_eq!(s.gerbview.opacity, 0.35);
+}
+
+#[test]
 fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();

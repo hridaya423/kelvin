@@ -65,6 +65,11 @@ Rejected, with evidence:
 
 The step left: the intersect with `preDeflate` of two near-parallel edges after the offset round trip in `post_knockout_min_width_prune`, or a 1 to 2 nm difference inside the deflate and inflate chain. Next test: log the polygon before and after each step of that function for the reduced board on both sides (KiCad needs a build with logging, so no oracle for the middle steps exists; compare only the end result).
 
+### Cases of `test_zone_filler.cpp` still open (2026-11-21, 28 of 53)
+
+BasicZoneFills, CloseViaShortRadialTrackTeardrop, CrossingTrackTeardropOnPadStaysOnTrack, CrossingTrackTeardropOnViaStaysOnTrack, ElongatedPadTeardropContainment, HatchZoneFullViaStaysConnected, HatchZoneViaConnectionRespectsSetting, IterativeRefillConvergenceLimit, MultiTrackSharedInsideJunctionNoSelfIntersection, OffCenterTeardropSymmetry, OffCenterTwoSegmentTeardropNoSpike, RegressionApiSubsetFillPanelized, RegressionCascadingIslandRefill, RegressionCoincidentPadClearance, RegressionHatchBorderAroundOverlap, RegressionHatchedZonePriorityRefill, RegressionIterativeRefillFullWidthBridge, RegressionIterativeRefillKeepsClearanceHoles, RegressionKeepoutBoundaryMissingFill, RegressionNetTie, RegressionNonCopperZoneKeepoutIslands, RegressionSameNetMergeAroundHigherPriorityZone, RegressionSameNetTouchingZonesCorner, RegressionSameNetZoneFillScheduler, RegressionZoneFillNarrowBridge, SameNetBorderIdenticalAcrossFillModes, TwoSegmentAngledTeardropNoSelfIntersection, ZoneFillDependencyKnockoutMargin.
+Ported and passing: the other 25 (all pass on the first run). Several open ones need the effective shape distance of two items (`GetClearance`) or the zone filler scheduler; BasicZoneFills needs the DRC violation items of the changed pads and arcs.
+
 ## Decisions
 
 - KiCad fills on a thread pool by a dependency DAG; the port fills in `HigherPriority` order on one thread. A fill reads only the fills of its higher-priority dependencies, so the result is the same.

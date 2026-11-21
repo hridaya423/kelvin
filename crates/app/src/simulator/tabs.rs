@@ -6,21 +6,22 @@ use kelvin_engine::core::DocId;
 use rune::TextEdit;
 use serde_json::{Value, json};
 
-use super::{Run, TITLE, Tuner, sim};
+use super::{Measurement, Run, TITLE, Tuner, sim};
 use crate::shell::State;
 
 pub struct Tab {
     pub command: String,
     pub chosen: Vec<String>,
     pub tuners: Vec<Tuner>,
-    pub measurements: Vec<String>,
+    pub measurements: Vec<Measurement>,
+    pub fourier: Vec<(String, String)>,
     pub run: Option<Run>,
     pub cursors: [Option<f64>; 2],
 }
 
 impl Tab {
     pub fn new(command: &str) -> Tab {
-        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), run: None, cursors: [None; 2] }
+        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), run: None, cursors: [None; 2] }
     }
 }
 
@@ -42,7 +43,7 @@ pub fn label(command: &str, run: Option<&Run>, number: usize) -> String {
 impl State {
     fn simulator_park(&mut self) {
         let simulator = sim(self);
-        let current = Tab { command: simulator.command.text.clone(), chosen: std::mem::take(&mut simulator.chosen), tuners: std::mem::take(&mut simulator.tuners), measurements: std::mem::take(&mut simulator.measurements), run: simulator.run.take(), cursors: std::mem::take(&mut simulator.cursors) };
+        let current = Tab { command: simulator.command.text.clone(), chosen: std::mem::take(&mut simulator.chosen), tuners: std::mem::take(&mut simulator.tuners), measurements: std::mem::take(&mut simulator.measurements), fourier: std::mem::take(&mut simulator.fourier), run: simulator.run.take(), cursors: std::mem::take(&mut simulator.cursors) };
         let at = simulator.active;
         simulator.tabs[at] = current;
     }
@@ -53,7 +54,8 @@ impl State {
         let tab = std::mem::replace(&mut simulator.tabs[at], Tab::new(""));
         simulator.cursors = tab.cursors;
         simulator.command = TextEdit::new(&tab.command);
-        (simulator.chosen, simulator.tuners, simulator.measurements, simulator.run) = (tab.chosen, tab.tuners, tab.measurements, tab.run);
+        (simulator.chosen, simulator.tuners, simulator.measurements, simulator.fourier, simulator.run) = (tab.chosen, tab.tuners, tab.measurements, tab.fourier, tab.run);
+        simulator.format_form = None;
         simulator.error = None;
         simulator.stopped = false;
     }
@@ -118,7 +120,7 @@ impl State {
                     let tab = &simulator.tabs[at];
                     (&tab.command, &tab.chosen, tab.run.as_ref(), tab.cursors, &tab.measurements)
                 };
-                json!({ "command": run.map_or(command.as_str(), |run| run.command.as_str()), "signals": chosen, "cursors": cursors, "measurements": measurements })
+                json!({ "command": run.map_or(command.as_str(), |run| run.command.as_str()), "signals": chosen, "cursors": cursors, "measurements": measurements.iter().map(|measurement| json!({ "expr": measurement.expr, "format": measurement.format })).collect::<Vec<_>>() })
             })
             .filter(|tab| !tab["command"].as_str().unwrap_or_default().is_empty())
             .collect();
@@ -151,7 +153,7 @@ impl State {
                 let mut opened = Tab::new(tab["command"].as_str().unwrap_or_default());
                 opened.chosen = tab["traces"].as_array().into_iter().flatten().filter_map(|trace| trace["signal"].as_str().map(str::to_owned)).collect();
                 opened.cursors = [0, 1].map(|at| tab["saved_cursors"][at].as_f64());
-                opened.measurements = tab["measurements"].as_array().into_iter().flatten().filter_map(|measurement| measurement["expr"].as_str().map(str::to_owned)).collect();
+                opened.measurements = tab["measurements"].as_array().into_iter().flatten().filter_map(|measurement| Some(Measurement { expr: measurement["expr"].as_str()?.to_owned(), format: measurement["format"].as_str().unwrap_or_default().to_owned() })).collect();
                 opened
             })
             .collect();

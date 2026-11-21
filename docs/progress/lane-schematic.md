@@ -705,3 +705,9 @@ Answered at 07:14, and done:
 - Open file after plot: argument `pdf_open_after_plot` (PDF only), snapshots `D:/kelvin/snaps/schematic/plot-schematic-open-after.png` (900 px: the form scrolls to the row) and `plot-schematic-open-after-tall.png` (1000 px: the row shows, judged).
 - Plot of unsaved changes: engine `sch::plot::job::run_export_with(job, units, loader)`; the form passes the loaded copy of the design when a document has unsaved changes. The notice "Unsaved changes are not in the plot" is gone.
 - Gate: `cargo test -p kelvin-app --bin kelvin-app plot` 17 passed; whole-tree gate (rule 21) runs before the next tag.
+
+## 2026-11-21 14:50 gates in xtask
+
+- `xtask/src/variants.rs` `read_text` masks design paths in both outputs: `cargo xtask variants` gives `variants: equal 250, different 0, kicad failed 0` (before: 154 equal, 96 different, all paths of the work copy).
+- `xtask/src/sync.rs`: a rebuilt teardrop zone (BOARD_COMMIT::Push) is not a change where parity looks. `cargo xtask sync-compare`: 11 unchanged, 29 changed only where parity does not check, 0 changed where it checks, 0 failed.
+- Relay rulings 13:51 noted: `Netlist generator: options that no corpus netlist shows` takes a hand-made input in `xtask/fixtures` with an oracle from `kicad-cli sch export netlist`; only `OPTION_CUR_SHEET_AS_ROOT` keeps an expectation from the source. Dialog rows without oracle: one app test per listed function, named in the mark.

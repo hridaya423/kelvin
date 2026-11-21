@@ -928,6 +928,80 @@ fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defau
 }
 
 #[test]
+fn the_bom_dialog_runs_a_generator_over_the_netlist_and_keeps_its_list_and_its_messages() {
+    let Some((directory, mut s)) = project_copy("bom-dialog") else { return };
+    s.open_bom_dialog();
+    let dialog = s.bom_dialog.as_ref().expect("Tools > Generate Legacy Bill of Materials opens the dialog");
+    assert_eq!(dialog.entries.len(), 3, "the three generators that KiCad ships are listed");
+    assert!(dialog.selected.is_none() && dialog.messages.is_empty());
+    s.bom_dialog_select(1);
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!(dialog.name.text, "bom_csv_grouped_by_value");
+    assert!(dialog.command.text.contains("bom_csv_grouped_by_value.py") && dialog.command.text.ends_with("\"%I\" \"%O.csv\""), "{}", dialog.command.text);
+    assert!(dialog.messages.contains("Command line:"), "the Messages box shows the header of the script");
+    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new("echo %B");
+    s.bom_dialog_command_edited();
+    s.bom_dialog_generate();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!(dialog.messages, "echo pic_programmer
+Done.
+pic_programmer
+", "{:?}", dialog.messages);
+    assert!(dialog.error.is_none() && directory.join("pic_programmer.xml").is_file(), "the intermediate netlist is written next to the schematic");
+    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new("exit 3");
+    s.bom_dialog_command_edited();
+    s.bom_dialog_generate();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!((dialog.error.as_deref(), dialog.messages.as_str()), (Some("Failed to create file."), "exit 3
+Command error. Return code 3.
+"));
+    s.bom_dialog_remove();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().entries.len(), 2);
+    assert_eq!(s.bom_dialog.as_ref().unwrap().selected, Some(1), "the next entry is selected after a removal");
+    s.close_bom_dialog();
+    assert_eq!(s.ui.eeschema.bom_plugins.as_array().map(Vec::len), Some(2));
+    assert_eq!(s.ui.eeschema.bom_selected_plugin, "bom_csv_grouped_by_value_with_fp");
+    s.open_bom_dialog();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().selected, Some(1), "the dialog opens on the generator that stood selected");
+    s.bom_dialog_reset();
+    assert_eq!((s.bom_dialog.as_ref().unwrap().entries.len(), s.bom_dialog.as_ref().unwrap().selected), (3, None));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_bom_dialog_adds_a_generator_with_a_nickname_and_shows_a_missing_script() {
+    let Some((directory, mut s)) = project_copy("bom-add") else { return };
+    let script = directory.join("shop.py");
+    std::fs::write(&script, "\"\"\"
+@package
+The list of the shop.
+\"\"\"
+").unwrap();
+    s.open_bom_dialog();
+    s.bom_dialog_choose(&script);
+    assert_eq!(s.bom_dialog.as_ref().unwrap().adding.as_ref().unwrap().name.text, "shop");
+    s.bom_dialog.as_mut().unwrap().adding.as_mut().unwrap().name = rune::TextEdit::new("bom_csv_grouped_extra");
+    s.bom_dialog_add();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().error.as_deref(), Some("Nickname 'bom_csv_grouped_extra' already in use."));
+    s.bom_dialog.as_mut().unwrap().adding.as_mut().unwrap().name = rune::TextEdit::new("shop list");
+    s.bom_dialog_add();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert!(dialog.adding.is_none() && dialog.error.is_none());
+    assert_eq!((dialog.entries.len(), dialog.selected, dialog.name.text.as_str()), (4, Some(3), "shop list"));
+    assert!(dialog.messages.contains("The list of the shop."));
+    s.bom_dialog.as_mut().unwrap().name = rune::TextEdit::new("shop for all");
+    s.bom_dialog_name_edited();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().entries[3].label(), "shop for all");
+    std::fs::remove_file(&script).unwrap();
+    s.close_bom_dialog();
+    s.open_bom_dialog();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!(dialog.entries[3].label(), "shop for all (file missing)");
+    assert!(dialog.selected.is_none(), "the label of a missing script carries a suffix that the saved selection does not have, as in KiCad");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();

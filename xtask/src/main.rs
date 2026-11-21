@@ -12,6 +12,7 @@ use kelvin_engine::sexpr::{self, FormatMode};
 
 mod board_plot;
 mod comments;
+mod kicad_cli;
 mod fp_svg;
 mod cli;
 mod cli_jobs;
@@ -105,10 +106,10 @@ fn main() -> ExitCode {
 
 fn keep_kicad_cli_out_of_the_user_settings() {
     let private = env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml");
-    if env::var_os("KICAD_CACHE_HOME").is_none() {
+    if env::var_os("KICAD_CACHE_HOME").is_none_or(|folder| folder.is_empty()) {
         unsafe { env::set_var("KICAD_CACHE_HOME", Path::new(&private).with_file_name("kicad-cache")) };
     }
-    if env::var_os("KICAD_CONFIG_HOME").is_none() {
+    if env::var_os("KICAD_CONFIG_HOME").is_none_or(|folder| folder.is_empty()) {
         unsafe { env::set_var("KICAD_CONFIG_HOME", private) };
     }
 }
@@ -170,6 +171,7 @@ fn run() -> ExitCode {
         ["pcb-edit-parity"] => pcb_edit::parity(),
         ["parity", date] => parity::report(date),
         ["comments", rest @ ..] => comments::run(rest),
+        ["kicad-cli-check"] => kicad_cli::check(),
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
@@ -326,8 +328,7 @@ fn run_kicad_check(kind: &str, design: &Path, out: &Path, work: &Path) -> bool {
         }
     }
     fs::create_dir_all(out.parent().expect("a file has a parent")).expect("create oracle directory");
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-    let mut command = Command::new(cli);
+    let mut command = crate::kicad_cli::command();
     command.args(if kind == "drc" { ["pcb", "drc"] } else { ["sch", "erc"] });
     let report = work.join("oracle-report.json");
     command.args(["--format", "json", "--severity-all", "--output"]).arg(&report);

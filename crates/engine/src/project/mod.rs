@@ -13,6 +13,7 @@ pub mod lockfile;
 mod open;
 pub mod pcm;
 pub mod pcm_data;
+pub mod pcm_libraries;
 pub mod platform;
 pub mod project_file;
 pub mod template;
@@ -22,5 +23,7 @@ pub mod zip;
 mod manager_tests;
 #[cfg(test)]
 mod pcm_tests;
+#[cfg(test)]
+mod pcm_libraries_tests;
 
 pub use open::{LibraryScope, LoadedTable, Project, ProjectError, ResolvedLibrary, protect_user_settings, read_drawing_sheet, user_settings_dir, user_settings_protected};

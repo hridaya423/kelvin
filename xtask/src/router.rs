@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -107,7 +107,7 @@ fn copy_project(board: &Path, dir: &Path) -> PathBuf {
 }
 
 fn kicad_cli(args: &[&str], file: &Path) -> bool {
-    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+    let mut command = crate::kicad_cli::command();
     command.args(args).arg(file).stdout(Stdio::null()).stderr(Stdio::null());
     super::run_with_timeout(&mut command, CLI_TIMEOUT)
 }

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -285,15 +285,6 @@ const CASES: &[Case] = &[
     },
 ];
 
-fn kicad_cli() -> String {
-    env::var("KICAD_CLI").expect("KICAD_CLI is set for the oracle run")
-}
-
-fn private_cache() -> PathBuf {
-    let config = env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml");
-    Path::new(&config).with_file_name("kicad-cache")
-}
-
 fn work_root() -> PathBuf {
     env::temp_dir().join("settings-migrate")
 }
@@ -316,11 +307,10 @@ fn write_case(dir: &Path, case: &Case) {
 
 fn run_kicad(home: &Path, probe: &[&str]) -> bool {
     let dir = home.to_string_lossy().replace('\\', "/");
-    let mut child = Command::new(kicad_cli())
+    let mut child = crate::kicad_cli::command()
         .args(probe.iter().map(|argument| argument.replace("{dir}", &dir)))
         .current_dir(home)
         .env("KICAD_CONFIG_HOME", home)
-        .env("KICAD_CACHE_HOME", private_cache())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

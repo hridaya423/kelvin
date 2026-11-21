@@ -1,7 +1,11 @@
 pub mod action;
 pub mod bitmap2component;
 pub mod calc;
+pub mod clipboard;
+#[cfg(test)]
+mod clipboard_tests;
 pub mod core;
+pub mod csv;
 pub mod database;
 pub mod design_block;
 pub mod drawing_sheet;

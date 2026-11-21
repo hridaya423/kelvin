@@ -663,6 +663,7 @@ fn the_3d_export_form_follows_the_format_in_the_file_name_writes_the_file_and_ke
 
 #[test]
 fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_the_current_one() {
+    let _one = super::plot_tests::ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(mut s) = schematic() else { return };
     s.plot();
     let form = s.palette.form.as_ref().expect("File > Plot opens its form on the schematic view");

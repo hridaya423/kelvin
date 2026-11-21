@@ -240,8 +240,7 @@ fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
         }
     }
     let cache = work.join("cache");
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-    let mut command = std::process::Command::new(cli);
+    let mut command = crate::kicad_cli::command();
     command.args(["sch", "export", "netlist", "--format", "spice", "--output"]).arg(work.join("kicad.spice"));
     command.arg(project.join(root.file_name().ok_or("a schematic has a name")?)).env("KICAD_CACHE_HOME", &cache).current_dir(&project);
     let report = super::netlist::run_captured(&mut command, &work.join("kicad.log"), Duration::from_secs(180));

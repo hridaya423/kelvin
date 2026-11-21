@@ -265,8 +265,7 @@ fn project_inputs(source: Source, filter: Option<&str>) -> Vec<Input> {
 }
 
 fn library_inputs(source: Source, filter: Option<&str>) -> Vec<Input> {
-    let cli = PathBuf::from(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
-    let share = cli.parent().and_then(Path::parent).expect("kicad-cli is in <kicad>/bin").join("share/kicad");
+    let share = crate::kicad_cli::install().join("share/kicad");
     let (directory, suffix) = if source == Source::FpLibrary { ("footprints", ".pretty") } else { ("symbols", ".kicad_sym") };
     let mut entries: Vec<(u64, String)> = fs::read_dir(share.join(directory))
         .map(|entries| {
@@ -522,8 +521,8 @@ fn snapshot(directory: &Path, prefix: &str, files: &mut BTreeMap<String, Vec<u8>
     }
 }
 
-fn spawn_with_timeout(program: &Path, arguments: &[String], work: &Path, temporary: &Path) -> Option<(i32, Vec<u8>, Vec<u8>)> {
-    let mut child = Command::new(program)
+fn spawn_with_timeout(mut program: Command, arguments: &[String], work: &Path, temporary: &Path) -> Option<(i32, Vec<u8>, Vec<u8>)> {
+    let mut child = program
         .args(arguments)
         .current_dir(work)
         .env("TMP", temporary)
@@ -560,7 +559,7 @@ fn spawn_with_timeout(program: &Path, arguments: &[String], work: &Path, tempora
     Some((status.code().unwrap_or(-1), out_reader.join().ok()?, err_reader.join().ok()?))
 }
 
-fn run_in_copy(program: &Path, case: &Case, work: &Path, before: &BTreeMap<String, Vec<u8>>) -> Option<Run> {
+fn run_in_copy(program: Command, case: &Case, work: &Path, before: &BTreeMap<String, Vec<u8>>) -> Option<Run> {
     prepare(case, work).ok()?;
     if let Some(text) = &case.jobset {
         fs::write(work.join(JOBSET_FILE), text).ok()?;
@@ -889,7 +888,6 @@ fn kelvin_binary() -> Result<PathBuf, String> {
 }
 
 pub fn compare_all(arguments: &[&str]) -> ExitCode {
-    let kicad_cli = PathBuf::from(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
     let kelvin = match kelvin_binary() {
         Ok(path) => path,
         Err(message) => {
@@ -925,7 +923,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
             Some(run) => run,
             None => {
                 let work = root.join("scratch/kicad");
-                let Some(run) = run_in_copy(&kicad_cli, case, &work, before) else {
+                let Some(run) = run_in_copy(crate::kicad_cli::command(), case, &work, before) else {
                     failures.push(format!("{}: kicad-cli did not finish", case.id));
                     continue;
                 };
@@ -935,7 +933,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
             }
         };
         let work = root.join(own_scratch()).join("kelvin");
-        let Some(kelvin_run) = run_in_copy(&kelvin, case, &work, before) else {
+        let Some(kelvin_run) = run_in_copy(Command::new(&kelvin), case, &work, before) else {
             failures.push(format!("{}: kelvin did not finish", case.id));
             continue;
         };

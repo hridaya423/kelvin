@@ -3,9 +3,12 @@
 // the tool loops of common/tool/selection_tool.cpp and pcbnew/tools/pcb_viewer_tools.cpp do them, and the tool name
 // in the status bar (`EDA_DRAW_FRAME::PushTool`).
 
+mod autoroute_card;
 mod block;
 mod board;
 mod clarify;
+mod courtyard;
+pub use courtyard::{conflicting_pair, scene as courtyard_scene};
 mod draw;
 mod draw_dimension;
 mod draw_marks;
@@ -107,6 +110,7 @@ pub struct Tools {
     pair_card: bool,
     via_card: Option<&'static str>,
     via_nets: Option<via_net_card::ViaNets>,
+    autoroute_card: Option<autoroute_card::AutorouteCard>,
     pub select: select::Select,
     router_mode: route::Mode,
     tuning: Option<Box<serde_json::Value>>,
@@ -256,6 +260,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::Draw(_)) => draw::cancel(s),
         Some(Active::Pick(_)) => pick::cancel(s),
         Some(_) => s.tools.active = None,
+        None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None if s.sheets.as_ref().is_some_and(|x| x.entered.is_some()) => s.leave_group(false),
         None if clears_net_highlight => s.set_net(None),
@@ -325,6 +330,15 @@ pub use pick::pointer_snapped;
 
 pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
     pick::start(s, item, x, y, then);
+}
+
+#[cfg(test)]
+pub fn courtyard_shades(s: &State) -> usize {
+    match &s.tools.active {
+        Some(Active::Move(m)) => m.shades.len(),
+        Some(Active::Route(r)) => r.shades.len(),
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -477,6 +491,12 @@ pub fn place_tuning_patterns(s: &mut State, count: usize) {
 pub fn tune_scene(s: &mut State, state: &str) {
     meander::scene(s, state);
 }
+
+#[cfg(test)]
+pub use autoroute_card::{reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary};
+
+#[cfg(test)]
+pub use route::autoroute_selected;
 
 #[cfg(test)]
 pub fn finish_failed_autoroute(s: &mut State) {
@@ -700,6 +720,7 @@ pub fn layer(s: &State) -> Vec<El> {
     out.extend(pair_card::view(s));
     out.extend(via_card::view(s));
     out.extend(via_net_card::view(s));
+    out.extend(autoroute_card::view(s));
     out
 }
 

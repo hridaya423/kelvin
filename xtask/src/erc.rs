@@ -257,7 +257,6 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set");
     let work = oracle_root.join("erc-work").join(super::run_name("oracle"));
     let (mut stored, mut failed) = (0, Vec::new());
     for design in super::corpus(&["kicad_sch"]) {
@@ -274,7 +273,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         }
         copy_project(&design, &work);
         let fresh = work.join("erc.json");
-        let mut command = std::process::Command::new(&cli);
+        let mut command = crate::kicad_cli::command();
         command.args(["sch", "erc", "--format", "json", "--severity-all", "--output"]).arg(&fresh);
         command.arg(work.join(design.file_name().expect("a design file has a name")));
         command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
@@ -438,11 +437,10 @@ pub fn proof(args: &[&str]) -> ExitCode {
     let masks = Masks::new(&oracle_root);
     let stored = stored_uuids(&work);
     let file = work.join(design.file_name().expect("a design file has a name"));
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let mut reports = Vec::new();
     for run in 0..runs {
         let out = work.join(format!("run{run}.json"));
-        let mut command = std::process::Command::new(&cli);
+        let mut command = crate::kicad_cli::command();
         command.args(["sch", "erc", "--format", "json", "--severity-all", "--output"]).arg(&out).arg(&file);
         command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         if !super::run_with_timeout(&mut command, std::time::Duration::from_secs(900)) || !out.exists() {

@@ -6,6 +6,7 @@ use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
 use super::super::Active;
+use super::super::autoroute_card;
 use super::super::super::State;
 use super::{Route, advance};
 
@@ -29,6 +30,7 @@ pub fn autoroute_selected(s: &mut State) {
     if items.is_empty() {
         return;
     }
+    autoroute_card::close(s);
     let run = AutorouteRun { items, item: String::new(), anchors: VecDeque::new(), layer, mode: s.tools.router_mode.name(), routed: 0, failed: Vec::new(), group_open: false };
     autoroute_continue(s, run);
 }
@@ -54,6 +56,7 @@ pub(super) fn autoroute_continue(s: &mut State, mut run: AutorouteRun) {
         run.group_open = routed_now > 0 && failed.is_empty();
         run.failed.extend(failed.iter().cloned());
         s.last_output = json!({ "routed": run.routed, "failed": run.failed });
+        autoroute_card::report(s, run.routed, &run.failed);
         if !failed.is_empty() {
             let queue: VecDeque<V2> = failed.iter().filter_map(|entry| Some(V2::new(i32::try_from(entry["at"][0].as_i64()?).ok()?, i32::try_from(entry["at"][1].as_i64()?).ok()?))).collect();
             s.tools.select.cancel();
@@ -79,6 +82,10 @@ pub fn finish_by_hand(s: &mut State) {
         .flatten()
         .filter_map(|entry| Some(V2::new(i32::try_from(entry["at"][0].as_i64()?).ok()?, i32::try_from(entry["at"][1].as_i64()?).ok()?)))
         .collect();
+    hand_over(s, queue);
+}
+
+pub fn hand_over(s: &mut State, queue: VecDeque<V2>) {
     if queue.is_empty() {
         return;
     }

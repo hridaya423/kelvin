@@ -1,0 +1,52 @@
+use serde_json::{json, Value};
+
+use super::pcb_tests::board;
+
+const MOVING: &str = "bbbbbbbb-0000-4000-8000-000000000001";
+const NEIGHBOUR: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+const FAR: &str = "bbbbbbbb-0000-4000-8000-000000000003";
+
+fn part(uuid: &str, number: u32, at: (i32, i32)) -> String {
+    format!(
+        "(footprint \"R\" (layer \"F.Cu\") (uuid \"{uuid}\") (at {} {}) \
+         (property \"Reference\" \"R{number}\" (at 0 -3 0) (layer \"F.Fab\") (uuid \"bbbbbbbb-1000-4000-8000-00000000000{number}\") (effects (font (size 1 1) (thickness 0.15)))) \
+         (fp_rect (start -2 -2) (end 2 2) (stroke (width 0.05) (type solid)) (fill none) (layer \"F.CrtYd\") (uuid \"bbbbbbbb-3000-4000-8000-00000000000{number}\")))",
+        at.0, at.1
+    )
+}
+
+fn query(engine: &super::Engine, offset: Value, highlight_moved: bool) -> Vec<Value> {
+    let output = engine.query("pcb.courtyard_conflicts", &json!({ "items": [MOVING], "offset": offset, "highlight_moved": highlight_moved })).unwrap();
+    output["conflicts"].as_array().unwrap().clone()
+}
+
+fn items(conflicts: &[Value]) -> Vec<&str> {
+    conflicts.iter().map(|conflict| conflict["item"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn a_footprint_that_moves_onto_another_courtyard_puts_both_in_conflict_at_the_moved_position() {
+    let engine = board("courtyard-conflicts", &format!("{}\n{}\n{}", part(MOVING, 1, (10, 10)), part(NEIGHBOUR, 2, (20, 10)), part(FAR, 3, (40, 10))));
+    assert!(query(&engine, json!([0, 0]), true).is_empty(), "the courtyards do not touch where the footprints are");
+    let onto = query(&engine, json!([10_000_000, 0]), true);
+    assert_eq!(items(&onto), [MOVING, NEIGHBOUR]);
+    let outline = &onto[1]["outlines"][0];
+    let xs: Vec<i64> = outline.as_array().unwrap().iter().map(|point| point[0].as_i64().unwrap()).collect();
+    assert_eq!((xs.iter().min().copied(), xs.iter().max().copied()), (Some(18_005_000), Some(21_995_000)), "the outline is the courtyard of the footprint that stays");
+    let moved_outline = &onto[0]["outlines"][0];
+    let moved_xs: Vec<i64> = moved_outline.as_array().unwrap().iter().map(|point| point[0].as_i64().unwrap()).collect();
+    assert_eq!((moved_xs.iter().min().copied(), moved_xs.iter().max().copied()), (Some(18_005_000), Some(21_995_000)), "the outline of the moving footprint is where it will be");
+}
+
+#[test]
+fn the_router_drag_lists_only_the_footprints_that_stay() {
+    let engine = board("courtyard-conflicts-stay", &format!("{}\n{}\n{}", part(MOVING, 1, (10, 10)), part(NEIGHBOUR, 2, (20, 10)), part(FAR, 3, (40, 10))));
+    assert_eq!(items(&query(&engine, json!([10_000_000, 0]), false)), [NEIGHBOUR]);
+}
+
+#[test]
+fn an_item_that_is_not_a_footprint_is_refused() {
+    let engine = board("courtyard-conflicts-refused", &part(MOVING, 1, (10, 10)));
+    let refused = engine.query("pcb.courtyard_conflicts", &json!({ "items": ["bbbbbbbb-9000-4000-8000-000000000009"] }));
+    assert!(refused.is_err());
+}

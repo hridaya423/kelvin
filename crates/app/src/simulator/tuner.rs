@@ -89,6 +89,7 @@ impl Tuner {
             min_edit: TextEdit::new(&SpiceValue::new(min, PFX_NONE).to_spice_string()),
             max_edit: TextEdit::new(&SpiceValue::new(max, PFX_NONE).to_spice_string()),
             steps_edit: TextEdit::new("5"),
+            was_focused: [false; 4],
         }
     }
 
@@ -189,6 +190,32 @@ impl State {
             TunerField::Steps => tuner.update_steps(),
         }
         self.simulator_run();
+    }
+
+    pub fn simulator_tuner_steps(&mut self, reference: &str, delta: i32) {
+        let Some(tuner) = sim(self).tuners.iter_mut().find(|tuner| tuner.reference == reference) else { return };
+        tuner.steps_edit = TextEdit::new(&(tuner.step_count() + delta).to_string());
+        tuner.update_steps();
+        self.simulator_run();
+    }
+
+    pub fn simulator_commit_blurred(&mut self) -> bool {
+        let mut blurred = Vec::new();
+        if let Some(simulator) = self.simulator.as_mut() {
+            for tuner in &mut simulator.tuners {
+                let now = [tuner.value_edit.focused, tuner.min_edit.focused, tuner.max_edit.focused, tuner.steps_edit.focused];
+                let was = std::mem::replace(&mut tuner.was_focused, now);
+                for (field, (was, now)) in [TunerField::Value, TunerField::Min, TunerField::Max, TunerField::Steps].into_iter().zip(was.into_iter().zip(now)) {
+                    if was && !now {
+                        blurred.push((tuner.reference.clone(), field));
+                    }
+                }
+            }
+        }
+        for (reference, field) in &blurred {
+            self.simulator_tuner_edit(reference, *field);
+        }
+        !blurred.is_empty()
     }
 
     pub fn simulator_tuner_series(&mut self, reference: &str, series: ESeries) {

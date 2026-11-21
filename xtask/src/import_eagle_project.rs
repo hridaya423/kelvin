@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -16,7 +16,7 @@ use kelvin_engine::sch::parse_schematic;
 use kelvin_engine::sch::screen::SchItem;
 
 use crate::import_compare::{canonical_children, multiset_difference, shorten};
-use crate::import_eagle::{kicad_cli, kicad_resave, ref_root, safe_name, work_root, CORPUS_DIRS};
+use crate::import_eagle::{kicad_resave, ref_root, safe_name, work_root, CORPUS_DIRS};
 
 fn corpus() -> Vec<PathBuf> {
     let mut inputs: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
@@ -55,7 +55,7 @@ fn fp_check(library: &Path, private: &Path) -> (usize, usize, Vec<String>) {
         fs::copy(file, copy.join(file.file_name().expect("a file has a name"))).expect("copy a footprint");
     }
     let mut problems = Vec::new();
-    let mut command = Command::new(kicad_cli());
+    let mut command = crate::kicad_cli::command();
     command.args(["fp", "upgrade", "--force"]).arg(&copy).stdout(Stdio::null()).stderr(Stdio::null());
     if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {
         problems.push("kicad-cli fp upgrade timed out".to_string());
@@ -84,7 +84,7 @@ fn board_difference(input: &Path, ours: &str, cache: &str, private: &Path) -> Op
     fs::copy(input, &copy).expect("copy the board");
     let theirs = private.join("oracle.kicad_pcb");
     let _ = fs::remove_file(&theirs);
-    let mut command = Command::new(kicad_cli());
+    let mut command = crate::kicad_cli::command();
     command.args(["pcb", "import", "--format", "eagle", "-o"]).arg(&theirs).arg(&copy).stdout(Stdio::null()).stderr(Stdio::null());
     if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {
         return Some("kicad-cli pcb import timed out".to_string());
@@ -117,7 +117,7 @@ fn resolves(table: &LibraryTable, dir: &Path, nickname: &str, item: &str) -> boo
 fn parity_counts(board: &Path, private: &Path) -> Result<BTreeMap<String, usize>, String> {
     let out = private.join("drc.json");
     let _ = fs::remove_file(&out);
-    let mut command = Command::new(kicad_cli());
+    let mut command = crate::kicad_cli::command();
     command.args(["pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]).arg(&out).arg(board);
     command.stdout(Stdio::null()).stderr(Stdio::null());
     if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {

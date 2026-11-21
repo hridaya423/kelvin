@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::Duration;
 use std::{env, fs};
 
@@ -26,12 +26,8 @@ fn work_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("sch-edit")
 }
 
-fn kicad_cli() -> PathBuf {
-    PathBuf::from(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"))
-}
-
 fn stock_data() -> PathBuf {
-    kicad_cli().parent().and_then(Path::parent).expect("kicad-cli is in <install>/bin").join("share/kicad")
+    crate::kicad_cli::install().join("share/kicad")
 }
 
 fn library_table(kind: &str, libraries: &[String], uri: impl Fn(&str) -> String) -> String {
@@ -67,7 +63,7 @@ pub(crate) fn upgrade_view(text: &str) -> String {
 }
 
 fn run_kicad(dir: &Path, args: &[&str], log: &str) -> Result<String, String> {
-    let mut command = Command::new(kicad_cli());
+    let mut command = crate::kicad_cli::command();
     command.args(args).current_dir(dir).env("TMP", env::var("TMP").unwrap_or_default());
     match run_captured(&mut command, &dir.join(log), KICAD_TIMEOUT) {
         Some((true, text)) => Ok(text),

@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::Instant;
 use std::{env, fs};
 
@@ -649,7 +649,6 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
     };
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("3d-export");
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (mut boards, mut equal, mut failed) = (0, 0, Vec::new());
     let with_models = case.contains("-models");
     let board_list: &[&str] = if case.ends_with("-fixture") { &[FIXTURE_BOARD] } else if case.ends_with("-cuts") { CUTS_BOARDS } else if with_models { STEP_BOARDS } else { BOARDS };
@@ -658,11 +657,11 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
         let board = demos.join(relative_path);
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
-        let copy = prepare(&board, &work, if with_models { Models::Library } else { Models::None }, &demos, &cli);
+        let copy = prepare(&board, &work, if with_models { Models::Library } else { Models::None }, &demos);
         let expected_path = work.join(format!("kicad-{case}.{extension}"));
         if !expected_path.exists() {
             let started = Instant::now();
-            let mut command = Command::new(&cli);
+            let mut command = crate::kicad_cli::command();
             command.args(["pcb", "export", format]).args(options).arg("-o").arg(&expected_path).arg(&copy);
             let code = run_with_timeout(&mut command);
             println!("{stem}: kicad-cli exit {code:?} in {:.1} s", started.elapsed().as_secs_f64());
@@ -681,7 +680,7 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
         if matches!(format, "brep" | "xao") {
             let reference = work.join(format!("kicad-{case}-ref.step"));
             if !reference.exists() {
-                let mut command = Command::new(&cli);
+                let mut command = crate::kicad_cli::command();
                 command.args(["pcb", "export", "step"]).args(options).arg("-o").arg(&reference).arg(&copy);
                 let code = run_with_timeout(&mut command);
                 println!("{stem}: kicad-cli step reference exit {code:?}");

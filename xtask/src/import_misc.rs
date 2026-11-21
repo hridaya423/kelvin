@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 use std::{env, fs};
 
@@ -51,7 +51,7 @@ fn copy_project(root: &Path, work: &Path) -> PathBuf {
 }
 
 fn kicad_cli(args: &[&str], out: &Path, file: &Path) -> bool {
-    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set"));
+    let mut command = crate::kicad_cli::command();
     command.args(args).arg(out).arg(file).current_dir(file.parent().expect("a file has a directory"));
     command.stdout(Stdio::null()).stderr(Stdio::null());
     run_with_timeout(&mut command, Duration::from_secs(600))

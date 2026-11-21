@@ -1,4 +1,5 @@
 // Port of KiCad 10.0.8 bitmap2component/bitmap2cmp_frame.cpp (IMAGE_SIZE) and bitmap2component/bitmap2cmp_panel.cpp (OpenProjectFiles, binarize, negateGreyscaleImage, ExportToBuffer).
+// Forced by wxWidgets 3.2: the density of a JPEG file is the JFIF density of the file, and of a BMP file the pixels per metre of the DIB header divided by 100 (a count per centimetre); GIF files have none (wxJPEGHandler::LoadFile, LoadDib of wxBMPHandler).
 
 use super::potrace::Bitmap;
 use super::{OutputFormat, convert_bitmap};
@@ -122,6 +123,59 @@ pub struct SourceImage {
     pub dpi_y: i32,
     rgba: Vec<u8>,
     has_alpha: bool,
+}
+
+fn jpeg_density(data: &[u8]) -> Option<(i32, i32, i32)> {
+    if data.get(..2)? != [0xff, 0xd8] {
+        return None;
+    }
+    let mut at = 2;
+    while at + 4 <= data.len() {
+        if data[at] != 0xff {
+            return None;
+        }
+        let marker = data[at + 1];
+        if marker == 0xff {
+            at += 1;
+            continue;
+        }
+        if marker == 0xda || marker == 0xd9 {
+            return None;
+        }
+        let length = u16::from_be_bytes([data[at + 2], data[at + 3]]) as usize;
+        let body = data.get(at + 4..at + 2 + length)?;
+        if marker == 0xe0 && body.len() >= 12 && &body[..5] == b"JFIF\0" {
+            let density = |offset: usize| u16::from_be_bytes([body[offset], body[offset + 1]]) as i32;
+            return Some((body[7] as i32, density(8), density(10)));
+        }
+        at += 2 + length;
+    }
+    None
+}
+
+fn bmp_density(data: &[u8]) -> Option<(i32, i32)> {
+    if data.get(..2)? != b"BM" {
+        return None;
+    }
+    let word = |at: usize| data.get(at..at + 4).map(|bytes| i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+    if word(14)? == 12 {
+        return None;
+    }
+    Some((word(38)? / 100, word(42)? / 100))
+}
+
+pub fn stated_density(data: &[u8]) -> (i32, i32) {
+    let (mut x, mut y, mut per_cm) = (0, 0, false);
+    if let Some((unit, density_x, density_y)) = jpeg_density(data) {
+        (x, y, per_cm) = (density_x, density_y, unit == 2);
+    } else if let Some((density_x, density_y)) = bmp_density(data) {
+        (x, y, per_cm) = (density_x, density_y, true);
+    }
+    if x > 1 && y > 1 {
+        if per_cm { (ki_round(x as f64 * 2.54), ki_round(y as f64 * 2.54)) } else { (x, y) }
+    } else {
+        (DEFAULT_DPI, DEFAULT_DPI)
+    }
 }
 
 impl SourceImage {

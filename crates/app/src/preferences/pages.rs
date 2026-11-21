@@ -21,7 +21,7 @@ pub enum Row {
     Pick(&'static str, &'static str, Options),
     Name(&'static str, &'static str, Names),
     Number { label: &'static str, path: &'static str, unit: &'static str, scale: f64, whole: bool, range: Option<(f64, f64)> },
-    Swatch(&'static str, &'static str, [f64; 3]),
+    Swatch(&'static str, &'static str, [f64; 4]),
     Text(&'static str, &'static str),
     Preset(&'static str, &'static [(&'static str, i64)]),
 }
@@ -187,16 +187,18 @@ static SCH_DISPLAY: [Row; 28] = [
     real("Color highlight opacity", "selection.highlight_netclass_colors_alpha", "%", 100.0),
 ];
 
-static SCH_EDITING: [Row; 21] = [
+static SCH_EDITING: [Row; 23] = [
     Row::Group("Editing"),
     Row::Pick("Line drawing mode", "drawing.line_mode", &[(0, "Free Angle"), (1, "90 deg Angle"), (2, "45 deg Angle")]),
     Row::Pick("Arc editing mode", "editing.arc_edit_mode", ARC_EDIT),
-    Row::Check("Mouse drag performs Drag (G) operation", "input.drag_is_move"),
+    Row::Inverted("Mouse drag performs Drag (G) operation", "input.drag_is_move"),
     Row::Check("Automatically start wires on unconnected pins", "drawing.auto_start_wires"),
     Row::Check("<ESC> clears net highlighting", "input.esc_clears_net_highlight"),
     Row::Check("Automatically annotate symbols", "annotation.automatic"),
     Row::Check("Allow unconstrained pin swaps", "input.allow_unconstrained_pin_swaps"),
     Row::Group("Defaults for New Objects"),
+    Row::Swatch("Sheet border", "drawing.default_sheet_border_color", [0.5176, 0.0, 0.0, 1.0]),
+    Row::Swatch("Sheet background", "drawing.default_sheet_background_color", [1.0, 1.0, 1.0, 0.0]),
     Row::Pick("Power Symbols", "drawing.new_power_symbols", &[(0, "Default"), (1, "Global"), (2, "Local")]),
     Row::Group("Symbol Field Automatic Placement"),
     Row::Check("Automatically place symbol fields", "autoplace_fields.enable"),
@@ -332,7 +334,7 @@ static VIEWER3D_OPENGL: [Row; 11] = [
     Row::Check("Show copper and tech layers thickness (slow)", "render.opengl_copper_thickness"),
     Row::Check("Highlight items on rollover", "render.opengl_highlight_on_rollover"),
     Row::Pick("Anti-aliasing", "render.opengl_AA_mode", &[(0, "Disabled"), (1, "2x"), (2, "4x"), (3, "8x")]),
-    Row::Swatch("Selection color", "render.opengl_selection_color", [0.0, 1.0, 0.0]),
+    Row::Swatch("Selection color", "render.opengl_selection_color", [0.0, 1.0, 0.0, 1.0]),
     Row::Group("While Moving"),
     Row::Check("Disable anti-aliasing", "render.opengl_AA_disableOnMove"),
     Row::Check("Disable thickness", "render.opengl_thickness_disableOnMove"),
@@ -340,7 +342,7 @@ static VIEWER3D_OPENGL: [Row; 11] = [
     Row::Check("Disable all plated holes", "render.opengl_holes_disableOnMove"),
 ];
 
-const GREY: [f64; 3] = [0.5, 0.5, 0.5];
+const GREY: [f64; 4] = [0.5, 0.5, 0.5, 1.0];
 
 static VIEWER3D_RAYTRACING: [Row; 45] = [
     Row::Group("Rendering Options"),

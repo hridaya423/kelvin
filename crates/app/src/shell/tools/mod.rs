@@ -244,6 +244,7 @@ fn on_cancel(s: &mut State) {
         s.emphasize();
         return;
     }
+    let clears_net_highlight = esc_clears_net_highlight(s);
     match &mut s.tools.active {
         Some(Active::SymbolDraw(_)) => symbol_draw::cancel(s),
         Some(Active::SheetDraw(_)) => sheet_draw::cancel(s),
@@ -257,7 +258,15 @@ fn on_cancel(s: &mut State) {
         Some(_) => s.tools.active = None,
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None if s.sheets.as_ref().is_some_and(|x| x.entered.is_some()) => s.leave_group(false),
-        None => s.set_net(None),
+        None if clears_net_highlight => s.set_net(None),
+        None => {}
+    }
+}
+
+fn esc_clears_net_highlight(s: &State) -> bool {
+    match s.ui.view {
+        View::Schematic => s.ui.eeschema.input_esc_clears_net_highlight,
+        _ => s.ui.pcbnew.editing_esc_clears_net_highlight,
     }
 }
 

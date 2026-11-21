@@ -175,7 +175,7 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         .items_center()
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
         .child(icon(&icons::MARK, 16.0).color(c.ink))
-        .child(col().shrink().child(text(files.root.clone()).font(ty::BODY_STRONG).color(c.ink).truncate()).child(text(files.project.parent().map(|p| p.display().to_string()).unwrap_or_default()).font(ty::MICRO).color(c.ink_muted).truncate()))
+        .child(col().shrink().child(text(files.root.clone()).font(ty::BODY_STRONG).color(c.ink).truncate()).child(text(files.project.parent().map(|p| p.display().to_string()).unwrap_or_default()).font(ty::MICRO).color(c.ink_muted).truncate().help(files.watcher_info().unwrap_or_default())))
         .child(spacer())
         .child(launcher(s, Action::EditSchematic, "Edit the project schematic", c))
         .child(launcher(s, Action::EditPcb, "Edit the project PCB design", c))

@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 Project tree file watcher
+
+- Rule 24: `git grep` for `watch` in `crates/app/src/project_manager` on dev: no hit.
+- `Files::changed(now)` (project_manager/files.rs): once a second, hash of name, size and time of each entry of the project folder and the open folders, `.history` left out; a change rebuilds the tree and keeps selection and open folders. A network path on Windows is not watched. Tooltip of the path line: KiCad's status text. Test `the_tree_follows_the_folder_of_the_project_once_a_second_and_ignores_the_history_folder`.
+- Row Project tree is `done`: the copy row of the old note does not exist in 10.0.8 (menu ids checked in `project_tree_pane.cpp`: text editor, switch, new directory, open directory, delete, rename). Ceiling: polling instead of OS events; a very large open folder costs one listing a second.
+- Gates: `cargo test -p kelvin-app` 280 passed, `cargo xtask comments` 0 forbidden. No UI change to judge besides a tooltip.
+
 ### 2026-11-21 Migrate Libraries of the library tables
 
 - Rule 24: `git grep` for `convert_library` and `migrate` on dev found only the private `convert_library` of the two job handlers (foreign formats, no KiCad legacy `.mod` and `.lib`); I built on them.

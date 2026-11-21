@@ -73,6 +73,14 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-21 04:50 (follow-up to the report of 04:30), tagged `ok/board` at `6d4620d7` after the gates below:
+
+- Gates on the clean head, debug: `cargo te` 1,766 passed, 0 failed, 3 ignored; `cargo ti` 0 failed (12 binaries); `cargo to` 0 failed (app 268, cli 18, 45, 6, others); `cargo xtask comments` 0 forbidden in 0 files.
+- New engine commands (`CONVERT_TOOL`, `core/pcb_convert.rs` and `core/pcb_convert_chain.rs`): `board.convert_to_polygons` (kinds polygon, zone, rule_area; strategies centerline, copy_line_width, bounding_hull with gap and line width; chains of lines, arcs, curves and tracks that close; circles stay arcs; items of a footprint are sources, the polygon goes into the first item's footprint), `board.convert_to_lines` (kinds lines and tracks, with the net of the source and the corner radius of rectangles), `board.segment_to_arc`. Tests in `core/pcb_convert_tests.rs`, pass. The six `pcbnew.Convert.*` rows are `partial`; the remainder is the footprint editor frame (pads as sources, graphic results as footprint graphics). No oracle: `kicad-cli` has no command for it.
+- Surprise, not repaired, needs a decision: `SegmentToArc` sets the arc by `SetCenter`, `SetStart` and `SetEnd`; the arc then runs from the start to the end in the angle direction of the shape, so for the example segment of 10 mm the middle lands 25 mm off the chord on the far side, not 1 mm. The port is faithful to the code; the test pins that behaviour. The row stays partial until the orchestrator or the user says the long arc is wanted.
+- App: the action `Autoroute Selected` (Shift+F) runs `board.autoroute_selected` on the selection (`shell/tools/route.rs`, `keymap.rs`, `palette/enable.rs`); test in the app suite. The router settings dialog, size menu, right-click menu, preview markers and manual finish of a failed autoroute are open.
+- Next, heaviest first: board-side clipboard (`kicad_clipboard.cpp`: Copy, Cut, Paste Special, Duplicate, Copy with Reference), AR autoplacer, graphics import for footprints, symbols and schematics, the footprint editor inspector with the Pad properties button.
+
 Report, 2026-11-21 04:30 (round 51 verdict; `dev` `b9deff05` merged), tagged `ok/board` at `b228cf02` after the gates below:
 
 - Gates on the merged tree, debug: `cargo te` 1,759 tests (1,758 passed in the run; the flake `vcs::tests_savers::the_size_limit_keeps_the_newest_commits_and_the_tagged_ones` failed once under the load of other streams and passes alone, 15 of 15 in `vcs::tests_savers`); `cargo ti` 12 binaries, 0 failed; `cargo to` 0 failed (267 + 18 + 45 + others); `cargo xtask comments` 0 forbidden in 0 files. `KELVIN_REF` is not set in `gates.sh`, so the corpus tests skip there; with `KELVIN_REF=D:/kelvin/ref` the five tests of `pcb_cleanup_tracks_tests` pass (217 s).

@@ -134,16 +134,16 @@ fn polygons_and_rectangles_become_tracks_on_a_copper_layer_and_graphic_lines_oth
 }
 
 #[test]
-fn a_segment_becomes_an_arc_bent_a_tenth_of_its_length_and_an_arc_becomes_a_track() {
+fn a_segment_becomes_an_arc_through_the_start_and_end_around_the_centre_of_the_pushed_middle_and_an_arc_becomes_a_track() {
     let items = [line(1, (0.0, 0.0), (10.0, 0.0))].join("\n");
     let mut engine = board("convert-arc", &items);
     run(&mut engine, "board.segment_to_arc", json!({ "ids": [uuid(1)] })).unwrap();
     let arc = shapes(&engine).into_iter().find(|shape| shape.base.shape == ShapeType::Arc).unwrap().clone();
     assert_eq!((arc.base.start, arc.base.end), (V2::new(0, 0), V2::new(10_000_000, 0)));
     assert_eq!(arc.base.stroke.width, 200_000);
+    assert_eq!(arc.base.arc_center, V2::new(5_000_000, -12_000_000), "the centre of the circle through the start, the end and the pushed middle");
     let mid = arc.base.arc_mid();
-    assert_eq!(mid.x, 5_000_000);
-    assert_eq!(mid.y.abs(), 1_000_000, "the middle stands a tenth of the length off the chord: {mid:?}");
+    assert_eq!(mid, V2::new(5_000_000, -25_000_000), "the arc runs from the start to the end around that centre, as the setters of KiCad leave it");
     let id = arc.uuid;
     run(&mut engine, "board.segment_to_arc", json!({ "ids": [id.to_string()] })).unwrap();
     let BoardTrack::Track(track) = &engine.design().pcb().tracks[0] else { panic!("a track") };
@@ -153,4 +153,31 @@ fn a_segment_becomes_an_arc_bent_a_tenth_of_its_length_and_an_arc_becomes_a_trac
     run(&mut engine, "board.segment_to_arc", json!({ "ids": [track_id.to_string()] })).unwrap();
     assert_eq!(engine.design().pcb().tracks.len(), 1, "an arc track gives a graphic arc and the source stays");
     assert_eq!(shapes(&engine).iter().filter(|shape| shape.base.shape == ShapeType::Arc).count(), 2);
+}
+
+#[test]
+fn tracks_and_an_arc_track_that_close_become_a_polygon_with_one_arc() {
+    let track = |n: u32, a: (f64, f64), b: (f64, f64)| {
+        format!("(segment (start {} {}) (end {} {}) (width 0.25) (layer \"F.Cu\") (net \"N1\") (uuid \"{}\"))", a.0, a.1, b.0, b.1, uuid(n))
+    };
+    let arc = format!("(arc (start 10 10) (mid 5 15) (end 0 10) (width 0.25) (layer \"F.Cu\") (net \"N1\") (uuid \"{}\"))", uuid(3));
+    let items = [track(1, (0.0, 0.0), (10.0, 0.0)), track(2, (10.0, 0.0), (10.0, 10.0)), arc, track(4, (0.0, 10.0), (0.0, 0.0))].join("\n");
+    let mut engine = board("convert-tracks", &items);
+    run(&mut engine, "board.convert_to_polygons", json!({ "ids": ids(1..5), "kind": "polygon", "layer": "F.SilkS" })).unwrap();
+    assert!(engine.design().pcb().tracks.is_empty(), "the tracks that formed the outline are deleted");
+    let all = shapes(&engine);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].base.poly[0][0].arcs.len(), 1);
+    assert!(all[0].base.poly[0][0].points.len() > 4);
+}
+
+#[test]
+fn an_item_of_a_footprint_is_refused_and_the_board_stays() {
+    let child = "cccccccc-0000-4000-8000-000000000030";
+    let rect = format!("(fp_rect (start 0 0) (end 3 3) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{child}\"))");
+    let mut engine = board("convert-child", &super::pcb_tests::footprint(&rect));
+    let before = engine.design().render(DocId::Board);
+    let error = run(&mut engine, "board.convert_to_polygons", json!({ "ids": [child], "kind": "polygon", "layer": "F.SilkS" })).unwrap_err();
+    assert!(error.contains("footprint"), "{error}");
+    assert_eq!(engine.design().render(DocId::Board), before);
 }

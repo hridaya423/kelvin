@@ -398,9 +398,9 @@ fn segment_to_arc(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     let Some(source) = selection(commit, &[first])?.into_iter().next() else {
         return Err(CommandError::Refused("the item cannot become an arc".to_string()));
     };
-    let Source::Shape(_) | Source::Track(_) = source.source else {
+    if !matches!(source.source, Source::Shape(_) | Source::Track(_)) {
         return Err(CommandError::Refused("the item cannot become an arc".to_string()));
-    };
+    }
     let Some((start, end)) = start_end_points(&source.source) else {
         return Err(CommandError::Refused("the item cannot become an arc".to_string()));
     };

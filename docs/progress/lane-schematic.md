@@ -718,3 +718,8 @@ Answered at 07:14, and done:
 - Plot Schematic and Bill of Materials (`11-dialogs.md`): marks name one app test for each listed function (rule 28 d). New in `shell/plot_tests.rs`: output mode, page size and drawing sheet, colour theme / black and white / background, minimum line width, design variant, PDF options (popups, links, metadata). `cargo test -p kelvin-app plot` gives 25 passed. All plot tests share `ONE_PLOT_AT_A_TIME` (the leftover-copy check raced with other plotting tests). Show console window of the BOM dialog: no test, deviation named in the mark.
 - Rule 21 gate at `907091f7`: `cargo xtask comments` 0; `cargo te` 2,054 passed; `cargo ti` 100 passed, 0 failed; `cargo to` 513 passed, 0 failed; `cargo xtask sim-compare` 31 projects equal (546 vectors identical, 0 different), 18 IBIS equal. Tag `ok/schematic` moved to `907091f7`.
 - Drive C: 19.7 GB free at 14:57; I emptied `C:/kelvin-build/tmp-schematic` (10,093 entries, with PowerShell) and pruned 12 stale incremental folders of `target-schematic` (about 3 GB). No build was refused.
+
+## 2026-11-21 15:55 Netlist generator options
+
+- `OPTION_CUR_SHEET_AS_ROOT` implemented in the SPICE exporter and as the box "Use current sheet as root" of the Export Netlist form (SPICE, SPICE model). `SCHEMATIC::CleanUp` and `RecomputeIntersheetRefs` are shown to have no effect on a netlist (test on a hand-made messy file). Row `Netlist generator: options that no corpus netlist shows` marked. `cargo te` 2,068 passed; `netlist-compare` 239 equal (spice 235), 0 different.
+- Relay 15:54: item 5 (sync-compare teardrop rule made strict) is the next slice; rule 29 (`kicad-cli-check` before each tag) comes with the next merge of `dev`.

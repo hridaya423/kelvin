@@ -1276,6 +1276,7 @@ impl State {
             Action::RejectProposal => self.settle_proposal(false),
             Action::ProjectManager
             | Action::NewProject
+            | Action::CloneProject
             | Action::OpenProject
             | Action::CloseProject
             | Action::OpenDemoProject
@@ -2381,6 +2382,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-template", |s| crate::project_manager::scene(s, "template")),
     ("manager-calculator", |s| crate::project_manager::scene(s, "calculator")),
     ("manager-vcs-menu", |s| crate::project_manager::scene(s, "vcs-menu")),
+    ("manager-clone", |s| crate::project_manager::scene(s, "clone")),
+    ("manager-clone-ssh", |s| crate::project_manager::scene(s, "clone-ssh")),
+    ("manager-clone-local", |s| crate::project_manager::scene(s, "clone-local")),
+    ("manager-clone-error", |s| crate::project_manager::scene(s, "clone-error")),
     ("checks-sheet", |s| {
         s.set_view(View::Schematic);
         s.run(Action::RunErc);

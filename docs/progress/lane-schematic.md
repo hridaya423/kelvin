@@ -116,6 +116,15 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 04:30, symbol editor preferences and Export View as PNG (scope symbol-editor), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on the merged head (`dev` `96ccdcf6` inside), debug profile, 50 GB free, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,148 test results over all packages). Tag `ok/schematic` set on this head.
+1. Preferences > Symbol Editor > Display Options and Editing Options (`preferences/pages.rs`; the file `symbol_editor.json`, `JsonSettings<SymbolEditorSettings>`). The symbol editor now reads its own settings (`ui.symbol_editor`): hidden pins, hidden fields, alternate-mode icons and electrical types, and the default pin length, name size and number size of the Place Pin tool. Before this, it used the schematic's hidden-pin setting; it now follows KiCad (shown by default), so a symbol with hidden pins looks different from the earlier snapshots. The View toggle of the electrical types writes the setting. Test `symbol_editor_preferences_reach_the_session_on_ok`; scenes `preferences-symbol-display` and `preferences-symbol-editing`, both judged by eye (`C:/kelvin-build/tmp-schematic/snaps/`). Open: the default line width, text size, pin pitch, label increment and Drag pins along with edges are saved; no tool reads them yet.
+2. Export View as PNG (symbol editor, File > Export): `render_png` with the canvas camera, written to `<project dir>/<symbol>.png`. Scene `symbol-export-view`; I opened the PNG that it wrote (`export-view.png`) and compared it with the canvas. No file chooser, no test (a test needs a GPU adapter).
+3. Ledger: `panel_sym_display_options` done, `panel_sym_editing_options` partial, `exportSymbolView` partial, `editSymbol` done (a click or Enter on a tree row), 14-unassigned copy synced.
+4. Rescue Symbols and Remap Legacy Library Symbols: I read `project_rescue.cpp` and `RescueSymbols` in `sch_editor_control.cpp`. Both rescuers take the cached symbols from the legacy library `<name>-cache.lib` (`LegacySchLibs`); a candidate needs that file. I left these rows `not started` and did not write a hollow action. Next I take Group Properties, the Symbol Library References dialog and the library fields table; the rescue port (cache library, `PinsConflictWith`, the rescue dialog, 2,100 lines of C++) follows if the rows are still open.
+Next: Group Properties, Symbol Library References, Symbol Fields Table (library).
+
 ### 2026-11-21 03:30, Pin Table dialog and round 45 corrections (scopes symbol-editor, sch-edit), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate at `80198b35` (before the merge), debug profile, 51 GB free, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,146 test results over all packages). Tag `ok/schematic` set on `80198b35`. Merged `dev` `96ccdcf6` after it (`a64b5600`, no conflict); the merged head is not gated yet.

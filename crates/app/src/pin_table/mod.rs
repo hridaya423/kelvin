@@ -6,7 +6,7 @@ mod view;
 use std::collections::HashSet;
 
 use kelvin_engine::core::Call;
-use kelvin_engine::sch::pin_numbers::PinNumbers;
+use kelvin_engine::sch::pin_numbers::{PinNumbers, compare};
 use rune::{TextEdit, Tx};
 use rune_kit::Kit;
 use serde_json::{Value, json};
@@ -134,6 +134,18 @@ impl PinTable {
             }
         }
         numbers
+    }
+
+    pub fn is_duplicate(&self, at: usize) -> bool {
+        let number = &self.rows[at].cells[NUMBER];
+        !number.is_empty() && self.rows.iter().enumerate().any(|(other, draft)| other != at && compare(&draft.cells[NUMBER], number) == 0)
+    }
+
+    pub fn length_unit(&self) -> &'static str {
+        match self.display {
+            Units::Mm => "mm",
+            Units::Mil => "mil",
+        }
     }
 
     pub fn changed(&self) -> bool {

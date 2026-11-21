@@ -235,6 +235,8 @@ pub enum Action {
     IncrementAnnotations,
     AssignNetclass,
     SymbolPinTable,
+    EditSymbolLibraryLinks,
+    GroupProperties,
     SymbolExportView,
     FindAndReplace,
     FindNext,
@@ -641,6 +643,8 @@ const ROWS: &[Row] = &[
     Row(Action::UpdateSymbols, "eeschema.InteractiveEdit.updateSymbols", "", "Tools", Scope::Schematic, ""),
     Row(Action::ChangeSymbols, "eeschema.InteractiveEdit.changeSymbols", "", "Tools", Scope::Schematic, ""),
     Row(Action::IncrementAnnotations, "eeschema.EditorControl.incrementAnnotations", "", "Tools", Scope::Schematic, ""),
+    Row(Action::GroupProperties, "common.Groups.groupProperties", "Group Properties...", "Edit", Scope::Board, ""),
+    Row(Action::EditSymbolLibraryLinks, "eeschema.EditorControl.editSymbolLibraryLinks", "", "Tools", Scope::Schematic, ""),
     Row(Action::AssignNetclass, "eeschema.InteractiveEdit.assignNetclass", "", "Edit", Scope::Schematic, ""),
     Row(Action::FindAndReplace, "common.Interactive.findAndReplace", "", "Edit", Scope::Schematic, "mod+alt+f"),
     Row(Action::ReplaceAndFindNext, "common.Interactive.replaceAndFindNext", "", "Edit", Scope::Schematic, ""),
@@ -976,8 +980,11 @@ mod tests {
     #[test]
     fn every_kicad_row_names_a_kicad_action() {
         for Row(_, id, label, ..) in ROWS {
-            let named = find_action(id).is_some_and(|a| !a.get_friendly_name().is_empty());
-            assert!(if id.starts_with("kelvin.") { !label.is_empty() } else { named && label.is_empty() }, "{id}");
+            let kelvin = id.starts_with("kelvin.");
+            let action = find_action(id);
+            let named = action.is_some_and(|a| !a.get_friendly_name().is_empty());
+            assert!(kelvin || action.is_some(), "{id}");
+            assert!(if kelvin || !named { !label.is_empty() } else { label.is_empty() }, "{id}");
         }
         Keymap::new(Preset::KiCad);
     }

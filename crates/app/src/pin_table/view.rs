@@ -5,12 +5,12 @@ use std::borrow::Cow;
 use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text, text_input};
 use rune_kit::{Button, ButtonVariant, Checkbox};
 
-use super::{COLUMNS, Filter, Kind, PinTable, cell_key, row_key, table};
+use super::{COLUMNS, Filter, Kind, NUMBER, PinTable, cell_key, row_key, table};
 use crate::shell::State;
 use crate::shell::chrome::caps;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const WIDTH: f32 = 1240.0;
+const WIDTH: f32 = 1320.0;
 const HEIGHT: f32 = 680.0;
 const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
@@ -24,9 +24,9 @@ const WIDTHS: [Option<f32>; 13] = [
     Some(112.0),
     Some(128.0),
     Some(84.0),
-    Some(108.0),
+    Some(132.0),
+    Some(120.0),
     Some(96.0),
-    Some(76.0),
     Some(76.0),
     Some(76.0),
     Some(64.0),
@@ -105,7 +105,8 @@ fn cell(t: &PinTable, shown_row: usize, at: usize, column: usize, c: &Colors) ->
     let shown = t.shown_text(column, &draft.cells[column]);
     let changed = draft.id.is_some() && draft.cells[column] != draft.original[column];
     let active = t.active == (shown_row, column);
-    let ink = if changed || draft.id.is_none() { c.accent } else { c.ink };
+    let duplicate = column == NUMBER && t.is_duplicate(at);
+    let ink = if duplicate { c.error } else if changed || draft.id.is_none() { c.accent } else { c.ink };
     let face = if matches!(spec.kind, Kind::Text | Kind::Length) { ty::FIGURE } else { ty::LABEL };
     let body = text(shown.clone()).font(face).color(ink).truncate().help_when_truncated(shown.clone());
     let flips = !matches!(spec.kind, Kind::Text | Kind::Length);
@@ -132,7 +133,8 @@ fn grid_row(s: &State, shown_row: usize) -> El {
     let c = &s.theme.c;
     let Some(t) = s.pin_table.as_ref() else { return el() };
     let Some(&at) = t.shown().get(shown_row) else { return el() };
-    row().h(ROW_H).items_center().px(8.0).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children((0..COLUMNS.len()).map(|column| cell(t, shown_row, at, column, c)))
+    let wash = if t.is_duplicate(at) { c.error.alpha(0.12) } else { rune::Color::TRANSPARENT };
+    row().h(ROW_H).items_center().px(8.0).fill(wash).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children((0..COLUMNS.len()).map(|column| cell(t, shown_row, at, column, c)))
 }
 
 fn grid_key(s: &State, shown_row: usize) -> Cow<'_, str> {
@@ -142,8 +144,11 @@ fn grid_key(s: &State, shown_row: usize) -> Cow<'_, str> {
     }
 }
 
-fn header(c: &Colors) -> El {
-    let heads = COLUMNS.iter().enumerate().map(|(at, column)| sized(row().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text(column.label).font(ty::LABEL_STRONG).color(c.ink).truncate()), at));
+fn header(t: &PinTable, c: &Colors) -> El {
+    let heads = COLUMNS.iter().enumerate().map(|(at, column)| {
+        let title = if column.kind == Kind::Length { format!("{} ({})", column.label, t.length_unit()) } else { column.label.to_owned() };
+        sized(row().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink).truncate()), at)
+    });
     row().h(GRID_HEAD_H).px(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.edge).children(heads)
 }
 
@@ -158,7 +163,7 @@ fn grid(t: &PinTable, c: &Colors) -> El {
         return col().grow(1.0).center().gap(4.0).child(text(title).font(ty::BODY_STRONG).color(c.ink)).child(text(hint).font(ty::LABEL).color(c.ink_muted));
     }
     let rows = col().key("pins-rows").growth(GrowthSpec::default()).virtual_rows(count, ROW_H, grid_key, grid_row);
-    col().grow(1.0).min_h(0.0).child(header(c)).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+    col().grow(1.0).min_h(0.0).child(header(t, c)).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
 }
 
 fn summary(t: &PinTable, c: &Colors) -> El {

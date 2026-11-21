@@ -817,19 +817,19 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     let custom = cursors(&s);
     s.preferences_toggle(0, 14);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
-    s.preferences_page(4);
-    s.preferences_toggle(4, 4);
-    s.preferences_pick(4, 1, 2);
-    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("200");
-    s.preferences_edited(4, 15);
-    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("wide");
-    s.preferences_edited(4, 15);
+    s.preferences_page(5);
+    s.preferences_toggle(5, 4);
+    s.preferences_pick(5, 1, 2);
+    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("200");
+    s.preferences_edited(5, 15);
+    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("wide");
+    s.preferences_edited(5, 15);
     let note = s.preferences.as_ref().unwrap().invalid_message();
     assert!(note.contains("Schematic Editor: Editing Options"), "the note names the page: {note}");
     s.preferences_ok();
     assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
-    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("200");
-    s.preferences_edited(4, 15);
+    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("200");
+    s.preferences_edited(5, 15);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
@@ -841,12 +841,12 @@ fn symbol_editor_preferences_reach_the_session_on_ok() {
     let mut s = State::blank();
     let (hidden, types, length) = (s.ui.symbol_editor.show_hidden_lib_pins, s.ui.symbol_editor.show_pin_electrical_type, s.ui.symbol_editor.defaults_pin_length);
     s.open_preferences();
-    s.preferences_page(5);
-    s.preferences_toggle(5, 1);
-    s.preferences_toggle(5, 3);
-    s.preferences_page(6);
-    s.preferences.as_mut().unwrap().edits[6][3] = rune::TextEdit::new("150");
-    s.preferences_edited(6, 3);
+    s.preferences_page(2);
+    s.preferences_toggle(2, 1);
+    s.preferences_toggle(2, 3);
+    s.preferences_page(3);
+    s.preferences.as_mut().unwrap().edits[3][3] = rune::TextEdit::new("150");
+    s.preferences_edited(3, 3);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     let settings = &s.ui.symbol_editor;
@@ -1458,6 +1458,31 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
     assert!(!edited.stroke_external && !edited.stroke_header_separator);
     assert_eq!(edited.border_stroke.width, -1);
     assert!(edited.stroke_rows, "the separators stay on");
+}
+
+#[test]
+fn group_properties_list_the_members_and_set_the_name_link_and_lock() {
+    let Some(mut s) = board() else { return };
+    let mut ids = Vec::new();
+    for y in [90_000_000, 95_000_000] {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [100_000_000, y], "end": [105_000_000, y], "width": 250_000 }) });
+        ids.extend(std::mem::take(&mut s.last_added));
+    }
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: json!({ "ids": ids }) });
+    let member = s.engine.as_ref().unwrap().design().pcb().groups[0].members[0];
+    s.set_selection(std::iter::once(member).collect());
+    s.run(Action::GroupProperties);
+    let form = s.palette.form.as_mut().expect("the dialog opens on the selected group");
+    assert_eq!(form.dialog.map(|d| d.title), Some("Group Properties"));
+    assert_eq!(form.messages.len(), 2, "the two members are listed");
+    form.fill("name", "Power");
+    form.fill("library_link", "Blocks:Regulator");
+    toggle(&mut s, "locked", true);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let edited = s.engine.as_ref().unwrap().design().pcb().groups[0].clone();
+    assert_eq!((edited.name.as_str(), edited.lib_id.as_deref(), edited.locked, edited.members.len()), ("Power", Some("Blocks:Regulator"), true, 2));
 }
 
 #[test]

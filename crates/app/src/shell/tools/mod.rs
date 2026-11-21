@@ -102,6 +102,7 @@ pub struct Tools {
     via_nets: Option<via_net_card::ViaNets>,
     pub select: select::Select,
     router_mode: route::Mode,
+    tuning: Option<Box<serde_json::Value>>,
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
 }
@@ -267,6 +268,11 @@ pub fn start_move(s: &mut State) {
         s.tools.select.cancel();
         edit::start(s, point, false);
     }
+}
+
+pub fn start_move_at_origin(s: &mut State) {
+    start_move(s);
+    edit::carry_by_origin(s);
 }
 
 pub fn start_symbol_draw(s: &mut State, kind: SymbolDrawKind) {
@@ -497,12 +503,28 @@ pub fn editable_pad(s: &State) -> Option<Kiid> {
     pad_tool::editable_pad(s)
 }
 
+pub fn pair_dimensions_scene(s: &mut State) {
+    route::pair_dimensions_scene(s);
+}
+
 pub fn route_settings_scene(s: &mut State, mode: &str) {
     route::settings_scene(s, mode);
 }
 
-pub fn route_settings_settled(s: &mut State, settings: serde_json::Value) {
-    route::settings_settled(s, settings);
+pub fn tuning_settings_settled(s: &mut State, settings: serde_json::Value) {
+    meander::settings_settled(s, settings);
+}
+
+pub fn tuning_settings_scene(s: &mut State) {
+    meander::settings_scene(s);
+}
+
+pub fn tuning_tool(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Meander(_)))
+}
+
+pub fn route_settings_settled(s: &mut State, command: &str, settings: serde_json::Value) {
+    route::settings_settled(s, command, settings);
 }
 
 pub fn route_action(s: &mut State, a: Action) -> bool {

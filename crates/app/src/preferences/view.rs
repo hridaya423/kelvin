@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp: the page list and the page of Preferences in Kelvin's look.
 
 use kelvin_engine::settings::color4d::Color4d;
-use rune::{Align, Color, Cursor, El, Key, ScrollSpec, Side, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, Key, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, TextInput};
 
 use super::pages::{PAGES, Row};
@@ -9,6 +9,7 @@ use super::{Preferences, TITLE, edit_of, filter_of};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
 use crate::shell::inspector::color::{self, Host};
+use crate::shell::palette::form::chip;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 980.0;
@@ -61,21 +62,7 @@ fn labelled(c: &Colors, label: &'static str, control: El) -> El {
 }
 
 fn option(c: &Colors, (page, index): (usize, usize), value: i64, label: &'static str, on: bool) -> El {
-    row().key(format!("preferences-{page}-{index}-{value}"))
-        .h(OPTION_H)
-        .px(10.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
-        .hover(c.hover)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .role("radio")
-        .checked(on)
-        .label(label)
-        .motion(motion::FAST)
-        .child(text(label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
-        .on_press(move |s: &mut State| s.preferences_pick(page, index, value))
+    chip(format!("preferences-{page}-{index}-{value}"), label.to_owned(), on, c).on_press(move |s: &mut State| s.preferences_pick(page, index, value))
 }
 
 fn field(p: &Preferences, (page, index): (usize, usize), unit: &'static str, width: f32, c: &Colors) -> El {
@@ -105,7 +92,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::Pick(label, path, options) => {
             let now = p.number_of(file, path);
-            labelled(c, label, col().gap(2.0).children(options.iter().map(|(value, name)| option(c, at, *value, name, *value == now)))).pb(8.0)
+            labelled(c, label, row().role("radiogroup").label(*label).flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(options.iter().map(|(value, name)| option(c, at, *value, name, *value == now)))).pb(8.0)
         }
         Row::Number { label, unit, .. } => labelled(c, label, field(p, at, unit, FIELD_W, c)),
         Row::Text(label, _) => labelled(c, label, field(p, at, "", TEXT_W, c)),
@@ -130,9 +117,9 @@ fn swatch_key((page, index): (usize, usize)) -> String {
 
 pub fn picker_overlay(s: &State) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
-    let Host::Preference(page, row) = picker.host else { return None };
+    let Host::Preference(..) = picker.host else { return None };
     s.preferences.as_ref()?;
-    Some(color::view(picker, &s.theme.c).anchored_fit(swatch_key((page, row)), Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
+    Some(el().key("preferences-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme.c)))
 }
 
 fn found(p: &Preferences, c: &Colors, hits: &[(usize, usize)]) -> Vec<El> {

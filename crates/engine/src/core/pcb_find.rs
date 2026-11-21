@@ -123,3 +123,28 @@ fn find(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.output(json!({ "hits": hits }));
     Ok(())
 }
+
+pub(super) const FIND_FOOTPRINT: CommandDef = CommandDef {
+    name: "board.find_footprint",
+    title: "Find footprint",
+    description: "Finds a footprint by its reference designator, ignoring case and the spaces around it, as KiCad's Get and \
+                  Move Footprint dialog does. The output gives the id and the reference of the footprint. A reference that \
+                  no footprint has is refused. The board does not change.",
+    args: &[ArgDef::new("reference", ArgKind::Text, "The reference designator, such as R1.").required()],
+    kicad_actions: &["pcbnew.InteractiveEdit.FindMove"],
+    run: find_footprint,
+};
+
+fn find_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let wanted = args.text("reference").trim().to_lowercase();
+    let footprint = commit
+        .design()
+        .pcb()
+        .footprints
+        .iter()
+        .find(|footprint| !wanted.is_empty() && footprint.reference().to_lowercase() == wanted)
+        .ok_or_else(|| CommandError::argument("reference", format!("the board has no footprint {:?}", args.text("reference").trim())))?;
+    let found = json!({ "id": footprint.uuid.to_string(), "reference": footprint.reference() });
+    commit.output(found);
+    Ok(())
+}

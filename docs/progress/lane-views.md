@@ -118,6 +118,11 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-21 03:10, "Round 46: chips, picker inside the dialog, hover and selected scenes", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`.
+  Merged `dev` `02e6b790`. `Material properties` and `Anti-aliasing` now use the chip row of the other forms (`chip` in `shell/palette/form.rs`, wrapped row with `grow` and `min_w(0)` so long labels wrap). The colour picker is a centred modal scrim inside the Preferences dialog (`picker_overlay`), so it no longer covers `Cancel`.
+  New scenes in `crates/app/src/shell/mod.rs`: `3d-hover-model` (a model under the pointer, with its readout) and `3d-selected-model` (a model selected by click, pointer moved away, readout cleared). Both need a project argument, for example `kelvin-app D:/kelvin/ref/kicad/demos/pic_programmer/pic_programmer.kicad_pro --scene 3d-hover-model --snap OUT.png --size 1280x800 --at 40`. They use the scene-only hook `scene_aim` (`viewer3d/mod.rs`), which scans a 40 x 30 grid of pointer positions for the first footprint hit.
+  Snapshots judged by eye in `D:/kelvin/snaps/prefs-3d/`: `3d-hover-model.png`, `3d-selected-model.png`, `preferences-3d-general.png`, `preferences-3d-opengl.png`, `preferences-3d-swatch.png`, `preferences-mouse.png`.
+  Loop: `cargo te` 1,742 passed; `cargo test -p kelvin-app` 242 passed; `cargo ti` and `cargo to ""` passed; `cargo xtask comments` 0; reference folder clean.
 - 2026-11-21 02:00, "Export Image and Copy 3D image", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`.
   Export Image writes the 3D view as PNG or JPEG through the save dialog; Copy puts the image on the clipboard. Loop:
   `cargo test -p kelvin-app` 233 passed; `cargo to` all passed (render, cli); `cargo xtask comments` 0; reference folder clean.

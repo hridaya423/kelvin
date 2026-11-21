@@ -10,7 +10,8 @@ use kelvin_api::server::ApiServer;
 use kelvin_engine::core::Engine;
 use kelvin_engine::kiid::Kiid;
 
-use super::{error, ok, request, with_server, Tally};
+use super::common_script::pcb_document;
+use super::{error, ok, request, with_server, Snapshot, Tally};
 
 const SIZE_LIMIT: u64 = 1_500_000;
 const BOARD_TYPE_URL: &str = "type.googleapis.com/kiapi.board.types.Track";
@@ -40,11 +41,19 @@ fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Option<
         let got = client.request(&bytes).unwrap_or_else(|e| panic!("{name}: {label}: {e}"));
         tally.response(name, label, &got, &expected);
     };
-    let file = path.file_name().map_or(String::new(), |file| file.to_string_lossy().into_owned());
-    let document = ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypeSchematic as i32, project: None, identifier: Some(ct::document_specifier::Identifier::BoardFilename(file.clone())) };
-    let pcb = ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypePcb as i32, project: None, identifier: Some(ct::document_specifier::Identifier::BoardFilename(file)) };
+    let with_board = with_server(shared, |api| api.engine.design().board.is_some());
+    let file_name = path.file_name().map_or(String::new(), |file| file.to_string_lossy().into_owned());
+    let document = ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypeSchematic as i32, project: None, identifier: Some(ct::document_specifier::Identifier::BoardFilename(file_name.clone())) };
+    let pcb = ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypePcb as i32, project: None, identifier: Some(ct::document_specifier::Identifier::BoardFilename(file_name.clone())) };
     let header = |container: Option<&str>| Some(ct::ItemHeader { document: Some(document.clone()), container: container.map(|value| ct::Kiid { value: value.to_string() }), field_mask: None });
     let unhandled = |kind: &str| error(token, ApiStatusCode::AsUnhandled, &format!("no handler available for request of type kiapi.common.commands.{kind}"));
+    let for_pcb_document = |kind: &str| {
+        if with_board {
+            error(token, ApiStatusCode::AsBadRequest, &format!("the requested document {file_name} is not open"))
+        } else {
+            unhandled(kind)
+        }
+    };
     let first_item = with_server(shared, |api| {
         let schematic = api.engine.design().schematic.as_ref().expect("a schematic");
         schematic.top_levels.first().and_then(|top| schematic.screens[top.screen].screen.items.first().map(|item| item.uuid()))
@@ -58,7 +67,19 @@ fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Option<
         request(token, &cmd::GetOpenDocuments { r#type: ct::DocumentType::DoctypeSchematic as i32 }),
         ok(token, &cmd::GetOpenDocumentsResponse { documents: vec![document.clone()] }),
     );
-    send("GetOpenDocuments (pcb)", request(token, &cmd::GetOpenDocuments { r#type: ct::DocumentType::DoctypePcb as i32 }), unhandled("GetOpenDocuments"));
+    let board_document = with_board.then(|| with_server(shared, |api| {
+        let snapshot = Snapshot::of(&api.engine);
+        let directory = format!("{}{}", snapshot.dir.display(), std::path::MAIN_SEPARATOR);
+        ct::DocumentSpecifier { project: Some(ct::ProjectSpecifier { name: snapshot.project_name.clone(), path: directory }), ..pcb_document(&snapshot) }
+    }));
+    send(
+        "GetOpenDocuments (pcb)",
+        request(token, &cmd::GetOpenDocuments { r#type: ct::DocumentType::DoctypePcb as i32 }),
+        match board_document {
+            Some(document) => ok(token, &cmd::GetOpenDocumentsResponse { documents: vec![document] }),
+            None => unhandled("GetOpenDocuments"),
+        },
+    );
 
     for (label, kind) in [("CreateItems", true), ("UpdateItems", false)] {
         let build = |header: Option<ct::ItemHeader>, items: Vec<prost_types::Any>| {
@@ -90,13 +111,13 @@ fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Option<
             }
         };
         send(&format!("{label} (no header)"), build(None, vec![track.clone()]), unhandled(label));
-        send(&format!("{label} (a pcb document)"), build(Some(ct::ItemHeader { document: Some(pcb.clone()), container: None, field_mask: None }), vec![track.clone()]), unhandled(label));
+        send(&format!("{label} (a pcb document)"), build(Some(ct::ItemHeader { document: Some(pcb.clone()), container: None, field_mask: None }), vec![track.clone()]), for_pcb_document(label));
         send(
             &format!("{label} (no container)"),
             build(header(None), vec![track.clone(), stranger.clone()]),
             answer(vec![
                 result(cmd::ItemStatusCode::IscInvalidType, "Tried to create an item in a null container", &track),
-                result(cmd::ItemStatusCode::IscInvalidType, "Tried to create an item in a null container", &stranger),
+                result(cmd::ItemStatusCode::IscInvalidType, &format!("Could not decode a valid type from {}", stranger.type_url), &stranger),
             ]),
         );
         let missing = "6f1d7a22-35f4-4c1a-a0e5-8b1d7a3c9e10";
@@ -140,6 +161,6 @@ fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Option<
     let hit = |header: Option<ct::ItemHeader>| request(token, &cmd::HitTest { header, id: Some(ct::Kiid { value: ids[0].to_string() }), position: None, tolerance: 0 });
     send("HitTest (no header)", hit(None), unhandled("HitTest"));
     send("HitTest", hit(header(None)), error(token, ApiStatusCode::AsBadRequest, "the requested item ID is not present in the given document"));
-    send("BeginCommit (a pcb document)", request(token, &cmd::BeginCommit { header: Some(ct::ItemHeader { document: Some(pcb.clone()), container: None, field_mask: None }) }), unhandled("BeginCommit"));
-    send("EndCommit (a pcb document)", request(token, &cmd::EndCommit { header: Some(ct::ItemHeader { document: Some(pcb), container: None, field_mask: None }), id: None, action: 0, message: String::new() }), unhandled("EndCommit"));
+    send("BeginCommit (a pcb document)", request(token, &cmd::BeginCommit { header: Some(ct::ItemHeader { document: Some(pcb.clone()), container: None, field_mask: None }) }), for_pcb_document("BeginCommit"));
+    send("EndCommit (a pcb document)", request(token, &cmd::EndCommit { header: Some(ct::ItemHeader { document: Some(pcb), container: None, field_mask: None }), id: None, action: 0, message: String::new() }), for_pcb_document("EndCommit"));
 }

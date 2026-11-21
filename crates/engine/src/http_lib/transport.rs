@@ -202,19 +202,23 @@ pub fn get(url: &str, token: &str) -> Result<(u16, String), String> {
 }
 
 pub fn get_bytes(url: &str, request_headers: &[(String, String)]) -> Result<(u16, Vec<u8>), String> {
-    request(url, request_headers, None)
+    request(url, request_headers, None, true).map(|(status, _, body)| (status, body))
 }
 
 pub fn post_bytes(url: &str, request_headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), String> {
-    request(url, request_headers, Some(body))
+    request(url, request_headers, Some(body), true).map(|(status, _, body)| (status, body))
 }
 
-fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>) -> Result<(u16, Vec<u8>), String> {
+pub fn get_with_headers(url: &str, request_headers: &[(String, String)], follow_redirects: bool) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+    request(url, request_headers, None, follow_redirects)
+}
+
+fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     let mut current = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let parsed = Url::parse(&current)?;
         let (status, headers, body) = fetch(&parsed, request_headers, post)?;
-        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+        if follow_redirects && matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some((_, location)) = headers.iter().find(|(name, _)| name == "location") {
                 current = parsed.resolve(location);
                 if matches!(status, 301 | 302 | 303) {
@@ -223,7 +227,7 @@ fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u
                 continue;
             }
         }
-        return Ok((status, body));
+        return Ok((status, headers, body));
     }
     Err("Maximum (30) redirects followed".to_string())
 }

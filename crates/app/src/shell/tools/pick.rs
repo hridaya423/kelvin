@@ -1,0 +1,82 @@
+// Port of KiCad 10.0.8 common/tool/picker_tool.cpp (PICKER_TOOL::Main: one click returns a point, snapped to the grid, or the item under the pointer) as the Select Point and Select Item buttons of pcbnew/dialogs/dialog_create_array.cpp and pcbnew/dialogs/dialog_position_relative.cpp: the dialog waits while the tool runs and takes the point or the position of the item.
+
+use kelvin_engine::geom::V2;
+use rune::{Drag, Mods, Phase};
+use serde_json::json;
+
+use super::grid::{self, Snapper};
+use super::select::{self, ACCURACY_PIXELS, Modifiers};
+use super::{Active, editor, per_point, world};
+use crate::shell::State;
+use crate::shell::palette::form::{self, Form};
+
+pub struct Pick {
+    form: Box<Form>,
+    item: bool,
+    x: &'static str,
+    y: &'static str,
+    then: Option<(&'static str, &'static str)>,
+}
+
+pub fn start(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
+    if !super::editing(s) || s.tools.active.is_some() {
+        return;
+    }
+    let Some(form) = s.palette.form.take() else { return };
+    s.tools.select.cancel();
+    s.tools.active = Some(Active::Pick(Box::new(Pick { form: Box::new(form), item, x, y, then })));
+}
+
+pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
+    if matches!(d.phase, Phase::Up) && !d.cancelled() && d.dx.hypot(d.dy) <= select::DRAG_SLOP {
+        click(s, [d.x, d.y], mods);
+    }
+}
+
+pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
+    let Some(Active::Pick(pick)) = &s.tools.active else { return };
+    let at = world(s, point);
+    let found = if pick.item { item_position(s, at) } else { Some(snapped(s, at, mods)) };
+    if found.is_some() {
+        finish(s, found);
+    }
+}
+
+pub fn cancel(s: &mut State) {
+    finish(s, None);
+}
+
+pub fn hint(pick: &Pick) -> &'static str {
+    if pick.item { "Select Item · click an item to use its position · Esc returns to the dialog" } else { "Select Point · click a point · Esc returns to the dialog" }
+}
+
+pub fn pointer_snapped(s: &State) -> Option<V2> {
+    let point = s.ui.pointer?;
+    Some(snapped(s, world(s, point), Mods::default()))
+}
+
+fn snapped(s: &State, at: V2, mods: Mods) -> V2 {
+    grid::best_snap(s, at, mods, &mut Snapper::default(), &|_| true).0
+}
+
+fn item_position(s: &State, at: V2) -> Option<V2> {
+    let picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), Modifiers::default());
+    let id = picked.kept.first()?.id;
+    let reply = s.engine.as_ref()?.query("item.properties", &json!({ "id": id.to_string() })).ok()?;
+    let value = |name: &str| reply["properties"].as_array()?.iter().find(|p| p["name"] == name)?["value"].as_f64();
+    Some(V2::new(value("Position X")?.round() as i32, value("Position Y")?.round() as i32))
+}
+
+fn finish(s: &mut State, at: Option<V2>) {
+    let Some(Active::Pick(pick)) = s.tools.active.take() else { return };
+    let Pick { mut form, x, y, then, .. } = *pick;
+    if let Some(at) = at {
+        form.fill_length(x, i64::from(at.x));
+        form.fill_length(y, i64::from(at.y));
+        if let Some((field, value)) = then {
+            form.choose(field, value);
+        }
+    }
+    s.palette.form = Some(*form);
+    form::check(s);
+}

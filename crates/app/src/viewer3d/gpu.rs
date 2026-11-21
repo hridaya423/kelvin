@@ -30,11 +30,11 @@ impl Viewer3dGpu {
         let viewer = &mut f.rt.state.viewer3d;
         let Some(built) = &viewer.built else { return };
         if self.gpu.as_ref().is_none_or(|gpu| gpu.key != key) {
-            self.gpu = Some(Gpu { key, canvas: Canvas3d::new(device, queue), generation: 0 });
+            self.gpu = Some(Gpu { key, canvas: Canvas3d::new(device), generation: 0 });
         }
         let gpu = self.gpu.as_mut().expect("made above");
         if gpu.generation != viewer.generation {
-            gpu.canvas.upload(device, queue, &built.lists);
+            gpu.canvas.reset_scene();
             gpu.generation = viewer.generation;
         }
         let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
@@ -49,7 +49,7 @@ impl Viewer3dGpu {
             }
         }
         let highlighted = viewer.highlighted_footprints(built, &f.rt.state.selected);
-        gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &viewer.camera, &viewer.gizmo, &highlighted, size);
+        gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &viewer.camera, &viewer.gizmo, &highlighted, size, viewer.mouse_is_moving);
     }
 
     pub fn composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, site: &EffectSite<'_>) -> bool {

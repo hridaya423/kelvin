@@ -18,6 +18,19 @@ pub(in crate::shell) fn editor() -> Option<State> {
 }
 
 #[test]
+fn hidden_pins_and_fields_leave_the_drawing_when_their_toggles_turn_off() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("74xx:74LS280".into(), true);
+    let drawn = |s: &crate::shell::State| s.canvases[crate::shell::SYMBOL].scene.primitive_count();
+    let shown = drawn(&s);
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
+    let without_pins = drawn(&s);
+    assert!(without_pins < shown, "the hidden pin 3 is not drawn when hidden pins are off");
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
+    assert!(drawn(&s) < without_pins, "the hidden fields are not drawn when hidden fields are off");
+}
+
+#[test]
 fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
     let Some(mut s) = editor() else { return };
     assert_eq!(s.ui.view, View::Symbol);
@@ -35,6 +48,17 @@ fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
     assert!(s.canvases[crate::shell::SYMBOL].scene.primitive_count() < with_types, "the electrical types are not drawn when they are off");
     s.run(crate::shell::keymap::Action::SymbolShowElectricalTypes);
     assert_eq!(s.canvases[crate::shell::SYMBOL].scene.primitive_count(), with_types);
+    let hidden_pins = s.ui.symbol_editor.show_hidden_lib_pins;
+    let before = s.canvases[crate::shell::SYMBOL].scene.primitive_count();
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
+    assert_eq!(s.ui.symbol_editor.show_hidden_lib_pins, !hidden_pins);
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
+    assert_eq!(s.canvases[crate::shell::SYMBOL].scene.primitive_count(), before);
+    let hidden_fields = s.ui.symbol_editor.show_hidden_lib_fields;
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
+    assert_eq!(s.ui.symbol_editor.show_hidden_lib_fields, !hidden_fields);
+    s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
+    assert_eq!(s.ui.symbol_editor.show_hidden_lib_fields, hidden_fields);
     s.run(crate::shell::keymap::Action::SymbolShowPinNumbers);
     assert!(s.symbol_editor.pin_numbers_forced);
     let synced = s.synced_pins_on();
@@ -210,4 +234,64 @@ fn a_pin_number_that_two_rows_share_marks_both_rows_in_the_pin_table() {
     let marked: Vec<usize> = (0..8).filter(|at| t.is_duplicate(*at)).collect();
     assert_eq!(marked, vec![0, 1]);
     assert_eq!(t.length_unit(), "mm");
+}
+
+#[test]
+fn the_library_fields_table_edits_cells_adds_a_field_and_one_undo_takes_all_of_it_back() {
+    use crate::lib_fields::{Step, table};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    s.run(crate::shell::keymap::Action::SymbolLibraryFieldsTable);
+    table(&mut s).filter = TextEdit::new("LM358");
+    s.lib_fields_filter();
+    let t = table(&mut s);
+    assert_eq!((t.shown_rows.len(), t.scope), (1, crate::lib_fields::Scope::Whole));
+    let column = |t: &crate::lib_fields::LibFields, name: &str| t.columns.iter().position(|column| column.name == name).unwrap();
+    let (keywords, exclude) = (column(t, "Keywords"), column(t, "${EXCLUDE_FROM_BOM}"));
+    let mut tx = rune::Tx::default();
+    s.lib_fields_begin(0, keywords, Some("dual amplifier"), &mut tx);
+    s.lib_fields_commit(Step::Stay, &mut tx);
+    s.lib_fields_begin(0, exclude, None, &mut tx);
+    table(&mut s).new_field = TextEdit::new("Manufacturer");
+    s.lib_fields_add(&mut tx);
+    let t = table(&mut s);
+    assert!(t.dirty());
+    t.new_field = TextEdit::new("manufacturer");
+    s.lib_fields_add(&mut tx);
+    assert_eq!(table(&mut s).new_error.as_deref(), Some("Field name 'manufacturer' already in use."));
+    let maker = column(table(&mut s), "Manufacturer");
+    s.lib_fields_begin(0, maker, Some("Texas Instruments"), &mut tx);
+    s.lib_fields_commit(Step::Stay, &mut tx);
+    s.lib_fields_ok();
+    assert!(s.lib_fields.is_none());
+    let row = |s: &State| {
+        let answer = s.engine.as_ref().unwrap().query("symbol_library.fields_table", &serde_json::json!({ "library": "Amplifier_Operational", "related_to": "LM358" })).unwrap();
+        answer["rows"].as_array().unwrap().iter().find(|row| row["symbol"] == "LM358").unwrap()["values"].clone()
+    };
+    let after = row(&s);
+    assert_eq!((after["Keywords"].as_str(), after["${EXCLUDE_FROM_BOM}"].as_str(), after["Manufacturer"].as_str()), (Some("dual amplifier"), Some("1"), Some("Texas Instruments")));
+    s.history_apply(false).unwrap();
+    let back = row(&s);
+    assert_eq!((back["Keywords"].as_str(), back["${EXCLUDE_FROM_BOM}"].as_str(), back.get("Manufacturer")), (Some("dual opamp"), Some("0"), None));
+}
+
+#[test]
+fn the_text_box_tool_opens_its_form_between_two_corners_and_the_anchor_tool_moves_the_anchor() {
+    use super::super::tools::{self, SymbolDrawKind};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    let first_pin_x = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.pin_table", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap()["pins"][0]["at"][0].as_i64().unwrap();
+    let before = first_pin_x(&s);
+    tools::symbol_draw_scene(&mut s, SymbolDrawKind::Anchor, &[(12700, 0)], (12700, 0));
+    let mut tx = rune::Tx::default();
+    tools::finish_symbol_draw(&mut s, &mut tx);
+    assert_eq!(first_pin_x(&s), before - 1_270_000);
+    s.history_apply(false).unwrap();
+    assert_eq!(first_pin_x(&s), before);
+    tools::symbol_draw_scene(&mut s, SymbolDrawKind::TextBox, &[(15240, -12700), (35560, 12700)], (35560, 12700));
+    tools::finish_symbol_draw(&mut s, &mut tx);
+    let form = s.palette.form.as_ref().expect("the text box form opens");
+    assert_eq!(form.name, "lib_text_box.add");
+    let values = form.values();
+    assert_eq!((values["start"].clone(), values["end"].clone()), (serde_json::json!([1_524_000, -1_270_000]), serde_json::json!([3_556_000, 1_270_000])));
 }

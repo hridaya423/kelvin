@@ -260,6 +260,8 @@ impl ParamValue for LayerPresets3d {
         for preset in presets {
             let Some(name) = preset.get("name") else { continue };
             let mut p = LayerPreset3d::new(name.as_str().unwrap_or_default());
+            // Forced by kicad-cli 10.0.8: a preset that 3d_viewer.json lists renders only the colours that the file names.
+            p.colors.clear();
             if let Some(layers) = preset.get("layers").and_then(Value::as_array) {
                 p.layers = LayerFlags::new();
                 for layer in layers.iter().filter_map(Value::as_str) {

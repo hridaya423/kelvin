@@ -86,6 +86,9 @@ pub struct Route {
     original_layer: Option<LayerId>,
     preview: Preview,
     corner_mode: String,
+    drag_footprints: Vec<Kiid>,
+    drag_origin: V2,
+    pub(super) shades: Vec<Vec<V2>>,
 }
 
 impl Route {
@@ -294,6 +297,11 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
             (Some(at), Some(layer)) => {
                 let items: Vec<String> = ids.iter().map(Kiid::to_string).collect();
                 let mode = s.tools.router_mode.name();
+                let footprints = if only_footprints(s, &ids) { ids.clone() } else { Vec::new() };
+                if let Some(r) = route(s) {
+                    r.drag_footprints = footprints;
+                    r.drag_origin = at;
+                }
                 step(s, "route.drag", json!({ "at": self::at(s, at), "items": items, "layer": layer, "free_angle": free_angle, "mode": mode }))
             }
             _ => false,
@@ -743,8 +751,20 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     r.moved = r.dragging;
     if r.routing {
         step(s, "route.move", json!({ "at": at(s, cursor) }));
+        refresh_shades(s, cursor);
     }
     true
+}
+
+fn refresh_shades(s: &mut State, cursor: V2) {
+    let Some(Active::Route(r)) = &s.tools.active else { return };
+    if !r.dragging || r.drag_footprints.is_empty() {
+        return;
+    }
+    let (from, to) = (editor(s).mirror(s, r.drag_origin), editor(s).mirror(s, cursor));
+    let shades = super::courtyard::shades(s, &r.drag_footprints, (i64::from(to.x) - i64::from(from.x), i64::from(to.y) - i64::from(from.y)), false);
+    let Some(Active::Route(r)) = &mut s.tools.active else { return };
+    r.shades = shades;
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -818,7 +838,7 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     let c = &s.theme.c;
     let scale = super::canvas(s).points_per_nm as f32;
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
-    let mut out = Vec::new();
+    let mut out = super::courtyard::overlay(s, &r.shades);
     if let Some((_, Some(anchor))) = r.cursor {
         out.push(grid::marker(s, anchor));
     }

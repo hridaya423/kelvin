@@ -29,6 +29,10 @@ pub mod plot;
 mod lib_write;
 pub mod netlist;
 pub mod pin_numbers;
+#[cfg(test)]
+mod clipboard_export_tests;
+#[cfg(test)]
+mod symbol_clipboard_export_tests;
 pub mod operating_point;
 pub mod refdes_tracker;
 mod read;

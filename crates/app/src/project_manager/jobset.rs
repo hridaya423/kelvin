@@ -110,6 +110,14 @@ pub(crate) fn add(s: &mut State, job_type: &'static str) {
     });
 }
 
+pub(crate) fn refresh_options(s: &mut State, index: usize) {
+    if let Some(editor) = s.manager.editor.as_mut() {
+        editor.selected = None;
+        editor.options.clear();
+    }
+    select(s, index);
+}
+
 pub(crate) fn select(s: &mut State, index: usize) {
     edit(s, |editor| {
         if editor.selected == Some(index) {
@@ -315,7 +323,8 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
     let count = editor.jobset.jobs.len();
     let jobs = editor.jobset.jobs.iter().enumerate().flat_map(|(i, entry)| {
         let selected = editor.selected == Some(i);
-        let options = selected.then(|| col().key("jobset-options").pl(40.0).pr(8.0).pb(8.0).gap(2.0).children(editor.options.iter().enumerate().map(|(k, field)| option_row(k, field, c))));
+        let render = (selected && entry.job_type == "pcb_render").then(|| row().h(space::CONTROL + 4.0).items_center().child(button("jobset-render-options", "Render options...", false, c).on_press(move |s: &mut State| s.render_job_open(i))));
+        let options = selected.then(|| col().key("jobset-options").pl(40.0).pr(8.0).pb(8.0).gap(2.0).children(render).children(editor.options.iter().enumerate().map(|(k, field)| option_row(k, field, c))));
         std::iter::once(job_row(i, entry, i + 1 == count, selected, c)).chain(options)
     });
     let empty = (count == 0).then(|| col().px(space::ROW_PAD).py(8.0).child(text("This jobset has no job. Press Add job to choose one.").font(ty::LABEL).color(c.ink_muted)));

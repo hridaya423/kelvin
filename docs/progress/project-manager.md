@@ -101,6 +101,13 @@ Decisions: downloads read `file://` URLs and paths only; `http(s)` reports an er
 - App (2026-11-21 09:50): `crates/app/src/remote_symbols/` holds the Remote Symbol Settings dialog (port of `dialog_remote_symbol_config.cpp`). Action `Action::ToggleRemoteSymbols` (`eeschema.RemoteSymbols.showPanel`, Schematic scope, View > Panels) opens it. Refresh Metadata runs on a worker thread; Sign Out deletes the stored tokens; Browse uses the folder dialog and keeps a path inside the project as `${KIPRJMOD}/...`. 6 tests (`cargo test -p kelvin-app remote_symbols`; refresh against a local server). Snapshots judged: `remote-symbols-1x.png`, `remote-symbols-empty-1x.png`, `remote-symbols-invalid-1x.png` (fault found and fixed: the prefix hint touched the radio buttons).
 - Open: the panel of `panel_remote_symbol.cpp` is a web view with an RPC channel to the provider page; Rune has no web view, so the panel, the interactive sign-in (`startInteractiveLogin`) and the token refresh before a request are not built. Placing an imported symbol in a schematic and registering libraries in the tables of a real frame are not built.
 
+### Render PCB Job Options (lane output, 2026-11-21)
+
+- `crates/app/src/render_job/` (`mod.rs` state and OK, `view.rs`, `scenes.rs`, `tests.rs`): port of `dialog_render_job.cpp`. The jobset editor shows "Render options..." on a selected `pcb_render` job (`project_manager/jobset.rs`); OK writes the typed job fields, sets the quality to job settings and rebuilds the option list (`jobset::refresh_options`).
+- Tests: `cargo test -p kelvin-app render_job`, 5 (defaults, every control written, clamp and number error, preset round trip, jobset text). App total 352 pass.
+- Snapshots judged: `render-job-1x.png`, `render-job-invalid-1x.png`. Faults found and fixed: the side control clipped at the dialog edge (now a list), the units of pivot and pan clipped, the background labels truncated.
+- Open: an unset size starts at 1920 by 1080 (KiCad: display size); the option dialogs of the other job types (copy files, execute command, and the rest) are generic text fields.
+
 ## Gates
 
 Slice 1 on the merged head `74fcc64` (dev-next merged at `74fcc64`):

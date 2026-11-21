@@ -255,6 +255,7 @@ pub struct State {
     pub image_converter_settings: crate::image_converter::Settings,
     pub pcm: Option<Box<crate::pcm_dialog::Pcm>>,
     pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
+    pub render_job: Option<Box<crate::render_job::RenderJob>>,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
     pub configure_paths: Option<Box<crate::configure_paths::ConfigurePaths>>,
@@ -424,6 +425,7 @@ impl State {
             image_converter_settings: crate::image_converter::Settings::default(),
             pcm: None,
             remote_symbols: None,
+            render_job: None,
             preferences: None,
             library_tables: None,
             configure_paths: None,
@@ -1313,7 +1315,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.render_job.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1542,6 +1544,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.image_converter.as_ref().map(|p| crate::image_converter::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pcm.as_ref().map(|p| crate::pcm_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.remote_symbols.as_ref().map(|p| crate::remote_symbols::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.render_job.as_ref().map(|p| crate::render_job::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
@@ -2561,6 +2564,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pcm-progress", crate::pcm_dialog::scenes::progress),
     ("pcm-progress-failed", crate::pcm_dialog::scenes::progress_failed),
     ("pcm-repositories", crate::pcm_dialog::scenes::repositories),
+    ("render-job", crate::render_job::scenes::open),
+    ("render-job-invalid", crate::render_job::scenes::invalid),
     ("remote-symbols", crate::remote_symbols::scenes::open),
     ("remote-symbols-empty", crate::remote_symbols::scenes::empty),
     ("remote-symbols-invalid", crate::remote_symbols::scenes::invalid),

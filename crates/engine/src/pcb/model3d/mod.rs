@@ -3,6 +3,9 @@
 
 pub mod cache;
 mod idf;
+mod idf_board;
+#[cfg(test)]
+mod idf_board_tests;
 pub mod idf_outlines;
 mod iges;
 pub mod placement;
@@ -45,6 +48,7 @@ impl PluginManager {
         match ext.to_lowercase().as_str() {
             "wrl" | "wrz" => vrml::load_vrml(path),
             "idf" if ext == "idf" || ext == "IDF" => idf::load_idf_outline(path, &mut self.idf_color),
+            "emn" if ext == "emn" || ext == "EMN" => idf::load_idf_board(path, &mut self.idf_color),
             "stp" | "step" => step::load_step(path).ok(),
             "igs" | "iges" => iges::load_iges(path).ok(),
             _ => None,

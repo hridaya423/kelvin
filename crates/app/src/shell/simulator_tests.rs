@@ -210,3 +210,33 @@ fn legend_dotted_and_dark_plot_flip_the_look_of_the_plot() {
     assert_eq!(sim(&mut s).shown_look(), before);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_plot_goes_to_a_png_the_clipboard_text_and_the_schematic_as_an_image_item() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some((directory, mut s)) = demo_copy("export") else { return };
+    s.open_simulator();
+    sim(&mut s).command = rune::TextEdit::new(".ac dec 20 10 10meg");
+    s.simulator_run();
+    let csv = s.simulator.as_ref().unwrap().run.as_ref().unwrap().csv.clone().expect("a plotted run has CSV text");
+    let lines: Vec<&str> = csv.split_terminator("\r\n").collect();
+    assert!(lines[0].starts_with("frequency;") && lines.iter().all(|line| line.ends_with(';') && line.matches(';').count() == 3), "{}", lines[0]);
+    s.simulator_flip(crate::simulator::Panel::Legend);
+    let png = s.simulator_plot_png().expect("a plotted run has an image");
+    let decoder = png::Decoder::new(std::io::Cursor::new(&png));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!((info.width, info.height), (1920, 1080));
+    let first = &pixels[..3];
+    assert!(pixels.chunks(3).filter(|pixel| *pixel != first).count() > 2_000, "the traces, the grid and the labels are drawn");
+    std::fs::write(std::env::temp_dir().join("kelvin-plot-ac.png"), &png).unwrap();
+    let images = |s: &State| {
+        let screens = &s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().screens;
+        screens.iter().flat_map(|loaded| loaded.screen.items.iter()).filter(|item| matches!(item, SchItem::Bitmap(_))).count()
+    };
+    let before = images(&s);
+    s.simulator_export_schematic();
+    assert_eq!(images(&s), before + 1, "To schematic pastes one image item");
+    let _ = std::fs::remove_dir_all(&directory);
+}

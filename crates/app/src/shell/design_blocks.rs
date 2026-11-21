@@ -266,7 +266,8 @@ fn actions(s: &State, panel: &Panel) -> El {
             vec![
                 pair(button(s, "place", "Place", placeable, |s| place(s, false)), button(s, "place-linked", "Place linked", linked, place_linked)),
                 pair(button(s, "save-board", "Save board", true, |s| save(s, "design_block.save_board")), button(s, "save-selection", "Save selection", selected, |s| save(s, "design_block.save_selection"))),
-                pair(button(s, "update-board", "Update from board", chosen, |s| update(s, "design_block.update_from_board")), button(s, "update-selection", "Update from selection", chosen && selected, |s| update(s, "design_block.update_from_selection"))),
+                sized_button(s, "update-board", "Update from board", chosen, WIDE_W, |s| update(s, "design_block.update_from_board")),
+                sized_button(s, "update-selection", "Update from selection", chosen && selected, WIDE_W, |s| update(s, "design_block.update_from_selection")),
                 sized_button(s, "save-linked", "Save group to its linked block", linked, WIDE_W, save_to_linked),
             ]
         } else {
@@ -325,6 +326,19 @@ pub fn scene(s: &mut State) {
     if let Some(id) = first {
         select(s, &id);
     }
+}
+
+pub fn board_scene(s: &mut State) {
+    super::chooser::make_blocks(s);
+    s.set_view(View::Board);
+    for (command, args) in [
+        ("design_block.save_board", json!({ "library": "Blocks", "name": "Programmer", "description": "The whole programmer board", "keywords": "pic programmer", "overwrite": true })),
+        ("design_block.save_board", json!({ "library": "Blocks", "name": "Sockets", "description": "The sockets of the programmer", "keywords": "socket connector", "overwrite": true })),
+    ] {
+        s.engine_call(kelvin_engine::core::Call { command: command.into(), args });
+    }
+    toggle(s);
+    select(s, "Blocks:Programmer");
 }
 
 #[cfg(test)]
@@ -387,6 +401,28 @@ mod tests {
         assert!(s.design_blocks.as_ref().unwrap().selected.is_none());
         s.run(Action::ToggleDesignBlocks);
         assert!(s.design_blocks.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_board_panel_saves_the_board_places_a_copy_with_one_click_and_links_the_group() {
+        let (dir, mut s) = project("the_board_panel");
+        s.set_view(View::Board);
+        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
+        call(&mut s, "board.add_text", json!({ "layer": "F.SilkS", "at": [10_000_000, 10_000_000], "text": "BLOCK" }));
+        call(&mut s, "design_block.save_board", json!({ "library": "Blocks", "name": "Corner" }));
+        s.run(Action::ToggleDesignBlocks);
+        let panel = s.design_blocks.as_ref().expect("the panel opens on the board");
+        assert_eq!(names(panel), ["Corner"]);
+        assert!(panel.blocks[0].has_board);
+        select(&mut s, "Blocks:Corner");
+        place(&mut s, false);
+        assert!(s.tools.active.is_some(), "Place starts the board tool");
+        let texts = |s: &State| s.engine.as_ref().unwrap().design().pcb().drawings.len();
+        let before = texts(&s);
+        tools::place_board_block(&mut s, kelvin_engine::geom::V2::new(50_000_000, 40_000_000));
+        assert!(s.tools.active.is_none(), "one click ends the tool");
+        assert_eq!(texts(&s), before + 1, "the copy has the block's text");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

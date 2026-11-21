@@ -256,6 +256,11 @@ pub fn tuning(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Tune))
 }
 
+#[cfg(test)]
+pub fn place_board_block(s: &mut State, at: V2) {
+    block::place_at(s, at);
+}
+
 pub fn start_board_block(s: &mut State, id: String, linked: bool) {
     block::start(s, id, linked);
 }

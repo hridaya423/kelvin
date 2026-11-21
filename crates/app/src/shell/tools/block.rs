@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_control.cpp PCB_CONTROL::PlaceDesignBlock and PlaceLinkedDesignBlock: one click puts a copy of the design block on the board, its anchor on the grid point.
 
 use kelvin_engine::core::{Call, DocId};
+use kelvin_engine::geom::V2;
 use rune::{Drag, Mods, Phase};
 use serde_json::json;
 
@@ -34,6 +35,10 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     }
     let at = world(s, [d.x, d.y]);
     let (at, _) = grid::best_snap(s, at, mods, &mut Snapper::default(), &|_| true);
+    place_at(s, at);
+}
+
+pub fn place_at(s: &mut State, at: V2) {
     let Some(Active::Block(block)) = s.tools.active.take() else { return };
     let Some(engine) = s.engine.as_ref() else { return };
     let point = json!([at.x, at.y]);

@@ -88,6 +88,24 @@ fn update(board: &Path) -> Outcome {
     Outcome::Unchecked(kinds)
 }
 
+fn violations(engine: &Engine, schematic: &Path) -> Result<Vec<(kelvin_engine::pcb::drc::code::DrcCode, String)>, String> {
+    let netlist = kelvin_engine::pcb::drc::job::schematic_netlist(schematic)?;
+    Ok(kelvin_engine::pcb::drc::schematic_parity::test_netlist(engine.design().pcb(), &netlist).into_iter().map(|violation| (violation.code, violation.message)).collect())
+}
+
+fn repair(board: &Path) -> Result<(usize, Vec<String>), String> {
+    let mut engine = Engine::open(board).map_err(|error| format!("does not open: {error}"))?;
+    let schematic = board.with_extension("kicad_sch");
+    let before = violations(&engine, &schematic)?.len();
+    let call = Call { command: "board.update_from_schematic".to_string(), args: json!({ "delete_extra_footprints": true }) };
+    engine.apply_batch(&[call]).map_err(|error| format!("the update fails: {error:?}"))?;
+    let mut left: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    for (code, message) in violations(&engine, &schematic)? {
+        left.entry(format!("{code:?}")).or_insert((0, message)).0 += 1;
+    }
+    Ok((before, left.into_iter().map(|(code, (count, message))| format!("{code} {count} ({message})")).collect()))
+}
+
 pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
@@ -98,6 +116,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let (mut no_op_count, mut unchecked_count, mut with_parity, mut without_schematic) = (0, 0, 0, 0);
     let mut unchecked_kinds: BTreeMap<String, usize> = BTreeMap::new();
     let (mut changed, mut failed) = (Vec::new(), Vec::new());
+    let (mut repaired, mut repair_left, mut repair_failed, mut repair_before) = (0, Vec::new(), Vec::new(), 0);
     let started = Instant::now();
     for report in found {
         let relative = report.strip_prefix(&store).expect("a report under the store").with_extension("kicad_pcb");
@@ -116,8 +135,16 @@ pub fn compare(args: &[&str]) -> ExitCode {
             .and_then(|json| json["schematic_parity"].as_array().map(Vec::len));
         match parity {
             Some(0) => {}
-            Some(_) => {
+            Some(count) => {
                 with_parity += 1;
+                match repair(&board) {
+                    Ok((before, left)) if left.is_empty() => {
+                        repaired += 1;
+                        repair_before += before.max(count);
+                    }
+                    Ok((before, left)) => repair_left.push(format!("{name}: {before} before, left {}", left.join(", "))),
+                    Err(reason) => repair_failed.push(format!("{name}: {reason}")),
+                }
                 continue;
             }
             None => {
@@ -136,6 +163,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
             Outcome::Changed(reason) => changed.push(format!("{name}: {reason}")),
             Outcome::Failed(reason) => failed.push(format!("{name}: {reason}")),
         }
+    }
+    println!("sync-compare repair: {repaired} of {with_parity} boards with parity violations have none after the update with the extra footprints deleted ({repair_before} violations repaired), {} keep some, {} failed", repair_left.len(), repair_failed.len());
+    for line in repair_left.iter().chain(&repair_failed) {
+        println!("  {line}");
     }
     for line in changed.iter().chain(&failed) {
         println!("{line}");

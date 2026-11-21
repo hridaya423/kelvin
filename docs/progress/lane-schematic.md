@@ -763,3 +763,9 @@ Answered at 07:14, and done:
 - App: `pin_table/rows.rs` (layout, mixed values, renumber, removal), `pin_table/transfer.rs` (Export all or shown to a file or the clipboard, Import replace or append from a file or the clipboard, the Import anyway or Cancel import answer). Defaults as in KiCad: Export all pins, Import replace all existing pins. A tick for each row replaces the block selection of the wx grid; Shift+Up and Shift+Down extend the ticks from the keyboard.
 - Tests: six in `shell::symbol_editor::tests` plus `the_pin_table_filters_by_unit_body_style_and_selection`; scenes `symbol-pin-table`, `-grouped`, `-selected`, `-import-errors` judged. Faults found by eye and corrected: the segmented choices cut their text (now `fit`), the mixed cells cut `-- mixed values --` (the cell reads `Mixed`, the editor keeps KiCad's text), the Unit column too narrow.
 - Ledger: row `Pin Table` has no remainder and carries the READY mark.
+
+## 2026-11-21 20:40 Gates and tag after the merge of dev (08bdf73a)
+
+- Relay 19:45 answered: `highlighting_nets` (`shell/tools/mod.rs`) is used by tests only and is `#[cfg(test)]` now; the build warning is gone. Rule 30 (`cargo xtask network-check`) is not in this tree yet; I run it after the next merge of `dev`. The scenes and tests of the Pin Table touch no network.
+- `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo te` 2,260 passed, 0 failed; `cargo ti` all ok; `cargo to` 520 + 47 + 18 + 7 + 6 + 4 + 1 + 1 passed, 0 failed.
+- Next: Text variables (3 [M]), then Library Symbol Properties and the Simulation Model Editor remainder.

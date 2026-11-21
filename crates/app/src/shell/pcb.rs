@@ -27,7 +27,6 @@ use super::sheets::{box_of, join};
 use super::tools::engine_item;
 
 const MARKER_ZOOM_STEP: f64 = 0.05;
-const CROSS_SIZE: i32 = 200_000;
 pub(super) const MARKER_SHAPE: [(i32, i32); 9] = [(0, 0), (8, 1), (4, 3), (13, 8), (9, 9), (8, 13), (3, 4), (1, 8), (0, 0)];
 const MARKER_SCALE_NM: f64 = 162_500.0;
 const MARKER_LAYERS: [i32; 3] = [LAYER_MARKER_SHADOWS, LAYER_DRC_WARNING, LAYER_DRC_ERROR];
@@ -414,8 +413,9 @@ impl Pcb {
         }
         let any = !lit.is_empty();
         let dark = std::mem::replace(&mut self.highlighted, lit);
+        let still_lit: HashSet<ItemId> = self.highlighted.iter().map(|&(item, _)| item).collect();
         self.with(scene, |b, _| {
-            for (item, _) in dark {
+            for (item, _) in dark.into_iter().filter(|(item, _)| !still_lit.contains(item)) {
                 b.set_emphasis(item, Emphasis::Normal);
             }
         });

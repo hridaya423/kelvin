@@ -21,7 +21,7 @@ use kelvin_engine::properties::acc_eda::kicad_t;
 use kelvin_engine::properties::enums::KICAD_T;
 use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR};
 use kelvin_render::pcb::{ItemId as Painted, board_items};
-use kelvin_render::Handle;
+use kelvin_render::{Handle, Scene};
 
 use super::super::model::Units;
 use super::super::pcb::Pcb;
@@ -205,9 +205,6 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         hit.bounds = pcb.footprint_box(f, false).unwrap_or((at, at));
         let fields = (0..fp.fields.len()).map(|k| Painted::FpField(f, k));
         hit.handles = footprint_parts(board, f).chain(fields.clone()).flat_map(|part| pcb.handles(part).iter().copied()).collect();
-        let texts = (0..fp.drawings.len()).filter(|&d| ItemId::FpDrawing { footprint: f as u32, drawing: d as u32 }.kicad_type(board) == PCB_TEXT_T).map(|d| Painted::FpDrawing(f, d));
-        let pads = (0..fp.pads.len()).map(|p| Painted::FpPad(f, p));
-        hit.cover = pads.chain(fields).chain(texts).filter_map(|part| box_of(scene, pcb.handles(part))).collect();
     }
     hits.sort_by_key(|h| h.item);
     let mut rejected = Vec::new();
@@ -226,6 +223,11 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     }
     let mut more = Vec::new();
     if hits.len() > 1 && !mods.skip_heuristics {
+        for hit in &mut hits {
+            if let ItemId::Footprint(f) = hit.item {
+                hit.cover = footprint_cover(pcb, board, scene, f as usize);
+            }
+        }
         let viewport = s.canvases[host.canvas].viewport();
         let per_point = 1.0 / s.canvases[host.canvas].points_per_nm;
         let screen = [viewport[0] * per_point, viewport[1] * per_point];
@@ -234,6 +236,14 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     }
     let units = units(s);
     Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() }
+}
+
+fn footprint_cover(pcb: &Pcb, board: &Board, scene: &Scene, f: usize) -> Vec<(V2, V2)> {
+    let fp = &board.footprints[f];
+    let fields = (0..fp.fields.len()).map(|k| Painted::FpField(f, k));
+    let texts = (0..fp.drawings.len()).filter(|&d| ItemId::FpDrawing { footprint: f as u32, drawing: d as u32 }.kicad_type(board) == PCB_TEXT_T).map(|d| Painted::FpDrawing(f, d));
+    let pads = (0..fp.pads.len()).map(|p| Painted::FpPad(f, p));
+    pads.chain(fields).chain(texts).filter_map(|part| box_of(scene, pcb.handles(part))).collect()
 }
 
 fn hit_distance(board: &Board, hit: &Hit, at: V2, max_slop: f64, screen: [f64; 2]) -> f64 {

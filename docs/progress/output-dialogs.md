@@ -59,4 +59,11 @@ Built on the shell's argument form. Palette commands: Plot (`Action::Plot`, boar
 - Design-slop audit: no gradients, no decoration; one accent (the primary action); labels name the user's task; helper lines state units and defaults; every toggle shows On or Off in words.
 - Faults found: in the manager scenes the board tool strip floats over the header of the pane and the project menu stays at the left (all manager scenes, also those that I did not touch; the manager lane owns it). The 3D form scrolls past "Export zones" without a scroll cue (shell form component, as in the drill form). The IPC-2581 form shows four empty BOM field boxes; they stay because the engine job takes them.
 
+### Round 3 (2026-11-21 07:50): orchestrator's two items, job options in the jobset panel
+
+- Plot form, PDF and SVG: "Output mode" is a choice of two (Color, Black and white), no switch (`plot_board.rs`; the board's plot setting picks the start value).
+- Form scroll cue: the field area of every argument form fades at the edge that hides content (`scroll_edge_fade(24.0)` in `palette/form.rs`); the drill form shows "Map file format" fading under the footer.
+- Jobset panel: a click on a job opens its description and every option of the job (toggles for booleans, text wells for the rest; numbers are checked, a bad value names the field). Test `the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file` types a description and the output file name and reads them back from the saved file. Snapshot `manager-jobset-1x.png` judged: first look had no well around empty text fields, a duplicated Description row and a cut label; all three corrected.
+- Faults left: option names come from the job keys (humanised), not KiCad's labels; choices of a job (drill shape, units) are free text; no per-job dialog like `dialog_render_job` yet.
+
 Next: Jobset editor panel (`panel_jobset`), then Export 2581, ODB++, IDFv3, 3D model with progress, VRML options, Print, Bill of Materials, Export Netlist, the job option dialogs, the image converter.

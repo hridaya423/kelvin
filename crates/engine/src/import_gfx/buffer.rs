@@ -12,7 +12,7 @@ use crate::geom::vector2d::{V2, V2D};
 use crate::pcb::shape::LineStyle;
 use crate::pcb::text::{HAlign, VAlign};
 
-use super::pcb::PcbImporter;
+use super::importer::GraphicsImporter;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Color4 {
@@ -185,7 +185,7 @@ impl Buffer {
         self.shapes.push(ImportedShape::Spline { start, control1, control2, end, stroke });
     }
 
-    pub fn import_to(&self, importer: &mut PcbImporter) {
+    pub fn import_to(&self, importer: &mut impl GraphicsImporter) {
         let mut bounding_box = Box2D::default();
         for shape in &self.shapes {
             let bounds = shape.bounding_box();
@@ -193,10 +193,10 @@ impl Buffer {
                 bounding_box.merge(&bounds);
             }
         }
-        let scale = importer.scale;
+        let scale = importer.scale();
         bounding_box.set_origin(V2D::new(bounding_box.position().x * scale.x, bounding_box.position().y * scale.y));
         bounding_box.set_size(V2D::new(bounding_box.size().x * scale.x, bounding_box.size().y * scale.y));
-        let iu_factor = importer.millimeter_to_iu;
+        let iu_factor = importer.millimeter_to_iu();
         let int_max = f64::from(i32::MAX);
         let int_min = f64::from(i32::MIN);
         if bounding_box.size().x * iu_factor > int_max || bounding_box.size().y * iu_factor > int_max {
@@ -204,19 +204,19 @@ impl Buffer {
             let max_scale = (scale_factor / bounding_box.size().x).max(scale_factor / bounding_box.size().y);
             importer.report_msg(format!("Imported graphic is too large. Maximum scale is {max_scale:.6}"));
             return;
-        } else if importer.import_offset_mm == V2D::new(0.0, 0.0) {
+        } else if importer.import_offset_mm() == V2D::new(0.0, 0.0) {
             if bounding_box.right() * iu_factor > int_max
                 || bounding_box.bottom() * iu_factor > int_max
                 || bounding_box.left() * iu_factor < int_min
                 || bounding_box.top() * iu_factor < int_min
             {
                 let offset = bounding_box.position();
-                importer.import_offset_mm = V2D::new(-offset.x, -offset.y);
+                importer.set_import_offset_mm(V2D::new(-offset.x, -offset.y));
             }
         } else {
             let total_scale_x = scale.x * iu_factor;
             let total_scale_y = scale.y * iu_factor;
-            let offset = importer.import_offset_mm;
+            let offset = importer.import_offset_mm();
             let max_offset_x = (offset.x + bounding_box.right()) * total_scale_x;
             let max_offset_y = (offset.y + bounding_box.bottom()) * total_scale_y;
             let min_offset_x = (offset.x + bounding_box.left()) * total_scale_x;
@@ -239,18 +239,18 @@ impl Buffer {
             }
             if needs_adjustment {
                 importer.report_msg(format!("Import offset adjusted to ({:.6}, {:.6}) to fit within numeric limits", new_offset.x, new_offset.y));
-                importer.import_offset_mm = new_offset;
+                importer.set_import_offset_mm(new_offset);
             }
         }
         for shape in &self.shapes {
             match shape {
                 ImportedShape::Line { start, end, stroke } => importer.add_line(*start, *end, *stroke),
-                ImportedShape::Circle { center, radius, stroke, filled, .. } => importer.add_circle(*center, *radius, *stroke, *filled),
+                ImportedShape::Circle { center, radius, stroke, filled, fill_color } => importer.add_circle(*center, *radius, *stroke, *filled, *fill_color),
                 ImportedShape::Arc { center, start, angle, stroke } => importer.add_arc(*center, *start, *angle, *stroke),
                 ImportedShape::Text { origin, text, height, width, thickness, orientation, h_justify, v_justify } => {
                     importer.add_text(*origin, text, *height, *width, *thickness, *orientation, *h_justify, *v_justify)
                 }
-                ImportedShape::Polygon(polygon) => importer.add_polygon(&polygon.vertices, polygon.stroke, polygon.filled),
+                ImportedShape::Polygon(polygon) => importer.add_polygon(&polygon.vertices, polygon.stroke, polygon.filled, polygon.fill_color),
                 ImportedShape::Spline { start, control1, control2, end, stroke } => importer.add_spline(*start, *control1, *control2, *end, *stroke),
             }
         }

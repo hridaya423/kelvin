@@ -15,6 +15,7 @@ use crate::pcb::shape::{FillType, Shape, ShapeType, Stroke, StrokeColor};
 use crate::pcb::units::mm_to_iu;
 
 use super::buffer::{Color4, ImportedStroke};
+use super::importer::GraphicsImporter;
 
 pub struct PcbImporter {
     pub layer: PcbLayerId,
@@ -43,10 +44,6 @@ impl PcbImporter {
         self.items.iter().filter_map(|item| if let Drawing::Shape(shape) = item { Some(shape) } else { None }).collect()
     }
 
-    pub fn report_msg(&mut self, message: String) {
-        self.messages.push(message);
-    }
-
     fn import_scaling_factor(&self) -> V2D {
         self.scale * self.millimeter_to_iu
     }
@@ -71,8 +68,38 @@ impl PcbImporter {
         let width = if stroke.width == -1.0 { 0 } else { self.map_line_width(stroke.width) };
         Stroke { width, style: stroke.style, color: stroke_color(stroke.color) }
     }
+}
 
-    pub fn add_line(&mut self, start: V2D, end: V2D, stroke: ImportedStroke) {
+impl GraphicsImporter for PcbImporter {
+    fn scale(&self) -> V2D {
+        self.scale
+    }
+
+    fn set_scale(&mut self, scale: V2D) {
+        self.scale = scale;
+    }
+
+    fn import_offset_mm(&self) -> V2D {
+        self.import_offset_mm
+    }
+
+    fn set_import_offset_mm(&mut self, offset: V2D) {
+        self.import_offset_mm = offset;
+    }
+
+    fn millimeter_to_iu(&self) -> f64 {
+        self.millimeter_to_iu
+    }
+
+    fn line_width_mm(&self) -> f64 {
+        self.line_width_mm
+    }
+
+    fn report_msg(&mut self, message: String) {
+        self.messages.push(message);
+    }
+
+    fn add_line(&mut self, start: V2D, end: V2D, stroke: ImportedStroke) {
         let mut line = Shape::new(ShapeType::Segment);
         line.set_layer(self.layer);
         line.base.stroke = self.map_stroke_params(stroke);
@@ -84,7 +111,7 @@ impl PcbImporter {
         self.items.push(Drawing::Shape(line));
     }
 
-    pub fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool) {
+    fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, _fill_color: Color4) {
         let mut circle = Shape::new(ShapeType::Circle);
         if filled {
             circle.base.fill = FillType::FilledShape;
@@ -96,7 +123,7 @@ impl PcbImporter {
         self.items.push(Drawing::Shape(circle));
     }
 
-    pub fn add_arc(&mut self, center: V2D, start: V2D, angle: EdaAngle, stroke: ImportedStroke) {
+    fn add_arc(&mut self, center: V2D, start: V2D, angle: EdaAngle, stroke: ImportedStroke) {
         let mut end = start;
         let mut mid = start;
         rotate_point_d_around(&mut end, center, -angle);
@@ -117,7 +144,7 @@ impl PcbImporter {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn add_text(&mut self, origin: V2D, text: &str, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: HAlign, v_justify: VAlign) {
+    fn add_text(&mut self, origin: V2D, text: &str, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: HAlign, v_justify: VAlign) {
         let mut item = Text::new_on_board();
         item.layer = self.layer;
         item.base.stroke_width = self.map_line_width(thickness);
@@ -132,7 +159,7 @@ impl PcbImporter {
         self.items.push(Drawing::Text(item));
     }
 
-    pub fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool) {
+    fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, _fill_color: Color4) {
         let mut chain = crate::geom::shape_line_chain::ShapeLineChain::new();
         for &vertex in vertices {
             chain.append(self.map_coordinate(vertex), false);
@@ -152,7 +179,7 @@ impl PcbImporter {
         }
     }
 
-    pub fn add_spline(&mut self, start: V2D, control1: V2D, control2: V2D, end: V2D, stroke: ImportedStroke) {
+    fn add_spline(&mut self, start: V2D, control1: V2D, control2: V2D, end: V2D, stroke: ImportedStroke) {
         let mut spline = Shape::new(ShapeType::Segment);
         spline.set_layer(self.layer);
         spline.base.stroke = self.map_stroke_params(stroke);

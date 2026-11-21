@@ -218,6 +218,37 @@ fn increment_annotations_names_its_controls_and_shows_the_engines_errors_at_them
 }
 
 #[test]
+fn import_vector_graphics_in_the_schematic_names_the_file_error_and_places_the_items_in_one_step() {
+    let Some(mut s) = schematic() else { return };
+    let dir = std::env::temp_dir().join(format!("kelvin-import-sheet-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let svg = dir.join("box.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/><circle cx="10" cy="5" r="3" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
+    crate::dialogs::open(&mut s, &crate::dialogs::sch::IMPORT_GRAPHICS);
+    assert!(args(&s).get("origin").is_none(), "placing at the pointer sets no origin");
+    fill(&mut s, "file", "nowhere.svg");
+    assert_eq!(error(&s, "file").as_deref(), Some("Could not read 'nowhere.svg'."));
+    fill(&mut s, "file", &svg.to_string_lossy());
+    assert!(error(&s, "file").is_none());
+    s.palette.form.as_mut().unwrap().choose("placement", "position");
+    fill(&mut s, "x", "10");
+    fill(&mut s, "y", "20");
+    assert_eq!(args(&s)["origin"], json!([10_000_000, 20_000_000]));
+    let shapes = |s: &State| {
+        let design = s.engine.as_ref().unwrap().design();
+        design.screen(design.documents()[0]).items.iter().filter(|item| matches!(item, kelvin_engine::sch::screen::SchItem::Shape(_))).count()
+    };
+    let before = shapes(&s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    assert_eq!(shapes(&s), before + 2, "the rectangle and the circle");
+    assert_eq!(s.selected.len(), 2, "the imported items stay selected");
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(shapes(&s), before);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_sheet_in_view() {
     let Some(mut s) = schematic() else { return };
     s.run(Action::Find);
@@ -2440,50 +2471,6 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
 }
 
 #[test]
-fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
-    let Some(mut s) = board() else { return };
-    s.run(Action::About);
-    let about = s.palette.about.as_ref().expect("the action opens the dialog");
-    assert_eq!(about.tab, crate::shell::palette::about::Tab::About);
-    assert_eq!(crate::shell::palette::about::build_version(), "Version: 10.0.8-kelvin");
-    let info = crate::shell::palette::about::version_info_data("Kelvin");
-    assert!(info.starts_with("Application: Kelvin "), "{info}");
-    assert!(info.contains("Version: 10.0.8-kelvin, "), "{info}");
-    assert!(info.contains("Platform: "), "{info}");
-    assert!(s.palette.about.is_some() && s.ui.palette_open);
-    s.palette.about = None;
-    s.ui.palette_open = false;
-}
-
-#[test]
-fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection() {
-    let Some((_directory, mut s)) = project_copy("track-via-properties") else { return };
-    crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 1);
-    let form = s.palette.form.as_ref().expect("the dialog is open");
-    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Track & Via Properties"));
-    let loaded = form.values();
-    assert_eq!(loaded["kinds"], json!("both"));
-    assert!(loaded["width"].as_i64().is_some_and(|width| width > 0) && loaded["diameter"].as_i64().is_some_and(|diameter| diameter > 0), "{loaded:?}");
-    assert!(loaded.get("start_x").is_some() && loaded.get("net").is_none(), "one track has a start and two kinds of item share no net: {loaded:?}");
-    fill(&mut s, "width", "0.45");
-    fill(&mut s, "diameter", "1.1");
-    toggle(&mut s, "locked", true);
-    let sent = args(&s);
-    assert_eq!((sent["width"].clone(), sent["diameter"].clone(), sent["locked"].clone()), (json!(450_000), json!(1_100_000), json!(true)));
-    assert!(sent.get("net").is_none(), "a net left blank on two items stays as it is");
-    form::apply(&mut s);
-    assert!(s.palette.form.is_none());
-    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
-    let ids = s.shown_selection();
-    for track in board.tracks.iter().filter(|track| ids.contains(&track.uuid())) {
-        match track {
-            kelvin_engine::pcb::track::BoardTrack::Track(track) => assert!(track.width == 450_000 && track.locked),
-            kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
-        }
-    }
-}
-
-#[test]
 fn the_footprint_editor_inspector_offers_the_pad_form_and_it_edits_the_library_pad() {
     use super::model::ItemAction;
     let Some(mut s) = board() else { return };
@@ -2517,6 +2504,22 @@ fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
 }
 
 #[test]
+fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::About);
+    let about = s.palette.about.as_ref().expect("the action opens the dialog");
+    assert_eq!(about.tab, crate::shell::palette::about::Tab::About);
+    assert_eq!(crate::shell::palette::about::build_version(), "Version: 10.0.8-kelvin");
+    let info = crate::shell::palette::about::version_info_data("Kelvin");
+    assert!(info.starts_with("Application: Kelvin "), "{info}");
+    assert!(info.contains("Version: 10.0.8-kelvin, "), "{info}");
+    assert!(info.contains("Platform: "), "{info}");
+    assert!(s.palette.about.is_some() && s.ui.palette_open);
+    s.palette.about = None;
+    s.ui.palette_open = false;
+}
+
+#[test]
 fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them() {
     let Some(mut s) = board() else { return };
     s.run(Action::CollectModels);
@@ -2524,4 +2527,32 @@ fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them(
     let links: Vec<&str> = board.footprints.iter().flat_map(|footprint| &footprint.models).filter_map(|model| model.filename.strip_prefix("kicad-embed://")).collect();
     assert_eq!(links.len() as u64, s.last_output["embedded"].as_u64().unwrap_or(0));
     assert!(links.iter().all(|name| board.embedded_files.contains_key(*name)), "every link names an embedded file");
+}
+
+#[test]
+fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection() {
+    let Some((_directory, mut s)) = project_copy("track-via-properties") else { return };
+    crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 1);
+    let form = s.palette.form.as_ref().expect("the dialog is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Track & Via Properties"));
+    let loaded = form.values();
+    assert_eq!(loaded["kinds"], json!("both"));
+    assert!(loaded["width"].as_i64().is_some_and(|width| width > 0) && loaded["diameter"].as_i64().is_some_and(|diameter| diameter > 0), "{loaded:?}");
+    assert!(loaded.get("start_x").is_some() && loaded.get("net").is_none(), "one track has a start and two kinds of item share no net: {loaded:?}");
+    fill(&mut s, "width", "0.45");
+    fill(&mut s, "diameter", "1.1");
+    toggle(&mut s, "locked", true);
+    let sent = args(&s);
+    assert_eq!((sent["width"].clone(), sent["diameter"].clone(), sent["locked"].clone()), (json!(450_000), json!(1_100_000), json!(true)));
+    assert!(sent.get("net").is_none(), "a net left blank on two items stays as it is");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let ids = s.shown_selection();
+    for track in board.tracks.iter().filter(|track| ids.contains(&track.uuid())) {
+        match track {
+            kelvin_engine::pcb::track::BoardTrack::Track(track) => assert!(track.width == 450_000 && track.locked),
+            kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
+        }
+    }
 }

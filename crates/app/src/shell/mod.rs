@@ -80,6 +80,8 @@ mod footprint_properties_tests;
 #[cfg(test)]
 mod route_drag_tests;
 #[cfg(test)]
+mod courtyard_tests;
+#[cfg(test)]
 mod footprint_chooser_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
@@ -563,6 +565,12 @@ impl State {
     pub fn layer_color(&self, id: LayerId) -> Color {
         let c = self.pcb.as_ref().map_or(Color4d::new(0.5, 0.5, 0.5, 1.0), |p| p.layer_color(i32::from(id.0)));
         Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 }
+    }
+
+    pub fn element_color(&self, layer: i32) -> Option<Color> {
+        let pcb = self.pcb.as_ref().filter(|pcb| pcb.element_visible(layer))?;
+        let c = pcb.layer_color(layer);
+        Some(Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 })
     }
 
     fn repaint_board_detail(&mut self) -> bool {
@@ -2035,6 +2043,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("move-courtyard-conflict", tools::courtyard_scene),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),

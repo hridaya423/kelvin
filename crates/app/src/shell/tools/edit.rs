@@ -34,6 +34,7 @@ pub struct Move {
     cursor: Option<(V2, Option<Anchor>)>,
     keep_connections: bool,
     placing: Option<String>,
+    pub(super) shades: Vec<Vec<V2>>,
 }
 
 pub fn grips(s: &State, point: [f32; 2]) -> bool {
@@ -99,6 +100,7 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
         cursor: None,
         keep_connections: false,
         placing: None,
+        shades: Vec::new(),
     }));
 }
 
@@ -128,6 +130,7 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         cursor: None,
         keep_connections: false,
         placing: Some(lib_id),
+        shades: Vec::new(),
     }));
     true
 }
@@ -204,7 +207,17 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
             scene.translate(h, by);
         }
     }
+    if by != V2::ZERO {
+        refresh_shades(s);
+    }
     true
+}
+
+fn refresh_shades(s: &mut State) {
+    let Some(Active::Move(m)) = &s.tools.active else { return };
+    let shades = super::courtyard::shades(s, &m.ids, offset(s, m), true);
+    let Some(Active::Move(m)) = &mut s.tools.active else { return };
+    m.shades = shades;
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -295,8 +308,9 @@ pub(super) fn commit(s: &mut State) {
 }
 
 pub fn overlay(s: &State, m: &Move) -> Vec<El> {
-    match m.cursor {
-        Some((_, Some(anchor))) => vec![grid::marker(s, anchor)],
-        _ => Vec::new(),
+    let mut out = super::courtyard::overlay(s, &m.shades);
+    if let Some((_, Some(anchor))) = m.cursor {
+        out.push(grid::marker(s, anchor));
     }
+    out
 }

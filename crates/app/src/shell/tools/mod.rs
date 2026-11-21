@@ -6,6 +6,8 @@
 mod block;
 mod board;
 mod clarify;
+mod courtyard;
+pub use courtyard::{conflicting_pair, scene as courtyard_scene};
 mod draw;
 mod draw_dimension;
 mod draw_marks;
@@ -277,6 +279,15 @@ pub use pick::pointer_snapped;
 
 pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
     pick::start(s, item, x, y, then);
+}
+
+#[cfg(test)]
+pub fn courtyard_shades(s: &State) -> usize {
+    match &s.tools.active {
+        Some(Active::Move(m)) => m.shades.len(),
+        Some(Active::Route(r)) => r.shades.len(),
+        _ => 0,
+    }
 }
 
 #[cfg(test)]

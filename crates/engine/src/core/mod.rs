@@ -44,6 +44,9 @@ mod pcb_autoplace;
 mod pcb_autoplace_tests;
 #[cfg(test)]
 mod pcb_autoroute_tests;
+mod pcb_courtyard_conflicts;
+#[cfg(test)]
+mod pcb_courtyard_conflicts_tests;
 mod pcb_clipboard;
 mod pcb_outset;
 mod pcb_convert;

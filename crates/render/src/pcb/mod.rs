@@ -29,6 +29,7 @@ pub struct ViewOptions {
     pub flipped: bool,
     pub palette: Palette,
     pub opacity: Opacities,
+    pub hi_contrast_factor: f64,
     pub theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>,
 }
 
@@ -42,6 +43,7 @@ impl Default for ViewOptions {
             flipped: false,
             palette: Palette::Kelvin,
             opacity: Opacities::default(),
+            hi_contrast_factor: 1.0 - 0.8,
             theme: None,
         }
     }
@@ -172,6 +174,7 @@ impl BoardScene {
         };
         s.set_active_layer(view.active_layer, view.high_contrast);
         s.opacity = view.opacity;
+        s.hi_contrast_factor = view.hi_contrast_factor;
         s
     }
 
@@ -346,6 +349,12 @@ impl BoardScene {
     pub fn set_opacity(&mut self, opacity: Opacities) {
         self.view.opacity = opacity;
         self.settings.opacity = opacity;
+        self.restyle();
+    }
+
+    pub fn set_hi_contrast_factor(&mut self, factor: f64) {
+        self.view.hi_contrast_factor = factor;
+        self.settings.hi_contrast_factor = factor;
         self.restyle();
     }
 

@@ -338,7 +338,7 @@ impl State {
     pub fn show_appearance(&mut self) {
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let a = &self.appearance;
-        pcb.appear(&mut self.canvases[super::BOARD].scene, board, &a.hidden, a.opacities(), a.high_contrast);
+        pcb.appear(&mut self.canvases[super::BOARD].scene, board, &a.hidden, a.opacities(), a.high_contrast, 1.0 - self.ui.common.appearance_hicontrast_dimming_factor);
         let codes = self.doc.nets.iter().filter(|net| a.hidden_nets.contains(&net.name) || a.hidden_netclasses.contains(&net.class)).map(|net| net.code).collect();
         pcb.hide_nets(&mut self.canvases[super::BOARD].scene, codes);
     }

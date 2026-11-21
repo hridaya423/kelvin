@@ -73,15 +73,15 @@ impl State {
         let simulator = sim(self);
         let analysis = simulator.run.as_ref().map(|run| run.kind.clone()).unwrap_or_default();
         let rows = signal_rows(&analysis, signal, &simulator.cursor_signals);
-        self.palette.menu = Some(Menu { at, rows, open: None, clear: None });
+        self.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None });
     }
 
     pub fn simulator_measurement_menu(&mut self, row: usize, at: [f32; 2]) {
-        self.palette.menu = Some(Menu { at, rows: measurement_rows(row), open: None, clear: None });
+        self.palette.menu = Some(Menu { at, rows: measurement_rows(row), open: None, open_sub: None, clear: None });
     }
 
     pub fn simulator_cursor_menu(&mut self, axis: usize, label: &str, at: [f32; 2]) {
-        self.palette.menu = Some(Menu { at, rows: cursor_rows(axis, label), open: None, clear: None });
+        self.palette.menu = Some(Menu { at, rows: cursor_rows(axis, label), open: None, open_sub: None, clear: None });
     }
 
     pub fn simulator_pick(&mut self, pick: &SimPick, tx: &mut Tx) {

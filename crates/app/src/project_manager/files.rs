@@ -244,7 +244,12 @@ fn vcs_items(rows: Vec<MenuRow>) -> Vec<MenuItem> {
             items.push(MenuItem::Separator);
             last = group(&row.action);
         }
-        items.push(item(&row.label, row.help, row.enabled, TreePick::Vcs(row.action)));
+        let entry = item(&row.label, row.help, row.enabled, TreePick::Vcs(row.action.clone()));
+        match (&row.action, items.last_mut()) {
+            (MenuAction::SwitchTo(_) | MenuAction::SwitchOther, Some(MenuItem::Submenu { rows, .. })) => rows.push(entry),
+            (MenuAction::SwitchTo(_) | MenuAction::SwitchOther, _) => items.push(MenuItem::Submenu { title: "Switch to Branch", rows: vec![entry] }),
+            _ => items.push(entry),
+        }
     }
     items
 }
@@ -295,7 +300,7 @@ pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
     if !vcs.is_empty() {
         rows.push(MenuItem::Submenu { title: "Version Control", rows: vcs_items(vcs) });
     }
-    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, clear: None });
+    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, open_sub: None, clear: None });
 }
 
 pub fn pick(s: &mut State, choice: &TreePick) {

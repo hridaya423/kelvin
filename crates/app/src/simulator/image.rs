@@ -111,9 +111,9 @@ fn text_width(text: &str) -> f32 {
     (run.bounding_box.width.abs() as f64 / UNITS) as f32
 }
 
-fn legend(raster: &mut Raster, c: &Colors, run: &Run, w: f32) {
+fn legend(raster: &mut Raster, c: &Colors, run: &Run, w: f32, margins: plot::Margins) {
     let width = run.traces.iter().map(|t| t.name().chars().count()).max().unwrap_or(0) as f32 * 7.0 + 44.0;
-    let (x, y) = (w - plot::RIGHT - 8.0 - width, 24.0 + 8.0);
+    let (x, y) = (w - margins.right - 8.0 - width, margins.top + 8.0);
     let height = run.traces.len() as f32 * 18.0 + 8.0;
     raster.rectangle([x, y, x + width, y + height], c.raised);
     raster.outline([x, y, x + width, y + height], c.edge);
@@ -144,7 +144,7 @@ pub fn png(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>]) -> Vec<u8
         raster.text(&label.text, x, label.y + LABEL_H / 2.0 + GLYPH as f32 / 2.0, c.ink_muted);
     }
     if look.legend {
-        legend(&mut raster, c, run, WIDTH);
+        legend(&mut raster, c, run, WIDTH, look.margins);
     }
     let bytes: Vec<u8> = raster.pixels.iter().flat_map(|pixel| pixel.map(|lane| (lane.clamp(0.0, 1.0) * 255.0).round() as u8)).collect();
     let mut out = Vec::new();

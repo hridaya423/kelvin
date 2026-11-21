@@ -6,6 +6,24 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 19:10 Eeschema editing options: effect on the schematic tools, items 3 and 8 (form level)
+
+- Item 3: the form of `item.repeat` starts from `drawing.default_repeat_offset_x` and `_y` (mils to nm) and `drawing.repeat_label_increment` (`apply_editing_options` in `shell/palette/form.rs`). Test `the_repeat_form_starts_from_the_offsets_and_the_label_step_of_the_schematic_editing_options`. Open: the key Insert (Repeat Last Item) has no action in the shell.
+- Item 8: `autoplace_fields.cpp` lines 159, 177, 222 and 730 are ported: `AutoplaceOptions { allow_rejustify, align_to_grid }` (`sch/autoplace_fields.rs`), the arguments `allow_rejustify` and `align_to_grid` of `item.autoplace_fields` (both default true, the KiCad defaults), and the form starts from the options. Tests `the_autoplace_options_switch_off_the_grid_alignment_and_the_new_justification` (engine) and `the_autoplace_form_starts_from_the_autoplace_options_of_the_schematic_editor` (app). Open: `autoplace_fields.enable` and the automatic autoplace at placement use the stock options.
+
+### 2026-11-21 18:35 Common settings: effect on the open session, item 2 (dimming factor)
+
+- The board painter takes `1 - hicontrast_dimming_factor` from the common settings, as `pcb_painter.cpp` line 176 does. `State::ui.common` (boxed `CommonSettings`) holds them for the session; `ViewOptions::hi_contrast_factor` carries the value into `RenderSettings`; OK in Preferences stores the new settings and repaints the dimmed layers (`show_appearance`). The footprint editor view takes it too.
+- Test: `the_dimming_factor_of_the_common_settings_sets_how_much_the_other_layers_fade` (`preferences/common_tests.rs`): the stock 80 % gives 0.2, typed 65 % gives 0.35 after OK. `cargo to` 465 passed, `cargo xtask comments` 0, `kicad-cli-check` 0 places.
+- Row `Common settings: effect on the open session` stays partial (items 1, 3 to 9 open). Items 6 and 8: Kelvin has one theme (`Theme::cold()`) and no menu icons or toolbars; I decide them as not applicable only after a check of the design bar, not yet done.
+
+### 2026-11-21 17:40 Grid helper and snapping: CAPTURE_CURSOR_IN_TRACK_TOOL
+
+- Item 2 of the remainder is done. `TOOL_BASE::checkSnap` is ported as `check_snap` in `crates/engine/src/router/router_tool.rs`: the end of a route snaps to the picked item only when it is a via, segment or arc and `snap_to_tracks` is on, or a pad and `snap_to_pads` is on. A segment drag never snaps to the links of the line that it moves. Without a snap, the end is the mouse position, as `m_gridHelper->Align` gives it in KiCad (the app aligned the position already).
+- The two options are the router settings `snap_to_pads` and `snap_to_tracks` (KiCad syncs them from the editing options Magnetic pads and Magnetic tracks). Both start on, as the KiCad defaults (`CAPTURE_CURSOR_IN_TRACK_TOOL`). New step `route.set_magnetic` (args `pads`, `tracks`). The app sends it before `route.start` and `route.drag`, with `option != NO_EFFECT`.
+- Test: `the_end_of_the_route_snaps_to_a_pad_of_its_net_only_while_magnetic_pads_is_on` (`core/route_tests.rs`): the end is the pad centre, then the mouse with the option off, then the pad centre again.
+- Ledger: `Grid helper and snapping` (`docs/parity/13-core.md`) stays partial. Item 2 is struck; new item 3 [S]: the app snaps the routing cursor to anchors at the setting Always, where `updateStartItem` and `updateEndItem` take the grid only. Item 1 [M] (snap lines in the tools) is open.
+
 ### 2026-11-21 16:25 Application settings JSON: migration oracle (relay ruling of 14:49, rule 29 of 15:54)
 
 - Merged `dev` c980ea23 (round 73). Only `docs/parity.md` conflicted (regenerated). The oracle starts `kicad-cli` through `crate::kicad_cli::command()` and sets `KICAD_CONFIG_HOME` to the case folder, as the relay's note of 15:56 asks.
@@ -705,6 +723,8 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 
 ## For the orchestrator
 
+- 2026-11-21 17:32 (relay task, size S, for my next slice after round 75 is on `dev`): `State` needs a margin of 2,048 bytes under the limit of `shell::stack_tests::state_stays_small_...` (28,864). Merge `dev`, measure `size_of::<State>()` and each inline field, box the large ones, do not raise the limit, record the measured size here. Round 74 was RED at 29,024 bytes; `dev-next` boxed `net_navigator`.
+
 - 2026-11-21 (lane shell, ledger order): rows of `app-wire` that are not dialogs. `Board painter` (XL) and `Rendering abstraction` (XL) are work in `crates/render` and the scene builders (selection shadow, net colours, opacity setter, layer reorder, culling): no dialog or shell code of mine closes them; they belong to the lane that owns `crates/render` (lane views by the brief). I leave them unless you assign them. `Tool framework` (XL): in Kelvin the tool stack is the `Active` enum with `primary`, `moved`, `cancel`, `overlay`; KiCad's coroutines have no Rust counterpart by design, so the part "coroutines" cannot be ported; I will list what a gate can check (tool events: activate, cancel, hotkey to action) before I set a status. Settings rows (`Application settings JSON`, `Settings manager`, `Project file .kicad_pro`) are engine rows with the oracle `kicad-cli`; they are not in my slice list yet.
 
 Needs of other lanes, and decisions to check.
@@ -740,7 +760,7 @@ One line each: row, cause, proposed closing criterion. I do not close these rows
 - `Rendering abstraction` (XL): item 5, the present mode `AutoVsync`, is a Rune change outside this repository (a function of the window, not a speed item). Criterion: Rune offers a present-mode setting and Kelvin sets it; or the orchestrator waives the item.
 - `Tool framework` (XL): item 1 needs user key bindings in the shell (the Hotkeys page of the preferences); item 2 needs key-up state and a repeat flag in Rune's `KeyEvent` (Rune is outside this repository). Criterion: the Hotkeys page row is done and wires the user bindings into `Keymap`, and Rune carries the key-up state; or the orchestrator waives the two wires and closes the row on the ported functions and their tests.
 
-Speed rows, with the user (rule 28 j: the GPU of the target): `Select item(s): click frame time`, `Rendering: GPU culling for the UHD 770`, `Rendering: level of detail for the whole-board view`, `Board painter: scene build time`. Split from their parents on 2026-11-21; the parents close on function. No work on them until the answer.
+Speed rows (relay ruling of 2026-11-21 17:50): `Select item(s): click frame time`, `Rendering: GPU culling for the UHD 770`, `Rendering: level of detail for the whole-board view`, `Board painter: scene build time`. Two targets: discrete GPU 8.33 ms for a click frame and a pan frame on the largest corpus board; integrated GPU (UHD 770) 16.7 ms on the same board. The integrated target is open work, done after the heavy `partial` rows close. The discrete measurement is under `## For the orchestrator`.
 
 ## Polish phase
 

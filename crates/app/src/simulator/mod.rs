@@ -1,9 +1,11 @@
 // Port of KiCad 10.0.8 eeschema/sim/simulator_frame.cpp: the simulator window with its command, Run Simulation, the signals that the run offers, the plot of the chosen signals, the console and the netlist.
 
 mod export;
+pub mod format;
 mod image;
 pub(crate) mod job;
 mod plot;
+pub mod menu;
 pub mod scenes;
 mod tabs;
 mod view;
@@ -78,6 +80,12 @@ pub struct Tuner {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Measurement {
+    pub expr: String,
+    pub format: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Trace {
     pub signal: String,
     pub axis: usize,
@@ -93,6 +101,7 @@ pub struct Titles {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
+    pub kind: String,
     pub command: String,
     pub analysis: String,
     pub x_axis: String,
@@ -105,7 +114,7 @@ pub struct Run {
     pub values: Vec<(String, f64)>,
     pub csv: Option<String>,
     pub problems: Vec<String>,
-    pub measured: Vec<(String, String)>,
+    pub measured: Vec<(String, String, String)>,
 }
 
 fn magnitude_to_db(magnitude: f64) -> f64 {
@@ -166,8 +175,9 @@ impl Run {
         Run {
             titles: titles(kind, &traces),
             csv: reply["csv"].as_str().map(str::to_owned),
-            measured: reply["measurements"].as_array().map(|items| items.iter().map(|m| (m["expr"].as_str().unwrap_or_default().to_owned(), m["text"].as_str().unwrap_or_default().to_owned())).collect()).unwrap_or_default(),
+            measured: reply["measurements"].as_array().map(|items| items.iter().map(|m| (m["expr"].as_str().unwrap_or_default().to_owned(), m["text"].as_str().unwrap_or_default().to_owned(), m["format"].as_str().unwrap_or_default().to_owned())).collect()).unwrap_or_default(),
             problems: reply["problems"].as_array().map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            kind: kind.to_owned(),
             command: text("command"),
             analysis: text("analysis"),
             x_axis: text("x_axis"),
@@ -190,7 +200,9 @@ pub struct Simulator {
     pub command: TextEdit,
     pub chosen: Vec<String>,
     pub tuners: Vec<Tuner>,
-    pub measurements: Vec<String>,
+    pub measurements: Vec<Measurement>,
+    pub fourier: Vec<(String, String)>,
+    pub format_form: Option<format::Form>,
     pub user_signals: Vec<String>,
     pub measure_input: TextEdit,
     pub signal_input: TextEdit,
@@ -229,7 +241,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, cursors: [None; 2], cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, cursors: [None; 2], cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -354,11 +366,38 @@ impl State {
     pub fn simulator_add_measurement(&mut self) {
         let simulator = sim(self);
         let expression = simulator.measure_input.text.trim().to_owned();
-        if expression.is_empty() || simulator.measurements.contains(&expression) {
+        let words: Vec<&str> = expression.split_whitespace().collect();
+        if let ["FOURIER" | "Fourier" | "fourier", signal, fundamental] = words[..] {
+            let entry = (signal.to_owned(), fundamental.to_owned());
+            if !simulator.fourier.contains(&entry) {
+                simulator.fourier.push(entry);
+            }
+        } else if expression.is_empty() || simulator.measurements.iter().any(|measurement| measurement.expr == expression) {
+            return;
+        } else {
+            simulator.measurements.push(Measurement { expr: expression, format: String::new() });
+        }
+        simulator.measure_input = TextEdit::new("");
+        self.simulator_run();
+    }
+
+    pub fn simulator_add_measurement_of(&mut self, function: &str, signal: &str) {
+        if signal.ends_with(" (phase)") {
             return;
         }
-        simulator.measurements.push(expression);
-        simulator.measure_input = TextEdit::new("");
+        let mut signal = signal.to_owned();
+        if signal.ends_with(" (gain)") || signal.ends_with(" (amplitude)") {
+            signal.truncate(signal.rfind(" (").unwrap_or(signal.len()));
+            if signal.to_uppercase().starts_with("V(") {
+                signal = format!("vdb{}", &signal[1..]);
+            }
+        }
+        let simulator = sim(self);
+        let expr = format!("{function} {signal}");
+        if !simulator.measurements.iter().any(|measurement| measurement.expr == expr) {
+            simulator.measurements.push(Measurement { expr, format: String::new() });
+        }
+        simulator.bottom = Bottom::Measurements;
         self.simulator_run();
     }
 
@@ -366,6 +405,14 @@ impl State {
         let simulator = sim(self);
         if row < simulator.measurements.len() {
             simulator.measurements.remove(row);
+            self.simulator_run();
+        }
+    }
+
+    pub fn simulator_remove_fourier(&mut self, at: usize) {
+        let simulator = sim(self);
+        if at < simulator.fourier.len() {
+            simulator.fourier.remove(at);
             self.simulator_run();
         }
     }

@@ -253,7 +253,7 @@ fn a_measurement_shows_its_value_and_a_user_signal_plots_and_both_survive_the_wo
     assert_eq!(sim(&mut s).measure_input.text, format!("MAX {signal}"));
     s.simulator_add_measurement();
     let run = s.simulator.as_ref().unwrap().run.as_ref().unwrap();
-    let (expression, text) = &run.measured[0];
+    let (expression, text, _) = &run.measured[0];
     assert_eq!(expression, &format!("MAX {signal}"));
     assert!(text.ends_with('V') && text != "?", "{text}");
     let peak = run.traces[0].y.iter().cloned().fold(f64::MIN, f64::max);
@@ -275,12 +275,50 @@ fn a_measurement_shows_its_value_and_a_user_signal_plots_and_both_survive_the_wo
     s.simulator_new_tab();
     s.simulator_open_workbook();
     let simulator = s.simulator.as_ref().unwrap();
-    assert_eq!(simulator.measurements, vec![format!("MAX {signal}")]);
+    assert_eq!(simulator.measurements.iter().map(|m| m.expr.clone()).collect::<Vec<_>>(), vec![format!("MAX {signal}")]);
     assert_eq!(simulator.user_signals, vec![format!("{signal} * 2")]);
     s.simulator_remove_measurement(0);
     s.simulator_remove_user_signal(0);
     let simulator = s.simulator.as_ref().unwrap();
     assert!(simulator.measurements.is_empty() && simulator.user_signals.is_empty());
     assert!(simulator.run.as_ref().unwrap().measured.is_empty() && simulator.run.as_ref().unwrap().traces.iter().all(|trace| !trace.signal.ends_with("* 2")));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_signal_menu_adds_measurements_and_a_fourier_analysis_and_the_format_changes_the_digits() {
+    use crate::shell::palette::menu::{Pick, Row};
+    use crate::simulator::menu::SimPick;
+    let Some((directory, mut s)) = demo_copy("signal-menu") else { return };
+    s.open_simulator();
+    sim(&mut s).command = rune::TextEdit::new(".tran 10u 2m");
+    s.simulator_run();
+    let signal = s.simulator.as_ref().unwrap().chosen[0].clone();
+    s.simulator_signal_menu(&signal, [10.0, 10.0]);
+    let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| if let Row::Item { label, .. } = row { Some(label.clone()) } else { None }).collect();
+    assert_eq!(labels, ["Measure Min", "Measure Max", "Measure Average", "Measure RMS", "Measure Peak-to-peak", "Measure Time of Min", "Measure Time of Max", "Measure Integral", "Perform Fourier Analysis...", "Copy Signal Name"]);
+    let rms = s.palette.menu.as_ref().unwrap().rows.iter().find_map(|row| match row {
+        Row::Item { label, pick: Pick::Simulator(pick), .. } if label == "Measure RMS" => Some(pick.clone()),
+        _ => None,
+    });
+    let mut tx = rune::Tx::default();
+    s.simulator_pick(&rms.unwrap(), &mut tx);
+    assert_eq!(s.simulator.as_ref().unwrap().measurements[0].expr, format!("RMS {signal}"));
+    s.simulator_pick(&SimPick::Fourier(signal.clone()), &mut tx);
+    assert_eq!(sim(&mut s).measure_input.text, format!("FOURIER {signal} 1K"));
+    s.simulator_add_measurement();
+    let simulator = s.simulator.as_ref().unwrap();
+    assert_eq!(simulator.fourier, vec![(signal.clone(), "1K".to_string())]);
+    assert!(simulator.run.as_ref().unwrap().log.iter().any(|line| line.contains("Fourier analysis")), "ngspice prints the analysis in the log");
+    let before = simulator.run.as_ref().unwrap().measured[0].1.clone();
+    assert!(before.chars().filter(char::is_ascii_digit).count() <= 3, "{before}");
+    s.simulator_format_open(0);
+    sim(&mut s).format_form.as_mut().unwrap().digits = rune::TextEdit::new("6");
+    s.simulator_format_apply();
+    let after = s.simulator.as_ref().unwrap().run.as_ref().unwrap().measured[0].1.clone();
+    assert!(after.chars().filter(char::is_ascii_digit).count() > before.chars().filter(char::is_ascii_digit).count(), "{before} then {after}");
+    assert!(s.simulator.as_ref().unwrap().measurements[0].format.starts_with('6'));
+    s.simulator_remove_fourier(0);
+    assert!(s.simulator.as_ref().unwrap().fourier.is_empty());
     let _ = std::fs::remove_dir_all(&directory);
 }

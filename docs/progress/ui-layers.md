@@ -6,6 +6,12 @@ app-wire directory had no `kelvin-app.exe` and a cargo process ran in it). Every
 
 Brief: `docs/briefs/ui.md`, sections "Rules for these streams" and `ui-layers`.
 
+## Hand-over 2026-11-21 (lane shell to lane views)
+
+The scope `ui-layers` moves from lane shell to lane views (orchestrator decision of round 63). No slice is in flight. Open rows: `grep -n "| ui-layers |" docs/parity/*.md`; most are single actions: net highlight modes, ratsnest display, sketch and zone display modes, `Switch to Inner Layer N`, layer opacity, layer pair presets, Net navigator, View Preset Switcher.
+
+The layer panel code is `crates/app/src/shell/layers_panel*` and `shell/board_strip.rs` (canvas tool bar of the board; hidden while the project manager is in front). Display options live in `s.ui` and the preferences pages. New app tests go into a test file of the scope (rule 25).
+
 ## Slices
 
 | Slice | Content | State |

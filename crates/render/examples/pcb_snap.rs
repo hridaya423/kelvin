@@ -10,7 +10,7 @@ use kelvin_render::{render_png, Camera, LayerStyle};
 
 const USAGE: &str = "usage: pcb_snap <board.kicad_pcb> <out.png> [--size WxH] [--scale N] [--palette kelvin|kicad|classic] \
 [--layers L1,L2,..] [--hide-elements id,..] [--active LAYER] [--contrast normal|dimmed|hidden] [--flip] \
-[--zones filled|outline|fracture] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM]";
+[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM]";
 
 fn layer(name: &str) -> PcbLayerId {
     PcbLayerId::name_to_layer(name).unwrap_or_else(|| panic!("unknown layer {name}"))
@@ -62,6 +62,7 @@ fn main() {
                 view.display.zone_display = match value.as_str() {
                     "outline" => ZoneDisplayMode::ShowZoneOutline,
                     "fracture" => ZoneDisplayMode::ShowFractureBorders,
+                    "triangulation" => ZoneDisplayMode::ShowTriangulation,
                     _ => ZoneDisplayMode::ShowFilled,
                 }
             }

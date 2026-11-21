@@ -2,22 +2,26 @@
 
 use std::path::Path;
 
-use kelvin_engine::core::{ArgDef, ArgKind, Engine};
+use kelvin_engine::core::{ArgDef, ArgKind, Call, Engine};
 use kelvin_engine::jobs::{ExportPcbDxf, ExportPcbGerbers, ExportPcbPdf, ExportPcbPs, ExportPcbSvg, Job};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::plot::jobs::run as run_plot_job;
-use kelvin_engine::pcb::plot::layers::ui_order;
+use kelvin_engine::pcb::plot::layers::{seq_stackup_for_plotting, ui_order};
 use kelvin_engine::pcb::plot::pcbplot::{build_plot_file_name, gerber_protel_extension};
 use kelvin_engine::pcb::plot::{FULL_DRILL_SHAPE, SMALL_DRILL_SHAPE};
+use rune::{El, row, text};
 use serde_json::{Map, Value, json};
 
 use super::job_run;
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, Task};
+use super::palette::form::{ExportSpec, Extras, Form, JobOption, JobSpec, Runner, Task};
+use super::palette::hotkeys::button;
 use super::State;
+use crate::theme::{Colors, text as ty};
 
-const ARGS: [ArgDef; 33] = [
+const ARGS: [ArgDef; 34] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["gerber", "post", "svg", "dxf", "pdf"]).default("\"gerber\""),
     ArgDef::new("layers", ArgKind::Texts, "").required(),
+    ArgDef::new("layers_to_include_on_all_layers", ArgKind::Texts, "Layers that print on every plotted layer, in this order"),
     ArgDef::new("mirror", ArgKind::Bool, "").default("false"),
     ArgDef::new("negative", ArgKind::Bool, "").default("false"),
     ArgDef::new("black_and_white", ArgKind::Text, "").values(&["Color", "Black and white"]).default("\"Color\""),
@@ -69,6 +73,7 @@ const JOB: JobSpec = JobSpec {
     preview,
     suffix: |_| None,
     asks_before_replacing: None,
+    extras: Some(&EXTRAS),
 };
 
 const SPEC: ExportSpec = ExportSpec {
@@ -81,6 +86,7 @@ const SPEC: ExportSpec = ExportSpec {
     labels: &[
         ("format", "Plot format"),
         ("layers", "Include layers"),
+        ("layers_to_include_on_all_layers", "Plot on all layers"),
         ("plot_drawing_sheet", "Plot drawing sheet"),
         ("subtract_solder_mask_from_silk", "Subtract soldermask from silkscreen"),
         ("dnp", "DNP footprints on fabrication layers"),
@@ -154,9 +160,12 @@ fn options(engine: &Engine) -> Vec<JobOption> {
     let Some((_, board)) = board_of(engine) else { return Vec::new() };
     let layers = plot_layers(board);
     let ticked = layers.iter().map(|layer| board.plot_params.layer_selection.contains(*layer)).collect();
+    let all_layers = seq_stackup_for_plotting(board.enabled_layers);
+    let on_all_layers = all_layers.iter().map(|layer| board.plot_params.plot_on_all_layers.contains(*layer)).collect();
     let variants: Vec<String> = board.variants.iter().map(|variant| variant.name.clone()).collect();
     vec![
         JobOption { arg: "layers", values: layers.iter().map(|layer| layer.name()).collect(), chosen: None, follows: Vec::new(), ticked: Some(ticked) },
+        JobOption { arg: "layers_to_include_on_all_layers", values: all_layers.iter().map(|layer| layer.name()).collect(), chosen: None, follows: Vec::new(), ticked: Some(on_all_layers) },
         JobOption { arg: "variant", values: variants, chosen: None, follows: Vec::new(), ticked: None },
     ]
 }
@@ -170,6 +179,72 @@ fn output_directory(engine: &Engine) -> Option<String> {
 
 fn notice(engine: &Engine) -> Option<String> {
     super::plot::unsaved(engine).then(|| "Unsaved changes are not in the plot: save first.".to_owned())
+}
+
+const EXTRAS: Extras = Extras { remember, movable: &["layers_to_include_on_all_layers"], below: run_drc_line };
+
+const REMEMBERED: [&str; 26] = [
+    "format",
+    "layers",
+    "layers_to_include_on_all_layers",
+    "drill_shape",
+    "dnp",
+    "dxf_units",
+    "svg_precision",
+    "plot_drawing_sheet",
+    "subtract_solder_mask_from_silk",
+    "sketch_pads_on_fab_layers",
+    "plot_pad_numbers",
+    "use_drill_origin",
+    "mirror",
+    "negative",
+    "use_x2_format",
+    "include_netlist_attributes",
+    "use_protel_file_extension",
+    "create_gerber_job_file",
+    "disable_aperture_macros",
+    "fit_page_to_board",
+    "polygon_mode",
+    "single_file",
+    "pdf_metadata",
+    "front_fp_property_popups",
+    "back_fp_property_popups",
+    "force_a4",
+];
+
+fn remember(engine: &Engine, values: &Value, output: &Path) -> Call {
+    let mut args = Map::new();
+    for name in REMEMBERED {
+        if let Some(value) = values.get(name).filter(|value| !value.is_null()) {
+            args.insert(name.into(), value.clone());
+        }
+    }
+    let text = |name: &str| values[name].as_str().unwrap_or_default();
+    if let Some(selection) = ["0", "1", "1.5", "2", "3"].iter().position(|scale| *scale == text("scale")) {
+        args.insert("scale_selection".into(), json!(selection));
+    }
+    if let Ok(precision) = text("gerber_precision").parse::<i64>() {
+        args.insert("gerber_precision".into(), json!(precision));
+    }
+    let black_and_white = !matches!(text("format"), "svg" | "pdf") || text("black_and_white") == "Black and white";
+    args.insert("black_and_white".into(), json!(black_and_white));
+    let directory = board_of(engine).and_then(|(path, _)| path.parent()).unwrap_or(Path::new(""));
+    let relative = output.strip_prefix(directory).unwrap_or(output);
+    args.insert("output_directory".into(), json!(relative.to_string_lossy().replace('\\', "/")));
+    Call { command: "plot_settings.set".into(), args: Value::Object(args) }
+}
+
+pub(super) fn drc_summary(s: &State) -> Option<String> {
+    let markers = &s.checks.drc.as_ref()?.markers;
+    let (known, exclusions) = (markers.errors + markers.warnings, markers.exclusions);
+    (known > 0 || exclusions > 0).then(|| format!("({known} known DRC violations; {exclusions} exclusions)"))
+}
+
+fn run_drc_line(s: &State, c: &Colors) -> Option<El> {
+    let running = s.checks.running.is_some();
+    let run = button("plot-run-drc", if running { "Running DRC" } else { "Run DRC..." }, false, c).on_press(|s: &mut State| s.run_drc()).opacity(if running { 0.4 } else { 1.0 });
+    let counts = drc_summary(s).map(|summary| text(summary).font(ty::LABEL).color(c.ink_muted));
+    Some(row().gap(12.0).items_center().child(run).children(counts))
 }
 
 fn job_settings(args: &Value) -> Value {
@@ -358,6 +433,12 @@ pub mod scenes {
     pub fn open(s: &mut State) {
         s.set_view(super::super::View::Board);
         s.plot_board();
+    }
+
+    pub fn drc(s: &mut State) {
+        open(s);
+        s.run_drc();
+        s.wait_for_check();
     }
 
     pub fn pdf(s: &mut State) {

@@ -91,6 +91,8 @@ mod footprint_to_board_tests;
 #[cfg(test)]
 mod plot_tests;
 #[cfg(test)]
+mod plot_board_tests;
+#[cfg(test)]
 mod footprint_properties_tests;
 #[cfg(test)]
 mod route_drag_tests;
@@ -2790,6 +2792,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-board", plot_board::scenes::open),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-none", plot_board::scenes::none),
+    ("plot-board-drc", plot_board::scenes::drc),
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),

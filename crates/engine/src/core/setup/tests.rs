@@ -398,6 +398,38 @@ fn zone_hatch_offsets_write_zone_defaults_for_the_layers_with_an_offset() {
 }
 
 #[test]
+fn plot_settings_change_the_board_plot_options_and_undo_restores_them() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "plotsettings") else { return };
+    let pcb = pro.with_extension("kicad_pcb");
+    let before = std::fs::read_to_string(&pcb).unwrap();
+    let args = json!({
+        "use_x2_format": false,
+        "output_directory": "gerbers\\out",
+        "layers_to_include_on_all_layers": ["Edge.Cuts", "F.Fab"],
+        "layers": ["F.Cu", "B.Cu"],
+        "dnp": "hide",
+    });
+    apply(&mut engine, "plot_settings.set", args.clone());
+    let again = engine.apply_batch(&[Call { command: "plot_settings.set".to_string(), args }]).unwrap();
+    assert!(again.diff.is_empty(), "the same settings again change nothing");
+    engine.save().unwrap();
+    let written = std::fs::read_to_string(&pcb).unwrap();
+    for line in [
+        "(usegerberattributes no)",
+        "(outputdirectory \"gerbers/out\")",
+        "(plot_on_all_layers_selection 0x00000000_00000000_00000008_02000000)",
+        "(hidednponfab yes)",
+    ] {
+        assert!(written.contains(line), "{line}");
+    }
+    let error = engine.apply_batch(&[Call { command: "plot_settings.set".to_string(), args: json!({ "layers": ["Nowhere"] }) }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `layers`: `Nowhere` is not a layer name");
+    engine.undo().unwrap();
+    engine.save().unwrap();
+    assert_eq!(std::fs::read_to_string(&pcb).unwrap(), before);
+}
+
+#[test]
 fn every_page_written_back_unchanged_keeps_the_bytes() {
     let pages = [
         ("text_variables", "text_variables.set"),

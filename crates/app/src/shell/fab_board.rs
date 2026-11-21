@@ -46,6 +46,7 @@ const DRILL_JOB: JobSpec = JobSpec {
     preview: drill_preview,
     suffix: |_| None,
     asks_before_replacing: None,
+    extras: None,
 };
 
 const DRILL: ExportSpec = ExportSpec {
@@ -110,6 +111,7 @@ const POS_JOB: JobSpec = JobSpec {
     preview: position_preview,
     suffix: |_| None,
     asks_before_replacing: None,
+    extras: None,
 };
 
 const POSITION: ExportSpec = ExportSpec {

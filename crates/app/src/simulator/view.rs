@@ -58,10 +58,16 @@ fn line_row(s: &State, i: usize) -> El {
     row().h(ROW_H - 8.0).px(8.0).items_center().child(text(line).font(ty::FIGURE).color(c.ink_muted).truncate())
 }
 
+const SWEEP_SWATCH_W: f32 = 16.0;
+
 fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
     let at = chosen.iter().position(|name| name == signal);
     let drawn = at.is_some();
-    let swatch = el().w(10.0).h(10.0).radius(5.0).fill(at.map_or(c.rule, |at| trace_color(run.traces.iter().position(|t| t.signal == signal).unwrap_or(at))));
+    let sweeps: Vec<usize> = run.traces.iter().enumerate().filter(|(_, trace)| trace.signal == signal).map(|(index, _)| index).collect();
+    let swatch = match (at, sweeps.as_slice()) {
+        (Some(_), [_, _, ..]) => row().w(SWEEP_SWATCH_W).h(10.0).children(sweeps.iter().map(|&index| el().w(SWEEP_SWATCH_W / sweeps.len() as f32).h(10.0).fill(trace_color(index)))),
+        _ => el().w(10.0).h(10.0).radius(5.0).fill(at.map_or(c.rule, |at| trace_color(sweeps.first().copied().unwrap_or(at)))),
+    };
     let (name, menu_name) = (signal.to_owned(), signal.to_owned());
     row().key(format!("sim-signal-{signal}"))
         .h(ROW_H)
@@ -487,6 +493,11 @@ fn tuner_input(k: &Kit, tuner: &Tuner, field: TunerField, width: f32) -> El {
         .key(format!("sim-tuner-{name}-{}", tuner.reference))
 }
 
+fn steps_arrow(c: &Colors, reference: &str, glyph: &str, delta: i32) -> El {
+    let target = reference.to_owned();
+    pill(c, &format!("tuner-steps-{delta}-{reference}"), glyph, false, move |s: &mut State| s.simulator_tuner_steps(&target, delta)).w(24.0).px(0.0).justify_center()
+}
+
 fn tuner_slider(c: &Colors, tuner: &Tuner, track_w: f32) -> El {
     let reference = tuner.reference.clone();
     let slide = reference.clone();
@@ -533,6 +544,8 @@ fn tuner_card(c: &Colors, k: &Kit, tuner: &Tuner, w: f32) -> El {
             .child(tuner_input(k, tuner, TunerField::Max, 64.0))
             .child(text("Steps").font(ty::LABEL).color(c.ink_muted))
             .child(tuner_input(k, tuner, TunerField::Steps, 48.0))
+            .child(steps_arrow(c, &reference, "\u{25b2}", 1))
+            .child(steps_arrow(c, &reference, "\u{25bc}", -1))
     } else {
         let save = reference.clone();
         range

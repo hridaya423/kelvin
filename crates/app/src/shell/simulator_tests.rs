@@ -149,6 +149,44 @@ fn a_multi_run_tuner_plots_one_trace_for_each_step_and_the_single_run_mode_bring
 }
 
 #[test]
+fn the_steps_arrows_change_the_steps_by_one_and_never_go_below_two() {
+    let Some((directory, mut s)) = demo_copy("steps-arrows") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_tune("R1", None);
+    s.simulator_tuner_mode("R1", true);
+    s.simulator_tuner_steps("R1", 1);
+    assert_eq!((sim(&mut s).tuners[0].steps, sim(&mut s).tuners[0].steps_edit.text.clone()), (6, "6".to_owned()));
+    for _ in 0..8 {
+        s.simulator_tuner_steps("R1", -1);
+    }
+    assert_eq!((sim(&mut s).tuners[0].steps, sim(&mut s).tuners[0].steps_edit.text.clone()), (2, "2".to_owned()));
+    let run = s.simulator.as_ref().unwrap().run.as_ref().unwrap();
+    let first = &run.traces[0];
+    assert_eq!(run.traces.iter().filter(|trace| trace.signal == first.signal).count(), 2);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_tuner_field_takes_its_text_when_it_loses_focus() {
+    let Some((directory, mut s)) = demo_copy("tuner-blur") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_tune("R1", None);
+    sim(&mut s).tuners[0].max_edit = rune::TextEdit::new("20k");
+    sim(&mut s).tuners[0].max_edit.focused = true;
+    assert!(!s.simulator_commit_blurred());
+    let before = sim(&mut s).tuners[0].max;
+    assert_ne!(before, 20_000.0);
+    sim(&mut s).tuners[0].max_edit.focused = false;
+    assert!(s.simulator_commit_blurred());
+    let after = sim(&mut s).tuners[0].max;
+    assert_eq!(after, 20_000.0, "the maximum was {before} before the field lost focus");
+    assert!(!s.simulator_commit_blurred());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn a_long_run_stops_on_request_and_leaves_the_earlier_plot() {
     let Some((directory, mut s)) = demo_copy("stop") else { return };
     s.open_simulator();

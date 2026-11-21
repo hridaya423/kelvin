@@ -102,6 +102,7 @@ pub struct Tuner {
     pub min_edit: TextEdit,
     pub max_edit: TextEdit,
     pub steps_edit: TextEdit,
+    pub was_focused: [bool; 4],
 }
 
 #[derive(Clone, Debug, PartialEq)]

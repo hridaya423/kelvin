@@ -1438,7 +1438,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    let inspected = s.commit_blurred(tx);
+    let inspected = s.commit_blurred(tx) | s.simulator_commit_blurred();
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);
     s.reveal_library_row(tx);

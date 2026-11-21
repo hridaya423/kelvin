@@ -68,6 +68,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::ImportGraphics if s.ui.view != View::Board => Some("The board editor imports graphics."),
         Action::DrawZoneCutout | Action::DrawSimilarZone if s.ui.view != View::Board => Some("The board editor draws this."),
         Action::DrawZoneCutout | Action::DrawSimilarZone if super::super::tools::selected_zone(s).is_none() => Some("Select one zone first."),
+        Action::TuneSpacingUp | Action::TuneSpacingDown | Action::TuneAmplitudeUp | Action::TuneAmplitudeDown if !super::super::tools::tuning_tool(s) => Some("Start a length tuning tool first."),
+        Action::TuneSettings if s.ui.view != View::Board => Some("The board editor tunes tracks."),
         Action::TuneSingleTrack | Action::TuneDiffPair | Action::TuneDiffPairSkew if s.ui.view != View::Board => Some("The board editor tunes tracks."),
         Action::PlacePad | Action::EnumeratePads if s.ui.view != View::Footprint => Some("The footprint editor places and numbers pads."),
         Action::PlacePad | Action::EnumeratePads if s.footprint_editor.open.is_none() => Some("Open a footprint first."),

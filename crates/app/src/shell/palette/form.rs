@@ -659,7 +659,7 @@ pub fn check(s: &mut State) {
         return;
     }
     form.changed = None;
-    if form.creating.as_ref().is_some_and(|creating| creating.command.starts_with("route.")) {
+    if form.creating.as_ref().is_some_and(|creating| creating.command.starts_with("route.") || creating.command == "board.place_tuning_pattern") {
         form.outcome = Outcome::Preview(Diff::default());
         return;
     }
@@ -716,6 +716,8 @@ pub fn apply(s: &mut State) {
         s.ui.palette_open = false;
         if command == "footprint.renumber_pads" {
             crate::shell::tools::pad_tool::settled(s, settings);
+        } else if command == "board.place_tuning_pattern" {
+            crate::shell::tools::tuning_settings_settled(s, settings);
         } else if command.starts_with("route.") {
             crate::shell::tools::route_settings_settled(s, command, settings);
         } else {
@@ -745,6 +747,9 @@ fn creating_summary(form: &Form) -> String {
     }
     if creating.command == "route.set_settings" {
         return "The router takes these options at once. They stay for the next routes.".into();
+    }
+    if creating.command == "board.place_tuning_pattern" {
+        return "The next tuning patterns take these settings.".into();
     }
     if creating.command == "route.set_sizes" {
         return "The pair keeps these dimensions for the next routes.".into();

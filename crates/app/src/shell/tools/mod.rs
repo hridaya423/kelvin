@@ -102,6 +102,7 @@ pub struct Tools {
     via_nets: Option<via_net_card::ViaNets>,
     pub select: select::Select,
     router_mode: route::Mode,
+    tuning: Option<Box<serde_json::Value>>,
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
 }
@@ -503,6 +504,18 @@ pub fn pair_dimensions_scene(s: &mut State) {
 
 pub fn route_settings_scene(s: &mut State, mode: &str) {
     route::settings_scene(s, mode);
+}
+
+pub fn tuning_settings_settled(s: &mut State, settings: serde_json::Value) {
+    meander::settings_settled(s, settings);
+}
+
+pub fn tuning_settings_scene(s: &mut State) {
+    meander::settings_scene(s);
+}
+
+pub fn tuning_tool(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Meander(_)))
 }
 
 pub fn route_settings_settled(s: &mut State, command: &str, settings: serde_json::Value) {

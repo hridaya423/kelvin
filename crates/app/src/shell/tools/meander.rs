@@ -6,9 +6,10 @@ use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::generator::TuningStatus;
+use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::track::{BoardTrack, Track};
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::super::keymap::Action;
 use super::super::State;
@@ -16,6 +17,7 @@ use super::grid::{self, Snapper};
 use super::measure::{dimension_label, readout, units};
 use super::select::DRAG_SLOP;
 use super::{Active, editor, per_point, screen, world};
+use crate::shell::palette::form::Creating;
 
 const PICK_SLOP: f64 = 3.0;
 
@@ -80,9 +82,66 @@ fn state_of(s: &mut State) -> Option<&mut Meander> {
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {
-    let Some(mode) = Mode::of(a) else { return false };
-    start(s, mode);
+    match a {
+        Action::TuneSpacingUp => step_by(s, "spacing_steps", 1),
+        Action::TuneSpacingDown => step_by(s, "spacing_steps", -1),
+        Action::TuneAmplitudeUp => step_by(s, "amplitude_steps", 1),
+        Action::TuneAmplitudeDown => step_by(s, "amplitude_steps", -1),
+        Action::TuneSettings => open_settings(s),
+        _ => {
+            let Some(mode) = Mode::of(a) else { return false };
+            start(s, mode);
+        }
+    }
     true
+}
+
+fn options(s: &State) -> Value {
+    s.tools.tuning.as_deref().cloned().unwrap_or_else(|| json!({}))
+}
+
+fn step_by(s: &mut State, key: &str, by: i64) {
+    if state_of(s).is_none() {
+        return;
+    }
+    let mut now = options(s);
+    now[key] = json!(now[key].as_i64().unwrap_or(0) + by);
+    s.tools.tuning = Some(Box::new(now));
+    refresh(s);
+}
+
+fn open_settings(s: &mut State) {
+    if s.ui.view != super::super::View::Board || s.engine.is_none() {
+        return;
+    }
+    let current = options(s);
+    let creating = Creating { command: "board.place_tuning_pattern", base: json!({}), layer: PcbLayerId(0), net: 0, flat: true };
+    crate::dialogs::open_new(s, &crate::dialogs::pcb::TUNING_SETTINGS, creating);
+    if let Some(form) = s.palette.form.as_mut() {
+        crate::dialogs::pcb::fill_tuning_settings(form, &current);
+    }
+    crate::shell::palette::form::check(s);
+}
+
+pub fn settings_settled(s: &mut State, settings: Value) {
+    let mut now = options(s);
+    for key in ["target_length", "min_amplitude", "max_amplitude", "spacing", "corner_style", "corner_radius_percentage", "override_custom_rules", "single_sided"] {
+        match settings.get(key) {
+            Some(value) => now[key] = value.clone(),
+            None => {
+                if let Some(map) = now.as_object_mut() {
+                    map.remove(key);
+                }
+            }
+        }
+    }
+    s.tools.tuning = Some(Box::new(now));
+    refresh(s);
+}
+
+pub fn settings_scene(s: &mut State) {
+    s.ui.view = super::super::View::Board;
+    open_settings(s);
 }
 
 pub fn start(s: &mut State, mode: Mode) {
@@ -172,8 +231,12 @@ fn snap(s: &mut State, point: [f32; 2], mods: Mods) -> V2 {
     pos
 }
 
-fn place_call(mode: Mode, track: Kiid, at: V2, to: V2) -> Call {
-    Call { command: "board.place_tuning_pattern".into(), args: json!({ "track": track.to_string(), "at": [at.x, at.y], "to": [to.x, to.y], "mode": mode.arg() }) }
+fn place_call(mode: Mode, track: Kiid, at: V2, to: V2, options: &Value) -> Call {
+    let mut args = json!({ "track": track.to_string(), "at": [at.x, at.y], "to": [to.x, to.y], "mode": mode.arg() });
+    if let (Some(args), Some(options)) = (args.as_object_mut(), options.as_object()) {
+        args.extend(options.iter().map(|(key, value)| (key.clone(), value.clone())));
+    }
+    Call { command: "board.place_tuning_pattern".into(), args }
 }
 
 fn preview(engine: &mut Engine, call: Call) -> Result<Pattern, String> {
@@ -204,8 +267,9 @@ fn refresh(s: &mut State) {
             _ => None,
         })
     });
+    let options = options(s);
     let Some(engine) = s.engine.as_mut() else { return };
-    let result = preview(engine, place_call(mode, track, at, to));
+    let result = preview(engine, place_call(mode, track, at, to, &options));
     if let Some(m) = state_of(s) {
         m.preview = Some(result);
         m.masked = masked;
@@ -253,7 +317,8 @@ fn click(s: &mut State, at: V2) {
                 _ => None,
             };
             let tuned = tuning.map(|(length, status)| format!("{}, {}.", dimension_label("", length as f64, units(s), true), status_word(status)));
-            match s.engine_apply(place_call(mode, track, first, at)) {
+            let call = place_call(mode, track, first, at, &options(s));
+            match s.engine_apply(call) {
                 Ok(Some((description, count))) => s.toast(description, tuned.unwrap_or_else(|| format!("{count} items changed.")), true),
                 Ok(None) => {}
                 Err(error) => s.toast("Not done", error, false),
@@ -347,7 +412,7 @@ fn candidate(s: &mut State, mode: Mode) -> Option<(Kiid, V2, V2)> {
         let norm = dx.hypot(dy);
         let side = V2::new((-dy / norm * 1_500_000.0) as i32, (dx / norm * 1_500_000.0) as i32);
         let (at, to) = (along(0.25), along(0.8) + side);
-        if preview(engine, place_call(mode, track, at, to)).is_ok_and(|pattern| pattern.strokes.len() > 3) {
+        if preview(engine, place_call(mode, track, at, to, &json!({}))).is_ok_and(|pattern| pattern.strokes.len() > 3) {
             return Some((track, at, to));
         }
     }
@@ -357,7 +422,7 @@ fn candidate(s: &mut State, mode: Mode) -> Option<(Kiid, V2, V2)> {
 pub fn place_patterns(s: &mut State, count: usize) {
     for _ in 0..count {
         let Some((track, at, to)) = candidate(s, Mode::Single) else { return };
-        s.engine_call(place_call(Mode::Single, track, at, to));
+        s.engine_call(place_call(Mode::Single, track, at, to, &json!({})));
     }
 }
 
@@ -451,4 +516,38 @@ mod tests {
             assert_eq!(tracks(&s), before, "one undo step");
         }
     }
+
+    #[test]
+    fn the_amplitude_keys_and_the_settings_dialog_change_the_pattern_that_the_tool_places() {
+        let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/tuning_generators_load_save.kicad_pcb");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        start(&mut s, Mode::Single);
+        let (_, at, to) = candidate(&mut s, Mode::Single).expect("the board has a track that takes a pattern");
+        click(&mut s, at);
+        state_of(&mut s).unwrap().cursor = to;
+        refresh(&mut s);
+        let strokes = |s: &mut State| match &state_of(s).unwrap().preview {
+            Some(Ok(pattern)) => pattern.strokes.iter().map(|stroke| stroke.points.len()).sum::<usize>() as i64 * 1_000_000 + pattern.length,
+            _ => -1,
+        };
+        let plain = strokes(&mut s);
+        assert!(action(&mut s, Action::TuneAmplitudeUp) && action(&mut s, Action::TuneAmplitudeUp));
+        assert_eq!(s.tools.tuning.as_deref().and_then(|now| now["amplitude_steps"].as_i64()), Some(2));
+        assert_ne!(strokes(&mut s), plain, "the amplitude steps change the preview");
+        assert!(action(&mut s, Action::TuneSettings));
+        let form = s.palette.form.as_mut().expect("Ctrl+L opens the dialog");
+        form.fill_length("spacing", 900_000);
+        form.toggle("single_sided", true);
+        crate::shell::palette::form::apply(&mut s);
+        assert!(s.palette.form.is_none());
+        let now = s.tools.tuning.as_deref().cloned().unwrap();
+        assert_eq!((now["spacing"].as_i64(), now["single_sided"].as_bool(), now["amplitude_steps"].as_i64()), (Some(900_000), Some(true), Some(2)));
+        assert!(matches!(state_of(&mut s).unwrap().preview, Some(Ok(_))), "the preview follows the settings");
+    }
 }
+

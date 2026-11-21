@@ -315,6 +315,7 @@ pub struct State {
     pub pcm: Option<Box<crate::pcm_dialog::Pcm>>,
     pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
     pub remote_panel: Option<Box<crate::remote_panel::RemotePanel>>,
+    pub start_wizard: Option<Box<crate::start_wizard::StartWizard>>,
     pub check_job: Option<Box<crate::check_job::CheckJob>>,
     pub render_job: Option<Box<crate::render_job::RenderJob>>,
     pub job_settings: Option<Box<crate::job_settings::JobSettings>>,
@@ -363,6 +364,7 @@ pub fn init() -> State {
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
+    s.check_start_wizard();
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     *s.ui.footprint_editor = crate::dialogs::app_settings(new_footprint_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
@@ -502,6 +504,7 @@ impl State {
             pcm: None,
             remote_symbols: None,
             remote_panel: None,
+            start_wizard: None,
             check_job: None,
             render_job: None,
             job_settings: None,
@@ -1456,7 +1459,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1699,6 +1702,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.bom_dialog.as_ref().map(|d| crate::bom_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -2782,6 +2786,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("remote-panel-showing", crate::remote_panel::scenes::showing),
     ("remote-panel-preparing", crate::remote_panel::scenes::preparing),
     ("remote-panel-failed", crate::remote_panel::scenes::failed),
+    ("start-wizard", crate::start_wizard::scenes::welcome),
+    ("start-wizard-settings", crate::start_wizard::scenes::settings),
+    ("start-wizard-settings-invalid", crate::start_wizard::scenes::settings_invalid),
+    ("start-wizard-libraries", crate::start_wizard::scenes::libraries),
+    ("start-wizard-libraries-import", crate::start_wizard::scenes::libraries_import),
+    ("start-wizard-privacy", crate::start_wizard::scenes::privacy),
+    ("start-wizard-cancel", crate::start_wizard::scenes::asking),
     ("remote-symbols", crate::remote_symbols::scenes::open),
     ("remote-symbols-empty", crate::remote_symbols::scenes::empty),
     ("remote-symbols-invalid", crate::remote_symbols::scenes::invalid),

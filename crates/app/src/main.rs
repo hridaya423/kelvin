@@ -25,6 +25,7 @@ mod setup;
 mod project_manager;
 mod shell;
 mod simulator;
+mod start_wizard;
 mod theme;
 mod vcs;
 

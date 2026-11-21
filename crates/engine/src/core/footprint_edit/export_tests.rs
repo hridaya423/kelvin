@@ -46,7 +46,8 @@ fn export_saves_a_rotated_back_side_footprint_as_the_library_holds_it_and_relink
     let run = |engine: &mut Engine, command: &str, args: serde_json::Value| engine.apply_batch(&[call(command, args)]);
     run(&mut engine, "board.place_footprint", json!({ "footprint": "Test:R", "at": [5_000_000, 6_000_000] })).unwrap();
     let id = engine.design().pcb().footprints[0].uuid.to_string();
-    run(&mut engine, "board.set_footprint_properties", json!({ "selection": [id], "orientation": 90.0, "reference": "R7" })).unwrap();
+    run(&mut engine, "board.set_footprint_properties", json!({ "selection": [id], "orientation": 90.0 })).unwrap();
+    run(&mut engine, "item.set", json!({ "id": id, "property": "Reference", "value": "R7" })).unwrap();
     run(&mut engine, "board_item.flip", json!({ "ids": [id] })).unwrap();
     assert_ne!(engine.design().pcb().footprints[0].layer, F_CU);
     let before = engine.design().render(super::super::DocId::Board);
@@ -54,7 +55,7 @@ fn export_saves_a_rotated_back_side_footprint_as_the_library_holds_it_and_relink
     let first = run(&mut engine, "board.export_footprints", json!({ "library": "Other" })).unwrap();
     assert_eq!(first.output[0]["footprints"], json!(["R"]));
     assert_eq!(engine.design().pcb().footprints[0].fpid.format(), "Test:R", "without relink the board keeps its library id");
-    assert!(engine.design().pcb().footprints[0].reference() == "R7");
+    assert_eq!(engine.design().pcb().footprints[0].reference(), "R7");
     let written = engine.save().unwrap();
     assert!(written.contains(&dir.join("other.pretty").join("R.kicad_mod")), "{written:?}");
     let saved = crate::pcb::parse_footprint(&std::fs::read_to_string(dir.join("other.pretty").join("R.kicad_mod")).unwrap()).unwrap();

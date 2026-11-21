@@ -744,3 +744,9 @@ Answered at 07:14, and done:
 
 - `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo te` 2,205 passed (a first run showed one failure of `sch::symbol_clipboard_export_tests::svg_export_contains_circle` that passes alone and in the second full run: not reproduced, no change of mine touches it); `cargo ti` all ok; `cargo to` 506 + 47 + 18 + 7 + 6 + 4 + 1 + 1 passed, 0 failed.
 - Tag `ok/schematic` at the merge commit of this entry.
+
+## 2026-11-21 19:20 Move: drop into a sub-sheet
+
+- Engine: query `sheet.drop_target` and command `item.move_to_sheet` (`core/sch_move_to_sheet.rs`; `findTargetSheet`, `dropWouldRecurse`, `moveSelectionToSheet`). App: the move tool asks the query at each motion, outlines the target sheet, commits `item.move_to_sheet`. Tests: two engine tests and `shell::tools::edit::tests::a_move_that_ends_over_a_sheet_drops_the_items_into_it_and_undo_brings_them_back`; scene `sheet-tool-drop` judged. `cargo xtask api-compare pic_programmer`: 1,047 of 1,047.
+- The arrow-key axis lock stays: it needs the keyboard cursor (`common.Control.cursorUp` ... of lane app-wire).
+- Relay 18:55: `Simulation Analysis` and `Design block panel` accepted as first passes; later-slice items: Cancel/OK and Close are two button rows, the last row (Fixed Phase scale) is cut by the lower edge of the form; `Save selection` and `Update from selection` are disabled without a reason. Rows `Netlist generator: options...` and `Update board from netlist: repair...` set to `done` by me (rule 14, size M) because the gates hold on the merged head.

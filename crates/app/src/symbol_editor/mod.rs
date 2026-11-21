@@ -553,6 +553,12 @@ pub fn scene(s: &mut State, name: &str) {
     match name {
         "open" => s.open_library_symbol("Device:R".into(), true),
         "units" => s.open_library_symbol("Amplifier_Operational:LM358".into(), true),
+        "hidden-shown" => s.open_library_symbol("74xx:74LS280".into(), true),
+        "hidden-pins" => {
+            s.open_library_symbol("74xx:74LS280".into(), true);
+            s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
+            s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
+        }
         "filter" => {
             s.symbol_editor.filter = TextEdit::new("lm358");
             s.symbol_filter_changed();

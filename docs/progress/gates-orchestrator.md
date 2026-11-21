@@ -20,7 +20,7 @@ Each gate compares Kelvin's output with the stored output of `kicad-cli` 10.0.8 
 
 Confirmed by the round itself (tests on the merged head, snapshots that I judged): `Track and graphics cleanup` (L, the test reads the corpus), `Create Array` (L), `3D Export` (L), `Copper Zone Properties` (L, round 59), `Export 3D Model` (L, round 59), `Sym lib table` and `Fp lib table` (L each, round 60: the four tests of the library tables pass in the round, and I judged `s69-symbol-libraries-migrate.png` and `s69-footprint-library-options.png`).
 
-Not confirmed and set back to `partial`: `Project manager: Project tree` (L, round 59: the snapshots `manager-tree-menu` and `manager-tree-select` show no menu and no selection).
+Set back to `partial` at round 59 and `done` again at round 61: `Project manager: Project tree` (L). At round 59 the snapshots `manager-tree-menu` and `manager-tree-select` showed no menu and no selection; at round 61 the scenes make their own files, `s70-manager-tree-menu.png` and `s70-manager-tree-select.png` show both, and the five tree tests pass.
 
 ## Sample check of the oracle store
 

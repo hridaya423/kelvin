@@ -6,6 +6,11 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 19:10 Eeschema editing options: effect on the schematic tools, items 3 and 8 (form level)
+
+- Item 3: the form of `item.repeat` starts from `drawing.default_repeat_offset_x` and `_y` (mils to nm) and `drawing.repeat_label_increment` (`apply_editing_options` in `shell/palette/form.rs`). Test `the_repeat_form_starts_from_the_offsets_and_the_label_step_of_the_schematic_editing_options`. Open: the key Insert (Repeat Last Item) has no action in the shell.
+- Item 8: `autoplace_fields.cpp` lines 159, 177, 222 and 730 are ported: `AutoplaceOptions { allow_rejustify, align_to_grid }` (`sch/autoplace_fields.rs`), the arguments `allow_rejustify` and `align_to_grid` of `item.autoplace_fields` (both default true, the KiCad defaults), and the form starts from the options. Tests `the_autoplace_options_switch_off_the_grid_alignment_and_the_new_justification` (engine) and `the_autoplace_form_starts_from_the_autoplace_options_of_the_schematic_editor` (app). Open: `autoplace_fields.enable` and the automatic autoplace at placement use the stock options.
+
 ### 2026-11-21 18:35 Common settings: effect on the open session, item 2 (dimming factor)
 
 - The board painter takes `1 - hicontrast_dimming_factor` from the common settings, as `pcb_painter.cpp` line 176 does. `State::ui.common` (boxed `CommonSettings`) holds them for the session; `ViewOptions::hi_contrast_factor` carries the value into `RenderSettings`; OK in Preferences stores the new settings and repaints the dimmed layers (`show_appearance`). The footprint editor view takes it too.
@@ -755,7 +760,7 @@ One line each: row, cause, proposed closing criterion. I do not close these rows
 - `Rendering abstraction` (XL): item 5, the present mode `AutoVsync`, is a Rune change outside this repository (a function of the window, not a speed item). Criterion: Rune offers a present-mode setting and Kelvin sets it; or the orchestrator waives the item.
 - `Tool framework` (XL): item 1 needs user key bindings in the shell (the Hotkeys page of the preferences); item 2 needs key-up state and a repeat flag in Rune's `KeyEvent` (Rune is outside this repository). Criterion: the Hotkeys page row is done and wires the user bindings into `Keymap`, and Rune carries the key-up state; or the orchestrator waives the two wires and closes the row on the ported functions and their tests.
 
-Speed rows, with the user (rule 28 j: the GPU of the target): `Select item(s): click frame time`, `Rendering: GPU culling for the UHD 770`, `Rendering: level of detail for the whole-board view`, `Board painter: scene build time`. Split from their parents on 2026-11-21; the parents close on function. No work on them until the answer.
+Speed rows (relay ruling of 2026-11-21 17:50): `Select item(s): click frame time`, `Rendering: GPU culling for the UHD 770`, `Rendering: level of detail for the whole-board view`, `Board painter: scene build time`. Two targets: discrete GPU 8.33 ms for a click frame and a pan frame on the largest corpus board; integrated GPU (UHD 770) 16.7 ms on the same board. The integrated target is open work, done after the heavy `partial` rows close. The discrete measurement is under `## For the orchestrator`.
 
 ## Polish phase
 

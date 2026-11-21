@@ -168,6 +168,29 @@ fn manual_autoplace_keeps_fields_inside_the_drawing_sheet_border() {
     }
 }
 
+fn placed_fields(name: &str, args: serde_json::Value) -> Vec<(V2, HAlign)> {
+    let mut engine = engine(name, &resistor_lib(), &[symbol("R", A, "R1", 1, (50.8, 101.6), &[("1", PIN_1), ("2", PIN_2)])]);
+    if !args.is_null() {
+        run(&mut engine, "item.autoplace_fields", args);
+    }
+    items(&engine)
+        .into_iter()
+        .filter_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol) } else { None })
+        .flat_map(|symbol| symbol.fields.into_iter().filter(|field| field.text.visible && !field.text.text.is_empty()).map(|field| (field.text.pos, field.text.h_align)).collect::<Vec<_>>())
+        .collect()
+}
+
+#[test]
+fn the_autoplace_options_switch_off_the_grid_alignment_and_the_new_justification() {
+    let stock = placed_fields("autoplace-stock", json!({ "ids": [A] }));
+    let free = placed_fields("autoplace-free", json!({ "ids": [A], "align_to_grid": false }));
+    let kept = placed_fields("autoplace-kept", json!({ "ids": [A], "allow_rejustify": false }));
+    let untouched: Vec<HAlign> = placed_fields("autoplace-untouched", serde_json::Value::Null).into_iter().map(|(_, align)| align).collect();
+    assert_ne!(stock.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(), free.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(), "without the grid the fields take other positions");
+    assert_ne!(stock.iter().map(|(_, align)| *align).collect::<Vec<_>>(), untouched, "the stock placement justifies the fields anew");
+    assert_eq!(kept.iter().map(|(_, align)| *align).collect::<Vec<_>>(), untouched, "without the new justification the fields keep theirs");
+}
+
 #[test]
 fn pin_labels_swap_in_selection_order() {
     let lib = resistor_lib();

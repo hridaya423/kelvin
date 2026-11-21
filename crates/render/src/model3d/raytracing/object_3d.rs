@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use crate::model3d::glm::Vec3;
 
+use kelvin_engine::pcb::model3d::viewer::board_item_ref::BoardItemRef;
+
 use super::bbox_3d::BoundingBox3d;
 use super::hit_info::HitInfo;
 use super::material::{Material, MaterialDefaults};
@@ -35,7 +37,7 @@ pub struct Object3d {
     pub centroid: Vec3,
     pub material: Arc<Material>,
     pub model_transparency: f32,
-    pub board_item: Option<usize>,
+    pub board_item: Option<BoardItemRef>,
 }
 
 impl Object3d {

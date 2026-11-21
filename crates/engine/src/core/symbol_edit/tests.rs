@@ -471,6 +471,12 @@ fn the_pin_table_exports_csv_and_imports_it_back_by_header() {
          \"2\",\"OUT\",\"Power output\",\"Line\",\"Left\",\"1.27\",\"1.27\",\"3.81\",\"3.81\",\"0\",\"False\",\"ALL\",\"ALL\"\n\
          \"1\",\"IN,\"\"A\"\"\",\"Input\",\"Line\",\"Right\",\"1.27\",\"1.27\",\"2.54\",\"-2.54\",\"1.27\",\"True\",\"Unit A\",\"Standard\"\n"
     );
+    let rows = engine.query("lib_symbol.pin_table", &json!({ "library": "Lib", "symbol": "U" })).unwrap()["pins"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let out = rows.iter().find(|row| row["number"] == "2").unwrap();
+    assert_eq!((out["type"].as_str(), out["orientation"].as_str(), out["length"].as_i64(), out["at"].clone(), out["visible"].as_bool(), out["unit"].as_i64()), (Some("power_out"), Some("left"), Some(3_810_000), json!([3_810_000, 0]), Some(false), Some(0)));
+    assert!(crate::kiid::Kiid::parse(out["id"].as_str().unwrap()).is_some());
     let before = lib_text(&engine);
     apply(&mut engine, "lib_pin.import_table", json!({ "library": "Lib", "symbol": "U", "text": csv, "units": "mm" }));
     assert_eq!(lib_text(&engine), before);

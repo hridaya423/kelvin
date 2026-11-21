@@ -9,7 +9,7 @@ use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
 use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
 use crate::router::pns_kicad_iface::{DiffPairSize, SizeChoice};
-use crate::router::pns_routing_settings::RoutingSettings;
+use crate::router::pns_routing_settings::{PnsMode, RoutingSettings};
 use crate::router::pns_via::ViaType;
 use crate::router::router_tool::{LayerEvent, RouterTool};
 
@@ -377,6 +377,28 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         run: cycle_layer_pair,
     },
 ];
+
+pub(super) fn settings_json(tool: &mut RouterTool) -> serde_json::Value {
+    let settings = tool.settings();
+    let mode = match settings.mode() {
+        PnsMode::MarkObstacles => "mark_obstacles",
+        PnsMode::Shove => "shove",
+        PnsMode::Walkaround => "walkaround",
+    };
+    serde_json::json!({
+        "mode": mode,
+        "shove_vias": settings.shove_vias,
+        "jump_over_obstacles": settings.jump_over_obstacles,
+        "remove_loops": settings.remove_loops,
+        "smart_pads": settings.smart_pads,
+        "smooth_dragged_segments": settings.smooth_dragged_segments,
+        "optimize_entire_dragged_track": settings.optimize_entire_dragged_track,
+        "auto_posture": settings.auto_posture,
+        "fix_all_segments": settings.fix_all_segments,
+        "allow_drc_violations": settings.allow_drc_violations,
+        "free_angle_mode": settings.free_angle_mode,
+    })
+}
 
 pub fn find_route_step(name: &str) -> Option<&'static StepDef> {
     ROUTE_STEPS.iter().find(|def| def.name == name)

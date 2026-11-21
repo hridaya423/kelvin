@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use super::form_export;
 use super::form_import::{self, ImportDraft};
 use super::form_table::{self, TableDraft};
+pub use super::form_report::Details;
 use super::form_report::{counts, report_panel, summary};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
@@ -63,6 +64,7 @@ pub struct Creating {
     pub base: Value,
     pub layer: kelvin_engine::pcb::layer::PcbLayerId,
     pub net: i32,
+    pub flat: bool,
 }
 
 pub struct Form {
@@ -87,6 +89,7 @@ pub struct Form {
     pub cursor: Option<usize>,
     pub rows: Vec<usize>,
     pub picker: Option<usize>,
+    pub details: Option<Box<Details>>,
 }
 
 pub struct Export {
@@ -253,7 +256,7 @@ fn is_point_list(schema: &Value) -> bool {
     schema.get("type").and_then(Value::as_str) == Some("array") && schema.pointer("/items/type").and_then(Value::as_str) == Some("integer")
 }
 
-fn exact_length(nm: i64, units: Units) -> String {
+pub(crate) fn exact_length(nm: i64, units: Units) -> String {
     match units {
         Units::Mm => trim_zeros(&format!("{:.6}", nm as f64 / 1e6)),
         Units::Mil => trim_zeros(&format!("{:.4}", nm as f64 / 25_400.0)),
@@ -264,7 +267,7 @@ fn trim_zeros(number: &str) -> String {
     if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
 }
 
-pub(in crate::shell) fn length_nm(raw: &str, units: Units) -> Option<i64> {
+pub(crate) fn length_nm(raw: &str, units: Units) -> Option<i64> {
     let (eda, scale) = match units {
         Units::Mm => (EdaUnits::Mm, 1e6),
         Units::Mil => (EdaUnits::Mils, 25_400.0),
@@ -358,11 +361,18 @@ impl Form {
             cursor: None,
             rows: Vec::new(),
             picker: None,
+            details: None,
         }
     }
 
     pub fn of_dialog(s: &State, dialog: &'static Dialog) -> Option<Form> {
-        let command = find_command(dialog.command)?;
+        let (name, title, description) = match find_command(dialog.command) {
+            Some(command) => (command.name, command.title, command.description),
+            None => {
+                let step = kelvin_engine::core::find_route_step(dialog.command)?;
+                (step.name, step.title, step.description)
+            }
+        };
         let units = s.doc.cursor.units;
         let fields = dialog
             .controls
@@ -444,7 +454,7 @@ impl Form {
                         field.pick_empty = none;
                         field.by_label = true;
                         let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
-                        let labels: Vec<String> = board.into_iter().flat_map(|board| board.generators.iter()).map(|generator| format!("{}  \u{b7}  {}", generator.name, generator.pattern.last_net_name)).collect();
+                        let labels: Vec<String> = board.into_iter().flat_map(|board| board.generators.iter()).map(|generator| format!("{}  \u{b7}  {}", generator.name, kelvin_engine::font::strings::unescape_string(&generator.pattern.last_net_name))).collect();
                         field.picks = board
                             .into_iter()
                             .flat_map(|board| board.generators.iter())
@@ -469,7 +479,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None })
+        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None })
     }
 
     pub fn values(&self) -> Values {
@@ -553,7 +563,11 @@ impl Form {
                 let mut args = args;
                 args.remove("selection");
                 let mut call = creating.base.clone();
-                call["settings"] = Value::Object(args);
+                if creating.flat {
+                    call.as_object_mut().expect("the base is an object").extend(args);
+                } else {
+                    call["settings"] = Value::Object(args);
+                }
                 Call { command: creating.command.to_owned(), args: call }
             }
             None => Call { command: self.name.to_owned(), args: Value::Object(args) },
@@ -646,6 +660,10 @@ pub fn check(s: &mut State) {
         return;
     }
     form.changed = None;
+    if form.creating.as_ref().is_some_and(|creating| creating.command == "route.set_settings") {
+        form.outcome = Outcome::Preview(Diff::default());
+        return;
+    }
     form.outcome = match engine.preview_batch_output(&[form.call()]) {
         Ok((diff, output)) => {
             form.changed = output.first().and_then(|answer| answer["changed"].as_u64()).map(|n| n as usize);
@@ -691,12 +709,19 @@ pub fn apply(s: &mut State) {
         crate::shell::tools::begin_import(s, call.args);
         return;
     }
-    if form.creating.is_some() {
-        let settings = call.args["settings"].clone();
+    if let Some(creating) = &form.creating {
+        let command = creating.command;
+        let settings = if creating.flat { call.args.clone() } else { call.args["settings"].clone() };
         crate::dialogs::remember(s);
         s.palette.form = None;
         s.ui.palette_open = false;
-        crate::shell::tools::zone_settings::settled(s, settings);
+        if command == "footprint.renumber_pads" {
+            crate::shell::tools::pad_tool::settled(s, settings);
+        } else if command == "route.set_settings" {
+            crate::shell::tools::route_settings_settled(s, settings);
+        } else {
+            crate::shell::tools::zone_settings::settled(s, settings);
+        }
         return;
     }
     let target = super::Target::Engine(form.name);
@@ -714,6 +739,18 @@ pub fn apply(s: &mut State) {
     }
 }
 
+fn creating_summary(form: &Form) -> String {
+    let Some(creating) = &form.creating else { return String::new() };
+    if creating.command == "footprint.renumber_pads" {
+        return "Click the pads in the order of the numbers. Pad names hold 4 characters at most.".into();
+    }
+    if creating.command == "route.set_settings" {
+        return "The router takes these options at once. They stay for the next routes.".into();
+    }
+    let what = if creating.command == "board.add_rule_area" { "rule area" } else { "zone" };
+    format!("Draws a {what} on {}. Its outline follows.", creating.base["layer"].as_str().unwrap_or_default())
+}
+
 pub fn record_messages(s: &mut State) {
     let rows = s.last_output["messages"].as_array().or_else(|| s.last_output["report"].as_array());
     let messages: Vec<(String, String)> = rows
@@ -722,8 +759,10 @@ pub fn record_messages(s: &mut State) {
         .filter(|message| !message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().is_empty())
         .map(|message| (message["severity"].as_str().unwrap_or("info").to_owned(), message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().to_owned()))
         .collect();
+    let details = Details::of(&s.last_output["details"]);
     if let Some(form) = s.palette.form.as_mut().filter(|form| form.dialog.is_some_and(|d| !d.report.is_empty())) {
         form.messages = messages;
+        form.details = details;
     }
 }
 
@@ -1055,6 +1094,7 @@ fn footer(form: &Form, c: &Colors) -> El {
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
+        Outcome::Preview(_) if form.creating.is_some() => (creating_summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),
@@ -1087,6 +1127,9 @@ fn footer(form: &Form, c: &Colors) -> El {
     });
     let primary = dialog.default.is_none();
     let run = super::hotkeys::button("dialog-apply", dialog.apply, primary, c).on_press(apply).opacity(if ready { 1.0 } else { 0.4 });
+    if dialog.apply.is_empty() {
+        return bar.children(others);
+    }
     bar.children(others).child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run))
 }
 
@@ -1106,6 +1149,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
     let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let fields = match form.dialog {
+        Some(dialog) if form.details.is_some() && dialog.controls.is_empty() => col().key("arg-fields"),
         Some(dialog) => dialog_fields(s, form, dialog, room, c),
         None if reported => col().key("arg-fields"),
         None => {

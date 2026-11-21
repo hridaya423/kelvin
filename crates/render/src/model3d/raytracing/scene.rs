@@ -13,6 +13,7 @@ use kelvin_engine::pcb::layer::{
 };
 use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{Bbox3d, BoardAdapter, RANGE_SCALE_3D};
+use kelvin_engine::pcb::model3d::viewer::board_item_ref::{BoardItemRef, ItemRuns};
 use kelvin_engine::pcb::model3d::viewer::object_2d::{Object2d, Sfvec2f};
 use kelvin_engine::pcb::pad::PadAttrib;
 use kelvin_engine::pcb::padstack::{DrillShape, PostMachining, PostMachiningMode};
@@ -71,9 +72,15 @@ struct Containers {
 }
 
 fn bvh(objects: &[Object2d]) -> BvhContainer2d {
+    tagged_bvh(objects, &ItemRuns::default())
+}
+
+fn tagged_bvh(objects: &[Object2d], runs: &ItemRuns) -> BvhContainer2d {
     let mut container = BvhContainer2d::new();
-    for object in objects {
-        container.add(Object2dTraced::from_object(object));
+    for (index, object) in objects.iter().enumerate() {
+        let mut traced = Object2dTraced::from_object(object);
+        traced.board_item = runs.item_at(index);
+        container.add(traced);
     }
     container.build_bvh();
     container
@@ -583,8 +590,9 @@ fn board_bounding_box_poly(adapter: &BoardAdapter) -> ShapePolySet {
 fn containers_of(adapter: &BoardAdapter) -> Containers {
     let layers = &adapter.layers;
     let to_bvh = |objects: &Vec<Object2d>| bvh(objects);
+    let no_runs = ItemRuns::default();
     Containers {
-        layer_map: layers.layer_map.iter().map(|(layer, objects)| (*layer, to_bvh(objects))).collect(),
+        layer_map: layers.layer_map.iter().map(|(layer, objects)| (*layer, tagged_bvh(objects, layers.layer_item_runs.get(layer).unwrap_or(&no_runs)))).collect(),
         layer_hole_map: layers.layer_hole_map.iter().map(|(layer, objects)| (*layer, to_bvh(objects))).collect(),
         th_ods: bvh(&layers.th_ods),
         th_ids: bvh(&layers.th_ids),
@@ -711,7 +719,7 @@ fn load_3d_models(builder: &mut Builder, cache: &mut ModelCache) {
                     let vt = [transform_point(&model_matrix, mesh.positions[i0]), transform_point(&model_matrix, mesh.positions[i1]), transform_point(&model_matrix, mesh.positions[i2])];
                     let nt = [transform_normal(&normal_matrix, mesh.normals[i0]), transform_normal(&normal_matrix, mesh.normals[i1]), transform_normal(&normal_matrix, mesh.normals[i2])];
                     let mut triangle = Triangle::object_with_vertex_normals(vt[0], vt[2], vt[1], nt[0], nt[2], nt[1]);
-                    triangle.board_item = Some(footprint_index);
+                    triangle.board_item = Some(BoardItemRef::Footprint(footprint_index as u32));
                     triangle.set_material(blinn.clone());
                     triangle.model_transparency = fp_transparency;
                     let to_linear = |color: Vec3| {

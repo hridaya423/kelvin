@@ -146,3 +146,33 @@ fn the_next_and_previous_symbol_walk_the_listed_symbols_and_stop_at_the_ends() {
     s.step_symbol(-1);
     assert_eq!(s.symbol_editor.open, first);
 }
+
+#[test]
+fn the_pin_table_edits_adds_and_deletes_pins_and_one_undo_takes_all_of_it_back() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_pin_table();
+    let t = s.pin_table.as_ref().expect("the table opens on a symbol");
+    assert_eq!((t.rows.len(), t.numbers().get_summary(), t.numbers().get_duplicates()), (8, "1-8".to_owned(), "none".to_owned()));
+    let mut tx = rune::Tx::default();
+    s.pin_table_begin(0, 1, Some("OUT_A"), &mut tx);
+    s.pin_table_commit(0, 0, &mut tx);
+    s.pin_table_add();
+    s.pin_table_activate(7, 0, &mut tx);
+    s.pin_table_delete();
+    s.pin_table_add();
+    let t = s.pin_table.as_ref().unwrap();
+    assert_eq!((t.rows.len(), t.removed.len(), t.numbers().get_summary()), (9, 1, "1-7,9-10".to_owned()));
+    s.pin_table_ok();
+    assert!(s.pin_table.is_none());
+    let pins = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.pin_table", &serde_json::json!({ "library": "Amplifier_Operational", "symbol": "LM2904" })).unwrap()["pins"].clone();
+    let after = pins(&s);
+    let numbers: Vec<&str> = after.as_array().unwrap().iter().map(|pin| pin["number"].as_str().unwrap()).collect();
+    assert!(numbers.contains(&"9") && numbers.contains(&"10") && !numbers.contains(&"8"), "{numbers:?}");
+    assert!(after.as_array().unwrap().iter().any(|pin| pin["name"] == "OUT_A"));
+    s.history_apply(false).unwrap();
+    let back = pins(&s);
+    let numbers: Vec<&str> = back.as_array().unwrap().iter().map(|pin| pin["number"].as_str().unwrap()).collect();
+    assert_eq!(numbers.len(), 8);
+    assert!(numbers.contains(&"8") && !numbers.contains(&"9") && !back.as_array().unwrap().iter().any(|pin| pin["name"] == "OUT_A"));
+}

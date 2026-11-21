@@ -77,7 +77,7 @@ impl PolygonShape {
         }
         bbox.scale_next_up();
         let centroid = bbox.center();
-        Object2dTraced { shape: Shape2d::Polygon(Box::new(PolygonShape { open_segments, outers_and_holes })), bbox, centroid }
+        Object2dTraced { shape: Shape2d::Polygon(Box::new(PolygonShape { open_segments, outers_and_holes })), bbox, centroid, board_item: None }
     }
 
     pub fn intersect(&self, seg: &RaySeg2d) -> Option<(f32, Vec2)> {
@@ -129,7 +129,7 @@ pub fn dummy_block(bbox_in: BoundingBox2d) -> Object2dTraced {
     let mut bbox = BoundingBox2d::new(bbox_in.min, bbox_in.max);
     bbox.scale_next_up();
     let centroid = bbox.center();
-    Object2dTraced { shape: Shape2d::DummyBlock, bbox, centroid }
+    Object2dTraced { shape: Shape2d::DummyBlock, bbox, centroid, board_item: None }
 }
 
 fn intersect_edge(segment: &SegmentWithNormals, start: Vec2, end: Vec2) -> bool {

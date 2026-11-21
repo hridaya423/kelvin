@@ -11,6 +11,7 @@ use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eda_3d_viewer_settings::{Eda3dViewerSettings, LayerPreset3d, new_eda_3d_viewer_settings};
 use kelvin_engine::settings::layer_id::map_3d_layer_to_pcb_layer;
+use kelvin_engine::settings::json_settings::JsonSettings;
 use kelvin_engine::settings::layer_ids::*;
 use rune::{Align, Cursor, El, Key, ScrollSpec, Side, col, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
@@ -195,6 +196,36 @@ fn save_settings(cfg: &Eda3dViewerSettings) -> bool {
 }
 
 impl State {
+    pub fn viewer3d_for_preferences(&mut self) -> JsonSettings<Eda3dViewerSettings> {
+        if !self.viewer3d.settings_loaded {
+            self.viewer3d.cfg = if crate::dialogs::session_only() { Eda3dViewerSettings::default() } else { load_settings() };
+            self.viewer3d.settings_loaded = true;
+        }
+        let mut settings = new_eda_3d_viewer_settings();
+        settings.write_file = false;
+        settings.values = self.viewer3d.cfg.clone();
+        settings.store();
+        settings
+    }
+
+    pub fn apply_viewer3d_options(&mut self, source: &JsonSettings<Eda3dViewerSettings>, paths: &[&'static str]) {
+        let mut live = new_eda_3d_viewer_settings();
+        live.write_file = false;
+        live.values = self.viewer3d.cfg.clone();
+        live.store();
+        for path in paths {
+            if let Some(value) = source.doc.get_json(path) {
+                live.doc.set(path, value.clone());
+            }
+        }
+        live.load();
+        self.viewer3d.cfg = live.values;
+        self.viewer3d.tracing.invalidate();
+        if self.viewer3d.built.is_some() || self.viewer3d.running.is_some() {
+            self.new_3d_display();
+        }
+    }
+
     fn with_adapter<R>(&mut self, change: impl FnOnce(&mut BoardAdapter) -> R) -> Option<R> {
         let built = self.viewer3d.built.as_mut()?;
         let result = change(&mut built.adapter);

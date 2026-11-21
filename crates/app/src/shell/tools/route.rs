@@ -6,6 +6,7 @@
 use kelvin_engine::core::CommandError;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::router::pns_kicad_iface::{Preview, PreviewItem, PreviewShape};
 use rune::{Color, Drag, El, LineCap, Mods, Phase, Shape, canvas};
@@ -16,6 +17,7 @@ use super::super::{BOARD, State};
 use super::super::model::LayerId;
 use super::grid::{self, Anchor, Snapper};
 use super::{Active, editor, screen, world};
+use crate::shell::palette::form::Creating;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Mode {
@@ -31,6 +33,14 @@ impl Mode {
             Mode::MarkObstacles => "Highlight collisions",
             Mode::Shove => "Shove",
             Mode::Walkaround => "Walk around",
+        }
+    }
+
+    fn of_name(name: &str) -> Mode {
+        match name {
+            "mark_obstacles" => Mode::MarkObstacles,
+            "shove" => Mode::Shove,
+            _ => Mode::Walkaround,
         }
     }
 
@@ -250,6 +260,36 @@ fn scene_drag(s: &mut State, free_angle: bool, mode: &str) {
     }
 }
 
+pub fn open_settings(s: &mut State) {
+    let Some(current) = s.engine.as_mut().and_then(|engine| engine.route_settings().ok()) else { return };
+    let creating = Creating { command: "route.set_settings", base: json!({}), layer: PcbLayerId(0), net: 0, flat: true };
+    crate::dialogs::open_new(s, &crate::dialogs::pcb::ROUTER_SETTINGS, creating);
+    if let Some(form) = s.palette.form.as_mut() {
+        crate::dialogs::pcb::fill_router_settings(form, &current);
+    }
+    crate::shell::palette::form::check(s);
+}
+
+pub fn settings_scene(s: &mut State, mode: &str) {
+    s.ui.view = super::super::View::Board;
+    open_settings(s);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.choose("mode", mode);
+    }
+    crate::shell::palette::form::check(s);
+}
+
+pub fn settings_settled(s: &mut State, settings: Value) {
+    if let Some(mode) = settings["mode"].as_str() {
+        s.tools.router_mode = Mode::of_name(mode);
+    }
+    if route(s).is_some_and(|r| r.routing) {
+        step(s, "route.set_settings", settings);
+    } else if let Some(Err(error)) = s.engine.as_mut().map(|engine| engine.route_step("route.set_settings", &settings)) {
+        s.toast("Router settings", error.to_string(), false);
+    }
+}
+
 pub fn action(s: &mut State, a: Action) -> bool {
     let routing = route(s).is_some_and(|r| r.routing);
     let (name, args) = match a {
@@ -265,6 +305,10 @@ pub fn action(s: &mut State, a: Action) -> bool {
         }
         Action::BreakTrack => {
             break_track(s);
+            return true;
+        }
+        Action::RouteSettings => {
+            open_settings(s);
             return true;
         }
         Action::RoutePlaceVia if !routing => {
@@ -565,3 +609,34 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     }
     out
 }
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn the_router_settings_dialog_shows_the_engine_options_and_applies_them_without_a_board_change() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        settings_scene(&mut s, "shove");
+        let form = s.palette.form.as_mut().expect("the dialog opens");
+        assert_eq!(form.values().get("mode").and_then(Value::as_str), Some("shove"));
+        form.toggle("shove_vias", false);
+        let revision = s.engine.as_ref().unwrap().revision();
+        crate::shell::palette::form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "OK closes the dialog");
+        assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "the settings are not a board change");
+        assert!(s.tools.router_mode == Mode::Shove);
+        let read = s.engine.as_mut().unwrap().route_settings().unwrap();
+        assert_eq!((read["mode"].as_str(), read["shove_vias"].as_bool()), (Some("shove"), Some(false)));
+        open_settings(&mut s);
+        let again = s.palette.form.as_ref().unwrap().values();
+        assert_eq!((again.get("mode").and_then(Value::as_str), again.get("shove_vias").and_then(Value::as_bool)), (Some("shove"), Some(false)), "the dialog opens with the current options");
+    }
+}
+

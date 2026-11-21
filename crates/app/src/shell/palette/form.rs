@@ -361,7 +361,13 @@ impl Form {
     }
 
     pub fn of_dialog(s: &State, dialog: &'static Dialog) -> Option<Form> {
-        let command = find_command(dialog.command)?;
+        let (name, title, description) = match find_command(dialog.command) {
+            Some(command) => (command.name, command.title, command.description),
+            None => {
+                let step = kelvin_engine::core::find_route_step(dialog.command)?;
+                (step.name, step.title, step.description)
+            }
+        };
         let units = s.doc.cursor.units;
         let fields = dialog
             .controls
@@ -468,7 +474,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None })
+        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None })
     }
 
     pub fn values(&self) -> Values {
@@ -649,6 +655,10 @@ pub fn check(s: &mut State) {
         return;
     }
     form.changed = None;
+    if form.creating.as_ref().is_some_and(|creating| creating.command == "route.set_settings") {
+        form.outcome = Outcome::Preview(Diff::default());
+        return;
+    }
     form.outcome = match engine.preview_batch_output(&[form.call()]) {
         Ok((diff, output)) => {
             form.changed = output.first().and_then(|answer| answer["changed"].as_u64()).map(|n| n as usize);
@@ -702,6 +712,8 @@ pub fn apply(s: &mut State) {
         s.ui.palette_open = false;
         if command == "footprint.renumber_pads" {
             crate::shell::tools::pad_tool::settled(s, settings);
+        } else if command == "route.set_settings" {
+            crate::shell::tools::route_settings_settled(s, settings);
         } else {
             crate::shell::tools::zone_settings::settled(s, settings);
         }
@@ -726,6 +738,9 @@ fn creating_summary(form: &Form) -> String {
     let Some(creating) = &form.creating else { return String::new() };
     if creating.command == "footprint.renumber_pads" {
         return "Click the pads in the order of the numbers. Pad names hold 4 characters at most.".into();
+    }
+    if creating.command == "route.set_settings" {
+        return "The router takes these options at once. They stay for the next routes.".into();
     }
     let what = if creating.command == "board.add_rule_area" { "rule area" } else { "zone" };
     format!("Draws a {what} on {}. Its outline follows.", creating.base["layer"].as_str().unwrap_or_default())

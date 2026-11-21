@@ -650,13 +650,8 @@ impl Engine {
     pub fn route_step(&mut self, name: &str, args: &Value) -> Result<RouteStep, CommandError> {
         let def = find_route_step(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         let args = Args::parse(def.args, args)?;
-        if self.route.tool.is_none() {
-            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
-        }
+        self.route_tool()?;
         let tool = self.route.tool.as_mut().expect("the tool was made above");
-        if let Some(settings) = self.route.settings.take() {
-            tool.change_settings(|current| *current = settings);
-        }
         let note = (def.run)(tool, self.design.pcb(), &args)?;
         let status = tool.status();
         let nets = tool.highlight();
@@ -672,6 +667,21 @@ impl Engine {
             end: [status.end.x, status.end.y],
             note,
         })
+    }
+
+    fn route_tool(&mut self) -> Result<&mut crate::router::router_tool::RouterTool, CommandError> {
+        if self.route.tool.is_none() {
+            self.route.tool = Some(pcb_route::router_tool(&self.design, self.project.as_ref(), self.route.size_choice.clone(), self.route.layer_pairs.clone())?);
+        }
+        let tool = self.route.tool.as_mut().expect("the tool was made above");
+        if let Some(settings) = self.route.settings.take() {
+            tool.change_settings(|current| *current = settings);
+        }
+        Ok(tool)
+    }
+
+    pub fn route_settings(&mut self) -> Result<serde_json::Value, CommandError> {
+        Ok(route_steps::settings_json(self.route_tool()?))
     }
 
     pub fn route_layer_pairs(&self) -> crate::project::layer_pairs::LayerPairSettings {

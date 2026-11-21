@@ -2324,6 +2324,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         footprint_editor::scene(s, "open");
         tools::pad_scene(s, "renumber");
     }),
+    ("route-settings", |s| tools::route_settings_scene(s, "walkaround")),
+    ("route-settings-shove", |s| tools::route_settings_scene(s, "shove")),
     ("footprint-pad-edit", |s| {
         footprint_editor::scene(s, "open");
         tools::pad_scene(s, "edit");

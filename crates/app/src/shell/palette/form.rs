@@ -41,6 +41,7 @@ pub struct Field {
     pub pick_empty: &'static str,
     pub picks_shown: usize,
     pub source: Option<Pick>,
+    pub by_label: bool,
 }
 
 pub struct Pick {
@@ -146,7 +147,7 @@ pub struct ExportSpec {
 impl Field {
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -239,6 +240,9 @@ impl Field {
             Input::Choice(index) => index.map(|i| self.choices()[i].clone()),
             Input::Text(edit) => {
                 let raw = edit.text.trim();
+                if let Some(pick) = self.by_label.then(|| self.picks.iter().find(|pick| pick.label == raw)).flatten() {
+                    return Some(Value::String(pick.value.clone()));
+                }
                 (!raw.is_empty()).then(|| convert(&self.schema, raw, self.is_length(), units))
             }
         }
@@ -429,6 +433,7 @@ impl Form {
                     }
                     Picker::Footprints(none) => {
                         field.pick_empty = none;
+                        field.by_label = true;
                         let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
                         let mut footprints: Vec<_> = board.into_iter().flat_map(|board| board.footprints.iter()).collect();
                         footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
@@ -436,8 +441,18 @@ impl Form {
                     }
                     Picker::Generators(none) => {
                         field.pick_empty = none;
+                        field.by_label = true;
                         let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
-                        field.picks = board.into_iter().flat_map(|board| board.generators.iter()).map(|generator| Pick { label: format!("{}  \u{b7}  {}", generator.name, generator.pattern.last_net_name), value: generator.uuid.to_string(), color: None }).collect();
+                        let labels: Vec<String> = board.into_iter().flat_map(|board| board.generators.iter()).map(|generator| format!("{}  \u{b7}  {}", generator.name, generator.pattern.last_net_name)).collect();
+                        field.picks = board
+                            .into_iter()
+                            .flat_map(|board| board.generators.iter())
+                            .zip(&labels)
+                            .map(|(generator, label)| {
+                                let repeated = labels.iter().filter(|other| *other == label).count() > 1;
+                                Pick { label: if repeated { format!("{label}  \u{b7}  {}", &generator.uuid.to_string()[..8]) } else { label.clone() }, value: generator.uuid.to_string(), color: None }
+                            })
+                            .collect();
                     }
                     Picker::Font(none) => {
                         field.pick_empty = none;
@@ -956,7 +971,7 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, open: b
         }
     };
     let empty = picker_chip(format!("pick-{name}-none"), field.pick_empty, None, edit.text.is_empty(), c).on_press(set(String::new()));
-    let chips = matching.into_iter().take(field.picks_shown).map(|(at, pick)| picker_chip(format!("pick-{name}-{at}"), &pick.label, pick.color, edit.text == pick.value, c).on_press(set(pick.value.clone())));
+    let chips = matching.into_iter().take(field.picks_shown).map(|(at, pick)| picker_chip(format!("pick-{name}-{at}"), &pick.label, pick.color, edit.text == if field.by_label { pick.label.as_str() } else { pick.value.as_str() }, c).on_press(set(if field.by_label { pick.label.clone() } else { pick.value.clone() })));
     let tail = (more > 0).then(|| text(format!("{more} more: type to narrow")).font(ty::LABEL).color(c.ink_muted));
     let toggle = row().key(format!("pick-toggle-{name}"))
         .size(FIELD_H, FIELD_H)
@@ -1107,7 +1122,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
             fields.max_h(room - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false })
         }
     };
-    let empty = (form.fields.is_empty() && form.export.is_none()).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
+    let empty = (form.fields.is_empty() && form.export.is_none() && form.dialog.is_none_or(|d| d.report.is_empty())).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
     let card = col().key("arg-form")
         .w_full()
         .child(header)

@@ -428,6 +428,21 @@ impl SizeChoice {
         format!("Track {track}, via {via}")
     }
 
+    pub fn use_custom_diff_pair_sizes(&mut self, size: DiffPairSize) {
+        self.custom_diff_pair = size;
+        self.use_custom_diff_pair = true;
+    }
+
+    pub fn use_net_class_diff_pair_values(&mut self) {
+        self.use_custom_diff_pair = false;
+        self.diff_pair_index = 0;
+    }
+
+    pub fn choose_diff_pair(&mut self, index: usize) {
+        self.use_custom_diff_pair = false;
+        self.diff_pair_index = index;
+    }
+
     pub fn choose_via_size(&mut self, index: usize) {
         self.use_custom_track_via = false;
         self.set_via_size_index(index);

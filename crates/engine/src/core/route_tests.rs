@@ -267,6 +267,40 @@ fn router_settings_are_set_by_name_and_survive_an_edit() {
 }
 
 #[test]
+fn the_differential_pair_dimensions_are_chosen_and_stay_after_the_route_ends() {
+    let mut engine = pair_board("route-pair-sizes");
+    step(&mut engine, "route.set_sizes", json!({ "choice": "diff_pair_custom", "diff_pair_width": 150_000, "diff_pair_gap": 250_000 }));
+    let choice = engine.route_sizes();
+    assert!(choice.use_custom_diff_pair && !choice.use_net_class_diff_pair());
+    assert_eq!((choice.custom_diff_pair.width, choice.custom_diff_pair.gap, choice.custom_diff_pair.via_gap), (150_000, 250_000, 250_000));
+    assert!(engine.route_step("route.set_sizes", &json!({ "choice": "diff_pair_custom", "diff_pair_gap": 0 })).is_err());
+
+    step(&mut engine, "route.set_sizes", json!({ "choice": "diff_pair_net_class" }));
+    assert!(engine.route_sizes().use_net_class_diff_pair());
+    step(&mut engine, "route.set_sizes", json!({ "choice": "diff_pair_list", "diff_pair_index": 0 }));
+    assert_eq!(engine.route_sizes().diff_pair_index, 0);
+}
+
+#[test]
+fn autoroute_selected_finishes_the_ratsnest_of_the_given_pads_in_one_undo_step() {
+    let mut engine = board("route-auto", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    let pad = "dddddddd-0000-4000-8000-000000000201";
+    let applied = engine.apply_batch(&[call("board.autoroute_selected", json!({ "items": [pad] }))]).unwrap();
+    assert_eq!(applied.output[0]["routed"], 1, "{:?}", applied.output);
+    assert!(applied.output[0]["failed"].as_array().unwrap().is_empty());
+    let (segments, vias) = tracks(&engine);
+    assert!(segments >= 1 && vias == 0, "{segments} segments, {vias} vias");
+    engine.undo().unwrap();
+    assert_eq!(tracks(&engine), (0, 0));
+
+    let footprint_id = "dddddddd-0000-4000-8000-000000000001";
+    let both = engine.apply_batch(&[call("board.autoroute_selected", json!({ "items": [footprint_id, "dddddddd-0000-4000-8000-000000000203"] }))]).unwrap();
+    assert_eq!(both.output[0]["routed"], 1, "a connection routed from one end is not routed again from the other");
+
+    assert!(engine.apply_batch(&[call("board.autoroute_selected", json!({ "items": ["dddddddd-0000-4000-8000-0000000000ff"] }))]).is_err());
+}
+
+#[test]
 fn route_steps_are_well_formed() {
     let mut names = std::collections::BTreeSet::new();
     for def in ROUTE_STEPS {

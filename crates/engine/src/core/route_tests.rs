@@ -264,6 +264,8 @@ fn router_settings_are_set_by_name_and_survive_an_edit() {
     step(&mut engine, "route.set_settings", json!({ "remove_loops": false }));
     let settings = engine.route.tool.as_mut().expect("the tool is back").settings();
     assert!(!settings.shove_vias && settings.free_angle_mode && !settings.remove_loops);
+    let read = engine.route_settings().unwrap();
+    assert_eq!((read["mode"].as_str(), read["shove_vias"].as_bool(), read["free_angle_mode"].as_bool(), read["remove_loops"].as_bool(), read["smart_pads"].as_bool()), (Some("shove"), Some(false), Some(true), Some(false), Some(true)));
 }
 
 #[test]

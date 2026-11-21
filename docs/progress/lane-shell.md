@@ -11,8 +11,8 @@ Newest first (rule 17).
 - Merged `dev` 8d38a97c (one conflict in `DIALOGS`; both sides kept, 30 entries with the Footprint Checker). `State` order closed (27,840 bytes, limit 28,864).
 - `footprint-associations` sent back and redone as a labelled view. The command gives `details` (title with reference and value; group Library link with library and footprint and the description of each; group Schematic link with the sheets by name and path and the symbol by reference and library id; a missing link says so). The report panel has a details mode (`form_report.rs`, `Form.details`, boxed); a dialog with an empty `apply` has no apply button (here a Close button). No severity tabs, no Refresh, no uuid. Snapshot `D:/kelvin/snaps/r44/fa-view2.png`. Parity row set to done.
 - `generators`: the scene places two tuning patterns itself (`tools::place_tuning_patterns`, two `board.place_tuning_pattern` calls on the longest free tracks) and opens the dialog with the list open and no text in the field, so both generators show. The empty state is the scene `generators-empty`. The label of a generator now shows the net name unescaped (`/VPP/MCLR`, was `/VPP{slash}MCLR`). Snapshots `D:/kelvin/snaps/r44/generators.png`, `generators-empty.png`.
-- Also on this branch: the Footprint Checker (the State tag held it back until now) and the engine command `board.find` (the hit list of the PCB Find dialog; its dialog is the next slice).
-- Gates: `cargo te` 1,738 passed; `cargo test -p kelvin-app` 235 passed; `cargo xtask comments` 0 forbidden.
+- Also on this branch: the Footprint Checker (the State tag held it back until now) and the engine command `board.find` (the hit list of the PCB Find dialog; its dialog `dialogs/pcb/find.rs` follows in the same tag: Ctrl+F on a board, scene `find`, snapshot `D:/kelvin/snaps/r44/find.png`; the Find row is partial).
+- Gates: `cargo te` 1,738 passed; `cargo test -p kelvin-app` 236 passed; `cargo xtask comments` 0 forbidden.
 
 ### 2026-11-21 round 43, room in State
 

@@ -4,6 +4,7 @@ mod footprint_assignment;
 mod library_tables;
 mod dialogs;
 mod fields_table;
+mod pin_table;
 mod preferences;
 mod calculator;
 mod setup;

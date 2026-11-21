@@ -58,6 +58,7 @@ pub static FIND_REPLACE: Dialog = Dialog {
 pub struct Tool {
     after: Option<Value>,
     last: String,
+    pub pcb_hit: Option<(String, String)>,
 }
 
 fn args(values: &Values, form: &Form) -> Values {

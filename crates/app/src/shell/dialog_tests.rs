@@ -908,6 +908,7 @@ fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kic
     s.preferences_pick(8, 1, 2);
     s.preferences_toggle(8, 3);
     s.preferences_page(12);
+    assert!(s.preferences.as_ref().unwrap().reveal, "a page chosen from the list is scrolled into view");
     s.preferences_toggle(12, 1);
     s.preferences.as_mut().unwrap().edits[12][3] = rune::TextEdit::new("C:/Python/python.exe");
     s.preferences_edited(12, 3);

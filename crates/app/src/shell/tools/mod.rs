@@ -296,6 +296,9 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if pair_card::on_key(s, ev, tx) {
         return true;
     }
+    if super::layers_panel::presets::on_key(s, ev, tx) {
+        return true;
+    }
     if via_card::on_key(s, ev, tx) {
         return true;
     }
@@ -748,6 +751,7 @@ pub fn layer(s: &State) -> Vec<El> {
         out.extend(size_card::view(s, card));
     }
     out.extend(pair_card::view(s));
+    out.extend(super::layers_panel::presets::view(s));
     out.extend(via_card::view(s));
     out.extend(via_net_card::view(s));
     out.extend(autoroute_card::view(s));

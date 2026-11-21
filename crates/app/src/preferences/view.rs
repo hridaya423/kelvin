@@ -94,6 +94,14 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
             let now = p.number_of(file, path);
             labelled(c, label, row().role("radiogroup").label(*label).flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(options.iter().map(|(value, name)| option(c, at, *value, name, *value == now)))).pb(8.0)
         }
+        Row::Name(label, path, names) => {
+            let now = p.json(file, path).and_then(serde_json::Value::as_str).unwrap_or_default();
+            let chips = names.iter().map(|(value, name)| {
+                let value: &'static str = value;
+                chip(format!("preferences-{page}-{index}-{value}"), (*name).to_owned(), value == now, c).on_press(move |s: &mut State| s.preferences_name(page, index, value))
+            });
+            labelled(c, label, row().role("radiogroup").label(*label).flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(chips)).pb(8.0)
+        }
         Row::Number { label, unit, .. } => labelled(c, label, field(p, at, unit, FIELD_W, c)),
         Row::Text(label, _) => labelled(c, label, field(p, at, "", TEXT_W, c)),
         Row::Preset(label, _) => row().px(space::ROW_PAD).py(2.0).child(chip(format!("preferences-preset-{page}-{index}"), (*label).to_owned(), false, c).on_press(move |s: &mut State| s.preferences_preset(page, index))),

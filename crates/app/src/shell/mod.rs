@@ -329,7 +329,7 @@ pub fn init() -> State {
 }
 
 impl State {
-    fn blank() -> State {
+    pub(crate) fn blank() -> State {
         protect_user_settings();
         State {
             theme: Theme::cold(),

@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 bitmap2component/bitmap2cmp_panel_base.cpp: the image information, the output size, the options, the output format and the three pictures of the panel in Kelvin's look.
 
-use rune::{Cursor, Drag, El, Phase, SurfaceFit, col, el, row, spacer, text};
+use rune::{Cursor, Drag, El, Phase, ScrollSpec, SurfaceFit, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, RadioGroup, RadioItem, SegmentedControl, Select, SelectAppearance, TextInput};
 
 use super::{Axis, Format, ImageConverter, Tab, TITLE, UNITS};
@@ -10,12 +10,12 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 use kelvin_engine::bitmap2component::image::{FOOTPRINT_LAYERS, SizeUnit};
 
 const WIDTH: f32 = 1040.0;
-const HEIGHT: f32 = 700.0;
+const HEIGHT: f32 = 780.0;
 const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
 const SIDE_W: f32 = 340.0;
 const ROW_H: f32 = 28.0;
-const SLIDER_W: f32 = 170.0;
+const SLIDER_W: f32 = 300.0;
 const FIELD_W: f32 = 76.0;
 
 fn fact(c: &Colors, name: &'static str, value: String) -> El {
@@ -107,7 +107,7 @@ fn options(p: &ImageConverter, c: &Colors) -> El {
 }
 
 fn format_group(p: &ImageConverter, c: &Colors, layer: &mut Vec<El>) -> El {
-    let mut group = RadioGroup::new().label("Output Format");
+    let mut group = RadioGroup::new();
     for format in Format::ALL {
         group = group.item(RadioItem::new(format.label(), p.settings.format == format).on_select(move |s: &mut State| s.image_converter_format(format)));
     }
@@ -140,10 +140,7 @@ fn side(p: &ImageConverter, c: &Colors, room: f32, layer: &mut Vec<El>) -> El {
     col().w(SIDE_W)
         .h(room)
         .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
-        .child(information(p, c))
-        .child(output_size(p, c))
-        .child(options(p, c))
-        .child(format_group(p, c, layer))
+        .child(col().key("image-side").grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).child(information(p, c)).child(output_size(p, c)).child(options(p, c)).child(format_group(p, c, layer)))
 }
 
 fn picture(p: &ImageConverter, c: &Colors) -> El {

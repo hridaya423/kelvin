@@ -2,7 +2,7 @@ use kelvin_engine::bitmap2component::image::SourceImage;
 
 use crate::shell::{State, View};
 
-fn logo() -> SourceImage {
+pub(super) fn logo() -> SourceImage {
     let (w, h) = (192_i32, 144_i32);
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {

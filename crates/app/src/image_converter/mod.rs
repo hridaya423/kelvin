@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 bitmap2component/bitmap2cmp_panel.cpp (OpenProjectFiles, OnSizeChangeX, OnSizeChangeY, OnSizeUnitChange, ToggleAspectRatioLock, OnNegativeClicked, OnThresholdChange, OnExportToFile, OnExportToClipboard, ExportToBuffer) and bitmap2component/bitmap2cmp_frame.cpp (OnLoadFile, the four Export functions): Tools > Image Converter.
 
 pub mod scenes;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -186,6 +188,11 @@ impl ImageConverter {
     }
 
     fn show_sizes(&mut self) {
+        if self.image.is_none() {
+            self.size_x.replace_text("");
+            self.size_y.replace_text("");
+            return;
+        }
         let unit = self.settings.unit;
         self.size_x.replace_text(format_output_size(self.sx.output_size(), unit));
         self.size_y.replace_text(format_output_size(self.sy.output_size(), unit));

@@ -493,6 +493,38 @@ fn the_pin_table_exports_csv_and_imports_it_back_by_header() {
     assert_eq!(pins(&engine, "U").len(), 3);
 }
 
+#[test]
+fn the_pin_table_writes_the_rows_of_the_dialog_and_reads_a_table_without_changing_the_symbol() {
+    let mut engine = Engine::open(&project("pin-table-rows")).unwrap();
+    new_symbol(&mut engine, "U", 2);
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [-2540000, 1270000], "number": "1", "name": "IN", "synchronized": false }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [2540000, 0], "number": "2", "name": "OUT", "orientation": "left", "type": "power_out", "visible": false, "unit": 0, "synchronized": false }));
+    let whole = engine.query("lib_symbol.pin_table", &json!({ "library": "Lib", "symbol": "U", "units": "mm" })).unwrap();
+    let rows = whole["pins"].clone();
+    let before = lib_text(&engine);
+    let written = engine.query("lib_symbol.pin_table_text", &json!({ "library": "Lib", "symbol": "U", "units": "mm", "rows": rows })).unwrap();
+    assert_eq!(written["csv"], whole["csv"], "the rows of the dialog give the text of the symbol's own export");
+    let mut edited = rows.clone();
+    edited[0]["name"] = json!("EDITED");
+    let written = engine.query("lib_symbol.pin_table_text", &json!({ "library": "Lib", "symbol": "U", "units": "mm", "rows": [edited[0].clone()] })).unwrap();
+    assert!(written["csv"].as_str().unwrap().contains("\"EDITED\"") && written["csv"].as_str().unwrap().lines().count() == 2, "an edit that OK has not applied is in the text, and only the given rows are");
+    let read = engine.query("lib_pin.parse_table", &json!({ "library": "Lib", "symbol": "U", "units": "mm", "text": whole["csv"] })).unwrap();
+    assert!(read["messages"].as_array().unwrap().is_empty());
+    let pins = read["pins"].as_array().unwrap();
+    assert_eq!(pins.len(), 2);
+    for (pin, original) in pins.iter().zip(rows.as_array().unwrap()) {
+        let mut same = original.clone();
+        same["id"] = serde_json::Value::Null;
+        same["body_style"] = pin["body_style"].clone();
+        assert_eq!(pin, &same, "a symbol with one body style leaves the body style to the import");
+    }
+    let unknown = engine.query("lib_pin.parse_table", &json!({ "library": "Lib", "symbol": "U", "text": "Number	Colour
+3	red
+" })).unwrap();
+    assert!(unknown["messages"][0].as_str().unwrap().contains("Unknown columns in data: Colour"));
+    assert_eq!(lib_text(&engine), before, "neither query changes the symbol");
+}
+
 fn fields_of(engine: &Engine, symbol: &str) -> Vec<(String, String)> {
     let design = engine.design();
     let lib = design.lib(design.library("Lib").unwrap());

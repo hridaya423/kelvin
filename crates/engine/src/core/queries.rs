@@ -487,6 +487,8 @@ pub static QUERIES: &[QueryDef] = &[
     super::symbol_edit::SYMBOL_LIBRARY_LINKS,
     super::symbol_edit::SYMBOL_LIBRARY_FIELDS_TABLE,
     super::symbol_edit::LIB_SYMBOL_PIN_TABLE,
+    super::symbol_edit::LIB_SYMBOL_PIN_TABLE_TEXT,
+    super::symbol_edit::LIB_PIN_PARSE_TABLE,
     super::design_block::LIBRARIES,
     super::design_block::LIST,
     super::design_block::INFO,

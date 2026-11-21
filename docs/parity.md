@@ -14,16 +14,16 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | engine | 1506 | 3240 | 85.7 % | 90.3 % | 83.8 % |
-| app | 848 | 2075 | 55.8 % | 69.7 % | 50.0 % |
-| **both** | 2354 | 5315 | 74.0 % | 82.2 % | 71.6 % |
+| app | 848 | 2075 | 56.5 % | 70.0 % | 51.8 % |
+| **both** | 2354 | 5315 | 74.3 % | 82.4 % | 72.3 % |
 
 A `done` row is without a KiCad oracle when its oracle column starts with `none` or its note starts with `No KiCad oracle: `; `cargo xtask parity-without-oracle` prints those rows.
 
 | Surface | Weighted done | Done with a KiCad oracle | Done without a KiCad oracle | `done` rows without | Their weight |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | engine | 85.7 % | 67.3 % | 18.4 % | 291 | 596 |
-| app | 55.8 % | 8.9 % | 46.9 % | 356 | 973 |
-| **both** | 74.0 % | 44.5 % | 29.5 % | 647 | 1569 |
+| app | 56.5 % | 9.5 % | 47.0 % | 358 | 975 |
+| **both** | 74.3 % | 44.7 % | 29.6 % | 649 | 1571 |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -32,12 +32,12 @@ A `done` row is without a KiCad oracle when its oracle column starts with `none`
 | Actions: schematic editor, symbol editor and simulator | 226 | 343 | 67.9 % | 81.2 % | 72.1 % |
 | Actions: shared framework | 190 | 226 | 17.3 % | 27.2 % | 17.4 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 79.1 % | 85.1 % | 77.4 % |
-| Design rule checks | 186 | 275 | 89.1 % | 94.5 % | 88.7 % |
+| Design rule checks | 186 | 275 | 94.2 % | 97.1 % | 96.2 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |
 | File formats, importers, exporters, plotters, netlists | 108 | 722 | 92.0 % | 94.8 % | 80.6 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 100.0 % | 100.0 % | 100.0 % |
-| Dialogs and panels | 266 | 785 | 53.4 % | 69.2 % | 45.5 % |
+| Dialogs and panels | 266 | 785 | 53.5 % | 69.2 % | 45.9 % |
 | Other programs and services | 197 | 683 | 74.1 % | 82.2 % | 77.2 % |
 | Core libraries and engines | 155 | 711 | 74.7 % | 85.3 % | 72.9 % |
 <!-- weighted:end -->

@@ -7,6 +7,7 @@
 
 pub mod appearance;
 mod export;
+pub mod export_dialog;
 mod gpu;
 mod raytrace;
 mod stage;
@@ -85,6 +86,7 @@ pub struct Viewer3d {
     pub hover: rune::LiveText,
     hovered: Option<BoardItemRef>,
     export: Option<export::Request>,
+    pub export_dialog: Option<Box<export_dialog::ExportDialog>>,
     pub scene_aim: Option<bool>,
 }
 
@@ -110,6 +112,7 @@ impl Default for Viewer3d {
             hover: rune::LiveText::new(""),
             hovered: None,
             export: None,
+            export_dialog: None,
             scene_aim: None,
         }
     }
@@ -484,7 +487,7 @@ impl State {
             Action::V3dRotateZccw => viewer.camera.rotate_z(rotation),
             Action::V3dToggleOrtho => viewer.camera.toggle_projection(),
             Action::V3dToggleRaytracing => return self.toggle_raytracing(),
-            Action::V3dExportImage => self.request_3d_export(export::Request::File),
+            Action::V3dExportImage => self.open_export_dialog(),
             Action::V3dCopyToClipboard => self.request_3d_export(export::Request::Clipboard),
             Action::ZoomIn | Action::V3dZoomInCenter => viewer.zoom_step(ZOOM_STEP),
             Action::ZoomOut | Action::V3dZoomOutCenter => viewer.zoom_step(1.0 / ZOOM_STEP),

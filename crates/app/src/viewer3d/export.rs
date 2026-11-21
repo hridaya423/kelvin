@@ -11,7 +11,7 @@ const JPEG_QUALITY: u8 = 90;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Request {
-    File,
+    File([u32; 2]),
     Clipboard,
 }
 
@@ -28,16 +28,19 @@ fn format_of(path: &std::path::Path) -> Format {
 }
 
 impl State {
-    fn capture_3d(&mut self) -> Result<(Vec<u8>, [u32; 2]), &'static str> {
+    fn capture_3d(&mut self, wanted: Option<[u32; 2]>) -> Result<(Vec<u8>, [u32; 2]), &'static str> {
         let viewer = &self.viewer3d;
         let Some(built) = &viewer.built else { return Err("There is no 3D view to capture.") };
-        let size = [viewer.camera.window_size[0].max(1) as u32, viewer.camera.window_size[1].max(1) as u32];
+        let view = [viewer.camera.window_size[0].max(1) as u32, viewer.camera.window_size[1].max(1) as u32];
+        let size = wanted.unwrap_or(view);
         if viewer.cfg.render_engine != 0 {
             return viewer.tracing.finished().map(|(rgba, size)| (rgba.to_vec(), size)).ok_or("The ray traced picture is not finished yet.");
         }
         let highlighted = viewer.highlighted_footprints(built, &self.selected);
+        let mut camera = viewer.camera.clone();
+        camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
         let mut headless = Headless3d::from_lists(built.lists.clone(), (size[0], size[1]));
-        headless.draw_frame_highlighted(&built.adapter, &viewer.camera, &highlighted);
+        headless.draw_frame_highlighted(&built.adapter, &camera, &highlighted);
         Ok((headless.rgba(), size))
     }
 
@@ -51,7 +54,11 @@ impl State {
             return false;
         }
         let Some(request) = self.viewer3d.export.take() else { return false };
-        let (rgba, size) = match self.capture_3d() {
+        let wanted = match request {
+            Request::File(size) => Some(size),
+            Request::Clipboard => None,
+        };
+        let (rgba, size) = match self.capture_3d(wanted) {
             Ok(picture) => picture,
             Err(message) => {
                 self.toast("3D image", message, false);
@@ -68,7 +75,7 @@ impl State {
                     None => self.toast("3D image", "Failed to copy image to clipboard", false),
                 }
             }
-            Request::File => {
+            Request::File(_) => {
                 let directory = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.path.parent().map(PathBuf::from));
                 let options = FileDialogOptions { title: "3D Image File Name".into(), directory, file_name: Some("board.png".into()), ..Default::default() }
                     .filter("PNG files", &["png"])

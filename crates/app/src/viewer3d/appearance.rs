@@ -187,7 +187,7 @@ pub fn load_settings() -> Eda3dViewerSettings {
     cfg
 }
 
-fn save_settings(cfg: &Eda3dViewerSettings) -> bool {
+pub(super) fn save_settings(cfg: &Eda3dViewerSettings) -> bool {
     let Some(dir) = user_settings_dir() else { return false };
     let mut file = new_eda_3d_viewer_settings();
     let _ = file.load_from_file(Some(&dir));
@@ -326,6 +326,12 @@ impl State {
         self.viewer3d.preset_name = rune::TextEdit::new("");
         if !save_settings(&self.viewer3d.cfg) {
             self.toast("3D viewer presets", "The preset could not be written to the settings file.", false);
+        }
+    }
+
+    pub fn save_viewer3d_settings(&mut self) {
+        if !crate::dialogs::session_only() && !save_settings(&self.viewer3d.cfg) {
+            self.toast("3D viewer settings", "The export size could not be written to the settings file.", false);
         }
     }
 

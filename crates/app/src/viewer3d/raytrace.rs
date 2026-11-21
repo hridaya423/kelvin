@@ -76,6 +76,10 @@ fn compose(traced: &TracedPicture, divisor: u32, size: [u32; 2]) -> Vec<u8> {
 }
 
 impl Tracing {
+    pub fn finished(&self) -> Option<(&[u8], [u32; 2])> {
+        self.picture.as_ref().filter(|picture| picture.full && self.job.is_none()).map(|picture| (picture.rgba.as_slice(), picture.size))
+    }
+
     pub fn invalidate(&mut self) {
         self.picture = None;
         if let Some(job) = self.job.take() {

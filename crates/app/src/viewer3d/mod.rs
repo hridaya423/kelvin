@@ -6,6 +6,7 @@
 // the open board.
 
 pub mod appearance;
+mod export;
 mod gpu;
 mod raytrace;
 mod stage;
@@ -83,6 +84,7 @@ pub struct Viewer3d {
     pub tracing: raytrace::Tracing,
     pub hover: rune::LiveText,
     hovered: Option<BoardItemRef>,
+    export: Option<export::Request>,
 }
 
 impl Default for Viewer3d {
@@ -106,6 +108,7 @@ impl Default for Viewer3d {
             tracing: raytrace::Tracing::default(),
             hover: rune::LiveText::new(""),
             hovered: None,
+            export: None,
         }
     }
 }
@@ -440,6 +443,8 @@ impl State {
             Action::V3dRotateZccw => viewer.camera.rotate_z(rotation),
             Action::V3dToggleOrtho => viewer.camera.toggle_projection(),
             Action::V3dToggleRaytracing => return self.toggle_raytracing(),
+            Action::V3dExportImage => self.request_3d_export(export::Request::File),
+            Action::V3dCopyToClipboard => self.request_3d_export(export::Request::Clipboard),
             Action::ZoomIn | Action::V3dZoomInCenter => viewer.zoom_step(ZOOM_STEP),
             Action::ZoomOut | Action::V3dZoomOutCenter => viewer.zoom_step(1.0 / ZOOM_STEP),
             Action::ZoomSelection | Action::SelectAll | Action::Delete | Action::V3dZoomRedraw => {}

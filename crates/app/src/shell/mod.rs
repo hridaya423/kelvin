@@ -93,6 +93,8 @@ mod layer_presets_tests;
 #[cfg(test)]
 mod net_highlight_tests;
 #[cfg(test)]
+mod net_color_tests;
+#[cfg(test)]
 mod net_inspector_tests;
 #[cfg(test)]
 mod net_navigator_tests;
@@ -702,6 +704,7 @@ impl State {
         let rules = ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved };
         pcb.set_ratsnest_rules(&mut self.canvases[BOARD].scene, rules);
         pcb.connect(&mut self.canvases[BOARD].scene, board, connected);
+        self.refresh_net_colors();
         true
     }
 
@@ -1064,6 +1067,7 @@ impl State {
             Action::ShowRatsnest => self.toggle_ratsnest(),
             Action::RatsnestMode => self.cycle_ratsnest_mode(),
             Action::RatsnestCurved => self.toggle_curved_ratsnest(),
+            Action::NetColorMode => self.cycle_net_color_mode(),
             Action::LocalRatsnest => tools::start_local_ratsnest(self),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
@@ -2002,6 +2006,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.item_action(model::ItemAction::FootprintProperties);
     }),
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
+    ("net-colors", |s| s.net_colors_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),

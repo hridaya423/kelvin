@@ -22,7 +22,7 @@ use rune::Waker;
 use super::POINTS_PER_INCH;
 use super::layers_panel::colors::Theme;
 use super::model::{LayerRow, Severity};
-use super::ratsnest::{self, Edge, Local, Rules};
+use super::ratsnest::{self, Edge, Local, NetColorMode, Rules};
 use super::sheets::{box_of, join};
 use super::tools::engine_item;
 
@@ -37,7 +37,10 @@ pub struct Pcb {
     highlighted: Vec<(ItemId, Emphasis)>,
     hidden: Vec<ItemId>,
     ratsnest: LayerId,
-    ratsnest_shapes: Vec<Handle>,
+    ratsnest_shapes: Vec<(Handle, LayerId)>,
+    net_color_mode: NetColorMode,
+    net_colors: HashMap<i32, [f32; 4]>,
+    colored: Vec<(LayerId, [f32; 4])>,
     hidden_nets: HashSet<i32>,
     edges: Vec<Edge>,
     rules: Rules,
@@ -93,6 +96,9 @@ impl Pcb {
             hidden: Vec::new(),
             ratsnest,
             ratsnest_shapes: Vec::new(),
+            net_color_mode: NetColorMode::default(),
+            net_colors: HashMap::new(),
+            colored: Vec::new(),
             hidden_nets: HashSet::new(),
             edges: Vec::new(),
             rules: Rules { global: true, ..Rules::default() },
@@ -183,12 +189,45 @@ impl Pcb {
     }
 
     fn draw_ratsnest(&mut self, scene: &mut Scene) {
-        for handle in self.ratsnest_shapes.drain(..) {
+        for (handle, _) in self.ratsnest_shapes.drain(..) {
             scene.remove(handle);
         }
         let side = self.side();
         let lines = ratsnest::segments(self.rules, &self.edges, &self.hidden_nets, &self.local, self.visible_copper());
-        self.ratsnest_shapes = lines.into_iter().map(|[a, b]| scene.insert(self.ratsnest, &Shape::Hairline { a: side(a), b: side(b) })).collect();
+        let by_net = self.net_color_mode != NetColorMode::Off;
+        for (net, [a, b]) in lines {
+            let layer = match self.net_colors.get(&net).filter(|_| by_net) {
+                Some(&color) => self.colored_layer(scene, color),
+                None => self.ratsnest,
+            };
+            self.ratsnest_shapes.push((scene.insert(layer, &Shape::Hairline { a: side(a), b: side(b) }), layer));
+        }
+    }
+
+    fn colored_layer(&mut self, scene: &mut Scene, color: [f32; 4]) -> LayerId {
+        if let Some(&(layer, _)) = self.colored.iter().find(|(_, known)| *known == color) {
+            return layer;
+        }
+        let visible = self.builder.view().visibility.is_view_layer_visible(LAYER_RATSNEST);
+        let layer = scene.add_layer(LayerStyle { color: [color[0], color[1], color[2]], opacity: color[3], visible });
+        self.colored.push((layer, color));
+        layer
+    }
+
+    pub fn set_net_colors(&mut self, scene: &mut Scene, mode: NetColorMode, colors: HashMap<i32, [f32; 4]>) {
+        if mode == self.net_color_mode && colors == self.net_colors {
+            return;
+        }
+        self.net_color_mode = mode;
+        self.net_colors = colors;
+        self.draw_ratsnest(scene);
+    }
+
+    #[cfg(test)]
+    pub fn ratsnest_colors(&self) -> Vec<[f32; 4]> {
+        let mut colors: Vec<[f32; 4]> = self.colored.iter().filter(|(layer, _)| self.ratsnest_shapes.iter().any(|(_, used)| used == layer)).map(|&(_, color)| color).collect();
+        colors.dedup();
+        colors
     }
 
     #[cfg(test)]
@@ -282,6 +321,10 @@ impl Pcb {
 
     fn style_view_layers(&self, scene: &mut Scene) {
         scene.set_layer_style(self.ratsnest, view_layer_style(&self.builder, LAYER_RATSNEST));
+        let visible = self.builder.view().visibility.is_view_layer_visible(LAYER_RATSNEST);
+        for &(id, color) in &self.colored {
+            scene.set_layer_style(id, LayerStyle { color: [color[0], color[1], color[2]], opacity: color[3], visible });
+        }
         for (id, layer) in self.marker_layers.into_iter().zip(MARKER_LAYERS) {
             scene.set_layer_style(id, view_layer_style(&self.builder, layer));
         }
@@ -311,6 +354,7 @@ impl Pcb {
         (self.ratsnest, self.marker_layers) = add_view_layers(&self.builder, scene);
         self.marker_shapes.clear();
         self.ratsnest_shapes.clear();
+        self.colored.clear();
         self.draw_ratsnest(scene);
         self.draw_markers(scene);
         scene.build_hit_index();
@@ -326,6 +370,7 @@ impl Pcb {
         (self.ratsnest, self.marker_layers) = add_view_layers(&self.builder, scene);
         self.marker_shapes.clear();
         self.ratsnest_shapes.clear();
+        self.colored.clear();
         self.draw_ratsnest(scene);
         self.draw_markers(scene);
         scene.build_hit_index();

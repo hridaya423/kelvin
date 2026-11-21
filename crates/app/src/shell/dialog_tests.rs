@@ -723,7 +723,7 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-fn project_copy(tag: &str) -> Option<(PathBuf, State)> {
+pub(super) fn project_copy(tag: &str) -> Option<(PathBuf, State)> {
     let source = Path::new(PIC).parent()?;
     if !source.is_dir() {
         return None;

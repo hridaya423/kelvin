@@ -480,6 +480,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
     super::pcb_net_inspector::NET_INSPECTOR,
+    super::pcb_net_colors::NET_COLORS,
     super::setup::SETUP_QUERY,
     super::setup::REPORT,
     super::setup::CHECK_RULES,

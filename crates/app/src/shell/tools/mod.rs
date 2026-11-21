@@ -20,6 +20,7 @@ mod filter;
 mod grid;
 mod meander;
 pub mod pad_tool;
+mod pair_fixture;
 mod measure;
 mod probe;
 mod route;

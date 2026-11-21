@@ -251,6 +251,7 @@ fn scene_pairs(s: &State, across: bool) -> Vec<(V2, V2)> {
 }
 
 fn scene_pair(s: &mut State, layer: &str, mode: &str) {
+    super::pair_fixture::add(s);
     let starts: Vec<V2> = s
         .engine
         .as_ref()

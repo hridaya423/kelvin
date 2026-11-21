@@ -63,6 +63,7 @@ impl std::ops::BitOr for Corners {
 pub enum Shape {
     Segment { a: V2, b: V2, width: i32 },
     Arc { center: V2, radius: i32, start: V2, end: V2, width: i32 },
+    Cross { center: V2 },
     Hairline { a: V2, b: V2 },
     HairlineArc { center: V2, radius: i32, start: V2, end: V2 },
     Circle { center: V2, radius: i32 },
@@ -95,11 +96,14 @@ pub struct Scene {
     pub background: Rgb,
     pub dim_normal: bool,
     pub mirror: bool,
+    pub lod_scale: f32,
+    pub faint_alpha: f32,
     pub(crate) layers: Vec<Layer>,
     order: Vec<u32>,
     slots: Vec<Slot>,
     free_slots: Vec<u32>,
     pub(crate) emphasis: Pool<u32>,
+    pub(crate) lods: Pool<[f32; 2]>,
     scratch_prims: Vec<GpuPrim>,
     scratch_tris: Vec<GpuTri>,
     index: OnceLock<HitIndex>,
@@ -129,11 +133,14 @@ impl Scene {
             background,
             dim_normal: false,
             mirror: false,
+            lod_scale: 1.0,
+            faint_alpha: 1.0,
             layers: Vec::new(),
             order: Vec::new(),
             slots: Vec::new(),
             free_slots: Vec::new(),
             emphasis: Pool::default(),
+            lods: Pool::default(),
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
             index: OnceLock::new(),
@@ -195,6 +202,7 @@ impl Scene {
                 if id % 4 == 0 {
                     self.emphasis.alloc(&[0]);
                 }
+                self.lods.alloc(&[[0.0; 2]]);
                 id
             }
         };
@@ -205,8 +213,19 @@ impl Scene {
         self.slots[id as usize] = Slot { layer: layer.0, prims, tris, bounds: None };
         self.place_image(layer.0, id, Some(shape));
         self.write_emphasis(id, Emphasis::Normal);
+        self.lods.write(id, [0.0; 2]);
         self.place_box(id);
         Handle(id)
+    }
+
+    pub fn insert_lod(&mut self, layer: LayerId, shape: &Shape, lod: f64, fade: f64) -> Handle {
+        let handle = self.insert(layer, shape);
+        self.lods.write(handle.0, [lod as f32, fade as f32]);
+        handle
+    }
+
+    fn zoomed_out(&self, id: u32) -> bool {
+        self.lod_scale <= self.lods.items[id as usize][0]
     }
 
     fn place_image(&mut self, layer: u32, id: u32, shape: Option<&Shape>) {
@@ -328,7 +347,7 @@ impl Scene {
         let mut found = Vec::new();
         for run in self.index().query(lo, hi).chunk_by(|a, b| a.0 == b.0) {
             let id = run[0].0;
-            if !self.layers[self.slots[id as usize].layer as usize].style.visible {
+            if !self.layers[self.slots[id as usize].layer as usize].style.visible || self.zoomed_out(id) {
                 continue;
             }
             let chunks = || run.iter().map(|&(_, chunk)| self.chunk(id, chunk));
@@ -344,7 +363,7 @@ impl Scene {
     pub fn query(&self, lo: V2, hi: V2) -> Vec<Handle> {
         let meets = |id: u32| {
             let visible = self.layers[self.slots[id as usize].layer as usize].style.visible;
-            visible && self.bounds(Handle(id)).is_some_and(|(a, b)| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y)
+            visible && !self.zoomed_out(id) && self.bounds(Handle(id)).is_some_and(|(a, b)| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y)
         };
         let mut ids: Vec<u32> = self.index().query(lo, hi).into_iter().map(|(id, _)| id).collect();
         ids.dedup();
@@ -459,5 +478,23 @@ impl<T: Pod + Zeroable> Pool<T> {
             }
         }
         merged
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoomed_out_shapes_are_not_hit_until_the_scale_passes_their_threshold() {
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
+        let shape = Shape::Circle { center: V2::new(0, 0), radius: 1000 };
+        let shown = scene.insert_lod(layer, &shape, 0.0, 0.0);
+        let late = scene.insert_lod(layer, &shape, 2.0, 0.0);
+        scene.lod_scale = 1.0;
+        assert_eq!(scene.hit_test(V2::new(0, 0), 10).iter().map(|h| h.0).collect::<Vec<_>>(), vec![shown]);
+        scene.lod_scale = 3.0;
+        assert_eq!(scene.hit_test(V2::new(0, 0), 10).iter().map(|h| h.0).collect::<Vec<_>>(), vec![shown, late]);
     }
 }

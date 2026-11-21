@@ -25,7 +25,7 @@ use super::model::{LayerRow, Severity};
 use super::sheets::{box_of, join};
 use super::tools::engine_item;
 
-const REPAINT_ZOOM_STEP: f64 = 0.05;
+const MARKER_ZOOM_STEP: f64 = 0.05;
 const CROSS_SIZE: i32 = 200_000;
 pub(super) const MARKER_SHAPE: [(i32, i32); 9] = [(0, 0), (8, 1), (4, 3), (13, 8), (9, 9), (8, 13), (3, 4), (1, 8), (0, 0)];
 const MARKER_SCALE_NM: f64 = 162_500.0;
@@ -43,6 +43,7 @@ pub struct Pcb {
     marker_layers: [LayerId; 3],
     markers: Vec<(V2, Severity)>,
     marker_shapes: Vec<Handle>,
+    marker_zoom: f64,
     pub extent: (V2, V2),
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
@@ -95,6 +96,7 @@ impl Pcb {
             marker_layers,
             markers: Vec::new(),
             marker_shapes: Vec::new(),
+            marker_zoom: zoom,
             extent,
             footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
             picks: picks(board),
@@ -111,7 +113,8 @@ impl Pcb {
         for handle in self.marker_shapes.drain(..) {
             scene.remove(handle);
         }
-        let zoom = self.builder.pixels_per_nm() * 25.4e6 / POINTS_PER_INCH;
+        self.marker_zoom = self.builder.pixels_per_nm();
+        let zoom = self.marker_zoom * 25.4e6 / POINTS_PER_INCH;
         let scale = (MARKER_SCALE_NM / zoom.sqrt()) as i32;
         let [shadow, warning, error] = self.marker_layers;
         let side = self.side();
@@ -197,12 +200,14 @@ impl Pcb {
         self.builder.settings().hi_contrast_factor
     }
 
-    pub fn set_zoom(&mut self, scene: &mut Scene, board: &Board, points_per_nm: f64) -> bool {
-        if (points_per_nm / self.builder.pixels_per_nm()).ln().abs() < REPAINT_ZOOM_STEP {
+    pub fn set_zoom(&mut self, scene: &mut Scene, points_per_nm: f64) -> bool {
+        if points_per_nm == self.builder.pixels_per_nm() {
             return false;
         }
-        self.with(scene, |b, inputs| b.set_zoom(board, inputs, points_per_nm));
-        self.draw_markers(scene);
+        self.with(scene, |b, _| b.set_zoom(points_per_nm));
+        if (points_per_nm / self.marker_zoom).ln().abs() >= MARKER_ZOOM_STEP {
+            self.draw_markers(scene);
+        }
         true
     }
 

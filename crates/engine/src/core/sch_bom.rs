@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::sch::annotate::{SymbolFilter, check_annotation, sheet_symbols};
+use crate::sch::erc::annotation::has_duplicate_sheet_names;
 use crate::sch::bom_plugins::{BomGenerator, stock_plugins_path, user_plugins_path};
 use crate::sch::netlist::{python_bom, with_loaded};
 
@@ -30,7 +31,7 @@ pub(super) const BOM_NETLIST: QueryDef = QueryDef {
     name: "sch.bom_netlist",
     title: "Intermediate netlist for a bill of materials",
     description: "The XML netlist that a bill of materials generator reads, made from the schematic as it is open, with the \
-                  paths that the command line uses. It refuses when a symbol is not annotated.",
+                  paths that the command line uses, and whether two sheets of one schematic share a name (KiCad then asks whether to continue). It refuses when a symbol is not annotated.",
     args: &[],
     run: bom_netlist,
 };
@@ -65,10 +66,15 @@ fn bom_netlist(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
         return Err(CommandError::Refused("Generating BOM requires a fully annotated schematic.".to_owned()));
     }
     let loaded = loaded_schematic(design, engine.project.as_ref())?;
-    let xml = with_loaded(&loaded, python_bom).map_err(CommandError::Refused)?;
+    let (xml, duplicate_sheet_names) = with_loaded(&loaded, |netlist| {
+        let duplicates = has_duplicate_sheet_names(netlist);
+        python_bom(netlist).map(|xml| (xml, duplicates))
+    })
+    .map_err(CommandError::Refused)?;
     let root = design.file(DocId::Screen(0));
     Ok(json!({
         "xml": xml,
+        "duplicate_sheet_names": duplicate_sheet_names,
         "base": root.with_extension("").to_string_lossy(),
         "project_dir": design.dir.to_string_lossy(),
     }))

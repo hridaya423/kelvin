@@ -465,6 +465,11 @@ pub fn setup(s: &mut State, waker: Waker) {
 }
 
 impl State {
+    #[cfg(test)]
+    pub(crate) fn open_for_test(&mut self, path: &std::path::Path) {
+        self.install(open::open(path, self.look(), None).unwrap());
+    }
+
     fn install(&mut self, opened: Opened) {
         eprintln!(
             "kelvin: {} opened: engine {:.0} ms, first sheet scene {:.0} ms, board scene {:.0} ms",
@@ -2562,6 +2567,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("bom-dialog", crate::bom_dialog::scenes::open),
     ("bom-dialog-run", crate::bom_dialog::scenes::run),
     ("bom-dialog-missing", crate::bom_dialog::scenes::missing),
+    ("bom-dialog-help", crate::bom_dialog::scenes::help),
+    ("bom-dialog-duplicate-sheets", crate::bom_dialog::scenes::duplicate_sheets),
+    ("bom-dialog-unannotated", crate::bom_dialog::scenes::unannotated),
     ("sim-model-editor-button", crate::sim_model_dialog::scenes::selected),
     ("sim-model-editor", crate::sim_model_dialog::scenes::open),
     ("sim-model-editor-bjt", crate::sim_model_dialog::scenes::transistor),

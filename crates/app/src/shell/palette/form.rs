@@ -161,7 +161,7 @@ impl Field {
         field
     }
 
-    pub(super) fn set_choices(&mut self, values: &[String], chosen: Option<usize>) {
+    pub(crate) fn set_choices(&mut self, values: &[String], chosen: Option<usize>) {
         self.schema = json!({ "type": "string", "enum": values });
         self.input = Input::Choice(chosen);
     }

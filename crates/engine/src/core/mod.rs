@@ -690,6 +690,15 @@ impl Engine {
         Ok(route_steps::settings_json(self.route_tool()?))
     }
 
+    pub fn tuning_defaults(&self, mode: &str) -> serde_json::Value {
+        let mode = match mode {
+            "diff_pair" => crate::pcb::generator::TuningMode::DiffPair,
+            "diff_pair_skew" => crate::pcb::generator::TuningMode::DiffPairSkew,
+            _ => crate::pcb::generator::TuningMode::Single,
+        };
+        crate::router::pcb_tuning_pattern::defaults_json(self.project.as_ref().map(|project| &project.file), mode)
+    }
+
     pub fn route_layer_pairs(&self) -> crate::project::layer_pairs::LayerPairSettings {
         match (&self.route.tool, &self.route.layer_pairs) {
             (Some(tool), _) => tool.layer_pairs(),

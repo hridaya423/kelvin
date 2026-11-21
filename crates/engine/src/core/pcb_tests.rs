@@ -1725,3 +1725,36 @@ fn group_properties_set_name_lock_link_and_members_and_refuse_a_cycle() {
     let outer_group = engine.design().pcb().groups.iter().find(|group| group.uuid.to_string() == outer).unwrap();
     assert_eq!(outer_group.members.len(), 2);
 }
+
+#[test]
+fn track_and_via_properties_set_the_dialog_fields_of_the_selection_and_leave_absent_ones() {
+    use crate::pcb::padstack::UnconnectedLayerMode;
+    let via_id = "cccccccc-0000-4000-8000-000000000061";
+    let via = format!("(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"N1\") (uuid \"{via_id}\"))");
+    let mut engine = board("track-via-properties", &footprint(""));
+    for item in [track(), via] {
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": item }))]).unwrap();
+    }
+    let run = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board_item.set_track_via_properties", args)]);
+    let the_track = |engine: &Engine| match &engine.design().pcb().tracks[0] {
+        BoardTrack::Track(track) => track.clone(),
+        BoardTrack::Via(_) => panic!("a track"),
+    };
+    let the_via = |engine: &Engine| match &engine.design().pcb().tracks[1] {
+        BoardTrack::Via(via) => via.clone(),
+        BoardTrack::Track(_) => panic!("a via"),
+    };
+    let width = the_track(&engine).width;
+    run(&mut engine, json!({ "selection": [TRACK, via_id], "start_x": 1_000_000, "end_y": 2_000_000, "layer": "B.Cu", "solder_mask": true, "solder_mask_margin": 50_000, "x": 6_000_000, "diameter": 900_000, "drill": 450_000, "via_type": "blind", "annular_rings": "remove_all_unused", "teardrops": true, "teardrop_length_percent": 60.0, "locked": true })).unwrap();
+    let moved = the_track(&engine);
+    assert_eq!((moved.start.x, moved.end.y, moved.layer, moved.width), (1_000_000, 2_000_000, crate::pcb::layer::B_CU, width), "the width was absent");
+    assert!(moved.has_solder_mask && moved.local_solder_mask_margin == Some(50_000) && moved.locked);
+    let changed = the_via(&engine);
+    assert_eq!((changed.pos.x, changed.pos.y), (6_000_000, 5_000_000));
+    assert_eq!((changed.padstack.copper_layer(crate::pcb::layer::F_CU).shape.size.x, changed.padstack.drill.size.x), (900_000, 450_000));
+    assert_eq!((changed.via_type, changed.padstack.unconnected_layer_mode, changed.locked), (crate::pcb::track::ViaType::Blind, UnconnectedLayerMode::RemoveAll, true));
+    assert!(changed.teardrop.enabled && (changed.teardrop.best_length_ratio - 0.6).abs() < 1e-9);
+    run(&mut engine, json!({ "selection": [TRACK], "solder_mask_margin": null, "net": "" })).unwrap();
+    assert_eq!(the_track(&engine).local_solder_mask_margin, None, "null clears the override");
+    assert!(run(&mut engine, json!({ "selection": ["cccccccc-0000-4000-8000-0000000000ff"] })).is_err());
+}

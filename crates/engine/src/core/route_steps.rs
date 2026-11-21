@@ -338,6 +338,23 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         },
     },
     StepDef {
+        name: "route.set_magnetic",
+        title: "Magnetic pads and tracks",
+        description: "Sets whether the end of the route snaps to the item of its net under the mouse, as the editing options Magnetic pads and Magnetic tracks do:                       on when the option is not Never. Both are on at the start. A route in progress takes them at once; they stay for the next routes.                       An option that is not given keeps its value.",
+        args: &[
+            ArgDef::new("pads", ArgKind::Bool, "Snap to a pad of the net."),
+            ArgDef::new("tracks", ArgKind::Bool, "Snap to a track or via of the net."),
+        ],
+        kicad_actions: &[],
+        run: |tool, _, args| {
+            tool.change_settings(|settings| {
+                if let Some(value) = args.opt_bool("pads") { settings.snap_to_pads = value; }
+                if let Some(value) = args.opt_bool("tracks") { settings.snap_to_tracks = value; }
+            });
+            Ok(None)
+        },
+    },
+    StepDef {
         name: "route.set_sizes",
         title: "Track and via sizes",
         description: "Chooses the track and via sizes, as the size menu of the routing tool does: `custom` with the \

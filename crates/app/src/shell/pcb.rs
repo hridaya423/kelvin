@@ -192,6 +192,10 @@ impl Pcb {
         std::mem::swap(scene, &mut self.builder.scene);
     }
 
+    pub fn hi_contrast_factor(&self) -> f64 {
+        self.builder.settings().hi_contrast_factor
+    }
+
     pub fn set_zoom(&mut self, scene: &mut Scene, board: &Board, points_per_nm: f64) -> bool {
         if (points_per_nm / self.builder.pixels_per_nm()).ln().abs() < REPAINT_ZOOM_STEP {
             return false;
@@ -221,13 +225,16 @@ impl Pcb {
         }
     }
 
-    pub fn appear(&mut self, scene: &mut Scene, board: &Board, hidden: &HashSet<i32>, opacity: Opacities, mode: HighContrastMode) {
+    pub fn appear(&mut self, scene: &mut Scene, board: &Board, hidden: &HashSet<i32>, opacity: Opacities, mode: HighContrastMode, hi_contrast_factor: f64) {
         self.with(scene, |b, inputs| {
             let visibility = Visibility { hidden_elements: hidden.clone(), ..b.view().visibility.clone() };
             b.set_visibility(board, inputs, visibility);
             b.set_active_layer(board, inputs, b.view().active_layer, mode);
             if b.view().opacity != opacity {
                 b.set_opacity(opacity);
+            }
+            if b.view().hi_contrast_factor != hi_contrast_factor {
+                b.set_hi_contrast_factor(hi_contrast_factor);
             }
         });
         self.style_view_layers(scene);

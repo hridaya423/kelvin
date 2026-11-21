@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 qa/tests/pcbnew/test_zone_filler.cpp (NotchedZones, RegressionZoneFillTests, RegressionSliverZoneFillTests, RegressionTeardropFill, RegressionZoneClearanceWithIterativeRefill, RegressionZonePriorityIsolatedIslands, RegressionViaFlashingUnreachableZone, RegressionViaZoneNetShort, HatchZoneThermalConnectivity, RegressionShallowArcZoneFill, RegressionIterativeRefillRespectsKeepouts, RegressionTHPadInnerLayerFlashing, RegressionThermalReliefAnnularRing45, RegressionRoundRectTeardropGeometry, RegressionTeardropSpike, RegressionTeardropCustomPadAnchor, RegressionTeardropArcAnchor, OvalPadTeardropGeometry, LargeCircleTeardropGeometry, ZoneViaNetClearance, RegressionZoneFillMinWidthAfterKnockout, RegressionSameNetOverlappingZones, RegressionDiffNetOverlappingZones (iterative half), RegressionThermalReliefsToNowhere, OffCenterTeardropSymmetry, ElongatedPadTeardropContainment, TwoSegmentAngledTeardropNoSelfIntersection, OffCenterTwoSegmentTeardropNoSpike, MultiTrackSharedInsideJunctionNoSelfIntersection, CloseViaShortRadialTrackTeardrop, RegressionKeepoutBoundaryMissingFill (iterative half), RegressionNonCopperZoneKeepoutIslands).
+// Port of KiCad 10.0.8 qa/tests/pcbnew/test_zone_filler.cpp (NotchedZones, RegressionZoneFillTests, RegressionSliverZoneFillTests, RegressionTeardropFill, RegressionZoneClearanceWithIterativeRefill, RegressionZonePriorityIsolatedIslands, RegressionViaFlashingUnreachableZone, RegressionViaZoneNetShort, HatchZoneThermalConnectivity, RegressionShallowArcZoneFill, RegressionIterativeRefillRespectsKeepouts, RegressionTHPadInnerLayerFlashing, RegressionThermalReliefAnnularRing45, RegressionRoundRectTeardropGeometry, RegressionTeardropSpike, RegressionTeardropCustomPadAnchor, RegressionTeardropArcAnchor, OvalPadTeardropGeometry, LargeCircleTeardropGeometry, ZoneViaNetClearance, RegressionZoneFillMinWidthAfterKnockout, RegressionSameNetOverlappingZones, RegressionDiffNetOverlappingZones (iterative half), RegressionThermalReliefsToNowhere, OffCenterTeardropSymmetry, ElongatedPadTeardropContainment, TwoSegmentAngledTeardropNoSelfIntersection, OffCenterTwoSegmentTeardropNoSpike, MultiTrackSharedInsideJunctionNoSelfIntersection, CloseViaShortRadialTrackTeardrop, RegressionKeepoutBoundaryMissingFill (iterative half), RegressionNonCopperZoneKeepoutIslands, RegressionCascadingIslandRefill, IterativeRefillConvergenceLimit, RegressionZoneFillNarrowBridge, RegressionIterativeRefillFullWidthBridge, RegressionHatchedZonePriorityRefill (iterative half), RegressionSameNetMergeAroundHigherPriorityZone).
 
 use crate::geom::shape_poly_set::ShapePolySet;
 
@@ -719,4 +719,145 @@ fn regression_non_copper_zone_keepout_islands() {
     assert!(stored >= 3, "Stored v9 fill should have at least 3 silk islands; found {stored}");
     fill_zones(&mut drc);
     assert_eq!(count_islands(&drc), stored, "Refill lost silk islands");
+}
+
+#[test]
+fn regression_cascading_island_refill() {
+    let mut drc = qa_board("zone_refill_cascading_islands");
+    fill_zones(&mut drc);
+    let islands = |name: &str| {
+        let zone = drc.board.zones.iter().find(|zone| zone.name == name).unwrap_or_else(|| panic!("Zone '{name}' not found in test board"));
+        assert!(zone.fills.contains_key(&F_CU), "Zone '{name}' has no fill on F.Cu");
+        zone.fill_poly_set(F_CU).outline_count()
+    };
+    for name in ["hi1"] {
+        assert!(islands(name) >= 1);
+    }
+    for name in ["hi3", "hi5", "hi7"] {
+        assert_eq!(islands(name), 2, "Zone '{name}' should have 2 filled islands");
+    }
+    for name in ["lo1", "lo2", "lo3", "lo4", "lo5", "lo6", "hi2", "hi4", "hi6"] {
+        assert_eq!(islands(name), 1, "Zone '{name}' should have 1 filled island");
+    }
+}
+
+#[test]
+fn iterative_refill_convergence_limit() {
+    let mut drc = qa_board("zone_refill_convergence_limit");
+    let path = std::path::absolute(&drc.path).expect("a test board path is absolute");
+    let report = with_board_rules(&mut drc.board, &path, super::super::zone_fill::fill_all_zones);
+    assert!(!report.refill_converged, "the iterative refill should hit its iteration limit on this board");
+}
+
+#[test]
+fn regression_zone_fill_narrow_bridge() {
+    let mut drc = qa_board("issue24312/issue24312");
+    drc.design.set_severity(DrcCode::ConnectionWidth, Severity::Error);
+    fill_zones(&mut drc);
+    let violations = run(&mut drc);
+    let found = violations.iter().filter(|violation| violation.code == DrcCode::ConnectionWidth).count();
+    assert_eq!(found, 0, "Zone fill produced {found} connection_width violations; expected 0 (issue 24312).");
+}
+
+#[test]
+fn regression_iterative_refill_full_width_bridge() {
+    let mut drc = qa_board("issue24835/issue24835-min");
+    drc.design.min_conn = mm_to_iu(0.1016);
+    drc.design.set_severity(DrcCode::ConnectionWidth, Severity::Error);
+    fill_zones(&mut drc);
+    let center = crate::geom::V2::new(mm_to_iu(104.220616), mm_to_iu(103.646866));
+    let radius = mm_to_iu(0.2);
+    for layer in [IN1_CU, PcbLayerId(IN1_CU.0 + 6)] {
+        let mut largest = 0.0f64;
+        for zone in drc.board.zones.iter().filter(|zone| zone.layers.contains(layer) && zone.fills.contains_key(&layer)) {
+            let mut local = ShapePolySet::new();
+            local.new_outline();
+            for (dx, dy) in [(-radius, -radius), (radius, -radius), (radius, radius), (-radius, radius)] {
+                local.append(crate::geom::V2::new(center.x + dx, center.y + dy), -1, -1);
+            }
+            local.boolean_intersection(&zone.fill_poly_set(layer));
+            largest = largest.max(local.area().abs());
+        }
+        assert!(largest > 0.05 * 1e6 * 1e6, "Expected copper around the bridge on layer {}; the bridge must be widened, not removed.", layer.0);
+    }
+    let violations = run(&mut drc);
+    let found = violations.iter().filter(|violation| violation.code == DrcCode::ConnectionWidth).count();
+    assert_eq!(found, 0, "Iterative refill produced {found} connection_width violations; expected full-width bridges (issue 24835).");
+}
+
+#[test]
+fn regression_hatched_zone_priority_refill() {
+    let mut drc = qa_board("issue24935/issue24935");
+    fill_zones(&mut drc);
+    let hatched = drc.board.zones.iter().rev().find(|zone| zone.fill_mode == crate::pcb::zone::ZoneFillMode::HatchPattern).expect("a hatched zone");
+    let solid = drc.board.zones.iter().rev().find(|zone| zone.fill_mode != crate::pcb::zone::ZoneFillMode::HatchPattern).expect("a solid zone");
+    assert!(hatched.priority > solid.priority);
+    assert_eq!(hatched.net, solid.net);
+    assert!(hatched.fills.contains_key(&F_CU) && solid.fills.contains_key(&F_CU));
+    let hatched_fill = hatched.fill_poly_set(F_CU).clone_drop_triangulation();
+    let hatched_outline = zone_outline_poly_set(hatched).clone_drop_triangulation();
+    assert!(hatched_fill.area() < 0.8 * hatched_outline.area());
+    let mut window = hatched_outline;
+    window.deflate(mm_to_iu(0.05), CornerStrategy::ChamferAllCorners, ARC_HIGH_DEF);
+    let mut leaked = solid.fill_poly_set(F_CU).clone_drop_triangulation();
+    leaked.boolean_intersection(&window);
+    let leaked_area = leaked.area() / 1e12;
+    assert!(leaked_area < 0.01, "lower-priority zone poured {leaked_area:.3} mm^2 inside the higher-priority hatched zone (issue 24935)");
+}
+
+#[test]
+fn regression_same_net_merge_around_higher_priority_zone() {
+    let mut drc = qa_board("issue23790/issue23790");
+    fill_zones(&mut drc);
+    let layer = F_CU;
+    let margin = mm_to_iu(0.05);
+    let mut merged_by_net: std::collections::BTreeMap<i32, ShapePolySet> = std::collections::BTreeMap::new();
+    for zone in drc.board.zones.iter().filter(|zone| !zone.is_rule_area && zone.fills.contains_key(&layer)) {
+        merged_by_net.entry(zone.net).or_insert_with(ShapePolySet::new).boolean_add(&zone.fill_poly_set(layer));
+    }
+    let legit_voids = |lower: &crate::pcb::zone::Zone, higher: &crate::pcb::zone::Zone| {
+        let mut voids = ShapePolySet::new();
+        for other in drc.board.zones.iter().filter(|other| other.layers.contains(layer)) {
+            if other.is_rule_area {
+                if other.do_not_allow_zone_fills {
+                    voids.boolean_add(&zone_outline_poly_set(other));
+                }
+                continue;
+            }
+            if other.net == lower.net || other.priority <= lower.priority || other.priority <= higher.priority || !other.fills.contains_key(&layer) {
+                continue;
+            }
+            let mut fill = other.fill_poly_set(layer);
+            fill.inflate(mm_to_iu(0.6), CornerStrategy::RoundAllCorners, ARC_HIGH_DEF, false);
+            voids.boolean_add(&fill);
+        }
+        voids
+    };
+    let zones: Vec<_> = drc.board.zones.iter().filter(|zone| !zone.is_rule_area && zone.net > 0 && zone.layers.contains(layer)).collect();
+    let mut checked_pairs = 0;
+    for i in 0..zones.len() {
+        for j in i + 1..zones.len() {
+            let (a, b) = (zones[i], zones[j]);
+            if a.net != b.net {
+                continue;
+            }
+            let mut overlap = zone_outline_poly_set(a);
+            overlap.boolean_intersection(&zone_outline_poly_set(b));
+            if overlap.outline_count() == 0 {
+                continue;
+            }
+            let (lower, higher) = if a.priority <= b.priority { (a, b) } else { (b, a) };
+            overlap.boolean_subtract(&legit_voids(lower, higher));
+            overlap.deflate(margin, CornerStrategy::ChamferAllCorners, ARC_HIGH_DEF);
+            if overlap.outline_count() == 0 {
+                continue;
+            }
+            let mut uncovered = overlap;
+            uncovered.boolean_subtract(&merged_by_net[&a.net]);
+            let uncovered_area = uncovered.area() / 1e12;
+            assert!(uncovered_area < 0.01, "same-net zones (priorities {} and {}) left {uncovered_area:.4} mm^2 of their overlap unfilled (issue 23790)", a.priority, b.priority);
+            checked_pairs += 1;
+        }
+    }
+    assert!(checked_pairs >= 2, "Expected at least two overlapping same-net zone pairs to exercise the merge, found {checked_pairs}.");
 }

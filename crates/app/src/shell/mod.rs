@@ -24,6 +24,7 @@ mod footprint_editor;
 mod symbol_editor;
 mod hierarchy;
 mod net_navigator;
+mod sch_highlight;
 mod history;
 mod hud;
 pub(crate) mod icons;
@@ -87,6 +88,8 @@ mod layer_switch_tests;
 mod net_highlight_tests;
 #[cfg(test)]
 mod net_navigator_tests;
+#[cfg(test)]
+mod sch_highlight_tests;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -676,6 +679,7 @@ impl State {
                 fresh.forward = std::mem::take(&mut old.forward);
             }
             fresh.markers = std::mem::take(&mut old.markers);
+            fresh.bus_members = old.bus_members;
             fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
             fresh.set_operating_points(schematic, engine.project.as_ref(), std::mem::take(&mut old.op_values));
             *old = fresh;
@@ -1014,6 +1018,8 @@ impl State {
             Action::ShowRatsnest => self.toggle_ratsnest(),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleNetNavigator => net_navigator::toggle(self),
+            Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
+            Action::SchClearHighlight => sch_highlight::clear(self),
             Action::FindNetInNavigator => net_navigator::find_net(self),
             Action::NextNetItem => net_navigator::step(self, true),
             Action::PreviousNetItem => net_navigator::step(self, false),
@@ -2441,6 +2447,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),
+    ("sheet-net-highlight", |s| sch_highlight::scene(s, false)),
+    ("sheet-net-highlight-members", |s| sch_highlight::scene(s, true)),
     ("sheet-net-navigator-find", |s| net_navigator::scene(s, true)),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),

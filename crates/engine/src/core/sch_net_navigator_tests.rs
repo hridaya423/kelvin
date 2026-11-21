@@ -86,3 +86,16 @@ fn a_highlighted_net_is_the_root_and_the_filter_does_not_apply() {
     assert!(one["single_net"].as_bool().unwrap());
     assert_eq!(names(&one), ["/SIG"]);
 }
+
+fn connection_at(engine: &Engine, at: [i64; 2]) -> String {
+    engine.query("schematic.connection_at", &json!({ "sheet": 0, "at": at, "slop": 1000 })).unwrap()["net"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn the_connection_at_a_point_is_the_net_of_the_wire_or_label_there_and_empty_elsewhere() {
+    let engine = engine();
+    assert_eq!(connection_at(&engine, [381_000, 254_000]), "/SIG", "on the wire");
+    assert_eq!(connection_at(&engine, [254_000, 254_000]), "/SIG", "on the label");
+    assert_eq!(connection_at(&engine, [381_000, 762_000]), "/OTHER");
+    assert_eq!(connection_at(&engine, [381_000, 500_000]), "", "between the wires");
+}

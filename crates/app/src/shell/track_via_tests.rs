@@ -95,6 +95,7 @@ fn the_padstack_mode_and_edit_layer_move_the_diameter_between_layers_and_ok_writ
 
 #[test]
 fn a_net_change_names_what_it_shorts_and_the_two_choices_let_it_through() {
+    use crate::shell::palette::form::Outcome;
     use kelvin_engine::pcb::track::BoardTrack;
     let Some(mut s) = board() else { return };
     scene(&mut s, 1, 0);
@@ -111,6 +112,9 @@ fn a_net_change_names_what_it_shorts_and_the_two_choices_let_it_through() {
     let old = net_of(&s);
     let other = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.nets.iter().find(|net| !net.is_empty() && **net != old).cloned().unwrap()).unwrap();
     fill(&mut s, "net", &other);
+    let Outcome::Failed(refusal) = &s.palette.form.as_ref().unwrap().outcome else { panic!("the net change asks first") };
+    assert!(!refusal.contains("Pass ") && refusal.contains(" Choose "), "the refusal names the choices of the dialog: {refusal}");
+    assert!(refusal.ends_with("Choose Change nets or Leave nets at Pads on the old net.") || refusal.ends_with("Choose Apply anyway at If the net shorts other nets."), "{refusal}");
     s.palette.form.as_mut().unwrap().choose("shorting_nets", "apply");
     s.palette.form.as_mut().unwrap().choose("connected_pads", "change");
     let call = args(&s);
@@ -157,4 +161,21 @@ fn the_edit_layer_choice_shows_the_names_of_the_boards_own_layers() {
         _ => None,
     });
     assert_eq!(via.expect("the via").padstack.copper_layer(B_CU).shape.size.x, 900_000, "the diameter went to the renamed layer");
+}
+
+#[test]
+fn a_dialog_that_opens_and_closes_with_ok_changes_only_the_selected_items() {
+    use crate::shell::palette::form::Outcome;
+    let Some(mut s) = board() else { return };
+    for (tracks, vias) in [(1, 0), (0, 1), (2, 1)] {
+        scene(&mut s, tracks, vias);
+        let selected: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
+        let form = s.palette.form.as_ref().unwrap();
+        let Outcome::Preview(diff) = &form.outcome else { panic!("the dialog previews: {tracks} tracks and {vias} vias") };
+        let mut changed: Vec<&str> = diff.modified.iter().map(|change| change.id.as_str()).collect();
+        changed.sort_unstable();
+        let mut want: Vec<&str> = selected.iter().map(String::as_str).collect();
+        want.sort_unstable();
+        assert_eq!((changed, diff.added.len(), diff.removed.len()), (want, 0, 0), "{tracks} tracks and {vias} vias: OK changes the selection and nothing else");
+    }
 }

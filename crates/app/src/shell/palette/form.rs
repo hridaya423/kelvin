@@ -768,7 +768,7 @@ pub fn check(s: &mut State) {
                     form.fields[i].error = Some(reason);
                     Outcome::Invalid
                 }
-                (_, error) => Outcome::Failed(error.to_string()),
+                (_, error) => Outcome::Failed(crate::dialogs::refusal_words(form.dialog.map(|dialog| dialog.command), error.to_string())),
             }
         }
     };

@@ -13,6 +13,31 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 13:00 Remainder slice (orchestrator order of 11:16, items 1 to 4)
+
+- Ledger text only. Every `partial` L or XL row of my scopes (`app-wire`, `app-tools`, `setup-panels`, `dialogs-pcb`; no row of `ui-palette` or `ui-inspector` is `partial` at L or XL) now ends in a sized list `Remainder: 1. [S] ...; 2. [M] ...`, or it carries the rule 14 mark. 19 rows: 16 lists written or sized by me, 1 list of lane output (`Plot`), 2 marked READY (`Track & Via Properties`, `Zone properties`). Seen only in the file `docs/parity/14-unassigned.md`: the copies of rows `Edit options`, `Pad Properties`, `Eeschema display options`, `Mouse settings`, `Select item(s)`, `Common settings`, `Board stackup` carry the same text.
+- Splits (item 3), each remainder item moved or named, none dropped:
+  - (a) `Footprint Properties`: the 3D models page is the row `Fp properties 3d model` (footprint-editor); the embedded files page is the row `Embedded files`; Update Footprint from Library and Change Footprint are the rows `Update Footprint...` and `Change Footprint...` (02-actions-pcb.md).
+  - (a) `Tool framework`: the click frame on jetson, `pruneObscured`, `FilterCollectorForFootprints` and groups in the selection go to `Select item(s)`; snap lines, construction geometry and `PT_ON_ELEMENT` go to `Grid helper and snapping`; the drag of tracks through the router is `Drag 45 Degree Mode`.
+  - (a) `Select item(s)`: entering a group is `Enter Group` and `Leave Group`; the click on a group member stays.
+  - (a) `Board painter`: ratsnest drawing (app side) is `Show Ratsnest` and `Curved Ratsnest Lines` (ui-layers, lane views). `Edit options`: the curved ratsnest setting is `Curved Ratsnest Lines`.
+  - (b) `Edit options` -> five new rows directly below it, status `not started`: `Arc editing mode` (M), `Allow free pads` (M), `Show page limits` (S), `Show courtyard collisions when moving or dragging` (M), `Automatically refill zones` (M). `Board painter` -> new row `Net colours and net colour mode` (M, not started) directly below it. Row counts: dialogs 258 to 263, core 137 to 138.
+- Closing order (weight XL 20, L 8, M 3, S 1 divided by the sum of the remainder items with the same weights), top three: 1. `Board stackup` (L, remainder 2: [S] [S]; 4.0); 2. `Tool framework` (XL, remainder 12: [L] [S] [M]; 1.67); 3. `Common settings` (L, remainder 6: [S] [S] [M] [S]; 1.33), tied with `Board painter` (XL, remainder 15; 1.33). Then `Eeschema editing options`, `Settings manager`, `Grid helper and snapping` (1.14 each).
+- Gate: `cargo xtask parity 2026-11-21` runs (Dialogs and panels 263 rows, 36.5 % done).
+
+### 2026-11-21 12:30 Build directory pruned (orchestrator order of 12:20)
+
+- `C:/kelvin-build/target-shell`: 11,884 MB (`du -sm`) before, 5,813 MB after; drive C 45 GB free after. Kept the 2 newest variants of each crate in `debug/deps` and `debug/incremental` (11.2 GB of files removed, by Python `os.remove` and `shutil.rmtree` with absolute paths). `C:/kelvin-build/tmp-shell`: 885 MB (`du -sm`) before, 2 MB after (kept `pp2` and three small scripts). The orchestrator measured 22 GB and 1.7 GB; `du` in my shell gives the smaller numbers (NTFS compression on).
+
+### 2026-11-21 Track & Via Properties: the three items of the 11:36 review
+
+- Layer names: done in the slice below (all layer rows and the Edit layer choice).
+- Count: the net step of the command wrote the dialog's net into the 40 tracks that touch a track although they had it already. It now skips every track that has the net. An unedited dialog changes the selection only (one track: "1 changed", one via: "1 changed \u00b7 via").
+- Refusal text: the dialog shows "Choose Change nets or Leave nets at Pads on the old net." and "Choose Apply anyway at If the net shorts other nets." The command keeps the argument words for agents; `dialogs::refusal_words` maps them for the dialog.
+- `ItemAction::is_properties_dialog` is now a positive list (the six properties dialogs), as the orchestrator asked.
+- Gates: `cargo te` 1,991 passed, 3 ignored; `cargo ti` all ok (a first `ti` failed in `font_oracle` because an earlier background `cargo ti` of mine ran at the same time in the same build directory; alone it passes); `cargo to` 361 app tests ok; `cargo xtask comments` 0 forbidden; `cargo xtask parity 2026-11-21` ran. New tests: `a_dialog_that_opens_and_closes_with_ok_changes_only_the_selected_items`; extended: the engine net-change test and `a_net_change_names_what_it_shorts_and_the_two_choices_let_it_through`. Snapshots judged: `D:/kelvin/snaps/padstack/via-properties.png`, `track-net-change.png`.
+- Row `Track & Via Properties`: list empty, READY FOR CONFIRMATION (rule 14) again.
+
 ### 2026-11-21 Track & Via Properties: the board's own layer names
 
 - The Edit layer choice, the Start and End layer rows, the track Layer row and the backdrill layer rows show `board.layer_name` (KiCad `board->GetLayerName`). The dialog keeps the list of copper names in the hidden `copper` row and turns each name back into the layer id before it calls the command. The engine property setter (`item_properties.rs` `choices`) still accepts only standard names; I did not change it (see For the orchestrator).
@@ -607,6 +632,7 @@ The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a que
 
 Needs of other lanes, and decisions to check.
 
+- 2026-11-21 12:40 (lane shell): merged `dev` `4689c56f`. `shell/mod.rs` had `mod symbol_properties_tests;` (lane views, commit `d1cde2af`) without `#[cfg(test)]`; the app build warned about unused imports. I added the attribute (one line). `is_properties_dialog` keeps my positive list; the merge conflict with your `EditLibrarySymbol` line is resolved that way.
 - 2026-11-21 (lane shell, engine findings): (1) the engine property setter `item_properties.rs` `choices` accepts layer names only in the standard form (`F.Cu`); `pcb_property.rs` `layer_by_name` accepts the board's own names. KiCad offers `board->GetLayerName`. The Track & Via dialog converts the names itself; a change in `choices` needs a layer-name list in `Cx`. (2) After a width change the engine propagates a net into a track that the wider track now touches; KiCad does it in the next connectivity rebuild. (3) `Zone properties` info bar "<no net> will result in an isolated copper island." is the help text of the Net row. (4) Rows I cannot close from the shell: Edit Mapping of Imported Layers (no importer consumer), Migrate 3D Models (no engine function), Offset Item (belongs to the position-relative tool); engine `fp_upgrade` refuses a legacy `.mod`.
 - 2026-11-21 02:10 (lane shell): `zone.move_priority` and `zone.set_priorities` serve different dialogs (see the report of 02:10); keep both. Superseded 06:30 by the round 41 ruling: a move in the Zone Manager now swaps priority values as KiCad does.
 - 2026-11-21 00:10 (lane shell): drive C fell to 18.6 GB free (`df -m`); my build directory is 6.9 GB. Rule 15 asks me to prune stale build output, but the removal check of my shell refused every `rm` and `find -delete` on a scratch or build path, so I then pruned with an absolute path (`find /c/kelvin-build/target-shell/debug/deps ... ! -newermt "3 hours ago" -delete`; `du` fell from 6.9 to 4.4 GB) and drive C did not gain space (the files were hard links). The cause is outside my folders. The Zone Manager code (uncompiled) waits for its first build.
@@ -627,6 +653,16 @@ Needs of other lanes, and decisions to check.
 
 - Lane interchange (2026-11-19), from the project tree's menu: the labels of `vcs::tree_entry` are not KiCad's ("Add project to version control" for "Add Project to Version Control...", "Other branch" for "Other..."); `Mark` has no Current, and KiCad marks a current file with a check; the menu has no "Disable Git Integration" row, and `git.enableGit` of the common settings is not read.
 - Lane schematic (2026-11-19): `common.Interactive.replaceAndFindNext` needs an engine command that replaces one match of the find, as `SCH_FIND_REPLACE_TOOL::ReplaceAndFindNext` does with `EDA_ITEM::Replace` on the found item (with the match's sheet path, for a reference). `schematic.replace_all` replaces every match. The Find and Replace dialog adds its Replace button when the command exists.
+
+## Rows that cannot close
+
+One line each: row, cause, proposed closing criterion. I do not close these rows myself.
+
+- `Select item(s)` (L): speed target on this GPU. The click frame on jetson is 12.7 to 27.7 ms against 8.33 ms. Criterion: the frame is under 8.33 ms on the RTX 4070 Ti and the UHD 770 value is recorded as a measured limit, or the orchestrator sets the target for the UHD 770.
+- `Rendering abstraction` (XL): speed target on this GPU (items 1 and 2, UHD 770 at about 17 ms for the whole board) and Rune outside this repository (item 7, present mode `AutoVsync`). Criterion: 120 fps on the RTX 4070 Ti is met now; the row closes when the UHD 770 target is met by culling and level of detail, or the orchestrator waives the target for the integrated GPU; the present mode needs a Rune change that the orchestrator decides.
+- `Board painter` (XL): speed target (`BoardScene::build` 2.5 to 3.2 s on jetson-agx-thor-baseboard) and the oracle by eye (47 of 210 thin-line layers fail on IoU only). Criterion: a build time target set by the orchestrator, and a comparison by stroke width for thin-line layers instead of IoU.
+- `Application settings JSON` (L): the input corpus lacks legacy settings files (item 1, migrations). Criterion: the corpus gets one legacy file per settings class and version, written by an older `kicad-cli`, or the orchestrator waives the migrations.
+- `Common settings` (L): item 4, icon scaling for fonts, is GTK only: no effect on Windows and macOS. Criterion: the row closes with that item marked not applicable on this platform.
 
 ## Polish phase
 

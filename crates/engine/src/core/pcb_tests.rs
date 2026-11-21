@@ -1848,4 +1848,7 @@ fn track_net_change_follows_the_touching_tracks_and_asks_about_pads_and_shorts()
     run(&mut engine, json!({ "selection": [TRACK], "width": 800_000, "net": "N4", "connected_pads": "change", "shorting_nets": "apply" })).unwrap();
     let after = nets(&engine);
     assert_eq!([&after[0], &after[1], &after[2], &after[4], &after[5]], ["N4", "N4", "N2", "N4", "N4"], "the touching track and the pad follow, the far track keeps its net");
+    let equal = engine.preview_batch_output(&[call("board_item.set_track_via_properties", json!({ "selection": [TRACK], "net": "N4" }))]).unwrap().0;
+    let ids: Vec<&str> = equal.modified.iter().map(|change| change.id.as_str()).collect();
+    assert!(ids.iter().all(|id| *id == TRACK), "{ids:?}: the net that the track has already changes nothing beyond the selection");
 }

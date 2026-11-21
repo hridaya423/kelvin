@@ -27,6 +27,7 @@ const JOB: JobSpec = JobSpec {
     file: true,
     verb: "Import",
     placeholder: "Path of the schematic file",
+    suffix: |_| None,
 };
 
 const SPEC: ExportSpec = ExportSpec {

@@ -52,6 +52,7 @@ pub(super) const CLEANUP_TRACKS_AND_VIAS: CommandDef = CommandDef {
         ArgDef::new("layer", ArgKind::Text, "Filter: only the items on this copper layer."),
         ArgDef::new("selected_only", ArgKind::Bool, "Filter: only the items of the selection.").default("false"),
         ArgDef::new("selection", ArgKind::Ids, "The selection for selected_only."),
+        ArgDef::new("refill_zones", ArgKind::Bool, "Fill all zones before and after the cleanup, as the dialog option Refill zones before and after cleanup does; a dry run fills nothing.").default("false"),
         ArgDef::new("dry_run", ArgKind::Bool, "Report the changes and make none.").default("false"),
     ],
     kicad_actions: &["pcbnew.GlobalEdit.cleanupTracksAndVias"],
@@ -522,11 +523,31 @@ impl Cleaner<'_> {
     }
 }
 
+fn with_group_members(board: &crate::pcb::board::Board, selection: Vec<Kiid>) -> HashSet<Kiid> {
+    let mut selected: HashSet<Kiid> = HashSet::new();
+    let mut pending = selection;
+    while let Some(id) = pending.pop() {
+        if selected.insert(id)
+            && let Some(group) = board.groups.iter().find(|group| group.uuid == id)
+        {
+            pending.extend(group.members.iter().copied());
+        }
+    }
+    selected
+}
+
 fn cleanup_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if commit.design().board.is_none() {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    }
+    let dry_run = args.bool("dry_run");
+    let refill = args.bool("refill_zones") && !dry_run;
+    if refill {
+        super::commands::zone_fill(commit, args)?;
+    }
     let Some((_, board)) = &commit.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };
-    let dry_run = args.bool("dry_run");
     let options = Options {
         remove_shorting: args.bool("remove_shorting"),
         redundant_vias: args.bool("redundant_vias"),
@@ -559,7 +580,7 @@ fn cleanup_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), Comma
         Some(_) => Some(NetSettings::load(Some(commit.project_file()?), &board.legacy)),
         None => None,
     };
-    let selected = args.bool("selected_only").then(|| args.opt_ids("selection").unwrap_or_default().iter().copied().collect());
+    let selected = args.bool("selected_only").then(|| with_group_members(board, args.opt_ids("selection").unwrap_or_default().to_vec()));
     let filter = Filter { selected, net, netclass: net_settings.as_ref().zip(netclass), layer };
     let mut work = board.clone();
     let data = ConnectivityData::build(&mut work);
@@ -580,6 +601,9 @@ fn cleanup_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), Comma
         for id in removed {
             commit.remove(DocId::Board, id)?;
         }
+    }
+    if refill {
+        super::commands::zone_fill(commit, args)?;
     }
     commit.output(json!({ "report": rows }));
     Ok(())

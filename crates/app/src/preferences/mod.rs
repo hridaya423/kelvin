@@ -255,6 +255,16 @@ impl State {
         preferences.put(file, path, if as_flag { Value::Bool(value != 0) } else { Value::from(value) });
     }
 
+    pub fn preferences_preset(&mut self, page: usize, row: usize) {
+        let preferences = panel(self);
+        let file = PAGES[page].file;
+        let Row::Preset(_, values) = &PAGES[page].rows[row] else { return };
+        for &(path, value) in *values {
+            let as_flag = matches!(preferences.json(file, path), Some(Value::Bool(_)));
+            preferences.put(file, path, if as_flag { Value::Bool(value != 0) } else { Value::from(value) });
+        }
+    }
+
     pub fn preferences_edited(&mut self, page: usize, row: usize) {
         let preferences = panel(self);
         let file = PAGES[page].file;

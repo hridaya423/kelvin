@@ -10,7 +10,7 @@ mod spokes;
 mod tests;
 mod zone_geom;
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
@@ -59,7 +59,6 @@ pub struct FillRules<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FillReport {
     pub refill_converged: bool,
-    pub unported_knockouts: usize,
 }
 
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
@@ -81,14 +80,14 @@ pub fn update_board_teardrops_after_edit(
 ) {
     with_project_rules(board, path, project.cloned(), |board, rules| {
         super::teardrop::update_teardrops_after_edit(board, rules, anchors, edit);
-        FillReport { refill_converged: true, unported_knockouts: 0 }
+        FillReport { refill_converged: true }
     });
 }
 
 pub fn update_board_teardrops(board: &mut Board, path: &Path, project: &ProjectFile) {
     with_project_rules(board, path, Some(project.clone()), |board, rules| {
         update_teardrops(board, rules);
-        FillReport { refill_converged: true, unported_knockouts: 0 }
+        FillReport { refill_converged: true }
     });
 }
 
@@ -151,7 +150,6 @@ struct FillState {
     worst_clearance: i32,
     biggest_clearance: i32,
     prototype_zone_fill: bool,
-    unported_knockouts: Cell<usize>,
     board_outline_valid: bool,
     board_outline: ShapePolySet,
     fills: HashMap<FillKey, ShapePolySet>,
@@ -335,7 +333,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
     remove_islands_outside_board(board, zones, &mut state);
     publish_fills(board, &state, &to_fill);
     reevaluate_flashing(board, board_cu);
-    FillReport { refill_converged, unported_knockouts: state.unported_knockouts.get() }
+    FillReport { refill_converged }
 }
 
 fn publish_fills(board: &mut Board, state: &FillState, items: &[FillKey]) {

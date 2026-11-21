@@ -331,10 +331,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         }
         zones_equal += equal;
         zones_different += different;
-        let notes = match (report.refill_converged, report.unported_knockouts) {
-            (true, 0) => String::new(),
-            (converged, unported) => format!(" [refill converged {converged}, unported knockouts {unported}]"),
-        };
+        let notes = if report.refill_converged { String::new() } else { " [refill converged false]".to_string() };
         if different == 0 {
             boards_equal += 1;
             println!("{shown}: equal, {equal} zones; {seconds:.1} s, KiCad {kicad:.1} s{notes}");

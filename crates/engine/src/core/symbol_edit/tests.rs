@@ -638,3 +638,111 @@ EOF
     assert_eq!(lib_text(&engine), before);
 }
 
+
+fn library_names(engine: &Engine) -> Vec<String> {
+    engine.design().library_view("Lib").unwrap().symbols.iter().map(|symbol| symbol.name.clone()).collect()
+}
+
+fn hand_written_library(name: &str, symbols: &[(&str, Option<&str>)]) -> Engine {
+    let path = project(name);
+    let font = "(effects (font (size 1.27 1.27)))";
+    let body: String = symbols
+        .iter()
+        .map(|(symbol, parent)| {
+            let extends = parent.map(|parent| format!("(extends \"{parent}\") ")).unwrap_or_default();
+            format!("(symbol \"{symbol}\" {extends}(property \"Reference\" \"U\" (at 0 0 0) {font}) (property \"Value\" \"{symbol}\" (at 0 0 0) {font}))")
+        })
+        .collect();
+    std::fs::write(
+        path.with_file_name("Lib.kicad_sym"),
+        format!("(kicad_symbol_lib (version 20251024) (generator \"kicad_symbol_editor\") (generator_version \"10.0\") {body})\n"),
+    )
+    .unwrap();
+    Engine::open(&path).unwrap()
+}
+
+#[test]
+fn a_standalone_symbol_takes_the_new_symbol_values_and_a_derived_one_empties_what_it_does_not_keep() {
+    let mut engine = Engine::open(&project("new-symbol-properties")).unwrap();
+    apply(
+        &mut engine,
+        "lib_symbol.create",
+        json!({ "library": "Lib", "name": "Standalone", "reference": "U", "unit_count": 2, "pin_name_inside": true, "pin_text_position": 508000, "show_pin_number": true, "show_pin_name": true, "units_interchangeable": false }),
+    );
+    let standalone = items(&engine, "Standalone");
+    let field = |listed: &Value, name: &str| listed["fields"].as_array().unwrap().iter().find(|field| field["name"] == name).cloned().unwrap_or(Value::Null);
+    assert_eq!(field(&standalone, "Reference")["text"], "U");
+    let design = engine.design();
+    let symbol = design.lib(design.library("Lib").unwrap()).symbol("Standalone").unwrap();
+    assert_eq!(symbol.unit_count, 2);
+    assert!(symbol.pin_name_offset > 0);
+
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Parent" }));
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "Parent", "field": "UF", "text": "V" }));
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "Parent", "field": "Footprint", "text": "Package:FP" }));
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "Parent", "field": "Datasheet", "text": "http://sheet" }));
+    apply(
+        &mut engine,
+        "lib_symbol.create",
+        json!({ "library": "Lib", "name": "Child", "parent": "Parent", "keep_footprint": false, "keep_datasheet": false, "transfer_user_fields": true, "keep_user_field_content": false }),
+    );
+    let child = items(&engine, "Child");
+    assert_eq!(field(&child, "Footprint")["text"], "");
+    assert_eq!(field(&child, "Datasheet")["text"], "");
+    assert_eq!(field(&child, "UF")["text"], "");
+    assert!(lib_text(&engine).contains("(extends \"Parent\")"));
+}
+
+#[test]
+fn a_deleted_derived_symbol_is_gone_from_the_saved_file_and_its_parent_stays() {
+    let path = project("deleted-derived");
+    let mut engine = Engine::open(&path).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Parent" }));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Derived", "parent": "Parent" }));
+    engine.save().unwrap();
+    let mut engine = Engine::open(&path).unwrap();
+    assert_eq!(library_names(&engine), ["Parent", "Derived"]);
+    apply(&mut engine, "lib_symbol.delete", json!({ "library": "Lib", "symbol": "Derived" }));
+    engine.save().unwrap();
+    let text = std::fs::read_to_string(path.with_file_name("Lib.kicad_sym")).unwrap();
+    assert!(text.contains("(symbol \"Parent\"") && !text.contains("Derived") && !text.contains("extends"), "{text}");
+    assert_eq!(library_names(&Engine::open(&path).unwrap()), ["Parent"]);
+}
+
+#[test]
+fn saving_a_library_as_a_new_file_that_does_not_exist_writes_the_parent_and_the_derived_symbol() {
+    let path = project("save-as-new-file");
+    let dir = path.parent().unwrap().to_path_buf();
+    let mut engine = Engine::open(&path).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Parent" }));
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Derived", "parent": "Parent" }));
+    engine.save().unwrap();
+    assert!(!dir.join("destination.kicad_sym").exists());
+    apply(&mut engine, "symbol_library.save_as", json!({ "library": "Lib", "path": "destination.kicad_sym" }));
+    let written = std::fs::read_to_string(dir.join("destination.kicad_sym")).unwrap();
+    assert!(written.contains("(symbol \"Parent\"") && written.contains("(symbol \"Derived\"") && written.contains("(extends \"Parent\")"), "{written}");
+}
+
+#[test]
+fn the_symbols_derived_from_a_name_follow_names_through_every_level_and_a_name_that_is_not_there_has_none() {
+    let mut engine = hand_written_library("derived-chain", &[("Mid", Some("Root")), ("Leaf", Some("Mid")), ("Root", None), ("Other", None)]);
+    let lib = engine.design().library_view("Lib").unwrap().into_owned();
+    let lib = &lib;
+    let mut derived = crate::sch::symbol_editor::derived_symbol_names(lib, "Root");
+    derived.sort();
+    assert_eq!(derived, ["Leaf", "Mid"]);
+    assert_eq!(crate::sch::symbol_editor::derived_symbol_names(lib, "Mid"), ["Leaf"]);
+    assert!(crate::sch::symbol_editor::derived_symbol_names(lib, "NeverBuffered").is_empty());
+    apply(&mut engine, "lib_symbol.delete", json!({ "library": "Lib", "symbol": "Root" }));
+    assert_eq!(library_names(&engine), ["Other"]);
+    assert!(crate::sch::symbol_editor::derived_symbol_names(&engine.design().library_view("Lib").unwrap(), "Root").is_empty());
+}
+
+#[test]
+fn a_name_cycle_in_a_hand_edited_library_never_reports_the_root_as_its_own_descendant() {
+    let mut engine = hand_written_library("derived-cycle", &[("A", Some("B")), ("B", Some("A"))]);
+    let lib = engine.design().library_view("Lib").unwrap().into_owned();
+    assert_eq!(crate::sch::symbol_editor::derived_symbol_names(&lib, "A"), ["B"]);
+    apply(&mut engine, "lib_symbol.delete", json!({ "library": "Lib", "symbol": "A" }));
+    assert!(library_names(&engine).is_empty());
+}

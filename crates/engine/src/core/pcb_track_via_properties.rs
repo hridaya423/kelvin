@@ -3,7 +3,9 @@
 use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
-use crate::pcb::padstack::UnconnectedLayerMode;
+use crate::geom::V2;
+use crate::pcb::layer::{F_CU, PcbLayerId};
+use crate::pcb::padstack::{Padstack, PadstackMode, UnconnectedLayerMode};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::via_protection;
 
@@ -12,13 +14,16 @@ use super::commands::{CommandDef, set_item_property};
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
+use super::pcb_track_via_net;
 use super::CommandError;
 
 const KEEP: &str = "Absent: leave unchanged.";
 
 const TRACK_LENGTHS: [(&str, &str); 5] = [("start_x", "Start X"), ("start_y", "Start Y"), ("end_x", "End X"), ("end_y", "End Y"), ("width", "Width")];
 
-const VIA_LENGTHS: [(&str, &str); 4] = [("x", "Position X"), ("y", "Position Y"), ("diameter", "Diameter"), ("drill", "Hole")];
+const VIA_LENGTHS: [(&str, &str); 2] = [("x", "Position X"), ("y", "Position Y")];
+
+const PADSTACK_MODES: [(&str, PadstackMode); 3] = [("normal", PadstackMode::Normal), ("front_inner_back", PadstackMode::FrontInnerBack), ("custom", PadstackMode::Custom)];
 
 const VIA_TYPES: [(&str, i32); 4] = [("through", 4), ("micro", 1), ("blind", 2), ("buried", 3)];
 
@@ -35,11 +40,14 @@ pub(super) const SET_TRACK_VIA_PROPERTIES: CommandDef = CommandDef {
                   An absent argument leaves the property unchanged. The track arguments apply to the tracks of the selection, the via \
                   arguments to the vias. The via arguments are applied in the order of the dialog: position, automatic net update, \
                   diameter, backdrill, post-machining, type, start and end layer, annular rings, hole, teardrops, lock, protection. The net is \
-                  set on the selected items only. Not ported: the per-layer padstack modes and the edit layer, \
-                  and the net change of the tracks that touch the selection.",
+                  set on the selected items and on the tracks that connect to them, with the checks of the dialog. With padstack_mode, the padstack of every via becomes a copy of the padstack of the first \
+                  via, with that mode and the layer_diameters, as the dialog does when the mode or a layer diameter changed; the diameter \
+                  then applies to edit_layer.",
     args: &[
         ArgDef::new("selection", ArgKind::Ids, "The tracks and vias to edit.").required(),
-        ArgDef::new("net", ArgKind::Text, "The net name of the items. An empty name leaves them unconnected."),
+        ArgDef::new("net", ArgKind::Text, "The net name of the items and of the tracks that touch them. An empty name leaves them unconnected."),
+        ArgDef::new("shorting_nets", ArgKind::Text, "What to do when the net change shorts the tracks with another net: ask refuses and names the net, apply applies anyway.").values(&["ask", "apply"]),
+        ArgDef::new("connected_pads", ArgKind::Text, "What to do with the pads that touch the changed tracks on their old net: ask refuses and names them, change gives them the net, leave leaves every net unchanged.").values(&["ask", "change", "leave"]),
         ArgDef::new("locked", ArgKind::Bool, KEEP),
         ArgDef::new("start_x", ArgKind::Integer, "Track start X in nanometres."),
         ArgDef::new("start_y", ArgKind::Integer, "Track start Y in nanometres."),
@@ -52,7 +60,10 @@ pub(super) const SET_TRACK_VIA_PROPERTIES: CommandDef = CommandDef {
         ArgDef::new("x", ArgKind::Integer, "Via position X in nanometres."),
         ArgDef::new("y", ArgKind::Integer, "Via position Y in nanometres."),
         ArgDef::new("not_free", ArgKind::Bool, "Automatically update the via net."),
-        ArgDef::new("diameter", ArgKind::Integer, "Via diameter in nanometres."),
+        ArgDef::new("diameter", ArgKind::Integer, "Via diameter in nanometres, on edit_layer."),
+        ArgDef::new("padstack_mode", ArgKind::Text, KEEP).values(&["normal", "front_inner_back", "custom"]),
+        ArgDef::new("layer_diameters", ArgKind::Text, "Comma-separated layer=diameter pairs (layer name, nanometres), the diameters of the first via padstack; with padstack_mode."),
+        ArgDef::new("edit_layer", ArgKind::Text, "The copper layer that diameter applies to; F.Cu when absent. In1.Cu stands for the inner layers of the front-inner-back mode."),
         ArgDef::new("drill", ArgKind::Integer, "Via hole in nanometres."),
         ArgDef::new("via_type", ArgKind::Text, KEEP).values(&["through", "micro", "blind", "buried"]),
         ArgDef::new("start_layer", ArgKind::Text, "Via start layer name."),
@@ -89,16 +100,58 @@ fn named(args: &Args, name: &str, table: &[(&str, i32)]) -> Option<i32> {
     args.opt_text(name).and_then(|choice| table.iter().find(|(key, _)| *key == choice).map(|(_, value)| *value))
 }
 
-fn set_via(commit: &mut Commit, id: Kiid, args: &Args) -> Result<(), CommandError> {
-    let mut set = |property: &str, value: Value| set_item_property(commit, id, None, property, &value);
-    for (name, property) in &VIA_LENGTHS[..3] {
+fn layer_of(args: &Args, name: &str) -> Result<Option<PcbLayerId>, CommandError> {
+    args.opt_text(name)
+        .map(|layer| PcbLayerId::name_to_layer(layer).ok_or_else(|| CommandError::argument(name, format!("{layer} is not a layer name"))))
+        .transpose()
+}
+
+fn dialog_padstack(first: &Padstack, args: &Args) -> Result<Option<Padstack>, CommandError> {
+    let Some(mode) = args.opt_text("padstack_mode") else { return Ok(None) };
+    let mut stack = first.clone();
+    stack.mode = PADSTACK_MODES.iter().find(|(key, _)| *key == mode).map(|(_, mode)| *mode).ok_or_else(|| CommandError::argument("padstack_mode", format!("{mode} is not a padstack mode")))?;
+    for pair in args.opt_text("layer_diameters").unwrap_or_default().split(',').filter(|pair| !pair.is_empty()) {
+        let invalid = || CommandError::argument("layer_diameters", format!("{pair} is not layer=diameter"));
+        let (layer, diameter) = pair.split_once('=').ok_or_else(invalid)?;
+        let layer = PcbLayerId::name_to_layer(layer).ok_or_else(invalid)?;
+        let diameter = diameter.parse::<i32>().map_err(|_| invalid())?.max(0);
+        stack.copper_props.entry(layer).or_default().shape.size = V2 { x: diameter, y: diameter };
+    }
+    Ok(Some(stack))
+}
+
+fn set_via(commit: &mut Commit, id: Kiid, args: &Args, first: Option<&Padstack>) -> Result<(), CommandError> {
+    let edit_layer = layer_of(args, "edit_layer")?.unwrap_or(F_CU);
+    let original_size = commit.design().pcb().tracks.iter().find_map(|track| match track {
+        BoardTrack::Via(via) if via.uuid == id => Some(via.padstack.copper_layer(edit_layer).shape.size),
+        _ => None,
+    });
+    let replaced = first.map(|first| dialog_padstack(first, args)).transpose()?.flatten();
+    if let Some(stack) = replaced {
+        commit.modify(DocId::Board, id, |slot| {
+            if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
+                via.padstack = stack;
+            }
+        })?;
+    }
+    for (name, property) in &VIA_LENGTHS {
         if let Some(value) = args.opt_int(name) {
-            set(property, json!(value))?;
+            set_item_property(commit, id, None, property, &json!(value))?;
         }
     }
     if let Some(not_free) = args.opt_bool("not_free") {
-        set("Automatically Update Net", json!(not_free))?;
+        set_item_property(commit, id, None, "Automatically Update Net", &json!(not_free))?;
     }
+    if let Some(diameter) = args.opt_int("diameter").map(|nm| nm as i32)
+        && original_size.is_some_and(|size| size.x != diameter || size.y != diameter)
+    {
+        commit.modify(DocId::Board, id, |slot| {
+            if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
+                via.padstack.set_size(V2 { x: diameter, y: diameter }, edit_layer);
+            }
+        })?;
+    }
+    let mut set = |property: &str, value: Value| set_item_property(commit, id, None, property, &value);
     if let Some(mode) = named(args, "backdrill", &[("none", 0), ("bottom", 1), ("top", 2), ("both", 3)]) {
         set("Backdrill Mode", json!(mode))?;
     }
@@ -206,18 +259,25 @@ fn set_track_via_properties(commit: &mut Commit, args: &Args) -> Result<(), Comm
                 .ok_or_else(|| CommandError::argument("selection", format!("{id} is not a track or a via of the board")))
         })
         .collect::<Result<_, _>>()?;
+    let connected = args.opt_text("net").map(|_| pcb_track_via_net::connected_tracks(commit, &selection));
+    let first_via = kinds.iter().find(|(_, is_via)| *is_via).and_then(|(first, _)| {
+        commit.design().pcb().tracks.iter().find_map(|track| match track {
+            BoardTrack::Via(via) if via.uuid == *first => Some(via.padstack.clone()),
+            _ => None,
+        })
+    });
     for (id, is_via) in kinds {
         if is_via {
-            set_via(commit, id, args)?;
+            set_via(commit, id, args, first_via.as_ref())?;
         } else {
             set_track(commit, id, args)?;
-        }
-        if let Some(net) = args.opt_text("net") {
-            set_item_property(commit, id, None, "Net", &json!(net))?;
         }
         if let Some(lock) = args.opt_bool("locked") {
             set_item_property(commit, id, None, "Locked", &json!(lock))?;
         }
+    }
+    if let (Some(connected), Some(net)) = (connected, args.opt_text("net")) {
+        pcb_track_via_net::apply(commit, args, &connected, net)?;
     }
     Ok(())
 }

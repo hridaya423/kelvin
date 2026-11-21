@@ -135,7 +135,7 @@ fn symbol_fields_table(engine: &Engine, args: &Args) -> Result<Value, CommandErr
                     .iter()
                     .map(|s| json!({ "id": s.id.to_string(), "reference": s.reference, "unit": s.unit, "sheet": design.sheets[s.sheet].path.as_string() }))
                     .collect();
-                json!({ "cells": row.cells, "symbols": symbols })
+                json!({ "cells": row.cells, "inherited": row.inherited, "symbols": symbols })
             })
             .collect();
         let mut answer = json!({ "reference_column": FieldId::Reference.canonical_name(), "preset": preset.to_json(), "columns": columns, "rows": rows });

@@ -4,6 +4,7 @@ use std::path::Path;
 use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, Engine, find_command};
 use kelvin_engine::libeval::numeric::NumericEvaluator;
 use kelvin_engine::libeval::units::EdaUnits;
+use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
 use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, text, text_input};
 use serde_json::{Map, Value, json};
 
@@ -349,13 +350,35 @@ fn convert(schema: &Value, raw: &str, is_length: bool, units: Units) -> Value {
     }
 }
 
+fn apply_editing_options(s: &State, command: &str, fields: &mut [Field]) {
+    let field = |name: &str, fields: &mut [Field]| fields.iter_mut().position(|f| f.def.name == name);
+    match command {
+        "board_item.rotate" => {
+            let decidegrees = if s.ui.view == View::Footprint { crate::dialogs::app_settings(new_footprint_editor_settings).editing_rotation_angle } else { s.ui.pcbnew.editing_rotation_angle };
+            if let Some(at) = field("angle", fields)
+                && let Input::Text(edit) = &mut fields[at].input
+            {
+                *edit = TextEdit::new(&trim_zeros(&format!("{:.1}", f64::from(decidegrees) / 10.0)));
+            }
+        }
+        "board_item.flip" => {
+            let direction = if s.ui.pcbnew.editing_flip_left_right { "left_right" } else { "top_bottom" };
+            if let Some(at) = field("direction", fields) {
+                let position = fields[at].choices().iter().position(|choice| choice == direction);
+                fields[at].input = Input::Choice(position);
+            }
+        }
+        _ => {}
+    }
+}
+
 impl Form {
     pub fn new(s: &State, command: &'static CommandDef) -> Form {
         let properties = schema(command.args)["properties"].clone();
         let units = s.doc.cursor.units;
         let selected: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
         let open_symbol = if s.ui.view == View::Symbol { s.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')) } else { None };
-        let fields = command
+        let mut fields: Vec<Field> = command
             .args
             .iter()
             .map(|def| {
@@ -374,6 +397,7 @@ impl Form {
                 field
             })
             .collect();
+        apply_editing_options(s, command.name, &mut fields);
         Form {
             name: command.name,
             title: command.title,

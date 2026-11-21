@@ -81,7 +81,13 @@ impl State {
     }
 
     pub fn highlight_net_under_pointer(&mut self) {
-        let (Some(point), Some(pcb), Some((_, board))) = (self.ui.pointer, &self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
+        if let Some(point) = self.ui.pointer {
+            self.highlight_net_at(point);
+        }
+    }
+
+    pub fn highlight_net_at(&mut self, point: [f32; 2]) {
+        let (Some(pcb), Some((_, board))) = (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let canvas = &self.canvases[BOARD];
         let slop = (HIT_SLOP_POINTS / canvas.points_per_nm).round() as i32;
         let net = pcb.net_at(&canvas.scene, board, world(canvas, point), slop);

@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
-use crate::jobs::bom_model::{field_names_are_duplicates, generated_field_display_name};
-use crate::sch::field::{Field, FieldId, is_generated_field};
+use crate::jobs::bom_model::generated_field_display_name;
+use crate::sch::field::{Field, FieldId, field_names_are_duplicates, is_generated_field};
 use crate::sch::lib_symbol::{LibSymbol, PowerKind, SymbolLib};
 use crate::sch::symbol_editor::{derived_symbol_names, dialog_symbol_name, symbol_name_in_use};
 

@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/board_commit.cpp: the teardrop part of BOARD_COMMIT::Push.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -110,8 +110,23 @@ pub(super) fn push_hook(commit: &mut Commit) -> Result<(), CommandError> {
         return Ok(());
     }
     let (path, mut rebuilt) = (path.clone(), board.clone());
+    let mut taken = commit.design().reader_ids(DocId::Board);
+    for id in teardrop_zones(board).keys() {
+        taken.remove(id);
+    }
     crate::pcb::zone_fill::update_board_teardrops_after_edit(&mut rebuilt, &path, project, &anchors, edit);
+    free_teardrop_ids(&mut rebuilt, taken);
     merge_teardrops(commit, &rebuilt)
+}
+
+fn free_teardrop_ids(rebuilt: &mut Board, mut taken: BTreeSet<Kiid>) {
+    for zone in rebuilt.zones.iter_mut().filter(|zone| zone.is_teardrop_area()) {
+        // Forced by the item ids of Kelvin's boards: every id is unique, and the id of a teardrop (the combined ids of a track and a pad) can equal the id of another item, so the teardrop takes the next free id.
+        while taken.contains(&zone.uuid) {
+            zone.uuid.increment();
+        }
+        taken.insert(zone.uuid);
+    }
 }
 
 fn teardrop_zones(board: &Board) -> BTreeMap<Kiid, &Zone> {
@@ -203,6 +218,20 @@ mod tests {
         let after = teardrops(&engine);
         assert_eq!(after.len(), 1);
         assert!(before.contains(&after[0]));
+    }
+
+    #[test]
+    fn a_teardrop_id_that_equals_another_items_id_takes_the_next_free_id() {
+        let taken = "00000000-0000-0000-0000-000000000002";
+        let mut engine = board("teardrop-id-collision", "");
+        add(&mut engine, format!("(gr_line (start 0 0) (end 1 1) (stroke (width 0.1) (type default)) (layer \"Edge.Cuts\") (uuid \"{taken}\"))"));
+        add(&mut engine, via("dddddddd-0000-4000-8000-000000000001", 10.0, 10.0));
+        add(&mut engine, track("dddddddd-0000-4000-8000-000000000003", 10.0, 10.0));
+        let made = teardrops(&engine);
+        assert_eq!(made.len(), 1);
+        assert_ne!(made[0].uuid.to_string(), taken);
+        engine.apply_batch(&[call("item.move", json!({ "ids": ["dddddddd-0000-4000-8000-000000000001"], "dx": 0, "dy": 100_000 }))]).unwrap();
+        assert_eq!(teardrops(&engine).iter().map(|zone| zone.uuid).collect::<Vec<_>>(), vec![made[0].uuid]);
     }
 
     #[test]

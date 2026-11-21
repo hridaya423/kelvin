@@ -43,7 +43,7 @@ The two failures are what KiCad 10 itself does with these logs; see the facts be
 ## Remaining
 
 1. The added geometry is not verified against KiCad 10. This needs a KiCad 10 build of `qa_pns_regressions` (or of the PNS log viewer) that records fresh logs. `kicad-cli` has no router command.
-2. Two test_pns_basics cases are not router tests and are not ported: `PCBViaBackdrillCloneRetainsData` (the `PCB_VIA` board model) and `PCBExprGeometryDependentFunctionDetection` (the `PCBEXPR` compiler).
+2. Done 2026-11-21: the two `test_pns_basics.cpp` cases that are not router tests are ported: `PCBViaBackdrillCloneRetainsData` (`a_via_copy_and_clone_retain_backdrill_and_post_machining_data` in `pcb/padstack_backdrill_tests.rs`) and `PCBExprGeometryDependentFunctionDetection` (`a_condition_is_geometry_dependent_only_when_it_calls_a_geometry_function` in `pcb/drc/tests_clearance.rs`); all 25 cases of the file are ported.
 3. The adapter rejects no board feature since 2026-11-21: NPTH, castellated, custom and padstack pads and vias, back-drill and post-machining, net ties, rule areas, keepouts, generators, tuning profiles, composite netclasses, and text, text boxes, tables, barcodes, dimensions and graphic shapes on copper are all synchronised. `KicadIfaceError::Unsupported` has no constructor left; removing the error type is a clean-up of about 12 call sites.
 4. `drc_engine.rs` sits under `router/` because of this stream's path scope. It should move to a DRC module when a DRC stream needs it.
 

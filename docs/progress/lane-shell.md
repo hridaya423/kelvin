@@ -20,7 +20,7 @@ Newest first (rule 17).
 - `Board painter`: item 3 (`BoardScene::build` 2.5 to 3.2 s on jetson-agx-thor-baseboard, L) is now the row `Board painter: scene build time` directly below. Item 1 (thin lines, [M], not a speed item) stays; its criterion is a comparison by stroke width with the layers judged by eye.
 - Each parent note ends its remainder with `Moved, nothing dropped`. The four new rows are `partial` with the measured numbers; the GPU that sets the target is with the user (rule 28 j), so I start no work on them.
 - `Rows that cannot close` rewritten (Select item(s) and Board painter leave it).
-- Gate: `cargo xtask parity 2026-11-21` ran; rows 359 → 148 of Core libraries (three rows added: 145 → 148); Select item(s) is in Actions: shared framework.
+- Gate: `cargo xtask parity 2026-11-21` ran; three rows added to Core libraries (145 → 148) and one to Actions: shared framework (189 → 190); the weighted done share falls from 64.3 % to 64.0 % because the new rows are `partial`.
 
 ### 2026-11-21 14:20 Track & Via footer, Tool framework gates (orders of 13:34 and 14:07)
 

@@ -116,6 +116,17 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 03:30, Pin Table dialog and round 45 corrections (scopes symbol-editor, sch-edit), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate at `80198b35` (before the merge), debug profile, 51 GB free, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,146 test results over all packages). Tag `ok/schematic` set on `80198b35`. Merged `dev` `96ccdcf6` after it (`a64b5600`, no conflict); the merged head is not gated yet.
+1. Round 45 item 1, geometry of the simulation mark (`crates/render/src/sch/symbols.rs` lines 523 to 549, from `sch_painter.cpp` lines 2841 to 2873). The box is the body bounding box inflated by `KiROUND(strokeWidth * 0.5)`, drawn as four segments of `strokeWidth` = 25 mil (`m_ExcludeFromSimulationLineWidth`), at depth `LAYER_DEVICE`.
+2. The circle has its centre at the box end corner plus `(3 * strokeWidth, -2 * strokeWidth)` and its radius is `2 * strokeWidth` (50 mil); it is filled at alpha 0.1 and the slash is the curve left, top, bottom, right through that centre. So the circle overlaps the reference text near the upper right corner of a small body because KiCad puts it there; the code has no free number.
+3. Round 45 item 2: the net class of Assign Netclass is now a choice of the project's net classes (`Form::set_choices`, `Input::Choice`, no free text; the default is the first class after Default). The label is `Currently matching nets` without the colon. Snapshot judged by eye: `C:/kelvin-build/tmp-schematic/snaps/assign-netclass-1x.png` (the three classes Default, Power, Signal as buttons, Power chosen, pattern `/DATA-RB7`, one matching net). The test checks the choice and its value.
+4. New: Pin Table dialog (`crates/app/src/pin_table/`; Edit > Pin Table, the Edit pins button of the symbol side panel, `Action::SymbolPinTable`). The summary of pin numbers, the pin count and the duplicate pins come from `PinNumbers` (engine, `get_summary`, `get_duplicates`); the filters by unit, body style and selection; the grid of 13 columns (type, style, orientation, visibility, unit and body style cells cycle on press; number, name, sizes, length, X and Y edit in the cell with Enter, Tab, Escape as in the fields table); Add pin, Delete pin; OK writes all edits as one batch (`apply_symbol_batch`: `lib_item.delete`, `lib_pin.add`, `lib_pin.set` with the changed fields only), so one undo takes all back; Cancel drops them. Export and Import apply the edits and open the forms of `lib_symbol.pin_table` and `lib_pin.import_table`. The engine query `lib_symbol.pin_table` now also returns the pins as rows. Test `the_pin_table_edits_adds_and_deletes_pins_and_one_undo_takes_all_of_it_back`. Snapshots judged by eye: `symbol-pin-table-1x.png`, `symbol-pin-table-unit-1x.png` (unit A pins only), `symbol-pin-table-edited-1x.png` (changed cells and the new row in the accent colour), `symbol-pin-table-duplicate-1x.png` (the duplicate number in red). Open: Group by name, Group Selected Pins, the Export all pins and Export only shown pins choice.
+5. Open from round 43: the `fp-info-cache` file. KiCad 10.0.8 has no such file (see the report of 02:00); I wrote no disk cache because the porting rule forbids invented behaviour. A file needs your order with its name and place.
+Ledger: `dialog_lib_edit_pin_table` set `partial` with the open items.
+Next: Rescue and Remap symbols, plot export, Edit with Symbol Editor, Pin Table grouping, the highlight of the Assign Netclass preview.
+
 ### 2026-11-21 02:00, Assign Netclass dialog and round 43 corrections (scopes sch-edit, sim, footprint-assignment), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Merged `dev` b78dff9c (three conflicts: `form.rs`, `form_report.rs`, `dialog_tests.rs`; both sides kept). Gate on this head, debug profile, 61 GB free at the start, every cargo command with the full prefix: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,139 tests passed over all packages). Tag `ok/schematic` set on this head.
@@ -448,6 +459,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+03:30 (verdict of round 45 received): merged `dev` 96ccdcf6 (`a64b5600`, no conflict). Item 1: the geometry of the sim mark is in the report of 03:30 (points 1 and 2); item 2: the net class of Assign Netclass is a choice and the colon is gone. `fp-info-cache` stays open: KiCad 10.0.8 has no such file; I write a disk cache only on your order that names the file and its place.
 
 03:00 (verdict of round 44 received): merged `dev` 8d38a97c. Item 1: the scene `assign-netclass` exists since be941ace (a label of `pic_programmer` selected, pattern `/DATA-RB7` proposed, class Power, one matching net); it is after your tag `6e8afdb6`, in `ok/schematic` since `84b16bda`. Item 3: the `sheet-sim-marked` and `sheet-sim-unmarked` scenes zoom to the six excluded mounting holes since `971dff2d` (pictures in the report of 02:00); `fp-info-cache` has no code in KiCad 10.0.8 (evidence in the same report, item 4); I did not add a disk cache.
 

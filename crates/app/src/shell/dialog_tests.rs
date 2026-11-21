@@ -1577,7 +1577,8 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
         Input::Text(edit) => edit.text.clone(),
         _ => unreachable!(),
     };
-    assert_eq!(text(form, "netclass"), "Power");
+    assert!(matches!(form.fields.iter().find(|f| f.def.name == "netclass").unwrap().input, Input::Choice(Some(1))), "the net class is a choice of the project classes");
+    assert_eq!(form.values().get("netclass"), Some(&json!("Power")));
     let proposed = text(form, "pattern");
     assert!(!proposed.is_empty() && !form.pool.is_empty());
     assert!(form.messages.iter().any(|(_, net)| *net == proposed), "the net of the selection matches its own pattern");

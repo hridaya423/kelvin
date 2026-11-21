@@ -144,9 +144,9 @@ fn screen_item(screen: &Screen, id: Kiid) -> Option<&SchItem> {
     screen.items.iter().find(|item| item.uuid() == id)
 }
 
-pub fn group_boxes(design: &Design, doc: DocId) -> Vec<(Kiid, Box2I)> {
-    let work = Work::new(design, doc);
-    design.screen(doc).items.iter().filter(|item| matches!(item, SchItem::Group(_))).map(|group| (group.uuid(), work.bbox(group))).collect()
+pub fn group_boxes(design: &Design, sheet: usize) -> Vec<(Kiid, Box2I)> {
+    let work = Work::on_sheet(design, sheet);
+    work.screen().items.iter().filter(|item| matches!(item, SchItem::Group(_))).map(|group| (group.uuid(), work.bbox(group))).collect()
 }
 
 pub(super) struct Work<'a> {
@@ -161,10 +161,18 @@ pub(super) struct Work<'a> {
 impl<'a> Work<'a> {
     pub(super) fn new(design: &'a Design, doc: DocId) -> Work<'a> {
         let DocId::Screen(screen_index) = doc else { unreachable!("a selection is on a screen") };
-        let schematic = design.schematic();
-        let texts = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());
-        let sheet = schematic.hierarchy.iter().position(|path| path.screen == screen_index);
-        Work { design, doc, screen_index, texts, sheet, edited: Vec::new() }
+        let sheet = design.schematic().hierarchy.iter().position(|path| path.screen == screen_index);
+        Work::at(design, screen_index, sheet)
+    }
+
+    fn on_sheet(design: &'a Design, sheet: usize) -> Work<'a> {
+        let screen_index = design.schematic().hierarchy[sheet].screen;
+        Work::at(design, screen_index, Some(sheet))
+    }
+
+    fn at(design: &'a Design, screen_index: usize, sheet: Option<usize>) -> Work<'a> {
+        let texts = TextResolver::new(design.schematic(), Vec::new(), design.text_vars.clone());
+        Work { design, doc: DocId::Screen(screen_index), screen_index, texts, sheet, edited: Vec::new() }
     }
 
     fn screen(&self) -> &'a Screen {

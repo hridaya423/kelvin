@@ -22,6 +22,7 @@ pub mod kiid;
 pub mod libeval;
 pub mod library;
 pub mod oauth;
+pub mod offline;
 pub mod pcb;
 pub mod print;
 pub mod plot;

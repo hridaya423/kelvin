@@ -112,12 +112,23 @@ fn style_names(database: &fontdb::Database, id: fontdb::ID) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn legacy_families(database: &fontdb::Database, id: fontdb::ID) -> Vec<String> {
+    database
+        .with_face_data(id, |data, index| {
+            let Ok(face) = rustybuzz::ttf_parser::Face::parse(data, index) else {
+                return Vec::new();
+            };
+            face.names().into_iter().filter(|name| (name.name_id == 1 || name.name_id == 16) && name.is_unicode()).filter_map(|name| name.to_string()).collect()
+        })
+        .unwrap_or_default()
+}
+
 struct Candidate {
     id: fontdb::ID,
     score: (u32, i32, i32),
 }
 
-fn best_in_family(database: &fontdb::Database, family: &str, bold: bool, italic: bool) -> Option<fontdb::ID> {
+fn best_in_family(database: &fontdb::Database, family: &str, bold: bool, italic: bool, legacy: bool) -> Option<fontdb::ID> {
     let wanted = normalised(family);
     let mut pattern_styles = Vec::new();
     if bold {
@@ -128,7 +139,8 @@ fn best_in_family(database: &fontdb::Database, family: &str, bold: bool, italic:
     }
     let mut best: Option<Candidate> = None;
     for face in database.faces() {
-        if !face.families.iter().any(|(name, _)| normalised(name) == wanted) {
+        let listed = face.families.iter().any(|(name, _)| normalised(name) == wanted);
+        if !listed && !(legacy && legacy_families(database, face.id).iter().any(|name| normalised(name) == wanted)) {
             continue;
         }
         let style_score = if pattern_styles.is_empty() || style_names(database, face.id).iter().any(|style| pattern_styles.contains(&normalised(style).as_str())) { 0 } else { 1 };
@@ -149,7 +161,7 @@ pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[Pa
     let bold = bold || contains_any(&lower_name, &["bold", "heavy", "black", "thick", "dark"]);
     let database = database(embedded_files);
     let database = &database.0;
-    let id = family_list(font_name).iter().find_map(|family| best_in_family(database, family, bold, italic))?;
+    let id = family_list(font_name).iter().enumerate().find_map(|(at, family)| best_in_family(database, family, bold, italic, false).or_else(|| if at == 0 { best_in_family(database, family, bold, italic, true) } else { None }))?;
     let face = database.face(id)?;
     let file = match &face.source {
         fontdb::Source::File(path) => path.clone(),
@@ -166,7 +178,7 @@ pub fn find_font(font_name: &str, bold: bool, italic: bool, embedded_files: &[Pa
     };
     let has_italic = contains_any(&lower_style, &["italic", "oblique", "slant"]);
     let mut result = FindResult::Substitute;
-    if face.families.iter().any(|(family, _)| family.to_lowercase().starts_with(&lower_name)) {
+    if face.families.iter().map(|(family, _)| family.clone()).chain(legacy_families(database, id)).any(|family| family.to_lowercase().starts_with(&lower_name)) {
         result = match (bold && !has_bold, italic && !has_italic) {
             (true, true) => FindResult::MissingBoldItal,
             (true, false) => FindResult::MissingBold,

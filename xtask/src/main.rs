@@ -97,6 +97,21 @@ pub(crate) fn publish_file(temporary: &Path, final_path: &Path) -> std::io::Resu
     fs::rename(temporary, final_path).or_else(|_| fs::copy(temporary, final_path).map(|_| ()).and_then(|()| fs::remove_file(temporary)))
 }
 
+fn network_check() -> ExitCode {
+    let log = std::env::temp_dir().join(kelvin_engine::offline::LOG_NAME);
+    let recorded = fs::read_to_string(&log).unwrap_or_default();
+    let (self_test, attempts): (Vec<&str>, Vec<&str>) = recorded.lines().partition(|line| line.starts_with(kelvin_engine::offline::SELF_TEST_HOST));
+    if self_test.is_empty() {
+        println!("network-check: the guard did not run (no self-test line in {}): run `cargo te` first", log.display());
+        return ExitCode::FAILURE;
+    }
+    for attempt in &attempts {
+        println!("{attempt}");
+    }
+    println!("network-check: {} attempts, guard active", attempts.len());
+    if attempts.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
 fn main() -> ExitCode {
     keep_kicad_cli_out_of_the_user_settings();
     let code = run();
@@ -177,6 +192,7 @@ fn run() -> ExitCode {
         ["pcm-live", folder] => pcm_live::run(folder),
         ["comments", rest @ ..] => comments::run(rest),
         ["kicad-cli-check"] => kicad_cli::check(),
+        ["network-check"] => network_check(),
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),

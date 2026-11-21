@@ -1615,16 +1615,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(s);
     }),
     ("footprint-associations", |s| dialog_scene(s, Action::FootprintAssociations, &[], &[])),
+    ("generators-empty", |s| {
+        s.set_view(View::Board);
+        s.run(Action::GeneratorsManager);
+    }),
     ("generators", |s| {
+        s.set_view(View::Board);
+        tools::place_tuning_patterns(s, 2);
         fill_dialog(s, Action::GeneratorsManager, &[], &[]);
         if let Some(form) = s.palette.form.as_mut()
             && let Some(at) = form.fields.iter().position(|field| field.def.name == "generator")
         {
-            let second = form.fields[at].picks.get(1).map(|pick| pick.label.clone());
             form.picker = Some(at);
-            if let Some(value) = second {
-                form.fill("generator", &value);
-            }
             palette::form::check(s);
         }
     }),

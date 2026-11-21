@@ -370,6 +370,10 @@ pub fn selection_tool(s: &mut State) {
     s.tools.active = None;
 }
 
+pub fn place_tuning_patterns(s: &mut State, count: usize) {
+    meander::place_patterns(s, count);
+}
+
 pub fn tune_scene(s: &mut State, state: &str) {
     meander::scene(s, state);
 }

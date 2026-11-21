@@ -6,6 +6,19 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 50 verdict (ledger order)
+
+- Merged `dev` bcd4c13b (conflict in `DIALOGS` again: kept `GROUP_PROPERTIES` and `IMPORT_NETLIST`; 34 entries). `python C:/kelvin-build/orchestrator/open-weight.py` run; my streams listed with `C:/kelvin-build/tmp-shell/mine.py` (a filter of the same parity tables).
+- Rows closed this slice, each with a test (the evidence is in the note cell of the row):
+  - Create Array (L, 8): Select Point... and Select Item... through the new pick tool `shell/tools/pick.rs` (the dialog waits, a click gives the snapped point or the position of the item under the pointer, Esc returns). Test `create_array_select_point_and_select_item_take_the_centre_from_the_canvas`; snapshot `D:/kelvin/snaps/r48/create-array-circular.png`.
+  - Move Item (M, 3): Rotate around the local coordinates origin (engine `board_item.move_exact` takes `anchor point` with `anchor_x`, `anchor_y`; engine test `move_exact_moves_then_turns_about_the_anchor`).
+  - Position Relative To Reference Item (M, 3): reference Local origin, Select Item... (any item), Select Point...; test `space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_use_it`; snapshot `D:/kelvin/snaps/r48/position-relative.png`. The interactive Offset tool belongs to the row Offset Item.
+  - Import Netlist: partial, remainder written (Delete tracks shorting multiple nets, browse button, recent files).
+- New: the local coordinates origin (Space on the board; `dx` and `dy` in the status bar). Row Reset Local Coordinates stays partial (the sheet and library editors).
+- Find bar: the schematic bar has a replace row (Replace, Replace all, Replace in references); test extended.
+- Gates: `cargo te` 1,755 passed (3 ignored); `cargo test -p kelvin-app` 261 passed; `cargo ti` all passed; `cargo xtask comments` 0.
+- Import Netlist report height (round 50 note): open, the list should take the free height of the dialog.
+
 ### 2026-11-21 round 49 verdict
 
 - Merged `dev` 73e2e52e (one conflict in `DIALOGS`: kept `IMPORT_NETLIST`, no `FIND`).
@@ -460,6 +473,8 @@ The orchestrator, 2026-11-19 06:14, from lane interchange (version control panel
 The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a query with arguments and writes its result to a chosen file. Lane views' IDF and HyperLynx exports (queries `board.export_idf` and `board.export_hyperlynx`, which take every setting of KiCad's dialogs) export with default values until then. The same form then serves the other exports (3D model formats, plots, fab output).
 
 ## For the orchestrator
+
+- 2026-11-21 (lane shell, ledger order): rows of `app-wire` that are not dialogs. `Board painter` (XL) and `Rendering abstraction` (XL) are work in `crates/render` and the scene builders (selection shadow, net colours, opacity setter, layer reorder, culling): no dialog or shell code of mine closes them; they belong to the lane that owns `crates/render` (lane views by the brief). I leave them unless you assign them. `Tool framework` (XL): in Kelvin the tool stack is the `Active` enum with `primary`, `moved`, `cancel`, `overlay`; KiCad's coroutines have no Rust counterpart by design, so the part "coroutines" cannot be ported; I will list what a gate can check (tool events: activate, cancel, hotkey to action) before I set a status. Settings rows (`Application settings JSON`, `Settings manager`, `Project file .kicad_pro`) are engine rows with the oracle `kicad-cli`; they are not in my slice list yet.
 
 Needs of other lanes, and decisions to check.
 

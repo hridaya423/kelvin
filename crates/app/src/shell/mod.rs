@@ -61,6 +61,7 @@ use std::time::Instant;
 
 use kelvin_app::canvas::{Canvas, FIT_MARGIN};
 use kelvin_engine::core::{Call, Diff, DocId, Engine};
+use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
@@ -235,6 +236,7 @@ pub struct State {
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
     pub find_bar: Option<Box<find_bar::FindBar>>,
+    pub local_origin: V2,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -390,6 +392,7 @@ impl State {
             last_added: Vec::new(),
             vcs: Box::default(),
             find_bar: None,
+            local_origin: V2::ZERO,
         }
     }
 }
@@ -749,6 +752,10 @@ impl State {
         }
     }
 
+    pub(crate) fn start_pick(&mut self, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
+        tools::start_pick(self, item, x, y, then);
+    }
+
     pub(crate) fn start_move_at_origin(&mut self) {
         tools::start_move_at_origin(self);
     }
@@ -1008,6 +1015,11 @@ impl State {
                     Units::Mil => Units::Mm,
                 }
             }
+            Action::ResetLocalCoordinates => {
+                if let Some(at) = tools::pointer_snapped(self) {
+                    self.local_origin = at;
+                }
+            }
             Action::GridNext | Action::GridPrev => {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };
@@ -1185,7 +1197,13 @@ impl State {
                 let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
                 let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
                 let (x, unit) = length((w[0] * unit_nm * mirror).round() as i64, units);
-                format!("X {x}  Y {}  {unit}", length((w[1] * unit_nm).round() as i64, units).0)
+                let y = length((w[1] * unit_nm).round() as i64, units).0;
+                if index == BOARD && self.local_origin != V2::ZERO {
+                    let (dx, dy) = ((w[0] * unit_nm - f64::from(self.local_origin.x)).round() as i64, (w[1] * unit_nm - f64::from(self.local_origin.y)).round() as i64);
+                    format!("X {x}  Y {y}  {unit}  dx {}  dy {}", length(dx * mirror as i64, units).0, length(dy, units).0)
+                } else {
+                    format!("X {x}  Y {y}  {unit}")
+                }
             }
             _ => String::new(),
         };
@@ -1688,6 +1706,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::Find);
         if let Some(bar) = s.find_bar.as_mut() {
             bar.edit = TextEdit::new("BAT43");
+            bar.replace = TextEdit::new("BAT54");
+            bar.replacing = true;
             bar.more = true;
         }
         find_bar::search(s, true);

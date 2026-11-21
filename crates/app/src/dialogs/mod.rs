@@ -227,6 +227,7 @@ fn write_settings(key: &str, saved: &Values) {
     let mut common = new_common_settings();
     let _ = common.load_from_file(Some(&dir));
     merge(&mut common.values.dialog_controls, key, saved);
+    common.values.fill_session_values();
     common.save_to_file(Some(&dir), false);
 }
 

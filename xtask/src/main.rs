@@ -48,6 +48,7 @@ mod sch;
 mod sch_edit;
 mod sch_scene;
 mod settings;
+mod settings_migrate;
 mod pcb;
 mod properties;
 mod properties_sweep;
@@ -135,6 +136,7 @@ fn run() -> ExitCode {
         ["core-fuzz", rest @ ..] => core::fuzz(rest),
         ["sch-scene-compare", filter @ ..] => sch_scene::compare(filter.first().copied()),
         ["settings"] => settings::corpus(),
+        ["settings-migrate", rest @ ..] if rest.len() <= 1 => settings_migrate::compare_all(rest.first().copied()),
         ["properties-check"] => properties::check(),
         ["properties-dump"] => properties::dump(),
         ["properties-sweep"] => properties_sweep::sweep_all(),

@@ -48,6 +48,7 @@ impl fmt::Display for SettingsError {
 impl std::error::Error for SettingsError {}
 
 pub type Migrator = fn(&mut Value) -> bool;
+pub type DirectoryMigrator = fn(&mut Value, Option<&Path>) -> bool;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct JsonDocument {
@@ -123,6 +124,7 @@ pub struct JsonSettings<T: Params + Default> {
     pub reset_params_if_missing: bool,
     pub is_future_format: bool,
     migrators: BTreeMap<i32, (i32, Migrator)>,
+    directory_migrators: BTreeMap<i32, (i32, DirectoryMigrator)>,
 }
 
 impl<T: Params + Default> JsonSettings<T> {
@@ -144,6 +146,7 @@ impl<T: Params + Default> JsonSettings<T> {
             reset_params_if_missing: true,
             is_future_format: false,
             migrators: BTreeMap::new(),
+            directory_migrators: BTreeMap::new(),
         };
         let full_filename = settings.full_filename();
         settings.doc.set("meta.filename", Value::String(full_filename));
@@ -174,6 +177,11 @@ impl<T: Params + Default> JsonSettings<T> {
         self.migrators.insert(old_schema_version, (new_schema_version, migrator));
     }
 
+    pub fn register_directory_migration(&mut self, old_schema_version: i32, new_schema_version: i32, migrator: DirectoryMigrator) {
+        assert!(new_schema_version > old_schema_version && new_schema_version <= self.schema_version);
+        self.directory_migrators.insert(old_schema_version, (new_schema_version, migrator));
+    }
+
     pub fn load(&mut self) {
         self.values.load(&self.doc.internals, self.reset_params_if_missing);
     }
@@ -193,17 +201,17 @@ impl<T: Params + Default> JsonSettings<T> {
         self.values.set_defaults();
     }
 
-    pub fn migrate(&mut self) -> bool {
+    pub fn migrate(&mut self, directory: Option<&Path>) -> bool {
         let Some(mut file_version) = self.doc.get::<i32>("meta.version") else {
             return false;
         };
         while file_version < self.schema_version {
-            let Some(&(new_version, migrator)) = self.migrators.get(&file_version) else {
-                return false;
+            let migrated = match (self.migrators.get(&file_version), self.directory_migrators.get(&file_version)) {
+                (Some(&(new_version, migrator)), _) => migrator(&mut self.doc.internals).then_some(new_version),
+                (None, Some(&(new_version, migrator))) => migrator(&mut self.doc.internals, directory).then_some(new_version),
+                (None, None) => None,
             };
-            if !migrator(&mut self.doc.internals) {
-                return false;
-            }
+            let Some(new_version) = migrated else { return false };
             file_version = new_version;
             self.doc.set("meta.version", Value::from(file_version));
         }
@@ -238,7 +246,7 @@ impl<T: Params + Default> JsonSettings<T> {
                     match self.doc.get::<i32>("meta.version") {
                         None => outcome = Err(SettingsError::VersionUnreadable),
                         Some(file_version) if file_version >= 0 && file_version < self.schema_version => {
-                            if self.migrate() {
+                            if self.migrate(dir) {
                                 migrated = true;
                             } else {
                                 outcome = Err(SettingsError::MigrationFailed(file_version));
@@ -363,7 +371,7 @@ impl<T: Params + Default> NestedSettings<T> {
             match settings.doc.get::<i32>("meta.version") {
                 None => outcome = Err(SettingsError::VersionUnreadable),
                 Some(file_version) if file_version >= 0 && file_version < settings.schema_version => {
-                    if !settings.migrate() {
+                    if !settings.migrate(None) {
                         outcome = Err(SettingsError::MigrationFailed(file_version));
                     }
                 }

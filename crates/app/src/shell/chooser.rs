@@ -69,7 +69,8 @@ pub fn open(s: &mut State, power: bool) {
 }
 
 pub fn open_blocks(s: &mut State, sheet: bool) {
-    if s.ui.view != View::Schematic || s.engine.is_none() {
+    let on_board = s.ui.view == View::Board;
+    if !(on_board || s.ui.view == View::Schematic) || s.engine.is_none() {
         return;
     }
     let reply = s.engine.as_ref().and_then(|engine| engine.query("design_block.list", &json!({})).ok());
@@ -77,7 +78,7 @@ pub fn open_blocks(s: &mut State, sheet: bool) {
     let pool: Vec<SearchHit> = reply
         .iter()
         .flat_map(|reply| reply["blocks"].as_array().into_iter().flatten())
-        .filter(|entry| entry["has_schematic"] == true)
+        .filter(|entry| entry[if on_board { "has_board" } else { "has_schematic" }] == true)
         .map(|entry| SearchHit {
             lib_id: text(entry, "id"),
             library: text(entry, "library"),
@@ -90,7 +91,8 @@ pub fn open_blocks(s: &mut State, sheet: bool) {
         })
         .collect();
     if pool.is_empty() {
-        s.toast("No design blocks", "No design block library holds a block with a schematic. Save a sheet as a design block first.", false);
+        let (held, saved) = if on_board { ("a layout", "the board") } else { ("a schematic", "a sheet") };
+        s.toast("No design blocks", format!("No design block library holds a block with {held}. Save {saved} as a design block first."), false);
         return;
     }
     tools::selection_tool(s);
@@ -238,6 +240,7 @@ pub fn pick(s: &mut State, index: Option<usize>) {
     s.chooser = None;
     match (unfold, block) {
         (Some((bus, at)), _) => tools::start_unfold(s, bus, lib_id, at),
+        (_, Some(_)) if s.ui.view == View::Board => tools::start_board_block(s, lib_id, false),
         (_, Some(sheet)) => tools::start_block(s, lib_id, sheet),
         _ => tools::start_symbol_place(s, lib_id, power),
     }

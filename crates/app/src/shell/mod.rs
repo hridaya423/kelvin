@@ -175,8 +175,8 @@ pub struct Ui {
     pub grids: [Vec<i64>; 2],
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
-    pub eeschema: EeschemaSettings,
-    pub symbol_editor: SymbolEditorSettings,
+    pub eeschema: Box<EeschemaSettings>,
+    pub symbol_editor: Box<SymbolEditorSettings>,
     pub annotate_auto: bool,
 }
 
@@ -261,8 +261,8 @@ pub fn init() -> State {
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
-    s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
-    s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
+    s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
+    *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
@@ -333,8 +333,8 @@ impl State {
                 grids: [grids("pcbnew"), grids("eeschema")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
-                eeschema: EeschemaSettings::default(),
-                symbol_editor: SymbolEditorSettings::default(),
+                eeschema: Box::default(),
+                symbol_editor: Box::default(),
                 annotate_auto: true,
             },
             doc: Document::default(),
@@ -456,7 +456,7 @@ impl State {
             palette: self.ui.layer_colors.board(),
             theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
-            eeschema: self.ui.eeschema.clone(),
+            eeschema: (*self.ui.eeschema).clone(),
         }
     }
 

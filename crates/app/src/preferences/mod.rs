@@ -314,10 +314,10 @@ impl State {
             self.apply_viewer3d_options(&preferences.viewer3d, &preferences.changed_viewer3d);
         }
         if preferences.touched[File::Eeschema as usize] {
-            self.ui.eeschema = preferences.eeschema.values.clone();
+            self.ui.eeschema = Box::new(preferences.eeschema.values.clone());
         }
         if preferences.touched[File::SymbolEditor as usize] {
-            self.ui.symbol_editor = preferences.symbol_editor.values.clone();
+            *self.ui.symbol_editor = preferences.symbol_editor.values.clone();
             self.symbol_editor.hide_electrical_types = !self.ui.symbol_editor.show_pin_electrical_type;
             if self.symbol_editor.open.is_some() {
                 self.rebuild_symbol(false);

@@ -390,14 +390,14 @@ pub fn status(s: &State, m: &Meander) -> String {
     }
 }
 
-fn candidate(s: &mut State, mode: Mode) -> Option<(Kiid, V2, V2)> {
+fn candidate(s: &mut State, mode: Mode, only: Option<&[Kiid]>) -> Option<(Kiid, V2, V2)> {
     let engine = s.engine.as_mut()?;
     let board = engine.design().board.as_ref().map(|(_, board)| board)?;
     let mut straight: Vec<(Kiid, V2, V2, i64)> = board
         .tracks
         .iter()
         .filter_map(|track| match track {
-            BoardTrack::Track(track) if track.mid.is_none() && !board.generators.iter().any(|generator| generator.members.contains(&track.uuid)) => {
+            BoardTrack::Track(track) if track.mid.is_none() && only.is_none_or(|only| only.contains(&track.uuid)) && !board.generators.iter().any(|generator| generator.members.contains(&track.uuid)) => {
                 let length = i64::from((track.end - track.start).euclidean_norm());
                 Some((track.uuid, track.start, track.end, length))
             }
@@ -421,7 +421,7 @@ fn candidate(s: &mut State, mode: Mode) -> Option<(Kiid, V2, V2)> {
 
 pub fn place_patterns(s: &mut State, count: usize) {
     for _ in 0..count {
-        let Some((track, at, to)) = candidate(s, Mode::Single) else { return };
+        let Some((track, at, to)) = candidate(s, Mode::Single, None) else { return };
         s.engine_call(place_call(Mode::Single, track, at, to, &json!({})));
     }
 }
@@ -433,8 +433,9 @@ pub fn scene(s: &mut State, state: &str) {
         Some(("skew", rest)) => (Mode::DiffPairSkew, rest),
         _ => (Mode::Single, state),
     };
+    let fixture = if mode == Mode::Single { Vec::new() } else { super::pair_fixture::add(s) };
     start(s, mode);
-    let Some((track, at, to)) = candidate(s, mode) else { return };
+    let Some((track, at, to)) = candidate(s, mode, Some(&fixture).filter(|fixture| !fixture.is_empty()).map(Vec::as_slice)) else { return };
     let centre = V2::new((at.x + to.x) / 2, (at.y + to.y) / 2);
     let canvas = &mut s.canvases[super::super::BOARD];
     canvas.center = [f64::from(centre.x), f64::from(centre.y)];
@@ -476,7 +477,7 @@ mod tests {
         let generators = |s: &State| s.engine.as_ref().unwrap().design().pcb().generators.len();
         let before = generators(&s);
         start(&mut s, Mode::Single);
-        let (track, at, to) = candidate(&mut s, Mode::Single).expect("the board has a track that takes a pattern");
+        let (track, at, to) = candidate(&mut s, Mode::Single, None).expect("the board has a track that takes a pattern");
         click(&mut s, at + V2::new(0, 0));
         assert_eq!(state_of(&mut s).unwrap().picked.map(|(id, _)| id), Some(track), "the first click picks the track under it");
         assert!(matches!(state_of(&mut s).unwrap().preview, Some(Ok(_))), "the picked track shows a preview");
@@ -506,7 +507,7 @@ mod tests {
             let tracks = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks.len();
             let before = tracks(&s);
             start(&mut s, mode);
-            let (_, at, to) = candidate(&mut s, mode).expect("the board has a pair that takes a pattern");
+            let (_, at, to) = candidate(&mut s, mode, None).expect("the board has a pair that takes a pattern");
             click(&mut s, at);
             assert!(matches!(state_of(&mut s).unwrap().preview, Some(Ok(_))), "the picked pair shows a preview");
             state_of(&mut s).unwrap().cursor = to;
@@ -527,7 +528,7 @@ mod tests {
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.ui.view = crate::shell::View::Board;
         start(&mut s, Mode::Single);
-        let (_, at, to) = candidate(&mut s, Mode::Single).expect("the board has a track that takes a pattern");
+        let (_, at, to) = candidate(&mut s, Mode::Single, None).expect("the board has a track that takes a pattern");
         click(&mut s, at);
         state_of(&mut s).unwrap().cursor = to;
         refresh(&mut s);

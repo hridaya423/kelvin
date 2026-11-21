@@ -236,6 +236,7 @@ pub struct Ui {
     pub panels: bool,
     pub layers_open: bool,
     pub inspector_open: bool,
+    pub library_tree_open: bool,
     pub focus_properties: bool,
     pub checks_open: bool,
     pub hierarchy_open: bool,
@@ -429,6 +430,7 @@ impl State {
                 panels: true,
                 layers_open: true,
                 inspector_open: true,
+                library_tree_open: true,
                 focus_properties: false,
                 checks_open: true,
                 hierarchy_open: true,
@@ -1092,6 +1094,13 @@ impl State {
             Action::SymbolPreviousSymbol => self.step_symbol(-1),
             Action::SymbolNextSymbol => self.step_symbol(1),
             Action::SymbolSyncedPins => self.symbol_editor.synced_pins = Some(!self.synced_pins_on()),
+            Action::LibraryTreeToggle | Action::LibraryTreeHide => self.ui.library_tree_open = !self.ui.library_tree_open,
+            Action::LibraryTreeSearch => {
+                self.ui.library_tree_open = true;
+                self.symbol_editor.focus = true;
+            }
+            Action::LibraryPin => self.symbol_pin_library(true),
+            Action::LibraryUnpin => self.symbol_pin_library(false),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -1593,10 +1602,10 @@ fn left(s: &State, room: f32) -> Option<El> {
         return (s.gerbview.loaded() > 0).then(|| if s.ui.layers_open { gerbview::panel(s, room) } else { gerbview::collapsed(s) });
     }
     if s.ui.view == View::Footprint {
-        return s.engine.is_some().then(|| footprint_editor::panel(s, room));
+        return (s.engine.is_some() && s.ui.library_tree_open).then(|| footprint_editor::panel(s, room));
     }
     if s.ui.view == View::Symbol {
-        return s.engine.is_some().then(|| symbol_editor::panel(s, room));
+        return (s.engine.is_some() && s.ui.library_tree_open).then(|| symbol_editor::panel(s, room));
     }
     if !matches!(s.opening, Opening::Ready) {
         return None;

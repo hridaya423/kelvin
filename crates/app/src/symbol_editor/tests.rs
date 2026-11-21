@@ -627,3 +627,36 @@ fn the_symbol_properties_dialog_edits_the_simulation_model_of_a_library_symbol()
     s.lib_properties_ok();
     assert!(s.symbol_view("Device", "R").unwrap().field_by_name("Sim.Params").is_some(), "OK of the properties keeps the model fields");
 }
+
+#[test]
+fn the_library_tree_hides_and_shows_and_takes_the_search_focus() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    assert!(s.ui.library_tree_open);
+    s.run(Action::LibraryTreeHide);
+    assert!(!s.ui.library_tree_open);
+    s.run(Action::LibraryTreeToggle);
+    assert!(s.ui.library_tree_open);
+    s.run(Action::LibraryTreeHide);
+    s.run(Action::LibraryTreeSearch);
+    assert!(s.ui.library_tree_open && s.symbol_editor.focus, "the search shows the tree and asks for the focus of its field");
+}
+
+#[test]
+fn a_pinned_library_moves_to_the_top_of_the_tree_until_it_is_unpinned() {
+    use crate::shell::keymap::Action;
+    use crate::shell::palette::{Target, disabled};
+    let Some(mut s) = editor() else { return };
+    let libraries = |s: &State| -> Vec<String> { s.symbol_editor.rows.iter().filter_map(|row| match row { TreeRow::Library { nickname, .. } => Some(nickname.clone()), _ => None }).collect() };
+    let before = libraries(&s);
+    let last = before.last().cloned().unwrap();
+    s.symbol_editor.cursor = s.symbol_editor.rows.iter().rposition(|row| matches!(row, TreeRow::Library { .. })).unwrap();
+    assert_eq!(disabled(&s, &Target::Command(Action::LibraryUnpin)), Some("The library is not pinned."));
+    s.run(Action::LibraryPin);
+    assert_eq!(libraries(&s).first(), Some(&last), "a pinned library is listed first");
+    assert_eq!(libraries(&s).len(), before.len());
+    s.symbol_editor.cursor = 0;
+    assert_eq!(disabled(&s, &Target::Command(Action::LibraryPin)), Some("The library is pinned already."));
+    s.run(Action::LibraryUnpin);
+    assert_eq!(libraries(&s), before);
+}

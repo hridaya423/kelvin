@@ -73,18 +73,19 @@ fn the_simulation_model_editor_picks_a_device_a_pin_assignment_and_a_library_mod
     assert_eq!(s.sim_model_dialog.as_ref().unwrap().view["pins"][1]["model_pin"], Value::Null);
     s.close_sim_model_dialog();
 
-    crate::sim_model_dialog::scenes::library(&mut s);
+    let library = crate::sim_model_dialog::scenes::library_kept(&mut s);
     assert_eq!(s.sim_model_dialog.as_ref().unwrap().view["library"]["models"], json!(["DSWITCH", "DFAST", "DPOWER"]));
     s.apply_sim_model_dialog();
     assert_eq!(symbol_field(&s, "D1", "Sim.Name").as_deref(), Some("DFAST"));
     assert_eq!(symbol_field(&s, "D1", "Sim.Device").as_deref(), Some("D"));
     assert!(symbol_field(&s, "D1", "Sim.Library").is_some_and(|path| path.ends_with("kelvin-sim-model-scene.lib")));
+    let _ = std::fs::remove_file(library);
 }
 
 #[test]
 fn the_simulation_model_editor_picks_an_ibis_pin_model_and_waveform_and_ok_writes_the_ibis_fields() {
     let Some(mut s) = schematic() else { return };
-    crate::sim_model_dialog::scenes::ibis(&mut s);
+    let ibis_file = crate::sim_model_dialog::scenes::ibis_kept(&mut s);
     let ibis = s.sim_model_dialog.as_ref().expect("the editor opens on D1").view["ibis"].clone();
     assert_eq!(ibis["component"], "Virtual");
     assert_eq!(ibis["models"], json!(["Output"]));
@@ -101,6 +102,7 @@ fn the_simulation_model_editor_picks_an_ibis_pin_model_and_waveform_and_ok_write
     assert_eq!(symbol_field(&s, "D1", "Sim.Ibis.Model").as_deref(), Some("Output"));
     assert_eq!(symbol_field(&s, "D1", "Sim.Type").as_deref(), Some("RECTDRIVER"));
     assert_eq!(symbol_field(&s, "D1", "Sim.Name").as_deref(), Some("Virtual"));
+    let _ = std::fs::remove_file(ibis_file);
 }
 
 #[test]

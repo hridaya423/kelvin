@@ -76,6 +76,7 @@ pub struct SymbolEditor {
     pub hide_electrical_types: bool,
     pub pin_numbers_forced: bool,
     pub synced_pins: Option<bool>,
+    pub pinned: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -159,7 +160,8 @@ impl State {
     pub fn symbol_rows(&mut self) {
         let Some(engine) = &self.engine else { return };
         let editor = &mut self.symbol_editor;
-        editor.rows = tree::rows(engine.libraries(), &editor.filter.text, &editor.expanded);
+        editor.pinned = engine.project.as_ref().map(|project| project.file.pinned_symbol_libs()).unwrap_or_default();
+        editor.rows = tree::rows(engine.libraries(), &editor.filter.text, &editor.expanded, &editor.pinned);
         editor.cursor = editor.cursor.min(editor.rows.len().saturating_sub(1));
     }
 
@@ -413,6 +415,19 @@ impl State {
             TreeRow::Library { nickname, .. } => Some((nickname.clone(), None)),
             TreeRow::Symbol { nickname, name } => Some((nickname.clone(), Some(name.clone()))),
         }
+    }
+
+    pub fn symbol_target_pinned(&self) -> bool {
+        self.symbol_library_target().is_some_and(|(library, _)| self.symbol_editor.pinned.contains(&library))
+    }
+
+    pub fn symbol_pin_library(&mut self, pinned: bool) {
+        let Some((library, _)) = self.symbol_library_target() else { return };
+        if let Err(message) = self.apply_symbol_call("library.set_pinned", json!({ "kind": "symbol", "nickname": library, "pinned": pinned })) {
+            self.toast("Pin library", message, false);
+            return;
+        }
+        self.symbol_rows();
     }
 
     pub fn apply_symbol_batch(&mut self, calls: Vec<Call>) -> Result<(), String> {

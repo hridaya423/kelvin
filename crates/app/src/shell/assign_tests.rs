@@ -8,6 +8,7 @@ use kelvin_engine::sch::cvpcb::footprints::FootprintList;
 use serde_json::json;
 
 use crate::footprint_assignment::Ask;
+use crate::footprint_assignment::view::{Pane, pane_after, pane_focus_key};
 use super::palette::form::sheet_of;
 use super::{State, View};
 
@@ -16,9 +17,8 @@ fn footprint(name: &str, pads: usize) -> String {
     format!("(footprint \"{name}\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") (descr \"{name} part\") (tags \"mini\")\n{pads})\n")
 }
 
-#[test]
-fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
-    let dir = std::env::temp_dir().join(format!("kelvin-footprint-assignment-the_tool_filters-{}", std::process::id()));
+fn assignment_tool(name: &str) -> (State, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("kelvin-footprint-assignment-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let pretty = dir.join("Mini.pretty");
     std::fs::create_dir_all(&pretty).unwrap();
@@ -52,6 +52,12 @@ fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
     };
     let list = FootprintList::read(&[Ok(Arc::new(FootprintLibrary::load(&row).unwrap()))]);
     s.open_footprint_assignment_with(list);
+    (s, dir)
+}
+
+#[test]
+fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
+    let (mut s, dir) = assignment_tool("the_tool_filters");
     let tool = s.assign.as_ref().expect("the tool opens");
     assert_eq!(tool.model.netlist.components.iter().map(|component| component.reference.as_str()).collect::<Vec<_>>(), ["C1", "R1", "R2"]);
     assert_eq!(tool.libraries, [("Mini".to_owned(), 2)]);
@@ -158,5 +164,17 @@ fn the_equivalence_files_pane_adds_orders_and_removes_files_of_the_project() {
     s.fp_equ_remove(0);
     assert_eq!(project_files(&s), ["a.equ"]);
     assert_eq!(s.assign.as_ref().unwrap().equ.as_ref().unwrap().files, ["a.equ"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn tab_and_shift_tab_move_the_focus_around_libraries_symbols_and_footprints() {
+    let (s, dir) = assignment_tool("focus");
+    let tool = s.assign.as_ref().expect("the tool opens");
+    assert_eq!([Pane::Library, Pane::Symbols, Pane::Footprints].map(|pane| pane_after(pane, true)), [Pane::Symbols, Pane::Footprints, Pane::Library]);
+    assert_eq!([Pane::Library, Pane::Symbols, Pane::Footprints].map(|pane| pane_after(pane, false)), [Pane::Footprints, Pane::Library, Pane::Symbols]);
+    assert_eq!(pane_focus_key(tool, Pane::Library).as_deref(), Some("fp-library-Mini"));
+    assert_eq!(pane_focus_key(tool, Pane::Symbols).as_deref(), Some("fp-symbol-0-C1"));
+    assert!(pane_focus_key(tool, Pane::Footprints).is_some_and(|key| key.starts_with("fp-candidate-0-")));
     let _ = std::fs::remove_dir_all(&dir);
 }

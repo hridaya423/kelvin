@@ -1563,7 +1563,7 @@ fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_t
 #[test]
 fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
     use crate::project_manager::{Pane, jobset};
-    use kelvin_engine::jobs::Jobset;
+    use kelvin_engine::jobs::jobset::Jobset;
     let directory = std::env::temp_dir().join(format!("kelvin-jobset-panel-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();

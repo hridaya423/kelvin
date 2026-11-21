@@ -6,11 +6,29 @@ use super::{State, View, open};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
+fn wait_for_connectivity(s: &mut State) {
+    let started = std::time::Instant::now();
+    while s.connecting.is_some() {
+        assert!(started.elapsed().as_secs() < 60, "the connectivity was not built in time");
+        s.take_connected();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 fn opened() -> Option<State> {
     Path::new(PIC).parent().filter(|directory| directory.is_dir())?;
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
     s.set_view(View::Board);
+    wait_for_connectivity(&mut s);
+    Some(s)
+}
+
+fn unrouted() -> Option<State> {
+    let mut s = opened()?;
+    let ids: Vec<String> = s.engine.as_ref()?.design().board.as_ref()?.1.tracks.iter().map(|track| track.uuid().to_string()).collect();
+    s.engine_call(kelvin_engine::core::Call { command: "item.delete".into(), args: serde_json::json!({ "ids": ids }) });
+    wait_for_connectivity(&mut s);
     Some(s)
 }
 
@@ -52,15 +70,77 @@ fn highlight_net_takes_the_net_of_the_selected_item() {
 }
 
 #[test]
-fn show_ratsnest_flips_the_setting_and_the_visibility_of_the_ratsnest_layer_together() {
+fn show_ratsnest_flips_the_setting_and_the_flags_of_the_items_and_keeps_the_ratsnest_layer_for_the_local_ratsnest() {
     use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
-    let Some(mut s) = opened() else { return };
+    let Some(mut s) = unrouted() else { return };
     assert!(s.ui.pcbnew.pcb_display_ratsnest_global);
-    assert!(s.pcb.as_ref().unwrap().element_visible(LAYER_RATSNEST));
+    let lines = |s: &State| s.pcb.as_ref().unwrap().ratsnest_lines();
+    let drawn = lines(&s);
+    assert!(drawn > 0, "the board has unconnected items");
     s.run(Action::ShowRatsnest);
     assert!(!s.ui.pcbnew.pcb_display_ratsnest_global);
-    assert!(!s.appearance.visible(LAYER_RATSNEST));
-    assert!(!s.pcb.as_ref().unwrap().element_visible(LAYER_RATSNEST), "the board view hides the ratsnest");
+    assert!(!s.appearance.visible(LAYER_RATSNEST), "the objects list shows the ratsnest off");
+    assert!(s.pcb.as_ref().unwrap().element_visible(LAYER_RATSNEST), "the layer stays on: the local ratsnest draws on it");
+    assert_eq!(lines(&s), 0, "no item shows its ratsnest");
     s.run(Action::ShowRatsnest);
-    assert!(s.ui.pcbnew.pcb_display_ratsnest_global && s.pcb.as_ref().unwrap().element_visible(LAYER_RATSNEST));
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_global);
+    assert_eq!(lines(&s), drawn);
+}
+
+#[test]
+fn the_ratsnest_mode_cycles_all_layers_visible_layers_none_and_the_local_tool_shows_one_footprint_with_the_global_ratsnest_off() {
+    use super::ratsnest::Mode;
+    let Some(mut s) = unrouted() else { return };
+    s.ui.view = super::View::Board;
+    let lines = |s: &State| s.pcb.as_ref().unwrap().ratsnest_lines();
+    let all = lines(&s);
+    s.run(Action::RatsnestMode);
+    assert_eq!((s.ui.pcbnew.pcb_display_ratsnest_global, s.appearance.ratsnest_mode), (true, Mode::Visible));
+    assert_eq!(lines(&s), all, "every copper layer is visible");
+    s.run(Action::RatsnestMode);
+    assert!(!s.ui.pcbnew.pcb_display_ratsnest_global);
+    assert_eq!(lines(&s), 0);
+    s.run(Action::RatsnestMode);
+    assert_eq!((s.ui.pcbnew.pcb_display_ratsnest_global, s.appearance.ratsnest_mode), (true, Mode::All));
+
+    s.run(Action::ShowRatsnest);
+    assert_eq!(lines(&s), 0);
+    s.run(Action::LocalRatsnest);
+    assert!(super::tools::local_ratsnest_active(&s));
+    let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().max_by_key(|footprint| footprint.pads.len()).unwrap().uuid;
+    s.local_ratsnest_click(&[footprint]);
+    let one = lines(&s);
+    assert!(one > 0 && one < all, "only the lines that end at the footprint: {one} of {all}");
+    s.local_ratsnest_click(&[footprint]);
+    assert_eq!(lines(&s), 0, "a second click on the same footprint hides its ratsnest again");
+    s.local_ratsnest_click(&[footprint]);
+    s.local_ratsnest_click(&[]);
+    assert_eq!(lines(&s), 0, "a click on nothing restores the state of the global ratsnest");
+    s.local_ratsnest_click(&[footprint]);
+    super::tools::cancel(&mut s);
+    assert!(!super::tools::local_ratsnest_active(&s));
+    assert_eq!(lines(&s), 0, "the end of the tool restores all");
+}
+
+#[test]
+fn the_curved_ratsnest_draws_more_segments_and_hide_and_show_net_take_the_nets_of_the_selection() {
+    let Some(mut s) = unrouted() else { return };
+    s.ui.view = super::View::Board;
+    let lines = |s: &State| s.pcb.as_ref().unwrap().ratsnest_lines();
+    let straight = lines(&s);
+    s.run(Action::RatsnestCurved);
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_curved);
+    assert!(lines(&s) > straight);
+    s.run(Action::RatsnestCurved);
+    assert_eq!(lines(&s), straight);
+    let pad = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|pad| pad.net > 0 && s.pcb.as_ref().unwrap().has_unconnected(pad.net)).map(|pad| (pad.uuid, pad.net));
+    let Some((pad, net)) = pad else { return };
+    s.set_selection([pad].into_iter().collect());
+    s.run(Action::HideNetInRatsnest);
+    let name = s.doc.nets.iter().find(|candidate| candidate.code == net).unwrap().name.clone();
+    assert!(s.appearance.hidden_nets.contains(&name));
+    assert!(lines(&s) < straight, "the net draws nothing");
+    s.run(Action::ShowNetInRatsnest);
+    assert!(!s.appearance.hidden_nets.contains(&name));
+    assert_eq!(lines(&s), straight);
 }

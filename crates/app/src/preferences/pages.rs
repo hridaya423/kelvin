@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/dialogs/panel_display_options.cpp, common/dialogs/panel_gal_options.cpp, pcbnew/dialogs/panel_pcbnew_display_origin.cpp, common/dialogs/panel_plugin_settings.cpp, common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp, eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_simulator_preferences.cpp, eeschema/dialogs/panel_sym_display_options.cpp, eeschema/dialogs/panel_sym_editing_options.cpp, 3d-viewer/dialogs/panel_3D_display_options.cpp, 3d-viewer/dialogs/panel_3D_opengl_options.cpp and 3d-viewer/dialogs/panel_3D_raytracing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
+// Port of KiCad 10.0.8 pcbnew/dialogs/panel_display_options.cpp, common/dialogs/panel_gal_options.cpp, pcbnew/dialogs/panel_pcbnew_display_origin.cpp, common/dialogs/panel_plugin_settings.cpp, common/dialogs/panel_packages_and_updates.cpp, common/dialogs/panel_maintenance.cpp, common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp, eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_simulator_preferences.cpp, eeschema/dialogs/panel_sym_display_options.cpp, eeschema/dialogs/panel_sym_editing_options.cpp, 3d-viewer/dialogs/panel_3D_display_options.cpp, 3d-viewer/dialogs/panel_3D_opengl_options.cpp and 3d-viewer/dialogs/panel_3D_raytracing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum File {
@@ -8,6 +8,15 @@ pub enum File {
     SymbolEditor,
     Viewer3d,
     Gerbview,
+    Kicad,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Maintenance {
+    ClearFileHistory,
+    ClearDontShowAgain,
+    ClearDialogState,
+    ResetAll,
 }
 
 pub type Options = &'static [(i64, &'static str)];
@@ -24,6 +33,7 @@ pub enum Row {
     Swatch(&'static str, &'static str, [f64; 4]),
     Text(&'static str, &'static str),
     Preset(&'static str, &'static [(&'static str, i64)]),
+    Button(&'static str, Maintenance),
 }
 
 pub struct Page {
@@ -413,7 +423,25 @@ static GERBVIEW_DISPLAY: [Row; 5] = [
     Row::Name("Page size", "appearance.page_type", &[("GERBER", "Full size"), ("A4", "A4"), ("A3", "A3"), ("A2", "A2"), ("A", "A"), ("B", "B"), ("C", "C")]),
 ];
 
-pub static PAGES: [Page; 16] = [
+static PACKAGES: [Row; 6] = [
+    Row::Group("Plugin and Content Manager"),
+    Row::Check("Check for package updates on startup", "pcm.check_for_updates"),
+    Row::Group("Library Package Handling"),
+    Row::Check("Automatically add installed libraries to global library table", "pcm.lib_auto_add"),
+    Row::Check("Automatically remove uninstalled libraries", "pcm.lib_auto_remove"),
+    Row::Text("Library nickname prefix", "pcm.lib_prefix"),
+];
+
+static MAINTENANCE: [Row; 6] = [
+    ranged_whole("3D cache file duration (0 turns the clearing off)", "system.clear_3d_cache_interval", "days", 0.0, 120.0),
+    Row::Group("Reset"),
+    Row::Button("Clear \"Open Recent\" History", Maintenance::ClearFileHistory),
+    Row::Button("Reset \"Don't Show Again\" Dialogs", Maintenance::ClearDontShowAgain),
+    Row::Button("Reset All Dialogs to Defaults", Maintenance::ClearDialogState),
+    Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
+];
+
+pub static PAGES: [Page; 18] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
@@ -430,13 +458,15 @@ pub static PAGES: [Page; 16] = [
     Page { group: "Plugins", title: "KiCad API", file: File::Common, rows: &PLUGINS },
     Page { group: "Gerber Viewer", title: "Excellon Settings", file: File::Gerbview, rows: &GERBVIEW_EXCELLON },
     Page { group: "Gerber Viewer", title: "Display Options", file: File::Gerbview, rows: &GERBVIEW_DISPLAY },
+    Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
+    Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
             Row::Group(_) => None,
-            Row::Preset(label, _) => Some(label),
+            Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),
         }

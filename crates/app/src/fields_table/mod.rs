@@ -9,7 +9,9 @@ pub mod scenes;
 mod variants;
 mod view;
 
-pub use variants::{Action as VariantAction, DEFAULT as DEFAULT_VARIANT};
+pub use variants::Action as VariantAction;
+#[cfg(test)]
+pub use variants::DEFAULT as DEFAULT_VARIANT;
 
 use kelvin_engine::core::Call;
 use kelvin_engine::kiid::Kiid;

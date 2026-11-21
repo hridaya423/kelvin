@@ -249,6 +249,42 @@ fn symbol_fields_are_added_renamed_removed_and_derived_symbols_inherit_unchanged
 }
 
 #[test]
+fn a_field_takes_text_attributes_and_user_fields_move_up_and_down_among_themselves() {
+    use crate::sch::common::{HAlign, VAlign};
+    let mut engine = Engine::open(&project("field-attributes")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
+    let on = |args: Value| {
+        let mut args = args;
+        args["library"] = json!("Lib");
+        args["symbol"] = json!("Base");
+        args
+    };
+    for name in ["A", "B", "C"] {
+        apply(&mut engine, "lib_field.set", on(json!({ "field": name, "text": name })));
+    }
+    apply(&mut engine, "lib_field.set", on(json!({ "field": "B", "h_align": "right", "v_align": "top", "italic": true, "bold": true, "size": 1_778_000, "orientation": "vertical" })));
+    let read = |engine: &Engine| {
+        let design = engine.design();
+        design.lib(design.library("Lib").unwrap()).symbol("Base").unwrap().clone()
+    };
+    let symbol = read(&engine);
+    let field = symbol.field_by_name("B").unwrap();
+    assert_eq!((field.text.h_align, field.text.v_align, field.text.italic, field.text.bold, field.text.angle), (HAlign::Right, VAlign::Top, true, true, 90.0));
+    assert_eq!(field.text.size.x, 17_780);
+    assert!(refused(&mut engine, "lib_field.set", on(json!({ "field": "B", "size": 0 }))).contains("above 0"));
+    let order = |engine: &Engine| -> Vec<String> { read(engine).ordered_fields().iter().skip(5).map(|field| field.display_name()).collect() };
+    assert_eq!(order(&engine), ["A", "B", "C"]);
+    apply(&mut engine, "lib_field.move", on(json!({ "field": "C", "direction": "up" })));
+    assert_eq!(order(&engine), ["A", "C", "B"]);
+    apply(&mut engine, "lib_field.move", on(json!({ "field": "A", "direction": "up" })));
+    apply(&mut engine, "lib_field.move", on(json!({ "field": "B", "direction": "down" })));
+    assert_eq!(order(&engine), ["A", "C", "B"], "a field at the end of its direction stays");
+    apply(&mut engine, "lib_field.move", on(json!({ "field": "A", "direction": "down" })));
+    assert_eq!(order(&engine), ["C", "A", "B"]);
+    assert!(refused(&mut engine, "lib_field.move", on(json!({ "field": "Value", "direction": "down" }))).contains("no user field"));
+}
+
+#[test]
 fn update_fields_takes_the_parent_fields_and_removes_extra_ones_on_request() {
     let mut engine = Engine::open(&project("update")).unwrap();
     apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
@@ -491,6 +527,38 @@ fn the_pin_table_exports_csv_and_imports_it_back_by_header() {
     assert_eq!((added["name"].as_str(), added["visible"].as_bool(), added["unit"].as_i64()), (Some("VCC"), Some(false), Some(2)));
     assert_eq!(added["type"], "unspecified");
     assert_eq!(pins(&engine, "U").len(), 3);
+}
+
+#[test]
+fn the_pin_table_writes_the_rows_of_the_dialog_and_reads_a_table_without_changing_the_symbol() {
+    let mut engine = Engine::open(&project("pin-table-rows")).unwrap();
+    new_symbol(&mut engine, "U", 2);
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [-2540000, 1270000], "number": "1", "name": "IN", "synchronized": false }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [2540000, 0], "number": "2", "name": "OUT", "orientation": "left", "type": "power_out", "visible": false, "unit": 0, "synchronized": false }));
+    let whole = engine.query("lib_symbol.pin_table", &json!({ "library": "Lib", "symbol": "U", "units": "mm" })).unwrap();
+    let rows = whole["pins"].clone();
+    let before = lib_text(&engine);
+    let written = engine.query("lib_symbol.pin_table_text", &json!({ "library": "Lib", "symbol": "U", "units": "mm", "rows": rows })).unwrap();
+    assert_eq!(written["csv"], whole["csv"], "the rows of the dialog give the text of the symbol's own export");
+    let mut edited = rows.clone();
+    edited[0]["name"] = json!("EDITED");
+    let written = engine.query("lib_symbol.pin_table_text", &json!({ "library": "Lib", "symbol": "U", "units": "mm", "rows": [edited[0].clone()] })).unwrap();
+    assert!(written["csv"].as_str().unwrap().contains("\"EDITED\"") && written["csv"].as_str().unwrap().lines().count() == 2, "an edit that OK has not applied is in the text, and only the given rows are");
+    let read = engine.query("lib_pin.parse_table", &json!({ "library": "Lib", "symbol": "U", "units": "mm", "text": whole["csv"] })).unwrap();
+    assert!(read["messages"].as_array().unwrap().is_empty());
+    let pins = read["pins"].as_array().unwrap();
+    assert_eq!(pins.len(), 2);
+    for (pin, original) in pins.iter().zip(rows.as_array().unwrap()) {
+        let mut same = original.clone();
+        same["id"] = serde_json::Value::Null;
+        same["body_style"] = pin["body_style"].clone();
+        assert_eq!(pin, &same, "a symbol with one body style leaves the body style to the import");
+    }
+    let unknown = engine.query("lib_pin.parse_table", &json!({ "library": "Lib", "symbol": "U", "text": "Number	Colour
+3	red
+" })).unwrap();
+    assert!(unknown["messages"][0].as_str().unwrap().contains("Unknown columns in data: Colour"));
+    assert_eq!(lib_text(&engine), before, "neither query changes the symbol");
 }
 
 fn fields_of(engine: &Engine, symbol: &str) -> Vec<(String, String)> {
@@ -745,4 +813,35 @@ fn a_name_cycle_in_a_hand_edited_library_never_reports_the_root_as_its_own_desce
     assert_eq!(crate::sch::symbol_editor::derived_symbol_names(&lib, "A"), ["B"]);
     apply(&mut engine, "lib_symbol.delete", json!({ "library": "Lib", "symbol": "A" }));
     assert!(library_names(&engine).is_empty());
+}
+
+fn lib_fields(engine: &Engine, symbol: &str) -> Vec<(String, String, bool)> {
+    let design = engine.design();
+    let doc = design.library("Lib").unwrap();
+    design.lib(doc).symbol(symbol).unwrap().fields.iter().map(|field| (field.display_name(), field.text.text.clone(), field.text.visible)).collect()
+}
+
+#[test]
+fn the_simulation_model_editor_of_a_library_symbol_reads_its_fields_and_writes_hidden_sim_fields() {
+    let path = project("lib-sim-model");
+    let mut engine = Engine::open(&path).unwrap();
+    new_symbol(&mut engine, "R", 1);
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "R", "field": "Reference", "text": "R" }));
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "R", "field": "Value", "text": "1k" }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "R", "at": [0, 1270000], "number": "1", "orientation": "up", "type": "passive" }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "R", "at": [0, -1270000], "number": "2", "orientation": "down", "type": "passive" }));
+    let args = json!({ "library": "Lib", "symbol": "R" });
+    let opened = engine.query("sim.library_model_editor", &args).unwrap();
+    assert_eq!(opened["view"]["source"], "builtin");
+    assert_eq!(opened["view"]["pins"].as_array().unwrap().len(), 2);
+    let changed = engine.query("sim.library_model_editor", &json!({ "library": "Lib", "symbol": "R", "session": opened["session"], "edit": { "op": "set_param", "name": "r", "value": "4.7k" } })).unwrap();
+    let unstored = engine.query("sim.library_model_editor", &json!({ "library": "Lib", "symbol": "R", "session": changed["session"], "edit": { "op": "set_stored_in_value", "on": false } })).unwrap();
+    apply(&mut engine, "sim.set_library_model", json!({ "library": "Lib", "symbol": "R", "session": unstored["session"] }));
+    let fields = lib_fields(&engine, "R");
+    let text = |name: &str| fields.iter().find(|(field, _, _)| field == name).map(|(_, text, visible)| (text.clone(), *visible));
+    assert_eq!(text("Sim.Params"), Some(("r=4.7k".to_string(), false)));
+    assert_eq!(text("Sim.Device"), Some(("R".to_string(), false)));
+    assert_eq!(text("Value"), Some(("1k".to_string(), true)));
+    engine.undo().unwrap();
+    assert!(lib_fields(&engine, "R").iter().all(|(name, _, _)| !name.starts_with("Sim.")));
 }

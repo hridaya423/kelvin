@@ -149,10 +149,7 @@ impl Files {
     }
 }
 
-pub fn launch(path: &Path) {
-    if rune::is_headless() {
-        return;
-    }
+pub fn open_in_system(target: &std::ffi::OsStr) -> bool {
     let program = if cfg!(target_os = "windows") {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -160,7 +157,14 @@ pub fn launch(path: &Path) {
     } else {
         "xdg-open"
     };
-    let _ = std::process::Command::new(program).arg(path).spawn();
+    std::process::Command::new(program).arg(target).spawn().is_ok()
+}
+
+pub fn launch(path: &Path) {
+    if rune::is_headless() {
+        return;
+    }
+    open_in_system(path.as_os_str());
 }
 
 pub fn press(s: &mut State, path: &Path, mods: Mods) {

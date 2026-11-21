@@ -5,7 +5,11 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Values, no_close, no_load, title_key, unchanged};
+use kelvin_engine::core::pcb_draw::line_thickness;
+use kelvin_engine::pcb::layer::PcbLayerId;
+
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, no_load, title_key, unchanged};
+use crate::shell::State;
 use crate::shell::palette::form::Form;
 
 const ITEM_WIDTHS: &str = "This is not possible for items like pads, which will still use the value below.";
@@ -17,11 +21,13 @@ static CONTROLS: [Control; 9] = [
     Control::new(ArgDef::new("round_corners", ArgKind::Bool, "").default("true"), "Round corners (when possible)", ""),
     Control::new(ArgDef::new("grid_size", ArgKind::Integer, LENGTH).default("10000"), "Grid size", ""),
     Control::new(ArgDef::new("copy_layers", ArgKind::Bool, "").default("true"), "Copy item layers", ""),
-    Control::new(ArgDef::new("layer", ArgKind::Text, "").default("\"Edge.Cuts\""), "Layer", ""),
+    Control::new(ArgDef::new("layer", ArgKind::Text, "").default("\"Edge.Cuts\""), "Layer", "").picker(Picker::Layer("")),
     Control::new(ArgDef::new("copy_widths", ArgKind::Bool, "").default("true"), "Copy item widths (if possible)", "").help(ITEM_WIDTHS),
     Control::new(ArgDef::new("width", ArgKind::Integer, LENGTH), "Line width", "").help("Empty: the Edge.Cuts line width of the board setup."),
     Control::new(ArgDef::new("delete_source", ArgKind::Bool, "").default("false"), "Delete source items after outset", ""),
 ];
+
+static BUTTONS: [Button; 1] = [Button { label: "Layer Default", press: layer_default }];
 
 pub static OUTSET: Dialog = Dialog {
     report: "",
@@ -41,7 +47,7 @@ pub static OUTSET: Dialog = Dialog {
     key: title_key,
     check,
     apply: "OK",
-    buttons: &[],
+    buttons: &BUTTONS,
     default: None,
     modeless: false,
     selection: true,
@@ -85,4 +91,14 @@ fn args(values: &Values, form: &Form) -> Values {
         copy("grid_size", "grid_rounding");
     }
     args
+}
+
+fn layer_default(s: &mut State) {
+    let Some(name) = s.palette.form.as_ref().and_then(|form| form.values().get("layer").and_then(Value::as_str).map(str::to_owned)) else { return };
+    let Some(row) = s.doc.layers.iter().find(|row| row.name == name) else { return };
+    let width = line_thickness(s.engine.as_ref().and_then(|engine| engine.project.as_ref()), PcbLayerId(i32::from(row.id.0)));
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("width", &(f64::from(width) / 1e6).to_string());
+    }
+    crate::shell::palette::form::check(s);
 }

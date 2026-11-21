@@ -69,8 +69,12 @@ fn provider_row(p: &RemoteSymbols, c: &Colors, at: usize) -> El {
         .pb(10.0)
         .gap(8.0)
         .items_center()
-        .child(small(p, if p.refreshing { "Refreshing..." } else { "Refresh details" }, "remote-refresh", !p.refreshing, |s| s.remote_symbols_refresh()))
-        .child(small(p, "Sign out", "remote-sign-out", signed_in(entry), |s| s.remote_symbols_sign_out()))
+        .child(small(p, if p.refreshing { "Refreshing..." } else { "Refresh details" }, "remote-refresh", !p.busy(), |s| s.remote_symbols_refresh()))
+        .child(if signed_in(entry) {
+            small(p, "Sign out", "remote-sign-out", true, |s| s.remote_symbols_sign_out())
+        } else {
+            small(p, if p.signing_in { "Signing in..." } else { "Sign in" }, "remote-sign-in", !p.busy(), |s| s.remote_symbols_sign_in())
+        })
         .child(spacer())
         .child(small(p, "Remove provider", "remote-remove", true, |s| s.remote_symbols_remove()));
     let named = row().px(20.0).pb(8.0).gap(8.0).items_center().child(text("Name").font(ty::LABEL).color(c.ink_muted).w(48.0)).child(name.grow(1.0).min_w(0.0));

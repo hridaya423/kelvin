@@ -22,6 +22,7 @@ use rune::Waker;
 use super::POINTS_PER_INCH;
 use super::layers_panel::colors::Theme;
 use super::model::{LayerRow, Severity};
+use super::ratsnest::{self, Edge, Local, Rules};
 use super::sheets::{box_of, join};
 use super::tools::engine_item;
 
@@ -39,7 +40,9 @@ pub struct Pcb {
     ratsnest: LayerId,
     ratsnest_shapes: Vec<Handle>,
     hidden_nets: HashSet<i32>,
-    edges: Vec<UnconnectedEdge>,
+    edges: Vec<Edge>,
+    rules: Rules,
+    local: Local,
     marker_layers: [LayerId; 3],
     markers: Vec<(V2, Severity)>,
     marker_shapes: Vec<Handle>,
@@ -93,6 +96,8 @@ impl Pcb {
             ratsnest_shapes: Vec::new(),
             hidden_nets: HashSet::new(),
             edges: Vec::new(),
+            rules: Rules { global: true, ..Rules::default() },
+            local: Local::new(true),
             marker_layers,
             markers: Vec::new(),
             marker_shapes: Vec::new(),
@@ -153,7 +158,11 @@ impl Pcb {
                 b.update_item(board, inputs, item);
             }
         });
-        self.edges = connected.edges;
+        self.edges = connected
+            .edges
+            .iter()
+            .map(|edge| Edge::new(edge, board.item_uuid(edge.source), board.item_uuid(edge.target), board.item_layer_set(edge.source), board.item_layer_set(edge.target)))
+            .collect();
         self.draw_ratsnest(scene);
     }
 
@@ -161,18 +170,65 @@ impl Pcb {
         self.edges.iter().any(|edge| edge.net == net)
     }
 
+    fn visible_copper(&self) -> Lset {
+        let view = self.builder.view();
+        if view.high_contrast == HighContrastMode::Hidden {
+            let mut only = Lset::default();
+            if view.active_layer >= 0 {
+                only.set(PcbLayerId(view.active_layer));
+            }
+            only
+        } else {
+            Lset::all_cu().and(view.visibility.layers)
+        }
+    }
+
     fn draw_ratsnest(&mut self, scene: &mut Scene) {
         for handle in self.ratsnest_shapes.drain(..) {
             scene.remove(handle);
         }
         let side = self.side();
-        let shapes: Vec<Handle> = self
-            .edges
-            .iter()
-            .filter(|e| e.visible && !self.hidden_nets.contains(&e.net))
-            .flat_map(|edge| draw_ratsnest_edge(scene, self.ratsnest, side(edge.source_pos), side(edge.target_pos)))
-            .collect();
-        self.ratsnest_shapes = shapes;
+        let lines = ratsnest::segments(self.rules, &self.edges, &self.hidden_nets, &self.local, self.visible_copper());
+        self.ratsnest_shapes = lines.into_iter().map(|[a, b]| scene.insert(self.ratsnest, &Shape::Hairline { a: side(a), b: side(b) })).collect();
+    }
+
+    pub fn ratsnest_lines(&self) -> usize {
+        self.ratsnest_shapes.len()
+    }
+
+    pub fn set_ratsnest_rules(&mut self, scene: &mut Scene, rules: Rules) {
+        if rules == self.rules {
+            return;
+        }
+        if rules.global != self.rules.global {
+            self.local.reset(rules.global);
+        }
+        self.rules = rules;
+        self.draw_ratsnest(scene);
+    }
+
+    pub fn toggle_local_ratsnest(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) {
+        let pads = |footprint: &kelvin_engine::pcb::footprint::Footprint| footprint.pads.iter().map(|pad| pad.uuid).collect::<Vec<_>>();
+        let pad = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|pad| ids.contains(&pad.uuid)).map(|pad| pad.uuid);
+        let footprint = board.footprints.iter().find(|footprint| ids.contains(&footprint.uuid));
+        if let Some(pad) = pad {
+            self.local.set(pad, !self.local.visible(pad));
+        } else if let Some(footprint) = footprint {
+            if let Some(&first) = pads(footprint).first() {
+                let enable = !self.local.visible(first);
+                for pad in pads(footprint) {
+                    self.local.set(pad, enable);
+                }
+            }
+        } else {
+            self.local.reset(self.rules.global);
+        }
+        self.draw_ratsnest(scene);
+    }
+
+    pub fn end_local_ratsnest(&mut self, scene: &mut Scene) {
+        self.local.reset(self.rules.global);
+        self.draw_ratsnest(scene);
     }
 
     pub fn hide_nets(&mut self, scene: &mut Scene, codes: HashSet<i32>) {
@@ -386,15 +442,6 @@ fn view_layer_style(builder: &BoardScene, layer: i32) -> LayerStyle {
 fn add_view_layers(builder: &BoardScene, scene: &mut Scene) -> (LayerId, [LayerId; 3]) {
     let ratsnest = scene.add_layer(view_layer_style(builder, LAYER_RATSNEST));
     (ratsnest, MARKER_LAYERS.map(|layer| scene.add_layer(view_layer_style(builder, layer))))
-}
-
-fn draw_ratsnest_edge(scene: &mut Scene, layer: LayerId, a: V2, b: V2) -> Vec<Handle> {
-    if a == b {
-        let (d, e) = (V2::new(CROSS_SIZE, CROSS_SIZE), V2::new(CROSS_SIZE, -CROSS_SIZE));
-        vec![scene.insert(layer, &Shape::Hairline { a: a - d, b: a + d }), scene.insert(layer, &Shape::Hairline { a: a - e, b: a + e })]
-    } else {
-        vec![scene.insert(layer, &Shape::Hairline { a, b })]
-    }
 }
 
 fn net_of(board: &Board, item: ItemId) -> Option<i32> {

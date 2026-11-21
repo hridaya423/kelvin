@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 common/tool/picker_tool.cpp (PICKER_TOOL::Main: one click returns a point, snapped to the grid, or the item under the pointer) as the Select Point and Select Item buttons of pcbnew/dialogs/dialog_create_array.cpp and pcbnew/dialogs/dialog_position_relative.cpp: the dialog waits while the tool runs and takes the point or the position of the item.
 
 use kelvin_engine::geom::V2;
-use rune::{Drag, El, Mods, Phase, canvas};
+use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas, oklcha};
 use serde_json::json;
 
 use super::grid::{self, Anchor, Snapper};
@@ -72,8 +72,26 @@ pub fn hover(s: &mut State, at: V2, mods: Mods) -> bool {
 
 pub fn overlay(s: &State, pick: &Pick) -> Vec<El> {
     let Some(mark) = pick.mark else { return Vec::new() };
-    vec![canvas(grid::indicator(s, mark, s.theme.c.accent)).key("pick-mark").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
+    let at = super::screen(s, mark.pos);
+    let (halo, ink) = (oklcha(0.1, 0.0, 0.0, 0.8), s.theme.c.ink);
+    let ring: Vec<[f32; 2]> = (0..=40).map(|k| {
+        let a = k as f32 / 40.0 * std::f32::consts::TAU;
+        [at[0] + RING * a.cos(), at[1] + RING * a.sin()]
+    }).collect();
+    let arms = [([GAP, 0.0], [ARM, 0.0]), ([-GAP, 0.0], [-ARM, 0.0]), ([0.0, GAP], [0.0, ARM]), ([0.0, -GAP], [0.0, -ARM])];
+    let mut shape = Shape::new();
+    for (width, color) in [(4.0, halo), (2.0, ink)] {
+        shape = shape.stroke_with(ring.clone(), false, width, LineCap::Butt, color);
+        for (from, to) in arms {
+            shape = shape.line([at[0] + from[0], at[1] + from[1]], [at[0] + to[0], at[1] + to[1]], width, LineCap::Butt, color);
+        }
+    }
+    vec![canvas(shape).key("pick-mark").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
 }
+
+const RING: f32 = 14.0;
+const GAP: f32 = 5.0;
+const ARM: f32 = 26.0;
 
 fn snapped(s: &State, at: V2, mods: Mods) -> V2 {
     grid::best_snap(s, at, mods, &mut Snapper::default(), &|_| true).0

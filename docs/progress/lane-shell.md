@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 55 verdict
+
+- Merged `dev` 85d03f15.
+- Preferences page list: it scrolls now (the search field stays above it) and the chosen page is scrolled into view (`Preferences::reveal`, consumed in `poll` by `take_preferences_reveal`); the list ends above the button row. Snapshot `D:/kelvin/snaps/r53/preferences-plugins.png` (`KiCad API` whole, the list ends at the footer line).
+- Pick tool mark: a white ring and four arms with a dark halo, a gap at the centre so the point under it stays visible (`pick::overlay`); the anchor-type icon of the snap indicator is dropped (its cross ran through the point). Snapshot `D:/kelvin/snaps/r53/pick-tool.png` (render with `--at 2`).
+- Gates: `cargo te` 1,767 passed (3 ignored); `cargo test -p kelvin-app` 271 passed; `cargo ti` all passed; `cargo xtask comments` 0.
+
 ### 2026-11-21 round 52 verdict and round 53 merge
 
 - Merged `dev` 9e565165, then `dev` b9deff05 (clean).

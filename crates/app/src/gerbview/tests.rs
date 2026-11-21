@@ -238,3 +238,22 @@ fn export_to_pcb_editor_refuses_an_empty_view_and_writes_a_board_from_the_layers
     assert!(!board.drawings.is_empty() || !board.zones.is_empty() || !board.tracks.is_empty(), "the board holds what the layer drew");
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn the_plot_of_a_board_that_the_viewer_shows_leaves_no_folder_in_the_temporary_folder_after_the_state_ends() {
+    let project = Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !project.is_file() {
+        return;
+    }
+    let directory = std::env::temp_dir().join(format!("kelvin-gerber-scene-{}", std::process::id()));
+    let mut s = State::blank();
+    s.open_plotted_board_in_gerber_viewer(project);
+    if rune::is_headless() {
+        assert!(!directory.exists(), "the files are read at once and the folder goes");
+        assert!(!s.gerbview.files.is_empty(), "the plotted layers are in the viewer");
+    } else {
+        assert!(directory.is_dir(), "the files wait in the folder until the thread reads them");
+    }
+    drop(s);
+    assert!(!directory.exists(), "the folder goes with the state");
+}

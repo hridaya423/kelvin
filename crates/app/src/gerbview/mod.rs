@@ -87,6 +87,7 @@ pub struct Gerbview {
     dialog: Option<Dialog>,
     queued: Vec<PathBuf>,
     cleared: Option<display::Cleared>,
+    scratch: Option<own_files::ScratchDirectory>,
 }
 
 impl Default for Gerbview {
@@ -121,6 +122,7 @@ impl Default for Gerbview {
             loading: None,
             dialog: None,
             queued: Vec::new(),
+            scratch: None,
             cleared: None,
         }
     }

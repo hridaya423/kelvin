@@ -3,6 +3,9 @@
 pub mod image;
 pub mod potrace;
 
+#[cfg(test)]
+mod tests;
+
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::util::ki_round;

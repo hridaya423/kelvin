@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 thirdparty/potrace/src/trace.cpp (stages 4 and 5: smoothing, corner analysis and curve optimization).
 
-use super::trace::{cyclic, ddenom, dpara, interval, mod_n, sign_f};
+use super::trace::{ddenom, dpara, interval, mod_n, sign_f};
 use super::{DPoint, PrivCurve, PrivPath, Tag};
 
 const COS179: f64 = -0.999847695156;

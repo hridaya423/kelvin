@@ -1,6 +1,7 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
+mod export_3d;
 mod bom;
 mod import;
 mod plot;
@@ -979,6 +980,7 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::ExportStep => self.export_3d_model(),
             Action::Plot => self.plot(),
             Action::GenerateBom => self.generate_bom(),
             Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
@@ -1171,7 +1173,7 @@ impl State {
             Action::SymbolRelatedLibraryFieldsTable => self.open_lib_fields(true),
             Action::GroupProperties => crate::dialogs::pcb::group_properties::open(self),
             Action::SymbolExportView => self.export_symbol_view(),
-            Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
+            Action::FindAndReplace => find_bar::open_replacing(self),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
@@ -1547,6 +1549,31 @@ fn sch_dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switc
     fill_dialog(s, action, typed, switched);
 }
 
+fn pick_scene(s: &mut State, done: bool) {
+    s.set_view(View::Board);
+    dialog_scene(s, Action::CreateArray, &[], &["kind", "full_circle"]);
+    let Some(at) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|f| f.reference() == "U1").map(|f| f.pos)) else { return };
+    (crate::dialogs::pcb::CREATE_ARRAY.buttons[0].press)(s);
+    tools::pick_hover(s, at);
+    if done {
+        tools::pick_click(s, at);
+    }
+}
+
+fn find_replace_scene(s: &mut State, find: &str, step: &str) {
+    s.set_view(View::Schematic);
+    s.run(Action::FindAndReplace);
+    if let Some(bar) = s.find_bar.as_mut() {
+        bar.edit = TextEdit::new(find);
+        bar.replace = TextEdit::new("BAT54");
+    }
+    match step {
+        "idle" => {}
+        "found" => find_bar::search(s, true),
+        _ => find_bar::replace(s, true),
+    }
+}
+
 fn fill_dialog(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     s.run(action);
     let Some(form) = s.palette.form.as_mut() else { return };
@@ -1594,6 +1621,13 @@ fn turned_3d(s: &mut State, actions: &[Action]) {
     }
 }
 
+fn close_up_3d(s: &mut State) {
+    turned_3d(s, &[]);
+    for _ in 0..5 {
+        s.run(Action::ZoomIn);
+    }
+}
+
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
     ("nets", |s| {
@@ -1637,6 +1671,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("move-exact-error", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54 +"), ("y", "-1")], &[])),
     ("create-array", |s| dialog_scene(s, Action::CreateArray, &[], &[])),
     ("create-array-circular", |s| dialog_scene(s, Action::CreateArray, &[("centre_x", "100"), ("centre_y", "80")], &["kind", "full_circle"])),
+    ("pick-tool", |s| pick_scene(s, false)),
+    ("pick-tool-done", |s| pick_scene(s, true)),
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
     ("edit-text-graphics", |s| dialog_scene(s, Action::EditTextAndGraphics, &[("filter_reference", "U*"), ("text_height", "1.2")], &["selected_only"])),
     ("edit-text-graphics-defaults", |s| dialog_scene(s, Action::EditTextAndGraphics, &[], &["action"])),
@@ -1806,15 +1842,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("assign-netclass", crate::dialogs::sch::assign_netclass::scene),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
-    ("find-replace", |s| sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43"), ("replace", "BAT54")], &[])),
-    ("find-replace-found", |s| {
-        sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43")], &[]);
-        palette::form::enter(s);
-    }),
-    ("find-replace-none", |s| {
-        sch_dialog_scene(s, Action::FindAndReplace, &[("find", "QQQ")], &[]);
-        palette::form::enter(s);
-    }),
+    ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),
+    ("find-replace-found", |s| find_replace_scene(s, "BAT43", "found")),
+    ("find-replace-done", |s| find_replace_scene(s, "BAT43", "all")),
+    ("find-replace-none", |s| find_replace_scene(s, "QQQ", "found")),
     ("proposal", propose_move),
     ("collapsed", |s| {
         s.ui.hierarchy_open = false;
@@ -2189,7 +2220,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
     ("3d-aa-off", |s| {
         s.viewer3d.scene_options(|cfg| cfg.render_opengl_aa_mode = 0, false);
-        turned_3d(s, &[]);
+        close_up_3d(s);
+    }),
+    ("3d-aa-on", |s| {
+        s.viewer3d.scene_options(|cfg| cfg.render_opengl_aa_mode = 2, false);
+        close_up_3d(s);
     }),
     ("3d-while-moving", |s| {
         s.viewer3d.scene_options(
@@ -2201,7 +2236,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             },
             true,
         );
-        turned_3d(s, &[]);
+        close_up_3d(s);
     }),
     ("3d-hover-model", |s| {
         turned_3d(s, &[]);
@@ -2343,6 +2378,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("preferences", crate::preferences::scenes::open),
     ("preferences-mouse", crate::preferences::scenes::mouse),
+    ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
@@ -2350,6 +2386,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-symbol-editing", crate::preferences::scenes::symbol_editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
     ("preferences-search", crate::preferences::scenes::search),
+    ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
+    ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
+    ("preferences-plugins", crate::preferences::scenes::plugins),
     ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
     ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),
     ("preferences-3d-raytracing", crate::preferences::scenes::viewer3d_raytracing),
@@ -2411,6 +2450,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("import-non-kicad-done", import::scenes::done),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
+    ("export-3d-model", export_3d::scenes::open),
     ("export-empty", export::scenes::empty),
     ("export-failed", export::scenes::failed),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
@@ -2519,6 +2559,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-edit", |s| {
         footprint_editor::scene(s, "open");
         tools::pad_scene(s, "edit");
+    }),
+    ("footprint-anchor", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "anchor");
     }),
     ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];

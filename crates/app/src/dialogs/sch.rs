@@ -12,10 +12,9 @@ use crate::shell::palette::form::Form;
 pub use annotate::ANNOTATE;
 pub use assign_netclass::ASSIGN_NETCLASS;
 pub use change_symbols::{CHANGE_SYMBOLS, UPDATE_SYMBOLS};
-pub use find::FIND_REPLACE;
 pub use increment::INCREMENT;
 
-pub static DIALOGS: [&Dialog; 6] = [&ANNOTATE, &INCREMENT, &FIND_REPLACE, &UPDATE_SYMBOLS, &CHANGE_SYMBOLS, &ASSIGN_NETCLASS];
+pub static DIALOGS: [&Dialog; 5] = [&ANNOTATE, &INCREMENT, &UPDATE_SYMBOLS, &CHANGE_SYMBOLS, &ASSIGN_NETCLASS];
 
 fn text<'a>(values: &'a Values, name: &str) -> &'a str {
     values.get(name).and_then(Value::as_str).unwrap_or_default()

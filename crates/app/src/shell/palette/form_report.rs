@@ -66,7 +66,7 @@ fn details_panel(details: &Details, c: &Colors) -> El {
         .children(details.groups.iter().map(group))
 }
 
-pub(super) fn report_panel(form: &Form, c: &Colors) -> Option<El> {
+pub(super) fn report_panel(form: &Form, room: f32, c: &Colors) -> Option<El> {
     if let Some(details) = form.details.as_deref() {
         return Some(details_panel(details, c));
     }
@@ -78,6 +78,7 @@ pub(super) fn report_panel(form: &Form, c: &Colors) -> Option<El> {
     }
     let title = form.dialog.map(|d| d.report).filter(|title| !title.is_empty())?;
     let shown = shown_messages(form);
+    let shown_count = shown.len();
     let lines: Vec<El> = if form.messages.is_empty() {
         vec![text(form.dialog.map_or("", |d| d.idle)).font(ty::LABEL).color(c.ink_muted)]
     } else {
@@ -100,9 +101,16 @@ pub(super) fn report_panel(form: &Form, c: &Colors) -> Option<El> {
             })
             .collect()
     };
-    let well = col().key("arg-messages").w_full().h(WELL_H).px(10.0).py(WELL_PAD).gap(WELL_GAP).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
+    let well = col().key("arg-messages").w_full().px(10.0).py(WELL_PAD).gap(WELL_GAP).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
+    let well = well.h(well_height(shown_count, room));
     let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(form.pool.is_empty().then(|| row().gap(6.0).children(FILTERS.iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)))));
     Some(col().px(12.0).pt(8.0).pb(10.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(head).child(well))
+}
+
+fn well_height(count: usize, room: f32) -> f32 {
+    let fits = ((room * WELL_SHARE - 2.0 * WELL_PAD + WELL_GAP) / (WELL_ROW + WELL_GAP)) as usize;
+    let rows = count.clamp(WELL_ROWS as usize, fits.max(WELL_ROWS as usize)) as f32;
+    WELL_PAD * 2.0 + rows * WELL_ROW + (rows - 1.0) * WELL_GAP
 }
 
 const FILTERS: [(&str, &str); 5] = [("All", ""), ("Errors", "error"), ("Warnings", "warning"), ("Actions", "action"), ("Infos", "info")];
@@ -163,7 +171,9 @@ const DIALOG_MESSAGES_H: f32 = 120.0;
 const WELL_ROWS: f32 = 4.0;
 const WELL_PAD: f32 = 4.0;
 const WELL_GAP: f32 = 4.0;
-const WELL_H: f32 = WELL_PAD * 2.0 + WELL_ROWS * 16.0 + (WELL_ROWS - 1.0) * WELL_GAP;
+const WELL_ROW: f32 = 16.0;
+const WELL_SHARE: f32 = 0.3;
+const WELL_H: f32 = WELL_PAD * 2.0 + WELL_ROWS * WELL_ROW + (WELL_ROWS - 1.0) * WELL_GAP;
 
 pub(super) fn summary(diff: &Diff, changed: Option<usize>) -> String {
     match changed {

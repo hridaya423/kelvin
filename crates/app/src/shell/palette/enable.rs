@@ -72,6 +72,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::TuneSpacingUp | Action::TuneSpacingDown | Action::TuneAmplitudeUp | Action::TuneAmplitudeDown if !super::super::tools::tuning_tool(s) => Some("Start a length tuning tool first."),
         Action::TuneSettings if s.ui.view != View::Board => Some("The board editor tunes tracks."),
         Action::TuneSingleTrack | Action::TuneDiffPair | Action::TuneDiffPairSkew if s.ui.view != View::Board => Some("The board editor tunes tracks."),
+        Action::PlaceAnchor if s.ui.view != View::Footprint => Some("The footprint editor sets the anchor."),
+        Action::PlaceAnchor if s.footprint_editor.open.is_none() => Some("Open a footprint first."),
         Action::PlaceFootprint if s.ui.view != View::Board => Some("The board editor places footprints."),
         Action::PlacePad | Action::EnumeratePads if s.ui.view != View::Footprint => Some("The footprint editor places and numbers pads."),
         Action::PlacePad | Action::EnumeratePads if s.footprint_editor.open.is_none() => Some("Open a footprint first."),

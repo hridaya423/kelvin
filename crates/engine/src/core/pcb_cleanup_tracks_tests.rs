@@ -72,7 +72,7 @@ fn cleanup_tracks_removes_dangling_tracks_until_none_is_left_and_keeps_locked_an
     let mut engine = board("cleanup-dangling", &items);
     let before = engine.design().render(DocId::Board);
     let dry = clean(&mut engine, json!({ "dangling_tracks": true, "dry_run": true }));
-    assert_eq!(dry, ["Remove track not connected at both ends"; 2], "a dry run does not see the track that becomes dangling");
+    assert_eq!(dry, ["Remove track not connected at both ends"; 3], "a dry run sees the tracks that its own marks leave dangling, as the real run does");
     assert_eq!(clean(&mut engine, json!({ "dangling_tracks": true, "layer": "B.Cu" })).len(), 0, "the layer filter keeps the tracks on F.Cu");
     assert_eq!(clean(&mut engine, json!({ "dangling_tracks": true, "selected_only": true, "selection": [uuid(3)] })).len(), 1);
     engine.undo().unwrap();
@@ -106,4 +106,76 @@ fn cleanup_tracks_removes_a_track_that_touches_a_pad_of_another_net() {
     assert!(clean(&mut engine, json!({ "dry_run": true })).is_empty(), "the option is off");
     assert_eq!(clean(&mut engine, json!({ "remove_shorting": true })), ["Remove track shorting two nets"]);
     assert_eq!(track_count(&engine), 0);
+}
+
+#[test]
+fn cleanup_tracks_refills_the_zones_before_and_after_only_when_asked_and_not_on_a_dry_run() {
+    let pad = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"cccccccc-0000-4000-8000-000000000002\"))";
+    let zone = "(zone (net \"N1\") (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000001\") (hatch edge 0.5) (connect_pads (clearance 0.3)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 5 5) (xy 25 5) (xy 25 25) (xy 5 25))))";
+    let items = [footprint(pad), segment(1, (30.0, 30.0), (30.0, 30.0), "N1"), zone.to_owned()].join("\n");
+    let filled = |engine: &Engine| engine.design().pcb().zones.iter().any(|zone| !zone.fills.is_empty());
+    let fresh = |name: &str| board(name, &items);
+    let mut dry = fresh("cleanup-refill-dry");
+    clean(&mut dry, json!({ "merge_collinear": true, "refill_zones": true, "dry_run": true }));
+    assert!(!filled(&dry), "a dry run fills nothing");
+    let mut plain = fresh("cleanup-refill-off");
+    let rows = clean(&mut plain, json!({ "merge_collinear": true }));
+    assert_eq!(rows.len(), 1);
+    assert!(!filled(&plain) && track_count(&plain) == 0, "without the option the zones stay as they are");
+    let mut refilled = fresh("cleanup-refill-on");
+    clean(&mut refilled, json!({ "merge_collinear": true, "refill_zones": true }));
+    assert!(filled(&refilled) && track_count(&refilled) == 0, "with the option the zones are filled");
+    refilled.undo().unwrap();
+    assert!(!filled(&refilled) && track_count(&refilled) == 1, "the fills and the cleanup are one undo step");
+}
+
+#[test]
+fn cleanup_tracks_counts_the_members_of_a_selected_group_as_selected() {
+    let items = [segment(1, (0.0, 0.0), (0.0, 0.0), "N1"), segment(2, (10.0, 0.0), (10.0, 0.0), "N1"), segment(3, (20.0, 0.0), (20.0, 0.0), "N1")].join("
+");
+    let mut engine = board("cleanup-group", &items);
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [uuid(1), uuid(2)] }))]).unwrap();
+    let group_id = engine.design().pcb().groups[0].uuid.to_string();
+    let rows = clean(&mut engine, json!({ "merge_collinear": true, "selected_only": true, "selection": [group_id] }));
+    assert_eq!(rows.len(), 2, "the two tracks of the selected group are cleaned");
+    assert_eq!(track_count(&engine), 1, "the track outside the group stays");
+}
+
+#[test]
+fn the_tracks_cleaner_finds_the_items_that_kicads_regression_test_expects() {
+    let Ok(reference) = std::env::var("KELVIN_REF") else { return };
+    let corpus = std::path::Path::new(&reference).join("kicad/qa/data/pcbnew");
+    const CASES: [(&str, [bool; 6], usize); 6] = [
+        ("issue2904", [false, false, false, true, false, false], 9),
+        ("issue5093", [false, false, false, false, true, false], 117),
+        ("issue7004", [false, true, false, false, false, true], 25),
+        ("issue8883", [true, true, true, true, false, true], 81),
+        ("issue10916", [false, false, true, false, false, false], 0),
+        ("issue19574", [false, false, true, false, false, false], 2),
+    ];
+    let mut found = Vec::new();
+    for (name, [shorts, vias, tracks, dangling, in_pads, dangling_vias], expected) in CASES {
+        let relative = format!("qa/data/pcbnew/{name}.kicad_pcb");
+        if !corpus.join(format!("{name}.kicad_pcb")).is_file() {
+            continue;
+        }
+        let project = std::fs::read_to_string(corpus.join(format!("{name}.kicad_pro"))).ok();
+        let companions: Vec<(&str, &str)> = project.iter().map(|text| ("kicad_pro", text.as_str())).collect();
+        let mut engine = super::pcb_connectivity_tests::corpus_board_with(&relative, &companions);
+        engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
+        let args = json!({
+            "remove_shorting": shorts, "redundant_vias": vias, "merge_collinear": tracks,
+            "dangling_tracks": dangling, "tracks_in_pads": in_pads, "dangling_vias": dangling_vias, "dry_run": true,
+        });
+        let dry = clean(&mut engine, args.clone()).len();
+        let again = clean(&mut engine, args).len();
+        found.push((name, dry, again, expected));
+    }
+    assert_eq!(found.len(), CASES.len(), "every board of the regression test is in the corpus");
+    let wrong: Vec<String> = found
+        .iter()
+        .filter(|(_, dry, again, expected)| (dry, again) != (expected, expected))
+        .map(|(name, dry, again, expected)| format!("{name}: expected {expected}, found {dry} and {again}"))
+        .collect();
+    assert!(wrong.is_empty(), "KiCad's FailedToCleanRegressionTests: {wrong:?}");
 }

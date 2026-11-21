@@ -466,6 +466,16 @@ pub(crate) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAng
     }
 }
 
+pub(crate) fn footprint_for_library(footprint: &Footprint, context: &FlipContext) -> Footprint {
+    let mut footprint = footprint.clone();
+    set_footprint_orientation(&mut footprint, ANGLE_0, context.max_error);
+    if footprint.layer != F_CU {
+        let centre = footprint.pos;
+        flip_footprint(&mut footprint, centre, FlipDirection::TopBottom, context);
+    }
+    footprint
+}
+
 fn rotate_footprint(footprint: &mut Footprint, centre: V2, angle: EdaAngle, max_error: i32) {
     if angle == ANGLE_0 {
         return;

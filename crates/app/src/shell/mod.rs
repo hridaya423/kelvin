@@ -77,6 +77,8 @@ mod fields_table_tests;
 #[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
+mod sch_edit_text_tests;
+#[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;

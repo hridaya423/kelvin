@@ -1651,15 +1651,41 @@ fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in
 }
 
 #[test]
-fn the_footprint_associations_dialog_lists_the_library_and_the_symbol_of_the_selected_footprint() {
+fn the_footprint_associations_dialog_shows_the_library_link_and_the_schematic_link_of_the_selected_footprint() {
     let Some(mut s) = board() else { return };
     select_footprints(&mut s, &["U1"]);
     s.run(Action::FootprintAssociations);
     let form = s.palette.form.as_ref().expect("the dialog opens for a footprint");
     assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Footprint Associations"));
-    let messages: Vec<&str> = form.messages.iter().map(|(_, message)| message.as_str()).collect();
-    assert!(messages.iter().any(|message| message.starts_with("Library: ")), "{messages:?}");
-    assert!(messages.iter().any(|message| message.starts_with("Footprint: ")), "{messages:?}");
-    assert!(messages.iter().any(|message| message.starts_with("Symbol:")), "{messages:?}");
+    assert!(form.details.is_some(), "the dialog shows a labelled view, not a list of messages");
+    let details = &s.last_output["details"];
+    assert_eq!(details["title"].as_str().map(|title| title.starts_with("U1 ")), Some(true), "{details}");
+    let groups = details["groups"].as_array().unwrap();
+    let label_of = |group: usize, index: usize| groups[group]["rows"][index]["label"].as_str().unwrap_or_default().to_owned();
+    assert_eq!((groups[0]["name"].as_str(), label_of(0, 0), label_of(0, 1)), (Some("Library link"), "Library".to_owned(), "Footprint".to_owned()));
+    assert!(!groups[0]["rows"][0]["note"].as_str().unwrap_or_default().is_empty() || !groups[0]["rows"][1]["note"].as_str().unwrap_or_default().is_empty(), "a description of the library or of the footprint shows");
+    let schematic = groups[1]["rows"].as_array().unwrap();
+    assert_eq!(groups[1]["name"].as_str(), Some("Schematic link"));
+    let symbol = schematic.last().expect("a symbol row");
+    assert_eq!((symbol["label"].as_str(), symbol["value"].as_str()), (Some("Symbol"), Some("U1")), "{schematic:?}");
+    assert!(schematic.iter().all(|row| row["value"].as_str().is_some_and(|value| value.len() != 36)), "no row shows a uuid: {schematic:?}");
     assert!(!s.engine.as_ref().unwrap().can_undo(), "the dialog changes nothing");
+}
+
+#[test]
+fn the_footprint_checker_dialog_lists_the_markers_of_the_open_footprint_and_changes_nothing() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::FootprintChecker);
+    assert!(s.palette.form.is_none(), "the footprint editor is not open");
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
+    s.engine_call(kelvin_engine::core::Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+    s.run(Action::FootprintChecker);
+    let form = s.palette.form.as_ref().expect("the dialog opens for the open footprint");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Footprint Checker"));
+    assert!(form.messages.iter().any(|(severity, message)| severity == "error" && message.contains(" mm")), "{:?}", form.messages);
+    let revision = s.engine.as_ref().unwrap().revision();
+    form::apply(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "the checker changes nothing");
 }

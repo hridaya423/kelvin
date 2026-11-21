@@ -42,6 +42,7 @@ mod pcb_swap;
 mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
+mod pcb_find;
 mod pcb_net_query;
 mod pcb_create;
 mod pcb_dimension;
@@ -151,6 +152,8 @@ mod pcb_array_tests;
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
 mod pcb_position_relative_tests;
+#[cfg(test)]
+mod pcb_find_tests;
 #[cfg(test)]
 mod pcb_reannotate_tests;
 #[cfg(test)]

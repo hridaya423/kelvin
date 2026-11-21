@@ -2,6 +2,8 @@
 
 mod draft;
 pub mod scenes;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use std::collections::{BTreeMap, HashSet};

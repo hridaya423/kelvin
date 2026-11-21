@@ -64,6 +64,8 @@ mod footprint_draw_tests;
 mod models_panel_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
+#[cfg(test)]
+mod plot_tests;
 mod design_blocks;
 mod board_strip;
 mod sheet_pin;

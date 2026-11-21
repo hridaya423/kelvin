@@ -2,6 +2,7 @@ pub mod files;
 mod jobs;
 pub mod jobset;
 mod new;
+mod repository;
 pub mod tree_ops;
 mod view;
 
@@ -25,6 +26,7 @@ pub use view::{identity, prompt, view};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
     New,
+    Clone,
     Files,
     Jobset,
 }
@@ -72,6 +74,7 @@ pub struct Manager {
     pub name: TextEdit,
     pub folder: TextEdit,
     pub new_folder: bool,
+    pub cloning: Box<repository::Form>,
     pub form_error: Option<String>,
     pub entry: TextEdit,
     pub entry_error: Option<String>,
@@ -96,6 +99,7 @@ impl Default for Manager {
             name: TextEdit::new(""),
             folder: TextEdit::new(""),
             new_folder: true,
+            cloning: Box::default(),
             form_error: None,
             entry: TextEdit::new(""),
             entry_error: None,
@@ -271,6 +275,7 @@ pub fn run(s: &mut State, action: Action) {
             s.manager.shown = true;
             s.manager.pane = Pane::New;
         }
+        Action::CloneProject => repository::show(s),
         Action::OpenProject => s.manager.ask = Some(Ask::OpenProject),
         Action::OpenDemoProject => s.manager.ask = Some(Ask::OpenDemo),
         Action::CloseProject => close(s),
@@ -302,6 +307,10 @@ fn show_editor(s: &mut State, action: Action, view: Action, inactive: &str) {
     s.run(view);
 }
 
+pub fn start_clone(s: &mut State) {
+    repository::start(s);
+}
+
 pub fn ask_folder(s: &mut State) {
     s.manager.ask = Some(Ask::Folder);
 }
@@ -322,7 +331,7 @@ fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_e
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let watched = s.manager.shown && s.manager.files.as_mut().is_some_and(|files| files.changed(now));
-    let finished = jobs::take(s) | watched;
+    let finished = jobs::take(s) | repository::take(s) | watched;
     let Some(ask) = s.manager.ask.take() else { return finished };
     let project = s.manager.project().map(Path::to_path_buf);
     match ask {
@@ -427,6 +436,7 @@ pub fn scene(s: &mut State, name: &str) {
     let find = |s: &State, name: &str| s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| r.item.path.file_name().is_some_and(|n| n == name)).map(|r| r.item.path.clone()));
     match name {
         "jobset" => jobset::scene(s),
+        "clone" | "clone-ssh" | "clone-local" | "clone-error" => repository::scene(s, name),
         "files" => {
             s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
         }

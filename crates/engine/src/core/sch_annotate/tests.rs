@@ -78,3 +78,36 @@ fn clearing_a_selection_takes_the_selected_symbols_and_not_a_selected_group() {
         "the grouped resistor kept R2"
     );
 }
+
+#[test]
+fn a_selected_group_gives_the_symbols_of_its_nested_groups_and_nothing_else() {
+    let (dir, mut engine) = project("nested-groups");
+    let ids = ["eeeeeeee-0000-4000-8000-000000000001", "eeeeeeee-0000-4000-8000-000000000002", "eeeeeeee-0000-4000-8000-000000000003"];
+    let place = |index: usize| call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [25_400_000 * (index as i64 + 1), 25_400_000], "id": ids[index] }));
+    engine.apply_batch(&[place(0), place(1), place(2)]).unwrap();
+    run(&mut engine, "annotation.clear", json!({}));
+    engine.save().unwrap();
+    let file = dir.join("p.kicad_sch");
+    let groups = format!(
+        "(group \"InnerGroup\" (uuid \"eeeeeeee-0000-4000-8000-0000000000a1\") (members \"{}\"))          (group \"OuterGroup\" (uuid \"eeeeeeee-0000-4000-8000-0000000000a2\") (members \"eeeeeeee-0000-4000-8000-0000000000a1\" \"{}\"))",
+        ids[0], ids[1]
+    );
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replacen("(sheet_instances", &format!("{groups} (sheet_instances"), 1)).unwrap();
+    let mut engine = Engine::open(&dir.join("p.kicad_pro")).unwrap();
+    let outer = json!({ "scope": "selection", "document": "p.kicad_sch", "ids": ["eeeeeeee-0000-4000-8000-0000000000a2"] });
+    let (lines, changed, _) = run(&mut engine, "schematic.annotate", outer);
+    assert_eq!(lines.iter().filter(|line| line.starts_with("Annotated R as ")).count(), 2, "{lines:?}");
+    assert_eq!(changed, 2, "the symbol of the inner group and the loose symbol of the outer group, and not the third");
+    let design = engine.design();
+    let doc = design.documents()[0];
+    let shown: Vec<(String, String)> = root_items(&engine)
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => Some((symbol.uuid.to_string(), crate::core::sch_create::shown_reference(design, doc, symbol))),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shown.iter().filter(|(id, _)| id == ids[2]).map(|(_, reference)| reference.as_str()).collect::<Vec<_>>(), ["R?"]);
+    assert!(shown.iter().filter(|(id, _)| id != ids[2]).all(|(_, reference)| reference.starts_with('R') && !reference.ends_with('?')), "{shown:?}");
+}

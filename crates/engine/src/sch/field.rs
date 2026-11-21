@@ -22,6 +22,21 @@ pub enum FieldId {
 pub const MANDATORY_FIELDS: [FieldId; 5] =
     [FieldId::Reference, FieldId::Value, FieldId::Footprint, FieldId::Datasheet, FieldId::Description];
 pub const SHEET_MANDATORY_FIELDS: [FieldId; 2] = [FieldId::SheetName, FieldId::SheetFilename];
+pub const GLOBALLABEL_MANDATORY_FIELDS: [FieldId; 1] = [FieldId::IntersheetRefs];
+
+pub fn field_names_are_duplicates_in(lhs: &str, rhs: &str, mandatory: &[FieldId]) -> bool {
+    if lhs == rhs {
+        return true;
+    }
+    if lhs.to_lowercase() != rhs.to_lowercase() {
+        return false;
+    }
+    mandatory.iter().any(|id| id.canonical_name().to_lowercase() == lhs.to_lowercase())
+}
+
+pub fn field_names_are_duplicates(lhs: &str, rhs: &str) -> bool {
+    field_names_are_duplicates_in(lhs, rhs, &MANDATORY_FIELDS)
+}
 
 impl FieldId {
     pub fn canonical_name(self) -> String {
@@ -208,4 +223,61 @@ pub fn template_fields(json: Option<&Value>) -> Vec<TemplateField> {
 
 pub fn template_field_names(json: Option<&Value>) -> Vec<(String, bool)> {
     template_fields(json).into_iter().map(|field| (field.name, field.visible)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn template(name: &str) -> TemplateField {
+        TemplateField { name: name.to_string(), visible: false, url: false }
+    }
+
+    fn has_template(templates: &[TemplateField], name: &str) -> bool {
+        templates.iter().any(|template| template.name == name)
+    }
+
+    #[test]
+    fn mandatory_fields_are_case_insensitive_and_user_fields_are_not() {
+        for (lhs, rhs) in [("Value", "VALUE"), ("VALUE", "value"), ("Reference", "REFERENCE"), ("Footprint", "footprint"), ("Datasheet", "DATASHEET"), ("Description", "DESCRIPTION")] {
+            assert!(field_names_are_duplicates(lhs, rhs), "{lhs} {rhs}");
+        }
+        for (lhs, rhs) in [("Manufacturer", "MANUFACTURER"), ("MPN", "mpn"), ("Supplier", "supplier")] {
+            assert!(!field_names_are_duplicates(lhs, rhs), "{lhs} {rhs}");
+        }
+    }
+
+    #[test]
+    fn identical_names_match_and_different_or_resembling_names_do_not() {
+        for (lhs, rhs) in [("Manufacturer", "Manufacturer"), ("Value", "Value"), ("", "")] {
+            assert!(field_names_are_duplicates(lhs, rhs));
+        }
+        for (lhs, rhs) in [("Manufacturer", "Supplier"), ("MPN", "Description"), ("Value", "MyValue"), ("VALUE", "ValueAdded")] {
+            assert!(!field_names_are_duplicates(lhs, rhs), "{lhs} {rhs}");
+        }
+    }
+
+    #[test]
+    fn the_mandatory_set_of_a_sheet_a_global_label_or_nothing_decides_which_names_fold() {
+        assert!(field_names_are_duplicates_in("Sheetname", "SHEETNAME", &SHEET_MANDATORY_FIELDS));
+        assert!(field_names_are_duplicates_in("Sheetfile", "SHEETFILE", &SHEET_MANDATORY_FIELDS));
+        assert!(!field_names_are_duplicates_in("Value", "VALUE", &SHEET_MANDATORY_FIELDS));
+        assert!(field_names_are_duplicates_in("Intersheetrefs", "INTERSHEETREFS", &GLOBALLABEL_MANDATORY_FIELDS));
+        assert!(!field_names_are_duplicates_in("Value", "VALUE", &GLOBALLABEL_MANDATORY_FIELDS));
+        assert!(!field_names_are_duplicates_in("Value", "VALUE", &[]));
+        assert!(!field_names_are_duplicates_in("Manufacturer", "MANUFACTURER", &[]));
+        assert!(field_names_are_duplicates_in("Same", "Same", &[]));
+    }
+
+    #[test]
+    fn a_template_that_differs_from_a_mandatory_name_only_in_case_is_rejected_and_user_case_variants_stay() {
+        let mut templates = Vec::new();
+        add_template_field_name(&mut templates, template("VALUE"));
+        add_template_field_name(&mut templates, template("reference"));
+        assert!(!has_template(&templates, "VALUE") && !has_template(&templates, "reference"));
+        add_template_field_name(&mut templates, template("Manufacturer"));
+        add_template_field_name(&mut templates, template("MANUFACTURER"));
+        assert!(has_template(&templates, "Manufacturer") && has_template(&templates, "MANUFACTURER"));
+        assert_eq!(templates.len(), 2);
+    }
 }

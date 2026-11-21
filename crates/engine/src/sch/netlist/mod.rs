@@ -194,6 +194,17 @@ impl<'a> Netlist<'a> {
         self.rule_areas[s.0].iter().any(|area| of_area(area.area) && area.collides_box(min, max))
     }
 
+    pub fn resolve_excluded_from_sim(&self, screen: usize, symbol: &crate::sch::symbol::Symbol, sheet: usize) -> bool {
+        if symbol.excluded_from_sim {
+            return true;
+        }
+        let design = self.design;
+        let shown = |field: &crate::sch::field::Field| crate::sch::bounding_box::field_shown_text(field, &design.symbol_field_text(screen, symbol, field, sheet));
+        let bbox = crate::sch::bounding_box::symbol_bbox(symbol, design.lib_symbol(screen, symbol), crate::sch::bounding_box::DrawingSettings::default().max_error, &shown);
+        let (min, max) = (V2 { x: bbox.left(), y: bbox.top() }, V2 { x: bbox.right(), y: bbox.bottom() });
+        self.rule_areas[screen].iter().any(|area| area.area.excluded_from_sim && area.collides_box(min, max))
+    }
+
     pub fn resolve_excluded_from_bom(&self, s: SymbolRef<'a>, sheet: usize) -> bool {
         s.2.excluded_from_bom || self.rule_area_flag(s, sheet, |area| area.excluded_from_bom)
     }

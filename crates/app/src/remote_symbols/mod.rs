@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_remote_symbol_config.cpp (the provider list, Add / Update, Remove, Refresh Metadata, Sign Out, destination, prefix, library table choice, Reset to Defaults, OK) and the Sign Out of eeschema/widgets/panel_remote_symbol.cpp.
-// Forced by Rune: the dialog reports with a notice line in place of wxMessageBox, and the toggle `eeschema.RemoteSymbols.showPanel` opens this dialog because Rune has no web view for the provider page of the panel.
+// Forced by Rune: the toggle `eeschema.RemoteSymbols.showPanel` opens this form because Rune has no web view for the provider page of the panel.
 
 mod view;
 
@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use kelvin_engine::oauth::token_store::{MemorySecretBackend, SecureTokenStore};
 use kelvin_engine::remote_provider::client::RemoteProviderClient;
-use kelvin_engine::remote_provider::settings::RemoteProviderSettings;
+use kelvin_engine::remote_provider::settings::{RemoteProviderEntry, RemoteProviderSettings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use rune::{FileDialogOptions, TextEdit, Tx};
 use rune_kit::Kit;
@@ -23,7 +23,7 @@ use crate::theme::kit;
 
 pub use view::view;
 
-pub const TITLE: &str = "Remote Symbol Settings";
+pub const TITLE: &str = "Remote symbols";
 const ACCOUNT: &str = "default";
 
 pub struct Refreshed {
@@ -34,12 +34,15 @@ pub struct Refreshed {
 pub struct RemoteSymbols {
     pub settings: RemoteProviderSettings,
     pub selected: Option<usize>,
-    pub url: TextEdit,
+    pub address: TextEdit,
     pub name: TextEdit,
     pub destination: TextEdit,
     pub prefix: TextEdit,
     pub global: bool,
-    pub notice: Option<(String, bool)>,
+    pub address_error: Option<String>,
+    pub row_notice: Option<(String, bool)>,
+    pub destination_error: Option<String>,
+    pub prefix_error: Option<String>,
     pub refreshing: bool,
     pub project_dir: Option<PathBuf>,
     pub inbox: Option<Receiver<Refreshed>>,
@@ -49,7 +52,7 @@ pub struct RemoteSymbols {
 
 pub fn settings_of(values: &EeschemaSettings) -> RemoteProviderSettings {
     RemoteProviderSettings {
-        providers: values.remote_symbols_providers.iter().filter_map(|json| kelvin_engine::remote_provider::settings::RemoteProviderEntry::from_json(json).ok()).collect(),
+        providers: values.remote_symbols_providers.iter().filter_map(|json| RemoteProviderEntry::from_json(json).ok()).collect(),
         last_used_provider_id: values.remote_symbols_last_used_provider_id.clone(),
         destination_dir: values.remote_symbols_destination_dir.clone(),
         library_prefix: values.remote_symbols_library_prefix.clone(),
@@ -69,34 +72,47 @@ fn panel(s: &mut State) -> &mut RemoteSymbols {
     s.remote_symbols.as_mut().expect("the remote symbol settings are open")
 }
 
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest).to_owned()
+}
+
+pub fn title_of(entry: &RemoteProviderEntry) -> String {
+    if entry.display_name_override.is_empty() { host_of(&entry.metadata_url) } else { entry.display_name_override.clone() }
+}
+
+pub fn signed_in(entry: &RemoteProviderEntry) -> bool {
+    entry.last_auth_status == "signed_in"
+}
+
+pub fn status_of(entry: &RemoteProviderEntry) -> String {
+    match entry.last_auth_status.as_str() {
+        "signed_in" if entry.last_account_label.is_empty() => "Signed in".to_owned(),
+        "signed_in" => format!("Signed in as {}", entry.last_account_label),
+        "signed_out" | "" => "Not signed in".to_owned(),
+        "expired" => "Session expired".to_owned(),
+        other => {
+            let mut words = other.replace('_', " ");
+            if let Some(first) = words.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            words
+        }
+    }
+}
+
 impl RemoteSymbols {
     pub fn prefix_hint(&self) -> String {
         let prefix = &self.prefix.text;
         if prefix.is_empty() {
-            "Library names will be created with suffixes such as _symbols, _fp, and _3d.".to_owned()
+            "Libraries are named with the endings _symbols, _fp and _3d.".to_owned()
         } else {
-            format!("Will create libraries like {prefix}_symbols, {prefix}_fp, {prefix}_3d, etc.")
+            format!("Creates {prefix}_symbols, {prefix}_fp, {prefix}_3d and so on.")
         }
     }
 
-    pub fn account(&self) -> String {
-        match self.selected.and_then(|at| self.settings.providers.get(at)) {
-            Some(provider) if !provider.last_account_label.is_empty() => provider.last_account_label.clone(),
-            _ => "Not signed in".to_owned(),
-        }
-    }
-
-    pub fn auth_status(&self) -> String {
-        match self.selected.and_then(|at| self.settings.providers.get(at)) {
-            None => "Not configured".to_owned(),
-            Some(provider) if provider.last_auth_status.is_empty() => "Unknown".to_owned(),
-            Some(provider) => provider.last_auth_status.clone(),
-        }
-    }
-
-    pub fn label_of(&self, at: usize) -> String {
-        let provider = &self.settings.providers[at];
-        if provider.display_name_override.is_empty() { provider.metadata_url.clone() } else { format!("{}  [{}]", provider.display_name_override, provider.metadata_url) }
+    fn selected_entry(&self) -> Option<&RemoteProviderEntry> {
+        self.selected.and_then(|at| self.settings.providers.get(at))
     }
 
     fn apply(&mut self, settings: RemoteProviderSettings) {
@@ -104,32 +120,13 @@ impl RemoteSymbols {
         self.prefix.replace_text(&settings.library_prefix);
         self.global = settings.add_to_global_table;
         self.settings = settings;
-        self.reload();
-    }
-
-    fn reload(&mut self) {
         self.selected = (!self.settings.last_used_provider_id.is_empty()).then(|| self.settings.providers.iter().position(|entry| entry.provider_id == self.settings.last_used_provider_id)).flatten();
         self.edit_selected();
     }
 
     fn edit_selected(&mut self) {
-        let (url, name) = self.selected.and_then(|at| self.settings.providers.get(at)).map(|provider| (provider.metadata_url.clone(), provider.display_name_override.clone())).unwrap_or_default();
-        self.url.replace_text(&url);
+        let name = self.selected_entry().map(|entry| entry.display_name_override.clone()).unwrap_or_default();
         self.name.replace_text(&name);
-    }
-
-    fn commit_provider_edits(&mut self) {
-        let Some(at) = self.selected.filter(|at| *at < self.settings.providers.len()) else { return };
-        let url = self.url.text.trim().to_owned();
-        if url.is_empty() {
-            return;
-        }
-        let provider = &mut self.settings.providers[at];
-        provider.metadata_url = url.clone();
-        provider.display_name_override = self.name.text.trim().to_owned();
-        if provider.provider_id.is_empty() {
-            provider.provider_id = RemoteProviderSettings::create_provider_id(&url);
-        }
     }
 }
 
@@ -152,12 +149,15 @@ impl State {
         let mut dialog = RemoteSymbols {
             settings: RemoteProviderSettings::default(),
             selected: None,
-            url: TextEdit::new(""),
+            address: TextEdit::new(""),
             name: TextEdit::new(""),
             destination: TextEdit::new(""),
             prefix: TextEdit::new(""),
             global: false,
-            notice: None,
+            address_error: None,
+            row_notice: None,
+            destination_error: None,
+            prefix_error: None,
             refreshing: false,
             project_dir,
             inbox: None,
@@ -175,32 +175,42 @@ impl State {
 
     pub fn remote_symbols_select(&mut self, at: usize) {
         let dialog = panel(self);
-        if at < dialog.settings.providers.len() {
-            dialog.selected = Some(at);
-            dialog.edit_selected();
-            dialog.notice = None;
+        dialog.selected = if dialog.selected == Some(at) || at >= dialog.settings.providers.len() { None } else { Some(at) };
+        dialog.row_notice = None;
+        dialog.edit_selected();
+    }
+
+    pub fn remote_symbols_name_edited(&mut self) {
+        let dialog = panel(self);
+        let name = dialog.name.text.trim().to_owned();
+        if let Some(entry) = dialog.selected.and_then(|at| dialog.settings.providers.get_mut(at)) {
+            entry.display_name_override = name;
         }
     }
 
     pub fn remote_symbols_add(&mut self) {
         let dialog = panel(self);
-        let url = dialog.url.text.trim().to_owned();
-        let name = dialog.name.text.trim().to_owned();
-        if url.is_empty() {
-            dialog.notice = Some(("Enter a provider metadata URL first.".to_owned(), true));
+        let address = dialog.address.text.trim().to_owned();
+        if address.is_empty() {
+            dialog.address_error = Some("Enter the address of the provider.".to_owned());
             return;
         }
-        let provider = dialog.settings.upsert_provider(&url);
-        provider.metadata_url = url;
-        provider.display_name_override = name;
-        if provider.last_auth_status.is_empty() {
-            provider.last_auth_status = "signed_out".to_owned();
-        }
-        let id = provider.provider_id.clone();
+        dialog.address_error = None;
+        dialog.row_notice = None;
+        let known = dialog.settings.find_provider_by_metadata_url(&address).map(|entry| entry.provider_id.clone());
+        let id = match known {
+            Some(id) => id,
+            None => {
+                let provider = dialog.settings.upsert_provider(&address);
+                provider.metadata_url = address;
+                provider.provider_id.clone()
+            }
+        };
         dialog.settings.last_used_provider_id = id.clone();
         dialog.selected = dialog.settings.providers.iter().position(|entry| entry.provider_id == id);
         dialog.edit_selected();
-        dialog.notice = None;
+        dialog.address.replace_text("");
+        self.remote_symbols_refresh();
     }
 
     pub fn remote_symbols_remove(&mut self) {
@@ -210,18 +220,19 @@ impl State {
         if dialog.settings.last_used_provider_id == removed {
             dialog.settings.last_used_provider_id.clear();
         }
-        dialog.reload();
-        dialog.notice = None;
+        dialog.selected = None;
+        dialog.row_notice = None;
+        dialog.edit_selected();
     }
 
     pub fn remote_symbols_refresh(&mut self) {
         let dialog = panel(self);
-        let Some(provider) = dialog.selected.and_then(|at| dialog.settings.providers.get(at)).cloned() else { return };
+        let Some(provider) = dialog.selected_entry().cloned() else { return };
         if dialog.refreshing {
             return;
         }
         dialog.refreshing = true;
-        dialog.notice = None;
+        dialog.row_notice = None;
         let (tx, rx) = channel();
         dialog.inbox = Some(rx);
         let run = move || {
@@ -244,13 +255,19 @@ impl State {
         let provider = &mut dialog.settings.providers[at];
         provider.last_account_label.clear();
         provider.last_auth_status = "signed_out".to_owned();
-        dialog.notice = None;
+        dialog.row_notice = None;
     }
 
     pub fn remote_symbols_reset(&mut self) {
         let dialog = panel(self);
-        dialog.apply(RemoteProviderSettings::default());
-        dialog.notice = None;
+        let providers = std::mem::take(&mut dialog.settings.providers);
+        let last = std::mem::take(&mut dialog.settings.last_used_provider_id);
+        let mut defaults = RemoteProviderSettings::default();
+        defaults.providers = providers;
+        defaults.last_used_provider_id = last;
+        dialog.apply(defaults);
+        dialog.destination_error = None;
+        dialog.prefix_error = None;
     }
 
     pub fn remote_symbols_browse(&mut self, tx: &mut Tx) {
@@ -259,7 +276,7 @@ impl State {
         let project = dialog.project_dir.clone();
         let expanded = project.as_ref().map_or_else(|| typed.clone(), |dir| typed.replace("${KIPRJMOD}", &dir.to_string_lossy()));
         let start = Some(PathBuf::from(expanded)).filter(|path| !typed.is_empty() && path.is_dir()).or(project.clone());
-        let options = FileDialogOptions { title: "Select Destination Directory".into(), directory: start, ..FileDialogOptions::default() };
+        let options = FileDialogOptions { title: "Select destination directory".into(), directory: start, ..FileDialogOptions::default() };
         tx.open_folder(options, move |s: &mut State, result, _| match result {
             Ok(Some(path)) => s.remote_symbols_choose_destination(&path),
             Ok(None) => {}
@@ -275,6 +292,7 @@ impl State {
             None => path.to_string_lossy().into_owned(),
         };
         dialog.destination.replace_text(&chosen.replace('\\', "/"));
+        dialog.destination_error = None;
     }
 
     pub fn remote_symbols_global(&mut self, global: bool) {
@@ -285,15 +303,11 @@ impl State {
         let dialog = panel(self);
         let destination = dialog.destination.text.trim().to_owned();
         let prefix = dialog.prefix.text.trim().to_owned();
-        if destination.is_empty() {
-            dialog.notice = Some(("Please choose a destination directory.".to_owned(), true));
+        dialog.destination_error = destination.is_empty().then(|| "Choose a folder for the downloaded libraries.".to_owned());
+        dialog.prefix_error = prefix.is_empty().then(|| "Enter a library prefix.".to_owned());
+        if dialog.destination_error.is_some() || dialog.prefix_error.is_some() {
             return;
         }
-        if prefix.is_empty() {
-            dialog.notice = Some(("Please enter a library prefix.".to_owned(), true));
-            return;
-        }
-        dialog.commit_provider_edits();
         dialog.settings.destination_dir = destination;
         dialog.settings.library_prefix = prefix;
         dialog.settings.add_to_global_table = dialog.global;
@@ -316,15 +330,20 @@ impl State {
             Ok(Refreshed { provider_id, result }) => {
                 dialog.inbox = None;
                 dialog.refreshing = false;
-                dialog.notice = Some(match result {
-                    Ok(name) => {
-                        let current = dialog.selected.and_then(|at| dialog.settings.providers.get(at)).is_some_and(|entry| entry.provider_id == provider_id && entry.display_name_override.is_empty());
-                        if current {
-                            dialog.name.replace_text(&name);
+                let at = dialog.settings.providers.iter().position(|entry| entry.provider_id == provider_id);
+                dialog.row_notice = Some(match (result, at) {
+                    (Ok(name), Some(at)) => {
+                        let entry = &mut dialog.settings.providers[at];
+                        if entry.display_name_override.is_empty() {
+                            entry.display_name_override = name;
                         }
-                        ("Provider metadata refreshed.".to_owned(), false)
+                        if dialog.selected == Some(at) {
+                            dialog.edit_selected();
+                        }
+                        ("Details refreshed from the provider.".to_owned(), false)
                     }
-                    Err(message) => (message, true),
+                    (Ok(_), None) => return true,
+                    (Err(message), _) => (message, true),
                 });
                 true
             }

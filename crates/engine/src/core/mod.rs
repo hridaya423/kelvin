@@ -66,6 +66,7 @@ pub mod pcb_import_graphics;
 mod pcb_global_delete;
 mod pcb_global_edit;
 mod pcb_global_tracks;
+mod pcb_track_via_net;
 mod pcb_track_via_properties;
 mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
@@ -145,6 +146,8 @@ pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;
 mod sim_model_editor;
+#[cfg(test)]
+mod sch_netlist_tests;
 #[cfg(test)]
 mod sim_model_editor_tests;
 mod sim_tuner;

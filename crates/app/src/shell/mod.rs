@@ -60,6 +60,8 @@ mod footprint_clipboard_tests;
 mod footprint_draw_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
+#[cfg(test)]
+mod route_drag_tests;
 mod design_blocks;
 mod board_strip;
 mod sheet_pin;
@@ -1960,6 +1962,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("layer-pair-inner", |s| tools::pair_scene(s, "inner")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
+    ("route-drag-footprint", |s| tools::route_scene(s, "drag-footprint")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
     ("draw-line", |s| tools::draw_scene(s, "line", "started")),
     ("draw-line-commit", |s| tools::draw_scene(s, "line", "commit")),

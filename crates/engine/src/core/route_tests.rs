@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use crate::geom::V2;
 use crate::pcb::layer::B_CU;
 use crate::pcb::track::BoardTrack;
 
@@ -138,6 +139,29 @@ fn a_custom_width_applies_to_the_route() {
     let widths: Vec<i32> =
         engine.design().pcb().tracks.iter().filter_map(|track| if let BoardTrack::Track(t) = track { Some(t.width) } else { None }).collect();
     assert!(!widths.is_empty() && widths.iter().all(|&w| w == 500_000), "{widths:?}");
+}
+
+#[test]
+fn a_dragged_footprint_takes_its_pads_and_the_connected_tracks_with_it_in_one_undo_step() {
+    let mut engine = board("route-drag-footprint", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    let footprint_id = "dddddddd-0000-4000-8000-000000000002";
+    let position = |engine: &Engine| engine.design().pcb().footprints.iter().find(|footprint| footprint.uuid.to_string() == footprint_id).unwrap().pos;
+    assert_eq!(position(&engine), V2::new(30_000_000, 20_000_000));
+    let started = step(&mut engine, "route.drag", json!({ "at": mm(30.0, 20.0), "items": [footprint_id] }));
+    assert!(started.routing, "the drag of a footprint starts");
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 25.0) }));
+    let dropped = step(&mut engine, "route.drag_fix", json!({ "at": mm(30.0, 25.0) }));
+    assert!(!dropped.routing && dropped.applied.is_some(), "the drop commits");
+    assert_eq!(position(&engine), V2::new(30_000_000, 25_000_000), "the footprint moved by the drag");
+    let reaches_pad = engine.design().pcb().tracks.iter().any(|track| matches!(track, BoardTrack::Track(t) if t.start == V2::new(30_000_000, 25_000_000) || t.end == V2::new(30_000_000, 25_000_000)));
+    assert!(reaches_pad, "a track follows the pad");
+    engine.undo().unwrap();
+    assert_eq!(position(&engine), V2::new(30_000_000, 20_000_000), "one undo step puts the footprint back");
+    let refused = engine.route_step("route.drag", &json!({ "at": mm(30.0, 20.0), "items": [footprint_id], "free_angle": true }));
+    assert!(refused.is_err() || !refused.unwrap().routing, "a footprint cannot be dragged at a free angle");
 }
 
 #[test]

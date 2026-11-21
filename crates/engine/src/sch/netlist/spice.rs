@@ -29,6 +29,7 @@ pub const OPTION_ADJUST_PASSIVE_VALS: u32 = 0x0020;
 pub const OPTION_SAVE_ALL_VOLTAGES: u32 = 0x0040;
 pub const OPTION_SAVE_ALL_CURRENTS: u32 = 0x0080;
 pub const OPTION_SAVE_ALL_DISSIPATIONS: u32 = 0x0100;
+pub const OPTION_CUR_SHEET_AS_ROOT: u32 = 0x0200;
 pub const OPTION_SIM_COMMAND: u32 = 0x0400;
 pub const OPTION_SAVE_ALL_EVENTS: u32 = 0x0800;
 pub const OPTION_DEFAULT_FLAGS: u32 = OPTION_ADJUST_INCLUDE_PATHS
@@ -64,6 +65,8 @@ pub struct SpiceExporter<'n, 'a> {
     model_names: HashSet<String>,
     nets: BTreeSet<String>,
     ports: Option<BTreeMap<String, PortInfo>>,
+    current_sheet: usize,
+    sheet_root: Option<usize>,
     pub reporter: Reporter,
 }
 
@@ -180,12 +183,31 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
             model_names: HashSet::new(),
             nets: BTreeSet::new(),
             ports: model.then(BTreeMap::new),
+            current_sheet: 0,
+            sheet_root: None,
             reporter: Reporter::default(),
         }
     }
 
+    pub fn with_current_sheet(mut self, sheet: usize) -> SpiceExporter<'n, 'a> {
+        self.current_sheet = sheet;
+        self
+    }
+
     fn sheet_list(&self) -> Vec<usize> {
-        self.n.hierarchy().filter(|&sheet| !self.n.design.excluded_from_sim(sheet)).collect()
+        let d = self.n.design;
+        match self.sheet_root {
+            None => self.n.hierarchy().filter(|&sheet| !d.excluded_from_sim(sheet)).collect(),
+            Some(root) => {
+                let root_path = &d.sheets[root].path.0;
+                let depth = d.sheets[root].chain.len();
+                self.n
+                    .hierarchy()
+                    .filter(|&sheet| d.sheets[sheet].path.0.starts_with(root_path))
+                    .filter(|&sheet| !d.excluded_from_sim_below(sheet, depth))
+                    .collect()
+            }
+        }
     }
 
     fn screen_items(&self, screen: usize) -> Vec<(usize, &'a SchItem)> {
@@ -214,6 +236,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
     }
 
     fn do_write_netlist(&mut self, circuit_command: Option<&str>, options: u32) -> String {
+        self.sheet_root = (options & OPTION_CUR_SHEET_AS_ROOT != 0).then_some(self.current_sheet);
         self.raw_includes.clear();
         self.read_schematic_and_libraries();
         let mut out = String::new();

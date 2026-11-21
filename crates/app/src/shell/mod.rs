@@ -96,6 +96,8 @@ mod plot_tests;
 #[cfg(test)]
 mod plot_board_tests;
 #[cfg(test)]
+mod netlist_tests;
+#[cfg(test)]
 mod footprint_properties_tests;
 #[cfg(test)]
 mod route_drag_tests;
@@ -2818,6 +2820,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("export-ipc2581", board_files::scenes::ipc2581),
     ("export-odb", board_files::scenes::odb),
     ("export-netlist", netlist::scenes::open),
+    ("export-netlist-spice", netlist::scenes::spice),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-3d-model", export_3d::scenes::open),

@@ -303,6 +303,7 @@ pub struct State {
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
+    pub lib_properties: Option<Box<crate::lib_properties::LibProperties>>,
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
     pub kept_form: Option<Box<palette::form::Form>>,
@@ -489,6 +490,7 @@ impl State {
             rule_editor: None,
             fields_table: None,
             pin_table: None,
+            lib_properties: None,
             pad_table: None,
             fp_fields: None,
             kept_form: None,
@@ -1384,6 +1386,7 @@ impl State {
             Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
+            Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
             Action::EditSymbolLibraryLinks => self.open_lib_links(),
             Action::SymbolLibraryFieldsTable => self.open_lib_fields(false),
@@ -1464,7 +1467,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1684,6 +1687,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pin_table.as_ref().map(|t| crate::pin_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.lib_properties.as_ref().map(|p| crate::lib_properties::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pad_table.as_ref().map(|t| crate::pad_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fp_fields.as_ref().map(|t| crate::fp_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2953,6 +2957,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-pin-table-grouped", crate::pin_table::scenes::grouped_by_name),
     ("symbol-pin-table-selected", crate::pin_table::scenes::grouped_selected),
     ("symbol-pin-table-import-errors", crate::pin_table::scenes::import_errors),
+    ("symbol-properties", crate::lib_properties::scenes::general),
+    ("symbol-properties-fields", crate::lib_properties::scenes::fields),
+    ("symbol-properties-units", crate::lib_properties::scenes::units),
+    ("symbol-properties-derived", crate::lib_properties::scenes::derived),
     ("symbol-units", |s| symbol_editor::scene(s, "units")),
     ("symbol-hidden-shown", |s| symbol_editor::scene(s, "hidden-shown")),
     ("symbol-hidden-pins", |s| symbol_editor::scene(s, "hidden-pins")),

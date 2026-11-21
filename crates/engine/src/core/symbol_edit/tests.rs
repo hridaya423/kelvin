@@ -249,6 +249,42 @@ fn symbol_fields_are_added_renamed_removed_and_derived_symbols_inherit_unchanged
 }
 
 #[test]
+fn a_field_takes_text_attributes_and_user_fields_move_up_and_down_among_themselves() {
+    use crate::sch::common::{HAlign, VAlign};
+    let mut engine = Engine::open(&project("field-attributes")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
+    let on = |args: Value| {
+        let mut args = args;
+        args["library"] = json!("Lib");
+        args["symbol"] = json!("Base");
+        args
+    };
+    for name in ["A", "B", "C"] {
+        apply(&mut engine, "lib_field.set", on(json!({ "field": name, "text": name })));
+    }
+    apply(&mut engine, "lib_field.set", on(json!({ "field": "B", "h_align": "right", "v_align": "top", "italic": true, "bold": true, "size": 1_778_000, "orientation": "vertical" })));
+    let read = |engine: &Engine| {
+        let design = engine.design();
+        design.lib(design.library("Lib").unwrap()).symbol("Base").unwrap().clone()
+    };
+    let symbol = read(&engine);
+    let field = symbol.field_by_name("B").unwrap();
+    assert_eq!((field.text.h_align, field.text.v_align, field.text.italic, field.text.bold, field.text.angle), (HAlign::Right, VAlign::Top, true, true, 90.0));
+    assert_eq!(field.text.size.x, 17_780);
+    assert!(refused(&mut engine, "lib_field.set", on(json!({ "field": "B", "size": 0 }))).contains("above 0"));
+    let order = |engine: &Engine| -> Vec<String> { read(engine).ordered_fields().iter().skip(5).map(|field| field.display_name()).collect() };
+    assert_eq!(order(&engine), ["A", "B", "C"]);
+    apply(&mut engine, "lib_field.move", on(json!({ "field": "C", "direction": "up" })));
+    assert_eq!(order(&engine), ["A", "C", "B"]);
+    apply(&mut engine, "lib_field.move", on(json!({ "field": "A", "direction": "up" })));
+    apply(&mut engine, "lib_field.move", on(json!({ "field": "B", "direction": "down" })));
+    assert_eq!(order(&engine), ["A", "C", "B"], "a field at the end of its direction stays");
+    apply(&mut engine, "lib_field.move", on(json!({ "field": "A", "direction": "down" })));
+    assert_eq!(order(&engine), ["C", "A", "B"]);
+    assert!(refused(&mut engine, "lib_field.move", on(json!({ "field": "Value", "direction": "down" }))).contains("no user field"));
+}
+
+#[test]
 fn update_fields_takes_the_parent_fields_and_removes_extra_ones_on_request() {
     let mut engine = Engine::open(&project("update")).unwrap();
     apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));

@@ -15,6 +15,7 @@ mod dialogs;
 mod fields_table;
 mod fp_fields;
 mod pad_table;
+mod lib_properties;
 mod pin_table;
 mod lib_fields;
 mod lib_links;

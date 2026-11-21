@@ -460,3 +460,142 @@ fn the_pin_table_imports_a_table_to_replace_or_to_append_and_asks_about_the_mess
     assert_eq!(pin_names(&s).len(), 8);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+fn lib_symbol(s: &State, name: &str) -> kelvin_engine::sch::lib_symbol::LibSymbol {
+    s.symbol_view("Amplifier_Operational", name).unwrap()
+}
+
+#[test]
+fn the_symbol_properties_dialog_writes_name_keywords_fields_and_pin_text_options_as_one_undo_step() {
+    use kelvin_engine::sch::common::HAlign;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_lib_properties();
+    let p = s.lib_properties.as_mut().unwrap();
+    assert_eq!((p.fields.len(), p.name.text.as_str(), p.derived), (5, "LM2904", false));
+    p.name = TextEdit::new("LM2904X");
+    p.keywords = TextEdit::new("dual precision");
+    p.numbers = false;
+    p.inside = false;
+    s.lib_properties_add_field();
+    s.lib_properties_add_field();
+    let p = s.lib_properties.as_mut().unwrap();
+    let (first, second) = (p.fields.len() - 2, p.fields.len() - 1);
+    p.fields[first].name = TextEdit::new("MPN");
+    p.fields[first].text = TextEdit::new("A1");
+    p.fields[first].bold = true;
+    p.fields[first].h = 2;
+    p.fields[second].name = TextEdit::new("Tolerance");
+    p.fields[second].text = TextEdit::new("1%");
+    s.lib_properties_move_field(second, false);
+    s.lib_properties_ok();
+    assert!(s.lib_properties.is_none());
+    assert_eq!(s.symbol_editor.open.as_deref(), Some("Amplifier_Operational:LM2904X"));
+    let symbol = lib_symbol(&s, "LM2904X");
+    let order: Vec<String> = symbol.ordered_fields().iter().skip(5).map(|field| field.display_name()).collect();
+    assert_eq!(order, ["Tolerance", "MPN"], "the move up put Tolerance first");
+    let mpn = symbol.field_by_name("MPN").unwrap();
+    assert_eq!((symbol.keywords.as_str(), symbol.show_pin_numbers, symbol.pin_name_offset, mpn.text.text.as_str(), mpn.text.bold, mpn.text.h_align), ("dual precision", false, 0, "A1", true, HAlign::Right));
+    s.history_apply(false).unwrap();
+    let back = lib_symbol(&s, "LM2904");
+    assert!(back.show_pin_numbers && back.field_by_name("MPN").is_none() && back.keywords != "dual precision", "one undo takes the whole dialog back");
+}
+
+#[test]
+fn the_symbol_properties_dialog_sets_power_units_body_styles_filters_and_jumpers_and_refuses_bad_input() {
+    use crate::lib_properties::Tab;
+    use kelvin_engine::sch::lib_symbol::PowerKind;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_lib_properties();
+    s.lib_properties_tab(Tab::Units);
+    s.lib_properties_body(2);
+    let p = s.lib_properties.as_mut().unwrap();
+    p.body_names[0] = TextEdit::new("Standard");
+    s.lib_properties_ok();
+    let status = s.lib_properties.as_ref().expect("the dialog stays open on a refusal").status.clone();
+    assert_eq!(status, Some(("Custom body styles must have at least 2 entries".to_owned(), true)));
+    let p = s.lib_properties.as_mut().unwrap();
+    p.body_names[1] = TextEdit::new("Alternate");
+    p.unit_count = TextEdit::new("2");
+    s.lib_properties_unit_count();
+    let p = s.lib_properties.as_mut().unwrap();
+    assert_eq!(p.unit_names.len(), 2);
+    p.unit_names[1] = TextEdit::new("Spare");
+    s.lib_properties_list("filters", true, 0);
+    s.lib_properties_list("filters", true, 0);
+    let p = s.lib_properties.as_mut().unwrap();
+    p.filters[0] = TextEdit::new("SOIC*");
+    s.lib_properties_list("groups", true, 0);
+    let p = s.lib_properties.as_mut().unwrap();
+    p.groups[0] = TextEdit::new("1, 2");
+    s.lib_properties_flip("jumpers");
+    s.lib_properties_power(1);
+    assert_eq!(s.lib_properties.as_ref().unwrap().exclude, [true; 4], "a power symbol is excluded from everything");
+    s.lib_properties_exclude(0);
+    assert!(s.lib_properties.as_ref().unwrap().exclude[0], "the attributes of a power symbol cannot change");
+    s.lib_properties_ok();
+    let status = s.lib_properties.as_ref().map(|p| p.status.clone());
+    assert!(s.lib_properties.is_none(), "{status:?}");
+    let symbol = lib_symbol(&s, "LM2904");
+    assert_eq!((symbol.power, symbol.unit_count, symbol.demorgan, symbol.body_style_names.clone()), (PowerKind::Global, 2, false, vec!["Standard".to_owned(), "Alternate".to_owned()]));
+    assert_eq!((symbol.unit_display_names.get(&2).map(String::as_str), symbol.fp_filters.first().map(String::as_str), symbol.fp_filters.iter().any(String::is_empty), symbol.duplicate_pin_numbers_are_jumpers, symbol.jumper_pin_groups.len()), (Some("Spare"), Some("SOIC*"), false, true, 1));
+    assert!(symbol.excluded_from_sim && symbol.excluded_from_bom && symbol.excluded_from_board && symbol.excluded_from_pos_files);
+    s.open_lib_properties();
+    s.lib_properties.as_mut().unwrap().name = TextEdit::new("");
+    s.lib_properties_ok();
+    assert_eq!(s.lib_properties.as_ref().unwrap().status, Some(("Symbol must have a name.".to_owned(), true)));
+    s.lib_properties.as_mut().unwrap().name = TextEdit::new("lm2902");
+    s.lib_properties_ok();
+    assert_eq!(s.lib_properties.as_ref().unwrap().status, Some(("Symbol name 'lm2902' already in use in library 'Amplifier_Operational'.".to_owned(), true)));
+}
+
+#[test]
+fn the_symbol_properties_dialog_of_a_derived_symbol_keeps_its_parent_units_and_owns_only_the_fields_it_changes() {
+    use crate::lib_properties::Tab;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    s.open_lib_properties();
+    let p = s.lib_properties.as_ref().unwrap();
+    assert!(p.derived && p.parent.text == "LM2904");
+    s.lib_properties_tab(Tab::Units);
+    s.lib_properties.as_mut().unwrap().parent = TextEdit::new("");
+    s.lib_properties_ok();
+    assert_eq!(s.lib_properties.as_ref().unwrap().status, Some(("Derived symbol must have a parent selected".to_owned(), true)));
+    s.lib_properties.as_mut().unwrap().parent = TextEdit::new("LM2904");
+    s.lib_properties.as_mut().unwrap().keywords = TextEdit::new("single supply");
+    s.lib_properties.as_mut().unwrap().fields[4].text = TextEdit::new("Own description");
+    s.lib_properties_ok();
+    assert!(s.lib_properties.is_none());
+    let symbol = s.engine.as_ref().unwrap().design().library_view("Amplifier_Operational").unwrap().symbol("LM358").unwrap().clone();
+    assert_eq!(symbol.keywords, "single supply");
+    assert_eq!(symbol.field_by_name("Description").map(|field| field.text.text.as_str()), Some("Own description"));
+    assert_eq!(symbol.parent_name, "LM2904");
+}
+
+#[test]
+fn the_symbol_properties_dialog_deletes_and_renames_a_user_field_and_keeps_the_mandatory_fields() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.open_lib_properties();
+    s.lib_properties_add_field();
+    let p = s.lib_properties.as_mut().unwrap();
+    let last = p.fields.len() - 1;
+    p.fields[last].name = TextEdit::new("MPN");
+    p.fields[last].text = TextEdit::new("A1");
+    s.lib_properties_ok();
+    s.open_lib_properties();
+    s.lib_properties_delete_field(1);
+    assert_eq!(s.lib_properties.as_ref().unwrap().fields.len(), 6, "a mandatory field has no Delete");
+    let p = s.lib_properties.as_mut().unwrap();
+    p.fields[5].name = TextEdit::new("Maker");
+    s.lib_properties_ok();
+    let symbol = lib_symbol(&s, "LM2904");
+    assert_eq!(symbol.field_by_name("Maker").map(|field| field.text.text.as_str()), Some("A1"), "the rename keeps the text");
+    assert!(symbol.field_by_name("MPN").is_none());
+    s.open_lib_properties();
+    let last = s.lib_properties.as_ref().unwrap().fields.len() - 1;
+    s.lib_properties_delete_field(last);
+    s.lib_properties_ok();
+    assert!(lib_symbol(&s, "LM2904").field_by_name("Maker").is_none(), "Delete removes the field");
+}

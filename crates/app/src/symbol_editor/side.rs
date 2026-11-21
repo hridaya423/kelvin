@@ -176,7 +176,11 @@ fn action(s: &State, key: &'static str, label: &'static str, command: &'static s
         .items_center()
         .cursor(Cursor::Pointer)
         .hover(c.hover)
-        .on_press_tx(move |s: &mut State, tx| if command == "lib_symbol.pin_table" { s.open_pin_table() } else { s.open_symbol_form(command, tx) })
+        .on_press_tx(move |s: &mut State, tx| match command {
+            "lib_symbol.pin_table" => s.open_pin_table(),
+            "lib_symbol.set_properties" => s.open_lib_properties(),
+            _ => s.open_symbol_form(command, tx),
+        })
         .child(text(label).font(ty::LABEL).color(c.ink))
 }
 

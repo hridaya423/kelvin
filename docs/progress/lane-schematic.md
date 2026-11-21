@@ -769,3 +769,16 @@ Answered at 07:14, and done:
 - Relay 19:45 answered: `highlighting_nets` (`shell/tools/mod.rs`) is used by tests only and is `#[cfg(test)]` now; the build warning is gone. Rule 30 (`cargo xtask network-check`) is not in this tree yet; I run it after the next merge of `dev`. The scenes and tests of the Pin Table touch no network.
 - `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo te` 2,260 passed, 0 failed; `cargo ti` all ok; `cargo to` 520 + 47 + 18 + 7 + 6 + 4 + 1 + 1 passed, 0 failed.
 - Next: Text variables (3 [M]), then Library Symbol Properties and the Simulation Model Editor remainder.
+
+## 2026-11-21 21:30 Library Symbol Properties dialog
+
+- Who and how often: a library author who creates or fixes symbols; a few times for each symbol; the shortest path is Edit properties... then one tab for the thing to change, OK as one undo step. KiCad's single page with a grid on top became five tabs (General, Fields, Units and body styles, Footprint filters, Jumpers), so that each tab holds one job and the fields grid has the full width.
+- Engine: `lib_field.set` takes the text attributes of a field; new command `lib_field.move`; test `a_field_takes_text_attributes_and_user_fields_move_up_and_down_among_themselves`.
+- App: `crates/app/src/lib_properties/` (state and OK in `mod.rs`, the fields grid and the moves in `fields.rs`, the tabs in `view.rs`, scenes). The OK calls go out as one batch: `lib_symbol.rename`, `lib_field.remove`, `lib_field.set` for the changed cells, `lib_field.move`, `lib_symbol.set_properties`. The unit and body-style arguments go out only when they changed, so an untouched symbol keeps its drawing.
+- Faults found by eye and corrected: the alignment choices overflowed their cells (now L C R and T C B), two columns were both named Vertical (the second is Rotated), the unit names had their label at the right, and a derived symbol showed the unit controls because the flattened view clears `is_derived` (the dialog reads the parent name).
+- Ledger: row `Library Symbol Properties` keeps one remainder (Edit Simulation Model... for a library symbol).
+
+## 2026-11-21 21:45 Gates and tag after the Symbol Properties dialog
+
+- `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo te`, `cargo ti`, `cargo to` together 2,969 passed, 0 failed (27 result lines). Rule 31 of the relay (20:26) is noted: this lane uses no route into another session and runs no desktop test.
+- The tag `ok/schematic` is set to the commit of this entry. Next: Text variables (3 [M]), then Edit Simulation Model for a library symbol and the Simulation Model Editor remainder.

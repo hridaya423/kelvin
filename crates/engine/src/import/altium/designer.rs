@@ -2,7 +2,7 @@
 // FootprintLoad).
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::import::common::render_cache::fill_render_caches;
 use crate::import::common::wx_log::WxLog;
@@ -48,12 +48,14 @@ pub fn load_board_with(
     path: &Path,
     mapping: &BTreeMap<AltiumPcbDir, &str>,
     has_reporter: bool,
+    schematics: &[PathBuf],
     reporter: &mut Reporter,
 ) -> Result<Board, AltiumError> {
     let mut board = Board::default();
     let mut file = AltiumPcbCompoundFile::open(path)?;
     let mut pcb = AltiumPcb::new(&mut board, true, "", "");
     pcb.has_reporter = has_reporter;
+    pcb.map_schematic_net_names(schematics);
     let result = pcb.parse(&mut file, mapping);
     reporter.messages.append(&mut pcb.reporter.messages);
     result?;
@@ -62,7 +64,7 @@ pub fn load_board_with(
 }
 
 pub fn load_board(path: &Path, reporter: &mut Reporter) -> Result<Board, AltiumError> {
-    load_board_with(path, &designer_mapping(), true, reporter)
+    load_board_with(path, &designer_mapping(), true, &[], reporter)
 }
 
 fn check_file_header(path: &Path) -> bool {
@@ -84,9 +86,10 @@ pub fn load_board_for_job_with(
     log: &mut WxLog,
     mapping: &BTreeMap<AltiumPcbDir, &str>,
     has_reporter: bool,
+    schematics: &[PathBuf],
 ) -> Result<Board, String> {
     let mut reporter = Reporter::default();
-    let result = load_board_with(path, mapping, has_reporter, &mut reporter);
+    let result = load_board_with(path, mapping, has_reporter, schematics, &mut reporter);
     for (severity, message) in &reporter.messages {
         log.report(message, *severity);
     }
@@ -94,7 +97,11 @@ pub fn load_board_for_job_with(
 }
 
 pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
-    load_board_for_job_with(path, log, &designer_mapping(), true)
+    load_board_for_job_with(path, log, &designer_mapping(), true, &[])
+}
+
+pub fn load_board_in_project(path: &Path, schematics: &[PathBuf], log: &mut WxLog) -> Result<Board, String> {
+    load_board_for_job_with(path, log, &designer_mapping(), true, schematics)
 }
 
 pub fn can_read_library(path: &Path) -> bool {

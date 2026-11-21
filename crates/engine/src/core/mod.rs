@@ -99,7 +99,9 @@ mod route_steps;
 pub mod pcb_transform;
 pub mod project;
 mod project_import;
+mod project_import_board;
 mod project_import_geda;
+mod project_import_libs;
 mod project_import_sch;
 mod project_pcm;
 pub mod queries;
@@ -155,6 +157,8 @@ pub mod symbol_edit;
 pub mod sync;
 pub mod variants;
 mod vcs;
+#[cfg(test)]
+mod project_import_altium_tests;
 #[cfg(test)]
 mod pcb_connectivity_tests;
 #[cfg(test)]

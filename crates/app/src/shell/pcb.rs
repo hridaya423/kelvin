@@ -27,7 +27,6 @@ use super::sheets::{box_of, join};
 use super::tools::engine_item;
 
 const MARKER_ZOOM_STEP: f64 = 0.05;
-const CROSS_SIZE: i32 = 200_000;
 pub(super) const MARKER_SHAPE: [(i32, i32); 9] = [(0, 0), (8, 1), (4, 3), (13, 8), (9, 9), (8, 13), (3, 4), (1, 8), (0, 0)];
 const MARKER_SCALE_NM: f64 = 162_500.0;
 const MARKER_LAYERS: [i32; 3] = [LAYER_MARKER_SHADOWS, LAYER_DRC_WARNING, LAYER_DRC_ERROR];
@@ -192,6 +191,7 @@ impl Pcb {
         self.ratsnest_shapes = lines.into_iter().map(|[a, b]| scene.insert(self.ratsnest, &Shape::Hairline { a: side(a), b: side(b) })).collect();
     }
 
+    #[cfg(test)]
     pub fn ratsnest_lines(&self) -> usize {
         self.ratsnest_shapes.len()
     }

@@ -90,7 +90,9 @@ mod sch_edit_text_tests;
 mod layer_switch_tests;
 #[cfg(test)]
 mod layer_presets_tests;
+#[cfg(test)]
 mod net_highlight_tests;
+#[cfg(test)]
 mod net_inspector_tests;
 #[cfg(test)]
 mod net_navigator_tests;
@@ -648,11 +650,20 @@ impl State {
         if self.ui.view != View::Schematic || self.ghost() {
             return false;
         }
-        let Some(sheets) = self.sheets.as_ref() else { return false };
+        let now = self.ui.now;
         let zoom = self.canvases[SHEET].points_per_nm;
-        let stale = sheets.zoom <= 0.0 || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
+        let Some(sheets) = self.sheets.as_mut() else { return false };
+        if (zoom / sheets.zoom_seen).ln().abs() > 1e-9 {
+            sheets.zoom_seen = zoom;
+            sheets.zoom_moved_at = now;
+        }
+        let first = sheets.zoom <= 0.0;
+        let stale = first || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
         if !stale || !self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).is_some_and(|schematic| sheets.zoom_dependent(schematic)) {
             return false;
+        }
+        if !first && now - sheets.zoom_moved_at < sheets::ZOOM_SETTLE {
+            return true;
         }
         self.rebuild_sheet();
         true

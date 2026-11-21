@@ -209,6 +209,18 @@ pub fn progress_failed(s: &mut State) {
     s.pcm_apply();
 }
 
+pub fn progress_download(s: &mut State) {
+    opened(s, "scene-progress-download", true);
+    let pcm = s.pcm.as_mut().expect("open");
+    pcm.progress = Some(super::Progress {
+        steps: vec![("Update Fancy Footprints".to_owned(), super::Step::Done), ("Install Connector Pack".to_owned(), super::Step::Running), ("Install BOM Helper".to_owned(), super::Step::Waiting)],
+        reports: vec![kelvin_engine::project::archiver::Report::Info("Downloading package url: 'https://packages.example.org/connectors-0.9.2.zip'".to_owned())],
+        finished: false,
+        downloaded: 1_834_000,
+        download_total: 4_562_000,
+    });
+}
+
 pub fn repositories(s: &mut State) {
     opened(s, "scene-repositories", false);
     s.pcm_manage_open();

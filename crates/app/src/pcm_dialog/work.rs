@@ -16,6 +16,8 @@ use super::{Kind, Pcm, Pending, Row, Step};
 use crate::shell::State;
 
 const DOWNLOAD_LIMIT: u64 = 1 << 30;
+const MIN_SHOWN_DOWNLOAD: u64 = 1024;
+const REPORT_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
 
 #[derive(Clone, Debug)]
 pub struct Setup {
@@ -55,6 +57,7 @@ pub enum Job {
 pub enum Message {
     Loaded { repository: String, result: Result<Vec<Row>, String>, reports: Vec<Report>, icons: BTreeMap<String, Vec<u8>> },
     Step { index: usize, step: Step, reports: Vec<Report> },
+    Bytes { downloaded: u64, total: u64 },
     Applied { installed: Vec<Row>, icons: BTreeMap<String, Vec<u8>> },
     Fetched { url: String, result: Result<String, String> },
 }
@@ -111,7 +114,21 @@ fn apply(setup: &Setup, queue: &[Pending], tx: &Sender<Message>) {
             Kind::Install | Kind::Update => {
                 let ready = cached.contains(&action.repository_id) || manager.cache_repository(&action.repository_id).map(|_| cached.push(action.repository_id.clone())).map_err(|e| e.to_string()).is_ok();
                 if ready {
-                    manager.download_and_install(&action.repository_id, &action.package.identifier, &action.version, action.kind == Kind::Update).map_err(|e| e.to_string())
+                    let mut latest = (0u64, 0u64);
+                    let mut last_sent = std::time::Instant::now();
+                    let outcome = manager
+                        .download_and_install_with_progress(&action.repository_id, &action.package.identifier, &action.version, action.kind == Kind::Update, &mut |done, total| {
+                            latest = (done, total.unwrap_or(0));
+                            if latest.1 > MIN_SHOWN_DOWNLOAD && last_sent.elapsed() >= REPORT_EVERY {
+                                last_sent = std::time::Instant::now();
+                                let _ = tx.send(Message::Bytes { downloaded: done, total: latest.1 });
+                            }
+                        })
+                        .map_err(|e| e.to_string());
+                    if latest.1 > MIN_SHOWN_DOWNLOAD {
+                        let _ = tx.send(Message::Bytes { downloaded: latest.1, total: latest.1 });
+                    }
+                    outcome
                 } else {
                     Err(format!("Unable to read the repository '{}'.", action.repository_name))
                 }
@@ -220,8 +237,18 @@ pub fn drain(s: &mut State) -> bool {
                     }
                 }
             }
+            Message::Bytes { downloaded, total } => {
+                if let Some(progress) = pcm.progress.as_mut() {
+                    progress.download_total = total;
+                    progress.downloaded = downloaded.min(total);
+                }
+            }
             Message::Step { index, step, reports } => {
                 if let Some(progress) = pcm.progress.as_mut() {
+                    if step == Step::Running {
+                        progress.downloaded = 0;
+                        progress.download_total = 0;
+                    }
                     if let Some(entry) = progress.steps.get_mut(index) {
                         entry.1 = step;
                     }

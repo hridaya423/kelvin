@@ -116,6 +116,8 @@ pub struct Progress {
     pub steps: Vec<(String, Step)>,
     pub reports: Vec<Report>,
     pub finished: bool,
+    pub downloaded: u64,
+    pub download_total: u64,
 }
 
 pub struct Pcm {
@@ -429,7 +431,7 @@ impl State {
             return;
         }
         let queue = pcm.pending.clone();
-        pcm.progress = Some(Progress { steps: queue.iter().map(|p| (format!("{} {}", p.kind.label(), p.package.name), Step::Waiting)).collect(), reports: Vec::new(), finished: false });
+        pcm.progress = Some(Progress { steps: queue.iter().map(|p| (format!("{} {}", p.kind.label(), p.package.name), Step::Waiting)).collect(), reports: Vec::new(), finished: false, downloaded: 0, download_total: 0 });
         work::spawn(pcm, work::Job::Apply(queue));
         self.pcm_drain();
     }
@@ -455,7 +457,7 @@ impl State {
         if pcm.progress.is_some() {
             return;
         }
-        pcm.progress = Some(Progress { steps: vec![(format!("Install {}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()), Step::Waiting)], reports: Vec::new(), finished: false });
+        pcm.progress = Some(Progress { steps: vec![(format!("Install {}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()), Step::Waiting)], reports: Vec::new(), finished: false, downloaded: 0, download_total: 0 });
         work::spawn(pcm, work::Job::InstallFile(path));
         self.pcm_drain();
     }

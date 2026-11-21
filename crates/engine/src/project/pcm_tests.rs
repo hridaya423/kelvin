@@ -305,6 +305,23 @@ fn search_ranks_and_versions_follow_kicad() {
 }
 
 #[test]
+fn a_download_reports_the_bytes_that_arrived_and_the_total_from_the_length_header() {
+    let directory = scratch("progress-serve");
+    std::fs::write(directory.join("big.bin"), vec![7u8; 300_000]).unwrap();
+    let (base, _) = serve(directory.clone());
+    let mut calls: Vec<(u64, Option<u64>)> = Vec::new();
+    let body = super::pcm::download_with_progress(&format!("{base}/big.bin"), 1 << 20, &mut |done, total| calls.push((done, total))).unwrap();
+    assert_eq!(body.len(), 300_000);
+    assert!(calls.len() >= 2 && calls.windows(2).all(|pair| pair[0].0 <= pair[1].0), "{calls:?}");
+    assert_eq!(calls.last(), Some(&(300_000, Some(300_000))));
+    let file = format!("file:///{}", directory.join("big.bin").to_string_lossy().replace('\\', "/").trim_start_matches('/'));
+    calls.clear();
+    super::pcm::download_with_progress(&file, 1 << 20, &mut |done, total| calls.push((done, total))).unwrap();
+    assert_eq!(calls, [(300_000, Some(300_000))]);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn a_repository_on_a_local_http_server_caches_installs_and_reports_a_missing_file() {
     let listener_dir = scratch("http-serve");
     let (base, served) = serve(listener_dir.clone());

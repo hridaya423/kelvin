@@ -1,6 +1,6 @@
 use kelvin_engine::geom::V2;
 
-use crate::encode::{GpuPrim, GpuTri, KIND_ARC, KIND_DISC, KIND_EDGE, KIND_RECT, KIND_SEGMENT};
+use crate::encode::{GpuPrim, GpuTri, KIND_ARC, KIND_CROSS, KIND_DISC, KIND_EDGE, KIND_RECT, KIND_SEGMENT};
 
 fn point(p: [i32; 2]) -> [f64; 2] {
     [f64::from(p[0]), f64::from(p[1])]
@@ -42,6 +42,7 @@ pub(crate) fn prim_hit(prim: &GpuPrim, at: V2, slop: f64) -> bool {
             let local = [dx * cos + dy * sin, -dx * sin + dy * cos];
             local[0].abs() <= f64::from(prim.p1[0]) + slop && local[1].abs() <= f64::from(prim.p1[1]) + slop
         }
+        KIND_CROSS => (p[0] - f64::from(prim.p0[0])).hypot(p[1] - f64::from(prim.p0[1])) <= slop,
         _ => false,
     }
 }
@@ -65,6 +66,7 @@ pub(crate) fn prim_bounds(prim: &GpuPrim) -> (V2, V2) {
     match prim.kind & 0xFF {
         KIND_SEGMENT => grow(prim.p0, prim.p1, prim.i0 / 2),
         KIND_DISC => grow(prim.p0, prim.p0, prim.i0),
+        KIND_CROSS => grow(prim.p0, prim.p0, 0),
         KIND_ARC => grow(prim.p2, prim.p2, prim.i1 + prim.i0 / 2),
         KIND_RECT => {
             let (cos, sin) = (f64::from(prim.f0).abs(), f64::from(prim.f1).abs());
@@ -106,6 +108,7 @@ pub(crate) fn prim_distance(prim: &GpuPrim, at: V2) -> f64 {
             let outside = [(local[0].abs() - f64::from(prim.p1[0])).max(0.0), (local[1].abs() - f64::from(prim.p1[1])).max(0.0)];
             outside[0].hypot(outside[1])
         }
+        KIND_CROSS => (p[0] - f64::from(prim.p0[0])).hypot(p[1] - f64::from(prim.p0[1])),
         _ => f64::INFINITY,
     }
 }

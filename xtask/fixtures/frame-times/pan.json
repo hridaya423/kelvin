@@ -1,0 +1,5 @@
+[
+  {"t": 0.5, "type": "drag", "x": 720, "y": 450, "dx": -300, "dy": -160, "dur": 0.5, "button": "middle"},
+  {"t": 1.4, "type": "drag", "x": 720, "y": 450, "dx": 260, "dy": 140, "dur": 0.5, "button": "middle"},
+  {"t": 2.4, "type": "move", "x": 720, "y": 450}
+]

@@ -50,6 +50,7 @@ use super::keymap::Action;
 use super::{BOARD, FOOTPRINT, State, View};
 
 pub use board::{BoardEditor, description, engine_item};
+pub use draw::set_angle_snap_mode;
 pub use sheet_draw::Kind as SheetDrawKind;
 pub use symbol_draw::Kind as SymbolDrawKind;
 pub use filter::Row;

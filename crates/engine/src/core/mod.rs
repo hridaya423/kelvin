@@ -88,7 +88,6 @@ mod pcb_track;
 mod pcb_point;
 mod pcb_table_create;
 mod pcb_table_cells;
-mod pcb_table_cells_tests;
 mod pcb_table_edit;
 mod pcb_zone_create;
 mod pcb_zone_derived;
@@ -221,6 +220,8 @@ mod pcb_footprint_models_tests;
 mod pcb_image_tests;
 #[cfg(test)]
 mod pcb_import_graphics_tests;
+#[cfg(test)]
+mod pcb_table_cells_tests;
 #[cfg(test)]
 mod pcb_table_edit_tests;
 #[cfg(test)]

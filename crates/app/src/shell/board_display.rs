@@ -162,6 +162,27 @@ impl State {
         self.apply_board_display();
     }
 
+    pub fn angle_snap_mode(&self) -> i32 {
+        if self.ui.view == View::Footprint { self.ui.footprint_editor.editing_fp_angle_snap_mode } else { self.ui.pcbnew.editing_pcb_angle_snap_mode }
+    }
+
+    pub fn change_angle_snap_mode(&mut self, action: Action) {
+        let mode = match action {
+            Action::BoardLineModeFree => 0,
+            Action::BoardLineMode45 => 1,
+            Action::BoardLineMode90 => 2,
+            _ => (self.angle_snap_mode() + 1) % 3,
+        };
+        if self.ui.view == View::Footprint {
+            self.ui.footprint_editor.editing_fp_angle_snap_mode = mode;
+            save_app_settings(new_footprint_editor_settings, &self.ui.footprint_editor);
+        } else {
+            self.ui.pcbnew.editing_pcb_angle_snap_mode = mode;
+            save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
+        }
+        super::tools::set_angle_snap_mode(self, mode);
+    }
+
     pub fn board_display_checked(&self, action: Action) -> Option<bool> {
         let p = &self.ui.pcbnew;
         let f = &self.ui.footprint_editor;
@@ -178,6 +199,9 @@ impl State {
                     p.pcb_display_pad_numbers
                 }
             }
+            Action::BoardLineModeFree => self.angle_snap_mode() == 0,
+            Action::BoardLineMode45 => self.angle_snap_mode() == 1,
+            Action::BoardLineMode90 => self.angle_snap_mode() == 2,
             Action::SketchVias => !p.pcb_display_via_fill,
             Action::SketchTracks => !p.pcb_display_track_fill,
             Action::ZoneFilled => zone == ZoneDisplayMode::ShowFilled,

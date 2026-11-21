@@ -70,6 +70,8 @@ mod footprint_properties_tests;
 #[cfg(test)]
 mod route_drag_tests;
 #[cfg(test)]
+mod footprint_chooser_tests;
+#[cfg(test)]
 mod route_autoroute_tests;
 mod design_blocks;
 mod board_strip;
@@ -2067,6 +2069,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
     ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
+    ("place-footprint-chooser-browse", |s| tools::footprint_place_scene(s, "browse")),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
     ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),

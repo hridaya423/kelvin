@@ -67,6 +67,10 @@ pub fn status(s: &State) -> String {
 pub fn scene(s: &mut State, state: &str) {
     s.ui.view = View::Board;
     start(s);
+    if state == "browse" {
+        super::super::chooser::browse_scene(s, "Resistor_SMD");
+        return;
+    }
     if let Some(chooser) = s.chooser.as_mut() {
         chooser.filter = TextEdit::new("r_0603");
     }

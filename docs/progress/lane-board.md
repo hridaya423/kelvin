@@ -94,6 +94,14 @@ Written 2026-11-21 for the order of 11:16 (item 4). I do not close these rows my
 
 ## Reports
 
+Report, 2026-11-21 16:10 (closing order: the 3D preview tab of the footprint chooser), tagged `ok/board` after the gates below.
+
+- Footprint chooser (`12-programs.md`): the preview pane has the tabs `Footprint` and `3D`. The 3D tab builds the library footprint with its models on a board of its own (a thread, `viewer3d/preview.rs`, the same `build` as the 3D view), draws it through a second slot of `Viewer3dGpu` (`PREVIEW_MARK`), follows the list cursor, turns with the left button and zooms with the wheel. Sized [L] as in the earlier report; the cost was the second slot and the thread, not the chooser. Row marked READY FOR CONFIRMATION (rule 14, size L) with its gate.
+- Tests: `the_3d_tab_builds_the_footprint_with_its_model_on_a_board_of_its_own_and_follows_the_cursor`, `a_board_of_one_library_footprint_builds_a_scene_with_its_model`. Scene `place-footprint-chooser-3d`, judged by eye: `D:/kelvin/snaps/board/place-footprint-chooser-3d.png`. Two framing values were wrong before the last render (too close; then the zoom went the wrong way); the file is the last render.
+- Not checked by eye: the drag and the wheel of the pane. The build of a footprint takes 1.2 s in the debug build (model load included).
+- Gates, debug: `cargo test -p kelvin-app` 434 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files; `cargo xtask parity 2026-11-21` validates the ledger. The check of rule 29 does not exist in my branch yet (it arrives with the merge of `dev` at the next slice start); I started no KiCad program in this slice.
+- Open, written in rows: the courtyard query cache (`06-drc.md`, `DRC engine: Interactive courtyard clearance`); the empty router reason in `board.autoroute_selected`.
+
 Report, 2026-11-21 15:40 (closing order: the pick lists of Footprint Properties), tagged `ok/board` after the gates below.
 
 - Footprint Properties (footprint editor), item 1 of its remainder, done: the layer cell of the Fields table is a read-only list of all layers (F.Cu, the inner copper layers, the technical layers, User.1 to User.45) with the layer colour, opens on the layer of the field, takes the arrow keys, Enter and Escape; the orientation cell is a text box with a list of 0°, 90°, -90° and 180° (a typed angle still works, as in `GRID_CELL_COMBOBOX`). New file `fp_fields/pick.rs`. The custom layers and the private layers of the dialog are check lists, not text: the custom list holds User.1 to User.45, the private list holds Dwgs.User, Cmts.User, Eco1.User, Eco2.User and User.1 to User.45 (the technical, copper, Edge.Cuts and Margin layers are not offered, as `forbidden_private_layers` of the engine). The dialog framework got `Form::set_ticks`, `ticks` and `tick`; the check list field in a dialog row now keeps to its column (it overflowed the dialog on the right before).

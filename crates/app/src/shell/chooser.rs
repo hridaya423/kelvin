@@ -37,6 +37,7 @@ pub struct Chooser {
     pub footprint: String,
     pub drawn: bool,
     pub footprints: bool,
+    pub tab3d: bool,
     pub expanded: Vec<String>,
 }
 
@@ -54,7 +55,7 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, expanded: Vec::new() }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, tab3d: false, expanded: Vec::new() }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
@@ -255,6 +256,10 @@ fn refresh_preview(s: &mut State) {
         return;
     }
     if chooser.footprints {
+        if chooser.tab3d && let Some(lib_id) = &lib_id {
+            let lib_id = lib_id.clone();
+            s.start_footprint_3d(&lib_id);
+        }
         let loaded = lib_id.zip(s.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().footprint(&lib_id).ok());
         let shown = loaded.and_then(|footprint| footprint_preview(&footprint, (PREVIEW_W as u32, PREVIEW_H as u32)));
         let drawn = shown.is_some();
@@ -359,9 +364,43 @@ fn rows(s: &State, chooser: &Chooser) -> El {
     col().key("chooser-rows").gap(2.0).children(list)
 }
 
+fn tab(key: &'static str, label: &'static str, on: bool, three: bool, c: &crate::theme::Colors) -> El {
+    row().key(key)
+        .h(24.0)
+        .px(10.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if on { c.active } else { rune::Color::TRANSPARENT })
+        .border(0.5, if on { c.edge } else { c.rule })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("tab")
+        .checked(on)
+        .on_press(move |s: &mut State| show_3d(s, three))
+        .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
+}
+
+pub fn show_3d(s: &mut State, on: bool) {
+    if let Some(chooser) = s.chooser.as_mut() {
+        chooser.tab3d = on;
+    }
+    refresh_preview(s);
+}
+
 fn preview(s: &State, chooser: &Chooser) -> El {
     let c = &s.theme.c;
     let hit = chooser.hit();
+    let preview3d = &s.viewer3d.preview;
+    let shows_model = chooser.footprints && chooser.tab3d && preview3d.built.is_some() && hit.is_some_and(|hit| hit.lib_id == preview3d.lib_id);
+    let note = (chooser.footprints && chooser.tab3d && !shows_model).then(|| {
+        let words = match (&preview3d.failed, preview3d.building()) {
+            (Some(message), _) => message.clone(),
+            (None, true) => "Building the 3D view".to_owned(),
+            (None, false) => "Choose a footprint to see it in 3D".to_owned(),
+        };
+        text(words).font(ty::LABEL).color(c.ink_muted).wrap()
+    });
     let well = el()
         .key("chooser-preview")
         .w(PREVIEW_W)
@@ -369,7 +408,9 @@ fn preview(s: &State, chooser: &Chooser) -> El {
         .radius(radius::ROW)
         .fill(c.well)
         .clip_rounded(radius::ROW)
-        .children(chooser.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()));
+        .center()
+        .children(if chooser.tab3d && chooser.footprints { shows_model.then(|| super::viewer3d::preview::slot()) } else { chooser.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()) })
+        .children(note);
     let pins = hit.map(|hit| if hit.pins == 0 { String::new() } else { format!(" · {} {}", hit.pins, if hit.pins == 1 { "pin" } else { "pins" }) }).unwrap_or_default();
     let line = |label: &'static str, value: String| {
         col()
@@ -377,7 +418,10 @@ fn preview(s: &State, chooser: &Chooser) -> El {
             .child(text(label).font(ty::LABEL).color(c.ink_muted))
             .child(text(value).font(ty::LABEL).color(c.ink).wrap())
     };
-    let mut details = col().key("chooser-detail").gap(8.0).w(PREVIEW_W).child(well);
+    let tabs = chooser.footprints.then(|| {
+        row().gap(6.0).child(tab("chooser-tab-2d", "Footprint", !chooser.tab3d, false, c)).child(tab("chooser-tab-3d", "3D", chooser.tab3d, true, c))
+    });
+    let mut details = col().key("chooser-detail").gap(8.0).w(PREVIEW_W).children(tabs).child(well);
     if let Some(hit) = hit {
         details = details.child(col().gap(1.0).child(text(hit.name.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap()).child(text(format!("{}{pins}", hit.lib_id)).font(ty::LABEL).color(c.ink_muted).wrap()));
         if !hit.description.is_empty() {

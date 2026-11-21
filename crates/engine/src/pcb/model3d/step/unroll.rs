@@ -14,6 +14,8 @@ const U_UNITS: f64 = 1e6;
 const V_UNITS: f64 = 1e5;
 const AREA_AGREEMENT: f64 = 0.02;
 const COINCIDENT: f64 = 1e-9;
+const DOMAIN_U_CELLS: f64 = 8.0;
+const DOMAIN_V_CELLS: f64 = 48.0;
 const CLOSURE: f64 = 1e-3;
 
 type Uv = (f64, f64);
@@ -71,11 +73,29 @@ fn clip(polygon: &[Uv], edge: f64, keep_above: bool) -> Vec<Uv> {
     clipped
 }
 
+fn v_cells(strip: &[Uv], slab: f64) -> Vec<Vec<Uv>> {
+    let swapped: Vec<Uv> = strip.iter().map(|&(u, v)| (v, u)).collect();
+    let (low, high) = swapped.iter().fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p.0), high.max(p.0)));
+    (((low / slab).floor() as i64)..((high / slab).ceil() as i64))
+        .map(|index| {
+            let (start, end) = (index as f64 * slab, (index + 1) as f64 * slab);
+            clip(&clip(&swapped, start, true), end, false).into_iter().map(|(v, u)| (u, v)).collect::<Vec<Uv>>()
+        })
+        .filter(|cell| cell.len() >= 3)
+        .collect()
+}
+
 fn grid(parameter: Uv) -> V2 {
     V2::new((parameter.0 * U_UNITS).round() as i32, (parameter.1 * V_UNITS).round() as i32)
 }
 
-fn parameter_polygon(piece: &Compressed, tolerance: f64, limit: f64) -> Option<(Vec<Uv>, f64)> {
+struct Parameters {
+    polygon: Vec<Uv>,
+    u_slab: f64,
+    v_slab: Option<f64>,
+}
+
+fn parameter_polygon(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Parameters> {
     let face = &piece.faces[0];
     let surface = &face.surface;
     let period = surface.u_period().filter(|_| straight_in_v(surface))?;
@@ -85,7 +105,37 @@ fn parameter_polygon(piece: &Compressed, tolerance: f64, limit: f64) -> Option<(
     if points.len() < 3 {
         return None;
     }
-    Some((unwrapped(surface, &points, period, limit)?, period))
+    Some(Parameters { polygon: unwrapped(surface, &points, period, limit)?, u_slab: period / SLABS_PER_PERIOD, v_slab: None })
+}
+
+fn domain_polygon(piece: &Compressed, tolerance: f64) -> Option<Parameters> {
+    let face = &piece.faces[0];
+    let surface = &face.surface;
+    if !matches!(surface, Surface::BSplineSurface(_) | Surface::NurbsSurface(_)) {
+        return None;
+    }
+    let (Some(u_range), Some(v_range)) = surface.try_range_tuple() else { return None };
+    let [wire] = face.boundaries.as_slice() else { return None };
+    let mut points = boundary_points(piece, tolerance, wire)?;
+    points.dedup_by(|a, b| a.distance(*b) < COINCIDENT);
+    if points.len() < 3 {
+        return None;
+    }
+    let mut polygon: Vec<Uv> = Vec::with_capacity(points.len());
+    let mut hint = None;
+    for point in points {
+        let (u, v) = project(surface, point, hint)?;
+        hint = Some((u, v));
+        let corner = (u.clamp(u_range.0, u_range.1), v.clamp(v_range.0, v_range.1));
+        if polygon.last().is_none_or(|&last| last != corner) {
+            polygon.push(corner);
+        }
+    }
+    (polygon.len() >= 3).then_some(Parameters {
+        polygon,
+        u_slab: (u_range.1 - u_range.0) / DOMAIN_U_CELLS,
+        v_slab: Some((v_range.1 - v_range.0) / DOMAIN_V_CELLS),
+    })
 }
 
 fn u_span(polygon: &[Uv]) -> f64 {
@@ -94,27 +144,33 @@ fn u_span(polygon: &[Uv]) -> f64 {
 }
 
 pub fn winds_round(piece: &Compressed, tolerance: f64, limit: f64) -> bool {
-    parameter_polygon(piece, tolerance, limit).is_some_and(|(polygon, period)| u_span(&polygon) > period)
+    parameter_polygon(piece, tolerance, limit).is_some_and(|parameters| u_span(&parameters.polygon) > parameters.u_slab * SLABS_PER_PERIOD)
 }
 
 pub fn unroll(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Fill> {
     let face = &piece.faces[0];
     let surface = &face.surface;
-    let (polygon, period) = parameter_polygon(piece, tolerance, limit)?;
+    let Parameters { polygon, u_slab: slab, v_slab } = parameter_polygon(piece, tolerance, limit).or_else(|| domain_polygon(piece, tolerance))?;
     let area = signed_area(&polygon).abs();
-    let slab = period / SLABS_PER_PERIOD;
     let (low, high) = polygon.iter().fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p.0), high.max(p.0)));
     let side = if face.orientation { 1.0 } else { -1.0 };
     let mut positions: Vec<[f64; 3]> = Vec::new();
     let mut triangles: Vec<[usize; 3]> = Vec::new();
     let mut known: HashMap<V2, usize> = HashMap::new();
     let mut covered = 0.0;
+    let mut cells: Vec<Vec<Uv>> = Vec::new();
     for index in (low / slab).floor() as i64..(high / slab).ceil() as i64 {
         let (start, end) = (index as f64 * slab, (index + 1) as f64 * slab);
-        let piece_polygon = clip(&clip(&polygon, start, true), end, false);
-        if piece_polygon.len() < 3 {
+        let strip = clip(&clip(&polygon, start, true), end, false);
+        if strip.len() < 3 {
             continue;
         }
+        match v_slab {
+            None => cells.push(strip),
+            Some(v_slab) => cells.extend(v_cells(&strip, v_slab)),
+        }
+    }
+    for piece_polygon in cells {
         let corners: Vec<V2> = piece_polygon.iter().map(|&p| grid(p)).collect();
         let mut set = ShapePolySet::new();
         set.add_outline(&ShapeLineChain::from_points(&corners, true));

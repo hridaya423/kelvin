@@ -9,7 +9,9 @@ use crate::geom::vector2d::V2D;
 use crate::import_gfx::dxf::{DXF_IMPORT_UNIT_CHOICES, DxfImportUnits};
 use crate::import_gfx::{self, pcb::PcbImporter};
 use crate::kiid::Kiid;
+use crate::pcb::board::Board;
 use crate::pcb::fix_board_shape::connect_board_shapes;
+use crate::pcb::footprint_editor::holder_board;
 use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::drawing_bbox;
@@ -19,7 +21,8 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
-use super::pcb_draw::{checked_point, drawing_layer_of};
+use super::footprint_edit::{footprint_document, modify_footprint};
+use super::pcb_draw::{DOCUMENT, checked_point, drawing_layer_of};
 use super::pcb_item::{BoardItem, position};
 use super::CommandError;
 
@@ -43,6 +46,7 @@ pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
         ArgDef::new("group", ArgKind::Bool, "Put the items in one group.").default("true"),
         ArgDef::new("fix_discontinuities", ArgKind::Bool, "Trim and extend open shapes so that their ends meet.").default("true"),
         ArgDef::new("tolerance", ArgKind::Integer, "The distance in nanometres within which open shapes meet.").default("1000000"),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.placeImportedGraphics", "pcbnew.InteractiveDrawing.ddImportGraphics"],
     run: import_graphics,
@@ -57,6 +61,12 @@ pub struct Imported {
 
 pub fn import_preview(design: &Design, json: &serde_json::Value) -> Result<Imported, CommandError> {
     build(design, &Args::parse(IMPORT_GRAPHICS.args, json)?)
+}
+
+fn holder_of(design: &Design, args: &Args) -> Result<Option<Board>, CommandError> {
+    let Some(name) = args.opt_text("document") else { return Ok(None) };
+    let doc = footprint_document(design, name)?;
+    Ok(Some(holder_board(design.footprint(doc), None, &design.footprint_editor.settings)))
 }
 
 pub(super) struct Source {
@@ -90,6 +100,8 @@ pub(super) fn dxf_units(args: &Args) -> Result<DxfImportUnits, CommandError> {
 
 fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
     let layer = drawing_layer_of(design, args)?;
+    let holder = holder_of(design, args)?;
+    let board = holder.as_ref().unwrap_or_else(|| design.pcb());
     let scale = args.number("scale");
     if scale <= 0.0 {
         return Err(CommandError::argument("scale", "Import scale must be a positive number.".to_string()));
@@ -137,10 +149,10 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
     }
 
     let group = args.bool("group") && items.len() >= 2;
-    let anchor = top_left_position(design, &items, group);
+    let anchor = top_left_position(board, &items, group);
     let mut bounds = Box2I::default();
     for item in &items {
-        if let Some(bbox) = drawing_bbox(design.pcb(), None, item) {
+        if let Some(bbox) = drawing_bbox(board, None, item) {
             bounds.merge(&bbox);
         }
     }
@@ -161,18 +173,25 @@ fn import_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     }
 
     let members: Vec<Kiid> = items.iter().map(Drawing::uuid).collect();
+    let group = group.then(|| Group { name: String::new(), uuid: Kiid::random(), locked: false, lib_id: None, members });
+    if let Some(name) = args.opt_text("document") {
+        let doc = footprint_document(commit.design(), name)?;
+        return modify_footprint(commit, doc, |footprint| {
+            footprint.drawings.extend(items);
+            footprint.groups.extend(group);
+            Ok(())
+        });
+    }
     for item in items {
         commit.add(DocId::Board, Item::Board(BoardItem::Drawing(item)))?;
     }
-    if group {
-        let group = Group { name: String::new(), uuid: Kiid::random(), locked: false, lib_id: None, members };
+    if let Some(group) = group {
         commit.add(DocId::Board, Item::Board(BoardItem::Group(group)))?;
     }
     Ok(())
 }
 
-fn top_left_position(design: &Design, items: &[Drawing], group: bool) -> V2 {
-    let board = design.pcb();
+fn top_left_position(board: &Board, items: &[Drawing], group: bool) -> V2 {
     let mut candidates: Vec<V2> = Vec::new();
     if group {
         let mut bounds = Box2I::default();

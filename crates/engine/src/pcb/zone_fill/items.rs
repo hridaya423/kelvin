@@ -18,6 +18,7 @@ use super::super::layer::{PcbLayerId, B_CU, B_MASK, F_CU, F_MASK};
 use super::super::pad::{Pad, PadAttrib};
 use super::super::padstack::{DrillShape, PadShape, UnconnectedLayerMode};
 use super::super::shape::{EdaShape, ShapeType};
+use super::super::dimension_geom::dimension_to_polygon;
 use super::super::table::Table;
 use super::super::target::Target;
 use super::super::text_polygons::{text_to_poly_set, text_to_polygon};
@@ -92,7 +93,7 @@ impl Filler<'_, '_> {
         transform_hole_to_polygon(pad, holes, gap, self.max_error, ErrorLoc::Outside);
     }
 
-    pub(super) fn add_graphic_knockout(&self, item: ItemId, layer: PcbLayerId, gap: i32, ignore_line_width: bool, holes: &mut ShapePolySet) -> bool {
+    pub(super) fn add_graphic_knockout(&self, item: ItemId, layer: PcbLayerId, gap: i32, ignore_line_width: bool, holes: &mut ShapePolySet) {
         let board = self.board();
         let max_error = self.max_error;
         let footprint = item.parent_footprint().map(|f| &board.footprints[f]);
@@ -101,26 +102,30 @@ impl Filler<'_, '_> {
             ItemRef::PcbField(field) => &field.text,
             ItemRef::PcbShape(shape) => {
                 shape_to_polygon(&shape.base, holes, gap, max_error, ErrorLoc::Outside, ignore_line_width);
-                return true;
+                return;
             }
             ItemRef::PcbTextBox(text_box) => {
                 textbox_shape_to_polygon(text_box, holes, gap, max_error, ErrorLoc::Outside);
-                return true;
+                return;
             }
             ItemRef::PcbTable(table) => {
                 table_to_polygon(table, holes, gap, max_error, ErrorLoc::Outside);
-                return true;
+                return;
             }
             ItemRef::Target(target) => {
                 target_to_polygon(target, holes, gap, max_error, ErrorLoc::Outside, ignore_line_width);
-                return true;
+                return;
             }
             ItemRef::Barcode(barcode) => {
                 barcode.bounding_hull(&barcode.assemble(board, footprint), holes, layer, gap);
-                return true;
+                return;
             }
-            ItemRef::Dimension(_) => return false,
-            _ => return true,
+            ItemRef::Dimension(dimension) => {
+                dimension_to_polygon(board, footprint, dimension, holes, gap, max_error, ErrorLoc::Outside);
+                text_to_polygon(board, footprint, &dimension.text, holes, gap, max_error, ErrorLoc::Outside);
+                return;
+            }
+            _ => return,
         };
         if text.base.visible {
             if text.knockout {
@@ -129,7 +134,6 @@ impl Filler<'_, '_> {
                 text_to_polygon(board, footprint, text, holes, gap, self.max_error, ErrorLoc::Outside);
             }
         }
-        true
     }
 }
 
@@ -143,7 +147,7 @@ pub(in crate::pcb) fn shape_to_polygon(shape: &EdaShape, buffer: &mut ShapePolyS
     }
 }
 
-pub(in crate::pcb) fn table_to_polygon(table: &Table, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
+pub(crate) fn table_to_polygon(table: &Table, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
     let mut gap = clearance;
     if table.stroke_columns || table.stroke_rows {
         gap = gap.max(clearance + table.separators_stroke.width / 2);

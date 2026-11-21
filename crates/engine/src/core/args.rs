@@ -116,6 +116,10 @@ impl Args {
         self.values.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no argument `{name}` in the table")).1.as_ref()
     }
 
+    pub fn declares(&self, name: &str) -> bool {
+        self.values.iter().any(|(n, _)| *n == name)
+    }
+
     pub fn id(&self, name: &str) -> Kiid {
         match self.get(name) {
             Some(ArgValue::Id(id)) => *id,

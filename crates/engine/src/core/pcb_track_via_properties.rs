@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use crate::kiid::Kiid;
 use crate::pcb::padstack::UnconnectedLayerMode;
 use crate::pcb::track::BoardTrack;
+use crate::pcb::via_protection;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::{CommandDef, set_item_property};
@@ -33,9 +34,9 @@ pub(super) const SET_TRACK_VIA_PROPERTIES: CommandDef = CommandDef {
     description: "Sets the properties of selected tracks and vias in one step, as KiCad's Track & Via Properties dialog does on OK. \
                   An absent argument leaves the property unchanged. The track arguments apply to the tracks of the selection, the via \
                   arguments to the vias. The via arguments are applied in the order of the dialog: position, automatic net update, \
-                  diameter, backdrill, post-machining, type, start and end layer, annular rings, hole, teardrops, lock. The net is \
-                  set on the selected items only. Not ported: the per-layer padstack modes and the edit layer, the via protection \
-                  features, and the net change of the tracks that touch the selection.",
+                  diameter, backdrill, post-machining, type, start and end layer, annular rings, hole, teardrops, lock, protection. The net is \
+                  set on the selected items only. Not ported: the per-layer padstack modes and the edit layer, \
+                  and the net change of the tracks that touch the selection.",
     args: &[
         ArgDef::new("selection", ArgKind::Ids, "The tracks and vias to edit.").required(),
         ArgDef::new("net", ArgKind::Text, "The net name of the items. An empty name leaves them unconnected."),
@@ -70,6 +71,7 @@ pub(super) const SET_TRACK_VIA_PROPERTIES: CommandDef = CommandDef {
         ArgDef::new("bottom_post_machining_size", ArgKind::Integer, "Bottom post-machining size in nanometres."),
         ArgDef::new("bottom_post_machining_depth", ArgKind::Integer, "Bottom counterbore depth in nanometres."),
         ArgDef::new("bottom_post_machining_angle", ArgKind::Number, "Bottom countersink angle in degrees."),
+        ArgDef::new("protection", ArgKind::Text, "The IPC-4761 via protection preset.").values(&via_protection::KEYS),
         ArgDef::new("teardrops", ArgKind::Bool, "Via teardrops are on."),
         ArgDef::new("teardrop_allow_two_tracks", ArgKind::Bool, "Teardrops may span two track segments."),
         ArgDef::new("teardrop_max_length", ArgKind::Integer, "Teardrop maximum length in nanometres."),
@@ -160,6 +162,13 @@ fn set_via(commit: &mut Commit, id: Kiid, args: &Args) -> Result<(), CommandErro
     }
     if let Some(on) = args.opt_bool("teardrop_curved_edges") {
         set("Curved Teardrops", json!(on))?;
+    }
+    if let Some(preset) = args.opt_text("protection") {
+        commit.modify(DocId::Board, id, |slot| {
+            if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
+                via_protection::set_via_configuration(via, preset);
+            }
+        })?;
     }
     Ok(())
 }

@@ -144,7 +144,7 @@ pub(super) fn parse_footprint_text(text: &str) -> Result<Footprint, CommandError
     crate::pcb::parse_footprint(text).map_err(|error| CommandError::Text(error.to_string()))
 }
 
-fn footprint_document(design: &Design, name: &str) -> Result<DocId, CommandError> {
+pub(super) fn footprint_document(design: &Design, name: &str) -> Result<DocId, CommandError> {
     match design.document(name)? {
         doc @ DocId::Footprint(_) => Ok(doc),
         _ => Err(CommandError::Refused(format!("{name:?} is not a library footprint; footprint.edit opens one"))),
@@ -174,7 +174,7 @@ fn children_document(design: &Design, ids: &[Kiid]) -> Result<DocId, CommandErro
     doc.ok_or_else(|| CommandError::argument("ids", "no item is named".to_string()))
 }
 
-fn modify_footprint<R>(commit: &mut Commit, doc: DocId, change: impl FnOnce(&mut Footprint) -> Result<R, CommandError>) -> Result<R, CommandError> {
+pub(super) fn modify_footprint<R>(commit: &mut Commit, doc: DocId, change: impl FnOnce(&mut Footprint) -> Result<R, CommandError>) -> Result<R, CommandError> {
     let mut footprint = commit.design().footprint(doc).clone();
     let id = footprint.uuid;
     let result = change(&mut footprint)?;

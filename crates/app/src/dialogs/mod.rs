@@ -31,7 +31,7 @@ pub enum Picker {
     Sheets(&'static str),
     Groups(&'static str),
     Footprints(&'static str),
-    References(&'static str),
+    References,
     Generators(&'static str),
 }
 

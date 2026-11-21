@@ -24,7 +24,7 @@ const OPTION_H: f32 = 26.0;
 const ROW_H: f32 = 30.0;
 
 fn tree(p: &Preferences, c: &Colors) -> El {
-    let search = TextInput::new(&p.filter).width(None).label("Search settings").placeholder("Search settings").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("preferences-search");
+    let search = TextInput::new(&p.filter).width(None).label("Search settings").placeholder(" Search settings").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("preferences-search");
     let mut tree = col().w(TREE_W).px(8.0).py(8.0).gap(2.0).border_sides([0.0, 0.5, 0.0, 0.0], c.rule).child(row().pb(6.0).child(search.grow(1.0).min_w(0.0)));
     let mut group = "";
     for (index, page) in PAGES.iter().enumerate() {

@@ -13,7 +13,7 @@ static CONTROLS: [Control; 6] = [
     Control::new(ArgDef::new("netlist", ArgKind::Text, "The path of the netlist file.").required(), "Netlist file", "")
         .help("A netlist in the KiCad or the legacy format."),
     Control::new(ArgDef::new("match", ArgKind::Text, "How footprints match symbols.").values(&MATCHES).default("\"timestamp\""), "Match footprints by", "Options")
-        .choices(&["Unique IDs of symbols (timestamps)", "Reference designators"])
+        .choices(&["Symbol unique IDs", "Reference designators"])
         .help("A footprint keeps its symbol through the unique ID. Use the reference designator to link footprints that have no symbol link."),
     Control::new(ArgDef::new("replace_footprints", ArgKind::Bool, "").default("true"), "Replace footprints with those specified by symbols", "Options"),
     Control::new(ArgDef::new("delete_extra_footprints", ArgKind::Bool, "").default("false"), "Delete footprints with no symbols", "Options"),

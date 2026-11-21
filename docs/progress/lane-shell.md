@@ -6,6 +6,15 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 48 verdict
+
+- Merged `dev` 50c6f507 (one conflict in `DIALOGS`: dev still had `FIND`; the list has `IMPORT_NETLIST` and no `FIND`, 33 entries).
+- Get and Move Footprint: the `None` chip is gone. `Picker::References` takes no label, and a picker shows its none chip only when its label is not empty (`Field::has_picker`). Snapshot `D:/kelvin/snaps/r48/get-footprint.png`.
+- Preferences caret: my round 46 answer was "Rune default"; the orchestrator is right that the picture shows the caret on the first letter of the placeholder (`D:/kelvin/snaps/r48/prefs-before.png`). Rune draws the caret at the text origin and the placeholder from the same origin. The placeholder of my fields now starts with a space (Preferences search, the Find bar, the net filter of the layers panel), so the caret stands in front of the first letter (`D:/kelvin/snaps/r48/prefs-crop.png`). About 35 other fields in the app use `.placeholder(..)` and show the same fault; the cause is in Rune's paint code, so a fix there serves all.
+- New: Import Netlist dialog over `board.import_netlist` (menu File, Netlist...; Action `ImportNetlist`). Judged `D:/kelvin/snaps/r48/import-netlist.png`. Parity row partial.
+- State: the Find memory of the board (`hit`, `text`) is one boxed field (`Find.pcb`), State stays under the limit.
+- Gates: `cargo te` 1,745; `cargo test -p kelvin-app` 254; `cargo ti` all passed; `cargo xtask comments` 0.
+
 ### 2026-11-21 round 47 verdict
 
 - Merged `dev` 8a0b04b6 (no conflict).

@@ -162,6 +162,14 @@ pub fn progress(s: &mut State) {
     s.pcm_select_package("org.example.fancy");
     s.pcm_select_version("1.1.0");
     s.pcm_run_action(false);
+    s.pcm_apply();
+}
+
+pub fn progress_failed(s: &mut State) {
+    opened(s, "scene-progress-failed", true);
+    s.pcm_select_package("org.example.fancy");
+    s.pcm_select_version("1.1.0");
+    s.pcm_run_action(false);
     s.pcm_category(Category::Plugins);
     s.pcm_select_package("org.example.bom");
     s.pcm_run_action(false);

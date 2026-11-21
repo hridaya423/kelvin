@@ -89,7 +89,7 @@ fn package_row(p: &Pcm, c: &Colors, row_data: &Row, index: usize) -> El {
     let id = row_data.package.identifier.clone();
     let state = p.state_of(row_data);
     let label = state_label(state);
-    let version = if row_data.current.is_empty() { row_data.package.versions.first().map(|v| v.version.clone()).unwrap_or_default() } else { row_data.current.clone() };
+    let version = p.preferred_version(row_data).unwrap_or_default();
     let warn = matches!(state, PackageState::UpdateAvailable | PackageState::PendingInstall | PackageState::PendingUninstall | PackageState::PendingUpdate);
     col().key(format!("pcm-package-{index}"))
         .h(PACKAGE_H)
@@ -264,6 +264,12 @@ fn toolbar(p: &Pcm, c: &Colors, layer: &mut Vec<El>) -> El {
     let refresh = Button::new("Refresh").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(p.repositories.is_empty() || p.loading).on_press(|s: &mut State| s.pcm_load(true)).build(&p.kit).key("pcm-refresh");
     let manage = Button::new("Manage...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.pcm_manage_open()).build(&p.kit).key("pcm-manage");
     let from_file = Button::new("Install from File...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(|s: &mut State, tx| s.pcm_choose_archive(tx)).build(&p.kit).key("pcm-from-file");
+    let directory = Button::new("Open Package Directory").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| {
+        if let Some(p) = s.pcm.as_mut() {
+            let path = p.setup.third_party.clone();
+            p.status = if path.is_dir() { crate::project_manager::files::launch(&path); None } else { Some((format!("Package directory '{}' does not exist.", path.display()), true)) };
+        }
+    }).build(&p.kit).key("pcm-open-directory");
     let filter = TextInput::new(&p.filter)
         .width(Some(220.0))
         .label("Filter")
@@ -274,7 +280,7 @@ fn toolbar(p: &Pcm, c: &Colors, layer: &mut Vec<El>) -> El {
         .on_change(|s: &mut State, _| s.pcm_filter_changed())
         .build(&p.kit)
         .key("pcm-filter");
-    row().h(TOOLBAR_H).px(16.0).gap(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(repository).child(refresh).child(manage).child(from_file).child(spacer()).child(filter)
+    row().h(TOOLBAR_H).px(16.0).gap(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(repository).child(refresh).child(manage).child(from_file).child(directory).child(spacer()).child(filter)
 }
 
 fn footer(p: &Pcm, c: &Colors) -> El {
@@ -321,7 +327,7 @@ fn progress(p: &Pcm, c: &Colors) -> Option<El> {
         };
         steps = steps.child(row().h(ROW_H).gap(8.0).items_center().child(text(name.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).truncate()).child(text(mark).font(ty::LABEL).color(ink)));
     }
-    let bar = el().h(4.0).mx(20.0).radius(2.0).fill(c.ink.alpha(0.1)).child(el().key("pcm-progress-fill").pin(Some(0.0), Some(0.0), None, Some(0.0)).w(400.0 * fraction).radius(2.0).fill(c.accent).motion(motion::FAST));
+    let bar = el().h(4.0).mx(20.0).radius(2.0).fill(c.ink.alpha(0.1)).child(el().key("pcm-progress-fill").pin(Some(0.0), Some(0.0), None, Some(0.0)).w(420.0 * fraction).radius(2.0).fill(c.accent).motion(motion::FAST));
     let reports = col().key("pcm-reports").max_h(160.0).scroll(ScrollSpec { stick_bottom: true }).px(20.0).py(8.0).gap(2.0).children(progress.reports.iter().map(|report| match report {
         kelvin_engine::project::archiver::Report::Info(message) => text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap(),
         kelvin_engine::project::archiver::Report::Error(message) => text(message.clone()).font(ty::LABEL).color(c.error).wrap(),

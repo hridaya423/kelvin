@@ -161,6 +161,8 @@ impl Pcm {
             rows = ranked.into_iter().map(|(.., row)| row).collect();
         }
         rows.retain(|row| !row.package.versions.is_empty());
+        let mut seen = std::collections::HashSet::new();
+        rows.retain(|row| seen.insert(row.package.identifier.as_str()));
         rows
     }
 

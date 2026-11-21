@@ -68,6 +68,16 @@ Engine operations (`crates/engine/src/core/project.rs`, table `PROJECT_OPS`, run
 
 Decisions: downloads read `file://` URLs and paths only; `http(s)` reports an error until a network client is chosen (a new dependency). The JSON schema validation of `pcm.v1/v2.schema.json` is not ported (it needs a schema validator); malformed files fail at parse instead. Library auto-add (`pcm.lib_auto_add`) after a library install is not ported yet.
 
+### Plugin and Content Manager (lane output, 2026-11-21)
+
+- Scope `project-manager` moved to lane output as scope 10 on 2026-11-21 08:29. Rows worked first: Plugin and Content Manager (`dialog_pcm`), Applying Package Changes, Manage Repositories, Packages view, Package, the action `kicad.Control.pluginContentManager`, the program row of the PCM.
+- Engine: `project/pcm.rs` and `pcm_data.rs` (earlier stream) plus http and https downloads over `http_lib/transport.rs` (`get_bytes`); test on a local server in `project/pcm_tests.rs`.
+- App: `crates/app/src/pcm_dialog/` (`mod.rs` state and actions, `work.rs` worker thread and messages, `manage.rs` repositories, `view.rs`, `scenes.rs` fixture repository and scenes, `tests.rs`). Action `Action::PluginContentManager` (Tools, manager scope, Ctrl+M) and a row in the manager side list (glyph `PACKAGE`).
+- Behaviour: repository choice (last choice kept in `pcm_last_selected_repo_id`), the five categories plus Installed and Pending with counts, filter (KiCad's ranking, three letters or more), details, versions table (compatible versions; Show all versions), Install, Update, Uninstall, Update All, Pin, Download with a SHA-256 check that keeps no file on a mismatch, Install from File..., Open Package Directory, Discard and Apply Pending Changes, the progress dialog (one step per package, the report log, Close when finished), Manage Repositories (add by url with the name from the fetched file, Add Default Repository, remove, move, save), a question before the dialog closes with pending changes. An incompatible version needs a second press of the action, as KiCad asks yes or no.
+- Tests (`cargo test -p kelvin-app pcm_dialog`, 7, a local http server, no outside contact): categories and filter, install through the progress dialog, update all and uninstall, incompatible version and close question, download hash check, install from file, repository list.
+- Snapshots judged by eye (`D:/kelvin/snaps/output/`): `pcm-1x.png`, `pcm-details-1x.png`, `pcm-pending-1x.png`, `pcm-progress-1x.png`, `pcm-progress-failed-1x.png`, `pcm-repositories-1x.png`. Faults found and corrected: the list showed the newest incompatible version instead of the preferred one; the Pending category listed an updated package twice; the progress bar track was wider than its fill base (400 against 420 pixels). `design-slop` audit: no gradients, no decoration; every colour is a theme token.
+- Open: no byte progress of a download, no package icons, no library table entry after an install (`pcm_lib_auto_add`, `pcm_lib_auto_remove`, `pcm_lib_prefix`), no JSON schema check of repository and package files, no start-up update notice, no run against the real KiCad repository.
+
 ## Gates
 
 Slice 1 on the merged head `74fcc64` (dev-next merged at `74fcc64`):

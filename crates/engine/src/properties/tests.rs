@@ -273,3 +273,26 @@ fn the_property_tables_hold_every_function_of_the_board_item_dialogs_and_each_is
         }
     }
 }
+
+#[test]
+fn a_spoke_template_segment_takes_the_spoke_width_of_the_entered_pad() {
+    use crate::pcb::shape::{Shape, ShapeType};
+
+    let entered = Cx { pad_edit_mode: true, entered_pad_spoke_width: Some(300_000), ..Cx::default() };
+    let mut segment = Shape::new(ShapeType::Segment);
+    set(&entered, &mut ItemMut::PcbShape(&mut segment), "Thermal Spoke Template", Value::Bool(true)).unwrap();
+    assert_eq!(segment.base.stroke.width, 300_000);
+
+    let without_override = Cx { pad_edit_mode: true, ..Cx::default() };
+    let mut other = Shape::new(ShapeType::Segment);
+    set(&without_override, &mut ItemMut::PcbShape(&mut other), "Thermal Spoke Template", Value::Bool(true)).unwrap();
+    assert_eq!(other.base.stroke.width, 500_000);
+
+    let mut rectangle = Shape::new(ShapeType::Rectangle);
+    set(&entered, &mut ItemMut::PcbShape(&mut rectangle), "Number Box", Value::Bool(true)).unwrap();
+    assert_eq!(rectangle.base.stroke.width, 1);
+    assert!(rectangle.base.proxy_item);
+
+    let outside = Cx::default();
+    assert_eq!(set(&outside, &mut ItemMut::PcbShape(&mut rectangle), "Number Box", Value::Bool(false)), Err(PropError::NotAvailable));
+}

@@ -96,7 +96,7 @@ fn position_relative(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
             moved.push(promoted);
         }
     }
-    refuse_locked(commit, &moved, "moves")?;
+    refuse_locked(commit, &moved)?;
     if translation == V2::default() {
         return Ok(());
     }

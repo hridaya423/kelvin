@@ -270,7 +270,7 @@ fn selection(commit: &Commit, ids: &[Kiid]) -> Result<(Vec<Line>, Vec<Kiid>), Co
         }
     }
     let ids: Vec<Kiid> = selected.iter().map(|(id, _)| *id).collect();
-    refuse_locked(commit, &ids, "modifies")?;
+    refuse_locked(commit, &ids)?;
     let (mut lines, mut edges, mut removed) = (Vec::new(), Vec::new(), Vec::new());
     for (id, shape) in selected {
         let (start, end) = (shape.base.start, shape.base.end);
@@ -312,7 +312,7 @@ fn modify_lines(commit: &mut Commit, args: &Args, routine: Routine) -> Result<()
         }
     }
     if run.successes == 0 && removed.is_empty() {
-        return Err(CommandError::Refused("KiCad could not modify the selected lines".to_string()));
+        return Err(CommandError::Refused("No pair of the selected lines could be modified.".to_string()));
     }
     for line in &run.lines {
         if line.id.is_none() && !line.deleted {
@@ -345,7 +345,7 @@ fn nonzero(args: &Args, name: &str) -> Result<i32, CommandError> {
     i32::try_from(args.int(name))
         .ok()
         .filter(|&value| value != 0)
-        .ok_or_else(|| CommandError::argument(name, "KiCad takes a value that is not 0 and fits a coordinate".to_string()))
+        .ok_or_else(|| CommandError::argument(name, "The value must not be 0 and must fit the board.".to_string()))
 }
 
 fn fillet_lines(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

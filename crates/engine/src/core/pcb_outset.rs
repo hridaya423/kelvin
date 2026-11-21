@@ -383,10 +383,10 @@ fn outset(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     match library {
         Some(_) => {
             if let Some((id, _, _)) = found.iter().find(|(_, source, _)| matches!(source, Source::Shape(shape) if shape.locked)) {
-                return Err(CommandError::Refused(format!("{id} is locked, and KiCad outsets nothing")));
+                return Err(CommandError::Refused(format!("{id} is locked. Unlock it to outset it.")));
             }
         }
-        None => refuse_locked(commit, &ids, "outsets")?,
+        None => refuse_locked(commit, &ids)?,
     }
     let coordinate = |name: &str, value: i64| {
         i32::try_from(value).map_err(|_| CommandError::argument(name, format!("{value} does not fit a coordinate")))
@@ -423,7 +423,12 @@ fn outset(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     if routine.added.is_empty() && deleted.is_empty() {
-        return Err(CommandError::Refused("KiCad is unable to outset the selected items".to_string()));
+        let reason = if found.is_empty() {
+            "No pad or shape that can be outset is selected. Select pads, rectangles, circles, lines or arcs."
+        } else {
+            "The selected pads and shapes cannot be outset by this distance."
+        };
+        return Err(CommandError::Refused(reason.to_string()));
     }
     if let Some(doc) = library {
         return modify_library_footprint(commit, doc, |footprint| {

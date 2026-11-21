@@ -80,7 +80,7 @@ fn is_text(design: &Design, id: Kiid) -> bool {
 
 fn justify_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids = hierarchy(commit.design(), args.ids("ids"), Children::Keep)?;
-    refuse_locked(commit, &ids, "justifies")?;
+    refuse_locked(commit, &ids)?;
     let justify = match args.text("justify") {
         "left" => "Left",
         "center" => "Center",
@@ -107,7 +107,7 @@ fn change_track_width(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
         let items = top_items(commit.design());
         args.ids("ids").iter().copied().filter(|id| matches!(items.get(id), Some(BoardRef::Track(_)))).collect()
     };
-    refuse_locked(commit, &ids, "resizes")?;
+    refuse_locked(commit, &ids)?;
     let width = net_class_track_width(commit.design().pcb(), commit.project(), None)?;
     let via_size = current_via_size(commit.project());
     for id in ids {

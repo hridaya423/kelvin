@@ -461,7 +461,7 @@ fn selection_center(commit: &Commit, ids: &[Kiid]) -> Result<V2, CommandError> {
 
 fn item_move_exact(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids = move_exact_selection(commit, args.ids("ids"))?;
-    refuse_locked(commit, &ids, "moves")?;
+    refuse_locked(commit, &ids)?;
     let translation = commit.design().offset(DocId::Board, args.int("dx"), args.int("dy"))?;
     let angle = EdaAngle(args.number("angle"));
     let anchor = args.opt_text("anchor").unwrap_or(if ids.len() > 1 { "selection_center" } else { "item" });

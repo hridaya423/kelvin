@@ -526,6 +526,33 @@ fn live_backends_are_not_converted_to_a_symbol_file() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+#[test]
+fn a_symbol_library_table_is_rejected_by_the_conversion_and_writes_nothing() {
+    let directory = scratch_directory("http_lib_nested_table");
+    let table = directory.join("kicad_qa_issue23291_sym_");
+    std::fs::write(
+        &table,
+        "(sym_lib_table\n  (version 7)\n  (lib (name \"Device\") (type \"KiCad\") (uri \"${KICAD9_SYMBOL_DIR}/Device.kicad_sym\") (options \"\") (descr \"\"))\n)\n",
+    )
+    .expect("the table file is written");
+    let output = directory.join("kicad_qa_issue23291_sym_.kicad_sym");
+
+    let job = Job::SymUpgrade(SymUpgrade {
+        library_path: table.to_string_lossy().into_owned(),
+        output_library_path: output.to_string_lossy().into_owned(),
+        ..SymUpgrade::default()
+    });
+    assert!(eeschema_jobs_handler::run(&job).is_none());
+    let outcome = crate::jobs::upgrade::run(&job).expect("the upgrade job is handled");
+    assert_ne!(outcome.code, 0);
+    assert!(!output.exists());
+
+    let migration = crate::library::migrate::migrate_symbol_library(&table, &output);
+    assert!(!migration.done);
+    assert!(!output.exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 struct LocalServer {
     port: u16,
     stop: Arc<AtomicBool>,

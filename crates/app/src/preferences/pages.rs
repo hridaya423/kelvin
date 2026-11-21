@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp, eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_sym_display_options.cpp, eeschema/dialogs/panel_sym_editing_options.cpp, 3d-viewer/dialogs/panel_3D_display_options.cpp, 3d-viewer/dialogs/panel_3D_opengl_options.cpp and 3d-viewer/dialogs/panel_3D_raytracing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
+// Port of KiCad 10.0.8 pcbnew/dialogs/panel_display_options.cpp, common/dialogs/panel_gal_options.cpp, pcbnew/dialogs/panel_pcbnew_display_origin.cpp, common/dialogs/panel_plugin_settings.cpp, common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp, eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_sym_display_options.cpp, eeschema/dialogs/panel_sym_editing_options.cpp, 3d-viewer/dialogs/panel_3D_display_options.cpp, 3d-viewer/dialogs/panel_3D_opengl_options.cpp and 3d-viewer/dialogs/panel_3D_raytracing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum File {
@@ -209,6 +209,54 @@ static SYM_EDITING: [Row; 11] = [
     Row::Check("Drag pins along with edges of rectangle", "drag_pins_along_with_edges"),
 ];
 
+static PCB_DISPLAY: [Row; 26] = [
+    Row::Group("Pads"),
+    Row::Check("Use via color for normal through hole padstacks", "pcb_display.pad_use_via_color_for_normal_th_padstacks"),
+    Row::Check("Show pad numbers", "pcb_display.pad_numbers"),
+    Row::Group("Clearance Outlines"),
+    Row::Pick(
+        "Tracks",
+        "pcb_display.track_clearance_mode",
+        &[(0, "Do not show clearances"), (1, "Show when routing"), (2, "Show when routing w/ via clearance at end"), (3, "Show when routing and editing"), (4, "Show always")],
+    ),
+    Row::Check("Show pad clearance", "pcb_display.pad_clearance"),
+    Row::Group("Annotations"),
+    Row::Pick("Net names", "pcb_display.net_names_mode", &[(0, "Do not show"), (1, "Show on pads"), (2, "Show on tracks"), (3, "Show on pads & tracks")]),
+    Row::Group("Selection & Highlighting"),
+    Row::Check("Show all fields when parent footprint is selected", "pcb_display.force_show_fields_when_fp_selected"),
+    Row::Group("Cross-probing"),
+    Row::Check("Select/highlight objects corresponding to schematic selection", "cross_probing.on_selection"),
+    Row::Check("Center view on cross-probed items", "cross_probing.center_on_items"),
+    Row::Check("Zoom to fit cross-probed items", "cross_probing.zoom_to_fit"),
+    Row::Check("Highlight cross-probed nets", "cross_probing.auto_highlight"),
+    Row::Check("Flash cross-probed selection", "cross_probing.flash_selection"),
+    Row::Group("3D View"),
+    Row::Check("Refresh 3D view automatically", "pcb_display.live_3d_refresh"),
+    Row::Group("Grid Display"),
+    Row::Pick("Style", "window.grid.style", &[(0, "Dots"), (1, "Lines"), (2, "Small crosses")]),
+    ranged_real("Grid thickness", "window.grid.line_width", "pixels", 0.5, 4.0),
+    ranged_whole("Minimum grid spacing", "window.grid.min_spacing", "pixels", 5.0, 200.0),
+    Row::Pick("Snap to grid", "window.grid.snap", &[(0, "Always"), (1, "When grid shown"), (2, "Never")]),
+    Row::Group("Cursor"),
+    Row::Pick("Crosshair style", "window.cursor.cross_hair_mode", &[(0, "Small crosshairs"), (1, "Full window crosshairs"), (2, "45 degree crosshairs")]),
+    Row::Check("Always show crosshairs", "window.cursor.always_show_cursor"),
+];
+
+static PCB_ORIGIN: [Row; 5] = [
+    Row::Group("Display Origin"),
+    Row::Pick("Origin", "pcb_display.origin_mode", &[(0, "Page origin"), (1, "Drill/place file origin"), (2, "Grid origin")]),
+    Row::Group("Axes"),
+    Row::Check("X axis increases left", "pcb_display.origin_invert_x_axis"),
+    Row::Check("Y axis increases up", "pcb_display.origin_invert_y_axis"),
+];
+
+static PLUGINS: [Row; 4] = [
+    Row::Group("KiCad API"),
+    Row::Check("Enable KiCad API", "api.enable_server"),
+    Row::Group("Python Interpreter"),
+    Row::Text("Path to Python interpreter", "api.interpreter_path"),
+];
+
 static VIEWER3D_GENERAL: [Row; 10] = [
     Row::Group("Render Options"),
     Row::Check("Clip silkscreen at via annuli", "render.clip_silk_on_via_annulus"),
@@ -286,7 +334,7 @@ static VIEWER3D_RAYTRACING: [Row; 45] = [
     whole("Light 8 azimuth", "render.raytrace_lightAzimuth.7", "deg"),
 ];
 
-pub static PAGES: [Page; 10] = [
+pub static PAGES: [Page; 13] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
@@ -294,9 +342,12 @@ pub static PAGES: [Page; 10] = [
     Page { group: "Schematic Editor", title: "Display Options", file: File::Eeschema, rows: &SCH_DISPLAY },
     Page { group: "Schematic Editor", title: "Editing Options", file: File::Eeschema, rows: &SCH_EDITING },
     Page { group: "PCB Editor", title: "Editing Options", file: File::Pcbnew, rows: &PCB_EDITING },
+    Page { group: "PCB Editor", title: "Display Options", file: File::Pcbnew, rows: &PCB_DISPLAY },
+    Page { group: "PCB Editor", title: "Origin & Axes", file: File::Pcbnew, rows: &PCB_ORIGIN },
     Page { group: "3D Viewer", title: "General", file: File::Viewer3d, rows: &VIEWER3D_GENERAL },
     Page { group: "3D Viewer", title: "Realtime Renderer", file: File::Viewer3d, rows: &VIEWER3D_OPENGL },
     Page { group: "3D Viewer", title: "Raytracing Renderer", file: File::Viewer3d, rows: &VIEWER3D_RAYTRACING },
+    Page { group: "Plugins", title: "KiCad API", file: File::Common, rows: &PLUGINS },
 ];
 
 impl Row {

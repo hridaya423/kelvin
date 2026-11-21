@@ -6,6 +6,16 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 52 verdict and round 53 merge
+
+- Merged `dev` 9e565165, then `dev` b9deff05 (clean).
+- Find and Replace: the modal dialog is gone. Ctrl+Alt+F opens the Find bar with the replace row open (`find_bar::open_replacing`); F3 with no text opens the bar too. `Replace all` shows `N replaced` beside the button; the scene `find-replace-found` fills `Replace with` (BAT54), `find-replace-done` shows `7 replaced`. Snapshots `D:/kelvin/snaps/r53/find-replace.png`, `find-replace-found.png`, `find-replace-done.png`, `find-replace-none.png`. Scene names unchanged except the new `find-replace-done`.
+- Pick tool scene: `pick-tool` (the tool after Select Point...: hint in the status bar, snapped pointer mark on the board) and `pick-tool-done` (the dialog back with the picked centre). Two faults found by looking and fixed: the palette list stayed open over the board while the tool ran (`pick::start` closes it, `finish` reopens it), and the tool did not redraw on pointer moves (`moved` returned false; now `pick::moved` keeps the snapped mark in the tool and the overlay draws it). Snapshots `D:/kelvin/snaps/r53/pick-tool.png`, `pick-tool-done.png`. These scenes need `--at 2`: at `--at 0` the state camera is still the default viewport and any overlay that uses it sits in the wrong place (every scene with an overlay has this; the render fits the board before the state does).
+- Import Netlist report height: the list takes up to 30 % of the free window height and always ends on a whole row (`form_report::well_height`; 4 rows when there are fewer than 4 messages). Snapshot `D:/kelvin/snaps/r53/import-netlist.png`; `annotate-messages.png` unchanged.
+- New Preferences pages: PCB Editor > Display Options (pads, clearance outlines, net names, selection, cross-probing, 3D refresh, Grid Display, Cursor), PCB Editor > Origin & Axes, Plugins > KiCad API. PAGES has 13 pages (3D pages moved to 9 to 11). Test `the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad`; snapshots `preferences-pcb-display.png`, `preferences-pcb-origin.png`, `preferences-plugins.png`. Rows Display options, Pcbnew display origin, Gal options, Plugin settings stay `in progress`: the pages write the values, but nothing in the app reads them yet (exact remainder in each note cell; the readers are render and board work).
+- The question of 03:58 about `D:/kelvin/ref`: no process of lane shell opened or wrote a file there. The app tests open `D:/kelvin/shell/projects/pic_programmer`, the snapshots run on `C:/kelvin-build/tmp-shell/pp`, and `kicad-cli` runs only through `C:/kelvin-build/kcli` on copies.
+- Gates on the head: `cargo te` 1,757 passed (3 ignored); `cargo test -p kelvin-app` 268 passed; `cargo ti` all passed; `cargo xtask comments` 0.
+
 ### 2026-11-21 round 50 verdict (ledger order)
 
 - Merged `dev` bcd4c13b (conflict in `DIALOGS` again: kept `GROUP_PROPERTIES` and `IMPORT_NETLIST`; 34 entries). `python C:/kelvin-build/orchestrator/open-weight.py` run; my streams listed with `C:/kelvin-build/tmp-shell/mine.py` (a filter of the same parity tables).

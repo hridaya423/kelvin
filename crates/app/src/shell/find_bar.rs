@@ -78,6 +78,9 @@ fn schematic(s: &State) -> bool {
 }
 
 pub fn open(s: &mut State) {
+    if s.find_bar.is_some() {
+        return;
+    }
     let mut options = Options::default();
     let text = if schematic(s) {
         let kept = find::bar_settings(s);
@@ -87,6 +90,13 @@ pub fn open(s: &mut State) {
         s.find.pcb.text.clone()
     };
     s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false }));
+}
+
+pub fn open_replacing(s: &mut State) {
+    open(s);
+    if let Some(bar) = s.find_bar.as_mut() {
+        bar.replacing = true;
+    }
 }
 
 pub fn close(s: &mut State) {
@@ -274,7 +284,8 @@ pub fn view(s: &State) -> Option<El> {
             }
         })
         .on_input_key(on_key);
-    let words = status_words(bar.status, bar.text());
+    let replaced = matches!(bar.status, Status::Replaced(_));
+    let words = if replaced && sheet && bar.replacing { String::new() } else { status_words(bar.status, bar.text()) };
     let failed = matches!(bar.status, Status::NotFound | Status::End);
     let head = row()
         .h(44.0)
@@ -395,6 +406,7 @@ pub fn view(s: &State) -> Option<El> {
             .child(input)
             .child(button("find-replace-one", "Replace").on_press(|s: &mut State| replace(s, false)))
             .child(button("find-replace-all", "Replace all").on_press(|s: &mut State| replace(s, true)))
+            .child(text(if replaced { status_words(bar.status, bar.text()) } else { String::new() }).font(ty::LABEL).color(c.ink_muted).key("find-replace-status"))
     });
     let card = surface(c).key("find-bar").w(WIDTH).child(head).children(replacing).children(options).on_key(on_key);
     Some(row().key("find-bar-row").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(card))

@@ -157,11 +157,19 @@ fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Vec
     }
 }
 
-fn fetch(url: &Url, headers: &[(String, String)]) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     let mut stream = open(url)?;
     let extra: String = headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect();
-    let request = format!("GET {} HTTP/1.1\r\nHost: {}\r\n{extra}User-Agent: Kelvin\r\nConnection: close\r\n\r\n", url.target, url.host_header());
+    let agent = if headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("user-agent")) { "" } else { "User-Agent: Kelvin\r\n" };
+    let (method, length) = match post {
+        Some(body) => ("POST", format!("Content-Length: {}\r\n", body.len())),
+        None => ("GET", String::new()),
+    };
+    let request = format!("{method} {} HTTP/1.1\r\nHost: {}\r\n{extra}{agent}{length}Connection: close\r\n\r\n", url.target, url.host_header());
     stream.write_all(request.as_bytes()).map_err(|error| format!("Failed sending data to the peer: {error}"))?;
+    if let Some(body) = post {
+        stream.write_all(body).map_err(|error| format!("Failed sending data to the peer: {error}"))?;
+    }
     stream.flush().map_err(|error| format!("Failed sending data to the peer: {error}"))?;
 
     let mut pending = Vec::new();
@@ -194,13 +202,24 @@ pub fn get(url: &str, token: &str) -> Result<(u16, String), String> {
 }
 
 pub fn get_bytes(url: &str, request_headers: &[(String, String)]) -> Result<(u16, Vec<u8>), String> {
+    request(url, request_headers, None)
+}
+
+pub fn post_bytes(url: &str, request_headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+    request(url, request_headers, Some(body))
+}
+
+fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>) -> Result<(u16, Vec<u8>), String> {
     let mut current = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let parsed = Url::parse(&current)?;
-        let (status, headers, body) = fetch(&parsed, request_headers)?;
+        let (status, headers, body) = fetch(&parsed, request_headers, post)?;
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some((_, location)) = headers.iter().find(|(name, _)| name == "location") {
                 current = parsed.resolve(location);
+                if matches!(status, 301 | 302 | 303) {
+                    post = None;
+                }
                 continue;
             }
         }

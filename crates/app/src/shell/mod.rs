@@ -60,6 +60,8 @@ mod pad_table_tests;
 #[cfg(test)]
 mod footprint_draw_tests;
 #[cfg(test)]
+mod models_panel_tests;
+#[cfg(test)]
 mod footprint_to_board_tests;
 mod design_blocks;
 mod board_strip;

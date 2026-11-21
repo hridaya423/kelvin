@@ -179,7 +179,6 @@ fn longest_edge(model: &S3dModel) -> f32 {
 }
 
 #[test]
-#[ignore = "the boundary of the wound strip does not close in its unrolled parameter polygon, so the slab triangulation is not reached"]
 fn a_strip_that_winds_around_a_cylinder_is_triangulated_in_slabs_of_its_unrolled_surface() {
     let strip = model(include_str!("coil_cylinder_strip.step"));
     assert!(triangles(&strip) > 40, "{} triangles", triangles(&strip));
@@ -187,9 +186,10 @@ fn a_strip_that_winds_around_a_cylinder_is_triangulated_in_slabs_of_its_unrolled
 }
 
 #[test]
-fn a_helical_strip_whose_parameter_polygon_wraps_is_left_out_instead_of_drawn_as_spikes() {
-    let result = load_text(include_str!("coil_strip_face.step"));
-    assert_eq!(result.unwrap_err(), StepError::NoGeometry);
+fn a_helical_strip_whose_boundary_closes_after_whole_turns_is_triangulated_in_slabs_of_its_unrolled_surface() {
+    let strip = model(include_str!("coil_strip_face.step"));
+    assert_eq!(triangles(&strip), 713);
+    assert!(longest_edge(&strip) < 8.0, "longest edge {}", longest_edge(&strip));
 }
 
 #[test]

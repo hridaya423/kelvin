@@ -6,7 +6,7 @@ use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
 use kelvin_engine::jobs::{ExportSchPlot, SchPlotFormat};
 use kelvin_engine::project::{env_vars::stock_data_dir, user_settings_dir};
 use kelvin_engine::plot::dxf::DxfUnits;
-use kelvin_engine::sch::plot::job::run_export_in;
+use kelvin_engine::sch::plot::job::{run_export_in, run_export_with};
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::settings_manager::SettingsManager;
 use serde_json::{Value, json};
@@ -121,8 +121,8 @@ pub(super) fn unsaved(engine: &Engine) -> bool {
     engine.query("summary", &json!({})).ok().is_some_and(|summary| summary["documents"].as_array().is_some_and(|documents| documents.iter().any(|d| d["modified"].as_bool() == Some(true))))
 }
 
-fn notice(engine: &Engine) -> Option<String> {
-    unsaved(engine).then(|| "Unsaved changes are not in the plot: save first.".to_owned())
+fn notice(_: &Engine) -> Option<String> {
+    None
 }
 
 fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, Vec<String>), String> {
@@ -147,7 +147,12 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, 
     let output = if plot_format == SchPlotFormat::Pdf { directory.join(root.with_extension("pdf").file_name().unwrap_or_default()) } else { directory.to_path_buf() };
     job.base.output_path = output.to_string_lossy().into_owned();
     let units = if args["dxf_units"].as_str() == Some("mm") { DxfUnits::Mm } else { DxfUnits::Inch };
-    let written = run_export_in(&job, units).map_err(|error| error.to_string())?;
+    let in_memory = unsaved(engine).then(|| engine.design().schematic.clone()).flatten();
+    let written = match in_memory {
+        Some(schematic) => run_export_with(&job, units, move |_, _| Ok(schematic)),
+        None => run_export_in(&job, units),
+    }
+    .map_err(|error| error.to_string())?;
     if let Some(file) = file_to_open(args, &written.0)
         && !cfg!(test)
     {

@@ -699,3 +699,9 @@ Answered at 07:14, and done:
 - `migrate_sim_models` reads the subtype with `GetShownText` (text variables of the symbol and the project resolve first). New tests `sim::tests::test_sim_model_migration` (2).
 - Rule 21 gate on the tree: `cargo xtask comments` 0 forbidden; `cargo te` 2,027 passed, 0 failed, 3 ignored (run twice; the first run overlapped an edit and showed one failure that did not repeat); `cargo ti` and `cargo to` all `ok`; `cargo xtask netlist-compare`: spice 235 equal, 0 different, 6 kicad failed.
 - Ownership (relay 13:06): `Edit Text and Graphic Properties`, `Symbol Fields Table` and `Symbol Properties` belong to lane views; commands that those rows need are written here, not in the rows.
+
+## 2026-11-21 14:05 Plot Schematic
+
+- Open file after plot: argument `pdf_open_after_plot` (PDF only), snapshots `D:/kelvin/snaps/schematic/plot-schematic-open-after.png` (900 px: the form scrolls to the row) and `plot-schematic-open-after-tall.png` (1000 px: the row shows, judged).
+- Plot of unsaved changes: engine `sch::plot::job::run_export_with(job, units, loader)`; the form passes the loaded copy of the design when a document has unsaved changes. The notice "Unsaved changes are not in the plot" is gone.
+- Gate: `cargo test -p kelvin-app --bin kelvin-app plot` 17 passed; whole-tree gate (rule 21) runs before the next tag.

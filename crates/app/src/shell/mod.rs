@@ -1823,6 +1823,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
     ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
+    ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
+    ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
     ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),

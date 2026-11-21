@@ -539,6 +539,10 @@ pub fn route_action(s: &mut State, a: Action) -> bool {
     footprint_place::action(s, a) || meander::action(s, a) || route::action(s, a)
 }
 
+pub fn footprint_place_scene(s: &mut State, state: &str) {
+    footprint_place::scene(s, state);
+}
+
 pub fn footprint_chosen(s: &mut State, lib_id: String) {
     footprint_place::chosen(s, lib_id);
 }

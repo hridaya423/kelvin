@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 17:40 Grid helper and snapping: CAPTURE_CURSOR_IN_TRACK_TOOL
+
+- Item 2 of the remainder is done. `TOOL_BASE::checkSnap` is ported as `check_snap` in `crates/engine/src/router/router_tool.rs`: the end of a route snaps to the picked item only when it is a via, segment or arc and `snap_to_tracks` is on, or a pad and `snap_to_pads` is on. A segment drag never snaps to the links of the line that it moves. Without a snap, the end is the mouse position, as `m_gridHelper->Align` gives it in KiCad (the app aligned the position already).
+- The two options are the router settings `snap_to_pads` and `snap_to_tracks` (KiCad syncs them from the editing options Magnetic pads and Magnetic tracks). Both start on, as the KiCad defaults (`CAPTURE_CURSOR_IN_TRACK_TOOL`). New step `route.set_magnetic` (args `pads`, `tracks`). The app sends it before `route.start` and `route.drag`, with `option != NO_EFFECT`.
+- Test: `the_end_of_the_route_snaps_to_a_pad_of_its_net_only_while_magnetic_pads_is_on` (`core/route_tests.rs`): the end is the pad centre, then the mouse with the option off, then the pad centre again.
+- Ledger: `Grid helper and snapping` (`docs/parity/13-core.md`) stays partial. Item 2 is struck; new item 3 [S]: the app snaps the routing cursor to anchors at the setting Always, where `updateStartItem` and `updateEndItem` take the grid only. Item 1 [M] (snap lines in the tools) is open.
+
 ### 2026-11-21 16:25 Application settings JSON: migration oracle (relay ruling of 14:49, rule 29 of 15:54)
 
 - Merged `dev` c980ea23 (round 73). Only `docs/parity.md` conflicted (regenerated). The oracle starts `kicad-cli` through `crate::kicad_cli::command()` and sets `KICAD_CONFIG_HOME` to the case folder, as the relay's note of 15:56 asks.
@@ -704,6 +711,8 @@ The orchestrator, 2026-11-19 06:14, from lane interchange (version control panel
 The orchestrator, 2026-11-19 06:18, from lane views: the palette form runs a query with arguments and writes its result to a chosen file. Lane views' IDF and HyperLynx exports (queries `board.export_idf` and `board.export_hyperlynx`, which take every setting of KiCad's dialogs) export with default values until then. The same form then serves the other exports (3D model formats, plots, fab output).
 
 ## For the orchestrator
+
+- 2026-11-21 17:32 (relay task, size S, for my next slice after round 75 is on `dev`): `State` needs a margin of 2,048 bytes under the limit of `shell::stack_tests::state_stays_small_...` (28,864). Merge `dev`, measure `size_of::<State>()` and each inline field, box the large ones, do not raise the limit, record the measured size here. Round 74 was RED at 29,024 bytes; `dev-next` boxed `net_navigator`.
 
 - 2026-11-21 (lane shell, ledger order): rows of `app-wire` that are not dialogs. `Board painter` (XL) and `Rendering abstraction` (XL) are work in `crates/render` and the scene builders (selection shadow, net colours, opacity setter, layer reorder, culling): no dialog or shell code of mine closes them; they belong to the lane that owns `crates/render` (lane views by the brief). I leave them unless you assign them. `Tool framework` (XL): in Kelvin the tool stack is the `Active` enum with `primary`, `moved`, `cancel`, `overlay`; KiCad's coroutines have no Rust counterpart by design, so the part "coroutines" cannot be ported; I will list what a gate can check (tool events: activate, cancel, hotkey to action) before I set a status. Settings rows (`Application settings JSON`, `Settings manager`, `Project file .kicad_pro`) are engine rows with the oracle `kicad-cli`; they are not in my slice list yet.
 

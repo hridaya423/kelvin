@@ -124,6 +124,7 @@ struct Magnetic {
     graphics: bool,
 }
 
+pub const NO_EFFECT: i32 = 0;
 const CAPTURE_ALWAYS: i32 = 2;
 
 impl Magnetic {

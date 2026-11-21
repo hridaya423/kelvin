@@ -677,7 +677,11 @@ fn at(s: &State, point: V2) -> Value {
 }
 
 fn step(s: &mut State, name: &str, args: Value) -> bool {
+    let (pads, tracks) = (s.ui.pcbnew.editing_magnetic_pads != grid::NO_EFFECT, s.ui.pcbnew.editing_magnetic_tracks != grid::NO_EFFECT);
     let Some(engine) = s.engine.as_mut() else { return false };
+    if matches!(name, "route.start" | "route.drag") {
+        let _ = engine.route_step("route.set_magnetic", &json!({ "pads": pads, "tracks": tracks }));
+    }
     let result = engine.route_step(name, &args);
     let preview = engine.route_preview().unwrap_or_default();
     if let Some(pcb) = s.pcb.as_mut() {

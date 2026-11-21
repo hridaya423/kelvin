@@ -79,7 +79,7 @@ fn netclass_assignment(engine: &Engine, args: &Args) -> Result<Value, CommandErr
     Ok(json!({ "patterns": patterns, "pattern": proposed, "netclasses": netclasses, "candidates": candidates, "matching": matching }))
 }
 
-fn graph_id(graph: &ConnectionGraph, screen: &crate::sch::screen::Screen, screen_index: usize, node: Node) -> Option<ItemId> {
+pub(super) fn graph_id(graph: &ConnectionGraph, screen: &crate::sch::screen::Screen, screen_index: usize, node: Node) -> Option<ItemId> {
     let first = |index: usize| graph.table.first[screen_index][index];
     match node {
         Node::Item(index) if matches!(screen.items[index], SchItem::Symbol(_) | SchItem::Sheet(_)) => None,

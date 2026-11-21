@@ -118,6 +118,7 @@ pub mod sch_clipboard;
 pub mod sch_bom;
 pub mod sch_connection;
 pub mod sch_netclass_assign;
+pub mod sch_net_navigator;
 pub mod sch_copy_text;
 pub mod sch_create;
 pub mod sch_cvpcb;
@@ -228,6 +229,8 @@ mod sch_global_edit_tests;
 mod sch_import_graphics_tests;
 #[cfg(test)]
 mod sch_text_tests;
+#[cfg(test)]
+mod sch_net_navigator_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

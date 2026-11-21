@@ -23,6 +23,7 @@ mod footprint_editor;
 #[path = "../symbol_editor/mod.rs"]
 mod symbol_editor;
 mod hierarchy;
+mod net_navigator;
 mod history;
 mod hud;
 pub(crate) mod icons;
@@ -84,6 +85,8 @@ mod sch_edit_text_tests;
 mod layer_switch_tests;
 #[cfg(test)]
 mod net_highlight_tests;
+#[cfg(test)]
+mod net_navigator_tests;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -253,6 +256,7 @@ pub struct State {
     pub doc: Document,
     pub engine: Option<Engine>,
     pub sheets: Option<Sheets>,
+    pub net_navigator: Option<net_navigator::NetNavigator>,
     pub pcb: Option<Pcb>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
@@ -436,6 +440,7 @@ impl State {
             doc: Document::default(),
             engine: None,
             sheets: None,
+            net_navigator: None,
             pcb: None,
             canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
@@ -692,6 +697,7 @@ impl State {
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
         self.sync_check_settings();
+        net_navigator::refresh(self);
     }
 
     fn rebuild_board(&mut self) {
@@ -1005,6 +1011,10 @@ impl State {
             Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
             Action::ShowRatsnest => self.toggle_ratsnest(),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
+            Action::ToggleNetNavigator => net_navigator::toggle(self),
+            Action::FindNetInNavigator => net_navigator::find_net(self),
+            Action::NextNetItem => net_navigator::step(self, true),
+            Action::PreviousNetItem => net_navigator::step(self, false),
             Action::ToggleDesignBlocks => design_blocks::toggle(self),
             Action::AssignFootprints => self.open_footprint_assignment(),
             Action::PageSettings => {
@@ -1546,7 +1556,7 @@ fn left(s: &State, room: f32) -> Option<El> {
         }),
         (View::Schematic, Some(sheets)) => {
             let sheets = if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) };
-            Some(col().gap(8.0).child(sheets).children(design_blocks::view(s)))
+            Some(col().gap(8.0).child(sheets).children(net_navigator::view(s)).children(design_blocks::view(s)))
         }
         (View::Board3d, _) if s.viewer3d.built.is_some() => if s.viewer3d.panel_shown() { viewer3d::appearance::view(s, room) } else { Some(viewer3d::appearance::collapsed(s)) },
         _ => None,
@@ -2428,6 +2438,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
+    ("sheet-net-navigator", |s| net_navigator::scene(s, false)),
+    ("sheet-net-navigator-find", |s| net_navigator::scene(s, true)),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
     ("sheet-group-entered", |s| groups::scene(s, false, true)),
     ("sheet-group-inner", |s| groups::scene(s, true, false)),

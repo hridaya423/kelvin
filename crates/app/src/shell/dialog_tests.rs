@@ -837,6 +837,34 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 }
 
 #[test]
+fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let zones = s.viewer3d.cfg.render_show_zones;
+    s.preferences_page(5);
+    s.preferences_toggle(5, 3);
+    s.preferences.as_mut().unwrap().edits[5][9] = rune::TextEdit::new("9");
+    s.preferences_edited(5, 9);
+    s.preferences_page(7);
+    s.preferences.as_mut().unwrap().edits[7][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(7, 8);
+    s.preferences.as_mut().unwrap().edits[7][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(7, 22);
+    s.preferences_page(6);
+    s.press_preference_swatch(6, 5);
+    assert!(s.ui.layer_picker.is_some());
+    s.apply_preference_color();
+    s.preferences_ok();
+    assert!(s.preferences.is_none());
+    let cfg = &s.viewer3d.cfg;
+    assert_eq!(cfg.render_show_zones, !zones);
+    assert_eq!(cfg.camera_moving_speed_multiplier, 5, "the redraw speed stops at its largest value");
+    assert!((cfg.render_raytrace_spread_shadows - 0.125).abs() < 1e-6);
+    assert_eq!(cfg.render_raytrace_light_elevation[0], -45);
+    assert_eq!(cfg.render_raytrace_light_elevation[1], 67, "a light that was not edited keeps its angle");
+}
+
+#[test]
 fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table() {
     use kelvin_engine::library::LibraryKind;
     use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
@@ -1559,6 +1587,47 @@ fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_t
         assert!(!s.ui.toasts.is_empty(), "button {button} calls the engine");
         assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
     }
+}
+
+#[test]
+fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_class() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::AssignNetclass);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No nets selected."));
+    let call = kelvin_engine::core::Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }) };
+    s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    let label = crate::dialogs::sch::assign_netclass::first_label_on_sheet(&s).expect("the sheet has a label");
+    s.selected = std::iter::once(label).collect();
+    s.run(Action::AssignNetclass);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a labeled net");
+    let text = |form: &form::Form, name: &str| match &form.fields.iter().find(|f| f.def.name == name).unwrap().input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => unreachable!(),
+    };
+    assert_eq!(text(form, "netclass"), "Power");
+    let proposed = text(form, "pattern");
+    assert!(!proposed.is_empty() && !form.pool.is_empty());
+    assert!(form.messages.iter().any(|(_, net)| *net == proposed), "the net of the selection matches its own pattern");
+
+    let set_pattern = |s: &mut State, pattern: &str| {
+        let form = s.palette.form.as_mut().unwrap();
+        form.fill("pattern", pattern);
+        let dialog = form.dialog.unwrap();
+        (dialog.changed)(form, "pattern");
+        form::check(s);
+    };
+    set_pattern(&mut s, "no_such_net_*");
+    assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    set_pattern(&mut s, "*");
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.messages.len(), form.pool.len());
+    set_pattern(&mut s, &proposed);
+    assert_eq!(args(&s), json!({ "patterns": [proposed.clone()], "netclass": "Power" }));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
+    assert!(patterns.iter().any(|entry| entry.pattern == proposed && entry.netclass == "Power"));
 }
 
 #[test]

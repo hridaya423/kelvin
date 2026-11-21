@@ -398,6 +398,7 @@ pub static QUERIES: &[QueryDef] = &[
         run: calc::galvanic_corrosion,
     },
     super::sch_connection::CONNECTION_EXPAND,
+    super::sch_netclass_assign::NETCLASS_ASSIGNMENT,
     super::sch_sheet::SHEET_PIN_SYNC,
     super::sch_clipboard::CLIPBOARD_COPY,
     super::sch_copy_text::COPY_AS_TEXT,

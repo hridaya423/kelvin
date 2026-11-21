@@ -38,9 +38,14 @@ mod board_edit_script;
 pub(crate) mod common_script;
 mod connected_script;
 mod document_script;
+mod embedded_script;
+mod enabled_layers_script;
 mod expected;
 mod geometry_script;
+mod net_classes_script;
+mod schematic_script;
 mod session_script;
+mod text_script;
 mod variants_script;
 
 use expected::{deserialized, footprint_without_render_caches, without_render_caches};
@@ -56,7 +61,7 @@ struct Kind {
 }
 
 #[derive(Default)]
-struct Tally {
+pub(crate) struct Tally {
     kinds: BTreeMap<&'static str, Kind>,
     responses: usize,
     responses_equal: usize,
@@ -230,8 +235,15 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         board_edit_script::run_flip(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         session_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         variants_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
+        net_classes_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
+        text_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
+        embedded_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
+        enabled_layers_script::run(&mut tally, &mut client, &shared, &name, &snapshot, &token);
         eprintln!("{name}: done at {:.1} s", started.elapsed().as_secs_f64());
     }
+    let mut schematics = 0;
+    schematic_script::run_all(&mut tally, &mut client, &shared, &ref_root, filter, &mut schematics);
+    println!("schematics: {schematics}");
     println!("boards: {boards}, over {BOARD_SIZE_LIMIT} bytes: {too_large}, kicad-cli failed: {}, unreadable: {}", oracle_failed.len(), unread.len());
     for (kind, counts) in &tally.kinds {
         println!("{kind}: {} items, {} messages equal, {} objects equal", counts.items, counts.bytes_equal, counts.objects_equal);
@@ -399,7 +411,7 @@ const SCRIPT_TYPES: [KicadT; 15] = [
     KicadT::PcbPoint,
 ];
 
-struct Snapshot {
+pub(crate) struct Snapshot {
     path: PathBuf,
     board: Board,
     project_name: String,

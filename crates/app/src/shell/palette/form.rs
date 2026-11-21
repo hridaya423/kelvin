@@ -64,6 +64,7 @@ pub struct Creating {
     pub base: Value,
     pub layer: kelvin_engine::pcb::layer::PcbLayerId,
     pub net: i32,
+    pub flat: bool,
 }
 
 pub struct Form {
@@ -82,6 +83,7 @@ pub struct Form {
     pub table: Option<Box<TableDraft>>,
     pub creating: Option<Box<Creating>>,
     pub messages: Vec<(String, String)>,
+    pub pool: Vec<String>,
     pub filter: usize,
     pub changed: Option<usize>,
     pub cursor: Option<usize>,
@@ -353,6 +355,7 @@ impl Form {
             table: None,
             creating: None,
             messages: Vec::new(),
+            pool: Vec::new(),
             filter: 0,
             changed: None,
             cursor: None,
@@ -477,7 +480,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None })
+        Some(Form { name: command.name, title: command.title, description: command.description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None })
     }
 
     pub fn values(&self) -> Values {
@@ -561,7 +564,11 @@ impl Form {
                 let mut args = args;
                 args.remove("selection");
                 let mut call = creating.base.clone();
-                call["settings"] = Value::Object(args);
+                if creating.flat {
+                    call.as_object_mut().expect("the base is an object").extend(args);
+                } else {
+                    call["settings"] = Value::Object(args);
+                }
                 Call { command: creating.command.to_owned(), args: call }
             }
             None => Call { command: self.name.to_owned(), args: Value::Object(args) },
@@ -699,12 +706,17 @@ pub fn apply(s: &mut State) {
         crate::shell::tools::begin_import(s, call.args);
         return;
     }
-    if form.creating.is_some() {
-        let settings = call.args["settings"].clone();
+    if let Some(creating) = &form.creating {
+        let command = creating.command;
+        let settings = if creating.flat { call.args.clone() } else { call.args["settings"].clone() };
         crate::dialogs::remember(s);
         s.palette.form = None;
         s.ui.palette_open = false;
-        crate::shell::tools::zone_settings::settled(s, settings);
+        if command == "footprint.renumber_pads" {
+            crate::shell::tools::pad_tool::settled(s, settings);
+        } else {
+            crate::shell::tools::zone_settings::settled(s, settings);
+        }
         return;
     }
     let target = super::Target::Engine(form.name);
@@ -720,6 +732,15 @@ pub fn apply(s: &mut State) {
         record_messages(s);
         check(s);
     }
+}
+
+fn creating_summary(form: &Form) -> String {
+    let Some(creating) = &form.creating else { return String::new() };
+    if creating.command == "footprint.renumber_pads" {
+        return "Click the pads in the order of the numbers. Pad names hold 4 characters at most.".into();
+    }
+    let what = if creating.command == "board.add_rule_area" { "rule area" } else { "zone" };
+    format!("Draws a {what} on {}. Its outline follows.", creating.base["layer"].as_str().unwrap_or_default())
 }
 
 pub fn record_messages(s: &mut State) {
@@ -1043,6 +1064,14 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
     if dialog.report.is_empty() { fields } else { fields.shrink().min_h(0.0) }
 }
 
+fn matching_count(n: usize) -> String {
+    match n {
+        0 => "No net matches the pattern.".to_owned(),
+        1 => "1 matching net".to_owned(),
+        n => format!("{n} matching nets"),
+    }
+}
+
 fn footer(form: &Form, c: &Colors) -> El {
     let (words, color) = match &form.outcome {
         Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
@@ -1054,9 +1083,11 @@ fn footer(form: &Form, c: &Colors) -> El {
             },
             c.ink_muted,
         ),
+        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.apply.is_empty()) => (String::new(), c.ink),
         Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
+        Outcome::Preview(_) if form.creating.is_some() => (creating_summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),

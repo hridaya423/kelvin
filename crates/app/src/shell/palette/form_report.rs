@@ -85,7 +85,7 @@ pub(super) fn report_panel(form: &Form, c: &Colors) -> Option<El> {
             .collect()
     };
     let well = col().key("arg-messages").w_full().h(WELL_H).px(10.0).py(WELL_PAD).gap(WELL_GAP).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
-    let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(FILTERS.iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)));
+    let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(form.pool.is_empty().then(|| row().gap(6.0).children(FILTERS.iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)))));
     Some(col().px(12.0).pt(8.0).pb(10.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(head).child(well))
 }
 

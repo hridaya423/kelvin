@@ -19,7 +19,7 @@ mod hierarchy;
 mod history;
 mod hud;
 pub(crate) mod icons;
-mod inspector;
+pub(crate) mod inspector;
 pub mod keymap;
 mod layers_panel;
 #[cfg(test)]
@@ -790,6 +790,9 @@ impl State {
             return;
         }
         let view = self.ui.view.canvas();
+        if self.ui.view == View::Footprint && tools::pad_action(self, a) {
+            return;
+        }
         if self.ui.view == View::Board && (tools::draw_action(self, a) || tools::route_action(self, a)) {
             return;
         }
@@ -1119,6 +1122,7 @@ impl State {
             Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
             Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
+            Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
@@ -1400,6 +1404,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(crate::preferences::picker_overlay(s))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1712,6 +1717,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
+    ("assign-netclass", crate::dialogs::sch::assign_netclass::scene),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
     ("find-replace", |s| sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43"), ("replace", "BAT54")], &[])),
@@ -1970,11 +1976,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::SchShowErcWarnings);
         s.run(Action::RunErc);
     }),
-    ("sheet-sim-marked", |s| s.set_view(View::Schematic)),
-    ("sheet-sim-unmarked", |s| {
-        s.set_view(View::Schematic);
-        s.run(Action::SchMarkSimExclusions);
-    }),
+    ("sheet-sim-marked", |s| sheets::sim_exclusion_scene(s, true)),
+    ("sheet-sim-unmarked", |s| sheets::sim_exclusion_scene(s, false)),
     ("sheet-hidden", |s| {
         s.set_view(View::Schematic);
         s.run(Action::SchShowHiddenPins);
@@ -2225,6 +2228,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
     ("preferences-search", crate::preferences::scenes::search),
+    ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
+    ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),
+    ("preferences-3d-raytracing", crate::preferences::scenes::viewer3d_raytracing),
+    ("preferences-3d-lights", crate::preferences::scenes::viewer3d_lights),
+    ("preferences-3d-swatch", crate::preferences::scenes::viewer3d_swatch),
     ("symbol-libraries", crate::library_tables::scenes::symbols),
     ("symbol-libraries-project", crate::library_tables::scenes::project),
     ("symbol-libraries-error", crate::library_tables::scenes::error),
@@ -2349,6 +2357,22 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-de-morgan", |s| symbol_editor::scene(s, "de-morgan")),
     ("symbol-derived", |s| symbol_editor::scene(s, "derived")),
     ("symbol-many-pins", |s| symbol_editor::scene(s, "many-pins")),
+    ("footprint-pad-place", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "place");
+    }),
+    ("footprint-pad-renumber-dialog", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "dialog");
+    }),
+    ("footprint-pad-renumber", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "renumber");
+    }),
+    ("footprint-pad-edit", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "edit");
+    }),
     ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];
 

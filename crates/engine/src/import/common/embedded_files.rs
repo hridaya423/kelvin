@@ -29,14 +29,20 @@ pub fn compress_and_encode(data: &[u8]) -> (String, String) {
     (base64_encode(&compressed), data_hash(data))
 }
 
-pub fn decompress_and_decode(compressed_encoded_data: &str, stored_hash: &str) -> Option<(Vec<u8>, String)> {
+pub fn decompress_and_decode(compressed_encoded_data: &str, stored_hash: &str, allow_empty_hash: bool) -> Option<(Vec<u8>, String)> {
     let compressed = base64_decode(compressed_encoded_data)?;
     let size = zstd_safe::get_frame_content_size(&compressed).ok().flatten().filter(|&size| size <= MAX_DECOMPRESSED_SIZE)?;
     let mut data = vec![0u8; size as usize];
     let written = zstd_safe::decompress(&mut data[..], &compressed).ok()?;
     data.truncate(written);
     let new_hash = data_hash(&data);
-    let test_hash = if stored_hash.len() == SHA256_HEX_LENGTH { sha256_hex(&data) } else { new_hash.clone() };
+    let test_hash = if allow_empty_hash && stored_hash.is_empty() {
+        String::new()
+    } else if stored_hash.len() == SHA256_HEX_LENGTH {
+        sha256_hex(&data)
+    } else {
+        new_hash.clone()
+    };
     (test_hash == stored_hash).then_some((data, new_hash))
 }
 
@@ -55,7 +61,7 @@ fn temporary_file_name(cache_directory: &Path, name: &str, data: &[u8], hash: &s
 pub fn update_font_files<'a>(fonts: impl Iterator<Item = (&'a str, &'a str, &'a str)>, cache_directory: &Path) -> Vec<PathBuf> {
     fonts
         .filter_map(|(name, compressed_encoded_data, stored_hash)| {
-            let (data, hash) = decompress_and_decode(compressed_encoded_data, stored_hash)?;
+            let (data, hash) = decompress_and_decode(compressed_encoded_data, stored_hash, false)?;
             temporary_file_name(cache_directory, name, &data, &hash)
         })
         .collect()
@@ -92,8 +98,10 @@ mod tests {
         let _ = fs::remove_dir_all(&directory);
         let data: Vec<u8> = (0..5000u32).map(|index| (index * 7 % 251) as u8).collect();
         let (encoded, hash) = compress_and_encode(&data);
-        assert_eq!(decompress_and_decode(&encoded, &hash), Some((data.clone(), hash.clone())));
-        assert_eq!(decompress_and_decode(&encoded, "0123456789abcdef0123456789abcdef"), None);
+        assert_eq!(decompress_and_decode(&encoded, &hash, false), Some((data.clone(), hash.clone())));
+        assert_eq!(decompress_and_decode(&encoded, "0123456789abcdef0123456789abcdef", false), None);
+        assert_eq!(decompress_and_decode(&encoded, "", false), None);
+        assert_eq!(decompress_and_decode(&encoded, "", true), Some((data.clone(), hash.clone())));
         let files = update_font_files([("Face-Regular.otf", encoded.as_str(), hash.as_str())].into_iter(), &directory);
         assert_eq!(files, vec![directory.join("embed").join(format!("kicad_embedded_{hash}.otf"))]);
         assert_eq!(fs::read(&files[0]).expect("the cache file exists"), data);

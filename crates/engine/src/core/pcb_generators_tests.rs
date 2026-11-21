@@ -207,7 +207,11 @@ fn on_segment(track: &Track, p: V2) -> bool {
     track.mid.is_none() && cross == 0 && within(a.x, b.x, p.x) && within(a.y, b.y, p.y)
 }
 
-fn place_where_deleted(relative: &str, pattern: &str, mode: &str) -> (Engine, Generator, Kiid) {
+fn place_where_deleted(relative: &str, pattern: &str, mode: &str, steps: (i64, i64)) -> (Engine, Generator, Kiid) {
+    place_with(relative, pattern, mode, json!({ "spacing_steps": steps.0, "amplitude_steps": steps.1 }))
+}
+
+fn place_with(relative: &str, pattern: &str, mode: &str, extra: serde_json::Value) -> (Engine, Generator, Kiid) {
     let mut engine = corpus_board(relative);
     let uuid = Kiid::parse(pattern).expect("a pattern uuid");
     let deleted = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the board has the pattern").clone();
@@ -231,7 +235,8 @@ fn place_where_deleted(relative: &str, pattern: &str, mode: &str) -> (Engine, Ge
     let left = V2::new((f64::from(d.y) * scale).round() as i32, (-f64::from(d.x) * scale).round() as i32);
     let to = if p.initial_side == MeanderSide::Left { p.end + left } else { p.end - left };
 
-    let place = json!({ "track": track.to_string(), "mode": mode, "at": [p.origin.x, p.origin.y], "to": [to.x, to.y] });
+    let mut place = json!({ "track": track.to_string(), "mode": mode, "at": [p.origin.x, p.origin.y], "to": [to.x, to.y] });
+    place.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     engine.apply_batch(&[call("board.place_tuning_pattern", place)]).unwrap();
     let placed = engine.design().pcb().generators.iter().map(|g| g.uuid).find(|uuid| !others.contains(uuid)).expect("a new pattern");
     (engine, deleted, placed)
@@ -259,15 +264,60 @@ fn assert_placed_and_stable(engine: &mut Engine, deleted: &Generator, uuid: Kiid
 #[test]
 fn a_placed_single_track_pattern_regenerates_to_the_same_tracks() {
     let (mut engine, deleted, uuid) =
-        place_where_deleted("qa/data/pcbnew/tuning_generators_load_save.kicad_pcb", "4f22a815-3048-42b3-86fa-eb71720d35ae", "single");
+        place_where_deleted("qa/data/pcbnew/tuning_generators_load_save.kicad_pcb", "4f22a815-3048-42b3-86fa-eb71720d35ae", "single", (0, 0));
     assert_placed_and_stable(&mut engine, &deleted, uuid, TuningMode::Single);
     assert_eq!(engine.design().pcb().generators.len(), 1);
 }
 
 #[test]
+fn spacing_and_amplitude_steps_change_the_pattern_as_the_tuner_keys_do() {
+    let relative = "qa/data/pcbnew/tuning_generators_load_save.kicad_pcb";
+    let pattern = "4f22a815-3048-42b3-86fa-eb71720d35ae";
+    let settings = |steps: (i64, i64)| {
+        let (engine, _, uuid) = place_where_deleted(relative, pattern, "single", steps);
+        let placed = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern.clone();
+        (placed.spacing, placed.max_amplitude)
+    };
+    let (spacing, amplitude) = settings((0, 0));
+    assert_eq!(spacing, 600_000);
+    assert_eq!(settings((2, 0)), (spacing + 100_000, amplitude), "a spacing step is 50,000");
+    assert_eq!(settings((0, 3)), (spacing, amplitude + 150_000), "an amplitude step is 50,000");
+    let (least_spacing, least_amplitude) = settings((-1000, -1000));
+    assert!(least_spacing < spacing && least_amplitude < amplitude, "the steps down stop at the least values");
+}
+
+#[test]
+fn the_length_tuning_settings_become_the_settings_of_the_placed_pattern() {
+    let relative = "qa/data/pcbnew/tuning_generators_load_save.kicad_pcb";
+    let pattern = "4f22a815-3048-42b3-86fa-eb71720d35ae";
+    let settings = json!({ "min_amplitude": 300_000, "max_amplitude": 900_000, "spacing": 650_000, "corner_style": "chamfer", "single_sided": true });
+    let (engine, _, uuid) = place_with(relative, pattern, "single", settings);
+    let placed = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern.clone();
+    assert_eq!((placed.min_amplitude, placed.max_amplitude, placed.spacing), (300_000, 900_000, 650_000));
+    assert!(!placed.rounded && placed.single_sided);
+
+    let target = json!({ "override_custom_rules": true, "target_length": 77_000_000 });
+    let (engine, _, uuid) = place_with(relative, pattern, "single", target);
+    let placed = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern.clone();
+    assert!(placed.override_custom_rules);
+    assert_eq!(placed.target_length.opt, 77_000_000);
+
+    let mut engine = corpus_board(relative);
+    let track = engine.design().pcb().tracks.iter().find_map(|t| match t { BoardTrack::Track(t) => Some(t.uuid), _ => None }).unwrap();
+    let origin = engine.design().pcb().generators[0].pattern.origin;
+    let mut refused = |extra: serde_json::Value| {
+        let mut place = json!({ "track": track.to_string(), "at": [origin.x, origin.y], "to": [origin.x, origin.y + 500_000] });
+        place.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        engine.apply_batch(&[call("board.place_tuning_pattern", place)]).is_err()
+    };
+    assert!(refused(json!({ "target_length": 50_000_000 })), "a target needs the override");
+    assert!(refused(json!({ "min_amplitude": 900_000, "max_amplitude": 300_000 })));
+}
+
+#[test]
 fn a_placed_skew_pattern_regenerates_to_the_same_tracks() {
     let (mut engine, deleted, uuid) =
-        place_where_deleted("qa/data/pcbnew/drc_skew/drc_skew.kicad_pcb", "4f688789-a829-400a-a4c8-42cf20536cc6", "diff_pair_skew");
+        place_where_deleted("qa/data/pcbnew/drc_skew/drc_skew.kicad_pcb", "4f688789-a829-400a-a4c8-42cf20536cc6", "diff_pair_skew", (0, 0));
     let placed = assert_placed_and_stable(&mut engine, &deleted, uuid, TuningMode::DiffPairSkew);
     assert_eq!(engine.design().pcb().generators.len(), 3);
     assert_eq!(placed.pattern.last_net_name, "/net3_P");

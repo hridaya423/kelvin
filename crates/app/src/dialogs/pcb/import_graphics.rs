@@ -36,7 +36,7 @@ static CONTROLS: [Control; 14] = [
     )
     .choices(&UNITS)
     .help("Used when the DXF file has no unit set."),
-    Control::new(ArgDef::new("line_width", ArgKind::Number, "The line width in millimetres.").default("0.2"), "DXF default line width (mm)", "Options").help("Used when the items of the DXF file have no line thickness set."),
+    Control::new(ArgDef::new("line_width", ArgKind::Integer, "A length in nanometres.").default("200000"), "DXF default line width", "Options").help("Used when the items of the DXF file have no line thickness set."),
     Control::new(ArgDef::new("recent", ArgKind::Text, "The files that were imported last."), "Recent files", ""),
 ];
 
@@ -97,10 +97,13 @@ fn load(s: &State, form: &mut Form) {
 
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
-    for name in ["file", "scale", "units", "line_width", "group", "fix_discontinuities", "tolerance"] {
+    for name in ["file", "scale", "units", "group", "fix_discontinuities", "tolerance"] {
         if let Some(value) = values.get(name) {
             args.insert(name.to_owned(), value.clone());
         }
+    }
+    if let Some(nm) = values.get("line_width").and_then(Value::as_i64) {
+        args.insert("line_width".to_owned(), json!(nm as f64 / 1e6));
     }
     let chosen = values.get("layer").and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned);
     if let Some(layer) = chosen.or_else(|| form.import.as_ref().map(|draft| draft.active_layer.clone())) {

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::layer::{
     parse_hex_bits, Lset, PcbLayerId, B_ADHES, B_CRTYD, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, EDGE_CUTS,
@@ -16,7 +16,7 @@ use super::info::parse_requested_item_types;
 use super::info::validate_document;
 use super::items::resolve_item;
 use super::{board, ItemRef, PcbHandler};
-use crate::board::{pack_layer_set, BoardCtx};
+use crate::board::{pack_layer_set, unpack_layer_set, BoardCtx};
 use crate::enums::{layer_from_proto, layer_to_proto, KicadT};
 use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::commands as cmd;
@@ -177,6 +177,33 @@ impl PcbHandler {
         }
         self.session.visible = Some(visible);
         Ok(())
+    }
+
+    pub(super) fn handle_set_board_enabled_layers(
+        &mut self,
+        engine: &mut Engine,
+        request: &bc::SetBoardEnabledLayers,
+    ) -> Result<bc::BoardEnabledLayersResponse, ApiResponseStatus> {
+        validate_document(engine, request.board.as_ref())?;
+        if request.copper_layer_count % 2 != 0 {
+            return Err(bad_request("copper_layer_count must be an even number".to_string()));
+        }
+        if request.copper_layer_count > 32 {
+            return Err(bad_request("copper_layer_count must be below %d".to_string()));
+        }
+        let visible = self.visible_layers(engine);
+        let previous = board(engine).1.enabled_layers;
+        let names: Vec<String> = unpack_layer_set(&request.layers).seq().into_iter().map(PcbLayerId::name).collect();
+        let call = Call { command: "board.set_enabled_layers".to_string(), args: serde_json::json!({ "layers": names, "copper_layers": request.copper_layer_count }) };
+        let applied = engine.apply_batch(&[call]).map_err(|error| bad_request(error.to_string()))?;
+        let removed = applied.output.iter().any(|output| output["removed_layers"].as_array().is_some_and(|layers| !layers.is_empty()));
+        let enabled = board(engine).1.enabled_layers;
+        let changed = enabled.without(previous).or(previous.without(enabled));
+        self.session.visible = Some(visible.or(changed));
+        if removed {
+            self.session.selection.clear();
+        }
+        Ok(bc::BoardEnabledLayersResponse { copper_layer_count: request.copper_layer_count, layers: pack_layer_set(enabled) })
     }
 
     fn active_layer(&self, engine: &Engine) -> PcbLayerId {

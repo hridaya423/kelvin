@@ -218,7 +218,7 @@ pub struct State {
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
-    pub footprint_cache: Option<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>,
+    pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
@@ -227,7 +227,7 @@ pub struct State {
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
-    pub vcs: crate::vcs::Vcs,
+    pub vcs: Box<crate::vcs::Vcs>,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -375,7 +375,7 @@ impl State {
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
-            vcs: crate::vcs::Vcs::default(),
+            vcs: Box::default(),
         }
     }
 }
@@ -1087,8 +1087,20 @@ impl State {
             Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
-            Action::GeneratorsManager => crate::dialogs::open(self, &crate::dialogs::pcb::GENERATORS),
+            Action::GeneratorsManager => {
+                if self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(_, board)| board.generators.is_empty()) {
+                    self.toast("Generator Objects", "The board has no generators.", false);
+                } else {
+                    crate::dialogs::open(self, &crate::dialogs::pcb::GENERATORS);
+                }
+            }
             Action::Reannotate => crate::dialogs::open(self, &crate::dialogs::pcb::REANNOTATE),
+            Action::FootprintAssociations => {
+                crate::dialogs::open(self, &crate::dialogs::pcb::FOOTPRINT_ASSOCIATIONS);
+                if self.palette.form.is_some() {
+                    palette::form::apply(self);
+                }
+            }
             Action::CleanupGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS),
             Action::CleanupTracks => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
@@ -1098,6 +1110,7 @@ impl State {
             Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
             Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
+            Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
@@ -1602,7 +1615,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         fill_dialog(s, Action::Reannotate, &[], &[]);
         (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(s);
     }),
-    ("generators", |s| fill_dialog(s, Action::GeneratorsManager, &[], &[])),
+    ("footprint-associations", |s| dialog_scene(s, Action::FootprintAssociations, &[], &[])),
+    ("generators", |s| {
+        fill_dialog(s, Action::GeneratorsManager, &[], &[]);
+        if let Some(form) = s.palette.form.as_mut()
+            && let Some(at) = form.fields.iter().position(|field| field.def.name == "generator")
+        {
+            let second = form.fields[at].picks.get(1).map(|pick| pick.label.clone());
+            form.picker = Some(at);
+            if let Some(value) = second {
+                form.fill("generator", &value);
+            }
+            palette::form::check(s);
+        }
+    }),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
@@ -1648,6 +1674,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
+    ("assign-netclass", crate::dialogs::sch::assign_netclass::scene),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
     ("find-replace", |s| sch_dialog_scene(s, Action::FindAndReplace, &[("find", "BAT43"), ("replace", "BAT54")], &[])),
@@ -1735,6 +1762,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
     ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
     ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),
+    ("tune-hover", |s| tools::tune_scene(s, "hover")),
+    ("tune-preview", |s| tools::tune_scene(s, "preview")),
+    ("tune-commit", |s| tools::tune_scene(s, "commit")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
     ("draw-rule-area-settings", |s| tools::draw_scene(s, "rule-area", "settings")),
     ("technical", |s| {
@@ -1903,11 +1933,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::SchShowErcWarnings);
         s.run(Action::RunErc);
     }),
-    ("sheet-sim-marked", |s| s.set_view(View::Schematic)),
-    ("sheet-sim-unmarked", |s| {
-        s.set_view(View::Schematic);
-        s.run(Action::SchMarkSimExclusions);
-    }),
+    ("sheet-sim-marked", |s| sheets::sim_exclusion_scene(s, true)),
+    ("sheet-sim-unmarked", |s| sheets::sim_exclusion_scene(s, false)),
     ("sheet-hidden", |s| {
         s.set_view(View::Schematic);
         s.run(Action::SchShowHiddenPins);

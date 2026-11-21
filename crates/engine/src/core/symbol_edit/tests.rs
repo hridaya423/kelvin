@@ -316,6 +316,10 @@ fn save_as_export_and_import_write_and_read_library_files() {
     let exported = std::fs::read_to_string(dir.join("out.kicad_sym")).unwrap();
     assert!(exported.contains("(symbol \"Child\"") && exported.contains("(symbol \"Other\"") && !exported.contains("extends"), "{exported}");
 
+    apply(&mut engine, "lib_symbol.export_svg", json!({ "library": "Lib", "symbol": "Child", "directory": "svg" }));
+    let svg = std::fs::read_to_string(dir.join("svg").join("Child_unit1.svg")).unwrap();
+    assert!(svg.contains("<svg"), "{svg}");
+
     apply(&mut engine, "symbol_library.create", json!({ "path": "Into.kicad_sym" }));
     apply(&mut engine, "lib_symbol.import", json!({ "library": "Into", "path": "Copy.kicad_sym", "symbols": ["Child"] }));
     let names = |engine: &Engine| -> Vec<String> {

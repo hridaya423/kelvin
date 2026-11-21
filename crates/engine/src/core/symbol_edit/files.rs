@@ -58,6 +58,22 @@ pub(in crate::core) const LIB_SYMBOL_EXPORT: CommandDef = CommandDef {
     run: lib_symbol_export,
 };
 
+pub(in crate::core) const LIB_SYMBOL_EXPORT_SVG: CommandDef = CommandDef {
+    name: "lib_symbol.export_svg",
+    title: "Export symbol as SVG",
+    description: "Plots a symbol, with its changes that are not saved yet and its inheritance flattened, to SVG files in                   a folder, one for each unit and body style, as KiCad's Export Symbol as SVG does (the plot of                   kicad-cli sym export svg). The files are written at once and undo leaves them.",
+    args: &[
+        LIBRARY,
+        SYMBOL,
+        ArgDef::new("directory", ArgKind::Text, "The folder for the SVG files, absolute or relative to the project directory; created when absent.").required(),
+        ArgDef::new("black_and_white", ArgKind::Bool, "Plots in black and white.").default("false"),
+        ArgDef::new("include_hidden_pins", ArgKind::Bool, "Plots the hidden pins.").default("false"),
+        ArgDef::new("include_hidden_fields", ArgKind::Bool, "Plots the hidden fields.").default("false"),
+    ],
+    kicad_actions: &["eeschema.SymbolLibraryControl.exportSymbolAsSVG"],
+    run: lib_symbol_export_svg,
+};
+
 pub(in crate::core) const LIB_SYMBOL_IMPORT: CommandDef = CommandDef {
     name: "lib_symbol.import",
     title: "Import symbols",
@@ -230,6 +246,29 @@ fn lib_symbol_export(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let text = merged_file(&file, vec![flattened])?;
     commit.stage_files(vec![FileOp::Write { path: file, text }]);
     Ok(())
+}
+
+fn lib_symbol_export_svg(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let directory = {
+        let given = Path::new(args.text("directory"));
+        if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) }
+    };
+    let design = commit.design();
+    let source = design.library_view(args.text("library"))?;
+    let flattened = source.flatten(symbol_in(&source, args.text("symbol"))?);
+    let name = flattened.name.clone();
+    let staged = std::env::temp_dir().join(format!("kelvin-symbol-svg-{}.kicad_sym", std::process::id()));
+    std::fs::write(&staged, merged_file(&staged, vec![flattened])?).map_err(|error| CommandError::Refused(format!("{}: {error}", staged.display())))?;
+    let mut job = crate::jobs::SymExportSvg::default();
+    job.library_path = staged.to_string_lossy().into_owned();
+    job.symbol = name;
+    job.output_directory = directory.to_string_lossy().into_owned();
+    job.black_and_white = args.bool("black_and_white");
+    job.include_hidden_pins = args.bool("include_hidden_pins");
+    job.include_hidden_fields = args.bool("include_hidden_fields");
+    let result = crate::sch::plot::sym_export::run_sym_export_svg(&job);
+    let _ = std::fs::remove_file(&staged);
+    result.map(drop).map_err(|error| CommandError::Refused(error.to_string()))
 }
 
 fn import_source(path: &Path) -> Result<SymbolLib, CommandError> {

@@ -12,6 +12,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CU, Lset};
 use crate::pcb::out::{CTL_OMIT_INITIAL_COMMENTS, Out};
 use crate::pcb::text::Text;
+use crate::pcb::text_polygons::draw_rotation;
 use crate::pcb::track::{BoardTrack, Via};
 use crate::sexpr::FormatMode;
 
@@ -40,10 +41,55 @@ pub(super) fn paste_mode(name: Option<&str>) -> PasteMode {
     }
 }
 
+fn text_without_tokens(footprint: &Footprint, text: &mut Text) {
+    match text.base.text.as_str() {
+        "${VALUE}" => text.base.text = footprint.value().to_string(),
+        "${REFERENCE}" => text.base.text = footprint.reference().to_string(),
+        _ => {}
+    }
+}
+
+fn footprint_child(board: &Board, id: Kiid) -> Option<BoardItem> {
+    for footprint in &board.footprints {
+        if let Some(field) = footprint.fields.iter().find(|field| field.text.uuid == id) {
+            let mut text = Text::new_on_board();
+            text.base = field.text.base.clone();
+            text.base.angle = draw_rotation(&field.text.base, true);
+            text.layer = field.text.layer;
+            text_without_tokens(footprint, &mut text);
+            return Some(BoardItem::Drawing(Drawing::Text(text)));
+        }
+        if let Some(pad) = footprint.pads.iter().find(|pad| pad.uuid == id) {
+            let mut wrapper = Footprint::new();
+            wrapper.pos = pad.pos;
+            wrapper.pads.push(pad.clone());
+            return Some(BoardItem::Footprint(wrapper));
+        }
+        if let Some(drawing) = footprint.drawings.iter().find(|drawing| drawing.uuid() == id) {
+            let mut drawing = drawing.clone();
+            if let Drawing::Text(text) = &mut drawing {
+                text_without_tokens(footprint, text);
+            }
+            return Some(BoardItem::Drawing(drawing));
+        }
+        if let Some(zone) = footprint.zones.iter().find(|zone| zone.uuid == id) {
+            return Some(BoardItem::Zone(zone.clone()));
+        }
+        if let Some(point) = footprint.points.iter().find(|point| point.uuid == id) {
+            return Some(BoardItem::Point(point.clone()));
+        }
+    }
+    None
+}
+
+pub(super) fn holds(design: &Design, id: Kiid) -> bool {
+    design.board.is_some() && (design.locate(DocId::Board, id).is_some() || footprint_child(design.pcb(), id).is_some())
+}
+
 fn board_item(design: &Design, id: Kiid) -> Result<BoardItem, CommandError> {
-    let slot = design.locate(DocId::Board, id).ok_or_else(|| {
-        CommandError::argument("ids", format!("{id} is not an item of the board; a pad or a field is copied with its footprint"))
-    })?;
+    let Some(slot) = design.locate(DocId::Board, id) else {
+        return footprint_child(design.pcb(), id).ok_or_else(|| CommandError::argument("ids", format!("{id} is not an item of the board")));
+    };
     match design.get(DocId::Board, slot) {
         Item::Board(item) => Ok(item),
         Item::Sch(_) => unreachable!("a board slot holds a board item"),
@@ -87,6 +133,14 @@ fn collect(design: &Design, id: Kiid, delta: V2, seen: &mut HashSet<Kiid>, items
     Ok(())
 }
 
+pub(super) fn footprint_text(board: &Board, footprint: &Footprint) -> String {
+    let mut out = Out::new(CTL_OMIT_INITIAL_COMMENTS, Some(board.copper_layer_count), &board.nets);
+    out.board_layers = Some(board.enabled_layers);
+    out.board = Some(board);
+    out.format_footprint(footprint, Some(&board.enabled_layers.cu_stack()));
+    out.w.finish(FormatMode::CompactTextProperties)
+}
+
 pub(super) fn copy(design: &Design, ids: &[Kiid], reference: Option<[i64; 2]>) -> Result<String, CommandError> {
     if ids.is_empty() {
         return Err(CommandError::argument("ids", "the selection is empty".to_string()));
@@ -96,9 +150,6 @@ pub(super) fn copy(design: &Design, ids: &[Kiid], reference: Option<[i64; 2]>) -
         Some([x, y]) => design.offset(DocId::Board, -x, -y)?,
         None => V2::ZERO,
     };
-    let mut out = Out::new(CTL_OMIT_INITIAL_COMMENTS, Some(board.copper_layer_count), &board.nets);
-    out.board_layers = Some(board.enabled_layers);
-    out.board = Some(board);
     if let [id] = ids
         && let BoardItem::Footprint(mut footprint) = board_item(design, *id)?
     {
@@ -107,9 +158,11 @@ pub(super) fn copy(design: &Design, ids: &[Kiid], reference: Option<[i64; 2]>) -
         let mut item = BoardItem::Footprint(footprint);
         pcb_item::move_item(&mut item, delta);
         let BoardItem::Footprint(footprint) = &item else { unreachable!("a footprint stays a footprint") };
-        out.format_footprint(footprint, Some(&board.enabled_layers.cu_stack()));
-        return Ok(out.w.finish(FormatMode::CompactTextProperties));
+        return Ok(footprint_text(board, footprint));
     }
+    let mut out = Out::new(CTL_OMIT_INITIAL_COMMENTS, Some(board.copper_layer_count), &board.nets);
+    out.board_layers = Some(board.enabled_layers);
+    out.board = Some(board);
     let mut items = Vec::new();
     let mut seen = HashSet::new();
     for &id in ids {
@@ -123,7 +176,7 @@ pub(super) fn copy(design: &Design, ids: &[Kiid], reference: Option<[i64; 2]>) -
     Ok(out.w.finish(FormatMode::CompactTextProperties))
 }
 
-fn parse(text: &str) -> Option<Board> {
+pub(super) fn parse(text: &str) -> Option<Board> {
     let trimmed = text.trim_start();
     if trimmed.starts_with("(kicad_pcb") {
         return crate::pcb::parse_board(text).ok();

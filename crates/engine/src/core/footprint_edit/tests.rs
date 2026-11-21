@@ -177,6 +177,42 @@ fn properties_check_jumper_pads() {
 }
 
 #[test]
+fn the_properties_name_renames_the_file_on_save_keeps_the_value_and_refuses_a_name_in_use_without_overwrite() {
+    let (mut engine, library) = project("properties_name");
+    apply(&mut engine, "footprint.new", json!({ "library": "Test", "name": "C" }));
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let value = footprint(&engine, "Test:R").value().to_string();
+    assert!(refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "name": "" })).contains("Footprint must have a name."));
+    let error = refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "name": "C" }));
+    assert!(error.contains("Footprint 'C' already exists in library 'Test'."), "{error}");
+    apply(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "name": "R3" }));
+    let renamed = footprint(&engine, "Test:R3");
+    assert_eq!((renamed.fpid.item.as_str(), renamed.value()), ("R3", value.as_str()));
+    engine.save().unwrap();
+    assert!(library.join("R3.kicad_mod").exists() && !library.join("R.kicad_mod").exists());
+    engine.undo().unwrap();
+    assert_eq!(footprint(&engine, "Test:R").fpid.item, "R");
+}
+
+#[test]
+fn private_layers_take_user_layers_only_and_custom_layers_take_user_defined_layers_only() {
+    let (mut engine, _) = project("properties_layers");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let tech = refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "private_layers": ["F.SilkS"] }));
+    assert!(tech.contains("F.SilkS cannot be a private layer"), "{tech}");
+    let custom = refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "custom_layers": { "copper_layers": 2, "user_layers": ["F.Fab"] } }));
+    assert!(custom.contains("F.Fab is not a user layer"), "{custom}");
+    apply(
+        &mut engine,
+        "footprint.set_properties",
+        json!({ "document": "Test:R", "private_layers": ["Dwgs.User", "User.3"], "custom_layers": { "copper_layers": 4, "user_layers": ["User.1"] } }),
+    );
+    let fp = footprint(&engine, "Test:R");
+    assert_eq!(fp.private_layers.count(), 2);
+    assert_eq!(fp.stackup_mode, crate::pcb::footprint::StackupMode::CustomLayers);
+}
+
+#[test]
 fn checker_reports_shorting_pads_and_type_mismatch() {
     let (mut engine, _) = project("check");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
@@ -465,3 +501,55 @@ fn graphics_drawn_with_a_document_go_into_the_footprint_and_undo_removes_them() 
     assert_eq!(drawings(&engine), before);
 }
 
+
+#[test]
+fn a_copy_of_footprint_items_pastes_into_the_open_footprint_with_new_ids_and_one_undo_step() {
+    let (mut engine, _) = project("clipboard");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "board.add_line", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [0, -2_000_000], "end": [1_000_000, -2_000_000] }));
+    let line = footprint(&engine, "Test:R").drawings.last().unwrap().uuid();
+    let copied = engine.query("clipboard.copy", &json!({ "ids": [PAD_1, REFERENCE, line.to_string()], "reference": [-1_000_000, 0] })).unwrap();
+    let text = copied["text"].as_str().unwrap().to_string();
+    assert!(text.starts_with("(footprint \"clipboard:"), "{text}");
+    let clip = crate::pcb::parse_footprint(&text).unwrap();
+    assert_eq!(clip.pads.len(), 1, "only the selected pad is copied");
+    assert_eq!(clip.pads[0].pos, V2::new(0, 0), "the pad is moved by the reference point");
+    assert_eq!(clip.drawings.len(), 1);
+    assert!(clip.fields.iter().all(|field| field.text.base.text.is_empty() && field.text.base.pos == V2::new(0, 0)), "the mandatory fields are the new footprint's own");
+    let pads = |engine: &Engine| footprint(engine, "Test:R").pads.len();
+    let drawings = |engine: &Engine| footprint(engine, "Test:R").drawings.len();
+    let (pads_before, drawings_before) = (pads(&engine), drawings(&engine));
+    let fields_before = footprint(&engine, "Test:R").fields.len();
+    apply(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": text, "at": [5_000_000, 0] }));
+    assert_eq!((pads(&engine), drawings(&engine)), (pads_before + 1, drawings_before + 1));
+    let pasted = footprint(&engine, "Test:R").pads.last().unwrap().clone();
+    assert_eq!((pasted.number.as_str(), pasted.pos, pasted.net), ("1", V2::new(5_000_000, 0), 0));
+    assert!(pasted.uuid.to_string() != PAD_1, "the pasted pad has a new id");
+    assert_eq!(footprint(&engine, "Test:R").fields.len(), fields_before, "the mandatory fields of the clipboard are not added");
+    engine.undo().unwrap();
+    assert_eq!((pads(&engine), drawings(&engine)), (pads_before, drawings_before));
+}
+
+#[test]
+fn text_that_is_no_footprint_pastes_into_the_editor_as_a_text_item_on_the_chosen_layer() {
+    let (mut engine, _) = project("clipboard-text");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let before = footprint(&engine, "Test:R").drawings.len();
+    apply(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": "hello", "layer": "F.SilkS" }));
+    assert_eq!(footprint(&engine, "Test:R").drawings.len(), before + 1);
+    let message = refused(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": "hello", "layer": "Nope.Cu" }));
+    assert!(message.contains("not a layer"), "{message}");
+}
+
+#[test]
+fn a_rotated_clipboard_footprint_turns_its_graphics_about_themselves_as_the_editor_paste_does() {
+    let (mut engine, _) = project("clipboard-rotated");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let text = "(footprint \"X\" (layer \"F.Cu\") (at 0 0 90)         (fp_line (start 1 0) (end 2 0) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"eeeeeeee-0000-4000-8000-000000000001\")))";
+    let before = footprint(&engine, "Test:R").drawings.len();
+    apply(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": text }));
+    let drawings = &footprint(&engine, "Test:R").drawings;
+    assert_eq!(drawings.len(), before + 1);
+    let crate::pcb::item::Drawing::Shape(line) = drawings.last().unwrap() else { panic!("a line") };
+    assert_eq!((line.base.start, line.base.end), (V2::new(1_000_000, 0), V2::new(2_000_000, 0)));
+}

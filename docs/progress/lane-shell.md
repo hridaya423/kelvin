@@ -13,6 +13,19 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 Track & Via Properties: padstack mode and Edit layer
+
+- The dialog has Padstack mode (Normal, Front/Inner/Back, Custom) and Edit layer. The engine command takes `padstack_mode`, `layer_diameters` and `edit_layer`: with a mode, every via gets a copy of the padstack of the first via with that mode and those diameters (KiCad: `m_viaStack`), then the diameter applies to the edit layer, compared with the original padstack of each via.
+- Gates: `cargo te` 1,933 passed, 2 ignored; `cargo ti` and `cargo to` all `ok` (336 app tests); `cargo xtask comments` 0 forbidden. New tests: `track_and_via_properties_replace_the_padstack_with_the_mode_and_layer_diameters_and_edit_one_layer`, `the_padstack_mode_and_edit_layer_move_the_diameter_between_layers_and_ok_writes_the_stack`.
+- Scenes `via-properties` and `via-padstack` judged (`D:/kelvin/snaps/padstack/`). Found by looking: none to fix. Found by the build: `mod track_via_tests` had no `#[cfg(test)]` (two warnings); added.
+- Track & Via Properties stays `partial` with one open item: net change of the tracks that touch the selection.
+
+### 2026-11-21 Properties key opens the item dialog
+
+- The `e` key and the Edit Properties menu entry open the properties dialog of the selection (pad, footprint, zone, rule area, table, track, via). Other items keep the inspector. `ItemAction::is_properties_dialog` decides; Simulation model, Change and Update from library are not properties dialogs.
+- Gates: `cargo test -p kelvin-app` 335 tests (the first run failed one symbol test because Simulation model counted as a properties dialog; fixed), `cargo xtask comments` clean.
+- Track & Via Properties stays `partial` without a mark: two items remain (padstack mode with Edit layer; net change of touching tracks).
+
 ### 2026-11-21 Track & Via Properties, part 2
 
 - Done: IPC-4761 protection presets (engine `pcb/via_protection.rs`, command argument `protection`, dialog choice), blank Net and Solder mask expansion clear the value when the selected items share it (hidden control `mixed`), the dialog loads from the selection every time and not from the last values. Gates: `cargo te` 1,895 passed, `cargo test -p kelvin-app` 323 passed, `cargo xtask comments` 0 forbidden.

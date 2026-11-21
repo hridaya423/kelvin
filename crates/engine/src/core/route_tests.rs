@@ -1,5 +1,7 @@
 use serde_json::{Value, json};
 
+use crate::geom::seg::Seg;
+use crate::geom::V2;
 use crate::pcb::layer::B_CU;
 use crate::pcb::track::BoardTrack;
 
@@ -210,6 +212,35 @@ fn a_dragged_segment_follows_the_pointer_and_commits_on_the_drop() {
 }
 
 #[test]
+fn a_dragged_footprint_takes_the_tracks_on_its_pads_with_it() {
+    let mut engine = board("route-drag-footprint", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    let first = "dddddddd-0000-4000-8000-000000000001";
+
+    let refused = engine.route_step("route.drag", &json!({ "at": mm(10.0, 10.0), "items": [first], "free_angle": true }));
+    assert!(refused.unwrap_err().to_string().contains("cannot be dragged freely"));
+
+    let started = step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [first] }));
+    assert!(started.routing);
+    step(&mut engine, "route.move", json!({ "at": mm(10.0, 14.0) }));
+    let dropped = step(&mut engine, "route.drag_fix", json!({ "at": mm(10.0, 14.0) }));
+    assert!(!dropped.routing);
+    let applied = dropped.applied.expect("the drop commits the drag");
+    assert!(applied.diff.modified.iter().any(|item| item.id.to_string() == first), "{:?}", applied.diff);
+
+    let board = engine.design().pcb();
+    let footprint = board.footprints.iter().find(|f| f.uuid.to_string() == first).unwrap();
+    assert_eq!(footprint.pos.y, 14_000_000);
+    let on_pad = board.tracks.iter().filter(|track| matches!(track, BoardTrack::Track(t) if t.start.x == 10_000_000 && t.start.y == 14_000_000 || t.end.x == 10_000_000 && t.end.y == 14_000_000)).count();
+    assert!(on_pad >= 1, "a track ends on the moved pad");
+
+    engine.undo().unwrap();
+    assert_eq!(engine.design().pcb().footprints.iter().find(|f| f.uuid.to_string() == first).unwrap().pos.y, 10_000_000);
+}
+
+#[test]
 fn the_net_of_the_start_item_is_highlighted_until_the_route_ends() {
     let mut engine = board("route-highlight", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
     let nets = engine.design().pcb().find_net_by_name("N1").expect("the pads name net N1");
@@ -254,6 +285,60 @@ fn a_differential_pair_session_routes_both_nets_and_highlights_the_pair() {
 
     engine.undo().unwrap();
     assert_eq!(tracks(&engine), (0, 0), "the pair is one undo entry");
+}
+
+fn pair_board_to(name: &str, end: (f64, f64)) -> Engine {
+    let pads = [
+        footprint(1, (10.0, 10.0), &pair_pad(1, "CLK_P")),
+        footprint(2, (10.0, 10.8), &pair_pad(2, "CLK_N")),
+        footprint(3, end, &pair_pad(3, "CLK_P")),
+        footprint(4, (end.0, end.1 + 0.8), &pair_pad(4, "CLK_N")),
+    ];
+    board(name, &pads.join(" "))
+}
+
+fn pair_segments(engine: &Engine, net: i32) -> Vec<(V2, V2, i32)> {
+    engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter_map(|track| if let BoardTrack::Track(t) = track { Some(t) } else { None })
+        .filter(|t| t.net == net)
+        .map(|t| (t.start, t.end, t.width))
+        .collect()
+}
+
+#[test]
+fn a_differential_pair_turns_in_45_degree_steps_and_keeps_its_two_tracks_apart() {
+    let cases = [("straight", (40.0, 10.0)), ("quarter turn", (25.0, 40.0)), ("shallow", (40.0, 18.0)), ("backward", (4.0, 30.0)), ("steep", (12.0, 20.0)), ("beside", (20.0, 10.4))];
+    for (name, end) in cases {
+        let mut engine = pair_board_to(&format!("route-pair-{}", name.replace(' ', "-")), end);
+        let p = engine.design().pcb().find_net_by_name("CLK_P").unwrap();
+        let n = engine.design().pcb().find_net_by_name("CLK_N").unwrap();
+        step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "diff_pair": true }));
+        step(&mut engine, "route.move", json!({ "at": mm(end.0, end.1) }));
+        let ended = step(&mut engine, "route.finish", json!({}));
+        assert!(!ended.routing, "{name}");
+
+        let (on_p, on_n) = (pair_segments(&engine, p), pair_segments(&engine, n));
+        assert!(!on_p.is_empty() && !on_n.is_empty(), "{name}: P {} N {}", on_p.len(), on_n.len());
+        for (a, b, _) in on_p.iter().chain(on_n.iter()) {
+            let (dx, dy) = ((b.x - a.x).abs(), (b.y - a.y).abs());
+            assert!(dx == 0 || dy == 0 || dx == dy, "{name}: a segment off the 45 degree grid: {a:?} {b:?}");
+        }
+        let length = |segments: &[(V2, V2, i32)]| segments.iter().map(|(a, b, _)| ((*b - *a).squared_euclidean_norm() as f64).sqrt()).sum::<f64>();
+        assert!((length(&on_p) - length(&on_n)).abs() < 2_000_000.0, "{name}: skew {} nm", (length(&on_p) - length(&on_n)).abs());
+        let closest = on_p
+            .iter()
+            .flat_map(|(pa, pb, width)| on_n.iter().map(move |(na, nb, other)| (Seg::new(*pa, *pb), Seg::new(*na, *nb), *width, *other)))
+            .map(|(a, b, width, other)| (a.squared_distance_seg(&b) as f64).sqrt() - f64::from(width + other) / 2.0)
+            .fold(f64::MAX, f64::min);
+        assert!(closest >= 100_000.0, "{name}: the two tracks are {closest} nm apart, under the gap");
+        let reaches = |segments: &[(V2, V2, i32)], at: V2| segments.iter().any(|(a, b, _)| *a == at || *b == at);
+        assert!(reaches(&on_p, V2::new((end.0 * 1e6) as i32, (end.1 * 1e6) as i32)), "{name}: P misses its pad");
+        assert!(reaches(&on_n, V2::new((end.0 * 1e6) as i32, ((end.1 + 0.8) * 1e6) as i32)), "{name}: N misses its pad");
+    }
 }
 
 #[test]

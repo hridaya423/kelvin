@@ -1777,3 +1777,33 @@ fn via_protection_presets_set_and_read_back_the_tenting_plugging_covering_fillin
         assert_eq!(preset(&engine), key);
     }
 }
+
+#[test]
+fn track_and_via_properties_replace_the_padstack_with_the_mode_and_layer_diameters_and_edit_one_layer() {
+    use crate::pcb::layer::{B_CU, F_CU, IN1_CU};
+    use crate::pcb::padstack::PadstackMode;
+    let ids = ["cccccccc-0000-4000-8000-000000000061", "cccccccc-0000-4000-8000-000000000062"];
+    let mut engine = board("via-padstack-mode", &footprint(""));
+    for (id, size) in ids.iter().zip(["0.8", "0.6"]) {
+        let via = format!("(via (at 5 5) (size {size}) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"N1\") (uuid \"{id}\"))");
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": via }))]).unwrap();
+    }
+    let stack = |engine: &Engine, at: usize| match &engine.design().pcb().tracks[at] {
+        BoardTrack::Via(via) => via.padstack.clone(),
+        BoardTrack::Track(_) => panic!("a via"),
+    };
+    let run = |engine: &mut Engine, args: Value| engine.apply_batch(&[call("board_item.set_track_via_properties", args)]);
+    run(&mut engine, json!({ "selection": ids, "padstack_mode": "front_inner_back", "layer_diameters": "F.Cu=800000,In1.Cu=500000,B.Cu=700000", "edit_layer": "B.Cu", "diameter": 750_000 })).unwrap();
+    for at in 0..2 {
+        let changed = stack(&engine, at);
+        assert_eq!(changed.mode, PadstackMode::FrontInnerBack, "every via takes the mode");
+        let sizes = [F_CU, IN1_CU, B_CU].map(|layer| changed.copper_layer(layer).shape.size.x);
+        assert_eq!(sizes, [800_000, 500_000, 750_000], "the stack of the first via, with the diameter on the edit layer");
+    }
+    run(&mut engine, json!({ "selection": [ids[1]], "edit_layer": "In1.Cu", "diameter": 450_000 })).unwrap();
+    let second = stack(&engine, 1);
+    assert_eq!([F_CU, IN1_CU, B_CU].map(|layer| second.copper_layer(layer).shape.size.x), [800_000, 450_000, 750_000]);
+    assert_eq!(stack(&engine, 0).copper_layer(IN1_CU).shape.size.x, 500_000, "the other via keeps its inner diameter");
+    assert!(run(&mut engine, json!({ "selection": ids, "padstack_mode": "stacked" })).is_err());
+    assert!(run(&mut engine, json!({ "selection": ids, "padstack_mode": "custom", "layer_diameters": "F.Cu" })).is_err());
+}

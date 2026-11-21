@@ -44,6 +44,8 @@ mod zone_properties_tests;
 #[cfg(test)]
 mod editing_options_tests;
 #[cfg(test)]
+mod stackup_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -2234,6 +2236,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-setup-rules", |s| setup_page(s, Action::BoardSetup, "Custom Rules")),
     ("board-setup-defaults", |s| setup_page(s, Action::BoardSetup, "Defaults")),
     ("board-setup-stackup", |s| setup_page(s, Action::BoardSetup, "Physical Stackup")),
+    ("board-setup-stackup-color", |s| {
+        setup_page(s, Action::BoardSetup, "Physical Stackup");
+        s.press_stackup_user_color(4, 0, "#336699D4", "#808080D4");
+    }),
     ("board-setup-finish", |s| setup_page(s, Action::BoardSetup, "Board Finish")),
     ("board-setup-hatch", |s| setup_page(s, Action::BoardSetup, "Zone Hatch Offsets")),
     ("board-setup-profiles", |s| setup_page(s, Action::BoardSetup, "Tuning Profiles")),

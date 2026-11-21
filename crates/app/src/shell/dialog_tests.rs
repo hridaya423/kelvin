@@ -218,6 +218,37 @@ fn increment_annotations_names_its_controls_and_shows_the_engines_errors_at_them
 }
 
 #[test]
+fn import_vector_graphics_in_the_schematic_names_the_file_error_and_places_the_items_in_one_step() {
+    let Some(mut s) = schematic() else { return };
+    let dir = std::env::temp_dir().join(format!("kelvin-import-sheet-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let svg = dir.join("box.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/><circle cx="10" cy="5" r="3" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
+    crate::dialogs::open(&mut s, &crate::dialogs::sch::IMPORT_GRAPHICS);
+    assert!(args(&s).get("origin").is_none(), "placing at the pointer sets no origin");
+    fill(&mut s, "file", "nowhere.svg");
+    assert_eq!(error(&s, "file").as_deref(), Some("Could not read 'nowhere.svg'."));
+    fill(&mut s, "file", &svg.to_string_lossy());
+    assert!(error(&s, "file").is_none());
+    s.palette.form.as_mut().unwrap().choose("placement", "position");
+    fill(&mut s, "x", "10");
+    fill(&mut s, "y", "20");
+    assert_eq!(args(&s)["origin"], json!([10_000_000, 20_000_000]));
+    let shapes = |s: &State| {
+        let design = s.engine.as_ref().unwrap().design();
+        design.screen(design.documents()[0]).items.iter().filter(|item| matches!(item, kelvin_engine::sch::screen::SchItem::Shape(_))).count()
+    };
+    let before = shapes(&s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    assert_eq!(shapes(&s), before + 2, "the rectangle and the circle");
+    assert_eq!(s.selected.len(), 2, "the imported items stay selected");
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(shapes(&s), before);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_sheet_in_view() {
     let Some(mut s) = schematic() else { return };
     s.run(Action::Find);

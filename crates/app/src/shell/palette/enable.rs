@@ -69,6 +69,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::DrawTable if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),
         Action::DrawPoint | Action::DrawCharacteristics | Action::DrawStackupTable | Action::DrawReferenceImage if s.ui.view != View::Board => Some("The board editor draws this."),
         Action::ImportGraphics if s.ui.view != View::Board => Some("The board editor imports graphics."),
+        Action::ImportSheetGraphics if s.ui.view == View::Symbol && s.symbol_editor.open.is_none() => Some("Open a symbol first."),
         Action::DrawZoneCutout | Action::DrawSimilarZone if s.ui.view != View::Board => Some("The board editor draws this."),
         Action::DrawZoneCutout | Action::DrawSimilarZone if super::super::tools::selected_zone(s).is_none() => Some("Select one zone first."),
         Action::TuneSpacingUp | Action::TuneSpacingDown | Action::TuneAmplitudeUp | Action::TuneAmplitudeDown if !super::super::tools::tuning_tool(s) => Some("Start a length tuning tool first."),

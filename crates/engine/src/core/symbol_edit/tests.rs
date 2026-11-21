@@ -595,3 +595,46 @@ fn the_fields_table_scopes_to_related_symbols_and_applies_power_cells_in_column_
     let lib = design.lib(design.library("Lib").unwrap());
     assert_eq!(lib.symbol("Rail").unwrap().power, crate::sch::lib_symbol::PowerKind::Normal);
 }
+
+#[test]
+fn imported_graphics_join_one_unit_of_the_symbol_and_a_line_is_a_polyline_of_two_points() {
+    let path = project("import-graphics");
+    let dir = path.parent().unwrap().to_path_buf();
+    std::fs::write(dir.join("line.dxf"), "0
+SECTION
+2
+ENTITIES
+0
+LINE
+8
+0
+10
+1.0
+20
+2.0
+11
+4.0
+21
+6.0
+0
+ENDSEC
+0
+EOF
+").unwrap();
+    let mut engine = Engine::open(&path).unwrap();
+    new_symbol(&mut engine, "U", 2);
+    let before = lib_text(&engine);
+    apply(&mut engine, "lib_graphics.import", json!({ "library": "Lib", "symbol": "U", "unit": 2, "file": "line.dxf", "units": "Inches" }));
+    let design = engine.design();
+    let doc = design.library("Lib").unwrap();
+    let symbol = design.lib(doc).symbol("U").unwrap();
+    let shapes: Vec<_> = symbol.items.iter().filter_map(|item| if let LibItem::Shape(shape) = item { Some(shape) } else { None }).collect();
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(shapes[0].unit, 2);
+    assert_eq!(shapes[0].points, vec![crate::geom::V2::new(254_000, -508_000), crate::geom::V2::new(1_016_000, -1_524_000)]);
+    let refused = engine.apply_batch(&[call("lib_graphics.import", json!({ "library": "Lib", "symbol": "U", "unit": 3, "file": "line.dxf" }))]);
+    assert!(refused.unwrap_err().to_string().contains("outside"));
+    engine.undo().unwrap();
+    assert_eq!(lib_text(&engine), before);
+}
+

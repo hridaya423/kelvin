@@ -10,6 +10,7 @@ use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 1080.0;
+const LIBRARY_PATH_CHARS: usize = 34;
 const HEIGHT: f32 = 700.0;
 const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
@@ -77,12 +78,13 @@ fn library_side(d: &SimModelDialog, c: &Colors) -> El {
         .on_change(|s: &mut State, _| s.sim_model_library_edited())
         .build(&d.kit)
         .key("sim-library-path");
+    let cut = d.library.text.chars().count() > LIBRARY_PATH_CHARS;
     let path = row()
         .h(44.0)
         .px(12.0)
         .gap(8.0)
         .items_center()
-        .child(row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).grow(1.0).min_w(0.0).child(input.grow(1.0).min_w(0.0)))
+        .child(row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).grow(1.0).min_w(0.0).help(d.library.text.clone()).items_center().child(input.grow(1.0).min_w(0.0)).children(cut.then(|| el().px(6.0).child(text("\u{2026}").font(ty::FIGURE).color(c.ink_muted)))))
         .child(Button::new("Browse").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(choose_library).build(&d.kit).key("sim-library-browse"));
     let embed_label = if matches!(d.target, SimTarget::Library { .. }) { "Embed the file in the library symbol" } else { "Embed the file in the schematic" };
     let embed_box = Checkbox::new(d.embed).label(embed_label).on_toggle(|s: &mut State| s.sim_model_toggle_embed()).build(&d.kit).key("sim-library-embed");

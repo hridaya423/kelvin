@@ -13,6 +13,7 @@ pub enum SimPick {
     CopyName(String),
     FormatMeasurement(usize),
     DeleteMeasurement(usize),
+    FormatCursor(usize),
 }
 
 fn item(label: &str, pick: SimPick) -> Row {
@@ -48,6 +49,10 @@ pub fn signal_rows(analysis: &str, signal: &str) -> Vec<Row> {
     rows
 }
 
+pub fn cursor_rows(axis: usize, label: &str) -> Vec<Row> {
+    vec![item(&format!("Format {label}..."), SimPick::FormatCursor(axis))]
+}
+
 pub fn measurement_rows(row: usize) -> Vec<Row> {
     vec![item("Format value...", SimPick::FormatMeasurement(row)), item("Delete measurement", SimPick::DeleteMeasurement(row))]
 }
@@ -62,6 +67,10 @@ impl State {
         self.palette.menu = Some(Menu { at, rows: measurement_rows(row), open: None, clear: None });
     }
 
+    pub fn simulator_cursor_menu(&mut self, axis: usize, label: &str, at: [f32; 2]) {
+        self.palette.menu = Some(Menu { at, rows: cursor_rows(axis, label), open: None, clear: None });
+    }
+
     pub fn simulator_pick(&mut self, pick: &SimPick, tx: &mut Tx) {
         match pick {
             SimPick::Measure(function, signal) => self.simulator_add_measurement_of(function, signal),
@@ -73,6 +82,7 @@ impl State {
             SimPick::CopyName(signal) => tx.copy(signal.clone()),
             SimPick::FormatMeasurement(row) => self.simulator_format_open(*row),
             SimPick::DeleteMeasurement(row) => self.simulator_remove_measurement(*row),
+            SimPick::FormatCursor(axis) => self.simulator_format_open_cursor(*axis),
         }
     }
 }

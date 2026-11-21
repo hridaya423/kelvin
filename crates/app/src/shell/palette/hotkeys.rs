@@ -97,7 +97,7 @@ pub(super) fn button(key: &str, label: &str, primary: bool, c: &Colors) -> El {
         .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(ink))
 }
 
-fn chip(key: &str, label: &str, on: bool, c: &Colors) -> El {
+pub(super) fn chip(key: &str, label: &str, on: bool, c: &Colors) -> El {
     el().key(key.to_owned())
         .h(28.0)
         .px(10.0)

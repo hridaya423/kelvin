@@ -313,3 +313,24 @@ fn the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces() {
     assert!(workbook.tabs[0].plot.as_ref().unwrap().traces.values().all(|trace| trace.cursors.get(&1) == Some(&0.001) && trace.cursors.get(&2).is_none()));
     assert!(workbook.tabs[1].plot.as_ref().unwrap().traces.values().all(|trace| trace.cursors.is_empty()));
 }
+
+#[test]
+fn a_workbook_with_four_cursors_and_formats_loads_back_with_the_same_cursors_and_formats() {
+    use super::workbook::Workbook;
+    use crate::core::Engine;
+    let tabs = serde_json::json!([{ "command": ".tran 1u 10m", "signals": ["V(/out)"], "cursors": [0.001, 0.002, 0.003, null] }]);
+    let formats = serde_json::json!([
+        { "x": "3~s", "y": "3~V" },
+        { "x": "3~s", "y": "3~V" },
+        { "x": "3~s", "y": "3~V" },
+        { "x": "5ms", "y": "2mV" },
+        { "x": "3~s", "y": "3~V" },
+    ]);
+    let reply = Engine::empty().query("sim.workbook_text", &serde_json::json!({ "tabs": tabs, "cursor_formats": formats })).unwrap();
+    let mut workbook = Workbook::default();
+    workbook.load(reply["workbook"].as_str().unwrap()).unwrap();
+    assert!(workbook.custom_cursors_cnt >= 5);
+    let trace = workbook.tabs[0].plot.as_ref().unwrap().traces.values().next().unwrap();
+    assert_eq!(trace.cursors.iter().map(|(id, x)| (*id, *x)).collect::<Vec<_>>(), [(1, 0.001), (2, 0.002), (3, 0.003)]);
+    assert_eq!(workbook.cursor_formats[3][0].to_format_string(), "5ms");
+}

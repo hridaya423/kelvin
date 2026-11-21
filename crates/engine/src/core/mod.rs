@@ -251,6 +251,7 @@ pub use args::{ArgDef, ArgKind, Args};
 pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
+pub use pcb_teardrops::free_teardrop_ids;
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
 pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query};

@@ -15,4 +15,7 @@ mod resolve_drivers_tests;
 #[cfg(test)]
 mod tests;
 mod text_vars;
+pub mod xref;
+#[cfg(test)]
+mod xref_tests;
 pub use text_vars::lib_symbol_text;

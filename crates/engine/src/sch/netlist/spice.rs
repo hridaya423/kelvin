@@ -176,7 +176,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         let environment = sim_environment(&text_variables, project_dir.as_deref());
         SpiceExporter {
             n,
-            lib_mgr: SimLibMgr::new(project_dir, environment),
+            lib_mgr: SimLibMgr::new(project_dir, environment).with_embedded_files(&loaded.schematic.embedded_files),
             items: Vec::new(),
             directives: Vec::new(),
             raw_includes: BTreeSet::new(),

@@ -57,6 +57,7 @@ pub struct SimModelDialog {
     pub params: Vec<ParamEdit>,
     pub library: TextEdit,
     pub toggled: HashSet<String>,
+    pub embed: bool,
     pub error: Option<String>,
     pub kit: Kit,
 }
@@ -129,6 +130,7 @@ impl State {
             params: Vec::new(),
             library: TextEdit::new(""),
             toggled: HashSet::new(),
+            embed: false,
             error: None,
             kit: kit(&self.theme.c),
         };
@@ -170,6 +172,11 @@ impl State {
         if path != panel(self).view["library"]["path"].as_str().unwrap_or_default() {
             self.sim_model_edit(json!({ "op": "set_library", "path": path }));
         }
+    }
+
+    pub fn sim_model_toggle_embed(&mut self) {
+        let dialog = panel(self);
+        dialog.embed = !dialog.embed;
     }
 
     pub fn sim_model_toggle_group(&mut self, title: &str) {

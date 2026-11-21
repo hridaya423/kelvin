@@ -92,7 +92,11 @@ mod sch_edit_text_tests;
 mod layer_switch_tests;
 #[cfg(test)]
 mod layer_presets_tests;
+#[cfg(test)]
 mod net_highlight_tests;
+#[cfg(test)]
+mod net_color_tests;
+#[cfg(test)]
 mod net_inspector_tests;
 #[cfg(test)]
 mod net_navigator_tests;
@@ -657,11 +661,20 @@ impl State {
         if self.ui.view != View::Schematic || self.ghost() {
             return false;
         }
-        let Some(sheets) = self.sheets.as_ref() else { return false };
+        let now = self.ui.now;
         let zoom = self.canvases[SHEET].points_per_nm;
-        let stale = sheets.zoom <= 0.0 || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
+        let Some(sheets) = self.sheets.as_mut() else { return false };
+        if (zoom / sheets.zoom_seen).ln().abs() > 1e-9 {
+            sheets.zoom_seen = zoom;
+            sheets.zoom_moved_at = now;
+        }
+        let first = sheets.zoom <= 0.0;
+        let stale = first || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
         if !stale || !self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).is_some_and(|schematic| sheets.zoom_dependent(schematic)) {
             return false;
+        }
+        if !first && now - sheets.zoom_moved_at < sheets::ZOOM_SETTLE {
+            return true;
         }
         self.rebuild_sheet();
         true
@@ -700,6 +713,7 @@ impl State {
         let rules = ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved };
         pcb.set_ratsnest_rules(&mut self.canvases[BOARD].scene, rules);
         pcb.connect(&mut self.canvases[BOARD].scene, board, connected);
+        self.refresh_net_colors();
         true
     }
 
@@ -1062,6 +1076,7 @@ impl State {
             Action::ShowRatsnest => self.toggle_ratsnest(),
             Action::RatsnestMode => self.cycle_ratsnest_mode(),
             Action::RatsnestCurved => self.toggle_curved_ratsnest(),
+            Action::NetColorMode => self.cycle_net_color_mode(),
             Action::LocalRatsnest => tools::start_local_ratsnest(self),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
@@ -2008,6 +2023,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.item_action(model::ItemAction::FootprintProperties);
     }),
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
+    ("net-colors", |s| s.net_colors_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
@@ -2829,6 +2845,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sim-model-editor", crate::sim_model_dialog::scenes::open),
     ("sim-model-editor-bjt", crate::sim_model_dialog::scenes::transistor),
     ("sim-model-editor-library", crate::sim_model_dialog::scenes::library),
+    ("sim-model-editor-ibis", crate::sim_model_dialog::scenes::ibis),
+    ("sim-model-editor-embedded", crate::sim_model_dialog::scenes::embedded),
     ("configure-paths-error", crate::configure_paths::scenes::error),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),

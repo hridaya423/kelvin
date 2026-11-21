@@ -153,14 +153,14 @@ fn fillet_tracks(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     let ids: Vec<Kiid> = selection.iter().map(|&index| board.tracks[index].uuid()).collect();
-    refuse_locked(commit, &ids, "fillets")?;
+    refuse_locked(commit, &ids)?;
     if selection.len() < 2 {
         return Err(CommandError::Refused("at least two straight track segments must be selected".to_string()));
     }
     let radius = i32::try_from(args.int("radius"))
         .ok()
         .filter(|&radius| radius != 0)
-        .ok_or_else(|| CommandError::argument("radius", "KiCad takes a radius that is not 0 and fits a coordinate".to_string()))?;
+        .ok_or_else(|| CommandError::argument("radius", "The radius must not be 0 and must fit the board.".to_string()))?;
     let board = commit.design().pcb();
     let data = commit.design().connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
     if data.algo.list.is_dirty() {
@@ -182,7 +182,7 @@ fn fillet_tracks(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         set_end(tracks.get_mut(&operation.t2).expect("the second track is staged"), operation.t2_start, t2_new_point);
     }
     if arcs.is_empty() {
-        return Err(CommandError::Refused("KiCad is unable to fillet the selected track segments".to_string()));
+        return Err(CommandError::Refused("The selected track segments cannot take a fillet of this radius.".to_string()));
     }
     let changed: Vec<Track> =
         tracks.into_iter().filter(|(index, track)| straight_track(board, *index) != Some(track)).map(|(_, track)| track).collect();

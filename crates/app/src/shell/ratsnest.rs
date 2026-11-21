@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/ratsnest/ratsnest_view_item.cpp (ViewDraw: which unconnected edges are drawn, the cross of a zero edge, the curve) and pcbnew/tools/pcb_control.cpp (RatsnestModeCycle).
+// Port of KiCad 10.0.8 pcbnew/ratsnest/ratsnest_view_item.cpp (ViewDraw: which unconnected edges are drawn, the cross of a zero edge, the curve) and pcbnew/tools/pcb_control.cpp (RatsnestModeCycle, NetColorModeCycle).
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,6 +16,48 @@ pub enum Mode {
     #[default]
     All,
     Visible,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NetColorMode {
+    All,
+    #[default]
+    Ratsnest,
+    Off,
+}
+
+impl NetColorMode {
+    pub fn from_index(index: i64) -> NetColorMode {
+        match index {
+            0 => NetColorMode::All,
+            2 => NetColorMode::Off,
+            _ => NetColorMode::Ratsnest,
+        }
+    }
+
+    pub fn index(self) -> i64 {
+        match self {
+            NetColorMode::All => 0,
+            NetColorMode::Ratsnest => 1,
+            NetColorMode::Off => 2,
+        }
+    }
+
+    pub fn cycle(self) -> NetColorMode {
+        match self {
+            NetColorMode::All => NetColorMode::Ratsnest,
+            NetColorMode::Ratsnest => NetColorMode::Off,
+            NetColorMode::Off => NetColorMode::All,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            NetColorMode::All => "All nets",
+            NetColorMode::Ratsnest => "Ratsnest only",
+            NetColorMode::Off => "Off",
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -98,7 +140,7 @@ fn cross(at: V2) -> [[V2; 2]; 2] {
     [[at - d, at + d], [at - e, at + e]]
 }
 
-pub fn segments(rules: Rules, edges: &[Edge], hidden_nets: &HashSet<i32>, local: &Local, visible_layers: Lset) -> Vec<[V2; 2]> {
+pub fn segments(rules: Rules, edges: &[Edge], hidden_nets: &HashSet<i32>, local: &Local, visible_layers: Lset) -> Vec<(i32, [V2; 2])> {
     let mut lines = Vec::new();
     for edge in edges {
         if !edge.visible || hidden_nets.contains(&edge.net) {
@@ -112,13 +154,14 @@ pub fn segments(rules: Rules, edges: &[Edge], hidden_nets: &HashSet<i32>, local:
         if !show {
             continue;
         }
-        if edge.source == edge.target {
-            lines.extend(cross(edge.source));
+        let drawn = if edge.source == edge.target {
+            cross(edge.source).to_vec()
         } else if rules.curved {
-            lines.extend(curve(edge.source, edge.target));
+            curve(edge.source, edge.target)
         } else {
-            lines.push([edge.source, edge.target]);
-        }
+            vec![[edge.source, edge.target]]
+        };
+        lines.extend(drawn.into_iter().map(|line| (edge.net, line)));
     }
     lines
 }
@@ -153,6 +196,16 @@ mod tests {
     }
 
     #[test]
+    fn the_net_colour_mode_cycles_all_nets_ratsnest_only_and_off_and_keeps_its_index_of_the_project_file() {
+        let all = NetColorMode::All;
+        assert_eq!((all.cycle(), all.cycle().cycle(), all.cycle().cycle().cycle()), (NetColorMode::Ratsnest, NetColorMode::Off, NetColorMode::All));
+        for mode in [NetColorMode::All, NetColorMode::Ratsnest, NetColorMode::Off] {
+            assert_eq!(NetColorMode::from_index(mode.index()), mode);
+        }
+        assert_eq!(NetColorMode::default(), NetColorMode::Ratsnest, "KiCad starts with the ratsnest in the colours of its nets");
+    }
+
+    #[test]
     fn a_zero_edge_is_a_cross_and_a_curve_leaves_the_chord_by_a_tenth_of_the_span() {
         let (a, b, c) = (Kiid::random(), Kiid::random(), Kiid::random());
         let edges = [edge(1, (V2::new(0, 0), a, F_CU), (V2::new(0, 0), b, F_CU)), edge(1, (V2::new(0, 0), a, F_CU), (V2::new(1_000_000, 0), c, F_CU))];
@@ -164,7 +217,7 @@ mod tests {
         assert_eq!(curved.len(), 2 + CURVE_SEGMENTS);
         let control = curve_control_point(V2::new(0, 0), V2::new(1_000_000, 0));
         assert_eq!(control, [500_000.0, 100_000.0]);
-        let middle = curved[2 + CURVE_SEGMENTS / 2][0];
+        let middle = curved[2 + CURVE_SEGMENTS / 2].1[0];
         assert!(middle.y > 50_000 && middle.y < 100_000, "the curve bows to the side of the control point: {middle:?}");
     }
 

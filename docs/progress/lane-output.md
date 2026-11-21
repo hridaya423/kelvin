@@ -232,6 +232,7 @@ passed; plot-2 slice, head `bf000b86`.
 
 ## Reports
 
+- 2026-11-21 10:25, head after merging `dev` `790ea949` (scope 10 `project-manager`: Remote Symbol Settings dialog in the app, action `eeschema.RemoteSymbols.showPanel`): `cargo te` 1,963 pass, 0 fail, 3 ignored; `cargo ti` 100 pass; `cargo to` 429 pass, 0 fail; `cargo xtask comments` 0 forbidden. Snapshots judged: `remote-symbols-1x.png`, `remote-symbols-empty-1x.png`, `remote-symbols-invalid-1x.png`. Surprise in `dev` `790ea949`: `crates/app/src/shell/mod.rs` declared `mod track_via_tests;` without `#[cfg(test)]`, so `cargo build --bin kelvin-app` failed (the test file uses test-only items); my head adds the attribute (one line).
 - 2026-11-21 09:40, head `d9673995` (dev `5b63cc4e` already merged; scope 10 `project-manager`: Plugin and Content Manager dialog, engine OAuth and remote provider client, remote symbol download and import): `cargo te` 1,934 pass, 0 fail, 4 ignored (the credential store round trip among them); `cargo ti` 100 pass; `cargo to` 413 pass; `cargo xtask comments` 0 forbidden. Ledger rows set to `partial` with the exact remainder: the PCM rows (earlier), Authentication for remote providers, Remote symbol download and import, Project manager: Remote providers. Open: the app side of the remote providers (configuration dialog, symbol panel, sign-in flow) and the PCM follow-ups listed in `docs/progress/project-manager.md`.
 Newest first.
 

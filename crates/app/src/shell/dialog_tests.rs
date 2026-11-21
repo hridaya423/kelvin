@@ -2011,3 +2011,36 @@ fn create_array_select_point_and_select_item_take_the_centre_from_the_canvas() {
     super::tools::pick_click(&mut s, footprint);
     assert_eq!(args(&s)["centre"], json!([footprint.x, footprint.y]), "Select Item takes the position of the item under the pointer");
 }
+
+#[test]
+fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols_only() {
+    use kelvin_engine::sch::annotate::symbol_ref;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::SchEditTextAndGraphics);
+    let form = s.palette.form.as_mut().expect("the form opens");
+    form.fill("filter_reference", "R*");
+    form.fill("text_size", "2");
+    form::check(&mut s);
+    assert!(s.palette.form.as_ref().unwrap().fields.iter().any(|field| field.def.name == "filter_net"));
+    form::apply(&mut s);
+    let design = s.engine.as_ref().unwrap().design();
+    let schematic = design.schematic();
+    let (mut resistor_fields, mut other_fields) = (0, 0);
+    for sheet in &schematic.hierarchy {
+        for item in &schematic.screens[sheet.screen].screen.items {
+            let SchItem::Symbol(symbol) = item else { continue };
+            let resistor = symbol_ref(symbol, &sheet.path).starts_with('R');
+            for field in symbol.fields.iter().filter(|field| matches!(field.id, kelvin_engine::sch::field::FieldId::Reference | kelvin_engine::sch::field::FieldId::Value)) {
+                if resistor {
+                    resistor_fields += 1;
+                    assert_eq!(field.text.size.x, 20000, "{}", symbol_ref(symbol, &sheet.path));
+                } else {
+                    other_fields += 1;
+                    assert_ne!(field.text.size.x, 20000, "{}", symbol_ref(symbol, &sheet.path));
+                }
+            }
+        }
+    }
+    assert!(resistor_fields > 0 && other_fields > 0, "{resistor_fields} {other_fields}");
+}

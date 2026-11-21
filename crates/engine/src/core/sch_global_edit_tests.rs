@@ -1,0 +1,120 @@
+use serde_json::json;
+
+use crate::sch::common::{HAlign, LineStyle};
+use crate::sch::label::{SpinStyle, spin_style};
+use crate::sch::items::LineLayer;
+use crate::sch::screen::SchItem;
+
+use super::{Call, Engine};
+
+const ROOT: &str = "dddddddd-0000-4000-8000-0000000000ff";
+
+fn id(n: u32) -> String {
+    format!("dddddddd-0000-4000-8000-{n:012}")
+}
+
+fn engine(name: &str) -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-global-edit-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.kicad_sch");
+    let stroke = "(stroke (width 0) (type default))";
+    let effects = "(effects (font (size 1.27 1.27)) (justify left bottom))";
+    let items = [
+        format!("(wire (pts (xy 0 0) (xy 10 0)) {stroke} (uuid \"{}\"))", id(1)),
+        format!("(bus (pts (xy 0 20) (xy 10 20)) {stroke} (uuid \"{}\"))", id(2)),
+        format!("(label \"SIG\" (at 0 0 0) {effects} (uuid \"{}\"))", id(3)),
+        format!("(label \"D[0..3]\" (at 0 20 0) {effects} (uuid \"{}\"))", id(4)),
+        format!("(junction (at 5 0) (diameter 0) (color 0 0 0 0) (uuid \"{}\"))", id(5)),
+        format!("(text \"note\" (exclude_from_sim no) (at 30 30 0) {effects} (uuid \"{}\"))", id(6)),
+        format!("(rectangle (start 40 40) (end 50 50) {stroke} (fill (type none)) (uuid \"{}\"))", id(7)),
+        format!(
+            "(global_label \"G\" (shape input) (at 60 0 0) {effects} (uuid \"{}\") (property \"Intersheetrefs\" \"${{INTERSHEET_REFS}}\" (at 0 0 0) (effects (font (size 1.27 1.27)) hide)))",
+            id(8)
+        ),
+    ];
+    std::fs::write(
+        &file,
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) {} (embedded_fonts no))\n",
+            items.join(" ")
+        ),
+    )
+    .unwrap();
+    Engine::open(&file).unwrap()
+}
+
+fn edit(engine: &mut Engine, args: serde_json::Value) {
+    engine.apply_batch(&[Call { command: "schematic.edit_text_and_graphics".to_string(), args }]).unwrap();
+}
+
+fn items(engine: &Engine) -> Vec<SchItem> {
+    let design = engine.design();
+    design.screen(design.documents()[0]).items.clone()
+}
+
+fn label(engine: &Engine, text: &str) -> crate::sch::label::Label {
+    items(engine).into_iter().find_map(|item| if let SchItem::Label(label) = item { (label.text.text == text).then_some(label) } else { None }).unwrap()
+}
+
+#[test]
+fn the_scope_chooses_wire_labels_bus_labels_global_labels_and_notes() {
+    let mut engine = engine("scope");
+    edit(&mut engine, json!({ "text_size": 2000000, "buses": false, "global_labels": false, "schematic_graphics": false }));
+    assert_eq!(label(&engine, "SIG").text.size.x, 20000, "a wire label follows the wires scope");
+    assert_eq!(label(&engine, "D[0..3]").text.size.x, 12700, "a bus label follows the buses scope");
+    assert_eq!(label(&engine, "G").text.size.x, 12700);
+    let note = items(&engine).into_iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
+    assert_eq!(note.text.size.x, 12700);
+    edit(&mut engine, json!({ "text_size": 3000000, "wires": false, "buses": true, "global_labels": true, "schematic_graphics": true }));
+    assert_eq!((label(&engine, "SIG").text.size.x, label(&engine, "D[0..3]").text.size.x, label(&engine, "G").text.size.x), (20000, 30000, 30000));
+    let note = items(&engine).into_iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
+    assert_eq!(note.text.size.x, 30000);
+}
+
+#[test]
+fn lines_take_width_style_and_color_and_a_junction_follows_the_items_it_touches() {
+    let mut engine = engine("lines");
+    edit(&mut engine, json!({ "line_width": 200000, "line_style": "dash", "line_color": "#ff0000", "junction_size": 900000, "junction_color": "#00ff00", "buses": false }));
+    for item in items(&engine) {
+        match item {
+            SchItem::Line(line) if line.layer == LineLayer::Wire => {
+                assert_eq!((line.stroke.width, line.stroke.style), (2000, LineStyle::Dash));
+                assert_eq!((line.stroke.color.r, line.stroke.color.g, line.stroke.color.a), (1.0, 0.0, 1.0));
+            }
+            SchItem::Line(line) => assert_eq!(line.stroke.width, 0, "a bus is out of scope"),
+            SchItem::Shape(shape) => assert_eq!((shape.stroke.width, shape.stroke.style), (2000, LineStyle::Dash)),
+            SchItem::Junction(junction) => assert_eq!((junction.diameter, junction.color.g), (9000, 1.0)),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn the_net_filter_keeps_only_matching_connected_items() {
+    let mut engine = engine("net");
+    edit(&mut engine, json!({ "text_size": 2000000, "filter_net": "/D*" }));
+    assert_eq!(label(&engine, "D[0..3]").text.size.x, 20000);
+    assert_eq!(label(&engine, "SIG").text.size.x, 12700);
+    assert_eq!(label(&engine, "G").text.size.x, 12700, "a global label with no net match stays");
+}
+
+#[test]
+fn the_selection_filter_and_the_orientation_list_and_alignment() {
+    let mut engine = engine("selection");
+    let chosen = crate::kiid::Kiid::parse(&id(3)).unwrap();
+    edit(&mut engine, json!({ "orientation": "up", "h_align": "right", "bold": true, "italic": true, "selection": [chosen.to_string()] }));
+    let sig = label(&engine, "SIG");
+    assert_eq!((spin_style(&sig.text), sig.text.h_align, sig.text.bold, sig.text.italic), (SpinStyle::Up, HAlign::Left, true, true));
+    assert!(!label(&engine, "D[0..3]").text.bold);
+    edit(&mut engine, json!({ "orientation": "right", "selection": [chosen.to_string()] }));
+    assert_eq!(spin_style(&label(&engine, "SIG").text), SpinStyle::Left, "the dialog's list index is the spin style");
+}
+
+#[test]
+fn a_text_size_outside_one_mil_to_ten_inches_is_refused() {
+    let mut engine = engine("size");
+    for size in [1000, 260_000_000] {
+        let result = engine.apply_batch(&[Call { command: "schematic.edit_text_and_graphics".to_string(), args: json!({ "text_size": size }) }]);
+        assert!(result.is_err(), "{size}");
+    }
+}

@@ -17,7 +17,7 @@ impl Erc<'_, '_> {
         let project_dir = loaded.project.as_ref().map(|_| loaded.project_dir.clone());
         let text_variables = loaded.project.as_ref().map(|p| p.text_variables()).unwrap_or_default();
         let environment = sim_environment(&text_variables, project_dir.as_deref());
-        let mut lib_mgr = SimLibMgr::new(project_dir, environment);
+        let mut lib_mgr = SimLibMgr::new(project_dir, environment).with_embedded_files(&loaded.schematic.embedded_files);
         let current = current_sheet(design);
         for &sheet in &loaded.hierarchy {
             if design.excluded_from_sim(sheet) {

@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, FileDialogOptions, ScrollSpec, Tx, col, el, row, s
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, TextInput};
 use serde_json::{Value, json};
 
-use super::{SimModelDialog, TITLE};
+use super::{SimModelDialog, SimTarget, TITLE};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, radius, space, text as ty};
@@ -16,7 +16,9 @@ const FOOTER_H: f32 = 56.0;
 const SIDE_W: f32 = 340.0;
 const ROW_H: f32 = 28.0;
 const CODE_H: f32 = 132.0;
+const IBIS_CODE_H: f32 = 56.0;
 const PINS_H: f32 = 168.0;
+const IBIS_LIST_H: f32 = 146.0;
 
 fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
@@ -59,7 +61,8 @@ fn choose_library(_: &mut State, tx: &mut Tx) {
     let options = FileDialogOptions { title: "Select Library File".into(), ..FileDialogOptions::default() };
     tx.open_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut Tx| {
         if let Ok(Some(path)) = result {
-            s.sim_model_edit(json!({ "op": "set_library", "path": path.to_string_lossy() }));
+            let embed = s.sim_model_dialog.as_ref().is_some_and(|dialog| dialog.embed);
+            s.sim_model_edit(json!({ "op": "set_library", "path": path.to_string_lossy(), "embed": embed }));
         }
     });
 }
@@ -81,6 +84,8 @@ fn library_side(d: &SimModelDialog, c: &Colors) -> El {
         .items_center()
         .child(row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).grow(1.0).min_w(0.0).child(input.grow(1.0).min_w(0.0)))
         .child(Button::new("Browse").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(choose_library).build(&d.kit).key("sim-library-browse"));
+    let embed_label = if matches!(d.target, SimTarget::Library { .. }) { "Embed the file in the library symbol" } else { "Embed the file in the schematic" };
+    let embed_box = Checkbox::new(d.embed).label(embed_label).on_toggle(|s: &mut State| s.sim_model_toggle_embed()).build(&d.kit).key("sim-library-embed");
     let library = &d.view["library"];
     let chosen = text_of(library, "model");
     let rows: Vec<El> = library["models"]
@@ -97,6 +102,7 @@ fn library_side(d: &SimModelDialog, c: &Colors) -> El {
         .min_h(0.0)
         .child(group_label(c, "Library file"))
         .child(path)
+        .child(row().h(32.0).px(12.0).items_center().child(embed_box))
         .child(group_label(c, "Model"))
         .children(empty.then(|| row().px(12.0).h(ROW_H).items_center().child(text("The library holds no model.").font(ty::LABEL).color(c.ink_muted))))
         .children((!empty).then(|| scroll_list("sim-models", rows)))
@@ -168,10 +174,57 @@ fn param_input(d: &SimModelDialog, c: &Colors, index: usize, param: &Value) -> E
     row().gap(4.0).items_center().children(pills)
 }
 
+fn ibis_list(c: &Colors, key: &'static str, title: &'static str, empty: &'static str, rows: Vec<El>) -> El {
+    let body = if rows.is_empty() { row().px(12.0).h(ROW_H).items_center().child(text(empty).font(ty::LABEL).color(c.ink_muted)) } else { scroll_list(key, rows) };
+    col().grow(1.0).min_w(0.0).h(IBIS_LIST_H).child(group_label(c, title)).child(body)
+}
+
+fn ibis_block(d: &SimModelDialog, c: &Colors) -> El {
+    let ibis = &d.view["ibis"];
+    let pins: Vec<El> = ibis["pins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(index, pin)| choice_row(c, format!("sim-ibis-pin-{index}"), text_of(pin, "label").to_owned(), pin["selected"] == true, json!({ "op": "set_ibis_pin", "pin": text_of(pin, "number") })))
+        .collect();
+    let chosen = text_of(ibis, "model");
+    let models: Vec<El> = ibis["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .enumerate()
+        .map(|(index, name)| choice_row(c, format!("sim-ibis-model-{index}"), name.to_owned(), name == chosen, json!({ "op": "set_ibis_model", "name": name })))
+        .collect();
+    let waveforms = ibis["waveforms"].as_array().into_iter().flatten().enumerate().map(|(position, waveform)| {
+        let on = waveform["selected"] == true;
+        let edit = json!({ "op": "choose_waveform", "type": waveform["index"] });
+        Button::new(text_of(waveform, "description").to_owned())
+            .variant(if on { ButtonVariant::Submit } else { ButtonVariant::Outline })
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut State| s.sim_model_edit(edit.clone()))
+            .build(&d.kit)
+            .key(format!("sim-ibis-waveform-{position}"))
+    });
+    let diff = ibis["can_diff"] == true;
+    let on = ibis["diff"] == true;
+    let differential = diff.then(|| Checkbox::new(on).label("Differential").on_toggle(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_ibis_diff", "on": !on }))).build(&d.kit).key("sim-ibis-diff"));
+    col()
+        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
+        .child(row().gap(12.0).px(4.0).child(ibis_list(c, "sim-ibis-pins", "Pin", "The component has no pin.", pins)).child(ibis_list(c, "sim-ibis-models", "Pin model", "Choose a pin first, or the file defines no model for it.", models)))
+        .child(row().h(44.0).px(12.0).gap(8.0).items_center().child(text("Waveform").font(ty::MICRO).color(c.ink_muted)).children(waveforms).child(spacer()).children(differential))
+}
+
 fn params(d: &SimModelDialog, c: &Colors) -> El {
-    if d.view["ibis"] == true {
-        return col().grow(1.0).px(16.0).py(16.0).child(text("An IBIS model is shown by its file and its model only: its pin, differential and waveform settings are not yet editable here.").font(ty::LABEL).color(c.ink_muted).wrap());
+    let list = params_list(d, c);
+    if d.view["ibis"].is_object() {
+        return col().grow(1.0).min_h(0.0).child(ibis_block(d, c)).child(list);
     }
+    list
+}
+
+fn params_list(d: &SimModelDialog, c: &Colors) -> El {
     let mut index = 0;
     let mut sections = Vec::new();
     for group in d.view["groups"].as_array().into_iter().flatten() {
@@ -267,7 +320,7 @@ fn code(d: &SimModelDialog, c: &Colors) -> El {
     let check = Checkbox::new(store).disabled(!enabled).on_toggle(move |s: &mut State| s.sim_model_edit(json!({ "op": "set_stored_in_value", "on": !store }))).build(&d.kit).key("sim-store-in-value").label(label.clone());
     let preview = col()
         .key("sim-code")
-        .h(CODE_H)
+        .h(if d.view["ibis"].is_object() { IBIS_CODE_H } else { CODE_H })
         .shrink()
         .fill(c.well)
         .radius(radius::ROW)

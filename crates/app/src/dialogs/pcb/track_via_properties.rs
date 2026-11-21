@@ -1,16 +1,17 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_track_via_properties.cpp (TransferDataToWindow and the choices of TransferDataFromWindow, with the normal padstack).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::geom::V2;
 use kelvin_engine::libeval::layers::layer_name;
-use kelvin_engine::pcb::layer::F_CU;
+use kelvin_engine::pcb::layer::{B_CU, F_CU, PcbLayerId, copper_stack};
 use kelvin_engine::pcb::padstack_backdrill::BackdrillMode;
 use kelvin_engine::pcb::via_protection;
-use kelvin_engine::pcb::padstack::{PostMachining, PostMachiningMode, UnconnectedLayerMode};
+use kelvin_engine::pcb::padstack::{INNER_LAYERS, Padstack, PadstackMode, PostMachining, PostMachiningMode, UnconnectedLayerMode, is_front_layer};
 use kelvin_engine::pcb::track::{BoardTrack, Track, Via, ViaType};
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key};
 use crate::shell::State;
 use crate::shell::palette::form::{Form, Input};
 use rune::TextEdit;
@@ -46,9 +47,17 @@ const RINGS: [&str; 4] = ["keep_all", "remove_unused_except_start_and_end", "rem
 
 const TRACK: [&str; 8] = ["start_x", "start_y", "end_x", "end_y", "width", "layer", "solder_mask", "solder_mask_margin"];
 
-static CONTROLS: [Control; 43] = [
+const PADSTACK_MODES: [&str; 3] = ["normal", "front_inner_back", "custom"];
+
+const INNER_LABEL: &str = "Inner Layers";
+
+static CONTROLS: [Control; 49] = [
     Control::new(ArgDef::new("kinds", ArgKind::Text, "").values(&["tracks", "vias", "both"]), "Selected kinds", "Common"),
     Control::new(ArgDef::new("mixed", ArgKind::Text, ""), "Fields that the items do not share", "Common"),
+    Control::new(ArgDef::new("stack", ArgKind::Text, ""), "Diameters of the padstack", "Vias"),
+    Control::new(ArgDef::new("editing", ArgKind::Text, ""), "Layer that the diameter shows", "Vias"),
+    Control::new(ArgDef::new("copper", ArgKind::Text, ""), "Copper layers of the board", "Vias"),
+    Control::new(ArgDef::new("dirty", ArgKind::Text, ""), "The padstack changed", "Vias"),
     Control::new(ArgDef::new("net", ArgKind::Text, ""), "Net", "Common").help(CLEARS).picker(Picker::Net("No net")),
     toggle("locked", "Locked", "Common"),
     length("start_x", "Start X", "Tracks"),
@@ -62,6 +71,8 @@ static CONTROLS: [Control; 43] = [
     length("x", "Position X", "Vias"),
     length("y", "Position Y", "Vias"),
     toggle("not_free", "Automatically update via nets", "Vias"),
+    choice("padstack_mode", &PADSTACK_MODES, &["Normal", "Front/Inner/Back", "Custom"], "Padstack mode", "Vias"),
+    Control::new(ArgDef::new("edit_layer", ArgKind::Text, ""), "Edit layer", "Vias").help("The copper layer that the via diameter shows and edits."),
     length("diameter", "Via diameter", "Vias"),
     length("drill", "Via hole", "Vias"),
     choice("via_type", &VIA_TYPES, &["Through", "Micro", "Blind", "Buried"], "Via type", "Vias"),
@@ -101,7 +112,7 @@ pub static TRACK_VIA_PROPERTIES: Dialog = Dialog {
     args,
     renamed: &[],
     shown,
-    changed: unchanged,
+    changed,
     key: title_key,
     check: no_check,
     apply: "OK",
@@ -123,7 +134,8 @@ fn shown(values: &Values, name: &str) -> bool {
     let machined = |side: &str| text(values, &format!("{side}_post_machining"));
     let side_of = |name: &str| if name.starts_with("top_") { "top" } else { "bottom" };
     match name {
-        "kinds" | "mixed" => false,
+        "kinds" | "mixed" | "stack" | "editing" | "copper" | "dirty" => false,
+        "edit_layer" => kinds != "tracks" && text(values, "padstack_mode") != "normal",
         _ if TRACK.contains(&name) => kinds != "vias",
         "net" | "locked" => true,
         "top_backdrill_size" | "top_backdrill_layer" => kinds != "tracks" && !matches!(backdrill, "none" | "bottom"),
@@ -289,13 +301,25 @@ fn load(s: &State, form: &mut Form) {
     form.fill("mixed", &mixed.join(","));
     load_tracks(form, &tracks);
     load_vias(form, &vias);
+    let first = form.ids.iter().find_map(|id| vias.iter().find(|via| via.uuid.to_string() == *id));
+    if let (Some(first), Some(board)) = (first, board) {
+        load_padstack(form, &first.padstack, board.copper_layer_count);
+    }
 }
 
 fn args(values: &Values, form: &Form) -> Values {
     let mixed = text(values, "mixed");
     let mut args = Values::new();
     args.insert("selection".into(), json!(form.ids));
-    for name in CONTROLS.iter().map(|control| control.def.name).filter(|name| shown(values, name)) {
+    if shown(values, "padstack_mode") {
+        if text(values, "dirty") == "1" {
+            args.insert("padstack_mode".into(), json!(text(values, "padstack_mode")));
+            let diameters = layer_sizes(text(values, "stack")).into_iter().map(|(layer, size)| format!("{}={size}", layer_name(layer.0)));
+            args.insert("layer_diameters".into(), json!(diameters.collect::<Vec<_>>().join(",")));
+        }
+        args.insert("edit_layer".into(), json!(text(values, "editing")));
+    }
+    for name in CONTROLS.iter().map(|control| control.def.name).filter(|name| shown(values, name) && !matches!(*name, "padstack_mode" | "edit_layer")) {
         let value = values.get(name).filter(|value| !value.is_null() && value.as_str() != Some(""));
         match (value, name) {
             (Some(value), _) => {
@@ -313,6 +337,109 @@ fn args(values: &Values, form: &Form) -> Values {
     args
 }
 
+fn layer_sizes(text: &str) -> Vec<(PcbLayerId, i32)> {
+    let pair = |pair: &str| {
+        let (layer, size) = pair.split_once('=')?;
+        Some((PcbLayerId(layer.parse().ok()?), size.parse().ok()?))
+    };
+    text.split(',').filter_map(pair).collect()
+}
+
+fn stack_of(mode: PadstackMode, sizes: &str) -> Padstack {
+    let mut stack = Padstack::new();
+    stack.mode = mode;
+    for (layer, size) in layer_sizes(sizes) {
+        stack.copper_props.entry(layer).or_default().shape.size = V2 { x: size, y: size };
+    }
+    stack
+}
+
+fn sizes_of(stack: &Padstack) -> String {
+    stack.copper_props.iter().map(|(layer, props)| format!("{}={}", layer.0, props.shape.size.x)).collect::<Vec<_>>().join(",")
+}
+
+fn mode_of(key: &str) -> PadstackMode {
+    match key {
+        "front_inner_back" => PadstackMode::FrontInnerBack,
+        "custom" => PadstackMode::Custom,
+        _ => PadstackMode::Normal,
+    }
+}
+
+fn mode_key(mode: PadstackMode) -> &'static str {
+    PADSTACK_MODES[mode as usize]
+}
+
+fn edit_labels(mode: PadstackMode, copper: &str) -> Vec<String> {
+    match mode {
+        PadstackMode::Normal => vec!["All layers".to_owned()],
+        PadstackMode::FrontInnerBack => vec![layer_name(F_CU.0), INNER_LABEL.to_owned(), layer_name(B_CU.0)],
+        PadstackMode::Custom => copper.split(',').map(str::to_owned).collect(),
+    }
+}
+
+fn layer_of_label(mode: PadstackMode, label: &str) -> PcbLayerId {
+    match mode {
+        PadstackMode::Normal => F_CU,
+        PadstackMode::FrontInnerBack => match label {
+            INNER_LABEL => INNER_LAYERS,
+            _ if label == layer_name(B_CU.0) => B_CU,
+            _ => F_CU,
+        },
+        PadstackMode::Custom => PcbLayerId::name_to_layer(label).unwrap_or(F_CU),
+    }
+}
+
+fn set_edit_layers(form: &mut Form, mode: PadstackMode, editing: PcbLayerId) {
+    let labels = edit_labels(mode, text(&form.values(), "copper"));
+    let chosen = labels.iter().position(|label| layer_of_label(mode, label) == editing);
+    if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == "edit_layer") {
+        field.set_choices(&labels, chosen);
+    }
+}
+
+fn load_padstack(form: &mut Form, first: &Padstack, copper_layer_count: i32) {
+    let copper: Vec<String> = copper_stack(copper_layer_count).into_iter().map(|layer| layer_name(layer.0)).collect();
+    form.fill("copper", &copper.join(","));
+    form.fill("stack", &sizes_of(first));
+    form.fill("editing", &layer_name(F_CU.0));
+    form.fill("dirty", "0");
+    form.choose("padstack_mode", mode_key(first.mode));
+    set_edit_layers(form, first.mode, F_CU);
+}
+
+fn changed(form: &mut Form, name: &str) {
+    if !matches!(name, "padstack_mode" | "edit_layer") {
+        return;
+    }
+    let values = form.values();
+    let mode = mode_of(text(&values, "padstack_mode"));
+    let mut stack = stack_of(mode, text(&values, "stack"));
+    let mut editing = PcbLayerId::name_to_layer(text(&values, "editing")).unwrap_or(F_CU);
+    if name == "padstack_mode" {
+        editing = match mode {
+            PadstackMode::Normal => F_CU,
+            PadstackMode::FrontInnerBack if is_front_layer(editing) || editing == B_CU => editing,
+            PadstackMode::FrontInnerBack => INNER_LAYERS,
+            PadstackMode::Custom => editing,
+        };
+        form.fill("dirty", "1");
+        form.fill("editing", &layer_name(editing.0));
+        set_edit_layers(form, mode, editing);
+        return;
+    }
+    if let Some(diameter) = values.get("diameter").and_then(Value::as_i64).map(|nm| nm as i32)
+        && stack.copper_layer(editing).shape.size.x != diameter
+    {
+        stack.set_size(V2 { x: diameter, y: diameter }, editing);
+        form.fill("stack", &sizes_of(&stack));
+        form.fill("dirty", "1");
+    }
+    editing = layer_of_label(mode, text(&values, "edit_layer"));
+    form.fill("editing", &layer_name(editing.0));
+    form.fill_length("diameter", i64::from(stack.copper_layer(editing).shape.size.x));
+}
+
 pub fn scene(s: &mut State, tracks: usize, vias: usize) {
     s.set_view(crate::shell::View::Board);
     let ids: Vec<_> = {
@@ -323,4 +450,14 @@ pub fn scene(s: &mut State, tracks: usize, vias: usize) {
     s.set_selection(ids.into_iter().collect());
     s.zoom_to_selection(false);
     crate::dialogs::open(s, &TRACK_VIA_PROPERTIES);
+}
+
+pub fn scene_padstack(s: &mut State) {
+    scene(s, 0, 1);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.choose("padstack_mode", "front_inner_back");
+        changed(form, "padstack_mode");
+        form.choose("edit_layer", "Inner Layers");
+        changed(form, "edit_layer");
+    }
 }

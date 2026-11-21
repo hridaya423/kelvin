@@ -60,3 +60,35 @@ fn the_properties_key_opens_the_dialog_of_a_track_or_via_selection() {
     s.run(Action::Properties);
     assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog.map(|dialog| dialog.title)), Some("Track & Via Properties"));
 }
+
+#[test]
+fn the_padstack_mode_and_edit_layer_move_the_diameter_between_layers_and_ok_writes_the_stack() {
+    use kelvin_engine::pcb::layer::{B_CU, F_CU};
+    use kelvin_engine::pcb::padstack::PadstackMode;
+    let Some(mut s) = board() else { return };
+    scene(&mut s, 0, 1);
+    let changed = |s: &mut State, name: &str| {
+        let form = s.palette.form.as_mut().unwrap();
+        (form.dialog.unwrap().changed)(form, name);
+        form::check(s);
+    };
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("padstack_mode"), Some(&json!("normal")), "the mode of the via");
+    s.palette.form.as_mut().unwrap().choose("padstack_mode", "front_inner_back");
+    changed(&mut s, "padstack_mode");
+    s.palette.form.as_mut().unwrap().choose("edit_layer", "B.Cu");
+    changed(&mut s, "edit_layer");
+    s.palette.form.as_mut().unwrap().fill_length("diameter", 900_000);
+    let call = args(&s);
+    assert_eq!((call["padstack_mode"].as_str(), call["edit_layer"].as_str(), call["diameter"].as_i64()), (Some("front_inner_back"), Some("B.Cu"), Some(900_000)));
+    form::apply(&mut s);
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let id = s.shown_selection()[0];
+    let via = board.tracks.iter().find_map(|track| match track {
+        kelvin_engine::pcb::track::BoardTrack::Via(via) if via.uuid == id => Some(via),
+        _ => None,
+    });
+    let via = via.expect("the via");
+    assert_eq!(via.padstack.mode, PadstackMode::FrontInnerBack);
+    assert_eq!(via.padstack.copper_layer(B_CU).shape.size.x, 900_000);
+    assert_ne!(via.padstack.copper_layer(F_CU).shape.size.x, 900_000, "the front diameter stays");
+}

@@ -33,7 +33,6 @@ pub use items::{drawing_type, resolve_item, ItemRef};
 const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.RunAction",
     "kiapi.board.commands.InteractiveMoveItems",
-    "kiapi.common.commands.SaveSelectionToString",
     "kiapi.board.commands.InjectDrcError",
 ];
 
@@ -80,6 +79,7 @@ impl PcbHandler {
                 run(request, |_, request| self.handle_parse_and_create_items_from_string(engine, &request))
             }
             "kiapi.common.commands.GetSelection" => run(request, |_, request| self.handle_get_selection(engine, &request)),
+            "kiapi.common.commands.SaveSelectionToString" => run(request, |_, _: cmd::SaveSelectionToString| self.handle_save_selection_to_string(engine)),
             "kiapi.common.commands.ClearSelection" => run(request, |_, request| self.handle_clear_selection(engine, &request)),
             "kiapi.common.commands.AddToSelection" => run(request, |_, request| self.handle_add_to_selection(engine, &request)),
             "kiapi.common.commands.RemoveFromSelection" => run(request, |_, request| self.handle_remove_from_selection(engine, &request)),

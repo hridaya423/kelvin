@@ -873,7 +873,7 @@ struct Tally {
     different: usize,
 }
 
-fn kelvin_binary() -> Result<PathBuf, String> {
+pub(crate) fn kelvin_binary() -> Result<PathBuf, String> {
     let exe = env::current_exe().map_err(|e| format!("cannot find the xtask binary: {e}"))?;
     let directory = exe.parent().ok_or("the xtask binary has no directory")?;
     let kelvin = directory.join(if cfg!(windows) { "kelvin.exe" } else { "kelvin" });

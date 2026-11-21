@@ -6,6 +6,7 @@ use crate::geom::shape_arc::ShapeArc;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::layer::{PcbLayerId, F_CU, UNDEFINED_LAYER};
+use crate::pcb::netclass::{NetClass, DEFAULT};
 use crate::pcb::shape::ShapeType;
 use crate::pcb::track::{BoardTrack, Track, Via, ViaType};
 
@@ -295,6 +296,30 @@ impl CadstarPcbArchiveLoader {
         }
     }
 
+    fn net_class_of(&mut self, key: &(String, String, String)) -> String {
+        if let Some(name) = self.net_class_map.get(key) {
+            return name.clone();
+        }
+        let (route_code_id, net_class_id, spacing_class_id) = key;
+        let codedefs = &self.a.assignments.codedefs;
+        let Some(route_code) = codedefs.base.route_codes.get(route_code_id).filter(|code| !route_code_id.is_empty() && code.optimal_width > 0) else {
+            return DEFAULT.to_string();
+        };
+        let mut name = format!("Route code: {}", route_code.name);
+        if !net_class_id.is_empty() {
+            name.push_str(&format!(" | Net class: {}", codedefs.base.net_classes.get(net_class_id).map_or("", |class| class.name.as_str())));
+        }
+        if !spacing_class_id.is_empty() {
+            name.push_str(&format!(" | Spacing class: {}", codedefs.base.spacing_class_names.get(spacing_class_id).map_or("", |class| class.name.as_str())));
+        }
+        let width = self.get_kicad_length(route_code.optimal_width);
+        let mut netclass = NetClass::new(&name, true);
+        netclass.track_width.set(width, &name);
+        self.net_settings.net_classes.insert(name.clone(), netclass);
+        self.net_class_map.insert(key.clone(), name.clone());
+        name
+    }
+
     pub(super) fn get_kicad_net(&mut self, cadstar_net_id: &str) -> i32 {
         if cadstar_net_id.is_empty() {
             return 0;
@@ -324,6 +349,9 @@ impl CadstarPcbArchiveLoader {
         }
         self.num_nets += 1;
         let code = self.num_nets;
+        let key = (cs_net.base.route_code_id.clone(), cs_net.base.net_class_id.clone(), cs_net.base.spacing_class_id.clone());
+        let class_name = self.net_class_of(&key);
+        self.net_settings.set_netclass_pattern_assignment(&new_name, &class_name);
         self.board.nets.push(new_name);
         self.net_map.insert(cadstar_net_id.to_string(), code);
         code

@@ -168,6 +168,7 @@ fn run() -> ExitCode {
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
         ["pcb-edit-parity"] => pcb_edit::parity(),
         ["parity", date] => parity::report(date),
+        ["parity-without-oracle"] => parity::without_oracle(),
         ["comments", rest @ ..] => comments::run(rest),
         ["kicad-cli-check"] => kicad_cli::check(),
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),

@@ -176,3 +176,23 @@ fn the_pin_table_edits_adds_and_deletes_pins_and_one_undo_takes_all_of_it_back()
     assert_eq!(numbers.len(), 8);
     assert!(numbers.contains(&"8") && !numbers.contains(&"9") && !back.as_array().unwrap().iter().any(|pin| pin["name"] == "OUT_A"));
 }
+
+#[test]
+fn the_library_references_dialog_relinks_a_symbol_and_reports_a_missing_library_without_closing() {
+    let Some(mut s) = editor() else { return };
+    s.set_view(View::Schematic);
+    s.run(crate::shell::keymap::Action::EditSymbolLibraryLinks);
+    let links = s.lib_links.as_ref().expect("the dialog opens on a schematic");
+    assert_eq!(links.rows[0].references, "U1");
+    assert_eq!(links.rows[0].lib_id, "pic_programmer:24C16");
+    s.lib_links.as_mut().unwrap().rows[0].new = TextEdit::new("Nowhere:R");
+    s.lib_links_ok();
+    let status = s.lib_links.as_ref().expect("the dialog stays open on an error").status.clone();
+    assert_eq!(status, Some(("Error loading symbol R from library Nowhere.".to_owned(), true)));
+    s.lib_links.as_mut().unwrap().rows[0].new = TextEdit::new("Device:R");
+    s.lib_links_ok();
+    assert!(s.lib_links.is_none());
+    let rows = s.engine.as_ref().unwrap().query("symbol.library_links", &serde_json::json!({})).unwrap()["rows"].clone();
+    assert!(rows.as_array().unwrap().iter().any(|row| row["lib_id"] == "Device:R" && row["references"] == "U1"), "{rows}");
+    s.history_apply(false).unwrap();
+}

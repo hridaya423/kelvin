@@ -599,3 +599,31 @@ fn the_symbol_properties_dialog_deletes_and_renames_a_user_field_and_keeps_the_m
     s.lib_properties_ok();
     assert!(lib_symbol(&s, "LM2904").field_by_name("Maker").is_none(), "Delete removes the field");
 }
+
+#[test]
+fn the_symbol_properties_dialog_edits_the_simulation_model_of_a_library_symbol() {
+    use serde_json::json;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    s.open_lib_properties();
+    s.lib_properties_tab(crate::lib_properties::Tab::Fields);
+    s.lib_properties_add_field();
+    s.lib_properties_edit_sim_model();
+    assert!(s.sim_model_dialog.is_none(), "a changed grid asks for OK first");
+    assert!(s.lib_properties.as_ref().unwrap().status.as_ref().is_some_and(|(reason, error)| *error && reason.starts_with("Press OK")));
+    s.lib_properties_delete_field(s.lib_properties.as_ref().unwrap().fields.len() - 1);
+    s.lib_properties_edit_sim_model();
+    let dialog = s.sim_model_dialog.as_ref().expect("the editor opens on the symbol of the dialog");
+    assert_eq!(dialog.view["source"], "builtin");
+    assert_eq!(dialog.view["pins"].as_array().unwrap().len(), 2);
+    s.sim_model_edit(json!({ "op": "set_param", "name": "r", "value": "4.7k" }));
+    s.sim_model_edit(json!({ "op": "set_stored_in_value", "on": false }));
+    s.apply_sim_model_dialog();
+    assert!(s.sim_model_dialog.is_none() && s.lib_properties.is_some(), "OK closes the model editor and keeps the properties dialog");
+    let names: Vec<String> = s.lib_properties.as_ref().unwrap().fields.iter().map(|draft| draft.name.text.clone()).collect();
+    assert!(names.contains(&"Sim.Params".to_owned()) && names.contains(&"Sim.Device".to_owned()), "{names:?}");
+    let symbol = s.symbol_view("Device", "R").unwrap();
+    assert_eq!(symbol.field_by_name("Sim.Params").map(|field| (field.text.text.as_str(), field.text.visible)), Some(("r=4.7k", false)));
+    s.lib_properties_ok();
+    assert!(s.symbol_view("Device", "R").unwrap().field_by_name("Sim.Params").is_some(), "OK of the properties keeps the model fields");
+}

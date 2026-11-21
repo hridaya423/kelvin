@@ -814,3 +814,34 @@ fn a_name_cycle_in_a_hand_edited_library_never_reports_the_root_as_its_own_desce
     apply(&mut engine, "lib_symbol.delete", json!({ "library": "Lib", "symbol": "A" }));
     assert!(library_names(&engine).is_empty());
 }
+
+fn lib_fields(engine: &Engine, symbol: &str) -> Vec<(String, String, bool)> {
+    let design = engine.design();
+    let doc = design.library("Lib").unwrap();
+    design.lib(doc).symbol(symbol).unwrap().fields.iter().map(|field| (field.display_name(), field.text.text.clone(), field.text.visible)).collect()
+}
+
+#[test]
+fn the_simulation_model_editor_of_a_library_symbol_reads_its_fields_and_writes_hidden_sim_fields() {
+    let path = project("lib-sim-model");
+    let mut engine = Engine::open(&path).unwrap();
+    new_symbol(&mut engine, "R", 1);
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "R", "field": "Reference", "text": "R" }));
+    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "R", "field": "Value", "text": "1k" }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "R", "at": [0, 1270000], "number": "1", "orientation": "up", "type": "passive" }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "R", "at": [0, -1270000], "number": "2", "orientation": "down", "type": "passive" }));
+    let args = json!({ "library": "Lib", "symbol": "R" });
+    let opened = engine.query("sim.library_model_editor", &args).unwrap();
+    assert_eq!(opened["view"]["source"], "builtin");
+    assert_eq!(opened["view"]["pins"].as_array().unwrap().len(), 2);
+    let changed = engine.query("sim.library_model_editor", &json!({ "library": "Lib", "symbol": "R", "session": opened["session"], "edit": { "op": "set_param", "name": "r", "value": "4.7k" } })).unwrap();
+    let unstored = engine.query("sim.library_model_editor", &json!({ "library": "Lib", "symbol": "R", "session": changed["session"], "edit": { "op": "set_stored_in_value", "on": false } })).unwrap();
+    apply(&mut engine, "sim.set_library_model", json!({ "library": "Lib", "symbol": "R", "session": unstored["session"] }));
+    let fields = lib_fields(&engine, "R");
+    let text = |name: &str| fields.iter().find(|(field, _, _)| field == name).map(|(_, text, visible)| (text.clone(), *visible));
+    assert_eq!(text("Sim.Params"), Some(("r=4.7k".to_string(), false)));
+    assert_eq!(text("Sim.Device"), Some(("R".to_string(), false)));
+    assert_eq!(text("Value"), Some(("1k".to_string(), true)));
+    engine.undo().unwrap();
+    assert!(lib_fields(&engine, "R").iter().all(|(name, _, _)| !name.starts_with("Sim.")));
+}

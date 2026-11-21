@@ -2987,6 +2987,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-properties-fields", crate::lib_properties::scenes::fields),
     ("symbol-properties-units", crate::lib_properties::scenes::units),
     ("symbol-properties-derived", crate::lib_properties::scenes::derived),
+    ("symbol-properties-sim-model", crate::lib_properties::scenes::sim_model),
     ("symbol-units", |s| symbol_editor::scene(s, "units")),
     ("symbol-hidden-shown", |s| symbol_editor::scene(s, "hidden-shown")),
     ("symbol-hidden-pins", |s| symbol_editor::scene(s, "hidden-pins")),

@@ -31,3 +31,9 @@ pub fn derived(s: &mut State) {
     open_on(s, "Amplifier_Operational:LM358");
     s.lib_properties_tab(Tab::Units);
 }
+
+pub fn sim_model(s: &mut State) {
+    open_on(s, "Device:R");
+    s.lib_properties_tab(Tab::Fields);
+    s.lib_properties_edit_sim_model();
+}

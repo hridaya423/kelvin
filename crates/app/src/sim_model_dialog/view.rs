@@ -16,6 +16,8 @@ const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
 const SIDE_W: f32 = 340.0;
 const ROW_H: f32 = 28.0;
+const SIDE_LIST_ROWS: usize = 16;
+const TYPE_LIST_ROWS: usize = 8;
 const CODE_H: f32 = 132.0;
 const IBIS_CODE_H: f32 = 56.0;
 const PINS_H: f32 = 168.0;
@@ -39,6 +41,11 @@ fn choice_row(c: &Colors, key: String, label: String, on: bool, edit: Value) -> 
         .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
         .on_press(move |s: &mut State| s.sim_model_edit(edit.clone()))
         .child(text(label).font(ty::LABEL).color(c.ink).truncate().min_w(0.0))
+}
+
+fn whole_rows_list(key: &'static str, rows: Vec<El>, visible: usize) -> El {
+    let shown = rows.len().clamp(1, visible.max(1));
+    col().key(key).h(shown as f32 * ROW_H).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows)
 }
 
 fn scroll_list(key: &'static str, rows: Vec<El>) -> El {
@@ -132,13 +139,15 @@ fn builtin_side(d: &SimModelDialog, c: &Colors) -> El {
             choice_row(c, format!("sim-type-{row_index}"), label, model["selected"] == true, json!({ "op": "choose_type", "type": model["index"] }))
         })
         .collect();
+    let type_rows = types.len().min(TYPE_LIST_ROWS);
+    let device_rows = SIDE_LIST_ROWS - type_rows;
     col()
         .grow(1.0)
         .min_h(0.0)
         .child(group_label(c, "Device"))
-        .child(scroll_list("sim-devices", devices))
+        .child(whole_rows_list("sim-devices", devices, device_rows))
         .child(group_label(c, "Device type"))
-        .child(scroll_list("sim-types", types))
+        .child(whole_rows_list("sim-types", types, type_rows))
 }
 
 fn side(d: &SimModelDialog, c: &Colors) -> El {

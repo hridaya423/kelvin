@@ -1005,6 +1005,18 @@ impl<'r> Router<'r> {
         self.placer.as_ref()
     }
 
+    pub fn spacing_step(&mut self, sign: i32) {
+        if let Some(placer) = self.placer.as_mut() {
+            placer.spacing_step(&self.world, sign);
+        }
+    }
+
+    pub fn amplitude_step(&mut self, sign: i32) {
+        if let Some(placer) = self.placer.as_mut() {
+            placer.amplitude_step(sign);
+        }
+    }
+
     pub fn placer_mut(&mut self) -> Option<&mut Placer> {
         self.placer.as_mut()
     }

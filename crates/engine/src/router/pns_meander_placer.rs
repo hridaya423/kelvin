@@ -10,8 +10,8 @@ use super::pns_itemset::ItemSet;
 use super::pns_line::Line;
 use super::pns_meander::{MeanderSettings, MeanderType, MeanderedLine};
 use super::pns_meander_placer_base::{
-    clearance, get_snapped_start_point, line_delay, line_length, pad_to_die, tune_line_length, FitLines, MeanderFit,
-    TuningStatus,
+    amplitude_step, clearance, get_snapped_start_point, line_delay, line_length, pad_to_die, tune_line_length, FitLines, MeanderFit,
+    spacing_step, TuningStatus,
 };
 use super::pns_node::{NodeId, World};
 use super::pns_router::commit_routing;
@@ -354,6 +354,15 @@ impl MeanderPlacer {
 
     pub fn current_nets(&self) -> Vec<NetHandle> {
         vec![self.origin_line.base.net]
+    }
+
+    pub fn spacing_step(&mut self, world: &World<'_>, sign: i32) {
+        let clearance = clearance(world, (&self.origin_line).into(), self.current_layer(world), self.current_width);
+        spacing_step(&mut self.settings, self.current_width, clearance, sign);
+    }
+
+    pub fn amplitude_step(&mut self, sign: i32) {
+        amplitude_step(&mut self.settings, sign);
     }
 
     pub fn current_layer(&self, world: &World<'_>) -> i32 {

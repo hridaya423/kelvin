@@ -218,7 +218,7 @@ pub struct State {
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
-    pub footprint_cache: Option<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>,
+    pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
@@ -1769,6 +1769,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
     ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
     ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),
+    ("tune-hover", |s| tools::tune_scene(s, "hover")),
+    ("tune-preview", |s| tools::tune_scene(s, "preview")),
+    ("tune-commit", |s| tools::tune_scene(s, "commit")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
     ("draw-rule-area-settings", |s| tools::draw_scene(s, "rule-area", "settings")),
     ("technical", |s| {

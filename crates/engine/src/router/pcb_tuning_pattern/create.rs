@@ -158,6 +158,8 @@ pub fn place(
     mode: TuningMode,
     at: V2,
     to: V2,
+    spacing_steps: i32,
+    amplitude_steps: i32,
 ) -> Result<Regenerated, String> {
     let mut pattern = PcbTuningPattern::create_new(project, track, mode);
 
@@ -184,6 +186,20 @@ pub fn place(
                 pattern.edit_start(board, iface, router)?;
                 pattern.update(board, iface, router);
             }
+        }
+
+        for (steps, spacing) in [(spacing_steps, true), (amplitude_steps, false)] {
+            for _ in 0..steps.abs() {
+                if spacing {
+                    router.spacing_step(steps.signum());
+                } else {
+                    router.amplitude_step(steps.signum());
+                }
+            }
+        }
+        if let Some(settings) = router.placer().and_then(|placer| placer.meander_settings()).filter(|_| spacing_steps != 0 || amplitude_steps != 0) {
+            pattern.settings.spacing = settings.spacing;
+            pattern.settings.max_amplitude = settings.max_amplitude;
         }
 
         iface.clear_generator_changes();

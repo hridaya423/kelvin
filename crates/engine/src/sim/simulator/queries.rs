@@ -42,14 +42,16 @@ pub const SIM_ARGS: [ArgDef; 3] = [
     ArgDef::new("timeout", ArgKind::Integer, "Seconds to wait for ngspice.").default("600"),
 ];
 
-pub const RUN_ARGS: [ArgDef; 8] = [
+pub const RUN_ARGS: [ArgDef; 10] = [
     SIM_ARGS[0],
     SIM_ARGS[1],
     SIM_ARGS[2],
     ArgDef::new("signals", ArgKind::Texts, "Signals as sim.signals names them; each comes back in `traces` from the same run."),
     ArgDef::new("tuners", ArgKind::Texts, "Tuned values as REF=VALUE, such as R1=4.7k; the run applies them to the symbols as the simulator's tuner does."),
     ArgDef::new("measurements", ArgKind::Texts, "Measurements as the simulator's Add Measurement writes them, such as 'RMS V(/out)' or 'MAX V(/out)'; the reply lists a value for each."),
+    ArgDef::new("measurement_formats", ArgKind::Texts, "The value format of each measurement, as the Format value dialog writes it: the significant digits and the range, such as 3~V or 4mV; empty for the default."),
     ArgDef::new("user_signals", ArgKind::Texts, "User-defined signals as expressions, such as 'V(/out) / V(/in)'; list one in `signals` to get its trace."),
+    ArgDef::new("fourier", ArgKind::Texts, "Fourier analyses as SIGNAL=FUNDAMENTAL, such as V(/out)=1k; ngspice prints each in the log of the reply."),
     ArgDef::new("ngspice", ArgKind::Text, "The ngspice program to run. Without it: the KELVIN_NGSPICE variable, the folders beside the application, then the PATH."),
 ];
 
@@ -85,7 +87,9 @@ pub struct RunRequest {
     pub signals: Vec<String>,
     pub tuners: Vec<(String, f64)>,
     pub measurements: Vec<String>,
+    pub measurement_formats: Vec<String>,
     pub user_signals: Vec<String>,
+    pub fourier: Vec<(String, String)>,
     pub ngspice: Option<String>,
     pub cancel: CancelFlag,
 }
@@ -101,7 +105,7 @@ pub fn simulation_input(engine: &Engine) -> Result<LoadedSchematic, CommandError
 fn run_simulation_of(loaded: &LoadedSchematic, request: &RunRequest) -> Result<Simulation, CommandError> {
     let ngspice = Ngspice::locate_with(request.ngspice.as_deref()).map_err(|error| CommandError::Refused(error.0))?;
     let timeout = Some(Duration::from_secs(request.timeout.max(1)));
-    let extras = RunExtras { user_defined_signals: user_signal_map(request), measurements: request.measurements.clone(), tuners: request.tuners.clone(), cancel: request.cancel.clone(), ..RunExtras::default() };
+    let extras = RunExtras { user_defined_signals: user_signal_map(request), measurements: request.measurements.clone(), fourier: request.fourier.clone(), tuners: request.tuners.clone(), cancel: request.cancel.clone(), ..RunExtras::default() };
     with_loaded(loaded, |netlist| simulate(netlist, &ngspice, &request.command, request.options, &extras, timeout).map_err(|error| error.0)).map_err(CommandError::Refused)
 }
 
@@ -196,6 +200,11 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         let (reference, value) = text.split_once('=').ok_or_else(|| CommandError::argument("tuners", format!("'{text}' is not REF=VALUE")))?;
         tuners.push((reference.trim().to_owned(), SpiceValue::parse(value.trim()).to_double()));
     }
+    let mut fourier = Vec::new();
+    for text in args.texts("fourier") {
+        let (signal, fundamental) = text.rsplit_once('=').ok_or_else(|| CommandError::argument("fourier", format!("'{text}' is not SIGNAL=FUNDAMENTAL")))?;
+        fourier.push((signal.trim().to_owned(), fundamental.trim().to_owned()));
+    }
     let options = u32::try_from(args.int("options")).map_err(|_| CommandError::argument("options", "must be a positive 32-bit number".to_string()))?;
     let request = RunRequest {
         command: args.text("command").to_owned(),
@@ -204,6 +213,8 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         signals: args.texts("signals").to_vec(),
         tuners,
         measurements: args.texts("measurements").to_vec(),
+        measurement_formats: args.texts("measurement_formats").to_vec(),
+        fourier,
         user_signals: args.texts("user_signals").to_vec(),
         ngspice: args.opt_text("ngspice").map(str::to_owned),
         cancel: CancelFlag::default(),
@@ -224,12 +235,12 @@ fn measurements_json(simulation: &Simulation, request: &RunRequest) -> Vec<Value
         .filter(|(_, expr)| !expr.is_empty())
         .map(|(row, expr)| {
             let value = simulation.measurements.get(row).copied().flatten();
-            let mut format = SpiceValueFormat::from_string("");
+            let mut format = SpiceValueFormat::from_string(request.measurement_formats.get(row).map_or("", String::as_str));
             let units = parse_measurement(simulation.sim_type, expr).1;
             if let Some(units) = &units {
                 format.update_units(units);
             }
-            json!({ "row": row, "expr": expr, "units": units, "value": value, "text": measurement_text(value, &format) })
+            json!({ "row": row, "expr": expr, "units": units, "value": value, "format": format.to_format_string(), "text": measurement_text(value, &format) })
         })
         .collect()
 }
@@ -294,7 +305,7 @@ pub const WORKBOOK_TEXT_ARGS: [ArgDef; 2] = [
     ArgDef::new(
         "tabs",
         ArgKind::Json,
-        "A list of {command, signals, cursors, measurements}: the analysis tabs of the workbook, each with its simulation command, the signals it plots, as sim.signals names them, the x positions of cursor 1 and cursor 2 (null for a cursor that is not set), and its measurements as Add Measurement writes them.",
+        "A list of {command, signals, cursors, measurements}: the analysis tabs of the workbook, each with its simulation command, the signals it plots, as sim.signals names them, the x positions of cursor 1 and cursor 2 (null for a cursor that is not set), and its measurements as {expr, format}: the expression as Add Measurement writes it and its value format.",
     )
     .required(),
     ArgDef::new("user_signals", ArgKind::Texts, "The user-defined signals of the workbook, as expressions."),
@@ -319,7 +330,7 @@ pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, Command
             for trace in plot.traces.values_mut() {
                 trace.cursors.extend(cursors.iter().copied());
             }
-            plot.measurements.extend(tab["measurements"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|expr| (expr.to_owned(), String::new())));
+            plot.measurements.extend(tab["measurements"].as_array().into_iter().flatten().filter_map(|m| Some((m["expr"].as_str()?.to_owned(), m["format"].as_str().unwrap_or_default().to_owned()))));
         }
     }
     Ok(json!({ "workbook": workbook.save() }))

@@ -1,0 +1,127 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use kelvin_api::plugin::{PluginActionScope, PluginManager};
+
+fn schema_file() -> Option<PathBuf> {
+    let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
+    let path = root.join("api/schemas/api.v1.schema.json");
+    path.is_file().then_some(path)
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!("kelvin-python-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("the scratch folder is created");
+    directory
+}
+
+fn interpreter(root: &Path, name: &str) -> PathBuf {
+    let path = root.join(if cfg!(windows) { format!("{name}.exe") } else { name.to_string() });
+    fs::copy(env!("CARGO_BIN_EXE_fake_python"), &path).expect("the fake interpreter is copied");
+    path
+}
+
+fn plugin(root: &Path, folder: &str, identifier: &str, requirements: Option<&str>) -> PathBuf {
+    let directory = root.join("plugins").join(folder);
+    fs::create_dir_all(&directory).expect("the plugin folder is created");
+    let actions = r#"[{ "identifier": "run", "name": "Run", "description": "Runs", "entrypoint": "main.py", "scopes": ["pcb"] }]"#;
+    fs::write(directory.join("plugin.json"), format!(r#"{{ "identifier": "{identifier}", "name": "Test", "description": "A plugin", "runtime": {{ "type": "python" }}, "actions": {actions} }}"#)).expect("the manifest is written");
+    fs::write(directory.join("main.py"), "print('hello')\n").expect("the entrypoint is written");
+    if let Some(requirements) = requirements {
+        fs::write(directory.join("requirements.txt"), requirements).expect("the requirements are written");
+    }
+    directory
+}
+
+fn log(path: &Path) -> Vec<String> {
+    fs::read_to_string(path.with_extension("log")).unwrap_or_default().lines().map(str::to_string).collect()
+}
+
+fn manager(root: &Path, python: &Path) -> Option<PluginManager> {
+    Some(PluginManager::new(&schema_file()?, python, &root.join("environments")).expect("the schema loads"))
+}
+
+#[test]
+fn a_python_plugin_becomes_ready_after_its_environment_jobs() {
+    let root = scratch("ready");
+    let python = interpreter(&root, "python");
+    let Some(mut manager) = manager(&root, &python) else { return };
+    let directory = plugin(&root, "good", "org.example.python", Some("requests\n"));
+    plugin(&root, "bad", "org.example.broken", Some("fail\n"));
+    plugin(&root, "none", "org.example.norequirements", None);
+    assert!(manager.reload_plugins(&[root.join("plugins")]).is_empty());
+    assert!(!manager.is_ready("org.example.python"));
+    assert!(manager.get_actions_for_scope(PluginActionScope::Pcb).is_empty());
+
+    let messages = manager.run_jobs();
+    assert_eq!(
+        messages,
+        [
+            "Plugin 'org.example.broken': could not create plugin environment: ERROR: no matching distribution",
+            "Plugin 'org.example.norequirements': requirements.txt could not be read",
+        ]
+    );
+    assert!(manager.is_ready("org.example.python"));
+    assert!(!manager.is_ready("org.example.broken"));
+    assert!(!manager.is_ready("org.example.norequirements"));
+    let ready: Vec<&str> = manager.get_actions_for_scope(PluginActionScope::Pcb).iter().map(|action| action.identifier.as_str()).collect();
+    assert_eq!(ready, ["org.example.python.run"]);
+
+    let environment = root.join("environments").join("org.example.python");
+    let created = log(&python);
+    assert!(created.contains(&format!("-m venv --system-site-packages {}", environment.display())), "{created:?}");
+    let venv_python = environment.join(if cfg!(windows) { "Scripts/pythonw.exe" } else { "bin/python" });
+    let installed = log(&venv_python);
+    let requirements = directory.join("requirements.txt");
+    assert_eq!(installed[0], "-m pip install --upgrade pip");
+    assert_eq!(installed[1], format!("virtual {}", environment.display()));
+    assert_eq!(
+        installed[2],
+        format!("-m pip install --no-input --isolated --only-binary :all: --require-virtualenv --exists-action i -r {}", requirements.display())
+    );
+
+    let reported = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&reported);
+    let handle = manager.invoke_action("org.example.python.run", "ipc:///tmp/kicad.sock", "token-7", Arc::new(move |message| sink.lock().expect("the lock is free").push(message))).expect("the process starts");
+    handle.join().expect("the watcher ends");
+    assert_eq!(*reported.lock().expect("the lock is free"), ["Plugin action 'Run': exited with code 4", "Plugin action 'Run': py-oops"]);
+    let run = log(&venv_python);
+    assert!(run.contains(&"socket ipc:///tmp/kicad.sock".to_string()), "{run:?}");
+    assert!(run.contains(&directory.join("main.py").display().to_string()), "{run:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_changed_interpreter_makes_the_environment_again() {
+    let root = scratch("stale");
+    let first = interpreter(&root, "python-one");
+    let second = interpreter(&root, "python-two");
+    let Some(mut manager) = manager(&root, &first) else { return };
+    plugin(&root, "good", "org.example.python", Some("requests\n"));
+    manager.reload_plugins(&[root.join("plugins")]);
+    assert!(manager.run_jobs().is_empty());
+    assert!(manager.is_ready("org.example.python"));
+
+    manager.handle_python_interpreter_changed(&first);
+    assert!(manager.is_ready("org.example.python"));
+    manager.handle_python_interpreter_changed(&second);
+    assert!(!manager.is_ready("org.example.python"));
+    assert!(manager.run_jobs().is_empty());
+    assert!(manager.is_ready("org.example.python"));
+    let environment = root.join("environments").join("org.example.python");
+    assert!(log(&second).contains(&format!("-m venv --system-site-packages {}", environment.display())));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_action_of_a_plugin_that_is_not_ready_does_not_start() {
+    let root = scratch("missing");
+    let python = interpreter(&root, "python");
+    let Some(mut manager) = manager(&root, &python) else { return };
+    plugin(&root, "good", "org.example.python", Some("requests\n"));
+    manager.reload_plugins(&[root.join("plugins")]);
+    assert!(manager.invoke_action("org.example.python.run", "", "", Arc::new(|_| {})).is_none());
+    let _ = fs::remove_dir_all(&root);
+}

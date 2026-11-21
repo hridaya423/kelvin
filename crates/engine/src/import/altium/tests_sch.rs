@@ -1,6 +1,5 @@
-// Port of KiCad 10.0.8 qa/tests/eeschema/sch_io/altium/test_altium_parser_sch.cpp and test_altium_sch_import.cpp. The
-// project import case of issue 24861 and the two sheet name validation cases wait for the project loader and the field
-// validators.
+// Port of KiCad 10.0.8 qa/tests/eeschema/sch_io/altium/test_altium_parser_sch.cpp and test_altium_sch_import.cpp. The two
+// sheet name validation cases wait for the field validators.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -303,4 +302,145 @@ fn issue22908_specific_no_erc_is_not_no_connect() {
         screen.items.iter().filter_map(|item| if let SchItem::NoConnect(flag) = item { Some((flag.position.x, flag.position.y)) } else { None }).collect();
     assert_eq!(actual.len(), crosses.len());
     assert_eq!(actual.into_iter().collect::<BTreeSet<_>>(), expected);
+}
+
+fn sheet_name_of_path(schematic: &crate::sch::hierarchy::Schematic, path: &crate::sch::common::KiidPath) -> String {
+    let mut parent = path.clone();
+    let last = parent.0.pop().expect("a path has a sheet");
+    if parent.0.is_empty() {
+        let top = schematic.top_levels.iter().position(|top| top.uuid == last).expect("a one sheet path names a top level sheet");
+        return format!("top{top}");
+    }
+    let parent_screen = schematic.hierarchy.iter().find(|entry| entry.path == parent).expect("the parent is listed").screen;
+    schematic.screens[parent_screen]
+        .screen
+        .items
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Sheet(sheet) if sheet.uuid == last => Some(sheet.name().to_string()),
+            _ => None,
+        })
+        .expect("the sheet is on the parent screen")
+}
+
+fn repeated_channels(project_file_name: &str) -> (super::sch_file::LoadedSchematic, PathBuf) {
+    let source = corpus("eeschema/plugins/altium/issue24861");
+    let directory = private_dir("project");
+    let mut properties = std::collections::BTreeMap::new();
+    properties.insert("project_file".to_string(), source.join(project_file_name).display().to_string());
+    properties.insert("sch0".to_string(), source.join("Repeated_Schematic.SchDoc").display().to_string());
+    properties.insert("sch1".to_string(), source.join("Channel.SchDoc").display().to_string());
+    let loaded = super::sch_project::load_schematic_project(&properties, &directory, "Repeated_Schematic", &mut WxLog::default()).expect("the project loads");
+    (loaded, directory)
+}
+
+#[test]
+fn issue24861_repeated_schematic_channels() {
+    let (mut loaded, _) = repeated_channels("Repeated_Schematic.PrjPcb");
+    assert_eq!(loaded.schematic.top_levels.len(), 1);
+    assert_eq!(loaded.top_level_sheets.len(), 1);
+    assert_eq!(loaded.top_level_sheets[0].name, "Repeated_Schematic");
+    assert_eq!(loaded.top_level_sheets[0].file_name, "Repeated_Schematic.kicad_sch");
+    loaded.schematic.refresh_hierarchy();
+    let schematic = &loaded.schematic;
+
+    let mut top_page = None;
+    let mut channel_pages = std::collections::BTreeMap::new();
+    let mut leds = BTreeSet::new();
+    let mut resistors = BTreeSet::new();
+    for entry in &schematic.hierarchy {
+        let name = sheet_name_of_path(schematic, &entry.path);
+        if name == "top0" {
+            top_page = Some(entry.page_number.clone());
+        } else if name.starts_with("CH") {
+            for item in &schematic.screens[entry.screen].screen.items {
+                let SchItem::Symbol(symbol) = item else { continue };
+                let reference = crate::sch::annotate::symbol_ref(symbol, &entry.path);
+                if reference.starts_with("LED") {
+                    leds.insert(reference);
+                } else if reference.starts_with('R') {
+                    resistors.insert(reference);
+                }
+            }
+            channel_pages.insert(name, entry.page_number.clone());
+        }
+    }
+    assert_eq!(top_page.as_deref(), Some("1"));
+    assert_eq!(channel_pages.into_iter().collect::<Vec<_>>(), [("CH1".to_string(), "2".to_string()), ("CH2".to_string(), "3".to_string()), ("CH3".to_string(), "4".to_string())]);
+    assert_eq!(leds, ["LED1_CH1", "LED1_CH2", "LED1_CH3"].map(String::from).into_iter().collect());
+    assert_eq!(resistors, ["R1_CH1", "R1_CH2", "R1_CH3"].map(String::from).into_iter().collect());
+}
+
+#[test]
+fn a_project_import_leaves_no_hierarchical_labels_on_a_top_level_sheet() {
+    let source = corpus("eeschema/plugins/altium/issue24861");
+    let directory = private_dir("hierarchical");
+    let mut properties = std::collections::BTreeMap::new();
+    properties.insert("sch0".to_string(), source.join("Channel.SchDoc").display().to_string());
+    let loaded = super::sch_project::load_schematic_project(&properties, &directory, "Channel", &mut WxLog::default()).expect("the project loads");
+    let top = loaded.schematic.top_levels[0].screen;
+    let kinds: Vec<crate::sch::label::LabelKind> = loaded.schematic.screens[top]
+        .screen
+        .items
+        .iter()
+        .filter_map(|item| if let SchItem::Label(label) = item { Some(label.kind) } else { None })
+        .collect();
+    assert!(!kinds.contains(&crate::sch::label::LabelKind::Hierarchical));
+    assert!(kinds.contains(&crate::sch::label::LabelKind::Global));
+}
+
+#[test]
+fn project_variants_mark_the_symbols_of_their_designators() {
+    let source = corpus("eeschema/plugins/altium/issue24861");
+    let directory = private_dir("variants");
+    let project = directory.join("Variants.PrjPcb");
+    fs::write(
+        &project,
+        "[Design]\r\nVersion=1.0\r\n[ProjectVariant1]\r\nDescription=Lite\r\nVariationCount=3\r\nVariation1=Designator=LED1_CH1|UniqueId=\\SHEET\\ABC|Kind=1\r\nVariation2=Designator=R1_CH2|Kind=0|AlternatePart=Resistor|Footprint=Foo:Bar|Ignored=\r\nVariation3=UniqueId=\\X\r\n[ProjectVariantEngine]\r\nDescription=Nope\r\n",
+    )
+    .expect("the project file is written");
+    let mut properties = std::collections::BTreeMap::new();
+    properties.insert("project_file".to_string(), project.display().to_string());
+    properties.insert("sch0".to_string(), source.join("Repeated_Schematic.SchDoc").display().to_string());
+    properties.insert("sch1".to_string(), source.join("Channel.SchDoc").display().to_string());
+    let loaded = super::sch_project::load_schematic_project(&properties, &directory, "Variants", &mut WxLog::default()).expect("the project loads");
+    let schematic = &loaded.schematic;
+    assert_eq!(schematic.variants.names.iter().cloned().collect::<Vec<_>>(), ["Lite"]);
+    assert_eq!(schematic.variants.get_variant_description("Lite"), "");
+
+    let mut dnp = Vec::new();
+    let mut alternate = Vec::new();
+    for entry in &schematic.hierarchy {
+        for item in &schematic.screens[entry.screen].screen.items {
+            let SchItem::Symbol(symbol) = item else { continue };
+            let Some(variant) = symbol.get_variant(&entry.path, "Lite") else { continue };
+            let reference = crate::sch::annotate::symbol_ref(symbol, &entry.path);
+            if variant.dnp {
+                assert!(variant.excluded_from_bom && variant.excluded_from_pos_files);
+                dnp.push(reference.clone());
+            }
+            if !variant.fields.is_empty() {
+                alternate.push((reference, variant.fields.clone()));
+            }
+        }
+    }
+    assert_eq!(dnp, ["LED1_CH1"]);
+    assert_eq!(alternate.len(), 1);
+    assert_eq!(alternate[0].0, "R1_CH2");
+    assert_eq!(alternate[0].1.get("Value").map(String::as_str), Some("Resistor"));
+    assert_eq!(alternate[0].1.get("Footprint").map(String::as_str), Some("Foo:Bar"));
+}
+
+#[test]
+fn a_project_that_lists_the_channel_first_still_has_the_repeated_schematic_as_its_only_top_level_sheet() {
+    let source = corpus("eeschema/plugins/altium/issue24861");
+    let directory = private_dir("channel-first");
+    let mut properties = std::collections::BTreeMap::new();
+    properties.insert("sch0".to_string(), source.join("Channel.SchDoc").display().to_string());
+    properties.insert("sch1".to_string(), source.join("Repeated_Schematic.SchDoc").display().to_string());
+    let mut loaded = super::sch_project::load_schematic_project(&properties, &directory, "Repeated_Schematic", &mut WxLog::default()).expect("the project loads");
+    assert_eq!(loaded.schematic.top_levels.len(), 1);
+    assert_eq!(loaded.top_level_sheets.iter().map(|sheet| sheet.name.as_str()).collect::<Vec<_>>(), ["Repeated_Schematic"]);
+    loaded.schematic.refresh_hierarchy();
+    assert_eq!(loaded.schematic.hierarchy.len(), 4);
 }

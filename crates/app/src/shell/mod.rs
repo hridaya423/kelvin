@@ -1270,6 +1270,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     let connected = s.take_connected();
+    s.take_preferences_reveal(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
@@ -1428,6 +1429,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let e = space::EDGE;
     let below_top = e + space::CONTROL + 8.0;
     let bottom = space::STATUS_H + e;
+    let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
     let right_top = if board_strip::crowds_right_column(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w)) { board_strip::BOTTOM + 8.0 } else { below_top };
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).children((!s.manager.shown).then(|| stage::view(s)));
     let manager = s.manager.shown.then(|| crate::project_manager::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])));
@@ -1454,7 +1456,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(chooser::view(s, window_h))
         .children(sheet_pin::view(s, window_h))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| !simulator_over))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
         .children(viewer3d::appearance::overlay(s))
@@ -1466,6 +1468,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| simulator_over))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
@@ -2430,6 +2433,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-missing", crate::simulator::scenes::missing),
     ("simulator-focus", crate::simulator::scenes::focus),
     ("simulator-measure", crate::simulator::scenes::measure),
+    ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
+    ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),

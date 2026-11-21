@@ -266,6 +266,29 @@ fn a_pad_is_recombined_with_the_shape_over_it_and_exploded_again() {
 }
 
 #[test]
+fn load_from_board_opens_a_clean_front_copy_with_new_ids_and_keeps_the_board_ids() {
+    use super::super::pcb_tests::board;
+    const ID: &str = "dddddddd-0000-4000-8000-000000000a01";
+    const BOARD_PAD: &str = "dddddddd-0000-4000-8000-000000000a02";
+    let text = format!(
+        "(footprint \"Test:Q\" (layer \"B.Cu\") (uuid \"{ID}\") (at 20 10 90) (locked yes)          (property \"Reference\" \"Q1\" (at 0 -2 0) (layer \"B.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000a03\") (effects (font (size 1 1) (thickness 0.15))))          (pad \"1\" smd rect (at 1 0) (size 1 1) (layers \"B.Cu\") (net \"N1\") (uuid \"{BOARD_PAD}\")))"
+    );
+    let mut engine = board("load-from-board", &text);
+    let before = engine.design().render(DocId::Board);
+    apply(&mut engine, "footprint.load_from_board", json!({ "footprint": ID }));
+    let copy = footprint(&engine, "Test:Q");
+    assert_eq!((copy.pos, copy.orient.0, copy.layer, copy.locked), (V2::new(0, 0), 0.0, crate::pcb::layer::F_CU, false));
+    assert_eq!(copy.pads[0].net, 0);
+    assert_ne!((copy.uuid.to_string().as_str(), copy.pads[0].uuid.to_string().as_str()), (ID, BOARD_PAD));
+    let origin = engine.design().library_footprint(doc(&engine, "Test:Q")).board_origin.clone().expect("the document remembers the board");
+    assert!(origin.uuids.contains(&(crate::kiid::Kiid::parse(BOARD_PAD).unwrap(), copy.pads[0].uuid)));
+    assert_eq!(engine.design().render(DocId::Board), before, "the board is not changed");
+    assert!(refused(&mut engine, "footprint.load_from_board", json!({ "footprint": ID })).contains("open already"));
+    engine.undo().unwrap();
+    assert!(engine.design().document("Test:Q").is_err());
+}
+
+#[test]
 fn set_anchor_moves_the_children_and_keeps_the_footprint_position_in_one_undo_step() {
     let (mut engine, _) = project("anchor");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));

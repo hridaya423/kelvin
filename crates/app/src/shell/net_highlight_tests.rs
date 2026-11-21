@@ -50,3 +50,17 @@ fn highlight_net_takes_the_net_of_the_selected_item() {
     assert_eq!(s.net, Some(net));
     assert_eq!(s.current_net, Some(net));
 }
+
+#[test]
+fn show_ratsnest_flips_the_setting_and_the_visibility_of_the_ratsnest_layer_together() {
+    use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
+    let Some(mut s) = opened() else { return };
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_global);
+    assert!(s.pcb.as_ref().unwrap().element_visible(LAYER_RATSNEST));
+    s.run(Action::ShowRatsnest);
+    assert!(!s.ui.pcbnew.pcb_display_ratsnest_global);
+    assert!(!s.appearance.visible(LAYER_RATSNEST));
+    assert!(!s.pcb.as_ref().unwrap().element_visible(LAYER_RATSNEST), "the board view hides the ratsnest");
+    s.run(Action::ShowRatsnest);
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_global && s.pcb.as_ref().unwrap().element_visible(LAYER_RATSNEST));
+}

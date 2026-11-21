@@ -1319,7 +1319,7 @@ fn right(s: &State, room: f32) -> El {
     let room = room - toasts::LANE;
     let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
     let mut compact_checks = false;
-    if let Some(sel) = s.doc.selection.as_ref() {
+    if let Some(sel) = s.doc.selection.as_ref().filter(|_| s.ui.view != View::Footprint) {
         column = column.child(if s.ui.inspector_open {
             const GAP: f32 = 8.0;
             let below = match (checks_shown, s.ui.checks_open) {

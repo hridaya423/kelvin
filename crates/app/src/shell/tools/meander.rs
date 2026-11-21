@@ -285,7 +285,8 @@ pub fn overlay(s: &State, m: &Meander) -> Vec<El> {
             })
         });
         if let Some(hovered) = hovered {
-            shape = line(shape, &hovered, hovered.width as f32 * scale + 6.0, rune::Color { a: 0.35, ..c.accent });
+            shape = line(shape, &hovered, hovered.width as f32 * scale + 8.0, rune::Color { a: 0.9, ..c.accent });
+            shape = line(shape, &hovered, hovered.width as f32 * scale, s.layer_color(super::super::model::LayerId(hovered.layer as u8)));
         }
     }
     if let Some(masked) = &m.masked {

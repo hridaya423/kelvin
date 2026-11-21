@@ -484,6 +484,14 @@ pub fn pad_action(s: &mut State, a: Action) -> bool {
     pad_tool::action(s, a)
 }
 
+pub fn entered_pad(s: &State) -> Option<Kiid> {
+    pad_tool::entered_pad(s)
+}
+
+pub fn editable_pad(s: &State) -> Option<Kiid> {
+    pad_tool::editable_pad(s)
+}
+
 pub fn route_action(s: &mut State, a: Action) -> bool {
     meander::action(s, a) || route::action(s, a)
 }
@@ -579,6 +587,9 @@ pub fn status(s: &State) -> Option<String> {
     }
     if let Some(Active::Pad(p)) = &s.tools.active {
         return Some(pad_tool::status(s, p));
+    }
+    if s.tools.active.is_none() && let Some(line) = pad_tool::edit_status(s) {
+        return Some(line);
     }
     let action = match &s.tools.active {
         Some(Active::SymbolDraw(d)) => d.kind().action(),

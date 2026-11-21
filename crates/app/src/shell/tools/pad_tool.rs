@@ -9,6 +9,7 @@ use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::layer::F_CU;
 use kelvin_engine::pcb::pad::Pad;
+use kelvin_engine::pcb::padstack::PadShape;
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas, row, text};
 use serde_json::{Value, json};
 
@@ -70,9 +71,53 @@ pub fn action(s: &mut State, a: Action) -> bool {
     match a {
         Action::PlacePad => start_place(s),
         Action::EnumeratePads => open_numbering(s),
+        Action::ExplodePad => explode(s),
+        Action::RecombinePad => recombine(s),
+        Action::RouteContinueFromEnd => toggle_edit(s),
         _ => return false,
     }
     true
+}
+
+pub fn entered_pad(s: &State) -> Option<Kiid> {
+    footprint_pads(s).into_iter().find(|pad| pad.entered).map(|pad| pad.uuid)
+}
+
+pub fn editable_pad(s: &State) -> Option<Kiid> {
+    let pads = footprint_pads(s);
+    let mut chosen = pads.iter().filter(|pad| s.selected.contains(&pad.uuid));
+    let pad = chosen.next().filter(|_| chosen.next().is_none())?;
+    (!pad.entered && pad.shape(F_CU) == PadShape::Custom).then_some(pad.uuid)
+}
+
+fn pad_edit_call(command: &str, id: Kiid) -> Call {
+    Call { command: command.into(), args: json!({ "id": id.to_string() }) }
+}
+
+fn explode(s: &mut State) {
+    if let (true, Some(id)) = (ready(s), editable_pad(s)) {
+        s.engine_call(pad_edit_call("footprint.explode_pad", id));
+    }
+}
+
+fn recombine(s: &mut State) {
+    if let (true, Some(id)) = (ready(s), entered_pad(s)) {
+        s.engine_call(pad_edit_call("footprint.recombine_pad", id));
+    }
+}
+
+fn toggle_edit(s: &mut State) {
+    if entered_pad(s).is_some() {
+        recombine(s);
+    } else {
+        explode(s);
+    }
+}
+
+pub fn edit_status(s: &State) -> Option<String> {
+    let pad = footprint_pads(s).into_iter().find(|pad| pad.entered)?;
+    let name = s.keymap.binding(Action::RecombinePad).name.clone();
+    Some(format!("Pad {} open as graphic shapes · {name} regroups them", pad.number))
 }
 
 fn ready(s: &State) -> bool {
@@ -303,6 +348,13 @@ pub fn scene(s: &mut State, state: &str) {
                 tool.hover = Some(pads[3].0);
             }
         }
+        "edit" => {
+            let Some(first) = footprint_pads(s).first().map(|pad| pad.uuid) else { return };
+            s.engine_call(Call { command: "footprint.set_pad_properties".into(), args: json!({ "selection": [first.to_string()], "shape": "custom_rectangle" }) });
+            s.selected = [first].into_iter().collect();
+            explode(s);
+            s.selected.clear();
+        }
         _ => {
             start_place(s);
             let at = V2::ZERO;
@@ -371,5 +423,20 @@ mod tests {
         assert!(s.tools.active.is_none());
         s.history_apply(false).unwrap();
         assert_eq!((pads(&s)[3].0.as_str(), pads(&s)[0].0.as_str()), (first[3].0.as_str(), first[0].0.as_str()));
+    }
+
+    #[test]
+    fn control_e_opens_the_selected_custom_pad_as_shapes_and_a_second_press_regroups_them() {
+        let Some(mut s) = footprint_editor_state() else { return };
+        let first = pads(&s)[0].1;
+        assert!(editable_pad(&s).is_none(), "no pad is selected");
+        s.engine_call(Call { command: "footprint.set_pad_properties".into(), args: json!({ "selection": [first.to_string()], "shape": "custom_rectangle" }) });
+        s.selected = [first].into_iter().collect();
+        assert_eq!(editable_pad(&s), Some(first));
+        assert!(action(&mut s, Action::RouteContinueFromEnd));
+        assert_eq!(entered_pad(&s), Some(first));
+        assert!(edit_status(&s).is_some_and(|line| line.contains("regroups")));
+        assert!(action(&mut s, Action::RouteContinueFromEnd));
+        assert_eq!(entered_pad(&s), None);
     }
 }

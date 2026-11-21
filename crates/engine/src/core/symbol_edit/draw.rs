@@ -74,15 +74,15 @@ pub(super) fn orientation_name(orientation: PinOrientation) -> &'static str {
     }
 }
 
-fn pin_type(name: &str) -> PinType {
+pub(super) fn pin_type(name: &str) -> PinType {
     PIN_TYPES.into_iter().find(|&kind| pin_type_token(kind) == name).unwrap_or(PinType::Unspecified)
 }
 
-fn pin_shape(name: &str) -> PinShape {
+pub(super) fn pin_shape(name: &str) -> PinShape {
     PIN_SHAPES.into_iter().find(|&shape| pin_shape_token(shape) == name).unwrap_or(PinShape::Line)
 }
 
-fn orientation(name: &str) -> PinOrientation {
+pub(super) fn orientation(name: &str) -> PinOrientation {
     match name {
         "left" => PinOrientation::Left,
         "up" => PinOrientation::Up,

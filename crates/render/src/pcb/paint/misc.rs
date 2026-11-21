@@ -18,6 +18,7 @@ use super::geometry::*;
 use super::shape::{bezier_points, poly_outlines, rect_corners, rounded_rect_outline};
 use super::{deps, ItemId, Painter, LOD_SHOW};
 use crate::pcb::color::ItemClass;
+use crate::scene::Shape;
 use crate::pcb::layers::*;
 
 pub fn paint_item(painter: &mut Painter, item: ItemId) -> (Vec<Prim>, u8) {
@@ -70,7 +71,7 @@ impl Painter<'_> {
 
     fn paint_footprint(&mut self, fp: &Footprint) {
         self.class = ItemClass::Other;
-        self.deps |= deps::VISIBILITY | deps::ZOOM;
+        self.deps |= deps::VISIBILITY;
         if !self.is_layer_visible(fp.layer.0) {
             return;
         }
@@ -79,13 +80,7 @@ impl Painter<'_> {
             return;
         }
         self.on(LAYER_ANCHOR, LAYER_ANCHOR, 1.5);
-        let px = 1.0 / self.st.pixels_per_nm;
-        let size = (5.0 * px).round() as i32;
-        self.set_fill(false, true);
-        self.gal.line_width = px;
-        let c = fp.pos;
-        self.gal.draw_line(c - V2::new(size, 0), c + V2::new(size, 0));
-        self.gal.draw_line(c - V2::new(0, size), c + V2::new(0, size));
+        self.gal.emit(Shape::Cross { center: fp.pos });
     }
 
     fn paint_target(&mut self, target: &Target) {

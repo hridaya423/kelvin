@@ -8,7 +8,7 @@ use kelvin_engine::pcb::trigo::calc_arc_center;
 use kelvin_engine::settings::layer_ids::*;
 
 use super::geometry::*;
-use super::{deps, lod_scale_for_threshold, view_scale, Painter, TrackClearanceMode, LOD_HIDE, LOD_SHOW};
+use super::{deps, lod_scale_for_threshold, Painter, TrackClearanceMode, LOD_HIDE, LOD_SHOW};
 use crate::pcb::color::ItemClass;
 use crate::pcb::layers::*;
 
@@ -392,10 +392,6 @@ impl Painter<'_> {
         self.gal.paint.layer = end;
         self.gal.draw_arc(center, radius, 1.5 * pi, pi);
         (self.gal.paint, self.gal.fill, self.gal.stroke, self.gal.line_width) = keep;
-    }
-
-    pub fn scale(&self) -> f64 {
-        view_scale(self.st.pixels_per_nm)
     }
 }
 

@@ -44,3 +44,29 @@ pub fn duplicate(s: &mut State) {
     let at = t.rows.len() - 1;
     t.rows[at].cells[NUMBER] = "1".to_owned();
 }
+
+pub fn grouped_by_name(s: &mut State) {
+    open_on_symbol(s);
+    if s.pin_table.is_none() {
+        return;
+    }
+    s.pin_table_group_by_name();
+}
+
+pub fn grouped_selected(s: &mut State) {
+    open_on_symbol(s);
+    if s.pin_table.is_none() {
+        return;
+    }
+    s.pin_table_mark(1);
+    s.pin_table_mark(3);
+    s.pin_table_group_selected();
+}
+
+pub fn import_errors(s: &mut State) {
+    open_on_symbol(s);
+    if s.pin_table.is_none() {
+        return;
+    }
+    s.pin_table_read(super::transfer::Source::Text("Number\tColour\n30\tred\n"));
+}

@@ -4,6 +4,8 @@ struct View {
     size: vec2<f32>,
     scale: f32,
     dim_normal: u32,
+    lod_scale: f32,
+    faint_alpha: f32,
 };
 
 struct Prim {
@@ -28,6 +30,7 @@ struct Tri {
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> emphasis: array<u32>;
+@group(0) @binding(2) var<storage, read> lods: array<vec2<f32>>;
 @group(1) @binding(0) var<storage, read> prims: array<Prim>;
 @group(1) @binding(1) var<storage, read> tris: array<Tri>;
 
@@ -36,6 +39,9 @@ const KIND_EDGE: u32 = 2u;
 const KIND_ARC: u32 = 3u;
 const KIND_DISC: u32 = 4u;
 const KIND_RECT: u32 = 5u;
+const KIND_CROSS: u32 = 6u;
+const CROSS_ARM: f32 = 5.0;
+const POINTS_PER_VIEW_SCALE: f32 = 3.583e-6;
 const AXIS_ALIGNED: u32 = 4096u;
 const ARC_WIDE: u32 = 8192u;
 const EXACT_PX: f32 = 131072.0;
@@ -119,7 +125,17 @@ fn clip_of(q: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
 }
 
+fn zoomed_out(shape: u32) -> bool {
+    return view.lod_scale <= lods[shape].x;
+}
+
 fn tone(shape: u32) -> vec2<f32> {
+    let faint = select(1.0, view.faint_alpha, view.lod_scale < lods[shape].y);
+    let t = base_tone(shape);
+    return vec2<f32>(t.x * faint, t.y);
+}
+
+fn base_tone(shape: u32) -> vec2<f32> {
     let e = (emphasis[shape >> 2u] >> ((shape & 3u) * 8u)) & 255u;
     if e == 1u {
         return vec2<f32>(1.0, 1.0);
@@ -321,6 +337,18 @@ fn rect_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
     (*out).c = vec4<f32>(rot, fade, 0.0);
 }
 
+fn point_px() -> f32 {
+    return view.scale / (view.lod_scale * POINTS_PER_VIEW_SCALE);
+}
+
+fn cross_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
+    let o = rel(p.p0) * view.scale;
+    let point = point_px();
+    let pad = vec2<f32>(CROSS_ARM * point + 1.5);
+    (*out).pos = box_corner(o - pad, o + pad, corner);
+    (*out).a = vec4<f32>(o, CROSS_ARM * point, max(point * 0.5, 0.5));
+}
+
 fn off_screen(p: Prim, kind: u32) -> bool {
     let s = view.scale;
     var center = rel(p.p0) * s;
@@ -338,6 +366,9 @@ fn off_screen(p: Prim, kind: u32) -> bool {
         case 4u: {
             extent = vec2<f32>(f32(p.i0) * s);
         }
+        case 6u: {
+            extent = vec2<f32>(CROSS_ARM * point_px());
+        }
         default: {}
     }
     let pad = extent + 4.0 + (max_abs(center) + max(extent.x, extent.y)) * 4.8e-7;
@@ -348,7 +379,7 @@ fn off_screen(p: Prim, kind: u32) -> bool {
 fn prim_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrimOut {
     let p = prims[ii];
     let kind = p.kind & 255u;
-    if kind == 0u || off_screen(p, kind) {
+    if kind == 0u || zoomed_out(p.shape) || off_screen(p, kind) {
         return culled();
     }
     var out = culled();
@@ -357,6 +388,7 @@ fn prim_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
         case 1u, 2u: { segment_vertex(p, corner, &out); }
         case 3u: { arc_vertex(p, corner, &out); }
         case 4u: { disc_vertex(p, corner, &out); }
+        case 6u: { cross_vertex(p, corner, &out); }
         default: { rect_vertex(p, corner, &out); }
     }
     out.kind = p.kind;
@@ -434,6 +466,13 @@ fn rect_coverage(i: PrimOut, d: vec2<f32>) -> f32 {
     return clamp(0.5 - dist, 0.0, 1.0) * i.c.z;
 }
 
+fn cross_coverage(i: PrimOut, d: vec2<f32>) -> f32 {
+    let p = abs(d - i.a.xy);
+    let horizontal = max(p.x - i.a.z, p.y - i.a.w);
+    let vertical = max(p.y - i.a.z, p.x - i.a.w);
+    return clamp(0.5 - min(horizontal, vertical), 0.0, 1.0);
+}
+
 fn emit(c: f32, tone: vec2<f32>) -> vec4<f32> {
     let cov = c * tone.x;
     let lit = c * tone.y;
@@ -448,6 +487,7 @@ fn prim_fragment(i: PrimOut) -> @location(0) vec4<f32> {
         case 1u, 2u: { c = segment_coverage(i, d); }
         case 3u: { c = arc_coverage(i, d); }
         case 4u: { c = disc_coverage(i, d); }
+        case 6u: { c = cross_coverage(i, d); }
         default: { c = rect_coverage(i, d); }
     }
     if c <= 0.0 {
@@ -478,6 +518,10 @@ fn tri_vertex(@builtin(vertex_index) vi: u32) -> TriOut {
     var out: TriOut;
     let t = tris[vi / 3u];
     let s = view.scale;
+    if zoomed_out(t.shape) {
+        out.pos = CULLED;
+        return out;
+    }
     let q0 = rel(t.v0) * s;
     let q1 = rel(t.v1) * s;
     let q2 = rel(t.v2) * s;

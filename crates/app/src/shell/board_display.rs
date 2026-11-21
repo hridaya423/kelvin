@@ -6,6 +6,7 @@ use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
 use kelvin_render::pcb::{DisplayOptions, TrackClearanceMode, ZoneDisplayMode};
 
 use super::keymap::Action;
+use super::ratsnest;
 use super::{BOARD, FOOTPRINT, State, View};
 use crate::dialogs::save_app_settings;
 
@@ -64,12 +65,58 @@ impl State {
     }
 
     pub fn toggle_ratsnest(&mut self) {
-        let p = &mut self.ui.pcbnew;
-        p.pcb_display_ratsnest_global = !p.pcb_display_ratsnest_global;
-        let shown = p.pcb_display_ratsnest_global;
+        let shown = !self.ui.pcbnew.pcb_display_ratsnest_global;
+        self.set_global_ratsnest(shown);
+    }
+
+    fn set_global_ratsnest(&mut self, shown: bool) {
+        self.ui.pcbnew.pcb_display_ratsnest_global = shown;
         save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
         self.appearance.set_visible(LAYER_RATSNEST, shown);
         self.show_appearance();
+    }
+
+    pub fn cycle_ratsnest_mode(&mut self) {
+        if self.ui.view != View::Board {
+            return;
+        }
+        let rules = ratsnest::cycle(ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved });
+        self.appearance.ratsnest_mode = rules.mode;
+        self.set_global_ratsnest(rules.global);
+    }
+
+    pub fn toggle_curved_ratsnest(&mut self) {
+        let p = &mut self.ui.pcbnew;
+        p.pcb_display_ratsnest_curved = !p.pcb_display_ratsnest_curved;
+        save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
+        self.show_appearance();
+    }
+
+    pub fn net_in_ratsnest(&mut self, hide: bool) {
+        let nets = match (&self.pcb, self.engine.as_ref().and_then(|engine| engine.design().board.as_ref())) {
+            (Some(pcb), Some((_, board))) => pcb.selection_nets(board, &self.selected),
+            _ => return,
+        };
+        for net in self.doc.nets.iter().filter(|net| net.code > 0 && nets.contains(&net.code)) {
+            if hide {
+                self.appearance.hidden_nets.insert(net.name.clone());
+            } else {
+                self.appearance.hidden_nets.remove(&net.name);
+            }
+        }
+        self.show_appearance();
+    }
+
+    pub fn local_ratsnest_click(&mut self, ids: &[kelvin_engine::kiid::Kiid]) {
+        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|engine| engine.design().board.as_ref())) {
+            pcb.toggle_local_ratsnest(&mut self.canvases[BOARD].scene, board, ids);
+        }
+    }
+
+    pub fn local_ratsnest_end(&mut self) {
+        if let Some(pcb) = self.pcb.as_mut() {
+            pcb.end_local_ratsnest(&mut self.canvases[BOARD].scene);
+        }
     }
 
     pub fn display_mode(&mut self, action: Action) {
@@ -139,5 +186,20 @@ impl State {
             Action::ZoneTriangulated => zone == ZoneDisplayMode::ShowTriangulation,
             _ => return None,
         })
+    }
+
+    pub fn ratsnest_scene(&mut self, local: bool) {
+        self.set_view(View::Board);
+        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board) else { return };
+        let ids: Vec<String> = board.tracks.iter().map(|track| track.uuid().to_string()).collect();
+        let footprint = board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).map(|footprint| footprint.uuid);
+        self.engine_call(kelvin_engine::core::Call { command: "item.delete".into(), args: serde_json::json!({ "ids": ids }) });
+        self.ui.pcbnew.pcb_display_ratsnest_curved = !local;
+        self.ui.pcbnew.pcb_display_ratsnest_global = !local;
+        self.appearance.set_visible(LAYER_RATSNEST, !local);
+        self.show_appearance();
+        if let Some(footprint) = footprint.filter(|_| local) {
+            self.local_ratsnest_click(&[footprint]);
+        }
     }
 }

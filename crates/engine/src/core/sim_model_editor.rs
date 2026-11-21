@@ -8,6 +8,11 @@ use crate::project::env_vars::Environment;
 use crate::sch::common::{KiidPath, unescape_string};
 use crate::sch::eeschema_helpers::load_schematic_with;
 use crate::sch::erc::describe::current_sheet;
+use crate::geom::V2;
+use crate::sch::connectivity::design::ref_des_prefix;
+use crate::sch::connectivity::lib_symbol_text;
+use crate::sch::field::{Field, FieldId, next_field_ordinal};
+use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibItem, str_num_cmp_ignore_case};
 use crate::sch::netlist::new_design;
 use crate::sch::netlist::spice::symbol_model_input;
@@ -41,6 +46,29 @@ pub(super) const SIM_MODEL_EDITOR_ARGS: [ArgDef; 5] = [
     ),
     ArgDef::new("library_models", ArgKind::Bool, "Whether to list the models of the library in the view. True by default."),
 ];
+
+pub(super) const SIM_LIBRARY_MODEL_EDITOR_ARGS: [ArgDef; 5] = [
+    ArgDef::new("library", ArgKind::Text, "The symbol library.").required(),
+    ArgDef::new("symbol", ArgKind::Text, "The symbol of the library.").required(),
+    SIM_MODEL_EDITOR_ARGS[2],
+    SIM_MODEL_EDITOR_ARGS[3],
+    SIM_MODEL_EDITOR_ARGS[4],
+];
+
+pub(super) const SIM_SET_LIBRARY_MODEL: CommandDef = CommandDef {
+    name: "sim.set_library_model",
+    title: "Set simulation model of a library symbol",
+    description: "Writes the working state of sim.library_model_editor into a library symbol, as the OK button of KiCad's Simulation Model \
+                  Editor does when the Symbol Properties dialog opens it: the Sim.* fields take the new values (new ones are hidden), Sim.* \
+                  fields that the state does not hold are removed, and the Value takes the value of a model kept in the value.",
+    args: &[
+        ArgDef::new("library", ArgKind::Text, "The symbol library.").required(),
+        ArgDef::new("symbol", ArgKind::Text, "The symbol of the library.").required(),
+        ArgDef::new("session", ArgKind::Json, "The working state that sim.library_model_editor returned: {fields, stored}.").required(),
+    ],
+    kicad_actions: &[],
+    run: set_library_model,
+};
 
 pub(super) const SIM_SET_MODEL: CommandDef = CommandDef {
     name: "sim.set_model",
@@ -143,6 +171,33 @@ fn with_setup<R>(design: &Design, path: &KiidPath, symbol: &Symbol, run: impl Fn
     let reference = d.symbol_ref(screen, loaded_symbol, sheet, false);
     let setup = Setup { reference, prefix: loaded_symbol.prefix.clone(), symbol_fields: input.fields, pins, project_dir, environment, resolve: &resolve };
     run(&setup)
+}
+
+fn with_library_setup<R>(design: &Design, library: &str, name: &str, run: impl FnOnce(&Setup) -> Result<R, CommandError>) -> Result<R, CommandError> {
+    let view = design.library_view(library)?;
+    let symbol = view.symbol(name).ok_or_else(|| CommandError::argument("symbol", format!("library {library} has no symbol {name}")))?;
+    let flat = view.flatten(symbol);
+    let fields: Vec<SimField> = flat
+        .ordered_fields()
+        .into_iter()
+        .filter(|field| field.id == FieldId::Reference || field.id == FieldId::Value || field.display_name().starts_with("Sim."))
+        .map(|field| SimField::new(&field.display_name(), &lib_symbol_text(&flat, &unescape_string(&field.text.text), 0)))
+        .collect();
+    let reference = field_text(&fields, "Reference").to_string();
+    let prefix = ref_des_prefix(&reference).to_string();
+    let mut pins: Vec<(String, String)> = flat
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            LibItem::Pin(pin) if pin.body_style < 2 => Some((pin.number.clone(), pin.name.clone())),
+            _ => None,
+        })
+        .collect();
+    std_sort::sort_by(&mut pins, |a, b| str_num_cmp_ignore_case(&a.0, &b.0).is_lt());
+    let project_dir = Some(design.dir.clone());
+    let environment = sim_environment(&design.text_vars, project_dir.as_deref());
+    let resolve = |text: &str, depth: i32| lib_symbol_text(&flat, &unescape_string(text), depth);
+    run(&Setup { reference, prefix, symbol_fields: fields, pins, project_dir, environment, resolve: &resolve })
 }
 
 impl Setup<'_> {
@@ -484,22 +539,68 @@ pub(super) fn sim_model_editor(engine: &Engine, args: &Args) -> Result<Value, Co
     let design = engine.design();
     let (doc, symbol) = symbol_of(design, args.id("id"))?;
     let path = variants::instance_path(design, doc, args)?;
-    with_setup(design, &path, &symbol, |setup| {
-        let mut mgr = setup.manager();
-        let mut session = match args.opt_json("session").filter(|value| !value.is_null()) {
-            Some(value) => read_session(value)?,
-            None => setup.open(&mut mgr)?,
-        };
-        let mut notes = Vec::new();
-        if let Some(edit) = args.opt_json("edit").filter(|value| !value.is_null()) {
-            apply_edit(setup, &mut mgr, &mut session, edit, &mut notes)?;
+    with_setup(design, &path, &symbol, |setup| model_editor_reply(setup, args))
+}
+
+fn model_editor_reply(setup: &Setup, args: &Args) -> Result<Value, CommandError> {
+    let mut mgr = setup.manager();
+    let mut session = match args.opt_json("session").filter(|value| !value.is_null()) {
+        Some(value) => read_session(value)?,
+        None => setup.open(&mut mgr)?,
+    };
+    let mut notes = Vec::new();
+    if let Some(edit) = args.opt_json("edit").filter(|value| !value.is_null()) {
+        apply_edit(setup, &mut mgr, &mut session, edit, &mut notes)?;
+    }
+    let mut shown = view(setup, &mut mgr, &session, notes);
+    if !args.opt_bool("library_models").unwrap_or(true) {
+        shown["library"]["models"] = json!([]);
+    }
+    Ok(json!({ "session": session_json(&session), "view": shown }))
+}
+
+pub(super) fn sim_library_model_editor(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    with_library_setup(engine.design(), args.text("library"), args.text("symbol"), |setup| model_editor_reply(setup, args))
+}
+
+fn set_library_model(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let (library, name) = (args.text("library"), args.text("symbol"));
+    let doc = commit.open_library(library)?;
+    let session = read_session(args.json("session"))?;
+    let original = with_library_setup(commit.design(), library, name, |setup| Ok(setup.symbol_fields.clone()))?;
+    let Some(mut symbol) = commit.design().lib(doc).symbol(name).cloned() else {
+        return Err(CommandError::argument("symbol", format!("library {library} has no symbol {name}")));
+    };
+    let wanted: Vec<&SimField> = session.fields.iter().filter(|field| field.name != "Reference").collect();
+    let value_changed = wanted.iter().find(|field| field.name == SIM_VALUE_FIELD).filter(|field| field_text(&original, SIM_VALUE_FIELD) != field.text);
+    symbol.fields.retain(|field| !is_model_field(&field.display_name()) || wanted.iter().any(|kept| kept.name == field.display_name()));
+    let mut fields: Vec<SimField> = symbol.fields.iter().map(|field| SimField::new(&field.display_name(), &field.text.text)).collect();
+    for field in wanted.iter().filter(|field| is_model_field(&field.name)) {
+        set_text(&mut fields, &field.name, &field.text);
+    }
+    if let Some(value) = value_changed {
+        set_text(&mut fields, SIM_VALUE_FIELD, &value.text);
+    }
+    let mut old = std::mem::take(&mut symbol.fields);
+    for written in fields {
+        match old.iter().position(|field| field.display_name() == written.name) {
+            Some(at) => {
+                let mut field = old.remove(at);
+                field.set_text(&written.text);
+                symbol.fields.push(field);
+            }
+            None => {
+                let ordinal = symbol.next_field_ordinal().max(next_field_ordinal(&old));
+                let mut field = Field::new(FieldId::User, &written.name, ordinal);
+                field.text.size = V2::new(mils_to_iu(50.0), mils_to_iu(50.0));
+                field.text.text = written.text;
+                field.text.visible = false;
+                symbol.fields.push(field);
+            }
         }
-        let mut shown = view(setup, &mut mgr, &session, notes);
-        if !args.opt_bool("library_models").unwrap_or(true) {
-            shown["library"]["models"] = json!([]);
-        }
-        Ok(json!({ "session": session_json(&session), "view": shown }))
-    })
+    }
+    commit.set_library_symbol(doc, name, Some(symbol));
+    Ok(())
 }
 
 fn set_model(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

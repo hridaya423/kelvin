@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::font::strings::{EscapeContext, escape_string};
 use crate::geom::V2;
 use crate::sch::connectivity::items::expand_stacked_pin_notation;
+use crate::sch::common::{HAlign, VAlign};
 use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS};
 use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, PowerKind};
@@ -80,6 +81,12 @@ pub(in crate::core) const LIB_FIELD_SET: CommandDef = CommandDef {
         ArgDef::new("visible", ArgKind::Bool, "Shows the field."),
         ArgDef::new("show_name", ArgKind::Bool, "Shows the field name before the text."),
         ArgDef::new("at", ArgKind::Point, "The text position in nanometres, in the symbol's coordinates."),
+        ArgDef::new("h_align", ArgKind::Text, "The horizontal justification of the text.").values(&["left", "center", "right"]),
+        ArgDef::new("v_align", ArgKind::Text, "The vertical justification of the text.").values(&["top", "center", "bottom"]),
+        ArgDef::new("italic", ArgKind::Bool, "Sets the text italic."),
+        ArgDef::new("bold", ArgKind::Bool, "Sets the text bold."),
+        ArgDef::new("size", ArgKind::Integer, "The text height and width in nanometres."),
+        ArgDef::new("orientation", ArgKind::Text, "The direction of the text.").values(&["horizontal", "vertical"]),
     ],
     kicad_actions: &[],
     run: lib_field_set,
@@ -106,6 +113,20 @@ pub(in crate::core) const LIB_SYMBOL_UPDATE_FIELDS: CommandDef = CommandDef {
     ],
     kicad_actions: &["eeschema.SymbolLibraryControl.updateSymbolFields"],
     run: lib_symbol_update_fields,
+};
+
+pub(in crate::core) const LIB_FIELD_MOVE: CommandDef = CommandDef {
+    name: "lib_field.move",
+    title: "Move symbol field",
+    description: "Moves a user field of a library symbol one row up or down among the user fields, as the Move Up and                   Move Down buttons of KiCad's Symbol Properties dialog do. The mandatory fields stay where they are,                   and a field at the end of its direction stays.",
+    args: &[
+        LIBRARY,
+        SYMBOL,
+        ArgDef::new("field", ArgKind::Text, "The user field name.").required(),
+        ArgDef::new("direction", ArgKind::Text, "Up or down.").required().values(&["up", "down"]),
+    ],
+    kicad_actions: &[],
+    run: lib_field_move,
 };
 
 pub(in crate::core) const LIB_FIELD_REMOVE: CommandDef = CommandDef {
@@ -359,6 +380,36 @@ fn lib_field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if let Some(at) = args.opt_point("at") {
         field.text.pos = point_iu("at", at)?;
     }
+    match args.opt_text("h_align") {
+        Some("left") => field.text.h_align = HAlign::Left,
+        Some("center") => field.text.h_align = HAlign::Center,
+        Some("right") => field.text.h_align = HAlign::Right,
+        _ => {}
+    }
+    match args.opt_text("v_align") {
+        Some("top") => field.text.v_align = VAlign::Top,
+        Some("center") => field.text.v_align = VAlign::Center,
+        Some("bottom") => field.text.v_align = VAlign::Bottom,
+        _ => {}
+    }
+    if let Some(italic) = args.opt_bool("italic") {
+        field.text.italic = italic;
+    }
+    if let Some(bold) = args.opt_bool("bold") {
+        field.text.bold = bold;
+    }
+    if let Some(size) = args.opt_int("size") {
+        let size = to_iu("size", size)?;
+        if size <= 0 {
+            return Err(CommandError::argument("size", "The text size must be above 0.".to_string()));
+        }
+        field.text.size = V2::new(size, size);
+    }
+    match args.opt_text("orientation") {
+        Some("horizontal") => field.text.angle = 0.0,
+        Some("vertical") => field.text.angle = 90.0,
+        _ => {}
+    }
     if !field.id.is_mandatory() && field.name.is_empty() && !field.text.text.is_empty() {
         return Err(CommandError::argument("name", "Fields must have a name.".to_string()));
     }
@@ -368,6 +419,30 @@ fn lib_field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if symbol.is_derived && !owned_before && inherited.as_ref() == Some(&symbol.fields[index]) {
         symbol.fields.remove(index);
     }
+    renumber_user_fields(symbol);
+    edit.store(commit);
+    Ok(())
+}
+
+fn lib_field_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let mut edit = Edit::open(commit, args)?;
+    let name = args.text("field");
+    let symbol = &mut edit.symbol;
+    let Some(index) = field_index(symbol, name).filter(|&index| !symbol.fields[index].id.is_mandatory()) else {
+        return Err(CommandError::argument("field", format!("symbol {} has no user field {name:?} of its own", symbol.name)));
+    };
+    let mut order: Vec<usize> = (0..symbol.fields.len()).filter(|&at| !symbol.fields[at].id.is_mandatory()).collect();
+    order.sort_by_key(|&at| symbol.fields[at].ordinal());
+    let at = order.iter().position(|&candidate| candidate == index).expect("the field is a user field");
+    let other = match args.text("direction") {
+        "up" => at.checked_sub(1),
+        _ => Some(at + 1).filter(|&next| next < order.len()),
+    };
+    let Some(other) = other else { return Ok(()) };
+    let (a, b) = (order[at], order[other]);
+    let ordinal = symbol.fields[a].ordinal;
+    symbol.fields[a].ordinal = symbol.fields[b].ordinal;
+    symbol.fields[b].ordinal = ordinal;
     renumber_user_fields(symbol);
     edit.store(commit);
     Ok(())

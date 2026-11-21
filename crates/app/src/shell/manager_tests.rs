@@ -102,12 +102,13 @@ fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicad
             "-",
             "Commit File...",
             "-",
-            "rev-b",
-            "Other...",
+            "Switch to Branch >",
             "-",
             "Disable Git Integration",
         ]
     );
+    let Row::Submenu { rows: branches, .. } = &rows[9] else { panic!("the nested Switch to Branch submenu") };
+    assert_eq!(labels(branches), ["rev-b", "Other..."]);
     let Row::Item { pick: Pick::Tree(choice), .. } = rows[7].clone() else { panic!("Commit file runs a tree pick") };
     assert_eq!(choice, TreePick::Vcs(MenuAction::CommitFile("boards/pic/pic_programmer.kicad_sch".into())));
     pick(&mut s, &choice);
@@ -164,7 +165,7 @@ fn the_version_control_menu_follows_the_git_settings() {
             "-",
             "Commit File... (off)",
             "-",
-            "Other... (off)",
+            "Switch to Branch >",
             "-",
             "Enable Git Integration",
         ],

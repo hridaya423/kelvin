@@ -60,15 +60,15 @@ pub fn measurement_rows(row: usize) -> Vec<Row> {
 impl State {
     pub fn simulator_signal_menu(&mut self, signal: &str, at: [f32; 2]) {
         let analysis = sim(self).run.as_ref().map(|run| run.kind.clone()).unwrap_or_default();
-        self.palette.menu = Some(Menu { at, rows: signal_rows(&analysis, signal), open: None, clear: None });
+        self.palette.menu = Some(Menu { at, rows: signal_rows(&analysis, signal), open: None, open_sub: None, clear: None });
     }
 
     pub fn simulator_measurement_menu(&mut self, row: usize, at: [f32; 2]) {
-        self.palette.menu = Some(Menu { at, rows: measurement_rows(row), open: None, clear: None });
+        self.palette.menu = Some(Menu { at, rows: measurement_rows(row), open: None, open_sub: None, clear: None });
     }
 
     pub fn simulator_cursor_menu(&mut self, axis: usize, label: &str, at: [f32; 2]) {
-        self.palette.menu = Some(Menu { at, rows: cursor_rows(axis, label), open: None, clear: None });
+        self.palette.menu = Some(Menu { at, rows: cursor_rows(axis, label), open: None, open_sub: None, clear: None });
     }
 
     pub fn simulator_pick(&mut self, pick: &SimPick, tx: &mut Tx) {

@@ -178,12 +178,12 @@ pub fn marker_menu(s: &mut State, id: u32, row: [f32; 4]) {
     }
     rows.push(Row::Separator);
     rows.push(item("Delete marker", CheckPick::Delete(id)));
-    s.palette.menu = Some(Menu { at: [row[0], row[3]], rows, open: None, clear: Some(row) });
+    s.palette.menu = Some(Menu { at: [row[0], row[3]], rows, open: None, open_sub: None, clear: Some(row) });
 }
 
 pub fn ignored_menu(s: &mut State, index: usize, at: [f32; 2]) {
     let Some(code) = s.checks.ignored_code(index) else { return };
-    s.palette.menu = Some(Menu { at, rows: level_rows(code, Level::Ignore), open: None, clear: None });
+    s.palette.menu = Some(Menu { at, rows: level_rows(code, Level::Ignore), open: None, open_sub: None, clear: None });
 }
 
 pub fn pick_now(s: &mut State, choice: CheckPick) {

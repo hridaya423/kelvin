@@ -482,6 +482,10 @@ pub fn scene(s: &mut State, name: &str) {
             }
             if let Some(menu) = s.palette.menu.as_mut() {
                 menu.open = menu.rows.iter().position(|r| matches!(r, crate::shell::palette::menu::Row::Submenu { .. }));
+                menu.open_sub = menu.open.and_then(|i| match &menu.rows[i] {
+                    crate::shell::palette::menu::Row::Submenu { rows, .. } => rows.iter().position(|r| matches!(r, crate::shell::palette::menu::Row::Submenu { .. })),
+                    _ => None,
+                });
             }
         }
         "tree-select" => {

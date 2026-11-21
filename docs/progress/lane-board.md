@@ -68,8 +68,10 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
-Report, 2026-11-21 (pad tools of the footprint editor; `dev` `b78dff9c` merged), tagged `ok/board` once the gates below pass:
+Report, 2026-11-21 (pad tools of the footprint editor, round 44 notes; `dev` `8d38a97c` merged), tagged `ok/board`:
 
+- Gates on the merged tree, debug: `cargo te` 1,736 passed, 0 failed; `cargo ti` 100 passed, 0 failed; `cargo to` 309 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files; `cargo xtask parity 2026-11-21` parses (`docs/parity.md` restored).
+- Round 44 notes: (1) the row was closed by the orchestrator; I ran `xtask parity` after the ledger edit. (2) `tune-hover` now puts the pointer on the track: the outline shows. (3) `tune-preview`: the readout stands at the pointer and does not cover the pattern; no change. (4) `board.place_tuning_pattern` stays as it is for lane shell; no question reached me.
 - Built: Add Pad and Renumber Pads tools (`shell/tools/pad_tool.rs`, dialog `renumber_pads.rs`, `DIALOGS` has 29 entries) and the Ctrl+E pad edit mode (`ExplodePad`, `RecombinePad`; the open pad is the engine's `entered` flag; status line names it). Ctrl+E decision: the two pad rows follow ContinueFromEnd in the table and the keymap test lists the three as one chord by design, the footprint view maps `RouteContinueFromEnd` (also Ctrl+E in KiCad) to the toggle, because the keymap test forbids one chord twice in a view and the footprint view has no router (draw-board.md).
 - Scenes (rule 13d), judged by eye in `D:/kelvin/snaps/board/`: `footprint-pad-place`, `footprint-pad-renumber-dialog`, `footprint-pad-renumber`, `footprint-pad-edit`.
 - Tests: four in `tools/pad_tool.rs` pass.

@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use kelvin_engine::core::{ArgDef, ArgKind, Engine};
-use kelvin_engine::jobs::{ExportPcb3d, ExportPcbIpc2581, ExportPcbOdb, Job};
+use kelvin_engine::jobs::{ExportPcbIpc2581, ExportPcbOdb, Job};
 use kelvin_engine::pcb::export::jobs::run as run_export_job;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::job_run;
 use super::keymap::Action;
@@ -41,6 +41,7 @@ const IPC_JOB: JobSpec = JobSpec {
     verb: "Export",
     placeholder: "Path of the file to write",
     preview: no_preview,
+    suffix: |_| None,
 };
 
 const IPC: ExportSpec = ExportSpec {
@@ -88,6 +89,7 @@ const ODB_JOB: JobSpec = JobSpec {
     verb: "Export",
     placeholder: "Path of the file or folder to write",
     preview: no_preview,
+    suffix: |_| None,
 };
 
 const ODB: ExportSpec = ExportSpec {
@@ -100,134 +102,6 @@ const ODB: ExportSpec = ExportSpec {
     labels: &[("units", "Units"), ("precision", "Precision"), ("compression", "Output compression"), ("check_zones", "Check zone fills before the export")],
     choices: &[("units", &["Millimeters", "Inches"]), ("compression", &["Zip", "Tar gzip", "None"])],
 };
-
-const MODEL_ARGS: [ArgDef; 20] = [
-    ArgDef::new("format", ArgKind::Text, "").values(&["step", "stpz", "brep", "xao", "glb", "ply", "stl", "u3d", "pdf"]).default("\"step\""),
-    ArgDef::new("origin", ArgKind::Text, "The point of the board that becomes the origin of the model").values(&["board", "grid", "drill", "user"]).default("\"board\""),
-    ArgDef::new("user_origin.x", ArgKind::Number, "In millimeters").default("0"),
-    ArgDef::new("user_origin.y", ArgKind::Number, "In millimeters").default("0"),
-    ArgDef::new("board_only", ArgKind::Bool, "Leaves out all the components").default("false"),
-    ArgDef::new("include_unspecified", ArgKind::Bool, "").default("true"),
-    ArgDef::new("include_dnp", ArgKind::Bool, "").default("true"),
-    ArgDef::new("subst_models", ArgKind::Bool, "Takes a STEP model for a footprint that has only a VRML model").default("true"),
-    ArgDef::new("export_board_body", ArgKind::Bool, "").default("true"),
-    ArgDef::new("export_components", ArgKind::Bool, "").default("true"),
-    ArgDef::new("export_tracks", ArgKind::Bool, "").default("false"),
-    ArgDef::new("export_pads", ArgKind::Bool, "").default("false"),
-    ArgDef::new("export_zones", ArgKind::Bool, "").default("false"),
-    ArgDef::new("export_inner_copper", ArgKind::Bool, "").default("false"),
-    ArgDef::new("export_silkscreen", ArgKind::Bool, "").default("false"),
-    ArgDef::new("export_soldermask", ArgKind::Bool, "").default("false"),
-    ArgDef::new("fuse_shapes", ArgKind::Bool, "Fuses the copper shapes of one net into one solid").default("false"),
-    ArgDef::new("fill_all_vias", ArgKind::Bool, "").default("false"),
-    ArgDef::new("net_filter", ArgKind::Text, "Nets to export, with * as a wildcard"),
-    ArgDef::new("component_filter", ArgKind::Text, "References of the components to export, separated by commas"),
-];
-
-const MODEL_JOB: JobSpec = JobSpec {
-    title: "Export 3D Model",
-    name: "pcb.export_3d",
-    args: &MODEL_ARGS,
-    output: "Output folder",
-    output_note: "Absolute, or relative to the board file. Created when it does not exist.",
-    default_output: super::fab_board::output_directory,
-    notice,
-    run: Runner::Worker(run_model),
-    opens: false,
-    report: "",
-    file: false,
-    options: super::fab_board::no_options,
-    verb: "Export",
-    placeholder: "Path of the folder to write",
-    preview: model_preview,
-};
-
-const MODEL: ExportSpec = ExportSpec {
-    shown: model_shown,
-    job: Some(&MODEL_JOB),
-    query: "",
-    files: &[],
-    initial: &[],
-    about: "Writes the board with its components as a 3D model that a mechanical CAD program opens.",
-    labels: &[
-        ("format", "Format"),
-        ("origin", "Origin"),
-        ("user_origin.x", "Origin X (mm)"),
-        ("user_origin.y", "Origin Y (mm)"),
-        ("board_only", "Export board without components"),
-        ("include_unspecified", "Include 'Unspecified' components"),
-        ("include_dnp", "Include 'Do not populate' components"),
-        ("subst_models", "Substitute models with similar names"),
-        ("export_board_body", "Export board body"),
-        ("export_components", "Export components"),
-        ("export_tracks", "Export tracks and vias"),
-        ("export_pads", "Export pads"),
-        ("export_zones", "Export zones"),
-        ("export_inner_copper", "Export inner copper layers"),
-        ("export_silkscreen", "Export silkscreen"),
-        ("export_soldermask", "Export solder mask"),
-        ("fuse_shapes", "Fuse shapes"),
-        ("fill_all_vias", "Fill all vias"),
-        ("net_filter", "Net filter"),
-        ("component_filter", "Component filter"),
-    ],
-    choices: &[
-        ("format", &["STEP", "STEP, zipped", "BREP", "XAO", "GLB", "PLY", "STL", "U3D", "3D PDF"]),
-        ("origin", &["Board center", "Grid origin", "Drill/place file origin", "User defined"]),
-    ],
-};
-
-fn model_shown(values: &Value, name: &str) -> bool {
-    match name {
-        "user_origin.x" | "user_origin.y" => values["origin"].as_str() == Some("user"),
-        "include_unspecified" | "include_dnp" | "subst_models" | "export_components" | "component_filter" => values["board_only"].as_bool() != Some(true),
-        _ => true,
-    }
-}
-
-fn model_name(stem: &str, args: &Value) -> String {
-    let extension = match args["format"].as_str().unwrap_or("step") {
-        "stpz" => "stpz",
-        "brep" => "brep",
-        "xao" => "xao",
-        "glb" => "glb",
-        "ply" => "ply",
-        "stl" => "stl",
-        "u3d" => "u3d",
-        "pdf" => "pdf",
-        _ => "step",
-    };
-    format!("{stem}.{extension}")
-}
-
-fn model_preview(engine: &Engine, args: &Value) -> Vec<String> {
-    let Some(stem) = board_of(engine).and_then(|path| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned()) else { return Vec::new() };
-    vec![model_name(&stem, args)]
-}
-
-fn run_model(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
-    let board = board_of(engine).ok_or("The project has no board.")?;
-    let stem = board.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    let file = directory.join(model_name(&stem, args));
-    let mut settings = args.clone();
-    let origin = args["origin"].as_str().unwrap_or("board");
-    settings["use_pcb_center_origin"] = json!(origin == "board");
-    settings["use_grid_origin"] = json!(origin == "grid");
-    settings["use_drill_origin"] = json!(origin == "drill");
-    settings["use_defined_origin"] = json!(origin == "user");
-    settings["has_user_origin"] = json!(origin == "user");
-    settings["overwrite"] = json!(true);
-    let mut job = ExportPcb3d::default();
-    job.read_params(&settings).map_err(|error| error.to_string())?;
-    job.filename = board.to_string_lossy().into_owned();
-    job.base.output_path = file.to_string_lossy().into_owned();
-    let directory = directory.to_path_buf();
-    Ok(Box::new(move || {
-        let started = job_run::started();
-        let outcome = run_export_job(&Job::ExportPcb3d(job)).ok_or("The 3D export is not run here.")?;
-        job_run::finish(outcome, &directory, started, Some(&file))
-    }))
-}
 
 fn board_of(engine: &Engine) -> Option<&Path> {
     engine.design().board.as_ref().map(|(path, _)| path.as_path())
@@ -277,7 +151,6 @@ fn spec_of(action: Action) -> Option<&'static ExportSpec> {
     match action {
         Action::ExportIpc2581 => Some(&IPC),
         Action::ExportOdb => Some(&ODB),
-        Action::Export3dModel => Some(&MODEL),
         _ => None,
     }
 }
@@ -306,10 +179,5 @@ pub mod scenes {
     pub fn odb(s: &mut State) {
         s.set_view(View::Board);
         s.board_files(Action::ExportOdb);
-    }
-
-    pub fn model(s: &mut State) {
-        s.set_view(View::Board);
-        s.board_files(Action::Export3dModel);
     }
 }

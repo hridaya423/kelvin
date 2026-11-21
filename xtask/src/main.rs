@@ -40,6 +40,7 @@ mod generators;
 mod plot;
 mod plot_order;
 mod netlist;
+mod netlist_read;
 mod parity;
 mod variants;
 mod sch;
@@ -151,6 +152,7 @@ fn run() -> ExitCode {
         ["netlist-compare", rest @ ..] => netlist::compare(rest),
         ["netlist-oracle", rest @ ..] => netlist::fill_oracle(rest),
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
+        ["netlist-read"] => netlist_read::compare(),
         ["sch-build"] => sch_edit::build(),
         ["fp-assign-gate", rest @ ..] => fp_assign::gate(rest),
         ["fp-edit-oracle", rest @ ..] if rest.len() <= 2 => fp_edit::oracle(rest),

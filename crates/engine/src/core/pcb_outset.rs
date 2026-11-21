@@ -104,7 +104,7 @@ fn rect_rounded_to_grid_outwards(rect: &ShapeRect, grid_size: i32) -> ShapeRect 
     ShapeRect::from_corners(new_pos, new_opposite)
 }
 
-fn board_item_width(shape: &Shape) -> Option<i32> {
+pub(super) fn board_item_width(shape: &Shape) -> Option<i32> {
     let width = shape.base.width();
     (shape.base.shape == ShapeType::Segment || (width != 0 && !shape.base.is_solid_fill())).then_some(width)
 }

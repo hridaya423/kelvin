@@ -30,6 +30,7 @@ const LINE_H: f32 = ROW_H - 8.0;
 const POINT_H: f32 = ROW_H - 4.0;
 const BOTTOM_H: f32 = 170.0;
 const VIEW_H: f32 = 32.0;
+const EXPORT_H: f32 = 28.0;
 const ROW_H: f32 = 24.0;
 
 fn bottom_lines(s: &State) -> &[String] {
@@ -38,7 +39,7 @@ fn bottom_lines(s: &State) -> &[String] {
     match simulator.bottom {
         Bottom::Console => &run.log,
         Bottom::Netlist => &run.netlist,
-        Bottom::Cursors => &[],
+        Bottom::Cursors | Bottom::Measurements | Bottom::UserSignals => &[],
     }
 }
 
@@ -159,7 +160,7 @@ fn analysis_tabs(s: &State, c: &Colors) -> El {
 
 fn tabs(s: &State, c: &Colors) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
-    let shown: Vec<Bottom> = [Bottom::Console, Bottom::Netlist, Bottom::Cursors]
+    let shown: Vec<Bottom> = [Bottom::Console, Bottom::Netlist, Bottom::Measurements, Bottom::UserSignals, Bottom::Cursors]
         .into_iter()
         .filter(|b| match b {
             Bottom::Cursors => simulator.cursors.iter().any(Option::is_some),
@@ -216,8 +217,77 @@ fn cursor_rows(run: &Run, cursors: [Option<f64>; 2]) -> Vec<(String, String)> {
     rows
 }
 
+const FUNCTIONS: [&str; 8] = ["MAX", "MIN", "PP", "AVG", "RMS", "MAX_AT", "MIN_AT", "INTEG"];
+
+fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let k = &simulator.kit;
+    let measuring = simulator.bottom == Bottom::Measurements;
+    let (edit, label, placeholder) = if measuring {
+        (&simulator.measure_input, "Measurement", "A measurement, such as RMS V(/out)")
+    } else {
+        (&simulator.signal_input, "User-defined signal", "An expression, such as V(/out) / V(/in)")
+    };
+    let input = TextInput::new(edit)
+        .width(None)
+        .label(label)
+        .placeholder(placeholder)
+        .on_edit(move |s: &mut State| if measuring { &mut sim(s).measure_input } else { &mut sim(s).signal_input })
+        .on_key(move |s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let enter = ev.key == Key::Enter;
+            if enter {
+                if measuring { s.simulator_add_measurement() } else { s.simulator_add_user_signal() }
+            }
+            enter
+        })
+        .build(k)
+        .key(if measuring { "sim-measure-input" } else { "sim-signal-input" })
+        .grow(1.0)
+        .min_w(0.0);
+    let add = Button::new("Add")
+        .variant(ButtonVariant::Submit)
+        .control_size(ControlSize::Small)
+        .on_press(move |s: &mut State| if measuring { s.simulator_add_measurement() } else { s.simulator_add_user_signal() })
+        .build(k)
+        .key(if measuring { "sim-measure-add" } else { "sim-signal-add" });
+    let chips = measuring.then(|| row().px(12.0).gap(2.0).children(FUNCTIONS.map(|function| pill(c, &format!("function-{function}"), function, false, move |s: &mut State| s.simulator_suggest_measurement(function)))));
+    let mut lines: Vec<El> = Vec::new();
+    if measuring {
+        for (at, expression) in simulator.measurements.iter().enumerate() {
+            let result = simulator.run.as_ref().and_then(|run| run.measured.iter().find(|(expr, _)| expr == expression)).map_or("not run yet", |(_, text)| text.as_str());
+            lines.push(expression_row(c, &format!("measure-{at}"), expression, result, move |s: &mut State| s.simulator_remove_measurement(at)));
+        }
+    } else {
+        for (at, expression) in simulator.user_signals.iter().enumerate() {
+            lines.push(expression_row(c, &format!("signal-{at}"), expression, "", move |s: &mut State| s.simulator_remove_user_signal(at)));
+        }
+    }
+    let empty = lines.is_empty().then(|| row().h(ROW_H).px(12.0).items_center().child(text(if measuring { "A measurement shows its value here after each run." } else { "A user-defined signal is plotted with the other signals." }).font(ty::LABEL).color(c.ink_muted)));
+    let used = 36.0 + if measuring { 26.0 } else { 0.0 };
+    col().grow(1.0)
+        .min_h(0.0)
+        .gap(4.0)
+        .child(row().h(32.0).px(12.0).pt(4.0).gap(8.0).items_center().child(input).child(add))
+        .children(chips)
+        .child(col().h((h - used).max(ROW_H)).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(empty).children(lines))
+}
+
+fn expression_row(c: &Colors, key: &str, expression: &str, result: &str, remove: impl Fn(&mut State) + 'static) -> El {
+    row().key(format!("sim-{key}"))
+        .h(ROW_H)
+        .px(12.0)
+        .gap(12.0)
+        .items_center()
+        .child(text(expression.to_owned()).font(ty::FIGURE).color(c.ink).truncate().min_w(0.0).grow(1.0))
+        .child(text(result.to_owned()).font(ty::FIGURE).color(c.ink_muted))
+        .child(pill(c, &format!("{key}-remove"), "\u{d7}", false, remove).w(24.0).px(0.0).justify_center())
+}
+
 fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
+    if matches!(simulator.bottom, Bottom::Measurements | Bottom::UserSignals) {
+        return expression_panel(s, c, h);
+    }
     if simulator.bottom == Bottom::Cursors {
         let rows = simulator.run.as_ref().map(|run| cursor_rows(run, simulator.cursors)).unwrap_or_default();
         return col().grow(1.0).min_h(0.0).child(point_rows(c, &rows, h));
@@ -251,8 +321,8 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let look = simulator.shown_look();
     let plotted = simulator.run.as_ref().is_some_and(|run| !run.traces.is_empty());
-    let copy = simulator.run.as_ref().and_then(|run| run.csv.clone()).map(|csv| {
-        el().key("sim-copy-csv")
+    let action = |key: &'static str, label: &'static str, help: &'static str| {
+        el().key(key)
             .h(22.0)
             .px(10.0)
             .items_center()
@@ -261,11 +331,19 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
             .hover(c.hover)
             .motion(motion::FAST)
             .role("button")
-            .label("Copy the plotted values as CSV")
-            .on_press_tx(move |_: &mut State, tx| tx.copy(csv.clone()))
-            .child(text("Copy CSV").font(ty::LABEL).color(c.ink))
+            .label(help)
+            .child(text(label).font(ty::LABEL).color(c.ink))
+    };
+    let csv = simulator.run.as_ref().and_then(|run| run.csv.clone());
+    let copy = csv.clone().map(|csv| action("sim-copy-csv", "Copy CSV", "Copy the plotted values as CSV").on_press_tx(move |_: &mut State, tx| tx.copy(csv.clone())));
+    let save_csv = csv.map(|_| action("sim-save-csv", "Save CSV", "Save the plotted values as a CSV file").on_press_tx(|s: &mut State, tx| s.simulator_export_csv(tx)));
+    let images = plotted.then(|| {
+        row().gap(4.0)
+            .child(action("sim-save-png", "Save PNG", "Save the plot as an image").on_press_tx(|s: &mut State, tx| s.simulator_export_png(tx)))
+            .child(action("sim-copy-image", "Copy image", "Copy the plot image to the clipboard").on_press_tx(|s: &mut State, tx| s.simulator_export_clipboard(tx)))
+            .child(action("sim-to-schematic", "To schematic", "Put the plot image in the schematic").on_press(|s: &mut State| s.simulator_export_schematic()))
     });
-    row().h(VIEW_H)
+    let view = row().h(VIEW_H)
         .px(12.0)
         .gap(4.0)
         .items_center()
@@ -277,8 +355,9 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
         .children(plotted.then(|| pill(c, "cursor-1", "Cursor 1", simulator.cursor == 0, |s: &mut State| s.simulator_cursor_pick(0))))
         .children(plotted.then(|| pill(c, "cursor-2", "Cursor 2", simulator.cursor == 1, |s: &mut State| s.simulator_cursor_pick(1))))
         .children(simulator.cursors.iter().any(Option::is_some).then(|| pill(c, "cursor-clear", "Clear cursors", false, |s: &mut State| s.simulator_cursors_clear())))
-        .child(spacer())
-        .children(copy)
+        .child(spacer());
+    let export = row().h(EXPORT_H).px(12.0).gap(4.0).items_center().children(images).children(save_csv).children(copy);
+    col().child(view).child(export)
 }
 
 fn tuner_row(c: &Colors, tuner: &Tuner, w: f32) -> El {
@@ -427,9 +506,9 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
     let console = simulator.console && room >= DOCK_CONSOLE_FROM;
     let plot_h = (room * 0.3).clamp(DOCK_PLOT_MIN, DOCK_PLOT_MAX);
     let tuner_rows = simulator.tuners.len() as f32 * (ROW_H + 4.0);
-    let spare = room - (HEADER_H - 8.0) - TOOLBAR_H - STRIP_H - plot_h - 2.0 * space::EDGE - VIEW_H - tuner_rows - TABS_H - DOCK_SIGNALS_MIN;
+    let spare = room - (HEADER_H - 8.0) - TOOLBAR_H - STRIP_H - plot_h - 2.0 * space::EDGE - VIEW_H - EXPORT_H - tuner_rows - TABS_H - DOCK_SIGNALS_MIN;
     let console_h = ((spare / LINE_H).floor() * LINE_H).clamp(DOCK_BOTTOM_MIN, DOCK_BOTTOM_MAX);
-    let above = (HEADER_H - 8.0) + TOOLBAR_H + STRIP_H + plot_h + 2.0 * space::EDGE + VIEW_H + tuner_rows;
+    let above = (HEADER_H - 8.0) + TOOLBAR_H + STRIP_H + plot_h + 2.0 * space::EDGE + VIEW_H + EXPORT_H + tuner_rows;
     let below = if console { TABS_H + console_h } else { 0.0 };
     let signal_rows = (((room - above - below - VIEW_H) / ROW_H).floor().max(1.0)) as usize;
     Some(
@@ -460,7 +539,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     let side = s.simulator.as_ref().is_none_or(|simulator| simulator.side);
     let console = s.simulator.as_ref().is_none_or(|simulator| simulator.console);
     let plot_w = w - if side { SIDE_W } else { 0.0 } - 2.0 * space::EDGE;
-    let plot_h = room - VIEW_H - if console { BOTTOM_H + 28.0 } else { 0.0 } - 2.0 * space::EDGE;
+    let plot_h = room - VIEW_H - EXPORT_H - if console { BOTTOM_H + 28.0 } else { 0.0 } - 2.0 * space::EDGE;
     let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(pill(c, "dock", "Dock", false, |s: &mut State| s.simulator_expand(false))).child(caps(c, &["Esc".into()]));
     let center = col()
         .grow(1.0)

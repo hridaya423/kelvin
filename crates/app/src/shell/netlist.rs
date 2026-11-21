@@ -28,6 +28,7 @@ const JOB: JobSpec = JobSpec {
     verb: "Export",
     placeholder: "Path of the folder to write",
     preview,
+    suffix: |_| None,
 };
 
 const SPEC: ExportSpec = ExportSpec {

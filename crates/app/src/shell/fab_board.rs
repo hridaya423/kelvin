@@ -44,6 +44,7 @@ const DRILL_JOB: JobSpec = JobSpec {
     verb: "Generate",
     placeholder: "Path of the folder to write",
     preview: drill_preview,
+    suffix: |_| None,
 };
 
 const DRILL: ExportSpec = ExportSpec {
@@ -106,6 +107,7 @@ const POS_JOB: JobSpec = JobSpec {
     verb: "Generate",
     placeholder: "Path of the directory to write",
     preview: position_preview,
+    suffix: |_| None,
 };
 
 const POSITION: ExportSpec = ExportSpec {

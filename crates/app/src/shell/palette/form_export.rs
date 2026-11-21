@@ -93,7 +93,7 @@ impl Form {
             picker: None,
             details: None,
             targets: Vec::new(),
-            export: Some(Box::new(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None, running: None })),
+            export: Some(Box::new(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None, suffix: None, running: None })),
         };
         for (name, value) in spec.initial {
             if !form.fill(name, value) {
@@ -146,11 +146,25 @@ fn follow_choices(form: &mut Form) {
     }
 }
 
+fn follow_suffix(form: &mut Form) {
+    let Some(job) = form.export.as_ref().and_then(|export| export.spec.job) else { return };
+    let Some(suffix) = (job.suffix)(&Value::Object(form.values().into_iter().collect())) else { return };
+    let Some(export) = form.export.as_mut() else { return };
+    if export.suffix.replace(suffix) == Some(suffix) {
+        return;
+    }
+    let path = export.path.text.trim();
+    if !path.is_empty() {
+        export.path = TextEdit::new(&Path::new(path).with_extension(suffix).to_string_lossy().into_owned());
+    }
+}
+
 pub fn check(form: &mut Form, engine: &Engine) {
     follow_choices(form);
     for field in &mut form.fields {
         field.error = None;
     }
+    follow_suffix(form);
     let Some(export) = form.export.as_ref() else { return };
     let mut missing = form.missing();
     if export.path.text.trim().is_empty() {
@@ -187,7 +201,10 @@ pub fn run(s: &mut State) {
     let Some(export) = form.export.as_ref() else { return };
     let (spec, replace) = (export.spec, export.replace);
     let first = PathBuf::from(export.path.text.trim());
-    let args = form.query_args(&first);
+    let mut args = form.query_args(&first);
+    if let (Value::Object(map), Some(_)) = (&mut args, spec.job) {
+        map.insert("selection".into(), s.selected.iter().map(|id| Value::String(id.to_string())).collect());
+    }
     let mut opens = None;
     let written = match spec.job {
         Some(job) => match job.run {

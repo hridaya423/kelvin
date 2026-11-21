@@ -264,3 +264,64 @@ fn a_pad_is_recombined_with_the_shape_over_it_and_exploded_again() {
     engine.undo().unwrap();
     assert_eq!(engine.design().render(doc(&engine, "Test:R")), opened);
 }
+
+#[test]
+fn set_anchor_moves_the_children_and_keeps_the_footprint_position_in_one_undo_step() {
+    let (mut engine, _) = project("anchor");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let pads = |engine: &Engine| footprint(engine, "Test:R").pads.iter().map(|pad| pad.pos).collect::<Vec<_>>();
+    let position = footprint(&engine, "Test:R").pos;
+    assert_eq!(pads(&engine), [V2::new(-1_000_000, 0), V2::new(1_000_000, 0)]);
+    apply(&mut engine, "footprint.set_anchor", json!({ "document": "Test:R", "at": [1_000_000, 500_000] }));
+    assert_eq!(pads(&engine), [V2::new(-2_000_000, -500_000), V2::new(0, -500_000)], "the vector is the footprint position minus the point");
+    assert_eq!(footprint(&engine, "Test:R").pos, position);
+    engine.undo().unwrap();
+    assert_eq!(pads(&engine), [V2::new(-1_000_000, 0), V2::new(1_000_000, 0)]);
+}
+
+#[test]
+fn paste_appends_copy_to_a_name_the_library_holds_and_opens_the_footprint() {
+    let (mut engine, library) = project("paste");
+    apply(&mut engine, "footprint.paste", json!({ "library": "Test", "text": R }));
+    assert_eq!(footprint(&engine, "Test:R_copy").pads.len(), 2);
+    apply(&mut engine, "footprint.paste", json!({ "library": "Test", "text": R }));
+    assert_eq!(footprint(&engine, "Test:R_copy_copy").pads.len(), 2, "each paste adds _copy until the name is free");
+    assert!(!library.join("R_copy.kicad_mod").exists(), "a paste writes only on save");
+    engine.save().unwrap();
+    assert_eq!(read(&library.join("R_copy.kicad_mod")).pads.len(), 2);
+    engine.undo().unwrap();
+    assert!(engine.design().document("Test:R_copy_copy").is_err(), "one undo step takes the paste back");
+    assert!(refused(&mut engine, "footprint.paste", json!({ "library": "Nowhere", "text": R })).contains("Nowhere"));
+}
+
+#[test]
+fn import_reads_a_kicad_mod_file_at_the_origin_and_refuses_a_taken_name_without_overwrite() {
+    let (mut engine, library) = project("import");
+    let outside = library.parent().unwrap().join("Imported.kicad_mod");
+    std::fs::write(&outside, R.replace("(layer \"F.Cu\")", "(layer \"F.Cu\") (at 5 5)")).unwrap();
+    let file = outside.to_string_lossy().into_owned();
+    apply(&mut engine, "footprint.import", json!({ "library": "Test", "file": file }));
+    assert_eq!(footprint(&engine, "Test:Imported").pos, V2::new(0, 0), "an import sits at the origin");
+    engine.save().unwrap();
+    assert_eq!(read(&library.join("Imported.kicad_mod")).pads.len(), 2);
+    assert!(refused(&mut engine, "footprint.import", json!({ "library": "Test", "file": file })).contains("Imported"));
+    apply(&mut engine, "footprint.import", json!({ "library": "Test", "file": file, "overwrite": true }));
+    let text = library.parent().unwrap().join("Other.txt");
+    std::fs::write(&text, "x").unwrap();
+    assert!(refused(&mut engine, "footprint.import", json!({ "library": "Test", "file": text.to_string_lossy() })).contains("kicad_mod"));
+}
+
+#[test]
+fn copy_returns_the_footprint_with_its_unsaved_edits_and_paste_takes_it_back() {
+    let (mut engine, library) = project("copy");
+    let plain = engine.query("footprint.copy", &json!({ "footprint": "Test:R" })).unwrap();
+    assert_eq!(crate::pcb::parse_footprint(plain["text"].as_str().unwrap()).unwrap().pads.len(), 2, "a library footprint that is not open is read from its file");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint_item.delete", json!({ "ids": [PAD_2] }));
+    let edited = engine.query("footprint.copy", &json!({ "footprint": "Test:R" })).unwrap();
+    assert_eq!(crate::pcb::parse_footprint(edited["text"].as_str().unwrap()).unwrap().pads.len(), 1, "an open footprint is copied with its edits");
+    assert_eq!(read(&library.join("R.kicad_mod")).pads.len(), 2, "a copy writes nothing");
+    apply(&mut engine, "footprint.paste", json!({ "library": "Test", "text": edited["text"] }));
+    assert_eq!(footprint(&engine, "Test:R_copy").pads.len(), 1);
+    assert!(engine.query("footprint.copy", &json!({ "footprint": "Test:Missing" })).is_err());
+}

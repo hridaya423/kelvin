@@ -101,6 +101,7 @@ pub struct Export {
     pub notice: Option<String>,
     pub log: Option<Vec<String>>,
     pub running: Option<Box<Running>>,
+    pub suffix: Option<&'static str>,
 }
 
 impl Export {
@@ -146,6 +147,7 @@ pub struct JobSpec {
     pub verb: &'static str,
     pub placeholder: &'static str,
     pub preview: fn(&Engine, &Value) -> Vec<String>,
+    pub suffix: fn(&Value) -> Option<&'static str>,
 }
 
 pub fn no_preview(_: &Engine, _: &Value) -> Vec<String> {
@@ -897,7 +899,7 @@ pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Un
             }
             _ => {
                 open_picker(s, index);
-                crate::dialogs::sch::find::on_key(s, ev, tx)
+                false
             }
         });
     let edge = if field.error.is_some() { c.error } else { c.edge };
@@ -1237,7 +1239,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .children(about)
         .child(el().h(0.5).fill(c.rule))
         .child(fields)
-        .children(report_panel(form, c))
+        .children(report_panel(form, room, c))
         .children(empty)
         .child(footer(form, c))
         .on_key(|s: &mut State, ev, tx| match ev.key {
@@ -1251,7 +1253,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
                 close(s);
                 true
             }
-            _ => crate::dialogs::sch::find::on_key(s, ev, tx),
+            _ => false,
         });
     if form.dialog.is_some_and(|d| !d.report.is_empty()) { card.max_h(room) } else { card }
 }

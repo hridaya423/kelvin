@@ -153,6 +153,18 @@ fn a_mode_change_applies_to_the_route_in_progress() {
 }
 
 #[test]
+fn each_mode_of_the_router_cycle_routes_a_free_connection() {
+    for mode in ["mark_obstacles", "shove", "walkaround"] {
+        let mut engine = board("route-mode-cycle", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+        step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+        assert!(step(&mut engine, "route.set_mode", json!({ "mode": mode })).routing, "{mode}");
+        step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+        step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+        assert!(tracks(&engine).0 > 0, "{mode}");
+    }
+}
+
+#[test]
 fn a_dragged_segment_follows_the_pointer_and_commits_on_the_drop() {
     let mut engine = board("route-drag", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
     step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));

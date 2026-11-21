@@ -739,3 +739,8 @@ Answered at 07:14, and done:
 - Four items of the row closed: plot margins (`Look.margins`), compatibility mode (`Simulator.compat`, written to `schematic.ngspice.model_mode` before each run; the log shows `Compatibility modes selected: hs a`), plot setup for each tab (`Tab.look`; workbook keeps grid, dotted, legend, margins, fixed scales), FFT signal filter (`CombinedMatcher::for_signal`, `EDA_COMBINED_MATCHER` with `CTX_SIGNAL`). Four new app tests and one engine test; `cargo test -p kelvin-app --bin kelvin-app simulator` 42 passed.
 - Relay 17:47: round 75 GREEN, dev `b7984f0d`; `issue21482` becomes a ledger row of lane board (size S): name that row in the Netlist reader row when it exists. A panel held as `Option` in `State` goes in a `Box` (the analysis form already does).
 - Next: merge `dev`, gates, tag; then Text variables remainder (3 [M]).
+
+## 2026-11-21 18:40 Gates and tag after the merge of dev (b7984f0d)
+
+- `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo te` 2,205 passed (a first run showed one failure of `sch::symbol_clipboard_export_tests::svg_export_contains_circle` that passes alone and in the second full run: not reproduced, no change of mine touches it); `cargo ti` all ok; `cargo to` 506 + 47 + 18 + 7 + 6 + 4 + 1 + 1 passed, 0 failed.
+- Tag `ok/schematic` at the merge commit of this entry.

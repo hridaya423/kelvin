@@ -59,6 +59,7 @@ pub mod model;
 pub mod open;
 pub(crate) mod palette;
 mod pcb;
+mod ratsnest;
 mod probe;
 mod props;
 mod chooser;
@@ -664,6 +665,8 @@ impl State {
         };
         self.connecting = None;
         let (Some(connected), Some(pcb), Some((_, board))) = (connected, self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
+        let rules = ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved };
+        pcb.set_ratsnest_rules(&mut self.canvases[BOARD].scene, rules);
         pcb.connect(&mut self.canvases[BOARD].scene, board, connected);
         true
     }
@@ -716,7 +719,7 @@ impl State {
     fn rebuild_board(&mut self) {
         let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
         let a = &self.appearance;
-        let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.clone() };
+        let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
         let active_layer = i32::from(self.doc.active_layer.0);
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), ..ViewOptions::default() };
         let canvas = &mut self.canvases[BOARD];
@@ -1023,6 +1026,11 @@ impl State {
             Action::ToggleNetHighlight => self.toggle_net_highlight(),
             Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
             Action::ShowRatsnest => self.toggle_ratsnest(),
+            Action::RatsnestMode => self.cycle_ratsnest_mode(),
+            Action::RatsnestCurved => self.toggle_curved_ratsnest(),
+            Action::LocalRatsnest => tools::start_local_ratsnest(self),
+            Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
+            Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleNetNavigator => net_navigator::toggle(self),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
@@ -1952,6 +1960,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);
     }),
+    ("ratsnest-curved", |s| s.ratsnest_scene(false)),
+    ("ratsnest-local", |s| s.ratsnest_scene(true)),
     ("footprint-3d-models", |s| {
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);

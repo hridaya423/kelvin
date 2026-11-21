@@ -56,7 +56,7 @@ pub use bom_presets::BOM_PRESETS;
 pub use viewports_3d::VIEWPORTS_3D;
 pub use buses::{BUS_ALIASES_SET, check_bus_aliases};
 pub use pin_map::PIN_MAP_SET;
-pub use plot_settings::PLOT_SETTINGS;
+pub use plot_settings::{LAST_PLOT_PATH, PLOT_SETTINGS};
 pub use sch_annotation::{SCHEMATIC_ANNOTATION, UNIT_NOTATIONS};
 pub use sch_formatting::{CURRENT_RANGES, HOP_OVER_SIZES, JUNCTION_SIZES, SCHEMATIC_FORMATTING, VOLTAGE_RANGES};
 pub use net_classes::{LINE_STYLES, NetClassRow, check_net_classes};

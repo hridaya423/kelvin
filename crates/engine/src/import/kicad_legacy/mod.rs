@@ -6,6 +6,8 @@ mod board_items;
 pub mod library;
 mod cline;
 mod footprint;
+#[cfg(test)]
+mod net_settings_tests;
 pub mod schematic;
 mod schematic_symbol;
 

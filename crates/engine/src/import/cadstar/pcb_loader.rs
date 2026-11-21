@@ -6,6 +6,8 @@ use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::board_stackup::build_default_stackup_list;
 use crate::pcb::footprint::Footprint;
+use crate::pcb::net_settings::NetSettings;
+use crate::pcb::netclass::DEFAULT;
 use crate::pcb::layer::{
     LayerType as BoardLayerType, Lset, PcbLayerId, B_ADHES, B_CRTYD, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, CMTS_USER, DWGS_USER, ECO1_USER,
     ECO2_USER, EDGE_CUTS, F_ADHES, F_CRTYD, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, IN1_CU, MARGIN, PCB_LAYER_ID_COUNT, UNDEFINED_LAYER, USER_1,
@@ -66,6 +68,8 @@ pub struct CadstarPcbArchiveLoader {
     pub(super) num_nets: i32,
     pub(super) num_copper_layers: i32,
     pub(super) min_clearance: i32,
+    pub(super) net_settings: NetSettings,
+    pub(super) net_class_map: BTreeMap<(String, String, String), String>,
 }
 
 struct LayerBlock {
@@ -132,6 +136,8 @@ impl CadstarPcbArchiveLoader {
             num_nets: 0,
             num_copper_layers: 0,
             min_clearance: 0,
+            net_settings: NetSettings::default(),
+            net_class_map: BTreeMap::new(),
         }
     }
 
@@ -491,13 +497,32 @@ impl CadstarPcbArchiveLoader {
 
     fn load_design_rules(&mut self) {
         for id in ["T_T", "C_B", "H_H"] {
-            match self.a.assignments.codedefs.spacing_codes.get(id) {
+            match self.a.assignments.codedefs.spacing_codes.get(id).map(|code| code.spacing) {
                 None => self.warning("Design rule %s was not found. This was ignored.".into()),
-                Some(code) if id == "T_T" => self.min_clearance = self.get_kicad_length(code.spacing),
-                Some(_) => {}
+                Some(spacing) => {
+                    let value = self.get_kicad_length(spacing);
+                    match id {
+                        "T_T" => {
+                            self.min_clearance = value;
+                            self.board.legacy.min_clearance = Some(value);
+                        }
+                        "C_B" => self.board.legacy.copper_edge_clearance = Some(value),
+                        _ => self.board.legacy.hole_to_hole_min = Some(value),
+                    }
+                }
             }
         }
-        if !self.a.assignments.codedefs.spacing_codes.contains_key("T_T") {
+        let track_min_width = self.get_kicad_length(self.a.assignments.technology.min_route_width);
+        let legacy = &mut self.board.legacy;
+        legacy.track_min_width = Some(track_min_width);
+        legacy.vias_min_size = Some(track_min_width);
+        legacy.vias_min_annular_width = Some(track_min_width / 2);
+        legacy.min_through_drill = Some(50_800);
+        legacy.hole_clearance = Some(0);
+        if self.a.assignments.codedefs.spacing_codes.contains_key("T_T") {
+            let clearance = self.min_clearance;
+            self.net_settings.default_net_class.clearance.set(clearance, DEFAULT);
+        } else {
             self.warning("Design rule %s was not found. This was ignored.".into());
         }
         self.warning(

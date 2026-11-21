@@ -17,6 +17,7 @@ use crate::theme::{Colors, kit, text as ty};
 
 const CONNECTIONS: [&str; 3] = ["HTTPS", "SSH", "Local"];
 const KINDS: [&str; 3] = ["https", "ssh", "local"];
+pub(crate) const PASSWORD_HINT: &str = "Saved in the system credential store if the clone works";
 
 struct Job {
     target: PathBuf,
@@ -219,7 +220,7 @@ fn sign_in(s: &State, c: &Colors) -> El {
     match f.connection() {
         0 => col().gap(16.0).child(user).child(field(
             "Password or token",
-            well(c).child(input(&f.password, "clone-password", "Password or token", "Kept in the system credential store", c).secure().on_edit(|s: &mut State| &mut s.manager.cloning.password)),
+            well(c).child(input(&f.password, "clone-password", "Password or token", PASSWORD_HINT, c).secure().on_edit(|s: &mut State| &mut s.manager.cloning.password)),
             c,
         )),
         1 => {
@@ -231,7 +232,7 @@ fn sign_in(s: &State, c: &Colors) -> El {
             let key_password = f.key_encrypted.then(|| {
                 field(
                     "Key password",
-                    well(c).child(input(&f.key_password, "clone-key-password", "Key password", "Kept in the system credential store", c).secure().on_edit(|s: &mut State| &mut s.manager.cloning.key_password)),
+                    well(c).child(input(&f.key_password, "clone-key-password", "Key password", PASSWORD_HINT, c).secure().on_edit(|s: &mut State| &mut s.manager.cloning.key_password)),
                     c,
                 )
             });
@@ -323,6 +324,7 @@ pub fn scene(s: &mut State, name: &str) {
     let (address, user) = match name {
         "clone-ssh" => ("ssh://git@git.example.com/studio/pic-programmer.git", "git"),
         "clone-local" => ("D:/kelvin/shell/projects/pic-programmer-remote", ""),
+        "clone-error" => ("D:/kelvin/shell/projects/no-such-repository", ""),
         _ => ("https://git.example.com/studio/pic-programmer.git", "jlee"),
     };
     f.url = TextEdit::new(address);
@@ -332,6 +334,6 @@ pub fn scene(s: &mut State, name: &str) {
         f.password = TextEdit::new("secret");
     }
     if name == "clone-error" {
-        f.error = Some("fatal: unable to access 'https://git.example.com/studio/pic-programmer.git/': Could not resolve host: git.example.com".to_owned());
+        f.error = Some("fatal: repository 'D:/kelvin/shell/projects/no-such-repository' does not exist".to_owned());
     }
 }

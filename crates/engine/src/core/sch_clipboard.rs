@@ -319,7 +319,7 @@ fn path_files<'a>(design: &'a Design, path: &KiidPath) -> Vec<&'a Path> {
         .collect()
 }
 
-fn test_for_recursion(design: &Design, source: &Path, destination: &Path) -> bool {
+pub(super) fn test_for_recursion(design: &Design, source: &Path, destination: &Path) -> bool {
     let hierarchy = &design.schematic().hierarchy;
     hierarchy.iter().any(|path| {
         if source == destination {

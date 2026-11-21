@@ -48,7 +48,7 @@ fn the_3d_tab_builds_the_footprint_with_its_model_on_a_board_of_its_own_and_foll
     s.install(open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
     chooser::open_footprints(&mut s);
-    s.chooser.as_mut().unwrap().filter = rune::TextEdit::new("TO-92_Inline");
+    s.chooser.as_mut().unwrap().filter = rune::TextEdit::new("MELF_MM");
     chooser::search_again(&mut s);
     assert!(!s.viewer3d.preview.building(), "the footprint tab builds no 3D view");
     chooser::show_3d(&mut s, true);

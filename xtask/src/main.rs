@@ -1,3 +1,4 @@
+mod action_audit;
 mod actions;
 mod barcode;
 
@@ -191,6 +192,7 @@ fn run() -> ExitCode {
         ["pcb-edit-bench", board] => pcb_edit::bench(board),
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
         ["pcb-edit-parity"] => pcb_edit::parity(),
+        ["action-audit"] => action_audit::run(),
         ["parity", date] => parity::report(date),
         ["parity-without-oracle"] => parity::without_oracle(),
         ["pcm-live", folder] => pcm_live::run(folder),

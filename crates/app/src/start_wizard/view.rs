@@ -1,0 +1,191 @@
+use kelvin_engine::project::start_wizard::LibrariesMode;
+use rune::{Cursor, El, ScrollSpec, col, el, row, spacer, text};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, RadioGroup, RadioItem, TextInput};
+
+use super::{Page, StartWizard, TITLE};
+use crate::shell::State;
+use crate::theme::{Colors, motion, radius, space, text as ty};
+
+const WIDTH: f32 = 640.0;
+const HEIGHT: f32 = 580.0;
+const HEADER_H: f32 = 48.0;
+const FOOTER_H: f32 = 56.0;
+const FIELD_H: f32 = 32.0;
+
+fn paragraph(c: &Colors, value: impl Into<String>) -> El {
+    text(value.into()).font(ty::BODY).color(c.ink_muted).wrap()
+}
+
+fn heading(c: &Colors, value: &str) -> El {
+    text(value.to_owned()).font(ty::BODY_STRONG).color(c.ink)
+}
+
+fn page_title(page: Page) -> &'static str {
+    match page {
+        Page::Welcome => "Welcome",
+        Page::Settings => "Configuration",
+        Page::Libraries => "Libraries",
+        Page::Privacy => "Updates & Privacy",
+    }
+}
+
+fn welcome(c: &Colors) -> El {
+    col().gap(12.0)
+        .child(text("Welcome to Kelvin").font(ty::QUERY).color(c.ink))
+        .child(paragraph(c, "Kelvin is starting for the first time, or some of its configuration files are missing."))
+        .child(paragraph(c, "Let us take a moment to configure some basic settings. You can change these settings later in the Preferences dialog."))
+}
+
+fn found_rows(p: &StartWizard, c: &Colors) -> Vec<El> {
+    p.found
+        .iter()
+        .enumerate()
+        .map(|(at, path)| {
+            let shown = path.to_string_lossy().into_owned();
+            let current = p.import_settings && p.path.text.trim() == shown;
+            row().key(format!("wizard-found-{at}"))
+                .h(space::ROW_H)
+                .px(space::ROW_PAD)
+                .items_center()
+                .radius(radius::ROW)
+                .fill(if current { c.active } else { c.raised })
+                .hover(c.hover)
+                .press(c.active)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label(format!("Import settings from {shown}"))
+                .motion(motion::FAST)
+                .on_press(move |s: &mut State| s.start_wizard_use_found(at))
+                .child(text(shown).font(ty::LABEL).color(c.ink).truncate().grow(1.0).min_w(0.0))
+        })
+        .collect()
+}
+
+fn settings(p: &StartWizard, c: &Colors) -> El {
+    let previous = if p.found.is_empty() { "Import settings from a previous version (none found)" } else { "Import settings from a previous version at:" };
+    let choice = RadioGroup::new()
+        .item(RadioItem::new(previous, p.import_settings).disabled(p.found.is_empty() && p.path.text.trim().is_empty()).on_select(|s: &mut State| s.start_wizard_import(true)))
+        .item(RadioItem::new("Start with default settings", !p.import_settings).on_select(|s: &mut State| s.start_wizard_import(false)))
+        .build(&p.kit);
+    let path = TextInput::new(&p.path)
+        .width(None)
+        .label("Settings path")
+        .text_style(ty::LABEL)
+        .height(FIELD_H)
+        .invalid(p.import_settings && !p.path_is_valid())
+        .disabled(!p.import_settings)
+        .on_edit(|s: &mut State| super::path_edit(s))
+        .build(&p.kit)
+        .key("wizard-path");
+    let browse = Button::new("Browse...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!p.import_settings).on_press_tx(|s: &mut State, tx| s.start_wizard_browse(tx)).build(&p.kit).key("wizard-browse");
+    let error = (p.import_settings && !p.path_is_valid()).then(|| text("The selected path does not contain valid Kelvin settings.").font(ty::LABEL).color(c.error));
+    col().gap(12.0)
+        .child(heading(c, "How would you like to configure Kelvin?"))
+        .child(choice)
+        .child(row().gap(8.0).items_center().child(el().grow(1.0).min_w(0.0).child(path)).child(browse))
+        .children(error)
+        .children((p.found.len() > 1).then(|| col().child(text("Previous versions").font(ty::MICRO).color(c.ink_muted)).children(found_rows(p, c))))
+}
+
+fn libraries(p: &StartWizard, c: &Colors) -> El {
+    let mode = |mode: LibrariesMode| move |s: &mut State| s.start_wizard_libraries(mode);
+    let choice = RadioGroup::new()
+        .item(RadioItem::new("Start with the built-in libraries", p.libraries_mode == LibrariesMode::UseDefaults).on_select(mode(LibrariesMode::UseDefaults)))
+        .item(RadioItem::new("Start with no libraries", p.libraries_mode == LibrariesMode::CreateBlank).on_select(mode(LibrariesMode::CreateBlank)))
+        .item(
+            RadioItem::new("Import tables from the previous version", p.libraries_mode == LibrariesMode::Import)
+                .description("Tables that cannot be imported are created with the built-in libraries.")
+                .disabled(!p.can_import_libraries())
+                .on_select(mode(LibrariesMode::Import)),
+        )
+        .build(&p.kit);
+    let migrate = (p.libraries_mode == LibrariesMode::Import).then(|| {
+        row().pl(24.0).child(Checkbox::new(p.migrate_built_in).label("Migrate built-in libraries to the latest version (recommended)").on_toggle(|s: &mut State| s.start_wizard_toggle_migrate()).build(&p.kit).key("wizard-migrate"))
+    });
+    let tables = p.table_names().into_iter().map(|name| text(format!("\u{2022} {name}")).font(ty::LABEL).color(c.ink));
+    let warning = p.stock_tables_missing().then(|| {
+        paragraph(c, "The built-in library tables could not be found in the expected location. This usually means that Kelvin was installed without the libraries. You can continue, but you must install the libraries separately to use them.")
+            .color(c.error)
+    });
+    col().gap(12.0)
+        .child(paragraph(c, "Kelvin uses a large set of symbol and footprint libraries. You can also create your own libraries and install third-party ones from the Plugin and Content Manager."))
+        .child(paragraph(c, "Library tables are the configuration files that list the libraries to load. Global libraries are available in every project."))
+        .child(heading(c, "These global library tables must be created:"))
+        .child(col().gap(2.0).pl(8.0).children(tables))
+        .child(heading(c, "How would you like Kelvin to create them?"))
+        .child(choice)
+        .children(migrate)
+        .children(warning)
+}
+
+fn privacy(p: &StartWizard, c: &Colors) -> El {
+    col().gap(12.0)
+        .child(heading(c, "Updates"))
+        .child(paragraph(c, "Allow connections to the Internet to check for updated versions of packages installed through the Plugin and Content Manager?"))
+        .child(Checkbox::new(p.package_updates).label("Check for package updates on startup").on_toggle(|s: &mut State| s.start_wizard_toggle_package_updates()).build(&p.kit).key("wizard-package-updates"))
+        .child(paragraph(c, "Kelvin does not collect or send any usage data."))
+}
+
+fn asking(p: &StartWizard, c: &Colors) -> El {
+    col().gap(16.0)
+        .child(heading(c, "Cancel the setup?"))
+        .child(paragraph(c, "If you cancel the setup, Kelvin chooses default settings for you."))
+        .child(
+            row().gap(8.0)
+                .child(Button::new("Keep going").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.start_wizard_keep_going()).build(&p.kit).key("wizard-keep-going"))
+                .child(Button::new("Use default settings").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.start_wizard_cancel()).build(&p.kit).key("wizard-use-defaults")),
+        )
+}
+
+fn footer(p: &StartWizard, c: &Colors) -> El {
+    let back = Button::new("Back").variant(ButtonVariant::Outline).disabled(p.at == 0 || p.asking_cancel).on_press(|s: &mut State| s.start_wizard_back()).build(&p.kit).key("wizard-back");
+    let go = if p.last() {
+        Button::new("Finish").variant(ButtonVariant::Submit).disabled(!p.can_go_on() || p.asking_cancel).on_press(|s: &mut State| s.start_wizard_finish()).build(&p.kit).key("wizard-finish")
+    } else {
+        Button::new("Next").variant(ButtonVariant::Submit).disabled(!p.can_go_on() || p.asking_cancel).on_press(|s: &mut State| s.start_wizard_next()).build(&p.kit).key("wizard-next")
+    };
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Ghost).disabled(p.asking_cancel).on_press(|s: &mut State| s.start_wizard_ask_cancel()).build(&p.kit).key("wizard-cancel");
+    row().h(FOOTER_H).px(16.0).gap(8.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(cancel).child(spacer()).child(back).child(go)
+}
+
+pub fn view(s: &State, p: &StartWizard, window: [f32; 2]) -> El {
+    let c = &s.theme.c;
+    let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
+    let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
+    let page = p.page();
+    let step = text(format!("Step {} of {}", p.at + 1, p.pages.len())).font(ty::LABEL).color(c.ink_muted);
+    let title = row().h(HEADER_H).px(16.0).gap(12.0).items_center().child(text(format!("{TITLE}: {}", page_title(page))).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(step);
+    let content = if p.asking_cancel {
+        asking(p, c)
+    } else {
+        match page {
+            Page::Welcome => welcome(c),
+            Page::Settings => settings(p, c),
+            Page::Libraries => libraries(p, c),
+            Page::Privacy => privacy(p, c),
+        }
+    };
+    let sheet = col()
+        .key("start-wizard")
+        .w(w)
+        .h(h)
+        .fill(c.raised)
+        .radius(radius::SHEET)
+        .border(0.5, c.edge)
+        .shadow(24.0, 64.0, c.shadow)
+        .clip_rounded(radius::SHEET)
+        .role("dialog")
+        .label(TITLE)
+        .child(title)
+        .child(col().key("wizard-body").grow(1.0).min_h(0.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).child(col().px(24.0).py(24.0).child(content)))
+        .child(footer(p, c));
+    el().key("start-wizard-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(c.scrim)
+        .modal_tx(false, |s: &mut State, tx| {
+            tx.instant();
+            s.start_wizard_ask_cancel();
+        })
+        .center()
+        .child(sheet)
+}

@@ -135,7 +135,7 @@ mod sheet_strip;
 mod sheets;
 mod stage;
 mod toasts;
-mod tools;
+pub(crate) mod tools;
 #[path = "../viewer3d/mod.rs"]
 mod viewer3d;
 
@@ -334,6 +334,8 @@ pub struct State {
     pub image_converter_history: Vec<String>,
     pub pcm: Option<Box<crate::pcm_dialog::Pcm>>,
     pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
+    pub remote_panel: Option<Box<crate::remote_panel::RemotePanel>>,
+    pub start_wizard: Option<Box<crate::start_wizard::StartWizard>>,
     pub check_job: Option<Box<crate::check_job::CheckJob>>,
     pub render_job: Option<Box<crate::render_job::RenderJob>>,
     pub job_settings: Option<Box<crate::job_settings::JobSettings>>,
@@ -382,6 +384,7 @@ pub fn init() -> State {
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
+    s.check_start_wizard();
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     *s.ui.footprint_editor = crate::dialogs::app_settings(new_footprint_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
@@ -523,6 +526,8 @@ impl State {
             image_converter_history: Vec::new(),
             pcm: None,
             remote_symbols: None,
+            remote_panel: None,
+            start_wizard: None,
             check_job: None,
             render_job: None,
             job_settings: None,
@@ -1368,7 +1373,7 @@ impl State {
             Action::BoardStatistics => self.open_board_statistics(),
             Action::ConvertImage => self.open_image_converter(),
             Action::PluginContentManager => self.open_pcm(),
-            Action::ToggleRemoteSymbols => self.toggle_remote_symbols(),
+            Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
@@ -1516,7 +1521,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1543,7 +1548,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
-    let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s);
+    let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
@@ -1634,7 +1639,7 @@ fn left(s: &State, room: f32) -> Option<El> {
         }),
         (View::Schematic, Some(sheets)) => {
             let sheets = if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) };
-            Some(col().gap(8.0).child(sheets).children(net_navigator::view(s)).children(design_blocks::view(s)))
+            Some(col().gap(8.0).child(sheets).children(net_navigator::view(s)).children(design_blocks::view(s)).children(s.remote_panel.as_ref().and_then(|p| crate::remote_panel::view(s, p))))
         }
         (View::Board3d, _) if s.viewer3d.built.is_some() => if s.viewer3d.panel_shown() { viewer3d::appearance::view(s, room) } else { Some(viewer3d::appearance::collapsed(s)) },
         _ => None,
@@ -1762,6 +1767,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.bom_dialog.as_ref().map(|d| crate::bom_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -2861,6 +2867,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("check-job-nothing", crate::check_job::scenes::nothing),
     ("render-job", crate::render_job::scenes::open),
     ("render-job-invalid", crate::render_job::scenes::invalid),
+    ("remote-panel", crate::remote_panel::scenes::empty),
+    ("remote-panel-providers", crate::remote_panel::scenes::providers),
+    ("remote-panel-showing", crate::remote_panel::scenes::showing),
+    ("remote-panel-preparing", crate::remote_panel::scenes::preparing),
+    ("remote-panel-failed", crate::remote_panel::scenes::failed),
+    ("start-wizard", crate::start_wizard::scenes::welcome),
+    ("start-wizard-settings", crate::start_wizard::scenes::settings),
+    ("start-wizard-settings-invalid", crate::start_wizard::scenes::settings_invalid),
+    ("start-wizard-libraries", crate::start_wizard::scenes::libraries),
+    ("start-wizard-libraries-import", crate::start_wizard::scenes::libraries_import),
+    ("start-wizard-privacy", crate::start_wizard::scenes::privacy),
+    ("start-wizard-cancel", crate::start_wizard::scenes::asking),
     ("remote-symbols", crate::remote_symbols::scenes::open),
     ("remote-symbols-empty", crate::remote_symbols::scenes::empty),
     ("remote-symbols-invalid", crate::remote_symbols::scenes::invalid),

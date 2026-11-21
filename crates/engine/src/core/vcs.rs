@@ -482,7 +482,31 @@ fn outcome(repo: &Repo, outcome: vcs::PullOutcome) -> Value {
     json!({ "result": outcome.result.name(), "success": outcome.result.is_success(), "message": outcome.message, "fetched": fetched, "head": repo.current_hash(false) })
 }
 
-fn store_credentials(args: &Args) -> Result<String, CommandError> {
+struct WrittenSecret {
+    service: String,
+    key: String,
+    previous: Option<String>,
+}
+
+fn keep_secret(service: &str, key: &str, secret: &str, written: &mut Vec<WrittenSecret>) -> bool {
+    let previous = vcs::get_secret(service, key);
+    let kept = vcs::store_secret(service, key, secret);
+    if kept {
+        written.push(WrittenSecret { service: service.to_string(), key: key.to_string(), previous });
+    }
+    kept
+}
+
+fn undo_secrets(written: &[WrittenSecret]) {
+    for secret in written.iter().rev() {
+        match &secret.previous {
+            Some(previous) => vcs::store_secret(&secret.service, &secret.key, previous),
+            None => vcs::delete_secret(&secret.service, &secret.key),
+        };
+    }
+}
+
+fn store_credentials(args: &Args, written: &mut Vec<WrittenSecret>) -> Result<String, CommandError> {
     let typed = args.text("url");
     let conn_type = args.opt_text("type").and_then(vcs::ConnType::from_name).unwrap_or_else(|| vcs::conn_type(typed));
     let (url, username) = match (conn_type, args.opt_text("username").unwrap_or_default()) {
@@ -500,7 +524,7 @@ fn store_credentials(args: &Args) -> Result<String, CommandError> {
             if username.is_empty() {
                 return Err(refused("A password needs the user name that it belongs to."));
             }
-            if !vcs::store_secret(&full, username, password) {
+            if !keep_secret(&full, username, password, written) {
                 return Err(refused("The credential store of the system did not keep the password."));
             }
         }
@@ -512,7 +536,7 @@ fn store_credentials(args: &Args) -> Result<String, CommandError> {
             if vcs::is_private_key_encrypted(&text) && key_password.is_empty() && !vcs::has_key_password(key) {
                 return Err(refused(format!("The key {key} is encrypted: enter its password.")));
             }
-            if !key_password.is_empty() && !vcs::store_key_password(key, key_password) {
+            if !key_password.is_empty() && !keep_secret(key, vcs::KEY_PASSWORD_ACCOUNT, key_password, written) {
                 return Err(refused("The credential store of the system did not keep the key password."));
             }
             vcs::set_repository_login(&full, "ssh", username, key).map_err(refused)?;
@@ -524,7 +548,7 @@ fn store_credentials(args: &Args) -> Result<String, CommandError> {
 
 fn remote(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     let repo = repo(project_of(project)?)?;
-    let full = store_credentials(args)?;
+    let full = store_credentials(args, &mut Vec::new())?;
     repo.setup_remote(&full).map_err(refused)?;
     Ok(json!({ "origin": full }))
 }
@@ -602,8 +626,12 @@ fn history_tag_save(project: Option<&VcsProject>, args: &Args) -> Result<Value, 
 }
 
 fn clone(_: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
-    let full = store_credentials(args)?;
-    vcs::clone_repository(&full, Path::new(args.text("path")), limit(args)).map_err(refused)?;
+    let mut written = Vec::new();
+    let full = store_credentials(args, &mut written).inspect_err(|_| undo_secrets(&written))?;
+    if let Err(error) = vcs::clone_repository(&full, Path::new(args.text("path")), limit(args)) {
+        undo_secrets(&written);
+        return Err(refused(error));
+    }
     let projects = Repo::discover(Path::new(args.text("path"))).map(|repo| repo.project_dirs()).unwrap_or_default();
     Ok(json!({ "path": args.text("path"), "name": vcs::repository_name(args.text("url")), "projects": projects }))
 }

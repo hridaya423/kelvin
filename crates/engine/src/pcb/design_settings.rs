@@ -55,7 +55,7 @@ pub struct BoardDesignSettings {
 }
 
 impl BoardDesignSettings {
-    fn from_board(board: &Board) -> BoardDesignSettings {
+    pub(crate) fn from_board(board: &Board) -> BoardDesignSettings {
         let mut drc_severities: BTreeMap<DrcCode, Severity> = DrcCode::ALL.into_iter().map(|c| (c, Severity::Error)).collect();
         use DrcCode::*;
         for (code, severity) in [
@@ -143,6 +143,7 @@ impl BoardDesignSettings {
                 (&mut bds.micro_vias_min_size, legacy.micro_vias_min_size),
                 (&mut bds.micro_vias_min_drill, legacy.micro_vias_min_drill),
                 (&mut bds.copper_edge_clearance, legacy.copper_edge_clearance),
+                (&mut bds.hole_clearance, legacy.hole_clearance),
             ] {
                 if let Some(value) = value {
                     *target = value;

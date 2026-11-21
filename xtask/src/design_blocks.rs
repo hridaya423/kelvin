@@ -59,7 +59,7 @@ impl Tally {
     }
 }
 
-fn copy_project(source: &Path, dir: &Path) -> Result<PathBuf, String> {
+pub(crate) fn copy_project(source: &Path, dir: &Path) -> Result<PathBuf, String> {
     let _ = fs::remove_dir_all(dir);
     fs::create_dir_all(dir).map_err(|error| error.to_string())?;
     let folder = source.parent().ok_or("a corpus file has a folder")?;

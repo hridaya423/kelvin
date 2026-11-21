@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp (handleGetSelection, handleClearSelection, handleAddToSelection,
-// handleRemoveFromSelection, handleGetVisibleLayers, handleSetVisibleLayers, handleGetActiveLayer, handleSetActiveLayer,
+// handleRemoveFromSelection, handleSaveSelectionToString, handleGetVisibleLayers, handleSetVisibleLayers, handleGetActiveLayer, handleSetActiveLayer,
 // handleGetBoardEditorAppearanceSettings, handleSetBoardEditorAppearanceSettings), PCB_SELECTION_TOOL::select of
 // pcbnew/tools/pcb_selection_tool.cpp, and the enum conversions of pcbnew/api/api_pcb_enums.cpp.
 
@@ -115,6 +115,15 @@ impl PcbHandler {
         self.selection_document(engine, request.header.as_ref())?;
         let filter: BTreeSet<KicadT> = parse_requested_item_types(&request.types).into_iter().collect();
         Ok(cmd::SelectionResponse { items: self.selected_items(engine, &filter) })
+    }
+
+    pub(super) fn handle_save_selection_to_string(&self, engine: &Engine) -> Result<cmd::SavedSelectionResponse, ApiResponseStatus> {
+        if self.session.selection.is_empty() {
+            return Ok(cmd::SavedSelectionResponse::default());
+        }
+        let ids: Vec<String> = self.session.selection.iter().map(Kiid::to_string).collect();
+        let copied = engine.query("clipboard.copy", &serde_json::json!({ "ids": ids })).map_err(|error| bad_request(error.to_string()))?;
+        Ok(cmd::SavedSelectionResponse { ids: Vec::new(), contents: copied["text"].as_str().unwrap_or_default().to_string() })
     }
 
     pub(super) fn handle_clear_selection(&mut self, engine: &Engine, request: &cmd::ClearSelection) -> Result<(), ApiResponseStatus> {

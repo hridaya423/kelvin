@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_legacy/pcb_io_kicad_legacy.cpp (LoadBoard and the board sections).
 
-use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -9,6 +8,8 @@ use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
+use crate::pcb::net_settings::NetSettings;
+use crate::pcb::netclass::{NetClass, DEFAULT};
 use crate::pcb::overbar::convert_to_new_overbar_notation;
 use crate::pcb::page::{PageInfo, PageSizeType};
 use crate::pcb::page::TitleBlock;
@@ -63,7 +64,8 @@ pub fn load_board(source: &str, bytes: &[u8], log: &mut WxLog) -> Result<Board, 
         via_drill: DEFAULT_VIA_DRILL,
         uvia_drill: DEFAULT_UVIA_DRILL,
         zone_clearance: mm_to_iu(0.5),
-        net_classes: HashSet::new(),
+        net_settings: NetSettings::default(),
+        net_settings_loaded: false,
         warnings: Vec::new(),
         show_legacy_segment_zone_warning: true,
     };
@@ -72,6 +74,9 @@ pub fn load_board(source: &str, bytes: &[u8], log: &mut WxLog) -> Result<Board, 
         log.warning(warning);
     }
     loaded?;
+    if legacy.net_settings_loaded {
+        legacy.board.legacy.loaded_net_settings = Some(legacy.net_settings.loaded());
+    }
     let (via_drill, uvia_drill) = (legacy.via_drill, legacy.uvia_drill);
     for track in &mut legacy.board.tracks {
         if let BoardTrack::Via(via) = track {
@@ -221,7 +226,8 @@ pub struct LegacyBoard {
     pub(super) via_drill: i32,
     pub(super) uvia_drill: i32,
     pub(super) zone_clearance: i32,
-    pub(super) net_classes: HashSet<String>,
+    pub(super) net_settings: NetSettings,
+    pub(super) net_settings_loaded: bool,
     pub(super) warnings: Vec<String>,
     pub(super) show_legacy_segment_zone_warning: bool,
 }
@@ -239,7 +245,8 @@ impl LegacyBoard {
             via_drill: DEFAULT_VIA_DRILL,
             uvia_drill: DEFAULT_UVIA_DRILL,
             zone_clearance: mm_to_iu(0.5),
-            net_classes: HashSet::new(),
+            net_settings: NetSettings::default(),
+            net_settings_loaded: false,
             warnings: Vec::new(),
             show_legacy_segment_zone_warning: true,
         }
@@ -420,6 +427,8 @@ impl LegacyBoard {
 
     pub(super) fn load_setup(&mut self) -> Result<(), IoError> {
         let mut zone_clearance = self.zone_clearance;
+        self.board.legacy.design_settings_loaded = true;
+        self.net_settings_loaded = true;
         while let Some(mut line) = self.read_line() {
             if line.testline("PcbPlotParams") {
                 let rest = from_utf8(line.c_str(13));
@@ -460,8 +469,10 @@ impl LegacyBoard {
                 }
             } else if line.testline("ViaDrill") {
                 self.via_drill = self.biu_parse(&line, 8)?.0;
+                self.net_settings.default_net_class.via_drill.set(self.via_drill, DEFAULT);
             } else if line.testline("MicroViaDrill") {
                 self.uvia_drill = self.biu_parse(&line, 13)?.0;
+                self.net_settings.default_net_class.uvia_drill.set(self.uvia_drill, DEFAULT);
             } else if line.testline("Pad2MaskClearance") {
                 self.board.design.solder_mask_expansion = self.biu_parse(&line, 17)?.0;
             } else if line.testline("SolderMaskMinWidth") {
@@ -498,7 +509,21 @@ impl LegacyBoard {
             .into_iter()
             .find(|key| line.testline(key))
             {
-                self.biu_parse(&line, key.len())?;
+                let value = self.biu_parse(&line, key.len())?.0;
+                let default_net_class = &mut self.net_settings.default_net_class;
+                let legacy = &mut self.board.legacy;
+                match key {
+                    "TrackWidth" => default_net_class.track_width.set(value, DEFAULT),
+                    "TrackClearence" => default_net_class.clearance.set(value, DEFAULT),
+                    "ViaSize" => default_net_class.via_diameter.set(value, DEFAULT),
+                    "MicroViaSize" => default_net_class.uvia_diameter.set(value, DEFAULT),
+                    "TrackMinWidth" => legacy.track_min_width = Some(value),
+                    "ViaMinSize" => legacy.vias_min_size = Some(value),
+                    "MicroViaMinSize" => legacy.micro_vias_min_size = Some(value),
+                    "ViaMinDrill" => legacy.min_through_drill = Some(value),
+                    "MicroViaMinDrill" => legacy.micro_vias_min_drill = Some(value),
+                    _ => {}
+                }
             } else if line.testline("$EndSETUP") {
                 self.zone_clearance = zone_clearance;
                 return Ok(());
@@ -740,19 +765,37 @@ impl LegacyBoard {
     }
 
     pub(super) fn load_netclass(&mut self) -> Result<(), IoError> {
+        const KEYS: [&str; 6] = ["Clearance", "TrackWidth", "ViaDia", "ViaDrill", "uViaDia", "uViaDrill"];
         let mut name = String::new();
+        let mut values: [Option<i32>; 6] = [None; 6];
         while let Some(line) = self.read_line() {
-            if line.testline("AddNet") || line.testline("Desc") {
-            } else if let Some(key) =
-                ["Clearance", "TrackWidth", "ViaDia", "ViaDrill", "uViaDia", "uViaDrill"].into_iter().find(|key| line.testline(key))
-            {
-                self.biu_parse(&line, key.len())?;
+            if line.testline("AddNet") {
+                let net = convert_to_new_overbar_notation(&from_utf8(&line.read_delimited_text_limited(6, 1024).0));
+                self.net_settings.set_netclass_pattern_assignment(&net, &name);
+            } else if line.testline("Desc") {
+            } else if let Some(index) = KEYS.iter().position(|key| line.testline(key)) {
+                values[index] = Some(self.biu_parse(&line, KEYS[index].len())?.0);
             } else if line.testline("Name") {
                 name = from_utf8(&line.read_delimited_text_limited(4, 1024).0);
             } else if line.testline("$EndNCLASS") {
-                if !self.net_classes.insert(name.clone()) {
+                if self.net_settings.net_classes.contains_key(&name) {
                     return Err(IoError(format!("Duplicate NETCLASS name '{name}'.")));
                 }
+                let mut netclass = NetClass::new(&name, true);
+                let [clearance, track_width, via_diameter, via_drill, uvia_diameter, uvia_drill] = values;
+                for (param, value) in [
+                    (&mut netclass.clearance, clearance),
+                    (&mut netclass.track_width, track_width),
+                    (&mut netclass.via_diameter, via_diameter),
+                    (&mut netclass.via_drill, via_drill),
+                    (&mut netclass.uvia_diameter, uvia_diameter),
+                    (&mut netclass.uvia_drill, uvia_drill),
+                ] {
+                    if let Some(value) = value {
+                        param.set(value, &name);
+                    }
+                }
+                self.net_settings.net_classes.insert(name, netclass);
                 return Ok(());
             }
         }

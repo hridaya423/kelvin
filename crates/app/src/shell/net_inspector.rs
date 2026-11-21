@@ -1,0 +1,446 @@
+// Port of KiCad 10.0.8 pcbnew/widgets/pcb_net_inspector_panel.cpp (the panel: the filter, the columns, the sort, the groups by net class, the options, the highlight of the selected net) over the engine query board.net_inspector.
+
+use std::borrow::Cow;
+use std::cmp::Ordering;
+use std::collections::HashSet;
+
+use rune::{Cursor, El, GrowthSpec, Key, ScrollSpec, TextEdit, col, edit_access, el, row, spacer, text, text_input};
+use serde_json::{Value, json};
+
+use super::chrome::{face, icon_button, surface};
+use crate::theme::Colors;
+use super::keymap::Action;
+use super::model::Units;
+use super::{State, icons};
+use crate::theme::{motion, radius, space, text as ty};
+
+pub const WIDTH: f32 = 730.0;
+const ROW_H: f32 = space::ROW_H;
+const LIST_H: f32 = ROW_H * 14.0;
+const FILTER: &str = "net-inspector-filter";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NetRow {
+    pub code: i32,
+    pub name: String,
+    pub class: String,
+    pub pads: i64,
+    pub vias: i64,
+    pub via: i64,
+    pub track: i64,
+    pub die: i64,
+    pub total: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Column {
+    Name,
+    Class,
+    Total,
+    Vias,
+    Via,
+    Track,
+    Die,
+    Pads,
+}
+
+const COLUMNS: [Column; 8] = [Column::Name, Column::Class, Column::Total, Column::Vias, Column::Via, Column::Track, Column::Die, Column::Pads];
+
+impl Column {
+    fn title(self, delay: bool) -> &'static str {
+        match (self, delay) {
+            (Column::Name, _) => "Name",
+            (Column::Class, _) => "Netclass",
+            (Column::Total, false) => "Total Length",
+            (Column::Total, true) => "Total Delay",
+            (Column::Vias, _) => "Via Count",
+            (Column::Via, false) => "Via Length",
+            (Column::Via, true) => "Via Delay",
+            (Column::Track, false) => "Track Length",
+            (Column::Track, true) => "Track Delay",
+            (Column::Die, false) => "Die Length",
+            (Column::Die, true) => "Die Delay",
+            (Column::Pads, _) => "Pad Count",
+        }
+    }
+
+    fn width(self) -> Option<f32> {
+        match self {
+            Column::Name => None,
+            Column::Class => Some(70.0),
+            Column::Total | Column::Track => Some(88.0),
+            Column::Via | Column::Die => Some(76.0),
+            Column::Vias | Column::Pads => Some(62.0),
+        }
+    }
+
+    fn number(self) -> bool {
+        !matches!(self, Column::Name | Column::Class)
+    }
+
+    fn value(self, net: &NetRow) -> i64 {
+        match self {
+            Column::Total => net.total,
+            Column::Vias => net.vias,
+            Column::Via => net.via,
+            Column::Track => net.track,
+            Column::Die => net.die,
+            Column::Pads => net.pads,
+            Column::Name | Column::Class => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    Group(usize),
+    Net(usize),
+}
+
+pub struct NetInspector {
+    pub rows: Vec<NetRow>,
+    pub filter: TextEdit,
+    pub sort: Column,
+    pub ascending: bool,
+    pub group_by_class: bool,
+    pub zero_pad_nets: bool,
+    pub unconnected_nets: bool,
+    pub delay: bool,
+    pub closed: HashSet<String>,
+    lines: Vec<Line>,
+    groups: Vec<(String, NetRow, usize)>,
+}
+
+impl Default for NetInspector {
+    fn default() -> NetInspector {
+        NetInspector {
+            rows: Vec::new(),
+            filter: TextEdit::default(),
+            sort: Column::Name,
+            ascending: true,
+            group_by_class: false,
+            zero_pad_nets: false,
+            unconnected_nets: false,
+            delay: false,
+            closed: HashSet::new(),
+            lines: Vec::new(),
+            groups: Vec::new(),
+        }
+    }
+}
+
+fn compare(column: Column, a: &NetRow, b: &NetRow) -> Ordering {
+    let by_name = || a.name.to_lowercase().cmp(&b.name.to_lowercase());
+    match column {
+        Column::Name => by_name(),
+        Column::Class => a.class.to_lowercase().cmp(&b.class.to_lowercase()).then_with(by_name),
+        number => number.value(a).cmp(&number.value(b)).then_with(by_name),
+    }
+}
+
+impl NetInspector {
+    pub fn rebuild(&mut self) {
+        let (column, ascending) = (self.sort, self.ascending);
+        let mut order: Vec<usize> = (0..self.rows.len()).collect();
+        order.sort_by(|&a, &b| {
+            let ordering = compare(column, &self.rows[a], &self.rows[b]);
+            if ascending { ordering } else { ordering.reverse() }
+        });
+        self.lines.clear();
+        self.groups.clear();
+        if !self.group_by_class {
+            self.lines.extend(order.into_iter().map(Line::Net));
+            return;
+        }
+        let mut classes: Vec<String> = self.rows.iter().map(|net| net.class.clone()).collect();
+        classes.sort_by_key(|class| class.to_lowercase());
+        classes.dedup();
+        for class in classes {
+            let members: Vec<usize> = order.iter().copied().filter(|&at| self.rows[at].class == class).collect();
+            let mut sum = NetRow { class: class.clone(), name: class.clone(), ..NetRow::default() };
+            for &at in &members {
+                let net = &self.rows[at];
+                sum.pads += net.pads;
+                sum.vias += net.vias;
+                sum.via += net.via;
+                sum.track += net.track;
+                sum.die += net.die;
+                sum.total += net.total;
+            }
+            self.groups.push((class.clone(), sum, members.len()));
+            self.lines.push(Line::Group(self.groups.len() - 1));
+            if !self.closed.contains(&class) {
+                self.lines.extend(members.into_iter().map(Line::Net));
+            }
+        }
+    }
+
+    pub fn lines(&self) -> usize {
+        self.lines.len()
+    }
+
+    #[cfg(test)]
+    pub fn line_net(&self, line: usize) -> Option<&NetRow> {
+        match self.lines.get(line)? {
+            Line::Net(at) => self.rows.get(*at),
+            Line::Group(_) => None,
+        }
+    }
+}
+
+fn read_rows(reply: &Value, delay: bool) -> Vec<NetRow> {
+    let number = |net: &Value, key: &str| net[key].as_i64().unwrap_or(0);
+    reply["nets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|net| NetRow {
+            code: number(net, "code") as i32,
+            name: net["name"].as_str().unwrap_or_default().to_owned(),
+            class: net["netclass"].as_str().unwrap_or_default().to_owned(),
+            pads: number(net, "pads"),
+            vias: number(net, "vias"),
+            via: number(net, if delay { "via_delay" } else { "via_length" }),
+            track: number(net, if delay { "track_delay" } else { "track_length" }),
+            die: number(net, if delay { "die_delay" } else { "die_length" }),
+            total: number(net, if delay { "total_delay" } else { "total_length" }),
+        })
+        .collect()
+}
+
+pub fn refresh(s: &mut State) {
+    let Some(inspector) = s.net_inspector.as_mut() else { return };
+    let Some(engine) = s.engine.as_ref() else { return };
+    let args = json!({ "filter": inspector.filter.text.trim(), "delay": inspector.delay, "zero_pad_nets": inspector.zero_pad_nets, "unconnected_nets": inspector.unconnected_nets });
+    let Ok(reply) = engine.query("board.net_inspector", &args) else { return };
+    inspector.rows = read_rows(&reply, inspector.delay);
+    inspector.rebuild();
+}
+
+pub fn toggle(s: &mut State) {
+    if s.net_inspector.take().is_some() {
+        return;
+    }
+    if s.ui.view != super::View::Board || s.engine.as_ref().is_none_or(|engine| engine.design().board.is_none()) {
+        return;
+    }
+    s.net_inspector = Some(Box::default());
+    refresh(s);
+}
+
+fn change(s: &mut State, edit: impl FnOnce(&mut NetInspector)) {
+    if let Some(inspector) = s.net_inspector.as_mut() {
+        edit(inspector);
+    }
+    refresh(s);
+}
+
+pub fn sort_by(s: &mut State, column: Column) {
+    if let Some(inspector) = s.net_inspector.as_mut() {
+        if inspector.sort == column {
+            inspector.ascending = !inspector.ascending;
+        } else {
+            inspector.sort = column;
+            inspector.ascending = true;
+        }
+        inspector.rebuild();
+    }
+}
+
+pub fn pick(s: &mut State, line: usize) {
+    let Some(inspector) = s.net_inspector.as_mut() else { return };
+    match inspector.lines.get(line).copied() {
+        Some(Line::Group(at)) => {
+            let class = inspector.groups[at].0.clone();
+            if !inspector.closed.remove(&class) {
+                inspector.closed.insert(class);
+            }
+            inspector.rebuild();
+        }
+        Some(Line::Net(at)) => {
+            let code = inspector.rows[at].code;
+            s.set_net(Some(code));
+        }
+        None => {}
+    }
+}
+
+fn length(s: &State, delay: bool, value: i64) -> String {
+    if delay {
+        return format!("{value} ps");
+    }
+    match s.doc.cursor.units {
+        Units::Mm => format!("{:.3} mm", value as f64 / 1e6),
+        Units::Mil => format!("{:.1} mil", value as f64 / 25_400.0),
+    }
+}
+
+fn cell(s: &State, inspector: &NetInspector, column: Column, net: &NetRow, strong: bool) -> El {
+    let c = &s.theme.c;
+    let words = match column {
+        Column::Name => net.name.clone(),
+        Column::Class => net.class.clone(),
+        Column::Vias | Column::Pads => column.value(net).to_string(),
+        _ => length(s, inspector.delay, column.value(net)),
+    };
+    let ink = if strong || column == Column::Name { c.ink } else { c.ink_muted };
+    let font = if column.number() { ty::FIGURE } else if strong { ty::LABEL_STRONG } else { ty::LABEL };
+    let label = text(words).font(font).color(ink).truncate();
+    let slot = match column.width() {
+        Some(width) => el().w(width).min_w(0.0),
+        None => el().grow(1.0).min_w(0.0),
+    };
+    let slot = if column.number() { row().w(column.width().unwrap_or(0.0)).justify_end().child(label) } else { slot.child(label) };
+    slot
+}
+
+fn net_line(s: &State, position: usize) -> El {
+    let c = &s.theme.c;
+    let Some(inspector) = s.net_inspector.as_ref() else { return el() };
+    let Some(&line) = inspector.lines.get(position) else { return el() };
+    let (net, group) = match line {
+        Line::Net(at) => (&inspector.rows[at], None),
+        Line::Group(at) => (&inspector.groups[at].1, Some(&inspector.groups[at])),
+    };
+    let lit = group.is_none() && s.net == Some(net.code);
+    let indent = if group.is_none() && inspector.group_by_class { 16.0 } else { 0.0 };
+    let mut line = row()
+        .key(format!("net-inspector-row-{position}"))
+        .h(ROW_H)
+        .pl(8.0 + indent)
+        .pr(8.0)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if lit { c.accent_wash } else if group.is_some() { c.well } else { rune::Color::TRANSPARENT })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut State| pick(s, position));
+    for column in COLUMNS {
+        let strong = group.is_some() || lit;
+        line = line.child(match (group, column) {
+            (Some((_, _, members)), Column::Name) => {
+                let open = !inspector.closed.contains(&net.class);
+                el().grow(1.0).min_w(0.0).child(text(format!("{} {} ({members})", if open { "\u{25be}" } else { "\u{25b8}" }, net.name)).font(ty::LABEL_STRONG).color(c.ink).truncate())
+            }
+            (Some(_), Column::Class) => el().w(column.width().unwrap_or(0.0)),
+            _ => cell(s, inspector, column, net, strong),
+        });
+    }
+    line
+}
+
+fn line_key(s: &State, position: usize) -> Cow<'_, str> {
+    Cow::Owned(format!("net-inspector-row-{position}-{}", s.net_inspector.as_ref().map_or(0, |inspector| inspector.rows.len())))
+}
+
+fn header(s: &State, inspector: &NetInspector) -> El {
+    let c = &s.theme.c;
+    row()
+        .h(space::CONTROL)
+        .pl(12.0)
+        .pr(4.0)
+        .gap(2.0)
+        .items_center()
+        .child(text("Net Inspector").font(ty::LABEL_STRONG).color(c.ink))
+        .child(text(inspector.rows.len().to_string()).font(ty::FIGURE).color(c.ink_muted).ml(6.0))
+        .child(spacer())
+        .child(
+            icon_button(c, "net-inspector-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .help("Hide Net Inspector")
+                .help_keys(s.keymap.caps(Action::ToggleNetInspector))
+                .on_press(|s: &mut State| s.run(Action::ToggleNetInspector)),
+        )
+}
+
+fn chip(key: &'static str, label: &'static str, on: bool, c: &Colors) -> El {
+    row().key(key)
+        .h(24.0)
+        .px(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("checkbox")
+        .checked(on)
+        .label(label)
+        .motion(motion::FAST)
+        .child(text(label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
+}
+
+fn options(s: &State, inspector: &NetInspector) -> El {
+    let c = &s.theme.c;
+    let input = text_input(&inspector.filter, ty::BODY)
+        .key(FILTER)
+        .label("Filter nets")
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .placeholder("Filter by net name or net class", c.ink_muted)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(edit_access(|s: &mut State| &mut s.net_inspector.as_mut().expect("the panel is open while its input shows").filter))
+        .on_input_key(|s: &mut State, ev, tx| match ev.key {
+            Key::Enter => {
+                tx.instant();
+                refresh(s);
+                true
+            }
+            _ => false,
+        });
+    let field = row().grow(1.0).min_w(0.0).h(28.0).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(input);
+    row()
+        .h(space::CONTROL + 4.0)
+        .px(8.0)
+        .gap(6.0)
+        .items_center()
+        .child(field)
+        .child(chip("net-inspector-groups", "By net class", inspector.group_by_class, c).on_press(|s: &mut State| change(s, |i| i.group_by_class = !i.group_by_class)))
+        .child(chip("net-inspector-zero", "No pads", inspector.zero_pad_nets, c).on_press(|s: &mut State| change(s, |i| i.zero_pad_nets = !i.zero_pad_nets)))
+        .child(chip("net-inspector-unconnected", "Unconnected", inspector.unconnected_nets, c).on_press(|s: &mut State| change(s, |i| i.unconnected_nets = !i.unconnected_nets)))
+        .child(chip("net-inspector-delay", "Delay", inspector.delay, c).on_press(|s: &mut State| change(s, |i| i.delay = !i.delay)))
+}
+
+fn columns(s: &State, inspector: &NetInspector) -> El {
+    let c = &s.theme.c;
+    let mut line = row().h(ROW_H).pl(8.0).pr(16.0).gap(8.0).items_center();
+    for column in COLUMNS {
+        let arrow = if inspector.sort == column { if inspector.ascending { " \u{25b4}" } else { " \u{25be}" } } else { "" };
+        let label = text(format!("{}{arrow}", column.title(inspector.delay))).font(ty::LABEL_STRONG).color(if inspector.sort == column { c.ink } else { c.ink_muted }).truncate();
+        let cell = match column.width() {
+            Some(width) if column.number() => row().w(width).justify_end().child(label),
+            Some(width) => row().w(width).min_w(0.0).child(label),
+            None => row().grow(1.0).min_w(0.0).child(label),
+        };
+        line = line.child(cell.key(format!("net-inspector-sort-{column:?}")).cursor(Cursor::Pointer).on_press(move |s: &mut State| sort_by(s, column)));
+    }
+    line
+}
+
+pub fn view(s: &State) -> Option<El> {
+    let inspector = s.net_inspector.as_ref()?;
+    let c = &s.theme.c;
+    let rows = col().key("net-inspector-rows").growth(GrowthSpec::default()).virtual_rows(inspector.lines(), ROW_H, line_key, net_line);
+    let list = if inspector.lines() == 0 {
+        row().h(ROW_H * 2.0).px(12.0).items_center().child(text("No net matches.").font(ty::LABEL).color(c.ink_muted))
+    } else {
+        col().key("net-inspector-list").w(WIDTH - 8.0).h(LIST_H.min(ROW_H * inspector.lines() as f32)).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+    };
+    Some(
+        surface(c)
+            .key("net-inspector")
+            .w(WIDTH)
+            .clip_rounded(radius::PANEL)
+            .motion(motion::MODERATE)
+            .child(face(col(), "net-inspector-face").child(header(s, inspector)).child(options(s, inspector)).child(columns(s, inspector)).child(list).pb(4.0)),
+    )
+}
+
+pub fn scene(s: &mut State, grouped: bool) {
+    s.set_view(super::View::Board);
+    toggle(s);
+    if grouped {
+        change(s, |inspector| inspector.group_by_class = true);
+    }
+}

@@ -23,6 +23,7 @@ mod footprint_editor;
 #[path = "../symbol_editor/mod.rs"]
 mod symbol_editor;
 mod hierarchy;
+mod net_inspector;
 mod net_navigator;
 mod sch_highlight;
 mod history;
@@ -87,6 +88,7 @@ mod sch_edit_text_tests;
 mod layer_switch_tests;
 #[cfg(test)]
 mod net_highlight_tests;
+mod net_inspector_tests;
 #[cfg(test)]
 mod net_navigator_tests;
 #[cfg(test)]
@@ -267,6 +269,7 @@ pub struct State {
     pub engine: Option<Engine>,
     pub sheets: Option<Sheets>,
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
+    pub net_inspector: Option<Box<net_inspector::NetInspector>>,
     pub pcb: Option<Pcb>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
@@ -453,6 +456,7 @@ impl State {
             engine: None,
             sheets: None,
             net_navigator: None,
+            net_inspector: None,
             pcb: None,
             canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
@@ -728,6 +732,7 @@ impl State {
         self.set_selection(ids);
         self.sync_check_settings();
         net_navigator::refresh(self);
+        net_inspector::refresh(self);
     }
 
     fn rebuild_board(&mut self) {
@@ -1048,6 +1053,7 @@ impl State {
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleNetNavigator => net_navigator::toggle(self),
+            Action::ToggleNetInspector => net_inspector::toggle(self),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
             Action::SchHighlightNets => tools::start_highlight_nets(self),
             Action::SchClearHighlight => sch_highlight::clear(self),
@@ -1591,6 +1597,7 @@ fn left(s: &State, room: f32) -> Option<El> {
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(match design_blocks::view(s) {
             Some(blocks) => col().gap(8.0).child(layers_panel::collapsed(s)).child(blocks),
+            None if s.net_inspector.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(net_inspector::view(s)),
             None if s.ui.layers_open => layers_panel::view(s, room),
             None => layers_panel::collapsed(s),
         }),
@@ -1977,6 +1984,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
+    ("net-inspector", |s| net_inspector::scene(s, false)),
+    ("net-inspector-classes", |s| net_inspector::scene(s, true)),
     ("footprint-3d-models", |s| {
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);

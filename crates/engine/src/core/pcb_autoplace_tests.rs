@@ -35,15 +35,8 @@ fn position(engine: &Engine, uuid: &str) -> V2 {
     engine.design().pcb().footprints.iter().find(|footprint| footprint.uuid.to_string() == uuid).unwrap().pos
 }
 
-fn autoplace(engine: &mut Engine, ids: &[&str], extra: serde_json::Value) -> Result<(), String> {
-    let mut args = json!({});
-    if !ids.is_empty() {
-        args["ids"] = json!(ids);
-    }
-    for (key, value) in extra.as_object().unwrap() {
-        args[key] = value.clone();
-    }
-    engine.apply_batch(&[call("board.autoplace", args)]).map(|_| ()).map_err(|error| format!("{error:?}"))
+fn autoplace(engine: &mut Engine, command: &str, args: serde_json::Value) -> Result<(), String> {
+    engine.apply_batch(&[call(command, args)]).map(|_| ()).map_err(|error| format!("{error:?}"))
 }
 
 #[test]
@@ -51,7 +44,7 @@ fn a_selected_footprint_moves_onto_the_board_next_to_the_footprint_it_connects_t
     let text = format!("{}\n{}\n{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (10, 10), false));
     let mut engine = board("autoplace-move", &text);
     let before = position(&engine, MOVING);
-    autoplace(&mut engine, &[MOVING], json!({})).unwrap();
+    autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [MOVING] })).unwrap();
     let after = position(&engine, MOVING);
     assert_ne!(after, before);
     assert!(after.x >= 0 && after.x <= 40_000_000 && after.y >= 0 && after.y <= 30_000_000, "{after:?}");
@@ -64,9 +57,9 @@ fn a_selected_footprint_moves_onto_the_board_next_to_the_footprint_it_connects_t
 fn locked_footprints_stay_unless_the_locks_are_overridden() {
     let text = format!("{}\n{}\n{}", outline(), part(LOCKED, 3, (-20, -20), true), part(FIXED, 2, (10, 10), false));
     let mut engine = board("autoplace-locked", &text);
-    autoplace(&mut engine, &[LOCKED], json!({})).unwrap();
+    autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [LOCKED] })).unwrap();
     assert_eq!(position(&engine, LOCKED), V2::new(-20_000_000, -20_000_000));
-    autoplace(&mut engine, &[LOCKED], json!({ "override_locks": true })).unwrap();
+    autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [LOCKED], "override_locks": true })).unwrap();
     assert_ne!(position(&engine, LOCKED), V2::new(-20_000_000, -20_000_000));
 }
 
@@ -74,7 +67,7 @@ fn locked_footprints_stay_unless_the_locks_are_overridden() {
 fn the_off_board_option_places_the_footprints_outside_the_outline() {
     let text = format!("{}\n{}\n{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (10, 10), false));
     let mut engine = board("autoplace-offboard", &text);
-    autoplace(&mut engine, &[], json!({ "offboard": true })).unwrap();
+    autoplace(&mut engine, "board.autoplace_offboard", json!({})).unwrap();
     let after = position(&engine, MOVING);
     assert!(after.x >= 0 && after.y >= 0, "{after:?}");
     assert_eq!(position(&engine, FIXED), V2::new(10_000_000, 10_000_000));
@@ -83,5 +76,5 @@ fn the_off_board_option_places_the_footprints_outside_the_outline() {
 #[test]
 fn a_board_without_edges_is_refused() {
     let mut engine = board("autoplace-no-edges", &part(MOVING, 1, (-20, -20), false));
-    assert!(autoplace(&mut engine, &[MOVING], json!({})).is_err());
+    assert!(autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [MOVING] })).is_err());
 }

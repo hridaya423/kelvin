@@ -21,23 +21,24 @@ use super::design::{DocId, Item};
 use super::pcb_item::{BoardItem, move_footprint};
 use super::CommandError;
 
-pub(super) const AUTOPLACE: CommandDef = CommandDef {
-    name: "board.autoplace",
-    title: "Autoplace footprints",
-    description: "Places footprints automatically on the free area of the board, as KiCad's Place Selected Footprints \
-                  and Place Off-Board Footprints do: a 1 mm grid of cells inside the board edges, the footprints that \
-                  stay in place filled in as obstacles, then the footprint with the most ratsnest edges first (the \
-                  largest area first among equals) goes to the grid position of least cost, the cost being the \
-                  ratsnest length with a penalty for slopes plus the keep-out cost of the cells under it. Locked \
-                  footprints are not moved unless override_locks. The board edges must be defined on Edge.Cuts. \
-                  Footprints of equal weight keep their order on the board, where KiCad's sort is unstable.",
-    args: &[
-        ArgDef::new("ids", ArgKind::Ids, "The footprints to place; leave out with offboard."),
-        ArgDef::new("offboard", ArgKind::Bool, "Place the footprints whose position is outside the board outline too.").default("false"),
-        ArgDef::new("override_locks", ArgKind::Bool, "Move locked footprints too.").default("false"),
-    ],
-    kicad_actions: &["pcbnew.Autoplacer.autoplaceSelected", "pcbnew.Autoplacer.autoplaceOffboard"],
-    run: autoplace,
+const OVERRIDE_LOCKS: ArgDef = ArgDef::new("override_locks", ArgKind::Bool, "Move locked footprints too.").default("false");
+
+pub(super) const AUTOPLACE_SELECTED: CommandDef = CommandDef {
+    name: "board.autoplace_selected",
+    title: "Place selected footprints",
+    description: "Places the selected footprints automatically on the free area of the board, as KiCad's Place Selected                   Footprints does: a 1 mm grid of cells inside the board edges, the footprints that stay in place                   filled in as obstacles, then the footprint with the most ratsnest edges first (the largest area                   first among equals) goes to the grid position of least cost, the cost being the ratsnest length                   with a penalty for slopes plus the keep-out cost of the cells under it. Locked footprints are not                   moved unless override_locks. The board edges must be defined on Edge.Cuts. Footprints of equal                   weight keep their order on the board, where KiCad's sort is unstable.",
+    args: &[ArgDef::new("ids", ArgKind::Ids, "The footprints to place.").required(), OVERRIDE_LOCKS],
+    kicad_actions: &["pcbnew.Autoplacer.autoplaceSelected"],
+    run: autoplace_selected,
+};
+
+pub(super) const AUTOPLACE_OFFBOARD: CommandDef = CommandDef {
+    name: "board.autoplace_offboard",
+    title: "Place off-board footprints",
+    description: "Places the footprints whose position lies outside the board outline automatically on the board, as                   KiCad's Place Off-Board Footprints does. See board.autoplace_selected for the method.",
+    args: &[OVERRIDE_LOCKS],
+    kicad_actions: &["pcbnew.Autoplacer.autoplaceOffboard"],
+    run: autoplace_offboard,
 };
 
 fn pad_clearances(commit: &Commit, board: &Board) -> Vec<Vec<i32>> {
@@ -65,27 +66,31 @@ fn pad_clearances(commit: &Commit, board: &Board) -> Vec<Vec<i32>> {
         .collect()
 }
 
-fn autoplace(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+fn autoplace_selected(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let board = commit.design().pcb();
+    let mut chosen: Vec<Kiid> = Vec::new();
+    for &id in args.ids("ids") {
+        if board.footprints.iter().any(|footprint| footprint.uuid == id) && !chosen.contains(&id) {
+            chosen.push(id);
+        }
+    }
+    autoplace(commit, chosen, args.bool("override_locks"))
+}
+
+fn autoplace_offboard(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let board = commit.design().pcb();
+    let (_, shape) = board_polygon_outlines(board, true);
+    let chosen = board.footprints.iter().filter(|footprint| !shape.contains(footprint.pos, -1, 0, false)).map(|footprint| footprint.uuid).collect();
+    autoplace(commit, chosen, args.bool("override_locks"))
+}
+
+fn autoplace(commit: &mut Commit, mut chosen: Vec<Kiid>, override_locks: bool) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let bbox = board_edges_bbox(board);
     if bbox.width() == 0 || bbox.height() == 0 {
         return Err(CommandError::Refused("Board edges must be defined on the Edge.Cuts layer.".to_string()));
     }
-    let mut chosen: Vec<Kiid> = Vec::new();
-    for &id in args.opt_ids("ids").unwrap_or_default() {
-        if board.footprints.iter().any(|footprint| footprint.uuid == id) && !chosen.contains(&id) {
-            chosen.push(id);
-        }
-    }
-    if args.bool("offboard") {
-        let (_, shape) = board_polygon_outlines(board, true);
-        for footprint in &board.footprints {
-            if !shape.contains(footprint.pos, -1, 0, false) && !chosen.contains(&footprint.uuid) {
-                chosen.push(footprint.uuid);
-            }
-        }
-    }
-    if !args.bool("override_locks") {
+    if !override_locks {
         chosen.retain(|id| board.footprints.iter().any(|footprint| footprint.uuid == *id && !footprint.locked));
     }
     let clearances = pad_clearances(commit, board);

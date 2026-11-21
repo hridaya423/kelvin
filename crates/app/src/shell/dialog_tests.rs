@@ -1532,6 +1532,10 @@ fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_an
         assert_eq!(values[name].as_bool(), Some(true), "{name} starts on");
     }
     assert_eq!(values["selected_only"].as_bool(), Some(false));
+    assert_eq!(values["refill_zones"].as_bool(), Some(false), "refilling the zones is off, as in KiCad");
+    toggle(&mut s, "refill_zones", true);
+    assert_eq!(args(&s)["refill_zones"].as_bool(), Some(true));
+    toggle(&mut s, "refill_zones", false);
     (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(&mut s);
     let messages = s.palette.form.as_ref().unwrap().messages.clone();
     assert!(messages.iter().any(|(_, message)| message == "Remove duplicate track"), "{messages:?}");

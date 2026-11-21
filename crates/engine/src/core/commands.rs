@@ -641,7 +641,7 @@ pub(super) fn set_item_property(commit: &mut Commit, id: Kiid, field: Option<&st
     item_effects::apply(commit, doc, holder, effects)
 }
 
-fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
+pub(super) fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     let Some((path, board)) = &commit.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };

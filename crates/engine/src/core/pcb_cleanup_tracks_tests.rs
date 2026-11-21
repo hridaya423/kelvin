@@ -107,3 +107,36 @@ fn cleanup_tracks_removes_a_track_that_touches_a_pad_of_another_net() {
     assert_eq!(clean(&mut engine, json!({ "remove_shorting": true })), ["Remove track shorting two nets"]);
     assert_eq!(track_count(&engine), 0);
 }
+
+#[test]
+fn cleanup_tracks_refills_the_zones_before_and_after_only_when_asked_and_not_on_a_dry_run() {
+    let pad = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"cccccccc-0000-4000-8000-000000000002\"))";
+    let zone = "(zone (net \"N1\") (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000001\") (hatch edge 0.5) (connect_pads (clearance 0.3)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 5 5) (xy 25 5) (xy 25 25) (xy 5 25))))";
+    let items = [footprint(pad), segment(1, (30.0, 30.0), (30.0, 30.0), "N1"), zone.to_owned()].join("\n");
+    let filled = |engine: &Engine| engine.design().pcb().zones.iter().any(|zone| !zone.fills.is_empty());
+    let fresh = |name: &str| board(name, &items);
+    let mut dry = fresh("cleanup-refill-dry");
+    clean(&mut dry, json!({ "merge_collinear": true, "refill_zones": true, "dry_run": true }));
+    assert!(!filled(&dry), "a dry run fills nothing");
+    let mut plain = fresh("cleanup-refill-off");
+    let rows = clean(&mut plain, json!({ "merge_collinear": true }));
+    assert_eq!(rows.len(), 1);
+    assert!(!filled(&plain) && track_count(&plain) == 0, "without the option the zones stay as they are");
+    let mut refilled = fresh("cleanup-refill-on");
+    clean(&mut refilled, json!({ "merge_collinear": true, "refill_zones": true }));
+    assert!(filled(&refilled) && track_count(&refilled) == 0, "with the option the zones are filled");
+    refilled.undo().unwrap();
+    assert!(!filled(&refilled) && track_count(&refilled) == 1, "the fills and the cleanup are one undo step");
+}
+
+#[test]
+fn cleanup_tracks_counts_the_members_of_a_selected_group_as_selected() {
+    let items = [segment(1, (0.0, 0.0), (0.0, 0.0), "N1"), segment(2, (10.0, 0.0), (10.0, 0.0), "N1"), segment(3, (20.0, 0.0), (20.0, 0.0), "N1")].join("
+");
+    let mut engine = board("cleanup-group", &items);
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [uuid(1), uuid(2)] }))]).unwrap();
+    let group_id = engine.design().pcb().groups[0].uuid.to_string();
+    let rows = clean(&mut engine, json!({ "merge_collinear": true, "selected_only": true, "selection": [group_id] }));
+    assert_eq!(rows.len(), 2, "the two tracks of the selected group are cleaned");
+    assert_eq!(track_count(&engine), 1, "the track outside the group stays");
+}

@@ -129,3 +129,20 @@ fn the_refresh_callback_gets_each_footprint_that_moved_after_one_call_without_a_
     assert!(moved.contains(&MOVING) && moved.contains(&FIXED), "{moved:?}");
     assert_eq!(seen[1].as_ref().unwrap().1, position(&engine, &seen[1].as_ref().unwrap().0));
 }
+
+#[test]
+fn a_commit_that_appends_joins_the_previous_undo_step_and_redo_brings_both_back() {
+    let text = format!("{}
+{}
+{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (45, 10), false));
+    let mut engine = board("autoplace-append", &text);
+    let (moving, fixed) = (position(&engine, MOVING), position(&engine, FIXED));
+    engine.apply_batch(&[call("board.autoplace_selected", json!({ "ids": [MOVING] }))]).unwrap();
+    engine.apply_appending(&[call("board.autoplace_selected", json!({ "ids": [FIXED] }))]).unwrap();
+    let (moved, also_moved) = (position(&engine, MOVING), position(&engine, FIXED));
+    assert_ne!((moved, also_moved), (moving, fixed));
+    engine.undo().unwrap();
+    assert_eq!((position(&engine, MOVING), position(&engine, FIXED)), (moving, fixed), "one undo takes both commits back");
+    engine.redo().unwrap();
+    assert_eq!((position(&engine, MOVING), position(&engine, FIXED)), (moved, also_moved), "one redo brings both back");
+}

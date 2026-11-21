@@ -42,6 +42,8 @@ mod ar_matrix;
 mod pcb_autoplace;
 #[cfg(test)]
 mod pcb_autoplace_tests;
+#[cfg(test)]
+mod pcb_autoroute_tests;
 mod pcb_clipboard;
 mod pcb_outset;
 mod pcb_convert;
@@ -555,7 +557,15 @@ impl Engine {
         self.apply_typed(tx, typed_items::Typed::default())
     }
 
+    pub fn apply_appending(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
+        self.apply_with(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() }, typed_items::Typed::default(), true)
+    }
+
     pub fn apply_typed(&mut self, tx: Transaction, typed: typed_items::Typed) -> Result<Applied, BatchError> {
+        self.apply_with(tx, typed, false)
+    }
+
+    fn apply_with(&mut self, tx: Transaction, typed: typed_items::Typed, append_undo: bool) -> Result<Applied, BatchError> {
         self.end_route();
         let (pickers, output, files) = self.run(&tx.calls, typed)?;
         let refuse = |error: String| {
@@ -577,7 +587,10 @@ impl Engine {
         }
         let diff = self.diff(&pickers);
         self.record(&pickers);
-        self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers });
+        match self.undo.last_mut() {
+            Some(previous) if append_undo => previous.pickers.extend(pickers),
+            _ => self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers }),
+        }
         self.redo.clear();
         Ok(Applied { revision: self.revision, description: tx.label, diff, output })
     }

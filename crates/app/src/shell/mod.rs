@@ -2287,6 +2287,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-de-morgan", |s| symbol_editor::scene(s, "de-morgan")),
     ("symbol-derived", |s| symbol_editor::scene(s, "derived")),
     ("symbol-many-pins", |s| symbol_editor::scene(s, "many-pins")),
+    ("footprint-pad-place", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "place");
+    }),
+    ("footprint-pad-renumber-dialog", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "dialog");
+    }),
+    ("footprint-pad-renumber", |s| {
+        footprint_editor::scene(s, "open");
+        tools::pad_scene(s, "renumber");
+    }),
     ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
 ];
 

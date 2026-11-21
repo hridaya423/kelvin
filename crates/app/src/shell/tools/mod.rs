@@ -476,6 +476,10 @@ pub fn breakable_track(s: &State) -> bool {
     route::breakable(s)
 }
 
+pub fn pad_scene(s: &mut State, state: &str) {
+    pad_tool::scene(s, state);
+}
+
 pub fn pad_action(s: &mut State, a: Action) -> bool {
     pad_tool::action(s, a)
 }

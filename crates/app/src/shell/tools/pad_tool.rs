@@ -290,3 +290,24 @@ pub fn status(s: &State, tool: &PadTool) -> String {
         }
     }
 }
+
+pub fn scene(s: &mut State, state: &str) {
+    match state {
+        "dialog" => open_numbering(s),
+        "renumber" => {
+            settled(s, json!({ "prefix": "", "start": 1, "step": 1 }));
+            let pads: Vec<(Kiid, V2)> = footprint_pads(s).iter().map(|pad| (pad.uuid, pad.pos)).collect();
+            if let (Some(tool), true) = (state_of(s), pads.len() > 3) {
+                tool.clicks = vec![pads[0].0, pads[1].0, pads[2].0, pads[1].0];
+                tool.cursor = pads[3].1;
+                tool.hover = Some(pads[3].0);
+            }
+        }
+        _ => {
+            start_place(s);
+            let at = V2::ZERO;
+            let point = screen(s, at);
+            moved(s, point, Mods::default());
+        }
+    }
+}

@@ -4,11 +4,11 @@ use kelvin_engine::remote_provider::settings::{RemoteProviderEntry, RemoteProvid
 use super::store;
 use crate::shell::{State, View};
 
-pub(super) fn entry(url: &str, name: &str, account: &str, status: &str) -> RemoteProviderEntry {
+pub(crate) fn entry(url: &str, name: &str, account: &str, status: &str) -> RemoteProviderEntry {
     RemoteProviderEntry { provider_id: RemoteProviderSettings::create_provider_id(url), metadata_url: url.to_owned(), display_name_override: name.to_owned(), last_account_label: account.to_owned(), last_auth_status: status.to_owned() }
 }
 
-pub(super) fn configured(s: &mut State) -> SecureTokenStore {
+pub(crate) fn configured(s: &mut State) -> SecureTokenStore {
     let settings = RemoteProviderSettings {
         providers: vec![
             entry("https://parts.example.test/.well-known/kicad-remote-provider", "Example Parts", "maker@example.test", "signed_in"),

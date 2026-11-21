@@ -7,6 +7,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_rect::ShapeRect;
 use crate::geom::V2;
 use crate::kiid::Kiid;
+use crate::pcb::footprint_editor::holder_board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::PcbLayerId;
 use crate::geom::shape_arc::ShapeArc;
@@ -20,7 +21,9 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::pcb_draw::drawing_layer;
+use super::footprint_edit::{children_document, modify_footprint as modify_library_footprint};
+use super::pcb_delete::{child_and_members, remove_children};
+use super::pcb_draw::drawing_layer_in;
 use super::pcb_item::BoardItem;
 use super::pcb_outset::board_item_width;
 use super::CommandError;
@@ -177,9 +180,26 @@ impl Selected {
     }
 }
 
-fn selected_for_lines(commit: &Commit, ids: &[Kiid]) -> Vec<Selected> {
-    let board = commit.design().pcb();
+fn selected_for_lines(commit: &Commit, ids: &[Kiid], library: Option<DocId>) -> Vec<Selected> {
     let mut found: Vec<Selected> = Vec::new();
+    if let Some(doc) = library {
+        let footprint = commit.design().footprint(doc);
+        for &id in ids {
+            if found.iter().any(|item| item.uuid() == id) {
+                continue;
+            }
+            let shape = footprint.drawings.iter().find_map(|drawing| match drawing {
+                Drawing::Shape(shape) if shape.uuid == id && matches!(shape.base.shape, ShapeType::Poly | ShapeType::Rectangle) => Some(Selected::Shape(shape.clone())),
+                _ => None,
+            });
+            let zone = || footprint.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(zone.clone()));
+            if let Some(item) = shape.or_else(zone) {
+                found.push(item);
+            }
+        }
+        return found;
+    }
+    let board = commit.design().pcb();
     for &id in ids {
         if found.iter().any(|item| item.uuid() == id) {
             continue;
@@ -281,15 +301,22 @@ fn closed_chain(chain: &LineChain) -> ShapeLineChain {
 }
 
 fn convert_lines(commit: &mut Commit, args: &Args, to_tracks: bool) -> Result<(), CommandError> {
-    let layer = drawing_layer(commit, args)?;
+    let library = children_document(commit.design(), args.ids("ids")).ok();
+    if to_tracks && library.is_some() {
+        return Err(CommandError::Refused("the footprint editor has no Create Tracks from Selection: tracks do not exist in footprints".to_string()));
+    }
+    let layer = drawing_layer_in(commit.design(), library, args)?;
     if to_tracks && !layer.is_copper() {
         return Err(CommandError::argument("layer", "tracks go on a copper layer".to_string()));
     }
-    let selected = selected_for_lines(commit, args.ids("ids"));
+    let selected = selected_for_lines(commit, args.ids("ids"), library);
     if selected.is_empty() {
         return Err(CommandError::Refused("select graphic segments, arcs, rectangles, polygons or zones".to_string()));
     }
-    let max_error = commit.design().pcb().design.max_error;
+    let max_error = match library {
+        Some(doc) => holder_board(commit.design().footprint(doc), None, &commit.design().footprint_editor.settings).design.max_error,
+        None => commit.design().pcb().design.max_error,
+    };
     let mut converter = Converter { layer, to_tracks, items: Vec::new() };
     for item in &selected {
         let net = item.net();
@@ -323,6 +350,19 @@ fn convert_lines(commit: &mut Commit, args: &Args, to_tracks: bool) -> Result<()
                 }
             }
         }
+    }
+    if let Some(doc) = library {
+        let drawings: Vec<Drawing> = converter.items.into_iter().filter_map(|item| if let BoardItem::Drawing(drawing) = item { Some(drawing) } else { None }).collect();
+        return modify_library_footprint(commit, doc, |footprint| {
+            footprint.drawings.extend(drawings);
+            if args.bool("delete_originals") {
+                for item in &selected {
+                    let gone = child_and_members(footprint, item.uuid());
+                    remove_children(footprint, &gone);
+                }
+            }
+            Ok(())
+        });
     }
     for item in converter.items {
         commit.add(DocId::Board, Item::Board(item))?;

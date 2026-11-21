@@ -124,7 +124,7 @@ fn edited_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
         return Err(CommandError::Refused(format!("{id} is not a board item")));
     }
     if is_locked(design, id)? {
-        return Err(CommandError::Refused(format!("{id} is locked, and KiCad's point editor does not edit it")));
+        return Err(CommandError::Refused(format!("{id} is locked. Unlock it to edit its points.")));
     }
     match design.get(doc, slot) {
         super::design::Item::Board(item) => Ok(item),
@@ -216,7 +216,7 @@ impl OutlineMut<'_> {
             OutlineMut::Poly(polygons) => polygons.last_mut().expect("a set with a vertex has a polygon"),
         };
         if contour >= contours.len() {
-            return Err(CommandError::Refused(format!("the last outline has no hole {contour}, which KiCad would remove")));
+            return Err(CommandError::Refused(format!("the last outline has no hole {contour} to remove")));
         }
         contours.remove(contour);
         Ok(())
@@ -279,7 +279,7 @@ fn add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             second.base.end = arc.p1();
             second.base.start = nearest_point;
         }
-        _ => return Err(CommandError::Refused(format!("{id} is a shape that KiCad does not split"))),
+        _ => return Err(CommandError::Refused(format!("{id} is a shape that cannot be split here: only lines, arcs and polygons split."))),
     }
     let mut copy = BoardItem::Drawing(Drawing::Shape(second));
     reset_uuids(&mut copy);
@@ -344,10 +344,10 @@ fn chamfer_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     let setback = mm_to_iu(5.0).min((f64::from(seg_a.length()) * 0.25) as i32).min((f64::from(seg_b.length()) * 0.25) as i32);
     let params = ChamferParams { chamfer_setback_a: setback, chamfer_setback_b: setback };
     let Some(result) = compute_chamfer_points(&seg_a, &seg_b, &params) else {
-        return Err(CommandError::Refused("KiCad finds no chamfer for this corner".to_string()));
+        return Err(CommandError::Refused("This corner cannot take a chamfer.".to_string()));
     };
     let (Some(updated_a), Some(updated_b)) = (result.updated_seg_a, result.updated_seg_b) else {
-        return Err(CommandError::Refused("KiCad finds no chamfer for this corner".to_string()));
+        return Err(CommandError::Refused("This corner cannot take a chamfer.".to_string()));
     };
     outline.remove_vertex(nearest);
     outline.insert_vertex(nearest, updated_b.b);

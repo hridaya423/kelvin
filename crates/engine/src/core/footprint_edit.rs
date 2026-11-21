@@ -165,7 +165,7 @@ pub(super) fn child_document(design: &Design, id: Kiid) -> Result<DocId, Command
     }
 }
 
-fn children_document(design: &Design, ids: &[Kiid]) -> Result<DocId, CommandError> {
+pub(super) fn children_document(design: &Design, ids: &[Kiid]) -> Result<DocId, CommandError> {
     let mut doc = None;
     for &id in ids {
         let found = child_document(design, id)?;

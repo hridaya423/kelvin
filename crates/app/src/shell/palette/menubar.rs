@@ -793,7 +793,7 @@ fn checked(s: &State, action: Action) -> Option<bool> {
         Action::ToggleNetNavigator => Some(s.net_navigator.is_some()),
         Action::ToggleNetInspector => Some(s.net_inspector.is_some()),
         Action::ToggleDesignBlocks => Some(s.design_blocks.is_some()),
-        Action::ToggleRemoteSymbols => Some(s.remote_symbols.is_some()),
+        Action::ToggleRemoteSymbols => Some(s.remote_panel.is_some()),
         Action::SymbolShowHiddenPins => Some(s.ui.symbol_editor.show_hidden_lib_pins),
         Action::SymbolShowHiddenFields => Some(s.ui.symbol_editor.show_hidden_lib_fields),
         Action::SymbolShowElectricalTypes => Some(!s.symbol_editor.hide_electrical_types),

@@ -7,6 +7,7 @@ use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::vector2d::V2D;
 use crate::import_gfx::dxf::{DXF_IMPORT_UNIT_CHOICES, DxfImportUnits};
+use crate::import_gfx::import_mgr::{self, GfxFileT};
 use crate::import_gfx::{self, pcb::PcbImporter};
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -80,13 +81,13 @@ pub(super) fn read_source(design: &Design, args: &Args) -> Result<Source, Comman
         return Err(CommandError::argument("file", "Please select a file to import.".to_string()));
     }
     let path = Path::new(name);
-    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or("").to_ascii_lowercase();
-    if extension != "svg" && extension != "dxf" {
+    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or("");
+    let Some(plugin) = import_mgr::get_plugin_by_ext(extension) else {
         return Err(CommandError::argument("file", "There is no plugin to handle this file type: Kelvin imports SVG and DXF files.".to_string()));
-    }
+    };
     let path = if path.is_absolute() { path.to_path_buf() } else { design.dir.join(path) };
     let data = std::fs::read(&path).map_err(|_| CommandError::argument("file", format!("Could not read '{name}'.")))?;
-    Ok(Source { data, dxf: extension == "dxf" })
+    Ok(Source { data, dxf: plugin.file_type == GfxFileT::Dxf })
 }
 
 pub(super) fn dxf_units(args: &Args) -> Result<DxfImportUnits, CommandError> {

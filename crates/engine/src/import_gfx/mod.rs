@@ -1,6 +1,7 @@
 pub mod buffer;
 pub mod dxf;
 pub mod dxflib;
+pub mod import_mgr;
 pub mod importer;
 pub mod nanosvg;
 pub mod pcb;
@@ -9,7 +10,11 @@ pub mod svg;
 pub mod tinyspline;
 
 #[cfg(test)]
+mod buffer_tests;
+#[cfg(test)]
 mod dxf_tests;
+#[cfg(test)]
+mod import_mgr_tests;
 #[cfg(test)]
 mod nanosvg_tests;
 #[cfg(test)]

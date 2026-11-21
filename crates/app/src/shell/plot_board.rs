@@ -9,7 +9,7 @@ use kelvin_engine::pcb::plot::jobs::run as run_plot_job;
 use kelvin_engine::pcb::plot::layers::{seq_stackup_for_plotting, ui_order};
 use kelvin_engine::pcb::plot::pcbplot::{build_plot_file_name, gerber_protel_extension};
 use kelvin_engine::pcb::plot::{FULL_DRILL_SHAPE, SMALL_DRILL_SHAPE};
-use rune::{El, row, text};
+use rune::{El, col, el, row, text};
 use serde_json::{Map, Value, json};
 
 use super::job_run;
@@ -170,7 +170,7 @@ fn options(engine: &Engine) -> Vec<JobOption> {
     ]
 }
 
-fn output_directory(engine: &Engine) -> Option<String> {
+pub(super) fn output_directory(engine: &Engine) -> Option<String> {
     let (path, board) = board_of(engine)?;
     let directory = path.parent()?;
     let chosen = board.plot_params.output_directory.trim();
@@ -240,11 +240,42 @@ pub(super) fn drc_summary(s: &State) -> Option<String> {
     (known > 0 || exclusions > 0).then(|| format!("({known} known DRC violations; {exclusions} exclusions)"))
 }
 
-fn run_drc_line(s: &State, c: &Colors) -> Option<El> {
+pub(super) fn generate_drill_files(s: &mut State) {
+    if let Some(call) = super::palette::form_export::remembered(s) {
+        let _ = s.engine_apply(call);
+    }
+    s.fab_board(super::Action::GenerateDrill);
+}
+
+const LINE_H: f32 = 48.0;
+const ALERT_H: f32 = 64.0;
+
+fn run_drc_line(s: &State, c: &Colors) -> Option<(El, f32)> {
     let running = s.checks.running.is_some();
     let run = button("plot-run-drc", if running { "Running DRC" } else { "Run DRC..." }, false, c).on_press(|s: &mut State| s.run_drc()).opacity(if running { 0.4 } else { 1.0 });
     let counts = drc_summary(s).map(|summary| text(summary).font(ty::LABEL).color(c.ink_muted));
-    Some(row().gap(12.0).items_center().child(run).children(counts))
+    let drill = button("plot-generate-drill", "Generate Drill Files...", false, c).on_press(generate_drill_files);
+    let line = row().gap(12.0).items_center().child(run).children(counts).child(el().grow(1.0)).child(drill);
+    let alert = mask_alert(s, c);
+    let height = LINE_H + if alert.is_some() { ALERT_H } else { 0.0 };
+    Some((col().gap(8.0).w_full().children(alert).child(line), height))
+}
+
+pub(super) fn mask_alert_shown(s: &State) -> bool {
+    let gerber = s.palette.form.as_ref().and_then(|form| form.values().get("format").and_then(Value::as_str).map(|format| format == "gerber"));
+    let design = s.engine.as_ref().and_then(|engine| board_of(engine)).map(|(_, board)| (board.design.solder_mask_expansion, board.design.solder_mask_min_width));
+    gerber == Some(true) && design.is_some_and(|(expansion, minimum)| expansion != 0 || minimum != 0)
+}
+
+fn mask_alert(s: &State, c: &Colors) -> Option<El> {
+    mask_alert_shown(s).then(|| {
+        let setup = button("plot-board-setup", "Board setup", false, c).on_press(|s: &mut State| super::setup_page(s, super::Action::BoardSetup, "Solder Mask/Paste"));
+        row().gap(12.0).items_center().child(
+            col().grow(1.0).min_w(0.0).gap(2.0)
+                .child(text("Global solder mask minimum width and/or margin are not set to 0.").font(ty::LABEL).color(c.warning))
+                .child(text("Most board manufacturers expect 0 and use their own constraints for solder mask minimum width.").font(ty::LABEL).color(c.ink_muted).max_lines(2)),
+        ).child(setup)
+    })
 }
 
 fn job_settings(args: &Value) -> Value {
@@ -433,6 +464,12 @@ pub mod scenes {
     pub fn open(s: &mut State) {
         s.set_view(super::super::View::Board);
         s.plot_board();
+    }
+
+    pub fn mask(s: &mut State) {
+        let call = kelvin_engine::core::Call { command: "mask_paste.set".into(), args: serde_json::json!({ "solder_mask_min_width": 100_000 }) };
+        let _ = s.engine_apply(call);
+        open(s);
     }
 
     pub fn drc(s: &mut State) {

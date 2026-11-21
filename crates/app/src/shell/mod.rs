@@ -2759,6 +2759,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-none", plot_board::scenes::none),
     ("plot-board-drc", plot_board::scenes::drc),
+    ("plot-board-mask", plot_board::scenes::mask),
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),

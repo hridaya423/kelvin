@@ -192,7 +192,7 @@ pub fn check(form: &mut Form, engine: &Engine) {
     };
 }
 
-fn remembered(s: &State) -> Option<Call> {
+pub(in crate::shell) fn remembered(s: &State) -> Option<Call> {
     let form = s.palette.form.as_ref()?;
     let export = form.export.as_ref()?;
     let extras = export.spec.job?.extras?;

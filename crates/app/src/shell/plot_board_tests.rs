@@ -107,3 +107,29 @@ fn run_drc_in_the_plot_form_reports_the_known_violations_and_exclusions() {
     assert_eq!(plot_board::drc_summary(&s), (known > 0 || exclusions > 0).then(|| format!("({known} known DRC violations; {exclusions} exclusions)")));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_solder_mask_alert_shows_for_gerber_when_the_mask_expansion_or_minimum_width_is_not_zero() {
+    let Some((directory, mut s)) = board_copy("alert") else { return };
+    s.plot_board();
+    assert!(!plot_board::mask_alert_shown(&s), "the board has no mask expansion and no minimum width");
+    let call = kelvin_engine::core::Call { command: "mask_paste.set".into(), args: serde_json::json!({ "solder_mask_min_width": 100_000 }) };
+    s.engine_apply(call).unwrap();
+    assert!(plot_board::mask_alert_shown(&s));
+    s.palette.form.as_mut().unwrap().choose("format", "svg");
+    assert!(!plot_board::mask_alert_shown(&s), "only the Gerber format shows the alert");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn generate_drill_files_writes_the_plot_settings_first_and_opens_the_drill_form_in_the_same_directory() {
+    let Some((directory, mut s)) = board_copy("drill") else { return };
+    s.plot_board();
+    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(directory.join("gen").to_string_lossy().as_ref());
+    plot_board::generate_drill_files(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().plot_params.output_directory, "gen", "the drill files follow the plot directory");
+    let form = s.palette.form.as_ref().expect("the drill form opens");
+    assert_ne!(form.name, "pcb.plot");
+    assert_eq!(form.export.as_ref().unwrap().path.text, directory.join("gen").to_string_lossy());
+    let _ = std::fs::remove_dir_all(&directory);
+}

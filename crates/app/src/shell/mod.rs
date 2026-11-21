@@ -37,6 +37,7 @@ mod layout_tests;
 mod stack_tests;
 #[cfg(test)]
 mod manager_tests;
+#[cfg(test)]
 mod track_via_tests;
 #[cfg(test)]
 mod sim_model_tests;

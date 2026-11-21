@@ -37,7 +37,7 @@ mod pcb_modify_lines;
 mod pcb_polygon_boolean;
 mod pcb_delete;
 mod pcb_fillet_tracks;
-mod ar_autoplacer;
+pub mod ar_autoplacer;
 mod ar_matrix;
 mod pcb_autoplace;
 #[cfg(test)]
@@ -420,7 +420,7 @@ pub struct Engine {
     project_modified: bool,
     load_errors: Vec<String>,
     drc_rules_modified: bool,
-    progress: Option<std::sync::Arc<crate::progress_reporter::ProgressReporter>>,
+    autoplace_hooks: ar_autoplacer::AutoplaceHooks,
 }
 
 impl Engine {
@@ -436,7 +436,7 @@ impl Engine {
             project_modified: false,
             load_errors: Vec::new(),
             drc_rules_modified: false,
-            progress: None,
+            autoplace_hooks: Default::default(),
         }
     }
 
@@ -510,12 +510,12 @@ impl Engine {
             project_modified: false,
             load_errors,
             drc_rules_modified: false,
-            progress: None,
+            autoplace_hooks: Default::default(),
         })
     }
 
-    pub fn set_progress_reporter(&mut self, progress: Option<std::sync::Arc<crate::progress_reporter::ProgressReporter>>) {
-        self.progress = progress;
+    pub fn set_autoplace_hooks(&mut self, hooks: ar_autoplacer::AutoplaceHooks) {
+        self.autoplace_hooks = hooks;
     }
 
     pub fn load_errors(&self) -> Vec<String> {
@@ -830,7 +830,7 @@ impl Engine {
     }
 
     fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_progress(self.progress.clone());
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone());
         for (index, call) in calls.iter().enumerate() {
             let result = match typed_items::run(&mut commit, &call.command, &call.args) {
                 Some(result) => result,
@@ -919,7 +919,7 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
         project_modified: false,
         load_errors: Vec::new(),
         drc_rules_modified: false,
-        progress: None,
+        autoplace_hooks: Default::default(),
     })
 }
 

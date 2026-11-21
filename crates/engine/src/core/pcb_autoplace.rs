@@ -26,7 +26,7 @@ const OVERRIDE_LOCKS: ArgDef = ArgDef::new("override_locks", ArgKind::Bool, "Mov
 pub(super) const AUTOPLACE_SELECTED: CommandDef = CommandDef {
     name: "board.autoplace_selected",
     title: "Place selected footprints",
-    description: "Places the selected footprints automatically on the free area of the board, as KiCad's Place Selected                   Footprints does: a 1 mm grid of cells inside the board edges, the footprints that stay in place                   filled in as obstacles, then the footprint with the most ratsnest edges first (the largest area                   first among equals) goes to the grid position of least cost, the cost being the ratsnest length                   with a penalty for slopes plus the keep-out cost of the cells under it. Locked footprints are not                   moved unless override_locks. When the progress reporter of the engine is cancelled, the command stops after the footprint in hand, changes nothing and reports `cancelled`. The board edges must be defined on Edge.Cuts. Footprints of equal                   weight keep their order on the board, where KiCad's sort is unstable.",
+    description: "Places the selected footprints automatically on the free area of the board, as KiCad's Place Selected                   Footprints does: a 1 mm grid of cells inside the board edges, the footprints that stay in place                   filled in as obstacles, then the footprint with the most ratsnest edges first (the largest area                   first among equals) goes to the grid position of least cost, the cost being the ratsnest length                   with a penalty for slopes plus the keep-out cost of the cells under it. Locked footprints are not                   moved unless override_locks. The hooks of the engine (`Engine::set_autoplace_hooks`) give the caller the progress and a cancel flag, and each footprint that moved while the command runs. When the progress reporter is cancelled, the command stops after the footprint in hand, changes nothing and reports `cancelled`. The board edges must be defined on Edge.Cuts. Footprints of equal                   weight keep their order on the board, where KiCad's sort is unstable.",
     args: &[ArgDef::new("ids", ArgKind::Ids, "The footprints to place.").required(), OVERRIDE_LOCKS],
     kicad_actions: &["pcbnew.Autoplacer.autoplaceSelected"],
     run: autoplace_selected,
@@ -95,7 +95,7 @@ fn autoplace(commit: &mut Commit, mut chosen: Vec<Kiid>, override_locks: bool) -
     }
     let clearances = pad_clearances(commit, board);
     let mut placer = ArAutoplacer::new(board, clearances);
-    placer.set_progress_reporter(commit.progress().cloned());
+    placer.set_hooks(commit.autoplace_hooks().clone());
     let (result, placements) = placer.autoplace_footprints(&chosen);
     match result {
         ArResult::Failure => return Err(CommandError::Refused("The autoplacer could not build its placement matrix.".to_string())),

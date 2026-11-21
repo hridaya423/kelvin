@@ -323,7 +323,7 @@ mod tests {
         }
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
-        crate::footprint_editor::scene(&mut s, "open");
+        crate::shell::footprint_editor::scene(&mut s, "open");
         s.footprint_editor.open.as_ref()?;
         Some(s)
     }

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -107,12 +107,14 @@ fn copy_project(board: &Path, dir: &Path) -> PathBuf {
 }
 
 fn kicad_cli(args: &[&str], file: &Path) -> bool {
-    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+    let mut command = crate::kicad_cli::command();
     command.args(args).arg(file).stdout(Stdio::null()).stderr(Stdio::null());
     super::run_with_timeout(&mut command, CLI_TIMEOUT)
 }
 
-fn drc(board: &Path) -> Option<(BTreeMap<String, usize>, usize)> {
+type DrcCounts = (BTreeMap<String, usize>, usize, usize);
+
+fn drc(board: &Path) -> Option<DrcCounts> {
     let out = board.with_extension("drc.json");
     let _ = fs::remove_file(&out);
     let output = out.to_string_lossy().to_string();
@@ -123,13 +125,19 @@ fn drc(board: &Path) -> Option<(BTreeMap<String, usize>, usize)> {
     drc_counts(&out)
 }
 
-fn drc_counts(report: &Path) -> Option<(BTreeMap<String, usize>, usize)> {
+fn drc_counts(report: &Path) -> Option<DrcCounts> {
     let report: Value = serde_json::from_str(&fs::read_to_string(report).ok()?).ok()?;
     let mut types = BTreeMap::new();
     for violation in report["violations"].as_array()? {
         *types.entry(violation["type"].as_str().unwrap_or_default().to_string()).or_insert(0) += 1;
     }
-    Some((types, report["unconnected_items"].as_array().map_or(0, Vec::len)))
+    let unconnected = report["unconnected_items"].as_array()?;
+    let split = |item: &Value| {
+        let ids: Vec<_> = item["items"].as_array().map_or(Vec::new(), |items| items.iter().map(|i| i["uuid"].as_str().unwrap_or_default()).collect());
+        ids.len() == 2 && ids[0] == ids[1] && item["items"][0]["description"].as_str().is_some_and(|d| d.starts_with("Zone"))
+    };
+    let splits = unconnected.iter().filter(|item| split(item)).count();
+    Some((types, unconnected.len() - splits, splits))
 }
 
 fn added(before: &BTreeMap<String, usize>, after: &BTreeMap<String, usize>) -> Vec<String> {
@@ -137,12 +145,12 @@ fn added(before: &BTreeMap<String, usize>, after: &BTreeMap<String, usize>) -> V
 }
 
 enum Trial {
-    Completed { millis: u128 },
+    Completed { millis: u128, pour_splits: usize },
     Failed(String),
     Broken(String),
 }
 
-fn trial(source: &Path, dir: &Path, connection: &Connection, before: &(BTreeMap<String, usize>, usize)) -> Trial {
+fn trial(source: &Path, dir: &Path, connection: &Connection, before: &DrcCounts) -> Trial {
     let board = copy_project(source, dir);
     let mut engine = match Engine::open(&board) {
         Ok(engine) => engine,
@@ -174,6 +182,7 @@ fn trial(source: &Path, dir: &Path, connection: &Connection, before: &(BTreeMap<
     }
 
     let mut problems = Vec::new();
+    let mut pour_splits = 0;
     let upgraded = copy_project(&board, &dir.join("upgrade"));
     if !kicad_cli(&["pcb", "upgrade", "--force"], &upgraded) {
         problems.push("kicad-cli pcb upgrade failed".to_string());
@@ -186,10 +195,11 @@ fn trial(source: &Path, dir: &Path, connection: &Connection, before: &(BTreeMap<
             if after.1 > before.1 {
                 problems.push(format!("added unconnected +{}", after.1 - before.1));
             }
+            pour_splits = after.2.saturating_sub(before.2);
         }
         None => problems.push("kicad-cli pcb drc failed".to_string()),
     }
-    if problems.is_empty() { Trial::Completed { millis } } else { Trial::Broken(problems.join(", ")) }
+    if problems.is_empty() { Trial::Completed { millis, pour_splits } } else { Trial::Broken(problems.join(", ")) }
 }
 
 fn lf(path: &Path) -> Option<String> {
@@ -211,7 +221,7 @@ pub fn route_oracle(args: &[&str]) -> ExitCode {
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
     let root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("router-board");
     let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-    let (mut attempted, mut completed, mut failed, mut broken) = (0, 0, Vec::new(), Vec::new());
+    let (mut attempted, mut completed, mut failed, mut broken, mut split_pours) = (0, 0, Vec::new(), Vec::new(), 0);
 
     for name in BOARDS {
         let demo = demos.join(name);
@@ -245,9 +255,10 @@ pub fn route_oracle(args: &[&str]) -> ExitCode {
             attempted += 1;
             let label = format!("{name} net {:?} ({} items, {} candidates)", connection.net, connection.items.len(), candidates.len());
             match trial(&source, &dir, connection, &before) {
-                Trial::Completed { millis } => {
+                Trial::Completed { millis, pour_splits } => {
                     completed += 1;
-                    println!("completed {label} in {millis} ms");
+                    split_pours += pour_splits;
+                    println!("completed {label} in {millis} ms, pour splits {pour_splits}");
                     let _ = fs::remove_dir_all(&dir);
                 }
                 Trial::Failed(reason) => {
@@ -262,7 +273,7 @@ pub fn route_oracle(args: &[&str]) -> ExitCode {
         }
     }
 
-    println!("attempted {attempted}, completed {completed}, failed {}, broken (added violation, undo, save or upgrade) {}", failed.len(), broken.len());
+    println!("attempted {attempted}, completed {completed}, failed {}, broken (added violation, undo, save or upgrade) {}, pour splits (a zone of the board cut into islands by the new copper, which KiCad's refill reports as a missing connection of the zone with itself) {split_pours}", failed.len(), broken.len());
     for line in failed.iter().take(10) {
         println!("  failure: {line}");
     }

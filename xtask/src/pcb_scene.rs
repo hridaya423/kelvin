@@ -112,8 +112,7 @@ fn kicad_svgs(board: &Path, out: &Path) -> bool {
     }
     let partial = out.with_extension(format!("partial-{}", std::process::id()));
     let _ = fs::remove_dir_all(&partial);
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-    let mut command = Command::new(cli);
+    let mut command = crate::kicad_cli::command();
     command.args(["pcb", "export", "svg", "--mode-multi", "--black-and-white", "--exclude-drawing-sheet"]);
     command.args(["--page-size-mode", "1", "--drill-shape-opt", "0", "--layers", &LAYERS.join(","), "--output"]).arg(&partial).arg(board);
     super::run_with_timeout(quiet(&mut command), Duration::from_secs(600)) && partial.exists() && fs::rename(&partial, out).is_ok()

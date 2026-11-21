@@ -163,7 +163,7 @@ fn mark_footprints(text: &str) -> String {
     out
 }
 
-fn prepare_node_models(board: &Path, work: &Path, demos: &Path, cli: &str) {
+fn prepare_node_models(board: &Path, work: &Path, demos: &Path) {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/model3d");
     fs::create_dir_all(work.join("nodes")).expect("create the model directory");
     for name in NODE_FIXTURES {
@@ -171,15 +171,15 @@ fn prepare_node_models(board: &Path, work: &Path, demos: &Path, cli: &str) {
     }
     fs::copy(demos.join("tiny_tapeout/tinytapeout-kicad-libs/symbols/Pico.wrl"), work.join("nodes/Pico.wrl")).expect("copy Pico.wrl");
     let nested = work.join("nested");
-    let copy = prepare(board, &nested, Models::Project, demos, cli);
-    let mut command = Command::new(cli);
+    let copy = prepare(board, &nested, Models::Project, demos);
+    let mut command = crate::kicad_cli::command();
     command.args(["pcb", "export", "vrml", "--units", "mm", "--models-dir", "shapes3D", "--models-relative", "-o"]);
     command.arg(nested.join("ecc83-pp_v2.wrl")).arg(&copy);
     let code = run_with_timeout(&mut command);
     println!("nested model: kicad-cli exit {code:?}");
 }
 
-pub(crate) fn prepare(board: &Path, work: &Path, models: Models, demos: &Path, cli: &str) -> PathBuf {
+pub(crate) fn prepare(board: &Path, work: &Path, models: Models, demos: &Path) -> PathBuf {
     let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
     fs::create_dir_all(work).expect("create the work directory");
     let copy = work.join(board.file_name().expect("a board has a name"));
@@ -192,7 +192,7 @@ pub(crate) fn prepare(board: &Path, work: &Path, models: Models, demos: &Path, c
             _ => strip_models(&text, |block| project && project_vrml_model(block).is_some()),
         };
         if models == Models::Nodes {
-            prepare_node_models(board, work, demos, cli);
+            prepare_node_models(board, work, demos);
         }
         fs::write(&copy, board_text).expect("write the board copy");
         for name in project_vrml_names(&text).into_iter().filter(|_| project) {
@@ -660,20 +660,19 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         Models::Nodes => ("3d-model-nodes", NODE_BOARDS),
     };
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (mut boards, mut identical, mut equal, mut failed) = (0, 0, 0, Vec::new());
     for relative in board_list.iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
         boards += 1;
         let board = demos.join(relative);
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
-        let copy = prepare(&board, &work, models, &demos, &cli);
+        let copy = prepare(&board, &work, models, &demos);
         let suffix = &base_format["vrml".len()..];
         let expected_path = work.join(format!("kicad{suffix}.wrl"));
         if !expected_path.exists() {
             let _ = fs::remove_dir_all(work.join("shapes3D"));
             let started = Instant::now();
-            let mut command = Command::new(&cli);
+            let mut command = crate::kicad_cli::command();
             command.args(["pcb", "export", "vrml"]).args(options).arg("-o").arg(&expected_path).arg(&copy);
             let code = run_with_timeout(&mut command);
             println!("{stem}: kicad-cli exit {code:?} in {:.1} s", started.elapsed().as_secs_f64());

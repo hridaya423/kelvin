@@ -46,6 +46,8 @@ mod editing_options_tests;
 #[cfg(test)]
 mod stackup_tests;
 #[cfg(test)]
+mod tool_events_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -79,6 +81,10 @@ mod symbol_properties_tests;
 #[cfg(test)]
 mod sch_edit_text_tests;
 #[cfg(test)]
+mod layer_switch_tests;
+#[cfg(test)]
+mod net_highlight_tests;
+#[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
@@ -90,6 +96,8 @@ mod plot_board_tests;
 mod footprint_properties_tests;
 #[cfg(test)]
 mod route_drag_tests;
+#[cfg(test)]
+mod courtyard_tests;
 #[cfg(test)]
 mod footprint_chooser_tests;
 #[cfg(test)]
@@ -250,6 +258,8 @@ pub struct State {
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
     pub net: Option<i32>,
+    pub last_net: Option<i32>,
+    pub current_net: Option<i32>,
     pub net_filter: rune::TextEdit,
     probe_other: bool,
     pub cursor: LiveText,
@@ -339,6 +349,7 @@ pub fn init() -> State {
     s.calculator = calculator.map(Box::new);
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
+    s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     *s.ui.footprint_editor = crate::dialogs::app_settings(new_footprint_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
@@ -430,6 +441,8 @@ impl State {
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
+            last_net: None,
+            current_net: None,
             net_filter: TextEdit::new(""),
             probe_other: false,
             cursor: LiveText::new(""),
@@ -587,6 +600,12 @@ impl State {
     pub fn layer_color(&self, id: LayerId) -> Color {
         let c = self.pcb.as_ref().map_or(Color4d::new(0.5, 0.5, 0.5, 1.0), |p| p.layer_color(i32::from(id.0)));
         Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 }
+    }
+
+    pub fn element_color(&self, layer: i32) -> Option<Color> {
+        let pcb = self.pcb.as_ref().filter(|pcb| pcb.element_visible(layer))?;
+        let c = pcb.layer_color(layer);
+        Some(Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 })
     }
 
     fn repaint_board_detail(&mut self) -> bool {
@@ -980,7 +999,11 @@ impl State {
             Action::PrevMarker => self.step_marker(false),
             Action::NextMarker => self.step_marker(true),
             Action::HighlightNet => self.highlight_net_under_pointer(),
-            Action::ClearHighlight => self.set_net(None),
+            Action::ClearHighlight => self.clear_highlight(),
+            Action::HighlightNetSelection => self.highlight_net_selection(),
+            Action::ToggleNetHighlight => self.toggle_net_highlight(),
+            Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
+            Action::ShowRatsnest => self.toggle_ratsnest(),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleDesignBlocks => design_blocks::toggle(self),
             Action::AssignFootprints => self.open_footprint_assignment(),
@@ -1164,6 +1187,13 @@ impl State {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };
                 self.ui.grid[view] = (self.ui.grid[view] + step) % n;
+            }
+            Action::LayerInner(n) => {
+                let layer = LayerId(2 + 2 * n);
+                if self.doc.active_layer != layer && self.copper().len() >= usize::from(n) + 2 {
+                    self.doc.active_layer = layer;
+                    self.show_layers();
+                }
             }
             Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom | Action::LayerToggle => {
                 match a {
@@ -1442,7 +1472,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    let inspected = s.commit_blurred(tx);
+    let inspected = s.commit_blurred(tx) | s.simulator_commit_blurred();
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);
     s.reveal_library_row(tx);
@@ -2078,6 +2108,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("move-courtyard-conflict", tools::courtyard_scene),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),
@@ -2639,6 +2670,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">layer");
     }),
     ("preferences", crate::preferences::scenes::open),
+    ("preferences-hotkey-options", crate::preferences::scenes::hotkey_options),
+    ("preferences-dimming", crate::preferences::scenes::dimming),
     ("preferences-mouse", crate::preferences::scenes::mouse),
     ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
     ("preferences-pcb", crate::preferences::scenes::pcb),

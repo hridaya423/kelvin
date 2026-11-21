@@ -663,6 +663,7 @@ fn the_3d_export_form_follows_the_format_in_the_file_name_writes_the_file_and_ke
 
 #[test]
 fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_the_current_one() {
+    let _one = super::plot_tests::ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(mut s) = schematic() else { return };
     s.plot();
     let form = s.palette.form.as_ref().expect("File > Plot opens its form on the schematic view");
@@ -923,16 +924,16 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     s.preferences_page(5);
     s.preferences_toggle(5, 4);
     s.preferences_pick(5, 1, 2);
-    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("200");
-    s.preferences_edited(5, 15);
-    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("wide");
-    s.preferences_edited(5, 15);
+    s.preferences.as_mut().unwrap().edits[5][17] = rune::TextEdit::new("200");
+    s.preferences_edited(5, 17);
+    s.preferences.as_mut().unwrap().edits[5][17] = rune::TextEdit::new("wide");
+    s.preferences_edited(5, 17);
     let note = s.preferences.as_ref().unwrap().invalid_message();
     assert!(note.contains("Schematic Editor: Editing Options"), "the note names the page: {note}");
     s.preferences_ok();
     assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
-    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("200");
-    s.preferences_edited(5, 15);
+    s.preferences.as_mut().unwrap().edits[5][17] = rune::TextEdit::new("200");
+    s.preferences_edited(5, 17);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));

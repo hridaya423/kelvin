@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_control.cpp (TrackDisplayMode, ViaDisplayMode, ZoneDisplayMode) and pcbnew/tools/pcb_viewer_tools.cpp (ShowPadNumbers, PadDisplayMode, GraphicOutlines, TextOutlines): the display modes of the board and footprint views.
 
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
+use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
 use kelvin_render::pcb::{DisplayOptions, TrackClearanceMode, ZoneDisplayMode};
 
@@ -60,6 +61,15 @@ impl State {
             pcb.display(&mut self.canvases[FOOTPRINT].scene, board, options);
         }
         self.emphasize();
+    }
+
+    pub fn toggle_ratsnest(&mut self) {
+        let p = &mut self.ui.pcbnew;
+        p.pcb_display_ratsnest_global = !p.pcb_display_ratsnest_global;
+        let shown = p.pcb_display_ratsnest_global;
+        save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
+        self.appearance.set_visible(LAYER_RATSNEST, shown);
+        self.show_appearance();
     }
 
     pub fn display_mode(&mut self, action: Action) {

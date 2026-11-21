@@ -82,8 +82,15 @@ fn update(board: &Path) -> Outcome {
         };
         *kinds.entry(shown.to_string()).or_default() += 1;
     }
-    if !applied.diff.added.is_empty() || !applied.diff.removed.is_empty() {
-        return Outcome::Changed(format!("{} added, {} removed without a report row", applied.diff.added.len(), applied.diff.removed.len()));
+    let teardrop = |board: &Board, id: &str| board.zones.iter().any(|zone| zone.uuid.to_string() == id && zone.is_teardrop_area());
+    let added: Vec<_> = applied.diff.added.iter().filter(|change| !teardrop(after, &change.id)).collect();
+    let removed: Vec<_> = applied.diff.removed.iter().filter(|change| !teardrop(&before, &change.id)).collect();
+    if !added.is_empty() || !removed.is_empty() {
+        return Outcome::Changed(format!("{} added, {} removed without a report row", added.len(), removed.len()));
+    }
+    let rebuilt = applied.diff.added.len() - added.len();
+    if rebuilt > 0 {
+        *kinds.entry("teardrop zones rebuilt (BOARD_COMMIT::Push)".to_string()).or_default() += rebuilt;
     }
     Outcome::Unchecked(kinds)
 }

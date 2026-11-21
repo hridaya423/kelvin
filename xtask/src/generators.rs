@@ -331,8 +331,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
 const PCBNEW_LENGTHS: &str = include_str!("generators_pcbnew.py");
 
 fn kicad_python() -> PathBuf {
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-    PathBuf::from(cli).with_file_name("python.exe")
+    crate::kicad_cli::install().join("bin/python.exe")
 }
 
 fn private_copy(source: &Path, dir: &Path) -> std::io::Result<PathBuf> {

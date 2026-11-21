@@ -1,7 +1,9 @@
+pub mod action_manager;
 pub mod hotkey_store;
 pub mod hotkeys_basic;
 pub mod table;
 pub mod tool_action;
+pub mod tool_dispatcher;
 
 use std::collections::HashMap;
 use std::sync::LazyLock;

@@ -58,7 +58,9 @@ pub fn load_board_with(
     pcb.map_schematic_net_names(schematics);
     let result = pcb.parse(&mut file, mapping);
     reporter.messages.append(&mut pcb.reporter.messages);
+    let loaded_net_settings = pcb.net_classes_loaded.then(|| pcb.net_settings.loaded());
     result?;
+    board.legacy.loaded_net_settings = loaded_net_settings;
     fill_render_caches(&mut board);
     Ok(board)
 }

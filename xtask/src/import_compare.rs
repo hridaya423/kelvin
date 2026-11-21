@@ -205,9 +205,8 @@ fn run_kicad(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path) ->
     let staged = stage_input(kind, input, work);
     let _ = fs::remove_dir_all(out);
     fs::create_dir_all(out).expect("create oracle directory");
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (stdout, stderr) = (work.join("stdout.log"), work.join("stderr.log"));
-    let mut command = Command::new(cli);
+    let mut command = crate::kicad_cli::command();
     command.args(cli_args(format, kind, &staged, out));
     command.stdin(Stdio::null());
     command.stdout(fs::File::create(&stdout).expect("create stdout log"));

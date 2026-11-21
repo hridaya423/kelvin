@@ -108,6 +108,7 @@ pub struct Cx<'a> {
     pub in_footprint: bool,
     pub library_editor: bool,
     pub pad_edit_mode: bool,
+    pub entered_pad_spoke_width: Option<i32>,
     pub in_symbol: bool,
     pub has_lib_part: bool,
     pub parent_multi_unit: bool,

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
@@ -18,8 +18,7 @@ struct Reference {
 }
 
 fn kicad_cli_help(words: &[String]) -> Option<Reference> {
-    let program = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-    let mut child = Command::new(program)
+    let mut child = crate::kicad_cli::command()
         .args(words)
         .arg("--help")
         .stdin(Stdio::null())

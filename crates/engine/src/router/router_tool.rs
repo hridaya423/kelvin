@@ -21,7 +21,7 @@ use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
 use crate::project::project_file::ProjectFile;
 
 use super::pns_router::{DM_ANY, DM_FREE_ANGLE, RouterState};
-use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T, ARC_T, SEGMENT_T, VIA_T};
+use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T, ARC_T, MK_LOCKED, SEGMENT_T, VIA_T};
 use super::pns_itemset::ItemSet;
 use super::pns_kicad_iface::{net_code, BoardChange, KicadIface, KicadIfaceError, Preview, SizeChoice, ToolItem};
 use super::pns_layerset::PnsLayerRange;
@@ -73,6 +73,8 @@ struct ToolState {
     start_with_via: bool,
     layer_pairs: LayerPairSettings,
     highlight: Vec<NetHandle>,
+    dragged_footprints: Vec<Kiid>,
+    drag_start: V2,
 }
 
 pub struct RouterTool {
@@ -107,6 +109,8 @@ impl RouterTool {
             start_with_via: false,
             layer_pairs,
             highlight: Vec::new(),
+            dragged_footprints: Vec::new(),
+            drag_start: V2::default(),
         };
         Ok(RouterTool { base, state })
     }
@@ -199,11 +203,22 @@ impl RouterTool {
         })
     }
 
-    pub fn start_drag(&mut self, at: V2, items: &[Kiid], free_angle: bool) -> Result<(), RouteFailure> {
+    pub fn start_drag(&mut self, at: V2, items: &[Kiid], free_angle: bool, warp_cursor: bool) -> Result<(), RouteFailure> {
         self.with(|iface, router, state| {
-            let footprints: Vec<&Footprint> = items.iter().filter_map(|uuid| iface.board().footprints.iter().find(|f| f.uuid == *uuid)).collect();
+            let board = iface.board();
+            let Some(first) = items.first() else {
+                return Err(RouteFailure::new("Nothing to drag.", at));
+            };
+            let footprints: Vec<&Footprint> = items.iter().filter_map(|uuid| board.footprints.iter().find(|f| f.uuid == *uuid)).collect();
+            let first_is_footprint = footprints.first().is_some_and(|footprint| footprint.uuid == *first);
+            if !first_is_footprint && !board.tracks.iter().any(|track| track.uuid() == *first) {
+                return Err(RouteFailure::new("Only tracks, vias and footprints can be dragged.", at));
+            }
+            for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, *first) {
+                router.get_world_mut().base_mut(id).unmark(MK_LOCKED);
+            }
             let mut to_drag = ItemSet::new();
-            if footprints.is_empty() {
+            if !first_is_footprint {
                 for uuid in items {
                     for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, *uuid) {
                         if router.get_world().item(id).of_kind(SEGMENT_T | VIA_T | ARC_T) {
@@ -215,10 +230,7 @@ impl RouterTool {
                 if footprints.len() != items.len() {
                     return Err(RouteFailure::new("Footprints can be dragged only with other footprints.", at));
                 }
-                if free_angle {
-                    return Err(RouteFailure::new("Footprints cannot be dragged freely.", at));
-                }
-                for footprint in footprints {
+                for footprint in &footprints {
                     let parts = footprint
                         .pads
                         .iter()
@@ -248,8 +260,14 @@ impl RouterTool {
                 .and_then(|(_, id)| id);
             let mut start = at;
             state.start_item = closest;
-            if closest.is_some() {
-                start = snap_to_item(router, closest, at);
+            match footprints.as_slice() {
+                [footprint] if first_is_footprint => {
+                    if warp_cursor {
+                        start = footprint.pos;
+                    }
+                }
+                _ if closest.is_some() => start = snap_to_item(router, closest, at),
+                _ => {}
             }
 
             state.mouse = at;
@@ -258,6 +276,8 @@ impl RouterTool {
                 state.start_item = None;
                 return Err(RouteFailure::new(router.failure_reason(), start));
             }
+            state.dragged_footprints = if first_is_footprint { footprints.iter().map(|footprint| footprint.uuid).collect() } else { Vec::new() };
+            state.drag_start = start;
             state.highlight = closest.map(|id| router.get_world().item(id).net()).filter(|net| !net.is_null()).into_iter().collect();
             router.move_to(start, None);
             Ok(())
@@ -387,8 +407,14 @@ impl RouterTool {
             state.start_item = None;
             state.end_item = None;
             state.highlight.clear();
+            state.dragged_footprints.clear();
             state.active_layer = state.original_active_layer;
         });
+    }
+
+    pub fn footprint_drag(&self) -> Option<(&[Kiid], V2)> {
+        let state = &self.state;
+        (!state.dragged_footprints.is_empty()).then(|| (state.dragged_footprints.as_slice(), state.end_snap - state.drag_start))
     }
 
     pub fn undo_segment(&mut self) -> Option<V2> {

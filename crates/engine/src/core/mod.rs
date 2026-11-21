@@ -44,6 +44,9 @@ mod pcb_autoplace;
 mod pcb_autoplace_tests;
 #[cfg(test)]
 mod pcb_autoroute_tests;
+mod pcb_courtyard_conflicts;
+#[cfg(test)]
+mod pcb_courtyard_conflicts_tests;
 mod pcb_clipboard;
 mod pcb_outset;
 mod pcb_convert;
@@ -814,6 +817,13 @@ impl Engine {
 
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {
         self.route.tool.as_ref().map(|tool| tool.preview())
+    }
+
+    pub fn route_courtyard_conflicts(&self) -> Result<Vec<Kiid>, CommandError> {
+        let Some((moved, offset)) = self.route.tool.as_ref().and_then(|tool| tool.footprint_drag()) else {
+            return Ok(Vec::new());
+        };
+        Ok(checks::DrcInput::new(self)?.footprint_move_conflicts(moved, offset))
     }
 
     fn end_route(&mut self) {

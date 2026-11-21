@@ -232,7 +232,11 @@ pub fn trace_picture(job: &PcbRender, board: &Board, board_file: &BoardFile, rep
     reporter.report("Rendering: 100 ", Severity::Info);
     let render_started = Instant::now();
     let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
-    let picture = render_picture(&scene, &camera, &TraceSettings::from_adapter(&adapter), adapter.bg_color_top, adapter.bg_color_bot, [job.width as u32, job.height as u32], threads, &AtomicBool::new(false));
+    let settings = TraceSettings::from_adapter(&adapter);
+    let picture = render_picture(&scene, &camera, &settings, adapter.bg_color_top, adapter.bg_color_bot, [job.width as u32, job.height as u32], threads, &AtomicBool::new(false));
+    if settings.post_processing {
+        reporter.report("Rendering: Post processing shader", Severity::Info);
+    }
     reporter.report(format!("Rendering time {:.3} s", render_started.elapsed().as_secs_f64()), Severity::Info);
     picture
 }

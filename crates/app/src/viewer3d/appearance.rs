@@ -567,6 +567,7 @@ pub fn view(s: &State, room: f32) -> Option<El> {
         .px(4.0)
         .pb(4.0)
         .child(presets(s, adapter))
+        .child(super::viewports::section(s))
         .child(stackup)
         .child(copper)
         .child(el().h(SPACER_H))

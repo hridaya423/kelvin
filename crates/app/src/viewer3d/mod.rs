@@ -11,6 +11,7 @@ pub mod export_dialog;
 mod gpu;
 mod raytrace;
 mod stage;
+mod viewports;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -85,12 +86,16 @@ pub struct Viewer3d {
     settings_loaded: bool,
     pub preset_name: rune::TextEdit,
     pub presets_open: bool,
+    pub viewport_name: rune::TextEdit,
+    pub viewports_open: bool,
+    viewport_mru: Vec<String>,
     pub tracing: raytrace::Tracing,
     pub hover: rune::LiveText,
     hovered: Option<BoardItemRef>,
     export: Option<export::Request>,
     pub export_dialog: Option<Box<export_dialog::ExportDialog>>,
     pub scene_aim: Option<(bool, &'static str)>,
+    pub scene_viewports: bool,
     moving: Option<Moving>,
 }
 
@@ -117,12 +122,16 @@ impl Default for Viewer3d {
             settings_loaded: false,
             preset_name: rune::TextEdit::new(""),
             presets_open: false,
+            viewport_name: rune::TextEdit::new(""),
+            viewports_open: false,
+            viewport_mru: Vec::new(),
             tracing: raytrace::Tracing::default(),
             hover: rune::LiveText::new(""),
             hovered: None,
             export: None,
             export_dialog: None,
             scene_aim: None,
+            scene_viewports: false,
             moving: None,
         }
     }
@@ -397,6 +406,24 @@ impl State {
         viewer.stale = false;
         viewer.failed = None;
         viewer.running = Some(Running { result, stage });
+    }
+
+    pub fn take_3d_scene_viewports(&mut self) -> bool {
+        let viewer = &self.viewer3d;
+        if !viewer.scene_viewports || viewer.built.is_none() || viewer.camera.window_size[0] <= 0 || viewer.moving.is_some() {
+            return false;
+        }
+        self.viewer3d.scene_viewports = false;
+        self.viewer3d.viewport_name = rune::TextEdit::new("Turned");
+        self.save_viewport_3d();
+        self.viewer3d.view(View3dType::Bottom);
+        self.viewer3d.camera.interpolate(1.0);
+        self.viewer3d.moving = None;
+        self.viewer3d.viewport_name = rune::TextEdit::new("Underside");
+        self.save_viewport_3d();
+        self.apply_viewport_3d("Turned");
+        self.viewer3d.viewport_name = rune::TextEdit::new("Overview");
+        true
     }
 
     pub fn take_3d_scene_aim(&mut self) -> bool {
@@ -741,5 +768,30 @@ mod tests {
         viewer.cfg.camera_moving_speed_multiplier = 1;
         viewer.request_start_moving_camera(2.0);
         assert_eq!(viewer.moving.as_ref().map(|moving| moving.speed), Some(0.5));
+    }
+
+    #[test]
+    fn a_saved_view_matrix_brings_the_camera_back_to_the_same_view() {
+        let mut viewer = Viewer3d::default();
+        viewer.cfg.camera_animation_enabled = false;
+        viewer.camera.rotate_x(0.7);
+        viewer.camera.rotate_z(-0.3);
+        viewer.camera.pan([4.0, -2.0, 0.0]);
+        viewer.camera.zoom(0.6);
+        let saved = viewer.camera.view_matrix;
+        let (zoom, position) = (viewer.camera.zoom, viewer.camera.camera_pos);
+        viewer.fit_screen();
+        viewer.view(View3dType::Back);
+        assert!(viewer.camera.view_matrix != saved);
+        viewer.apply_matrix(saved);
+        assert_eq!(viewer.camera.view_matrix, saved);
+        assert!((viewer.camera.zoom - zoom).abs() < 1e-4 * zoom, "the zoom follows the depth of the look-at point: {} against {zoom}", viewer.camera.zoom);
+        for axis in 0..3 {
+            assert!((viewer.camera.camera_pos[axis] - position[axis]).abs() < 1e-3, "camera position axis {axis}");
+        }
+        let mut too_far = saved;
+        too_far[3][2] *= 1000.0;
+        viewer.apply_matrix(too_far);
+        assert_eq!(viewer.camera.zoom, viewer.camera.max_zoom, "a stored view beyond the zoom limit is held at the limit");
     }
 }

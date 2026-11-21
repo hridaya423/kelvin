@@ -197,6 +197,9 @@ pub fn right(s: &State, room: f32, column: El) -> El {
     if let Some(export) = super::export::panel(s, room) {
         return column.child(export);
     }
+    if let Some(draw) = super::draw_params::panel(s) {
+        return column.child(draw);
+    }
     let item = item_panel(s);
     let used = if item.is_some() { rune::memo::layout_size("gerber-item").map_or(space::CONTROL, |[_, h]| h) + 8.0 } else { 0.0 };
     column.children(item).children(s.gerbview.dcodes_open.then(|| dcode_panel(s, room - used)))

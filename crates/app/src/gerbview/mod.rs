@@ -1,7 +1,8 @@
 // Port of KiCad 10.0.8 gerbview/gerbview_frame.cpp (the layer list, the active layer, RemapLayers), gerbview/tools/gerbview_control.cpp (HighlightControl, LayerNext, MoveLayerUp) and gerbview/tools/gerbview_selection_tool.cpp (selectable).
 
 mod display;
-mod export;
+mod draw_params;
+pub mod export;
 mod inspect;
 mod list;
 mod load;
@@ -72,7 +73,9 @@ pub struct Gerbview {
     pub measure: Option<Measure>,
     pub dcodes_open: bool,
     pub export: Option<export::Export>,
+    pub draw_params: Option<draw_params::DrawParams>,
     pub export_copper: i32,
+    pub stored_map: Option<(i32, Vec<i32>)>,
     pub mru: PathBuf,
     ruler: Option<measure::Ruler>,
     loading: Option<Receiver<Vec<load::Step>>>,
@@ -103,7 +106,9 @@ impl Default for Gerbview {
             measure: None,
             dcodes_open: false,
             export: None,
+            draw_params: None,
             export_copper: 2,
+            stored_map: None,
             mru: PathBuf::new(),
             ruler: None,
             loading: None,
@@ -582,6 +587,7 @@ impl State {
             Action::GerbMeasure => self.toggle_measure(),
             Action::GerbShowDCodes => self.gerbview.dcodes_open = !self.gerbview.dcodes_open,
             Action::GerbExportToPcbnew => self.open_export(),
+            Action::GerbLayerDrawParams => self.open_draw_params(),
             Action::GerbHighlightClear | Action::GerbHighlightNet | Action::GerbHighlightComponent | Action::GerbHighlightAttribute | Action::GerbHighlightDCode => self.highlight_from_selection(a),
             _ => {
                 self.display_control(a);
@@ -662,6 +668,15 @@ pub fn measure_across(s: &mut State) {
     s.run(Action::GerbMeasure);
     s.measure_click(V2::new(lo.x + (hi.x - lo.x) / 5, lo.y + (hi.y - lo.y) / 4));
     s.measure_click(V2::new(hi.x - (hi.x - lo.x) / 5, hi.y - (hi.y - lo.y) / 3));
+}
+
+pub fn draw_params_scene(s: &mut State) {
+    s.run(Action::GerbLayerDrawParams);
+    if let Some(params) = s.gerbview.draw_params.as_mut() {
+        params.set_for_scene("12.5", "-4", "15");
+    }
+    s.apply_draw_params();
+    s.run(Action::GerbLayerDrawParams);
 }
 
 pub fn pick_first_export_layer(s: &mut State) {

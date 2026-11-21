@@ -1276,7 +1276,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx);
-    let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_3d_scene_aim() | s.viewer3d.step_move(now);
+    let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
@@ -2217,6 +2217,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::View3d);
         s.viewer3d.presets_open = true;
     }),
+    ("3d-viewports", |s| {
+        turned_3d(s, &[]);
+        s.viewer3d.viewports_open = true;
+        s.viewer3d.scene_viewports = true;
+    }),
     ("3d-appearance-collapsed", |s| {
         s.run(Action::View3d);
         s.run(Action::V3dShowLayersManager);
@@ -2303,6 +2308,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gerber-collapsed", |s| s.ui.layers_open = false),
     ("gerber-measure", gerbview::measure_across),
     ("gerber-export", |s| s.run(Action::GerbExportToPcbnew)),
+    ("gerber-export-stored", gerbview::export::stored_choice_scene),
+    ("gerber-draw-params", gerbview::draw_params_scene),
     ("gerber-export-pick", |s| {
         s.run(Action::GerbExportToPcbnew);
         gerbview::pick_first_export_layer(s);

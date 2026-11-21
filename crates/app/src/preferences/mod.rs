@@ -141,7 +141,10 @@ impl Preferences {
                 page.rows
                     .iter()
                     .map(|row| match row {
-                        Row::Number { path, scale, .. } => TextEdit::new(shown(self.json(page.file, path).and_then(Value::as_f64).unwrap_or_default() * scale)),
+                        Row::Number { path, scale, .. } => {
+                            let value = self.json(page.file, path).and_then(Value::as_f64).unwrap_or_default() * scale;
+                            TextEdit::new(if *path == "appearance.hicontrast_dimming_factor" { format!("{value:.0}") } else { shown(value) })
+                        }
                         Row::Text(_, path) => TextEdit::new(self.json(page.file, path).and_then(Value::as_str).unwrap_or_default()),
                         _ => TextEdit::new(""),
                     })

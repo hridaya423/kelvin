@@ -100,6 +100,29 @@ fn migrate_footprint_theme(internals: &mut Value, directory: Option<&Path>) -> b
     true
 }
 
+const DEFAULT_VISIBLE_OBJECTS: [&str; 20] = [
+    "vias",
+    "footprint_text",
+    "footprint_anchors",
+    "ratsnest",
+    "grid",
+    "footprints_front",
+    "footprints_back",
+    "footprint_values",
+    "footprint_references",
+    "tracks",
+    "drc_errors",
+    "drawing_sheet",
+    "bitmaps",
+    "pads",
+    "zones",
+    "drc_warnings",
+    "locked_item_shadows",
+    "conflict_shadows",
+    "shapes",
+    "ly_points",
+];
+
 fn layer_presets_from_json(value: &Value) -> Value {
     let Some(list) = value.as_array().filter(|list| !list.is_empty()) else {
         return Value::Array(Vec::new());
@@ -107,16 +130,21 @@ fn layer_presets_from_json(value: &Value) -> Value {
     let presets = list.iter().filter(|preset| preset.get("name").is_some()).map(|preset| {
         let flip_board = preset.get("flipBoard").and_then(Value::as_bool).unwrap_or(false);
         let active_layer = preset.get("activeLayer").and_then(Value::as_i64).filter(|layer| (0..i64::from(PCB_LAYER_ID_COUNT)).contains(layer)).unwrap_or(i64::from(UNSELECTED_LAYER));
-        let mut entry = serde_json::json!({"name": preset["name"], "activeLayer": active_layer, "flipBoard": flip_board});
-        if let Some(layers) = preset.get("layers").and_then(Value::as_array) {
-            let layers: BTreeSet<i64> = layers.iter().filter_map(Value::as_i64).filter(|layer| (0..i64::from(PCB_LAYER_ID_COUNT)).contains(layer)).collect();
-            entry["layers"] = Value::from(layers.into_iter().collect::<Vec<_>>());
-        }
-        if let Some(render_layers) = preset.get("renderLayers").and_then(Value::as_array) {
-            let ids: BTreeSet<i32> = render_layers.iter().filter_map(Value::as_str).filter_map(render_layer_from_visibility_string).collect();
-            entry["renderLayers"] = ids.into_iter().filter_map(visibility_layer_from_render_layer).map(Value::from).collect();
-        }
-        entry
+        let layers: BTreeSet<i64> = match preset.get("layers").and_then(Value::as_array) {
+            Some(layers) => layers.iter().filter_map(Value::as_i64).filter(|layer| (0..i64::from(PCB_LAYER_ID_COUNT)).contains(layer)).collect(),
+            None => (0..i64::from(PCB_LAYER_ID_COUNT)).collect(),
+        };
+        let render_layers: BTreeSet<i32> = match preset.get("renderLayers").and_then(Value::as_array) {
+            Some(render_layers) => render_layers.iter().filter_map(Value::as_str).filter_map(render_layer_from_visibility_string).collect(),
+            None => DEFAULT_VISIBLE_OBJECTS.into_iter().filter_map(render_layer_from_visibility_string).collect(),
+        };
+        serde_json::json!({
+            "name": preset["name"],
+            "activeLayer": active_layer,
+            "flipBoard": flip_board,
+            "layers": layers.into_iter().collect::<Vec<_>>(),
+            "renderLayers": render_layers.into_iter().filter_map(visibility_layer_from_render_layer).collect::<Vec<_>>(),
+        })
     });
     Value::Array(presets.collect())
 }

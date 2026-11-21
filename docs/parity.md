@@ -13,9 +13,9 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1501 | 3219 | 83.6 % | 89.2 % | 82.7 % |
+| engine | 1502 | 3220 | 83.6 % | 89.2 % | 82.7 % |
 | app | 844 | 2060 | 48.3 % | 64.2 % | 45.7 % |
-| **both** | 2345 | 5279 | 69.8 % | 79.5 % | 69.4 % |
+| **both** | 2346 | 5280 | 69.8 % | 79.5 % | 69.4 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -26,7 +26,7 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 79.1 % | 85.1 % | 77.4 % |
 | Design rule checks | 186 | 275 | 89.1 % | 94.5 % | 88.7 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |
-| File formats, importers, exporters, plotters, netlists | 107 | 721 | 85.0 % | 91.1 % | 74.8 % |
+| File formats, importers, exporters, plotters, netlists | 108 | 722 | 84.9 % | 91.0 % | 74.1 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 100.0 % | 100.0 % | 100.0 % |
 | Dialogs and panels | 266 | 785 | 48.7 % | 64.8 % | 41.0 % |

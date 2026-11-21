@@ -244,6 +244,14 @@ const CASES: &[Case] = &[
         probe: FP_PROBE,
     },
     Case {
+        name: "fpedit-v5-layer-preset-name-only",
+        file: "fpedit",
+        text: r#"{ "meta": { "version": 5 }, "pcb_display": { "layer_presets": [ { "name": "Bare" }, { "nameless": true } ] } }"#,
+        extra_files: &[],
+        work_files: &[("probe.pretty/F.kicad_mod", FP_FILE)],
+        probe: FP_PROBE,
+    },
+    Case {
         name: "fpedit-v4-text-item-layers-named",
         file: "fpedit",
         text: r#"{ "meta": { "version": 4 }, "design_settings": { "default_footprint_text_items": [ ["REF**", true, 0], ["", true, 31] ] } }"#,

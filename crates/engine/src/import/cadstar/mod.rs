@@ -20,6 +20,8 @@ pub mod pcb_loader_footprints;
 pub mod pcb_loader_layout;
 pub mod pcb_loader_nets;
 pub mod pcb_parser;
+#[cfg(test)]
+mod pcb_tests;
 pub mod sch_io;
 pub mod sch_load;
 mod sch_load_graphics;

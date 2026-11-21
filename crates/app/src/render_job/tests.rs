@@ -75,7 +75,7 @@ fn a_number_out_of_range_is_clamped_and_text_that_is_no_number_keeps_the_dialog_
     s.render_job_open(s.manager.editor.as_ref().unwrap().jobset.jobs.len() - 1);
     form(&mut s).fields[ZOOM].replace_text("far");
     s.render_job_ok();
-    assert_eq!(s.render_job.as_ref().unwrap().error.as_deref(), Some("Zoom: A number is needed."));
+    assert_eq!(s.render_job.as_ref().unwrap().error.as_ref().map(|(at, message)| (*at, message.as_str())), Some((ZOOM, "A number is needed.")));
     assert_eq!(render(&s).zoom, 1.0);
 }
 

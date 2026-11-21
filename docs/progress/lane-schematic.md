@@ -116,6 +116,18 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 05:40, schematic Edit Text and Graphic Properties (scopes sch-edit, dialogs-sch), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `93fc1c06` (`dev` `b7856504` inside), debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,225 test results over all packages), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on `495da9d6` (ledger-only commit on the gated head). `cargo xtask parity 2026-11-21` ran after the ledger edits (8 cells in every row); I restored `docs/parity.md` afterwards.
+1. Engine: `schematic.edit_text_and_graphics` (`core/sch_global_edit.rs`) ports `dialog_global_edit_text_and_graphics.cpp` of the schematic editor. It has 13 scope switches, the five filters (field name, parent reference, parent symbol id, net through the connection graph, power or non-power symbol), a selection filter, and the set-to values (text size, color, alignment, orientation, italic, bold, font, visible, show field names, line width, style and color, fill color, junction size and color). Lengths arrive in nanometres and convert to 100-nm units.
+2. KiCad quirk kept: the orientation list of the dialog is Right, Up, Left, Down, and KiCad indexes the spin styles with it as Left, Up, Right, Bottom. So "Right" sets spin style Left. The port does the same.
+3. App: `dialogs/sch/edit_text_and_graphics.rs` is a declarative dialog of 35 controls (`Edit > Edit Text and Graphic Properties`, scene `sch-edit-text-graphics` judged by eye). Three-state fields are Leave, Yes, No choices.
+4. Tests: five engine tests (`core/sch_global_edit_tests.rs`) and `the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols_only` (pic_programmer: R* fields get 20,000 IU).
+5. Rule 24: `git grep` on `dev` showed only the board's `board.edit_text_and_graphics`; the schematic command was free.
+6. Ledger: both rows are `partial`; the notes name the remainder: no tests for sheet fields, sheet pins, sheet borders, the power filter and the field-name filter; the sheet-pin orientation is not applied; a screen that two sheets share uses the union of the filters; typed hex colors instead of a color picker; the net filter does not start from the highlighted net.
+7. Two warnings of `dev` origin stay as they are: unused `WELL_H` in `form_report.rs` and the `Mods` import in `tools/mod.rs`.
+Next: the heaviest open app row of my scopes, after a `git grep` on `dev` and the exact remainder in its note.
+
 ### 2026-11-21 05:10, Plot tabs: measurements, user signals, Fourier, signal menus, Format value (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate on head `bca913f4` (`dev` `b7856504` inside), debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,219 test results over all packages), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on `bca913f4`. `cargo xtask parity 2026-11-21` ran after the ledger edits (8 cells in every row); I restored `docs/parity.md` afterwards.
@@ -514,6 +526,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+05:40 (new slice): schematic Edit Text and Graphic Properties is built (engine command and dialog); tag `ok/schematic` is on `495da9d6` (gate 2,225 pass, 0 failed; sim-compare 31 equal). The orientation list quirk of KiCad is ported as it is. `dev` has no schematic command of this name (rule 24 checked).
 
 05:10 (verdict of round 56 received): GREEN noted. Tag `ok/schematic` is on `bca913f4` (gate 2,219 pass, 0 failed; sim-compare 31 equal). Rule 24 noted: my next row is `eeschema.InteractiveEdit.editTextAndGraphics` (schematic; `dev` has only the board's `board.edit_text_and_graphics`). Rule 16 noted: the simulator tests copy the demo project to the temp folder first, and my snapshots use a copy in `C:/kelvin-build/tmp-schematic/sk`; nothing starts on a path inside `D:/kelvin/ref`.
 

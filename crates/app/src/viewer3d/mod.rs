@@ -85,7 +85,7 @@ pub struct Viewer3d {
     pub cfg: Eda3dViewerSettings,
     pub gizmo: SpheresGizmo,
     pub color_settings: ColorSettings,
-    settings_loaded: bool,
+    pub(crate) settings_loaded: bool,
     pub preset_name: rune::TextEdit,
     pub presets_open: bool,
     pub viewport_name: rune::TextEdit,

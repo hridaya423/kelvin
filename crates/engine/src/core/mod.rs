@@ -59,6 +59,9 @@ mod pcb_swap_nets;
 mod pcb_expand;
 mod pcb_find;
 mod pcb_net_query;
+mod pcb_net_inspector;
+#[cfg(test)]
+mod pcb_net_inspector_tests;
 mod pcb_create;
 mod pcb_dimension;
 mod pcb_table_board;

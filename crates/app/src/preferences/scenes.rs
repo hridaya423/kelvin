@@ -1,5 +1,6 @@
 use rune::TextEdit;
 
+use super::pages::Maintenance;
 use crate::shell::State;
 
 fn page(s: &mut State, index: usize) {
@@ -105,4 +106,22 @@ pub fn dimming(s: &mut State) {
 
 pub fn simulator(s: &mut State) {
     page(s, 6);
+}
+
+pub fn packages(s: &mut State) {
+    page(s, 16);
+}
+
+pub fn maintenance(s: &mut State) {
+    page(s, 17);
+}
+
+pub fn maintenance_cleared(s: &mut State) {
+    page(s, 17);
+    s.preferences_maintain(Maintenance::ClearFileHistory);
+}
+
+pub fn maintenance_confirm(s: &mut State) {
+    page(s, 17);
+    s.preferences_maintain(Maintenance::ResetAll);
 }

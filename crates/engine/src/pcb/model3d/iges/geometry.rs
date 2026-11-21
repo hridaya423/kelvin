@@ -2,7 +2,7 @@
 // with truck in place of OpenCASCADE.
 
 use truck_meshalgo::prelude::*;
-use truck_stepio::r#in::alias::re_exports::{BSplineCurve, BSplineSurface, KnotVec, Line, NurbsCurve, NurbsSurface, Plane, PolylineCurve};
+use truck_stepio::r#in::alias::re_exports::{BSplineCurve, BSplineSurface, KnotVec, Line, NurbsCurve, NurbsSurface, Plane, PolylineCurve, Processor, RevolutedCurve};
 use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface};
 
 use super::records::{Entry, Iges};
@@ -197,8 +197,44 @@ impl Builder<'_> {
                 let moved = place(origin);
                 plane(moved, [moved[0] + normal[0], moved[1] + normal[1], moved[2] + normal[2]], reference)
             }
+            192 => self.cylinder(entry),
+            194 => self.cone(entry),
             _ => None,
         }
+    }
+
+    fn quadric_frame(&self, entry: &Entry, location: usize, axis: usize, reference: usize) -> Option<(Point3, Vector3, Vector3, Vector3)> {
+        let place = self.mover(entry);
+        let origin = place(self.location(entry.pointer(location))?);
+        let axis = self.direction(entry.pointer(axis))?;
+        let axis = unit(sub(place(axis), place([0.0; 3])))?;
+        let reference = (entry.pointer(reference) != 0).then(|| self.direction(entry.pointer(reference))).flatten().map(|d| sub(place(d), place([0.0; 3])));
+        let helper = if axis[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+        let x = reference.and_then(|r| unit(cross(cross(axis, r), axis))).or_else(|| unit(cross(axis, helper)))?;
+        let y = cross(axis, x);
+        let vector = |v: [f64; 3]| Vector3::new(v[0], v[1], v[2]);
+        Some((to_point(origin), vector(x), vector(y), vector(axis)))
+    }
+
+    fn cylinder(&self, entry: &Entry) -> Option<Surface> {
+        let (origin, x, _, z) = self.quadric_frame(entry, 0, 1, 3)?;
+        let radius = entry.real(2).filter(|radius| *radius > 1e-12)?;
+        let start = origin + x * radius;
+        let mut surface = Processor::new(RevolutedCurve::by_revolution(Line(start, start + z), origin, z));
+        surface.invert();
+        Some(Surface::ElementarySurface(Box::new(ElementarySurface::CylindricalSurface(surface))))
+    }
+
+    fn cone(&self, entry: &Entry) -> Option<Surface> {
+        let (origin, x, y, z) = self.quadric_frame(entry, 0, 1, 4)?;
+        let radius = entry.real(2).filter(|radius| *radius >= 0.0)?;
+        let angle = entry.real(3)?.to_radians();
+        let frame = Matrix4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), origin.to_homogeneous());
+        let start = Point3::new(radius, 0.0, 0.0);
+        let mut surface = Processor::new(RevolutedCurve::by_revolution(Line(start, start + Vector3::new(angle.tan(), 0.0, 1.0)), Point3::origin(), Vector3::unit_z()));
+        surface.transform_by(frame);
+        surface.invert();
+        Some(Surface::ElementarySurface(Box::new(ElementarySurface::ConicalSurface(surface))))
     }
 
     fn bspline_surface(&self, entry: &Entry) -> Option<Surface> {

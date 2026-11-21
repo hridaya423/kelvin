@@ -25,6 +25,7 @@ mod edit;
 mod filter;
 mod grid;
 mod highlight_net;
+mod local_ratsnest;
 mod meander;
 mod footprint_place;
 pub mod pad_tool;
@@ -104,6 +105,7 @@ pub enum Active {
     Probe,
     Tune,
     HighlightNets,
+    LocalRatsnest,
 }
 
 #[derive(Default)]
@@ -208,6 +210,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Probe) => probe::primary(s, d, false),
         Some(Active::Tune) => probe::primary(s, d, true),
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
+        Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
         None => select::primary(s, d, tx),
     }
 }
@@ -239,7 +242,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::PlaceFootprint(_)) => false,
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -264,6 +267,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::Pad(_)) => pad_tool::cancel(s),
         Some(Active::Draw(_)) => draw::cancel(s),
         Some(Active::Pick(_)) => pick::cancel(s),
+        Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
@@ -290,6 +294,9 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if pair_card::on_key(s, ev, tx) {
+        return true;
+    }
+    if super::layers_panel::presets::on_key(s, ev, tx) {
         return true;
     }
     if via_card::on_key(s, ev, tx) {
@@ -364,10 +371,19 @@ pub fn start_tune(s: &mut State) {
     probe::start(s, Active::Tune);
 }
 
+pub fn start_local_ratsnest(s: &mut State) {
+    local_ratsnest::start(s);
+}
+
+pub fn local_ratsnest_active(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::LocalRatsnest))
+}
+
 pub fn start_highlight_nets(s: &mut State) {
     highlight_net::start(s);
 }
 
+#[cfg(test)]
 pub fn highlighting_nets(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::HighlightNets))
 }
@@ -719,7 +735,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -736,6 +752,7 @@ pub fn layer(s: &State) -> Vec<El> {
         out.extend(size_card::view(s, card));
     }
     out.extend(pair_card::view(s));
+    out.extend(super::layers_panel::presets::view(s));
     out.extend(via_card::view(s));
     out.extend(via_net_card::view(s));
     out.extend(autoroute_card::view(s));
@@ -792,6 +809,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
+        Some(Active::LocalRatsnest) => return Some(format!("{} · click a pad or a footprint to toggle its ratsnest, click on nothing to restore all · Esc ends", s.keymap.binding(Action::LocalRatsnest).name)),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };
     let name = s.keymap.binding(action).name.clone();

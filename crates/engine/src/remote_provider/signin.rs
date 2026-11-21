@@ -21,23 +21,28 @@ pub struct PendingSignIn {
     server: LoopbackServer,
 }
 
-pub fn load_access_token(client: &RemoteProviderClient, tokens: &mut SecureTokenStore, provider_id: &str, provider: &RemoteProviderMetadata, now: i64) -> String {
-    let Some(stored) = tokens.load_tokens(provider_id, ACCOUNT) else { return String::new() };
+pub fn fresh_access_token(client: &RemoteProviderClient, stored: Option<OauthTokenSet>, provider: &RemoteProviderMetadata, now: i64) -> (String, Option<OauthTokenSet>) {
+    let Some(stored) = stored else { return (String::new(), None) };
     if stored.expires_at == 0 || stored.expires_at > now + EXPIRY_MARGIN_SECONDS {
-        return stored.access_token;
+        return (stored.access_token, None);
     }
     if stored.refresh_token.is_empty() {
-        return String::new();
+        return (String::new(), None);
     }
-    let Ok(oauth) = client.fetch_oauth_server_metadata(provider) else { return String::new() };
-    let Ok(mut refreshed) = client.refresh_access_token(&oauth, &provider.auth.client_id, &stored.refresh_token) else { return String::new() };
+    let Ok(oauth) = client.fetch_oauth_server_metadata(provider) else { return (String::new(), None) };
+    let Ok(mut refreshed) = client.refresh_access_token(&oauth, &provider.auth.client_id, &stored.refresh_token) else { return (String::new(), None) };
     if refreshed.refresh_token.is_empty() {
         refreshed.refresh_token = stored.refresh_token;
     }
-    if !tokens.store_tokens(provider_id, ACCOUNT, &refreshed) {
-        return String::new();
+    (refreshed.access_token.clone(), Some(refreshed))
+}
+
+pub fn load_access_token(client: &RemoteProviderClient, tokens: &mut SecureTokenStore, provider_id: &str, provider: &RemoteProviderMetadata, now: i64) -> String {
+    let (access_token, refreshed) = fresh_access_token(client, tokens.load_tokens(provider_id, ACCOUNT), provider, now);
+    match refreshed {
+        Some(refreshed) if !tokens.store_tokens(provider_id, ACCOUNT, &refreshed) => String::new(),
+        _ => access_token,
     }
-    refreshed.access_token
 }
 
 pub fn start_interactive_login(client: &RemoteProviderClient, provider: &RemoteProviderMetadata) -> Result<Option<PendingSignIn>, String> {

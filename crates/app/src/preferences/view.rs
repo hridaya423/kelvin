@@ -4,7 +4,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use rune::{Color, Cursor, El, Key, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, TextInput};
 
-use super::pages::{PAGES, Row};
+use super::pages::{Maintenance, PAGES, Row};
 use super::{Preferences, TITLE, edit_of, filter_of};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
@@ -105,6 +105,20 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::Number { label, unit, .. } => labelled(c, label, field(p, at, unit, FIELD_W, c)),
         Row::Text(label, _) => labelled(c, label, field(p, at, "", TEXT_W, c)),
         Row::Preset(label, _) => row().px(space::ROW_PAD).py(2.0).child(chip(format!("preferences-preset-{page}-{index}"), (*label).to_owned(), false, c).on_press(move |s: &mut State| s.preferences_preset(page, index))),
+        Row::Button(label, kind) => {
+            let kind = *kind;
+            let asking = kind == Maintenance::ResetAll && p.confirm_reset;
+            let button = chip(format!("preferences-maintain-{page}-{index}"), (*label).to_owned(), asking, c).on_press(move |s: &mut State| s.preferences_maintain(kind));
+            let confirm = asking.then(|| {
+                row().gap(8.0)
+                    .items_center()
+                    .flex_wrap()
+                    .child(text("Every setting of every program returns to its default. The Open Recent history stays.").font(ty::LABEL).color(c.error).wrap().min_w(0.0))
+                    .child(chip("preferences-reset-confirm".to_owned(), "Reset all settings".to_owned(), false, c).on_press(|s: &mut State| s.preferences_reset_all()))
+                    .child(chip("preferences-reset-cancel".to_owned(), "Keep my settings".to_owned(), false, c).on_press(|s: &mut State| s.preferences_cancel_reset()))
+            });
+            col().gap(6.0).items_start().px(space::ROW_PAD).py(2.0).child(button).children(confirm)
+        }
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
             let swatch = color::swatch(&current, 24.0, c)
@@ -173,12 +187,14 @@ fn footer(p: &Preferences, c: &Colors) -> El {
             .child(text(p.invalid_message()).font(ty::LABEL).color(c.error).truncate().min_w(0.0))
             .on_press_tx(|s: &mut State, tx| s.preferences_show_invalid(tx))
     });
+    let notice = p.notice.filter(|_| p.invalid.is_empty()).map(|message| row().key("preferences-notice").min_w(0.0).shrink().role("status").label(message).child(text(message).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0)));
     row().h(FOOTER_H)
         .px(16.0)
         .gap(12.0)
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .children(note)
+        .children(notice)
         .child(spacer())
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_preferences()).build(&p.kit).key("preferences-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).disabled(!p.invalid.is_empty()).on_press(|s: &mut State| s.preferences_ok()).build(&p.kit).key("preferences-ok"))

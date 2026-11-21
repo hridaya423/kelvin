@@ -1,5 +1,5 @@
-// Port of KiCad 10.0.8 eeschema/dialogs/dialog_remote_symbol_config.cpp (the provider list, Add / Update, Remove, Refresh Metadata, Sign Out, destination, prefix, library table choice, Reset to Defaults, OK) and the Sign Out of eeschema/widgets/panel_remote_symbol.cpp.
-// Forced by Rune: the toggle `eeschema.RemoteSymbols.showPanel` opens this form because Rune has no web view for the provider page of the panel.
+// Port of KiCad 10.0.8 eeschema/dialogs/dialog_remote_symbol_config.cpp (the provider list, Add / Update, Remove, Refresh Metadata, Sign Out, destination, prefix, library table choice, Reset to Defaults, OK) and the sign-in and Sign Out of eeschema/widgets/panel_remote_symbol.cpp.
+// Forced by Rune: the toggle `eeschema.RemoteSymbols.showPanel` opens this form until the web view of the provider page exists (ledger row `Remote symbol panel`).
 
 mod view;
 
@@ -10,25 +10,33 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use kelvin_engine::oauth::token_store::{MemorySecretBackend, SecureTokenStore};
+use kelvin_engine::oauth::loopback::TIMEOUT;
+use kelvin_engine::oauth::token_store::{MemorySecretBackend, OauthTokenSet, SecureTokenStore};
 use kelvin_engine::remote_provider::client::RemoteProviderClient;
 use kelvin_engine::remote_provider::settings::{RemoteProviderEntry, RemoteProviderSettings};
+use kelvin_engine::remote_provider::signin::{revoke_stored_tokens, start_interactive_login, store_signed_in};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use rune::{FileDialogOptions, TextEdit, Tx};
 use rune_kit::Kit;
 
 use crate::dialogs::{save_app_settings, session_only};
+use crate::project_manager::files::open_in_system;
 use crate::shell::State;
 use crate::theme::kit;
 
 pub use view::view;
 
 pub const TITLE: &str = "Remote symbols";
-const ACCOUNT: &str = "default";
+pub use kelvin_engine::remote_provider::signin::ACCOUNT;
 
-pub struct Refreshed {
+pub enum Work {
+    Refreshed(Result<String, String>),
+    SignedIn(Result<OauthTokenSet, String>),
+}
+
+pub struct Finished {
     pub provider_id: String,
-    pub result: Result<String, String>,
+    pub work: Work,
 }
 
 pub struct RemoteSymbols {
@@ -44,9 +52,12 @@ pub struct RemoteSymbols {
     pub destination_error: Option<String>,
     pub prefix_error: Option<String>,
     pub refreshing: bool,
+    pub signing_in: bool,
     pub project_dir: Option<PathBuf>,
-    pub inbox: Option<Receiver<Refreshed>>,
+    pub inbox: Option<Receiver<Finished>>,
     pub tokens: SecureTokenStore,
+    pub client: fn() -> RemoteProviderClient,
+    pub browser: fn(&str) -> bool,
     pub kit: Kit,
 }
 
@@ -87,7 +98,7 @@ pub fn signed_in(entry: &RemoteProviderEntry) -> bool {
 
 pub fn status_of(entry: &RemoteProviderEntry) -> String {
     match entry.last_auth_status.as_str() {
-        "signed_in" if entry.last_account_label.is_empty() => "Signed in".to_owned(),
+        "signed_in" if entry.last_account_label.is_empty() || entry.last_account_label == ACCOUNT => "Signed in".to_owned(),
         "signed_in" => format!("Signed in as {}", entry.last_account_label),
         "signed_out" | "" => "Not signed in".to_owned(),
         "expired" => "Session expired".to_owned(),
@@ -101,7 +112,23 @@ pub fn status_of(entry: &RemoteProviderEntry) -> String {
     }
 }
 
+fn open_in_browser(url: &str) -> bool {
+    !rune::is_headless() && open_in_system(url.as_ref())
+}
+
+fn work(run: impl FnOnce() + Send + 'static) {
+    if session_only() {
+        run();
+    } else {
+        std::thread::Builder::new().name("kelvin-remote-provider".into()).spawn(run).expect("a thread starts");
+    }
+}
+
 impl RemoteSymbols {
+    pub fn busy(&self) -> bool {
+        self.refreshing || self.signing_in
+    }
+
     pub fn prefix_hint(&self) -> String {
         let prefix = &self.prefix.text;
         if prefix.is_empty() {
@@ -159,9 +186,12 @@ impl State {
             destination_error: None,
             prefix_error: None,
             refreshing: false,
+            signing_in: false,
             project_dir,
             inbox: None,
             tokens,
+            client: RemoteProviderClient::default,
+            browser: open_in_browser,
             kit: kit(&self.theme.c),
         };
         dialog.apply(settings_of(&self.ui.eeschema));
@@ -228,22 +258,44 @@ impl State {
     pub fn remote_symbols_refresh(&mut self) {
         let dialog = panel(self);
         let Some(provider) = dialog.selected_entry().cloned() else { return };
-        if dialog.refreshing {
+        if dialog.busy() {
             return;
         }
         dialog.refreshing = true;
         dialog.row_notice = None;
         let (tx, rx) = channel();
         dialog.inbox = Some(rx);
-        let run = move || {
-            let result = RemoteProviderClient::default().discover_provider(&provider.metadata_url).map(|metadata| metadata.provider_name).map_err(|error| error.message);
-            let _ = tx.send(Refreshed { provider_id: provider.provider_id, result });
-        };
-        if session_only() {
-            run();
-        } else {
-            std::thread::Builder::new().name("kelvin-remote-provider".into()).spawn(run).expect("a thread starts");
+        let client = dialog.client;
+        work(move || {
+            let result = client().discover_provider(&provider.metadata_url).map(|metadata| metadata.provider_name).map_err(|error| error.message);
+            let _ = tx.send(Finished { provider_id: provider.provider_id, work: Work::Refreshed(result) });
+        });
+        self.remote_symbols_drain();
+    }
+
+    pub fn remote_symbols_sign_in(&mut self) {
+        let dialog = panel(self);
+        let Some(provider) = dialog.selected_entry().cloned() else { return };
+        if dialog.busy() {
+            return;
         }
+        dialog.signing_in = true;
+        dialog.row_notice = Some(("Finish signing in in your browser. The sign-in stops after 2 minutes.".to_owned(), false));
+        let (tx, rx) = channel();
+        dialog.inbox = Some(rx);
+        let (client, browser) = (dialog.client, dialog.browser);
+        work(move || {
+            let client = client();
+            let signed_in = (|| {
+                let metadata = client.discover_provider(&provider.metadata_url).map_err(|error| error.message)?;
+                let pending = start_interactive_login(&client, &metadata)?.ok_or_else(|| "This provider does not need a sign-in.".to_owned())?;
+                if !browser(&pending.authorization_url()) {
+                    return Err("Unable to open the system browser for sign-in.".to_owned());
+                }
+                pending.wait_for_tokens(&client, TIMEOUT)
+            })();
+            let _ = tx.send(Finished { provider_id: provider.provider_id, work: Work::SignedIn(signed_in) });
+        });
         self.remote_symbols_drain();
     }
 
@@ -251,11 +303,25 @@ impl State {
         let dialog = panel(self);
         let Some(at) = dialog.selected.filter(|at| *at < dialog.settings.providers.len()) else { return };
         let id = dialog.settings.providers[at].provider_id.clone();
-        dialog.tokens.delete_tokens(&id, ACCOUNT);
+        let stored = dialog.tokens.load_tokens(&id, ACCOUNT);
+        if !dialog.tokens.delete_tokens(&id, ACCOUNT) {
+            dialog.row_notice = Some(("Failed to delete stored remote provider tokens.".to_owned(), true));
+            return;
+        }
         let provider = &mut dialog.settings.providers[at];
         provider.last_account_label.clear();
         provider.last_auth_status = "signed_out".to_owned();
+        let address = provider.metadata_url.clone();
         dialog.row_notice = None;
+        if let Some(stored) = stored {
+            let client = dialog.client;
+            work(move || {
+                let client = client();
+                if let Ok(metadata) = client.discover_provider(&address) {
+                    revoke_stored_tokens(&client, &metadata, &stored);
+                }
+            });
+        }
     }
 
     pub fn remote_symbols_reset(&mut self) {
@@ -320,34 +386,40 @@ impl State {
     pub fn remote_symbols_drain(&mut self) -> bool {
         let Some(dialog) = self.remote_symbols.as_mut() else { return false };
         let Some(inbox) = dialog.inbox.as_ref() else { return false };
-        match inbox.try_recv() {
-            Err(TryRecvError::Empty) => false,
-            Err(TryRecvError::Disconnected) => {
-                dialog.inbox = None;
-                dialog.refreshing = false;
-                true
+        let finished = match inbox.try_recv() {
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => None,
+            Ok(finished) => Some(finished),
+        };
+        dialog.inbox = None;
+        dialog.refreshing = false;
+        dialog.signing_in = false;
+        let Some(Finished { provider_id, work }) = finished else { return true };
+        let Some(at) = dialog.settings.providers.iter().position(|entry| entry.provider_id == provider_id) else { return true };
+        let notice = match work {
+            Work::Refreshed(Ok(name)) => {
+                let entry = &mut dialog.settings.providers[at];
+                if entry.display_name_override.is_empty() {
+                    entry.display_name_override = name;
+                }
+                if dialog.selected == Some(at) {
+                    dialog.edit_selected();
+                }
+                ("Details refreshed from the provider.".to_owned(), false)
             }
-            Ok(Refreshed { provider_id, result }) => {
-                dialog.inbox = None;
-                dialog.refreshing = false;
-                let at = dialog.settings.providers.iter().position(|entry| entry.provider_id == provider_id);
-                dialog.row_notice = Some(match (result, at) {
-                    (Ok(name), Some(at)) => {
-                        let entry = &mut dialog.settings.providers[at];
-                        if entry.display_name_override.is_empty() {
-                            entry.display_name_override = name;
-                        }
-                        if dialog.selected == Some(at) {
-                            dialog.edit_selected();
-                        }
-                        ("Details refreshed from the provider.".to_owned(), false)
-                    }
-                    (Ok(_), None) => return true,
-                    (Err(message), _) => (message, true),
-                });
-                true
-            }
-        }
+            Work::SignedIn(Ok(tokens)) => match store_signed_in(&mut dialog.tokens, &provider_id, tokens) {
+                Ok(()) => {
+                    let entry = &mut dialog.settings.providers[at];
+                    entry.last_account_label = ACCOUNT.to_owned();
+                    entry.last_auth_status = "signed_in".to_owned();
+                    ("Signed in.".to_owned(), false)
+                }
+                Err(message) => (message, true),
+            },
+            Work::Refreshed(Err(message)) | Work::SignedIn(Err(message)) => (message, true),
+        };
+        dialog.row_notice = Some(notice);
+        true
     }
 }
 

@@ -11,8 +11,10 @@ use super::client::{HttpMethod, HttpResponse, RemoteProviderClient};
 use super::metadata::{AuthType, RemoteProviderMetadata};
 use super::models::{ErrorKind, OauthServerMetadata, PartManifest, SigninState};
 use super::settings::{RemoteProviderEntry, RemoteProviderSettings};
+use super::signin::{ACCOUNT, load_access_token, revoke_stored_tokens, start_interactive_login, store_signed_in};
 use super::utils::{is_loopback_host, normalized_url_origin, url_encode, validate_remote_url_security};
 use crate::oauth::session::OauthSession;
+use crate::oauth::token_store::{MemorySecretBackend, OauthTokenSet, SecureTokenStore};
 
 fn schema(name: &str) -> PathBuf {
     crate::project::env_vars::stock_data_dir().expect("KICAD_CLI is set").join("schemas").join(name)
@@ -407,4 +409,112 @@ fn the_default_handler_talks_http_to_a_local_server_with_headers_a_form_body_and
     assert!(routes.lock().unwrap().last().unwrap().0.starts_with("GET /oauth/token "));
     let down = RemoteProviderClient::default().discover_provider("http://127.0.0.1:1").unwrap_err();
     assert_eq!(down.kind, ErrorKind::Network);
+}
+
+fn oauth_server_json() -> String {
+    json!({
+        "issuer": "https://provider.example.test",
+        "authorization_endpoint": "https://provider.example.test/oauth/authorize",
+        "token_endpoint": "https://provider.example.test/oauth/token",
+        "revocation_endpoint": "https://provider.example.test/oauth/revoke",
+    })
+    .to_string()
+}
+
+fn answers(url: &str) -> (u16, String) {
+    if url.ends_with("/oauth/token") {
+        (200, json!({ "access_token": "access-new", "token_type": "Bearer", "scope": "openid parts.read", "expires_in": 3600 }).to_string())
+    } else if url.ends_with("/oauth/revoke") {
+        (200, String::new())
+    } else {
+        (200, oauth_server_json())
+    }
+}
+
+fn token_store() -> SecureTokenStore {
+    SecureTokenStore::new(Box::new(MemorySecretBackend::default()))
+}
+
+fn held(access: &str, refresh: &str, expires_at: i64) -> OauthTokenSet {
+    OauthTokenSet { access_token: access.into(), refresh_token: refresh.into(), id_token: String::new(), token_type: "Bearer".into(), scope: "openid parts.read".into(), expires_at }
+}
+
+fn call_back(authorization_url: &str, code: &str, state: Option<&str>) {
+    let port: u16 = authorization_url.split("127.0.0.1%3A").nth(1).unwrap().split("%2F").next().unwrap().parse().unwrap();
+    let state = state.map_or_else(|| authorization_url.split("&state=").nth(1).unwrap().split('&').next().unwrap().to_owned(), str::to_owned);
+    let request = format!("GET /oauth/callback?code={code}&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    std::thread::spawn(move || {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut reply = String::new();
+        let _ = stream.read_to_string(&mut reply);
+    });
+}
+
+#[test]
+fn an_access_token_that_ends_within_a_minute_is_refreshed_and_keeps_its_refresh_token() {
+    let metadata = provider("oauth2");
+    let (client, seen) = scripted(answers);
+    let mut tokens = token_store();
+    let now = 1_000_000;
+    assert_eq!(load_access_token(&client, &mut tokens, "p", &metadata, now), "", "nothing is stored");
+    tokens.store_tokens("p", ACCOUNT, &held("never-ends", "r", 0));
+    assert_eq!(load_access_token(&client, &mut tokens, "p", &metadata, now), "never-ends");
+    tokens.store_tokens("p", ACCOUNT, &held("fresh", "r", now + 61));
+    assert_eq!(load_access_token(&client, &mut tokens, "p", &metadata, now), "fresh");
+    assert!(seen.borrow().is_empty(), "a token that is still good asks no server");
+    tokens.store_tokens("p", ACCOUNT, &held("old", "", now + 60));
+    assert_eq!(load_access_token(&client, &mut tokens, "p", &metadata, now), "", "an ended token without a refresh token is no token");
+    tokens.store_tokens("p", ACCOUNT, &held("old", "refresh-1", now + 59));
+    assert_eq!(load_access_token(&client, &mut tokens, "p", &metadata, now), "access-new");
+    let stored = tokens.load_tokens("p", ACCOUNT).unwrap();
+    assert_eq!((stored.access_token.as_str(), stored.refresh_token.as_str()), ("access-new", "refresh-1"));
+    assert_eq!(seen.borrow().last().unwrap().2, "grant_type=refresh_token&refresh_token=refresh-1&client_id=kicad-desktop");
+    let (failing, _) = scripted(|url| if url.ends_with("/oauth/token") { (500, String::new()) } else { (200, oauth_server_json()) });
+    tokens.store_tokens("p", ACCOUNT, &held("old", "refresh-1", now - 5));
+    assert_eq!(load_access_token(&failing, &mut tokens, "p", &metadata, now), "");
+    assert_eq!(tokens.load_tokens("p", ACCOUNT).unwrap().access_token, "old", "a refresh that fails keeps the stored tokens");
+}
+
+#[test]
+fn the_interactive_sign_in_waits_for_the_browser_callback_and_exchanges_the_code() {
+    let metadata = provider("oauth2");
+    let (client, seen) = scripted(answers);
+    assert!(start_interactive_login(&client, &provider("none")).unwrap().is_none());
+    assert!(seen.borrow().is_empty(), "a provider without sign-in asks no server");
+    let pending = start_interactive_login(&client, &metadata).unwrap().unwrap();
+    let url = pending.authorization_url();
+    assert!(url.starts_with("https://provider.example.test/oauth/authorize?response_type=code&client_id=kicad-desktop&redirect_uri=http%3A%2F%2F127.0.0.1%3A"), "{url}");
+    assert!(url.contains("%2Foauth%2Fcallback&scope=openid%20parts.read&state=") && url.contains("&code_challenge_method=S256&code_challenge="), "{url}");
+    call_back(&url, "code-1", None);
+    let signed_in = pending.wait_for_tokens(&client, std::time::Duration::from_secs(20)).unwrap();
+    assert_eq!((signed_in.access_token.as_str(), signed_in.refresh_token.as_str()), ("access-new", ""));
+    let body = seen.borrow().last().unwrap().2.clone();
+    assert!(body.starts_with("grant_type=authorization_code&code=code-1&client_id=kicad-desktop&redirect_uri=http%3A%2F%2F127.0.0.1%3A") && body.contains("&code_verifier="), "{body}");
+    let mut tokens = token_store();
+    tokens.store_tokens("p", ACCOUNT, &held("old", "refresh-kept", 1));
+    store_signed_in(&mut tokens, "p", signed_in).unwrap();
+    let stored = tokens.load_tokens("p", ACCOUNT).unwrap();
+    assert_eq!((stored.access_token.as_str(), stored.refresh_token.as_str()), ("access-new", "refresh-kept"), "a sign-in without a refresh token keeps the earlier one");
+
+    let pending = start_interactive_login(&client, &metadata).unwrap().unwrap();
+    call_back(&pending.authorization_url(), "code-2", Some("wrong"));
+    assert_eq!(pending.wait_for_tokens(&client, std::time::Duration::from_secs(20)).unwrap_err(), "Remote provider sign-in was cancelled or failed.");
+
+    let (refusing, _) = scripted(|url| if url.ends_with("/oauth/token") { (400, String::new()) } else { (200, oauth_server_json()) });
+    let pending = start_interactive_login(&refusing, &metadata).unwrap().unwrap();
+    call_back(&pending.authorization_url(), "code-3", None);
+    assert_eq!(pending.wait_for_tokens(&refusing, std::time::Duration::from_secs(20)).unwrap_err(), "Remote provider request failed with HTTP 400.");
+}
+
+#[test]
+fn signing_out_revokes_the_refresh_token_and_otherwise_the_access_token() {
+    let metadata = provider("oauth2");
+    let (client, seen) = scripted(answers);
+    revoke_stored_tokens(&client, &metadata, &held("access-1", "refresh-1", 0));
+    revoke_stored_tokens(&client, &metadata, &held("access-2", "", 0));
+    let revoked: Vec<String> = seen.borrow().iter().filter(|(method, url, _)| *method == HttpMethod::Post && url.ends_with("/oauth/revoke")).map(|(_, _, body)| body.clone()).collect();
+    assert_eq!(revoked, ["token=refresh-1&client_id=kicad-desktop", "token=access-2&client_id=kicad-desktop"]);
+    let (down, _) = scripted(|_| (500, String::new()));
+    revoke_stored_tokens(&down, &metadata, &held("a", "r", 0));
 }

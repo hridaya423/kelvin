@@ -175,7 +175,7 @@ pub struct Ui {
     pub grids: [Vec<i64>; 2],
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
-    pub eeschema: EeschemaSettings,
+    pub eeschema: Box<EeschemaSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub annotate_auto: bool,
 }
@@ -263,7 +263,7 @@ pub fn init() -> State {
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
-    s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
+    s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
@@ -335,7 +335,7 @@ impl State {
                 grids: [grids("pcbnew"), grids("eeschema")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
-                eeschema: EeschemaSettings::default(),
+                eeschema: Box::default(),
                 symbol_editor: Box::default(),
                 annotate_auto: true,
             },
@@ -460,7 +460,7 @@ impl State {
             palette: self.ui.layer_colors.board(),
             theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
-            eeschema: self.ui.eeschema.clone(),
+            eeschema: (*self.ui.eeschema).clone(),
         }
     }
 
@@ -823,7 +823,10 @@ impl State {
             return;
         }
         match a {
-            Action::Find if self.ui.view == View::Board && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some()) => {
+            Action::Find
+                if (self.ui.view == View::Schematic && self.sheets.is_some())
+                    || (self.ui.view == View::Board && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some())) =>
+            {
                 find_bar::open(self);
             }
             Action::Palette | Action::Find => {
@@ -1678,6 +1681,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             }
             (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(s);
         }
+    }),
+    ("find-schematic", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("BAT43");
+            bar.more = true;
+        }
+        find_bar::search(s, true);
     }),
     ("get-footprint", |s| {
         s.set_view(View::Board);

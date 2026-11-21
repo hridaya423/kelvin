@@ -6,6 +6,14 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 49 verdict
+
+- Merged `dev` 73e2e52e (one conflict in `DIALOGS`: kept `IMPORT_NETLIST`, no `FIND`).
+- `State` size, measured after the merge: 27,920 bytes (limit 28,864 of `shell::stack_tests`). I put `Ui::eeschema` in a box too (`Box<EeschemaSettings>`): 26,400 bytes, margin 2,464. The next large inline member goes in a box before the margin is under 1,000.
+- Schematic Find: Ctrl+F on a schematic opens the Find bar of the board (`shell/find_bar.rs`, one container for both). Options under More: Hidden fields, Pin names and numbers, Current sheet only; Aa, Word and `*?` in the bar. The bar reads and writes the Find settings of Preferences (`ui.eeschema`), so F3 and the Find and Replace dialog (Ctrl+Alt+F) use its text. The count `i of n` is the place of the hit in the engine's match list. Test `the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_sheet_in_view`; scene `find-schematic`, snapshot `D:/kelvin/snaps/r48/find-schematic.png` (bar, D2 selected on the sheet and in the inspector). Open: the Replace row in the bar (Find and Replace stays a dialog), a zoom to the hit when the sheet is shown very small.
+
+- Gates on the merged head: `cargo te` 1,752 passed (3 ignored); `cargo test -p kelvin-app` 256 passed; `cargo ti` all passed; `cargo xtask comments` 0.
+
 ### 2026-11-21 round 48 verdict
 
 - Merged `dev` 50c6f507 (one conflict in `DIALOGS`: dev still had `FIND`; the list has `IMPORT_NETLIST` and no `FIND`, 33 entries).

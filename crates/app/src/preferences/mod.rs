@@ -314,7 +314,7 @@ impl State {
             self.apply_viewer3d_options(&preferences.viewer3d, &preferences.changed_viewer3d);
         }
         if preferences.touched[File::Eeschema as usize] {
-            self.ui.eeschema = preferences.eeschema.values.clone();
+            self.ui.eeschema = Box::new(preferences.eeschema.values.clone());
         }
         if preferences.touched[File::SymbolEditor as usize] {
             *self.ui.symbol_editor = preferences.symbol_editor.values.clone();

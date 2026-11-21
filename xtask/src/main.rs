@@ -230,17 +230,25 @@ fn corpus(extensions: &[&str]) -> Vec<PathBuf> {
 }
 
 fn execute_in_reference(argv: &[String]) -> thread::Result<kelvin_cli::cli::Outcome> {
-    let created: Vec<PathBuf> = argv
+    static COPIES: AtomicUsize = AtomicUsize::new(0);
+    let scratch = env::temp_dir().join(format!("kelvin-reference-{}-{}", std::process::id(), COPIES.fetch_add(1, Ordering::Relaxed)));
+    let mut copied = false;
+    let argv: Vec<String> = argv
         .iter()
-        .map(Path::new)
-        .filter(|path| path.extension().is_some_and(|extension| extension == "kicad_sch" || extension == "kicad_pcb"))
-        .map(|design| design.with_extension("kicad_prl"))
-        .filter(|local_settings| !local_settings.exists())
+        .map(|word| {
+            let design = Path::new(word);
+            let is_design = design.extension().is_some_and(|extension| extension == "kicad_sch" || extension == "kicad_pcb");
+            match (is_design, design.parent(), design.file_name()) {
+                (true, Some(project), Some(name)) if !copied && cli_jobs::copy_tree(project, &scratch).is_ok() => {
+                    copied = true;
+                    scratch.join(name).to_string_lossy().into_owned()
+                }
+                _ => word.clone(),
+            }
+        })
         .collect();
-    let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(argv));
-    for local_settings in created {
-        let _ = fs::remove_file(local_settings);
-    }
+    let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv));
+    let _ = fs::remove_dir_all(&scratch);
     outcome
 }
 

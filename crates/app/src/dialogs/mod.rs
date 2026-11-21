@@ -134,11 +134,23 @@ pub fn title_key(form: &Form) -> String {
 }
 
 pub fn open(s: &mut State, dialog: &'static Dialog) {
-    let Some(mut form) = Form::of_dialog(s, dialog) else { return };
+    let Some(form) = Form::of_dialog(s, dialog) else { return };
     if dialog.selection && form.ids.is_empty() {
         s.toast(dialog.title, "Select the items first.", false);
         return;
     }
+    show(s, dialog, form);
+}
+
+pub fn open_new(s: &mut State, dialog: &'static Dialog, creating: crate::shell::palette::form::Creating) {
+    let Some(mut form) = Form::of_dialog(s, dialog) else { return };
+    form.ids.clear();
+    form.name = creating.command;
+    form.creating = Some(Box::new(creating));
+    show(s, dialog, form);
+}
+
+fn show(s: &mut State, dialog: &'static Dialog, mut form: Form) {
     (dialog.changed)(&mut form, "");
     let key = (dialog.key)(&form);
     if let Some(saved) = memory(s).get(&key) {

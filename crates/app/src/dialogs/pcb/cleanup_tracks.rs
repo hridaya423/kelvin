@@ -27,7 +27,7 @@ static CONTROLS: [Control; 10] = [
 static BUTTONS: [Button; 1] = [Button { label: "Preview changes", press: preview }];
 
 pub static CLEANUP_TRACKS_AND_VIAS: Dialog = Dialog {
-    report: "Changes to apply:",
+    report: "Changes to apply",
     idle: "Preview changes lists what Update PCB would do. Update PCB makes the changes. Locked items stay.",
     title: "Cleanup Tracks and Vias",
     command: "board.cleanup_tracks_and_vias",

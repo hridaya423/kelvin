@@ -222,7 +222,7 @@ fn find_from(text: &[char], pattern: &[char], from: usize) -> Option<usize> {
     (from..=text.len() - pattern.len()).find(|&at| text[at..at + pattern.len()] == *pattern)
 }
 
-fn wildcard_matches(text: &[char], pattern: &[char]) -> bool {
+pub(super) fn wildcard_matches(text: &[char], pattern: &[char]) -> bool {
     let (mut t, mut p) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
     while t < text.len() {

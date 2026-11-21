@@ -8,7 +8,9 @@ mod block;
 mod board;
 mod clarify;
 mod courtyard;
-pub use courtyard::{conflicting_pair, scene as courtyard_scene};
+pub use courtyard::scene as courtyard_scene;
+#[cfg(test)]
+pub use courtyard::conflicting_pair;
 mod draw;
 mod draw_dimension;
 mod draw_marks;

@@ -190,7 +190,7 @@ fn pin_text_boxes(pin: &Pin, lib: &LibSymbol, font: &Font) -> Vec<Box2I> {
     boxes
 }
 
-fn pin_bbox(pin: &Pin, texts: Option<(&LibSymbol, &Font)>) -> Box2I {
+pub(crate) fn pin_bbox(pin: &Pin, texts: Option<(&LibSymbol, &Font)>) -> Box2I {
     let deco_size = pin.number_text_size / 2;
     let int_deco_size = if pin.name_text_size != 0 { pin.name_text_size / 2 } else { pin.number_text_size / 2 };
     let invert = || Box2I::by_center(V2::new(-deco_size, 0), V2L::new(2 * deco_size as i64, 2 * deco_size as i64));

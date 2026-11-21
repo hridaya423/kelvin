@@ -7,9 +7,12 @@ mod view;
 
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::bitmap2component::image::{DEFAULT_DPI, FOOTPRINT_LAYERS, ImageSize, SizeUnit, SourceImage, export_to_buffer, format_output_size};
+use kelvin_engine::bitmap2component::image::{FOOTPRINT_LAYERS, ImageSize, SizeUnit, SourceImage, export_to_buffer, format_output_size, stated_density};
 use kelvin_engine::bitmap2component::potrace::Bitmap;
 use kelvin_engine::bitmap2component::OutputFormat;
+use kelvin_engine::project::history::add_file_to_history;
+use kelvin_engine::settings::common_settings::new_common_settings;
+use kelvin_engine::settings::bitmap2cmp_settings::{Bitmap2cmpSettings, new_bitmap2cmp_settings};
 use rune::{FileDialogOptions, Pixels, TextEdit, Tx};
 use rune_kit::Kit;
 
@@ -109,6 +112,42 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    pub fn from_config(config: &Bitmap2cmpSettings) -> Settings {
+        let mut settings = Settings::default();
+        if let Some((_, unit)) = usize::try_from(config.units).ok().and_then(|at| UNITS.get(at)) {
+            settings.unit = *unit;
+        }
+        settings.threshold = config.threshold.clamp(0, 100);
+        settings.negative = config.negative;
+        settings.format = match config.last_format {
+            0 | 1 => Format::Symbol,
+            3 => Format::PostScript,
+            4 => Format::DrawingSheet,
+            _ => Format::Footprint,
+        };
+        if let Ok(layer) = usize::try_from(config.last_layer) {
+            if layer < FOOTPRINT_LAYERS.len() {
+                settings.layer = layer;
+            }
+        }
+        settings
+    }
+
+    pub fn write_to(&self, config: &mut Bitmap2cmpSettings) {
+        config.threshold = self.threshold;
+        config.negative = self.negative;
+        config.last_format = match self.format {
+            Format::Symbol => 0,
+            Format::Footprint => 2,
+            Format::PostScript => 3,
+            Format::DrawingSheet => 4,
+        };
+        config.last_layer = self.layer as i32;
+        config.units = UNITS.iter().position(|(_, unit)| *unit == self.unit).unwrap_or(0) as i32;
+    }
+}
+
 pub struct Loaded {
     pub file: PathBuf,
     pub image: SourceImage,
@@ -149,7 +188,8 @@ fn decode(path: &Path) -> Result<SourceImage, String> {
     let decoded = image::load_from_memory(&bytes).map_err(|_| format!("'{}' is not an image that the converter can read.", path.display()))?;
     let has_alpha = decoded.color().has_alpha();
     let rgba = decoded.to_rgba8();
-    Ok(SourceImage::from_rgba(rgba.width() as i32, rgba.height() as i32, DEFAULT_DPI, DEFAULT_DPI, rgba.into_raw(), has_alpha))
+    let (dpi_x, dpi_y) = stated_density(&bytes);
+    Ok(SourceImage::from_rgba(rgba.width() as i32, rgba.height() as i32, dpi_x, dpi_y, rgba.into_raw(), has_alpha))
 }
 
 impl ImageConverter {
@@ -212,6 +252,11 @@ impl ImageConverter {
 
 impl State {
     pub fn open_image_converter(&mut self) {
+        if !crate::dialogs::session_only() {
+            let config = crate::dialogs::app_settings(new_bitmap2cmp_settings);
+            self.image_converter_settings = Settings::from_config(&config);
+            self.image_converter_history = config.base.params.system_file_history.clone();
+        }
         let mut sx = ImageSize::new();
         sx.set_unit(self.image_converter_settings.unit);
         let mut sy = ImageSize::new();
@@ -241,6 +286,10 @@ impl State {
     pub fn close_image_converter(&mut self) {
         if let Some(converter) = self.image_converter.take() {
             self.image_converter_settings = converter.settings;
+            let mut config = crate::dialogs::app_settings(new_bitmap2cmp_settings);
+            converter.settings.write_to(&mut config);
+            config.base.params.system_file_history = self.image_converter_history.clone();
+            crate::dialogs::save_app_settings(new_bitmap2cmp_settings, &config);
         }
     }
 
@@ -255,9 +304,29 @@ impl State {
 
     pub fn image_converter_load(&mut self, path: &Path) {
         match decode(path) {
-            Ok(image) => self.image_converter_load_image(path, image),
+            Ok(image) => {
+                self.image_converter_load_image(path, image);
+                let size = crate::dialogs::app_settings(new_common_settings).system_file_history_size.max(1) as usize;
+                add_file_to_history(&mut self.image_converter_history, &path.to_string_lossy(), size);
+            }
             Err(message) => panel(self).status = Some((message, true)),
         }
+    }
+
+    pub fn image_converter_drop(&mut self, files: &[PathBuf]) {
+        if let Some(path) = files.first() {
+            self.image_converter_load(path);
+        }
+    }
+
+    pub fn image_converter_recent(&mut self, index: usize) {
+        if let Some(path) = self.image_converter_history.get(index).cloned() {
+            self.image_converter_load(Path::new(&path));
+        }
+    }
+
+    pub fn image_converter_clear_history(&mut self) {
+        self.image_converter_history.clear();
     }
 
     pub fn image_converter_load_image(&mut self, path: &Path, image: SourceImage) {

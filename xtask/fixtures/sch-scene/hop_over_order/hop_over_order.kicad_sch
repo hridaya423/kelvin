@@ -1,0 +1,94 @@
+(kicad_sch
+	(version 20260101)
+	(generator "eeschema")
+	(generator_version "10.0")
+	(uuid "bbbbbbbb-1111-4222-8333-444444444444")
+	(paper "A4")
+	(lib_symbols)
+	(wire
+		(pts
+			(xy 60.96 25.4) (xy 60.96 76.2)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000001")
+	)
+	(wire
+		(pts
+			(xy 40.64 25.4) (xy 40.64 76.2)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000002")
+	)
+	(wire
+		(pts
+			(xy 81.28 25.4) (xy 81.28 76.2)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000003")
+	)
+	(wire
+		(pts
+			(xy 25.4 60.96) (xy 96.52 60.96)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000004")
+	)
+	(wire
+		(pts
+			(xy 25.4 35.56) (xy 96.52 35.56)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000005")
+	)
+	(wire
+		(pts
+			(xy 25.4 48.26) (xy 96.52 48.26)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000006")
+	)
+	(wire
+		(pts
+			(xy 110.49 30.48) (xy 142.24 66.04)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000007")
+	)
+	(wire
+		(pts
+			(xy 110.49 66.04) (xy 142.24 30.48)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "bbbbbbbb-0000-4000-8000-000000000008")
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)

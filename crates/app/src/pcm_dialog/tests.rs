@@ -241,3 +241,26 @@ fn the_repository_list_removes_adds_by_url_and_reloads_on_save() {
     assert_eq!(pcm.count(Category::Libraries), 3);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn an_install_adds_the_library_to_the_global_table_and_an_uninstall_removes_the_row() {
+    use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
+    let (mut s, root) = opened("library-table");
+    let table = root.join("settings").join("fp-lib-table");
+    std::fs::create_dir_all(table.parent().unwrap()).unwrap();
+    std::fs::write(&table, LibraryTable { table_type: LibraryTableType::Footprint, version: Some(7), rows: Vec::new() }.write()).unwrap();
+    let rows = || LibraryTable::read(&table, LibraryTableType::Footprint).unwrap().rows;
+    pick(&mut s, Category::Libraries, "org.example.fancy", "1.1.0");
+    s.pcm_run_action(false);
+    s.pcm_apply();
+    s.pcm_finish_progress();
+    let added = rows();
+    assert_eq!(added.len(), 1);
+    assert_eq!((added[0].nickname.as_str(), added[0].uri.as_str()), ("PCM_Fancy", "${KICAD10_3RD_PARTY}/footprints/org_example_fancy/Fancy.pretty"));
+    s.pcm_select_version("1.1.0");
+    s.pcm_run_action(false);
+    s.pcm_apply();
+    s.pcm_finish_progress();
+    assert!(rows().is_empty(), "the folder is gone, so the row goes");
+    let _ = std::fs::remove_dir_all(root);
+}

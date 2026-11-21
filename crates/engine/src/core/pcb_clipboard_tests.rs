@@ -111,3 +111,77 @@ fn a_pad_copies_inside_a_new_footprint_and_a_field_copies_as_a_text_with_its_val
     assert!(text.contains("(gr_text \"R1\""), "the field is a text with the reference: {text}");
     assert!(!text.contains("(footprint"), "{text}");
 }
+
+const SHAPE_1: &str = "eeeeeeee-0000-4000-8000-000000000001";
+const SHAPE_2: &str = "eeeeeeee-0000-4000-8000-000000000002";
+const SHAPE_3: &str = "eeeeeeee-0000-4000-8000-000000000003";
+const INNER: &str = "eeeeeeee-1000-4000-8000-000000000001";
+const OUTER: &str = "eeeeeeee-1000-4000-8000-000000000002";
+
+fn silk_line(uuid: &str, length: i32) -> String {
+    format!("(gr_line (start 0 0) (end {length} 0) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"{uuid}\"))")
+}
+
+fn group(name: &str, uuid: &str, members: &[&str]) -> String {
+    let members: Vec<String> = members.iter().map(|member| format!("\"{member}\"")).collect();
+    format!("(group \"{name}\" (uuid \"{uuid}\") (members {}))", members.join(" "))
+}
+
+fn clipboard_board(engine: &Engine, ids: &[&str]) -> crate::pcb::board::Board {
+    super::pcb_clipboard::parse(&copy(engine, ids, None)).expect("the clipboard text is a board")
+}
+
+#[test]
+fn copy_paste_group_preserves_membership() {
+    let text = format!("{}\n{}\n{}", silk_line(SHAPE_1, 5), silk_line(SHAPE_2, 5), group("TestGroup", INNER, &[SHAPE_1, SHAPE_2]));
+    let engine = board("clip-group", &text);
+    let pasted = clipboard_board(&engine, &[INNER]);
+    assert_eq!(pasted.groups.len(), 1);
+    assert_eq!(pasted.groups[0].name, "TestGroup");
+    assert_eq!(pasted.groups[0].members.len(), 2);
+    let members: Vec<_> = pasted.drawings.iter().map(|drawing| drawing.uuid()).collect();
+    assert!(pasted.groups[0].members.iter().all(|member| members.contains(member)), "each member of the pasted group is an item of the clipboard board");
+}
+
+#[test]
+fn copy_paste_nested_group_preserves_membership() {
+    let text = format!(
+        "{}\n{}\n{}\n{}\n{}",
+        silk_line(SHAPE_1, 1),
+        silk_line(SHAPE_2, 2),
+        group("InnerGroup", INNER, &[SHAPE_1, SHAPE_2]),
+        silk_line(SHAPE_3, 3),
+        group("OuterGroup", OUTER, &[INNER, SHAPE_3])
+    );
+    let engine = board("clip-nested-group", &text);
+    let pasted = clipboard_board(&engine, &[OUTER]);
+    assert_eq!(pasted.groups.len(), 2);
+    let find = |name: &str| pasted.groups.iter().find(|group| group.name == name).expect("the group survives with its name");
+    let (outer, inner) = (find("OuterGroup"), find("InnerGroup"));
+    assert_eq!(outer.members.len(), 2);
+    assert_eq!(inner.members.len(), 2);
+    assert!(outer.members.contains(&inner.uuid), "the inner group is a member of the outer group");
+}
+
+#[test]
+fn a_bitmap_on_the_clipboard_pastes_as_a_reference_image_only_when_the_text_is_not_items() {
+    use crate::pcb::layer::F_CU;
+    use crate::sch::items::{base64_decode, base64_encode};
+
+    let png = super::pcb_image_tests::png_header(40, 20);
+    let mut engine = board("clip-image", &items());
+    let drawings = engine.design().pcb().drawings.len();
+    paste(&mut engine, json!({ "text": "", "image": base64_encode(&png), "at": [1_000_000, 2_000_000] })).unwrap();
+    let Some(Drawing::ReferenceImage(image)) = engine.design().pcb().drawings.last() else { panic!("no reference image") };
+    assert_eq!((image.pos, image.layer, image.scale), (V2::new(1_000_000, 2_000_000), F_CU, 1.0));
+    assert_eq!(base64_decode(&image.data), Some(png.clone()));
+    paste(&mut engine, json!({ "text": "not items", "image": base64_encode(b"not a png") })).unwrap();
+    assert_eq!(engine.design().pcb().drawings.len(), drawings + 1, "a bitmap that is not a PNG places nothing, and the text is not used");
+    let text = copy(&engine, &[LINE], None);
+    paste(&mut engine, json!({ "text": text, "image": base64_encode(&png) })).unwrap();
+    assert!(matches!(engine.design().pcb().drawings.last(), Some(Drawing::Shape(_))), "items on the clipboard come before a bitmap");
+    engine.undo().unwrap();
+    assert_eq!(engine.design().pcb().drawings.len(), drawings + 1);
+    engine.undo().unwrap();
+    assert_eq!(engine.design().pcb().drawings.len(), drawings, "each paste that places an item is one undo step");
+}

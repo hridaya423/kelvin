@@ -78,6 +78,7 @@ pub(super) const CLIPBOARD_PASTE: CommandDef = CommandDef {
         ArgDef::new("at", ArgKind::Point, "Where the anchor lands, in nanometres; left out, the items keep their coordinates."),
         ArgDef::new("clear_nets", ArgKind::Bool, "Board only: the Paste Special option; the pasted items have no net.").default("false"),
         ArgDef::new("layer", ArgKind::Text, "Board only: the layer of the text item that text without items becomes.").default("\"F.Cu\""),
+        ArgDef::new("image", ArgKind::Text, "Board only: the bitmap on the clipboard, as the bytes of a PNG file in base64. When the text does not read as items, the bitmap becomes a reference image on F.Cu centred on `at` (or on the origin) and the text is not used; a bitmap that is not a PNG places nothing."),
     ],
     kicad_actions: &["common.Interactive.paste", "common.Interactive.pasteSpecial"],
     run: clipboard_paste,

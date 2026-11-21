@@ -1,8 +1,11 @@
 pub mod files;
 mod jobs;
 pub mod jobset;
+mod jobset_options;
 #[cfg(test)]
 mod jobset_tests;
+#[cfg(test)]
+mod lock_tests;
 mod new;
 mod repository;
 pub mod tree_ops;
@@ -122,6 +125,19 @@ fn session() -> bool {
     !rune::is_headless() && !cfg!(test)
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_LOCKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn locking() -> bool {
+    #[cfg(test)]
+    if TEST_LOCKING.get() {
+        return true;
+    }
+    session()
+}
+
 fn project_of(path: &Path) -> PathBuf {
     crate::shell::open::project_file(path).unwrap_or_else(|_| path.to_path_buf())
 }
@@ -161,7 +177,7 @@ pub fn start(s: &mut State) {
 }
 
 fn claim(s: &mut State, file: &Path, override_foreign: bool) -> Option<Vec<Lockfile>> {
-    if !session() {
+    if !locking() {
         return Some(Vec::new());
     }
     let mut locks = Vec::new();

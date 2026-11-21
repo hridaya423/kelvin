@@ -1,0 +1,2 @@
+kicad --draw-hop-over
+snap --hop 2

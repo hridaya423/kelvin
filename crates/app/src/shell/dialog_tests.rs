@@ -2258,3 +2258,31 @@ fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
     s.palette.about = None;
     s.ui.palette_open = false;
 }
+
+#[test]
+fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection() {
+    let Some((_directory, mut s)) = project_copy("track-via-properties") else { return };
+    crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 1);
+    let form = s.palette.form.as_ref().expect("the dialog is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Track & Via Properties"));
+    let loaded = form.values();
+    assert_eq!(loaded["kinds"], json!("both"));
+    assert!(loaded["width"].as_i64().is_some_and(|width| width > 0) && loaded["diameter"].as_i64().is_some_and(|diameter| diameter > 0), "{loaded:?}");
+    assert!(loaded.get("start_x").is_some() && loaded.get("net").is_none(), "one track has a start and two kinds of item share no net: {loaded:?}");
+    fill(&mut s, "width", "0.45");
+    fill(&mut s, "diameter", "1.1");
+    toggle(&mut s, "locked", true);
+    let sent = args(&s);
+    assert_eq!((sent["width"].clone(), sent["diameter"].clone(), sent["locked"].clone()), (json!(450_000), json!(1_100_000), json!(true)));
+    assert!(sent.get("net").is_none(), "a net left blank on two items stays as it is");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let ids = s.shown_selection();
+    for track in board.tracks.iter().filter(|track| ids.contains(&track.uuid())) {
+        match track {
+            kelvin_engine::pcb::track::BoardTrack::Track(track) => assert!(track.width == 450_000 && track.locked),
+            kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
+        }
+    }
+}

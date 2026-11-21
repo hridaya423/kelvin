@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 Track & Via Properties
+
+- Row Track & Via Properties (L, was not started) is `partial` + READY FOR CONFIRMATION (rule 14). Engine command `board_item.set_track_via_properties` applies the dialog fields through the existing item.set setters (properties of KiCad's property system), so the side effects are KiCad's; absent argument = unchanged. Dialog `dialogs/pcb/track_via_properties.rs`; opened by the inspector button for tracks and vias.
+- Gates: `cargo te` 1,870 passed, 3 ignored (the new test `track_and_via_properties_set_the_dialog_fields_of_the_selection_and_leave_absent_ones` is in them); `cargo xtask comments` 0 forbidden; `cargo test -p kelvin-app` (with test `track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection`).
+- Scenes `track-properties`, `via-properties`, `track-via-properties` judged on `C:/kelvin-build/tmp-shell/pp2`. The remainder list is in the note cell of the row.
+- Surprise recorded: the property system (properties/) already carries backdrill, post-machining, tenting and teardrop setters for vias; the global Set Track and Via Properties command says that it does not port the via protection features, and neither does this part.
+
 ### 2026-11-21 About dialog
 
 - Row About (M) done: palette-sheet dialog `shell/palette/about.rs`, action `common.SuiteControl.about`, scenes `about`, `about-version`, `about-license`, test `about_shows_the_version_in_three_tabs_and_closes_with_ok`. Gates: `cargo xtask comments` 0 forbidden; `cargo test -p kelvin-app` 296 passed.

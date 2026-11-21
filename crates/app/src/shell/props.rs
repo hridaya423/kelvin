@@ -178,6 +178,7 @@ pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
         [one] if matches!(one.item, ItemRef::Footprint(_)) => vec![ItemAction::FootprintProperties],
         [one] if matches!(one.item, ItemRef::Pad(_)) => vec![ItemAction::PadProperties],
         [one] if matches!(one.item, ItemRef::PcbTable(_)) => vec![ItemAction::TableProperties],
+        [..] if !items.is_empty() && items.iter().all(|item| matches!(item.item, ItemRef::Track(_) | ItemRef::Via(_))) => vec![ItemAction::TrackViaProperties],
         _ => Vec::new(),
     }
 }

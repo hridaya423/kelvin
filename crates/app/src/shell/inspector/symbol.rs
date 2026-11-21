@@ -18,6 +18,7 @@ impl State {
             ItemAction::ZoneProperties => crate::dialogs::pcb::open_zone_properties(self),
             ItemAction::FootprintProperties => crate::dialogs::open(self, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES),
             ItemAction::PadProperties => crate::dialogs::open(self, &crate::dialogs::pcb::BOARD_PAD_PROPERTIES),
+            ItemAction::TrackViaProperties => crate::dialogs::open(self, &crate::dialogs::pcb::TRACK_VIA_PROPERTIES),
             ItemAction::TableProperties => crate::dialogs::open(self, &crate::dialogs::pcb::TABLE_PROPERTIES),
         }
     }

@@ -2053,6 +2053,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         inspector::scene(s, "pad", false);
         s.item_action(model::ItemAction::PadProperties);
     }),
+    ("track-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 1, 0)),
+    ("via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 0, 1)),
+    ("track-via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 2, 2)),
     ("inspect-zone", |s| inspector::scene(s, "zone", false)),
     ("inspect-zone-edit", |s| inspector::scene(s, "zone", true)),
     ("inspect-dimension", |s| inspector::scene(s, "dimension", false)),

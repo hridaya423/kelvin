@@ -433,7 +433,7 @@ fn expand_connection(engine: &Engine, args: &Args) -> Result<Json, CommandError>
     }
     if initial_count == 0 {
         if start_shapes.is_empty() {
-            return Err(CommandError::Refused("no item of the selection is connected, and KiCad would select at the cursor".to_string()));
+            return Err(CommandError::Refused("No selected item is connected to other items, so there is nothing to expand.".to_string()));
         }
         select_all_connected_shapes(&scope, &mut selection, start_shapes, ki_round(5.0 * pixel));
         return Ok(ids_json(&selection));

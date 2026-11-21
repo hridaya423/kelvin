@@ -69,3 +69,38 @@ fn the_simulation_model_editor_picks_a_device_a_pin_assignment_and_a_library_mod
     assert_eq!(symbol_field(&s, "D1", "Sim.Device").as_deref(), Some("D"));
     assert!(symbol_field(&s, "D1", "Sim.Library").is_some_and(|path| path.ends_with("kelvin-sim-model-scene.lib")));
 }
+
+#[test]
+fn the_simulation_model_editor_picks_an_ibis_pin_model_and_waveform_and_ok_writes_the_ibis_fields() {
+    let Some(mut s) = schematic() else { return };
+    crate::sim_model_dialog::scenes::ibis(&mut s);
+    let ibis = s.sim_model_dialog.as_ref().expect("the editor opens on D1").view["ibis"].clone();
+    assert_eq!(ibis["component"], "Virtual");
+    assert_eq!(ibis["models"], json!(["Output"]));
+    assert_eq!(ibis["pins"].as_array().unwrap().len(), 4);
+    let waveform = ibis["waveforms"].as_array().unwrap().iter().find(|waveform| waveform["description"] == "Rectangular wave driver").expect("a rectangular driver waveform")["index"].clone();
+    s.sim_model_edit(json!({ "op": "choose_waveform", "type": waveform }));
+    s.sim_model_edit(json!({ "op": "set_ibis_model", "name": "Output" }));
+    assert_eq!(s.sim_model_dialog.as_ref().unwrap().view["groups"].as_array().unwrap().iter().any(|group| group["title"] == "Waveform"), true, "the rectangular driver has waveform parameters");
+    s.sim_model_edit(json!({ "op": "set_ibis_model", "name": "Input" }));
+    assert!(s.sim_model_dialog.as_ref().unwrap().error.is_some(), "pin 4 has no model Input");
+    s.apply_sim_model_dialog();
+    assert!(s.sim_model_dialog.is_none());
+    assert_eq!(symbol_field(&s, "D1", "Sim.Ibis.Pin").as_deref(), Some("4"));
+    assert_eq!(symbol_field(&s, "D1", "Sim.Ibis.Model").as_deref(), Some("Output"));
+    assert_eq!(symbol_field(&s, "D1", "Sim.Type").as_deref(), Some("RECTDRIVER"));
+    assert_eq!(symbol_field(&s, "D1", "Sim.Name").as_deref(), Some("Virtual"));
+}
+
+#[test]
+fn the_simulation_model_editor_embeds_a_library_file_in_the_schematic() {
+    let Some(mut s) = schematic() else { return };
+    crate::sim_model_dialog::scenes::embedded(&mut s);
+    let dialog = s.sim_model_dialog.as_ref().expect("the editor opens on D1");
+    assert!(dialog.embed);
+    assert_eq!(dialog.view["library"]["path"], "kicad-embed://kelvin-sim-model-embed.lib");
+    assert_eq!(dialog.view["library"]["models"], json!(["DSWITCH", "DFAST"]));
+    s.apply_sim_model_dialog();
+    assert_eq!(symbol_field(&s, "D1", "Sim.Library").as_deref(), Some("kicad-embed://kelvin-sim-model-embed.lib"));
+    assert!(s.engine.as_ref().unwrap().design().schematic().embedded_files.0.contains_key("kelvin-sim-model-embed.lib"));
+}

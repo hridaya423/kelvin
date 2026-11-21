@@ -24,7 +24,7 @@ static CONTROLS: [Control; 13] = [
     Control::new(ArgDef::new("remove_front_prefix", ArgKind::Bool, "").default("false"), "Remove front prefix", "Reference Designators"),
     Control::new(ArgDef::new("remove_back_prefix", ArgKind::Bool, "").default("false"), "Remove back prefix", "Reference Designators"),
     Control::new(ArgDef::new("accept_invalid", ArgKind::Bool, "").default("false"), "Reannotate even if references are empty or invalid", "Reference Designators")
-        .help("KiCad asks \"Reannotate anyway?\" when the board has footprints with an empty reference or one without a number. Tick this to answer yes."),
+        .help("Some footprints have an empty reference or a reference without a number. Tick this to reannotate the board anyway."),
 ];
 
 static BUTTONS: [Button; 1] = [Button { label: "Preview changes", press: preview }];

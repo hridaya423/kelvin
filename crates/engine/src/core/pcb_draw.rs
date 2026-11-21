@@ -198,10 +198,17 @@ pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, 
 }
 
 pub(super) fn drawing_layer_of(design: &Design, args: &Args) -> Result<PcbLayerId, CommandError> {
+    let doc = match args.declares("document").then(|| args.opt_text("document")).flatten() {
+        Some(document) => Some(footprint_document(design, document)?),
+        None => None,
+    };
+    drawing_layer_in(design, doc, args)
+}
+
+pub(super) fn drawing_layer_in(design: &Design, doc: Option<DocId>, args: &Args) -> Result<PcbLayerId, CommandError> {
     let holder;
-    let board = match args.declares("document").then(|| args.opt_text("document")).flatten() {
-        Some(document) => {
-            let doc = footprint_document(design, document)?;
+    let board = match doc {
+        Some(doc) => {
             holder = holder_board(design.footprint(doc), None, &design.footprint_editor.settings);
             &holder
         }

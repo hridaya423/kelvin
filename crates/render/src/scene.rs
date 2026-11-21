@@ -387,7 +387,9 @@ impl Scene {
         let word = id / 4;
         let shift = (id % 4) * 8;
         let value = (self.emphasis.items[word as usize] & !(0xFF << shift)) | (code << shift);
-        self.emphasis.write(word, value);
+        if value != self.emphasis.items[word as usize] {
+            self.emphasis.write(word, value);
+        }
     }
 
     fn encode(&mut self, shape: &Shape, id: u32) {

@@ -59,6 +59,8 @@ mod clipboard_tests;
 #[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
+mod fp_fields_tests;
+#[cfg(test)]
 mod footprint_clipboard_tests;
 #[cfg(test)]
 mod footprint_draw_tests;
@@ -255,6 +257,7 @@ pub struct State {
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
+    pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
     pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
@@ -424,6 +427,7 @@ impl State {
             fields_table: None,
             pin_table: None,
             pad_table: None,
+            fp_fields: None,
             lib_links: None,
             lib_fields: None,
             simulator: None,
@@ -1326,7 +1330,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1547,6 +1551,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pin_table.as_ref().map(|t| crate::pin_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pad_table.as_ref().map(|t| crate::pad_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.fp_fields.as_ref().map(|t| crate::fp_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2722,6 +2727,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-table", crate::pad_table::scenes::open),
     ("footprint-pad-table-edited", crate::pad_table::scenes::edited),
     ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
+    ("footprint-fields", crate::fp_fields::scenes::open),
+    ("footprint-fields-edited", crate::fp_fields::scenes::edited),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),

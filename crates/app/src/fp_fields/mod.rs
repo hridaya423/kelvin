@@ -1,0 +1,364 @@
+// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp (the Fields page: the grid of PCB_FIELDS_GRID_TABLE with Add Field and Delete Field, OK and Cancel) for the footprint editor.
+
+pub mod scenes;
+mod view;
+
+use kelvin_engine::core::Call;
+use rune::{TextEdit, Tx};
+use rune_kit::Kit;
+use serde_json::{Value, json};
+
+pub use view::view;
+
+use crate::shell::model::Units;
+use crate::shell::palette::form::{exact_length, length_nm};
+use crate::shell::{State, View};
+use crate::theme::kit;
+
+pub const TITLE: &str = "Footprint Fields";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Text,
+    Length,
+    Angle,
+    Flag,
+}
+
+pub struct Column {
+    pub label: &'static str,
+    pub arg: &'static str,
+    pub kind: Kind,
+}
+
+pub const COLUMNS: [Column; 14] = [
+    Column { label: "Name", arg: "name", kind: Kind::Text },
+    Column { label: "Value", arg: "text", kind: Kind::Text },
+    Column { label: "Show", arg: "shown", kind: Kind::Flag },
+    Column { label: "Width", arg: "width", kind: Kind::Length },
+    Column { label: "Height", arg: "height", kind: Kind::Length },
+    Column { label: "Thickness", arg: "thickness", kind: Kind::Length },
+    Column { label: "Italic", arg: "italic", kind: Kind::Flag },
+    Column { label: "Layer", arg: "layer", kind: Kind::Text },
+    Column { label: "Orientation", arg: "orientation", kind: Kind::Angle },
+    Column { label: "Keep Upright", arg: "upright", kind: Kind::Flag },
+    Column { label: "X Offset", arg: "x", kind: Kind::Length },
+    Column { label: "Y Offset", arg: "y", kind: Kind::Length },
+    Column { label: "Knockout", arg: "knockout", kind: Kind::Flag },
+    Column { label: "Mirrored", arg: "mirrored", kind: Kind::Flag },
+];
+
+const NAME: usize = 0;
+const LAYER: usize = 7;
+const MIRRORED: usize = 13;
+const NEW_SIZE: &str = "1000000";
+const NEW_THICKNESS: &str = "150000";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draft {
+    pub id: String,
+    pub mandatory: bool,
+    pub cells: Vec<String>,
+    pub original: Vec<String>,
+}
+
+pub struct FpFields {
+    pub document: String,
+    pub rows: Vec<Draft>,
+    pub active: (usize, usize),
+    pub cell: Option<(usize, usize)>,
+    pub edit: TextEdit,
+    pub status: Option<(String, bool)>,
+    pub display: Units,
+    pub kit: Kit,
+    pub removed: bool,
+}
+
+fn table(s: &mut State) -> &mut FpFields {
+    s.fp_fields.as_mut().expect("the fields table is open")
+}
+
+pub fn cell_key(row: usize, column: usize) -> String {
+    format!("fpf-cell-{row}-{column}")
+}
+
+pub fn row_key(row: usize) -> String {
+    format!("fpf-row-{row}")
+}
+
+fn is_back_layer(name: &str) -> bool {
+    name.starts_with("B.")
+}
+
+impl FpFields {
+    pub fn length_unit(&self) -> &'static str {
+        match self.display {
+            Units::Mm => "mm",
+            Units::Mil => "mil",
+        }
+    }
+
+    pub fn changed(&self) -> bool {
+        self.removed || self.rows.iter().any(|draft| draft.id.is_empty() || draft.original != draft.cells)
+    }
+
+    pub fn mandatory_count(&self) -> usize {
+        self.rows.iter().filter(|draft| draft.mandatory).count()
+    }
+
+    pub fn shown_text(&self, column: usize, raw: &str) -> String {
+        match COLUMNS[column].kind {
+            Kind::Text | Kind::Angle => raw.to_owned(),
+            Kind::Length => raw.parse::<i64>().map_or_else(|_| raw.to_owned(), |nm| exact_length(nm, self.display)),
+            Kind::Flag => (if raw == "true" { "Yes" } else { "No" }).to_owned(),
+        }
+    }
+}
+
+fn load(s: &State, document: &str) -> Result<Vec<Draft>, String> {
+    let engine = s.engine.as_ref().ok_or_else(|| "No project is open.".to_owned())?;
+    let answer = engine.query("footprint.field_table", &json!({ "document": document })).map_err(|error| error.to_string())?;
+    let text = |field: &Value, key: &str| field[key].as_str().unwrap_or_default().to_owned();
+    let number = |field: &Value, key: &str| field[key].as_i64().map(|value| value.to_string()).unwrap_or_default();
+    let flag = |field: &Value, key: &str| field[key].as_bool().unwrap_or(false).to_string();
+    Ok(answer["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|field| {
+            let cells = vec![
+                text(field, "name"),
+                text(field, "text"),
+                flag(field, "shown"),
+                number(field, "width"),
+                number(field, "height"),
+                number(field, "thickness"),
+                flag(field, "italic"),
+                text(field, "layer"),
+                field["orientation"].as_f64().map(|angle| format!("{angle}")).unwrap_or_default(),
+                flag(field, "upright"),
+                number(field, "x"),
+                number(field, "y"),
+                flag(field, "knockout"),
+                flag(field, "mirrored"),
+            ];
+            Draft { id: text(field, "id"), mandatory: field["mandatory"].as_bool().unwrap_or(false), original: cells.clone(), cells }
+        })
+        .collect())
+}
+
+impl State {
+    pub fn open_fp_fields(&mut self) {
+        if self.ui.view != View::Footprint {
+            return;
+        }
+        let Some(document) = self.footprint_editor.open.clone() else {
+            self.toast(TITLE, "Open a footprint first.", false);
+            return;
+        };
+        let rows = match load(self, &document) {
+            Ok(rows) => rows,
+            Err(reason) => {
+                self.toast(TITLE, reason, false);
+                return;
+            }
+        };
+        self.fp_fields = Some(Box::new(FpFields {
+            document,
+            rows,
+            active: (0, 0),
+            cell: None,
+            edit: TextEdit::new(""),
+            status: None,
+            display: self.doc.cursor.units,
+            kit: kit(&self.theme.c),
+            removed: false,
+        }));
+        self.palette.form = None;
+        self.ui.palette_open = false;
+    }
+
+    pub fn close_fp_fields(&mut self) {
+        self.fp_fields = None;
+    }
+
+    pub fn fp_fields_activate(&mut self, row: usize, column: usize, tx: &mut Tx) {
+        let t = table(self);
+        t.active = (row, column);
+        tx.focus_when_shown(cell_key(row, column), false);
+    }
+
+    pub fn fp_fields_step(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
+        let t = table(self);
+        let count = t.rows.len();
+        if count == 0 {
+            return;
+        }
+        let column = (t.active.1 as isize + columns).clamp(0, COLUMNS.len() as isize - 1) as usize;
+        let row = (t.active.0 as isize + rows).clamp(0, count as isize - 1) as usize;
+        t.active = (row, column);
+        tx.scroll_into_view(row_key(row));
+        tx.focus_when_shown(cell_key(row, column), true);
+    }
+
+    pub fn fp_fields_begin(&mut self, row: usize, column: usize, typed: Option<&str>, tx: &mut Tx) {
+        let t = table(self);
+        if row >= t.rows.len() {
+            return;
+        }
+        t.active = (row, column);
+        if column == NAME && t.rows[row].mandatory {
+            return;
+        }
+        if COLUMNS[column].kind == Kind::Flag {
+            let flipped = if t.rows[row].cells[column] == "true" { "false" } else { "true" };
+            self.fp_fields_set(row, column, flipped);
+            return;
+        }
+        let shown = t.shown_text(column, &t.rows[row].cells[column]);
+        let mut edit = TextEdit::new(typed.unwrap_or(&shown));
+        if typed.is_none() {
+            edit.set_selection(0, edit.text.len());
+        }
+        edit.focused = true;
+        t.edit = edit;
+        t.cell = Some((row, column));
+        t.status = None;
+        tx.focus_when_shown(view::EDIT, true);
+    }
+
+    pub fn fp_fields_commit(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
+        let t = table(self);
+        let Some((row, column)) = t.cell.take() else { return };
+        let value = t.edit.text.trim().to_owned();
+        let raw = match COLUMNS[column].kind {
+            Kind::Length => match length_nm(&value, t.display) {
+                Some(nm) => Some(nm.to_string()),
+                None => {
+                    t.status = Some(("The text is not a length.".to_owned(), true));
+                    None
+                }
+            },
+            Kind::Angle => match value.trim_end_matches('°').trim().parse::<f64>() {
+                Ok(angle) => Some(format!("{angle}")),
+                Err(_) => {
+                    t.status = Some(("The text is not an angle in degrees.".to_owned(), true));
+                    None
+                }
+            },
+            Kind::Text | Kind::Flag => Some(if column == 1 { t.edit.text.clone() } else { value }),
+        };
+        if let Some(raw) = raw.filter(|raw| *raw != t.rows[row].cells[column]) {
+            self.fp_fields_set(row, column, &raw);
+        }
+        self.fp_fields_step(rows, columns, tx);
+    }
+
+    pub fn fp_fields_cancel(&mut self, tx: &mut Tx) {
+        let t = table(self);
+        if let Some((row, column)) = t.cell.take() {
+            tx.focus_when_shown(cell_key(row, column), true);
+        }
+    }
+
+    fn fp_fields_set(&mut self, row: usize, column: usize, value: &str) {
+        let t = table(self);
+        t.rows[row].cells[column] = value.to_owned();
+        if column == LAYER {
+            t.rows[row].cells[MIRRORED] = is_back_layer(value).to_string();
+        }
+        t.status = None;
+    }
+
+    pub fn fp_fields_add(&mut self, tx: &mut Tx) {
+        let t = table(self);
+        let last = t.rows.last().map(|draft| draft.cells[LAYER].clone()).unwrap_or_else(|| "F.Fab".to_owned());
+        let number = t.rows.len() + 1 - t.mandatory_count();
+        let cells = vec![
+            format!("Field{number}"),
+            String::new(),
+            "true".to_owned(),
+            NEW_SIZE.to_owned(),
+            NEW_SIZE.to_owned(),
+            NEW_THICKNESS.to_owned(),
+            "false".to_owned(),
+            last.clone(),
+            "0".to_owned(),
+            "false".to_owned(),
+            "0".to_owned(),
+            "0".to_owned(),
+            "false".to_owned(),
+            is_back_layer(&last).to_string(),
+        ];
+        t.rows.push(Draft { id: String::new(), mandatory: false, original: Vec::new(), cells });
+        t.status = None;
+        let at = t.rows.len() - 1;
+        t.active = (at, NAME);
+        tx.scroll_into_view(row_key(at));
+        self.fp_fields_begin(at, NAME, None, tx);
+    }
+
+    pub fn fp_fields_delete(&mut self) {
+        let t = table(self);
+        let (row, _) = t.active;
+        if row >= t.rows.len() {
+            return;
+        }
+        if t.rows[row].mandatory {
+            t.status = Some((format!("The first {} fields are mandatory.", t.mandatory_count()), true));
+            return;
+        }
+        if !t.rows[row].id.is_empty() {
+            t.removed = true;
+        }
+        t.rows.remove(row);
+        t.active = (row.min(t.rows.len().saturating_sub(1)), t.active.1);
+        t.status = None;
+    }
+
+    fn fp_fields_rows(&self) -> Vec<Value> {
+        let Some(t) = self.fp_fields.as_ref() else { return Vec::new() };
+        t.rows
+            .iter()
+            .map(|draft| {
+                let mut row = serde_json::Map::new();
+                if !draft.id.is_empty() {
+                    row.insert("id".to_owned(), json!(draft.id));
+                }
+                for (at, column) in COLUMNS.iter().enumerate() {
+                    let raw = &draft.cells[at];
+                    let value = match column.kind {
+                        Kind::Text => json!(raw),
+                        Kind::Flag => json!(raw == "true"),
+                        Kind::Length => raw.parse::<i64>().map_or(Value::Null, |number| json!(number)),
+                        Kind::Angle => raw.parse::<f64>().map_or(Value::Null, |angle| json!(angle)),
+                    };
+                    row.insert(column.arg.to_owned(), value);
+                }
+                Value::Object(row)
+            })
+            .collect()
+    }
+
+    pub fn fp_fields_apply(&mut self) -> bool {
+        let Some(t) = self.fp_fields.as_ref() else { return false };
+        if !t.changed() {
+            return true;
+        }
+        let document = t.document.clone();
+        let rows = self.fp_fields_rows();
+        match self.engine_apply(Call { command: "footprint.edit_fields".to_owned(), args: json!({ "document": document, "rows": rows }) }) {
+            Ok(_) => true,
+            Err(reason) => {
+                table(self).status = Some((reason, true));
+                false
+            }
+        }
+    }
+
+    pub fn fp_fields_ok(&mut self) {
+        if self.fp_fields_apply() {
+            self.close_fp_fields();
+        }
+    }
+}

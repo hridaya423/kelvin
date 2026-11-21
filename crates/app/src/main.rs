@@ -9,6 +9,7 @@ mod footprint_assignment;
 mod library_tables;
 mod dialogs;
 mod fields_table;
+mod fp_fields;
 mod pad_table;
 mod pin_table;
 mod lib_fields;

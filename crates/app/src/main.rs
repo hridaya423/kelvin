@@ -2,6 +2,7 @@ mod board_statistics;
 mod bom_dialog;
 mod image_converter;
 mod pcm_dialog;
+mod remote_symbols;
 mod configure_paths;
 mod footprint_assignment;
 mod library_tables;

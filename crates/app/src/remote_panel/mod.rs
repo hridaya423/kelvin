@@ -34,7 +34,7 @@ use crate::dialogs::{save_app_settings, session_only};
 use kelvin_engine::project::user_settings_dir;
 use crate::remote_symbols::{open_in_browser, settings_of, store, work};
 use crate::shell::{State, View, tools};
-use crate::theme::kit;
+use crate::theme::{Colors, kit};
 use kelvin_engine::oauth::loopback::TIMEOUT;
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 
@@ -57,6 +57,10 @@ pub enum Command {
     Post(Value),
     ClearData,
     Hide,
+}
+
+pub fn is_dark(colors: &Colors) -> bool {
+    colors.raised.luminance() < 0.5
 }
 
 pub enum Inbound {

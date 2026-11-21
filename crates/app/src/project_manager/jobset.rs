@@ -499,10 +499,8 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
 
 pub fn scene(s: &mut State) {
     use kelvin_engine::jobs::jobset::{DestinationType, JobsetDestination};
-    static SCENES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let directory = std::env::temp_dir().join(format!("kelvin-jobset-scene-{}-{}", std::process::id(), SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let _ = std::fs::create_dir_all(&directory);
-    let path = directory.join("release.kicad_jobset");
+    let scene_dir = crate::shell::scene_dir::SceneDir::new("jobset");
+    let path = scene_dir.path().join("release.kicad_jobset");
     let jobs: Vec<JobsetJob> = ["pcb_drc", "pcb_export_gerbers", "pcb_export_drill", "pcb_export_pos", "sch_export_bom"]
         .into_iter()
         .filter_map(|job_type| Some(JobsetJob { id: Kiid::random().to_string(), job_type: job_type.to_owned(), description: String::new(), job: Job::create(job_type)? }))
@@ -512,6 +510,7 @@ pub fn scene(s: &mut State) {
     let _ = std::fs::write(&path, Jobset::new(jobs, destinations).to_text());
     s.manager.editor = None;
     open(s, &path);
+    s.manager.scene_dir = Some(scene_dir);
     select(s, 1);
 }
 

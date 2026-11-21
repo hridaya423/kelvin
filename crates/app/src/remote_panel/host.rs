@@ -183,7 +183,7 @@ pub fn frame(rt: &mut Runtime<State>) {
         let scale = rt.window_scale() * rt.zoom();
         let region = rt.elements().into_iter().find(|element| element.key.as_deref() == Some(REGION) && !element.exiting);
         let bounds = region.filter(|_| !overlay_open(&rt.state)).map(|element| physical(element.rect, scale));
-        let dark = rt.state.theme.c.raised.luminance() < 0.5;
+        let dark = super::is_dark(&rt.state.theme.c);
         let wake = WAKE.with_borrow(Clone::clone).unwrap_or_else(|| Rc::new(|| {}));
         let host = host.get_or_insert_with(|| Host::new(wake));
         let applied = window.with_raw_handle(|raw| host.apply(&raw, commands, bounds, dark)).unwrap_or_else(|_| Err("The window has no native handle.".to_owned()));

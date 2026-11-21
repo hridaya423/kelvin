@@ -117,8 +117,10 @@ pub(super) fn setup_at(root: &Path, repository_url: &str) -> Setup {
     Setup { third_party: root.join("3rdparty"), settings_dir: root.join("settings"), cache_dir: root.join("cache"), repositories: vec![("Example repository".to_owned(), repository_url.to_owned())] }
 }
 
-pub(super) fn local_setup(name: &str) -> Setup {
-    let root = scratch(name);
+pub(super) fn local_setup(s: &mut State, name: &str) -> Setup {
+    let scene_dir = crate::shell::scene_dir::SceneDir::new(name);
+    let root = scene_dir.path().to_path_buf();
+    s.manager.scene_dir = Some(scene_dir);
     let repo = root.join("repo");
     let url = write_repository(&root, &|file: &str| file_url(&repo.join(file)));
     setup_at(&root, &url)
@@ -126,7 +128,7 @@ pub(super) fn local_setup(name: &str) -> Setup {
 
 fn opened(s: &mut State, name: &str, installed: bool) {
     s.set_view(View::Board);
-    let setup = local_setup(name);
+    let setup = local_setup(s, name);
     if installed {
         let (mut manager, _) = setup.manager();
         let id = repository_id(&setup.repositories[0].1);
@@ -169,7 +171,7 @@ pub(super) fn write_icons(setup: &Setup, packages: &[(&str, [u8; 3])]) {
 
 pub fn open(s: &mut State) {
     s.set_view(View::Board);
-    let setup = local_setup("scene-open");
+    let setup = local_setup(s, "scene-open");
     write_icons(&setup, &[("org.example.fancy", [196, 90, 70]), ("org.example.connectors", [70, 140, 196]), ("org.example.fab", [90, 170, 110])]);
     s.open_pcm_with(setup);
 }

@@ -246,3 +246,11 @@ fn the_message_inbox_of_the_host_reaches_the_panel_on_the_next_poll() {
     let handshake = std::mem::take(&mut s.remote_panel.as_mut().unwrap().commands);
     assert!(matches!(&handshake[..], [Command::Post(envelope)] if envelope["command"] == "NEW_SESSION"));
 }
+
+#[test]
+fn the_web_view_theme_follows_the_luminance_of_the_raised_colour_of_the_app() {
+    let mut colors = crate::theme::Theme::cold().c;
+    assert!(super::is_dark(&colors), "the cold theme of the app is dark");
+    colors.raised = rune::oklch(0.96, 0.01, 258.0);
+    assert!(!super::is_dark(&colors), "a light raised colour gives the light theme");
+}

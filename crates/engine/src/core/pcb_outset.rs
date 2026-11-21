@@ -15,6 +15,7 @@ use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::trigo::get_rotated;
 use crate::geom::vector2d::V2L;
 use crate::kiid::Kiid;
+use crate::pcb::footprint_editor::holder_board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{EDGE_CUTS, F_CU, PcbLayerId};
 use crate::pcb::pad::Pad;
@@ -27,7 +28,8 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_align::refuse_locked;
-use super::pcb_draw::{drawing_layer, line_thickness};
+use super::footprint_edit::{children_document, modify_footprint as modify_library_footprint};
+use super::pcb_draw::{drawing_layer_in, line_thickness};
 use super::pcb_item::BoardItem;
 use super::pcb_polygon_boolean::file_poly;
 use super::CommandError;
@@ -322,9 +324,28 @@ impl Routine<'_> {
     }
 }
 
-fn selection(commit: &Commit, ids: &[Kiid]) -> Vec<(Kiid, Source, bool)> {
-    let board = commit.design().pcb();
+fn selection(commit: &Commit, ids: &[Kiid], library: Option<DocId>) -> Vec<(Kiid, Source, bool)> {
     let mut found: Vec<(Kiid, Source, bool)> = Vec::new();
+    if let Some(doc) = library {
+        let footprint = commit.design().footprint(doc);
+        for &id in ids {
+            if found.iter().any(|(seen, _, _)| *seen == id) {
+                continue;
+            }
+            let pad = footprint.pads.iter().find(|pad| pad.uuid == id).map(|pad| Source::Pad(pad.clone()));
+            let shape = || {
+                footprint.drawings.iter().find_map(|drawing| match drawing {
+                    Drawing::Shape(shape) if shape.uuid == id => Some(Source::Shape(shape.clone())),
+                    _ => None,
+                })
+            };
+            if let Some(source) = pad.or_else(shape) {
+                found.push((id, source, true));
+            }
+        }
+        return found;
+    }
+    let board = commit.design().pcb();
     let board_shape = |id: Kiid| {
         board.drawings.iter().find_map(|drawing| match drawing {
             Drawing::Shape(shape) if shape.uuid == id => Some(shape.clone()),
@@ -356,9 +377,17 @@ fn selection(commit: &Commit, ids: &[Kiid]) -> Vec<(Kiid, Source, bool)> {
 }
 
 fn outset(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let found = selection(commit, args.ids("ids"));
+    let library = children_document(commit.design(), args.ids("ids")).ok();
+    let found = selection(commit, args.ids("ids"), library);
     let ids: Vec<Kiid> = found.iter().map(|(id, _, _)| *id).collect();
-    refuse_locked(commit, &ids, "outsets")?;
+    match library {
+        Some(_) => {
+            if let Some((id, _, _)) = found.iter().find(|(_, source, _)| matches!(source, Source::Shape(shape) if shape.locked)) {
+                return Err(CommandError::Refused(format!("{id} is locked, and KiCad outsets nothing")));
+            }
+        }
+        None => refuse_locked(commit, &ids, "outsets")?,
+    }
     let coordinate = |name: &str, value: i64| {
         i32::try_from(value).map_err(|_| CommandError::argument(name, format!("{value} does not fit a coordinate")))
     };
@@ -376,12 +405,16 @@ fn outset(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         round_corners: args.bool("round_corners"),
         use_source_layers: args.bool("use_source_layers"),
         use_source_widths: args.bool("use_source_widths"),
-        layer: drawing_layer(commit, args)?,
+        layer: drawing_layer_in(commit.design(), library, args)?,
         line_width,
         grid_rounding,
         delete_source_items: args.bool("delete_source_items"),
     };
-    let mut routine = Routine { params: &params, max_error: commit.design().pcb().design.max_error, successes: 0, failures: 0, added: Vec::new() };
+    let max_error = match library {
+        Some(doc) => holder_board(commit.design().footprint(doc), None, &commit.design().footprint_editor.settings).design.max_error,
+        None => commit.design().pcb().design.max_error,
+    };
+    let mut routine = Routine { params: &params, max_error, successes: 0, failures: 0, added: Vec::new() };
     let mut deleted = Vec::new();
     for (id, source, in_footprint) in &found {
         routine.process_item(source);
@@ -391,6 +424,12 @@ fn outset(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     if routine.added.is_empty() && deleted.is_empty() {
         return Err(CommandError::Refused("KiCad is unable to outset the selected items".to_string()));
+    }
+    if let Some(doc) = library {
+        return modify_library_footprint(commit, doc, |footprint| {
+            footprint.drawings.extend(routine.added.into_iter().map(Drawing::Shape));
+            Ok(())
+        });
     }
     for shape in routine.added {
         commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(shape))))?;

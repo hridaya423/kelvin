@@ -13,7 +13,9 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::pcb::board::Board;
-use crate::pcb::layer::{Lset, PcbLayerId, B_CU, F_CU};
+use crate::pcb::footprint::Footprint;
+use crate::pcb::item::Drawing;
+use crate::pcb::layer::{Lset, PcbLayerId, B_CU, EDGE_CUTS, F_CU, MARGIN};
 use crate::pcb::track::ViaType as BoardViaType;
 use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
 use crate::project::project_file::ProjectFile;
@@ -199,11 +201,34 @@ impl RouterTool {
 
     pub fn start_drag(&mut self, at: V2, items: &[Kiid], free_angle: bool) -> Result<(), RouteFailure> {
         self.with(|iface, router, state| {
+            let footprints: Vec<&Footprint> = items.iter().filter_map(|uuid| iface.board().footprints.iter().find(|f| f.uuid == *uuid)).collect();
             let mut to_drag = ItemSet::new();
-            for uuid in items {
-                for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, *uuid) {
-                    if router.get_world().item(id).of_kind(SEGMENT_T | VIA_T | ARC_T) {
-                        to_drag.add(id);
+            if footprints.is_empty() {
+                for uuid in items {
+                    for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, *uuid) {
+                        if router.get_world().item(id).of_kind(SEGMENT_T | VIA_T | ARC_T) {
+                            to_drag.add(id);
+                        }
+                    }
+                }
+            } else {
+                if footprints.len() != items.len() {
+                    return Err(RouteFailure::new("Footprints can be dragged only with other footprints.", at));
+                }
+                if free_angle {
+                    return Err(RouteFailure::new("Footprints cannot be dragged freely.", at));
+                }
+                for footprint in footprints {
+                    let parts = footprint
+                        .pads
+                        .iter()
+                        .map(|pad| pad.uuid)
+                        .chain(footprint.zones.iter().map(|zone| zone.uuid))
+                        .chain(footprint.drawings.iter().filter(|drawing| matches!(drawing.layer(), EDGE_CUTS | MARGIN) || drawing.layer().is_copper()).map(Drawing::uuid));
+                    for uuid in parts {
+                        for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, uuid) {
+                            to_drag.add(id);
+                        }
                     }
                 }
             }

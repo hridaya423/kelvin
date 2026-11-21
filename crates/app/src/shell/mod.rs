@@ -888,7 +888,10 @@ impl State {
             Action::ToggleLayers => self.ui.layers_open = !self.ui.layers_open,
             Action::ToggleInspector => self.ui.inspector_open = !self.ui.inspector_open,
             Action::Properties => {
-                if !self.shown_selection().is_empty() {
+                let dialog = self.doc.selection.as_ref().and_then(|selection| selection.actions.iter().copied().find(|action| action.is_properties_dialog()));
+                if let Some(action) = dialog {
+                    self.item_action(action);
+                } else if !self.shown_selection().is_empty() {
                     self.ui.panels = true;
                     self.ui.inspector_open = true;
                     self.ui.focus_properties = true;

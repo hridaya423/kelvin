@@ -520,8 +520,8 @@ pub fn tuning_settings_settled(s: &mut State, settings: serde_json::Value) {
     meander::settings_settled(s, settings);
 }
 
-pub fn tuning_settings_scene(s: &mut State) {
-    meander::settings_scene(s);
+pub fn tuning_settings_scene(s: &mut State, target: bool) {
+    meander::settings_scene(s, target);
 }
 
 pub fn tuning_tool(s: &State) -> bool {

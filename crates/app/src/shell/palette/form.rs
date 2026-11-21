@@ -633,7 +633,7 @@ impl Form {
     }
 }
 
-fn current_document(s: &State) -> Option<String> {
+pub(crate) fn current_document(s: &State) -> Option<String> {
     let design = s.engine.as_ref()?.design();
     match (s.ui.view, &s.sheets, &design.schematic) {
         (View::Schematic, Some(sheets), Some(schematic)) => {

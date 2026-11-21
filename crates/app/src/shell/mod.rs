@@ -43,6 +43,9 @@ mod pcb;
 mod probe;
 mod props;
 mod chooser;
+mod clipboard;
+#[cfg(test)]
+mod clipboard_tests;
 mod design_blocks;
 mod board_strip;
 mod sheet_pin;
@@ -205,6 +208,7 @@ pub struct State {
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
     pending: Option<PathBuf>,
+    clipboard: Option<clipboard::Clip>,
     keep_view: Option<View>,
     first_frame: bool,
     pub palette: palette::Session,
@@ -361,6 +365,7 @@ impl State {
             connecting: None,
             waker: None,
             pending: None,
+            clipboard: None,
             keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
@@ -992,6 +997,9 @@ impl State {
                 };
                 self.set_selection(ids);
             }
+            Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
+            Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
+            Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
             Action::Delete if self.ui.view == View::Symbol => {
                 if self.symbol_edit_selection("lib_item.delete", json!({})) {
                     self.selected.clear();
@@ -1271,6 +1279,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
+    let copied = s.take_clipboard(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
@@ -1299,7 +1308,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         tx.focus_when_shown(inspector::cell_key(&first), true);
     }
-    opened || connected || checked || versioned || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
+    opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
 }
 
 fn tooltip(t: &Theme) -> HelpLook {

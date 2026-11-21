@@ -119,6 +119,11 @@ impl KicadIface<'_> {
         self.project_net_class(Some(name))
     }
 
+    pub fn tuning_profile_time_domain(&self, net: i32) -> Option<bool> {
+        let profile = self.net_class_of_net(net)?.tuning_profile.as_deref().filter(|name| !name.is_empty())?;
+        Some(self.time_domain_profiles.iter().any(|enabled| enabled == profile))
+    }
+
     pub fn effective_net_class_name(&self, item: &BoardItemRef) -> Option<String> {
         let net = net_code(item.net?);
         usize::try_from(net).ok().and_then(|n| self.net_class_names.get(n)).cloned()

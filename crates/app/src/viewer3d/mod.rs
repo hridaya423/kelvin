@@ -7,6 +7,7 @@
 
 pub mod appearance;
 mod export;
+pub mod export_dialog;
 mod gpu;
 mod raytrace;
 mod stage;
@@ -85,7 +86,8 @@ pub struct Viewer3d {
     pub hover: rune::LiveText,
     hovered: Option<BoardItemRef>,
     export: Option<export::Request>,
-    pub scene_aim: Option<bool>,
+    pub export_dialog: Option<Box<export_dialog::ExportDialog>>,
+    pub scene_aim: Option<(bool, &'static str)>,
 }
 
 impl Default for Viewer3d {
@@ -110,6 +112,7 @@ impl Default for Viewer3d {
             hover: rune::LiveText::new(""),
             hovered: None,
             export: None,
+            export_dialog: None,
             scene_aim: None,
         }
     }
@@ -241,7 +244,7 @@ impl Viewer3d {
         footprints.filter(|(index, footprint)| selected.contains(&footprint.uuid) || rollover == Some(*index)).map(|(index, _)| index).collect()
     }
 
-    fn aim_at_model(&mut self) -> bool {
+    fn aim_at_model(&mut self, reference: &str) -> bool {
         let [width, height] = self.camera.window_size;
         let centre = [width / 2, height / 2];
         let mut nearest: Option<(i64, [i32; 2])> = None;
@@ -249,7 +252,7 @@ impl Viewer3d {
             for column in 1..40 {
                 let at = [width * column / 40, height * row / 30];
                 self.camera.set_cur_mouse_position(at);
-                if matches!(self.item_under_pointer(), Some(BoardItemRef::Footprint(_))) {
+                if self.item_under_pointer().is_some_and(|item| self.is_footprint_of(item, reference)) {
                     let distance = i64::from(at[0] - centre[0]).pow(2) + i64::from(at[1] - centre[1]).pow(2);
                     if nearest.is_none_or(|(best, _)| distance < best) {
                         nearest = Some((distance, at));
@@ -260,6 +263,18 @@ impl Viewer3d {
         let Some((_, at)) = nearest else { return false };
         self.camera.set_cur_mouse_position(at);
         true
+    }
+
+    pub fn scene_options(&mut self, change: impl Fn(&mut Eda3dViewerSettings), moving: bool) {
+        self.cfg = appearance::load_settings();
+        change(&mut self.cfg);
+        self.settings_loaded = true;
+        self.mouse_is_moving = moving;
+    }
+
+    fn is_footprint_of(&self, item: BoardItemRef, reference: &str) -> bool {
+        let BoardItemRef::Footprint(index) = item else { return false };
+        self.built.as_ref().and_then(|built| built.adapter.board.footprints.get(index as usize)).is_some_and(|footprint| footprint.reference() == reference)
     }
 
     fn item_under_pointer(&self) -> Option<BoardItemRef> {
@@ -333,12 +348,12 @@ impl State {
 
     pub fn take_3d_scene_aim(&mut self) -> bool {
         let viewer = &self.viewer3d;
-        let Some(click) = viewer.scene_aim else { return false };
+        let Some((click, reference)) = viewer.scene_aim else { return false };
         if viewer.built.is_none() || viewer.camera.window_size[0] <= 0 || viewer.cfg.render_engine != 0 {
             return false;
         }
         self.viewer3d.scene_aim = None;
-        if self.viewer3d.aim_at_model() {
+        if self.viewer3d.aim_at_model(reference) {
             self.hover_3d();
             if click {
                 self.pick_3d();
@@ -359,11 +374,25 @@ impl State {
             return;
         }
         viewer.hovered = item;
-        let text = item.zip(self.engine.as_ref()).and_then(|(item, engine)| {
-            let (_, board) = engine.design().board.as_ref()?;
-            Some(describe_item(board, &NetSettings::load(engine.project.as_ref().map(|project| &project.file), &board.legacy), item))
-        });
-        self.viewer3d.hover.set(text.unwrap_or_default());
+        self.show_3d_status();
+    }
+
+    fn show_3d_status(&mut self) {
+        let Some((_, board)) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
+        let text = match self.viewer3d.hovered {
+            Some(item) => {
+                let project = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| &project.file);
+                describe_item(board, &NetSettings::load(project, &board.legacy), item)
+            }
+            None => {
+                let mut chosen = board.footprints.iter().filter(|footprint| self.selected.contains(&footprint.uuid));
+                match (chosen.next(), chosen.next()) {
+                    (Some(footprint), None) => format!("Selected  {}  {}", footprint.reference(), footprint.value()),
+                    _ => String::new(),
+                }
+            }
+        };
+        self.viewer3d.hover.set(text);
     }
 
     pub fn pick_3d(&mut self) {
@@ -375,6 +404,7 @@ impl State {
         });
         let selected = footprint.map(|footprint| footprint.uuid).into_iter().collect();
         self.set_selection(selected);
+        self.show_3d_status();
     }
 
     pub fn take_3d_build(&mut self, now: f64) -> bool {
@@ -484,7 +514,7 @@ impl State {
             Action::V3dRotateZccw => viewer.camera.rotate_z(rotation),
             Action::V3dToggleOrtho => viewer.camera.toggle_projection(),
             Action::V3dToggleRaytracing => return self.toggle_raytracing(),
-            Action::V3dExportImage => self.request_3d_export(export::Request::File),
+            Action::V3dExportImage => self.request_3d_export(export::Request::Dialog),
             Action::V3dCopyToClipboard => self.request_3d_export(export::Request::Clipboard),
             Action::ZoomIn | Action::V3dZoomInCenter => viewer.zoom_step(ZOOM_STEP),
             Action::ZoomOut | Action::V3dZoomOutCenter => viewer.zoom_step(1.0 / ZOOM_STEP),

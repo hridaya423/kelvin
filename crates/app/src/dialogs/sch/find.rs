@@ -58,8 +58,13 @@ pub static FIND_REPLACE: Dialog = Dialog {
 pub struct Tool {
     after: Option<Value>,
     last: String,
-    pub pcb_hit: Option<(String, String)>,
-    pub pcb_text: String,
+    pub pcb: Box<PcbFind>,
+}
+
+#[derive(Default)]
+pub struct PcbFind {
+    pub hit: Option<(String, String)>,
+    pub text: String,
 }
 
 fn args(values: &Values, form: &Form) -> Values {
@@ -158,6 +163,47 @@ fn matches_now(s: &State) -> Vec<Value> {
         Ok(mut answer) => answer["matches"].as_array_mut().map(|list| list.drain(..).map(found).collect()).unwrap_or_default(),
         Err(_) => Vec::new(),
     }
+}
+
+pub struct Bar {
+    pub find: String,
+    pub match_case: bool,
+    pub whole_word: bool,
+    pub wildcards: bool,
+    pub hidden: bool,
+    pub pins: bool,
+    pub sheet_only: bool,
+}
+
+pub fn bar_settings(s: &State) -> Bar {
+    let (cfg, params) = (&s.ui.eeschema, &s.ui.eeschema.base.params);
+    Bar {
+        find: params.find_replace_find_string.clone(),
+        match_case: params.find_replace_match_case,
+        whole_word: params.find_replace_match_mode == WHOLE_WORD,
+        wildcards: params.find_replace_match_mode == WILDCARD,
+        hidden: cfg.find_replace_search_all_fields,
+        pins: cfg.find_replace_search_all_pins,
+        sheet_only: cfg.find_replace_search_current_sheet_only,
+    }
+}
+
+pub fn bar_search(s: &mut State, bar: &Bar, reversed: bool) -> Option<(usize, usize)> {
+    let cfg = &mut s.ui.eeschema;
+    cfg.base.params.find_replace_find_string = bar.find.clone();
+    cfg.base.params.find_replace_match_case = bar.match_case;
+    cfg.base.params.find_replace_match_mode = if bar.whole_word { WHOLE_WORD } else if bar.wildcards { WILDCARD } else { PLAIN };
+    cfg.find_replace_search_all_fields = bar.hidden;
+    cfg.find_replace_search_all_pins = bar.pins;
+    cfg.find_replace_search_current_sheet_only = bar.sheet_only;
+    next(s, reversed);
+    let hit = s.find.after.clone()?;
+    let all = matches_now(s);
+    Some((all.iter().position(|m| *m == hit)? + 1, all.len()))
+}
+
+pub fn bar_closed(s: &State) {
+    save_app_settings(new_eeschema_settings, &s.ui.eeschema);
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {

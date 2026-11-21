@@ -175,7 +175,7 @@ pub struct Ui {
     pub grids: [Vec<i64>; 2],
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
-    pub eeschema: EeschemaSettings,
+    pub eeschema: Box<EeschemaSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub annotate_auto: bool,
 }
@@ -220,6 +220,8 @@ pub struct State {
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
+    pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
+    pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
     pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
@@ -261,7 +263,7 @@ pub fn init() -> State {
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
-    s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
+    s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
@@ -333,7 +335,7 @@ impl State {
                 grids: [grids("pcbnew"), grids("eeschema")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
-                eeschema: EeschemaSettings::default(),
+                eeschema: Box::default(),
                 symbol_editor: Box::default(),
                 annotate_auto: true,
             },
@@ -373,6 +375,8 @@ impl State {
             rule_editor: None,
             fields_table: None,
             pin_table: None,
+            lib_links: None,
+            lib_fields: None,
             simulator: None,
             assign: None,
             footprint_cache: None,
@@ -456,7 +460,7 @@ impl State {
             palette: self.ui.layer_colors.board(),
             theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
-            eeschema: self.ui.eeschema.clone(),
+            eeschema: (*self.ui.eeschema).clone(),
         }
     }
 
@@ -819,7 +823,10 @@ impl State {
             return;
         }
         match a {
-            Action::Find if self.ui.view == View::Board && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some()) => {
+            Action::Find
+                if (self.ui.view == View::Schematic && self.sheets.is_some())
+                    || (self.ui.view == View::Board && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some())) =>
+            {
                 find_bar::open(self);
             }
             Action::Palette | Action::Find => {
@@ -890,6 +897,9 @@ impl State {
             Action::SymbolCircle => tools::start_symbol_draw(self, tools::SymbolDrawKind::Circle),
             Action::SymbolArc => tools::start_symbol_draw(self, tools::SymbolDrawKind::Arc),
             Action::SymbolLines => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polyline),
+            Action::SymbolPolygon => tools::start_symbol_draw(self, tools::SymbolDrawKind::Polygon),
+            Action::SymbolTextBox => tools::start_symbol_draw(self, tools::SymbolDrawKind::TextBox),
+            Action::SymbolAnchor => tools::start_symbol_draw(self, tools::SymbolDrawKind::Anchor),
             Action::PlaceText => tools::start_symbol_draw(self, tools::SymbolDrawKind::Text),
             Action::DragKeep => tools::start_drag(self),
             Action::UnfoldBus => chooser::open_unfold(self),
@@ -1090,6 +1100,7 @@ impl State {
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
             Action::ConfigurePaths => self.open_configure_paths(),
+            Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
@@ -1136,6 +1147,10 @@ impl State {
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::SymbolPinTable => self.open_pin_table(),
+            Action::EditSymbolLibraryLinks => self.open_lib_links(),
+            Action::SymbolLibraryFieldsTable => self.open_lib_fields(false),
+            Action::SymbolRelatedLibraryFieldsTable => self.open_lib_fields(true),
+            Action::GroupProperties => crate::dialogs::pcb::group_properties::open(self),
             Action::SymbolExportView => self.export_symbol_view(),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
@@ -1205,7 +1220,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1417,10 +1432,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pin_table.as_ref().map(|t| crate::pin_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.preferences.as_ref().map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(crate::preferences::picker_overlay(s))
+        .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
+        .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1652,6 +1670,28 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         find_bar::search(s, true);
     }),
+    ("import-netlist", |s| {
+        s.set_view(View::Board);
+        let file = std::env::temp_dir().join("kelvin-scene-import.net");
+        let netlist = r#"(export (version "E") (components (comp (ref "R1") (value "4k7") (footprint "") (libsource (lib "Device") (part "R")) (sheetpath (names "/") (tstamps "/")) (tstamps "00000000-0000-0000-0000-000000000000"))))"#;
+        if std::fs::write(&file, netlist).is_ok() {
+            crate::dialogs::open(s, &crate::dialogs::pcb::IMPORT_NETLIST);
+            if let Some(form) = s.palette.form.as_mut() {
+                form.fill("netlist", &file.to_string_lossy());
+                form.choose("match", "reference");
+            }
+            (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(s);
+        }
+    }),
+    ("find-schematic", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("BAT43");
+            bar.more = true;
+        }
+        find_bar::search(s, true);
+    }),
     ("get-footprint", |s| {
         s.set_view(View::Board);
         s.run(Action::GetAndMoveFootprint);
@@ -1761,8 +1801,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
     ("route-via-layer", tools::via_scene),
-    ("route-pair", |s| tools::pair_scene(s, "open")),
-    ("route-pair-inner", |s| tools::pair_scene(s, "inner")),
+    ("layer-pair", |s| tools::pair_scene(s, "open")),
+    ("layer-pair-inner", |s| tools::pair_scene(s, "inner")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
@@ -1799,6 +1839,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-table", |s| tools::draw_scene(s, "table", "started")),
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("table-properties", |s| tools::table_properties_scene(s, true)),
+    ("group-properties", tools::group_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
     ("draw-via-nets", tools::via_nets_scene),
@@ -1822,7 +1863,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-hover", |s| tools::tune_scene(s, "hover")),
     ("tune-preview", |s| tools::tune_scene(s, "preview")),
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
-    ("tune-settings", tools::tuning_settings_scene),
+    ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
+    ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
+    ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
+    ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
     ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
@@ -2109,13 +2153,29 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
+    ("3d-aa-off", |s| {
+        s.viewer3d.scene_options(|cfg| cfg.render_opengl_aa_mode = 0, false);
+        turned_3d(s, &[]);
+    }),
+    ("3d-while-moving", |s| {
+        s.viewer3d.scene_options(
+            |cfg| {
+                cfg.render_opengl_aa_disable_on_move = true;
+                cfg.render_opengl_thickness_disable_on_move = true;
+                cfg.render_opengl_holes_disable_on_move = true;
+                cfg.render_opengl_vias_disable_on_move = true;
+            },
+            true,
+        );
+        turned_3d(s, &[]);
+    }),
     ("3d-hover-model", |s| {
         turned_3d(s, &[]);
-        s.viewer3d.scene_aim = Some(false);
+        s.viewer3d.scene_aim = Some((false, "C1"));
     }),
     ("3d-selected-model", |s| {
         turned_3d(s, &[]);
-        s.viewer3d.scene_aim = Some(true);
+        s.viewer3d.scene_aim = Some((true, "C2"));
     }),
     ("3d-raytraced-top", |s| {
         s.run(Action::View3d);
@@ -2367,6 +2427,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-empty", |s| symbol_editor::scene(s, "empty")),
     ("symbol-open", |s| symbol_editor::scene(s, "open")),
     ("symbol-export-view", |s| symbol_editor::scene(s, "export-view")),
+    ("symbol-library-fields", crate::lib_fields::scenes::open),
+    ("symbol-library-fields-related", crate::lib_fields::scenes::related),
+    ("symbol-library-fields-edited", crate::lib_fields::scenes::edited),
+    ("symbol-library-fields-field", crate::lib_fields::scenes::field),
+    ("symbol-library-references", crate::lib_links::scenes::open),
+    ("symbol-library-references-orphans", crate::lib_links::scenes::orphans),
+    ("symbol-library-references-edited", crate::lib_links::scenes::edited),
+    ("symbol-library-references-invalid", crate::lib_links::scenes::invalid),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),
@@ -2387,6 +2455,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-tool-circle", |s| symbol_editor::scene(s, "tool-circle")),
     ("symbol-tool-arc", |s| symbol_editor::scene(s, "tool-arc")),
     ("symbol-tool-lines", |s| symbol_editor::scene(s, "tool-lines")),
+    ("symbol-tool-polygon", |s| symbol_editor::scene(s, "tool-polygon")),
+    ("symbol-tool-textbox", |s| symbol_editor::scene(s, "tool-textbox")),
+    ("symbol-tool-anchor", |s| symbol_editor::scene(s, "tool-anchor")),
     ("symbol-de-morgan", |s| symbol_editor::scene(s, "de-morgan")),
     ("symbol-derived", |s| symbol_editor::scene(s, "derived")),
     ("symbol-many-pins", |s| symbol_editor::scene(s, "many-pins")),

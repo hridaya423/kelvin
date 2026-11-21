@@ -13,6 +13,8 @@ const PRESET_BOARDS: &[&str] = &["pic_programmer/pic_programmer.kicad_pcb", "mic
 
 const PRESETS: [(&str, &[&str]); 3] = [("Blue mask", &[]), ("Bare copper", &[]), ("legacy colors", &["--use-board-stackup-colors"])];
 
+const PRESET_COLOUR_TOLERANCE: f64 = 2.0;
+
 const PRESET_SIDES: [&str; 2] = ["top", "bottom"];
 
 const QUALITY_PICTURES: [(&str, &[&str]); 3] = [
@@ -281,6 +283,9 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
             println!("{name}: coverage differs in {:.2} %, colour difference {colour:.1} (Kelvin {seconds:.1} s)", coverage * 100.0);
             if coverage > COVERAGE_TOLERANCE {
                 failed.push(format!("{name}: coverage differs in {:.2} %", coverage * 100.0));
+            }
+            if gate == Gate::Presets && colour > PRESET_COLOUR_TOLERANCE {
+                failed.push(format!("{name}: colour differs by {colour:.1}"));
             }
         }
     }

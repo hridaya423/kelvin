@@ -62,6 +62,7 @@ pub enum Action {
     DiffFootprint,
     BoardStatistics,
     UpdatePcbFromSchematic,
+    ImportNetlist,
     OpenPreferences,
     ManageSymbolLibraries,
     ManageFootprintLibraries,
@@ -235,6 +236,10 @@ pub enum Action {
     IncrementAnnotations,
     AssignNetclass,
     SymbolPinTable,
+    EditSymbolLibraryLinks,
+    SymbolLibraryFieldsTable,
+    SymbolRelatedLibraryFieldsTable,
+    GroupProperties,
     SymbolExportView,
     FindAndReplace,
     FindNext,
@@ -251,6 +256,7 @@ pub enum Action {
     RouteSingleTrack,
     RouteDiffPair,
     PlacePad,
+    PlaceFootprint,
     EnumeratePads,
     ExplodePad,
     RecombinePad,
@@ -300,6 +306,9 @@ pub enum Action {
     SymbolCircle,
     SymbolArc,
     SymbolLines,
+    SymbolPolygon,
+    SymbolTextBox,
+    SymbolAnchor,
     PlaceText,
     DrawWires,
     DrawBuses,
@@ -486,6 +495,7 @@ const ROWS: &[Row] = &[
     Row(Action::RouteSingleTrack, "pcbnew.InteractiveRouter.SingleTrack", "", "Route", Scope::Board, "x"),
     Row(Action::RouteDiffPair, "pcbnew.InteractiveRouter.DiffPair", "", "Route", Scope::Board, "6"),
     Row(Action::PlacePad, "pcbnew.PadTool.placePad", "", "Place", Scope::Board, ""),
+    Row(Action::PlaceFootprint, "pcbnew.EditorControl.placeFootprint", "", "Place", Scope::Board, "a"),
     Row(Action::EnumeratePads, "pcbnew.PadTool.enumeratePads", "", "Place", Scope::Board, ""),
     Row(Action::TuneSingleTrack, "pcbnew.LengthTuner.TuneSingleTrack", "", "Route", Scope::Board, "7"),
     Row(Action::TuneDiffPair, "pcbnew.LengthTuner.TuneDiffPair", "", "Route", Scope::Board, "8"),
@@ -583,6 +593,7 @@ const ROWS: &[Row] = &[
     Row(Action::InspectConstraints, "pcbnew.InspectionTool.InspectConstraints", "", "Inspect", Scope::Board, ""),
     Row(Action::DiffFootprint, "pcbnew.InspectionTool.DiffFootprint", "", "Inspect", Scope::Board, ""),
     Row(Action::UpdatePcbFromSchematic, "common.Control.updatePcbFromSchematic", "", "Tools", Scope::Board, ""),
+    Row(Action::ImportNetlist, "pcbnew.EditorControl.importNetlist", "", "File", Scope::Board, ""),
     Row(Action::OpenPreferences, "common.SuiteControl.openPreferences", "", "Preferences", Scope::Everywhere, ""),
     Row(Action::ManageSymbolLibraries, "common.SuiteControl.showSymbolLibTable", "", "Preferences", Scope::Everywhere, ""),
     Row(Action::ManageFootprintLibraries, "common.SuiteControl.showFootprintLibTable", "", "Preferences", Scope::Everywhere, ""),
@@ -641,6 +652,8 @@ const ROWS: &[Row] = &[
     Row(Action::UpdateSymbols, "eeschema.InteractiveEdit.updateSymbols", "", "Tools", Scope::Schematic, ""),
     Row(Action::ChangeSymbols, "eeschema.InteractiveEdit.changeSymbols", "", "Tools", Scope::Schematic, ""),
     Row(Action::IncrementAnnotations, "eeschema.EditorControl.incrementAnnotations", "", "Tools", Scope::Schematic, ""),
+    Row(Action::GroupProperties, "common.Groups.groupProperties", "Group Properties...", "Edit", Scope::Board, ""),
+    Row(Action::EditSymbolLibraryLinks, "eeschema.EditorControl.editSymbolLibraryLinks", "", "Tools", Scope::Schematic, ""),
     Row(Action::AssignNetclass, "eeschema.InteractiveEdit.assignNetclass", "", "Edit", Scope::Schematic, ""),
     Row(Action::FindAndReplace, "common.Interactive.findAndReplace", "", "Edit", Scope::Schematic, "mod+alt+f"),
     Row(Action::ReplaceAndFindNext, "common.Interactive.replaceAndFindNext", "", "Edit", Scope::Schematic, ""),
@@ -776,12 +789,17 @@ const ROWS: &[Row] = &[
     Row(Action::SymbolPreviousSymbol, "eeschema.SymbolLibraryControl.previousSymbol", "", "View", Scope::Symbol, ""),
     Row(Action::SymbolNextSymbol, "eeschema.SymbolLibraryControl.nextSymbol", "", "View", Scope::Symbol, ""),
     Row(Action::SymbolPinTable, "eeschema.InteractiveEdit.pinTable", "", "Edit", Scope::Symbol, ""),
+    Row(Action::SymbolLibraryFieldsTable, "eeschema.SymbolLibraryControl.showLibraryFieldsTable", "", "Edit", Scope::Symbol, ""),
+    Row(Action::SymbolRelatedLibraryFieldsTable, "eeschema.SymbolLibraryControl.showRelatedLibraryFieldsTable", "", "Edit", Scope::Symbol, ""),
     Row(Action::SymbolExportView, "eeschema.SymbolLibraryControl.exportSymbolView", "", "File", Scope::Symbol, ""),
     Row(Action::SymbolSyncedPins, "eeschema.SymbolLibraryControl.toggleSyncedPinsMode", "", "Edit", Scope::Symbol, ""),
     Row(Action::SymbolRectangle, "eeschema.InteractiveDrawing.drawRectangle", "", "Draw", Scope::Schematic, ""),
     Row(Action::SymbolCircle, "eeschema.InteractiveDrawing.drawCircle", "", "Draw", Scope::Schematic, ""),
     Row(Action::SymbolArc, "eeschema.InteractiveDrawing.drawArc", "", "Draw", Scope::Schematic, ""),
     Row(Action::SymbolLines, "eeschema.SymbolDrawing.drawSymbolLines", "", "Draw", Scope::Symbol, ""),
+    Row(Action::SymbolPolygon, "eeschema.SymbolDrawing.drawSymbolPolygon", "", "Draw", Scope::Symbol, ""),
+    Row(Action::SymbolTextBox, "eeschema.SymbolDrawing.drawSymbolTextBox", "", "Draw", Scope::Symbol, ""),
+    Row(Action::SymbolAnchor, "eeschema.SymbolDrawing.placeSymbolAnchor", "", "Draw", Scope::Symbol, ""),
     Row(Action::PlaceText, "eeschema.SymbolDrawing.placeSymbolText", "", "Draw", Scope::Symbol, ""),
     Row(Action::Rotate, "eeschema.InteractiveEdit.rotateCCW", "", "Edit", Scope::Schematic, "r"),
     Row(Action::RotateCw, "eeschema.InteractiveEdit.rotateCW", "", "Edit", Scope::Schematic, "shift+r"),
@@ -976,8 +994,11 @@ mod tests {
     #[test]
     fn every_kicad_row_names_a_kicad_action() {
         for Row(_, id, label, ..) in ROWS {
-            let named = find_action(id).is_some_and(|a| !a.get_friendly_name().is_empty());
-            assert!(if id.starts_with("kelvin.") { !label.is_empty() } else { named && label.is_empty() }, "{id}");
+            let kelvin = id.starts_with("kelvin.");
+            let action = find_action(id);
+            let named = action.is_some_and(|a| !a.get_friendly_name().is_empty());
+            assert!(kelvin || action.is_some(), "{id}");
+            assert!(if kelvin || !named { !label.is_empty() } else { label.is_empty() }, "{id}");
         }
         Keymap::new(Preset::KiCad);
     }

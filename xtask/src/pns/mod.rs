@@ -26,7 +26,7 @@ fn run_test(path: &PathBuf) -> Result<Comparison, String> {
     let mut log = PnsLogFile::load(path)?;
     let result = replay_and_compare(&log);
 
-    if result.kicad.is_err() && log.reinterpret_legacy_events() {
+    if log.reinterpret_legacy_events() {
         println!("  diagnostic replay with the events read as the older single-uuid format:");
         match replay_and_compare(&log).kicad {
             Ok(()) => println!("  diagnostic replay: PASS"),

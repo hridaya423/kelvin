@@ -24,7 +24,7 @@ const OPTION_H: f32 = 26.0;
 const ROW_H: f32 = 30.0;
 
 fn tree(p: &Preferences, c: &Colors) -> El {
-    let search = TextInput::new(&p.filter).width(None).label("Search settings").placeholder("Search settings").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("preferences-search");
+    let search = TextInput::new(&p.filter).width(None).label("Search settings").placeholder(" Search settings").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("preferences-search");
     let mut tree = col().w(TREE_W).px(8.0).py(8.0).gap(2.0).border_sides([0.0, 0.5, 0.0, 0.0], c.rule).child(row().pb(6.0).child(search.grow(1.0).min_w(0.0)));
     let mut group = "";
     for (index, page) in PAGES.iter().enumerate() {
@@ -115,11 +115,12 @@ fn swatch_key((page, index): (usize, usize)) -> String {
     format!("preferences-swatch-{page}-{index}")
 }
 
-pub fn picker_overlay(s: &State) -> Option<El> {
+pub fn picker_overlay(s: &State, window: [f32; 2]) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
     let Host::Preference(..) = picker.host else { return None };
     s.preferences.as_ref()?;
-    Some(el().key("preferences-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme.c)))
+    let inset = (window[0] - WIDTH.min(window[0] - 2.0 * space::EDGE)) / 2.0 + 16.0;
+    Some(row().key("preferences-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_end().pr(inset).modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme.c)))
 }
 
 fn found(p: &Preferences, c: &Colors, hits: &[(usize, usize)]) -> Vec<El> {

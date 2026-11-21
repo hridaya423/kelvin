@@ -64,6 +64,18 @@ fn meander_defaults(project: Option<&ProjectFile>, mode: TuningMode) -> MeanderS
     }
 }
 
+pub fn defaults_json(project: Option<&ProjectFile>, mode: TuningMode) -> Value {
+    let settings = meander_defaults(project, mode);
+    serde_json::json!({
+        "min_amplitude": settings.min_amplitude,
+        "max_amplitude": settings.max_amplitude,
+        "spacing": settings.spacing,
+        "corner_style": if settings.corner_style == MeanderStyle::Chamfer { "chamfer" } else { "round" },
+        "corner_radius_percentage": settings.corner_radius_percentage,
+        "single_sided": settings.single_sided,
+    })
+}
+
 fn init_base_line(router: &Router<'_>, pns_layer: i32, board: &Board, start: &mut V2, end: &mut V2, net: i32) -> Option<ShapeLineChain> {
     *start = snap_to_nearest_track(*start, board, Some(net)).0;
     *end = snap_to_nearest_track(*end, board, Some(net)).0;
@@ -160,6 +172,10 @@ pub struct PlaceOptions {
     pub single_sided: Option<bool>,
     pub override_custom_rules: Option<bool>,
     pub target_length: Option<i64>,
+    pub time_domain: Option<bool>,
+    pub target_delay: Option<i64>,
+    pub target_skew: Option<i32>,
+    pub target_skew_delay: Option<i32>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -188,6 +204,16 @@ pub fn place(
     }
     if let Some(target) = options.target_length {
         settings.set_target_length(target);
+    }
+    settings.is_time_domain = options.time_domain.unwrap_or(settings.is_time_domain);
+    if let Some(target) = options.target_delay {
+        settings.set_target_length_delay(target);
+    }
+    if let Some(target) = options.target_skew {
+        settings.set_target_skew(target);
+    }
+    if let Some(target) = options.target_skew_delay {
+        settings.set_target_skew_delay(target);
     }
 
     let mut closest = V2::ZERO;

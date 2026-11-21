@@ -118,6 +118,7 @@ pub struct KicadIface<'b> {
     length: LengthDelayCalculation,
     tuning_items: TuningBoardItems,
     project_net_classes: Vec<ProjectNetClass>,
+    time_domain_profiles: Vec<String>,
     net_class_names: Vec<String>,
     generator_members: BTreeSet<Kiid>,
     size_choice: RefCell<SizeChoice>,
@@ -151,6 +152,9 @@ impl<'b> KicadIface<'b> {
             length,
             tuning_items: length::tuning_board_items(board, None, max_error),
             project_net_classes: project.map(|p| p.net_settings().classes.clone()).unwrap_or_default(),
+            time_domain_profiles: project
+                .map(|p| read_tuning_profiles(p).into_iter().filter(|profile| profile.enable_time_domain_tuning).map(|profile| profile.profile_name).collect())
+                .unwrap_or_default(),
             net_class_names,
             generator_members: board.generators.iter().flat_map(|g| g.members.iter().copied()).collect(),
             size_choice: RefCell::new(SizeChoice::new(project, use_connected_track_width)),

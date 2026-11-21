@@ -160,6 +160,10 @@ pub struct PlaceOptions {
     pub single_sided: Option<bool>,
     pub override_custom_rules: Option<bool>,
     pub target_length: Option<i64>,
+    pub time_domain: Option<bool>,
+    pub target_delay: Option<i64>,
+    pub target_skew: Option<i32>,
+    pub target_skew_delay: Option<i32>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -188,6 +192,16 @@ pub fn place(
     }
     if let Some(target) = options.target_length {
         settings.set_target_length(target);
+    }
+    settings.is_time_domain = options.time_domain.unwrap_or(settings.is_time_domain);
+    if let Some(target) = options.target_delay {
+        settings.set_target_length_delay(target);
+    }
+    if let Some(target) = options.target_skew {
+        settings.set_target_skew(target);
+    }
+    if let Some(target) = options.target_skew_delay {
+        settings.set_target_skew_delay(target);
     }
 
     let mut closest = V2::ZERO;

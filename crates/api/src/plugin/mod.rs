@@ -1,13 +1,14 @@
-// Port of KiCad 10.0.8 common/api/api_plugin_manager.cpp (ReloadPlugins, RecreatePluginEnvironment, GetAction, HandlePythonInterpreterChanged, InvokeAction, GetActionsForScope, processPluginDependencies, processNextJob).
+// Port of KiCad 10.0.8 common/api/api_plugin_manager.cpp (ReloadPlugins, GetAction, InvokeAction, GetActionsForScope; the job queue is in jobs.rs).
 
+mod jobs;
 mod manifest;
 mod python;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use kelvin_engine::json_schema::JsonSchemaValidator;
@@ -15,32 +16,16 @@ use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::project::pcm::{third_party_path, user_cache_path};
 use kelvin_engine::project::platform::user_document_path;
 
+use jobs::{State, lock, system_root};
+
 pub use manifest::{ApiPlugin, PluginAction, PluginActionScope, PluginRuntimeType};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum JobType {
-    CreateEnv,
-    SetupEnv,
-    InstallRequirements,
-}
-
-#[derive(Clone)]
-struct Job {
-    kind: JobType,
-    identifier: String,
-    plugin_path: PathBuf,
-}
 
 pub struct PluginManager {
     validator: JsonSchemaValidator,
-    interpreter: PathBuf,
-    environments: PathBuf,
     plugins: BTreeMap<String, ApiPlugin>,
     cached: BTreeSet<String>,
     actions: BTreeMap<String, (String, usize)>,
-    ready: BTreeSet<String>,
-    busy: BTreeSet<String>,
-    jobs: VecDeque<Job>,
+    state: State,
 }
 
 pub fn user_plugins_path() -> Option<PathBuf> {
@@ -109,28 +94,14 @@ fn process_environment() -> Vec<(String, String)> {
     std::env::vars().collect()
 }
 
-fn system_root() -> Option<(String, String)> {
-    cfg!(windows).then(|| ("SYSTEMROOT".to_string(), std::env::var("SYSTEMROOT").unwrap_or_default()))
-}
-
-fn environment_error(result: &python::ProcessResult) -> String {
-    let error = result.error.trim();
-    let error = if error.is_empty() { format!("error code {}", result.code) } else { error.to_string() };
-    format!("could not create plugin environment: {error}")
-}
-
 impl PluginManager {
     pub fn new(schema_file: &Path, interpreter: &Path, environments: &Path) -> Result<PluginManager, kelvin_engine::json_schema::SchemaError> {
         Ok(PluginManager {
             validator: JsonSchemaValidator::from_file(schema_file)?,
-            interpreter: interpreter.to_path_buf(),
-            environments: environments.to_path_buf(),
             plugins: BTreeMap::new(),
             cached: BTreeSet::new(),
             actions: BTreeMap::new(),
-            ready: BTreeSet::new(),
-            busy: BTreeSet::new(),
-            jobs: VecDeque::new(),
+            state: Arc::new(Mutex::new(jobs::Shared::new(interpreter, environments))),
         })
     }
 
@@ -138,7 +109,7 @@ impl PluginManager {
         self.plugins.clear();
         self.cached.clear();
         self.actions.clear();
-        self.ready.clear();
+        lock(&self.state).ready.clear();
         let mut messages = Vec::new();
         for directory in directories {
             let mut files = Vec::new();
@@ -165,127 +136,30 @@ impl PluginManager {
                 self.plugins.insert(identifier, plugin);
             }
         }
-        self.process_plugin_dependencies();
+        lock(&self.state).process_plugin_dependencies(&self.plugins);
         messages
-    }
-
-    fn process_plugin_dependencies(&mut self) {
-        let identifiers: Vec<String> = self.plugins.keys().cloned().collect();
-        for identifier in identifiers {
-            if self.busy.contains(&identifier) {
-                continue;
-            }
-            let plugin = &self.plugins[&identifier];
-            if plugin.runtime != PluginRuntimeType::Python {
-                self.ready.insert(identifier);
-                continue;
-            }
-            let plugin_path = plugin.base_path().to_path_buf();
-            let Some(environment) = python::python_environment(&self.environments, &identifier) else { continue };
-            self.busy.insert(identifier.clone());
-            let job = |kind| Job { kind, identifier: identifier.clone(), plugin_path: plugin_path.clone() };
-            if environment.join("pyvenv.cfg").is_file() {
-                let broken = !python::is_venv_usable(&environment);
-                let stale = python::is_venv_stale(&environment, &self.interpreter.to_string_lossy());
-                if broken || stale {
-                    if self.recreate_plugin_environment(&identifier) {
-                        continue;
-                    }
-                } else {
-                    self.jobs.push_back(job(JobType::InstallRequirements));
-                    continue;
-                }
-            }
-            self.jobs.push_back(job(JobType::CreateEnv));
-        }
     }
 
     pub fn recreate_plugin_environment(&mut self, identifier: &str) -> bool {
-        let Some(plugin) = self.plugins.get(identifier) else { return false };
-        if plugin.runtime != PluginRuntimeType::Python {
-            return false;
-        }
-        let plugin_path = plugin.base_path().to_path_buf();
-        let Some(environment) = python::python_environment(&self.environments, identifier) else { return false };
-        if environment.is_dir() && fs::remove_dir_all(&environment).is_ok() {
-            self.jobs.push_back(Job { kind: JobType::CreateEnv, identifier: identifier.to_string(), plugin_path });
-            return true;
-        }
-        false
+        lock(&self.state).recreate_plugin_environment(identifier)
     }
 
-    pub fn handle_python_interpreter_changed(&mut self, interpreter: &Path) {
-        self.interpreter = interpreter.to_path_buf();
-        let identifiers: Vec<String> = self.plugins.values().filter(|plugin| plugin.runtime == PluginRuntimeType::Python).map(|plugin| plugin.identifier.clone()).collect();
-        for identifier in identifiers {
-            let Some(environment) = python::python_environment(&self.environments, &identifier) else { continue };
-            if !python::is_venv_stale(&environment, &self.interpreter.to_string_lossy()) {
-                continue;
-            }
-            self.ready.remove(&identifier);
-            if self.busy.contains(&identifier) {
-                self.jobs.retain(|job| job.identifier != identifier);
-                self.busy.remove(&identifier);
-            }
-            self.busy.insert(identifier.clone());
-            if !self.recreate_plugin_environment(&identifier) {
-                self.busy.remove(&identifier);
-            }
-        }
+    pub fn handle_python_interpreter_changed(&mut self, interpreter: &Path) -> bool {
+        lock(&self.state).handle_python_interpreter_changed(interpreter)
     }
 
     pub fn run_jobs(&mut self) -> Vec<String> {
-        let mut messages = Vec::new();
-        while let Some(job) = self.jobs.pop_front() {
-            let mut report = |message: &str| messages.push(format!("Plugin '{}': {message}", job.identifier));
-            match job.kind {
-                JobType::CreateEnv => {
-                    let environment = python::python_environment(&self.environments, &job.identifier).unwrap_or_else(|| self.environments.join(&job.identifier));
-                    let args = ["-m".to_string(), "venv".to_string(), "--system-site-packages".to_string(), environment.to_string_lossy().into_owned()];
-                    let result = python::execute(&self.interpreter, &args, &system_root().into_iter().collect::<Vec<_>>(), None);
-                    if result.code != 0 {
-                        report(&environment_error(&result));
-                    }
-                    self.jobs.push_back(Job { kind: JobType::SetupEnv, ..job.clone() });
-                }
-                JobType::SetupEnv => {
-                    let home = python::python_environment(&self.environments, &job.identifier);
-                    match python::virtual_python(&self.environments, &job.identifier) {
-                        None => report("missing plugin environment"),
-                        Some(interpreter) => {
-                            let args = ["-m", "pip", "install", "--upgrade", "pip"].map(str::to_string);
-                            let environment: Vec<(String, String)> = home.map(|home| ("VIRTUAL_ENV".to_string(), home.to_string_lossy().into_owned())).into_iter().chain(system_root()).collect();
-                            let result = python::execute(&interpreter, &args, &environment, None);
-                            if result.code != 0 {
-                                report(&environment_error(&result));
-                            }
-                            self.jobs.push_back(Job { kind: JobType::InstallRequirements, ..job.clone() });
-                        }
-                    }
-                }
-                JobType::InstallRequirements => {
-                    let home = python::python_environment(&self.environments, &job.identifier);
-                    let requirements = job.plugin_path.join("requirements.txt");
-                    match python::virtual_python(&self.environments, &job.identifier) {
-                        None => report("missing plugin environment"),
-                        Some(_) if fs::read(&requirements).is_err() => report("requirements.txt could not be read"),
-                        Some(interpreter) => {
-                            let mut args = ["-m", "pip", "install", "--no-input", "--isolated", "--only-binary", ":all:", "--require-virtualenv", "--exists-action", "i", "-r"].map(str::to_string).to_vec();
-                            args.push(requirements.to_string_lossy().into_owned());
-                            let environment: Vec<(String, String)> = system_root().into_iter().chain(home.map(|home| ("VIRTUAL_ENV".to_string(), home.to_string_lossy().into_owned()))).collect();
-                            let result = python::execute(&interpreter, &args, &environment, None);
-                            if result.code != 0 {
-                                report(&environment_error(&result));
-                            } else {
-                                self.ready.insert(job.identifier.clone());
-                                self.busy.remove(&job.identifier);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        messages
+        jobs::run_queue(&self.state);
+        self.take_messages()
+    }
+
+    pub fn start_jobs(&self) -> JoinHandle<()> {
+        let state = Arc::clone(&self.state);
+        std::thread::spawn(move || jobs::run_queue(&state))
+    }
+
+    pub fn take_messages(&self) -> Vec<String> {
+        lock(&self.state).take_messages()
     }
 
     pub fn plugin(&self, identifier: &str) -> Option<&ApiPlugin> {
@@ -297,7 +171,7 @@ impl PluginManager {
     }
 
     pub fn is_ready(&self, identifier: &str) -> bool {
-        self.ready.contains(identifier)
+        lock(&self.state).ready.contains(identifier)
     }
 
     pub fn get_action(&self, identifier: &str) -> Option<(&ApiPlugin, &PluginAction)> {
@@ -307,17 +181,22 @@ impl PluginManager {
     }
 
     pub fn get_actions_for_scope(&self, scope: PluginActionScope) -> Vec<&PluginAction> {
+        let state = lock(&self.state);
         self.actions
             .keys()
             .filter_map(|identifier| self.get_action(identifier))
-            .filter(|(plugin, action)| self.ready.contains(&plugin.identifier) && action.scopes.contains(&scope))
+            .filter(|(plugin, action)| state.ready.contains(&plugin.identifier) && action.scopes.contains(&scope))
             .map(|(_, action)| action)
             .collect()
     }
 
     pub fn invoke_action(&self, identifier: &str, socket_path: &str, token: &str, report: Arc<dyn Fn(String) + Send + Sync>) -> Option<JoinHandle<()>> {
         let (plugin, action) = self.get_action(identifier)?;
-        if !self.ready.contains(&plugin.identifier) {
+        let (environments, ready) = {
+            let state = lock(&self.state);
+            (state.environments().to_path_buf(), state.ready.contains(&plugin.identifier))
+        };
+        if !ready {
             return None;
         }
         let entrypoint = normalize_dots(&plugin.base_path().join(&action.entrypoint));
@@ -328,7 +207,7 @@ impl PluginManager {
         environment.push(("KICAD_API_TOKEN".to_string(), token.to_string()));
         match plugin.runtime {
             PluginRuntimeType::Python => {
-                let Some(interpreter) = python::virtual_python(&self.environments, &plugin.identifier) else {
+                let Some(interpreter) = python::virtual_python(&environments, &plugin.identifier) else {
                     report(format!("Plugin action '{name}': missing plugin environment"));
                     return None;
                 };
@@ -336,7 +215,7 @@ impl PluginManager {
                     report(format!("Plugin action '{name}': entrypoint '{}' could not be read", entrypoint.display()));
                     return None;
                 }
-                if let Some(home) = python::python_environment(&self.environments, &plugin.identifier) {
+                if let Some(home) = python::python_environment(&environments, &plugin.identifier) {
                     environment.retain(|(key, _)| key != "VIRTUAL_ENV");
                     environment.push(("VIRTUAL_ENV".to_string(), home.to_string_lossy().into_owned()));
                 }

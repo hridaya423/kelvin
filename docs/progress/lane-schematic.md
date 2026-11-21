@@ -794,3 +794,10 @@ Answered at 07:14, and done:
 
 - Merged `dev` (`eac8bff5`) before the gates (rule 27). `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo te` 2,268 passed, 0 failed, 4 ignored; `cargo ti` and `cargo to` 0 failed (526 app tests passed); `cargo xtask network-check` `0 attempts, guard active` (rule 30).
 - The tag `ok/schematic` is set to the commit of this entry. Next: Text variables (3 [M]).
+
+## 2026-11-21 23:50 Text variables: cross references and pin functions in the connectivity resolver
+
+- New file `sch/connectivity/xref.rs`: `resolve_cross_reference` (a symbol by uuid, by path and uuid, or by reference with the unit letter rule; a sheet by uuid; the variant as third part), the pin functions of a symbol (`pin_function`) and `pin_nets`, the pin to net table that `Netlist::new` stores in `Design.pin_nets` after the connection graph. `resolve_symbol_var` and `resolve_path_var` in `text_vars.rs` call them; `symbol_flag` and `path_flag` take the variant name.
+- Tests: `cargo te connectivity::xref_tests` 6 passed (the cases of `sch/plot/xref_tests.rs`, same texts). `cargo xtask netlist-compare`: kicadsexpr, kicadxml, orcadpcb2, cadstar 239 equal, 0 different, 2 KiCad failed.
+- Decision: item 3 (one resolver) stays open: the two resolvers read different models (a `PlotContext` snapshot against a `Design`); their equal texts on the same cases are tested. The ledger row names this.
+- Next: gates and tag, then the Simulation Model Editor remainder.

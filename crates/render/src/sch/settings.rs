@@ -207,6 +207,7 @@ impl SchRenderSettings {
         self.show_erc_errors = cfg.appearance_show_erc_errors;
         self.show_erc_exclusions = cfg.appearance_show_erc_exclusions;
         self.show_pin_alt_icons = cfg.appearance_show_pin_alt_icons;
+        self.mark_sim_exclusions = cfg.appearance_mark_sim_exclusions;
     }
 
     pub fn black_and_white_plot(schematic: &SchematicSettings) -> SchRenderSettings {

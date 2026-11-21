@@ -1350,6 +1350,70 @@ fn the_cleanup_graphics_dialog_previews_the_changes_and_update_applies_them_in_o
 }
 
 #[test]
+fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_cannot_read() {
+    let Some(mut s) = board() else { return };
+    let dir = std::env::temp_dir().join(format!("kelvin-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let svg = dir.join("box.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
+    crate::dialogs::open(&mut s, &IMPORT_GRAPHICS);
+    let active = args(&s)["layer"].as_str().map(str::to_owned).expect("the layer is the active layer");
+    assert!(!active.is_empty() && args(&s).get("origin").is_none(), "placing with the pointer sets no origin");
+
+    fill(&mut s, "file", "nowhere.svg");
+    assert_eq!(error(&s, "file").as_deref(), Some("Could not read 'nowhere.svg'."));
+
+    fill(&mut s, "file", &svg.to_string_lossy());
+    assert!(error(&s, "file").is_none());
+    let size = |s: &State, name: &str| s.palette.form.as_ref().unwrap().values()[name].as_i64().unwrap();
+    assert_eq!(size(&s, "width"), 20_100_000);
+    assert_eq!(size(&s, "height"), 10_100_000);
+
+    fill(&mut s, "width", "40.2");
+    let form = s.palette.form.as_mut().unwrap();
+    (form.dialog.unwrap().changed)(form, "width");
+    form::check(&mut s);
+    assert_eq!(args(&s)["scale"].as_f64(), Some(2.0));
+    assert_eq!(size(&s, "height"), 20_200_000);
+
+    let form = s.palette.form.as_mut().unwrap();
+    form.choose("placement", "position");
+    form.fill("x", "5");
+    form.fill("y", "6");
+    assert_eq!(args(&s)["origin"], json!([5_000_000, 6_000_000]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn table_properties_edit_the_cell_texts_and_the_border() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    let form = s.palette.form.as_mut().expect("the dialog opens on the selected table");
+    assert_eq!(form.dialog.map(|d| d.title), Some("Table Properties"));
+    let draft = form.table.as_mut().expect("the grid is loaded");
+    let count = draft.cells.len();
+    draft.cells[0] = rune::TextEdit::new("Ref");
+    draft.cells[1] = rune::TextEdit::new("two\\nlines");
+    toggle(&mut s, "external_border", false);
+    toggle(&mut s, "header_border", false);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let table = |s: &State| {
+        s.engine.as_ref().unwrap().design().pcb().drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).unwrap()
+    };
+    let edited = table(&s);
+    assert_eq!(edited.cells.len(), count);
+    assert_eq!((edited.cells[0].textbox.text.text.as_str(), edited.cells[1].textbox.text.text.as_str()), ("Ref", "two\nlines"));
+    assert!(!edited.stroke_external && !edited.stroke_header_separator);
+    assert_eq!(edited.border_stroke.width, -1);
+    assert!(edited.stroke_rows, "the separators stay on");
+}
+
+#[test]
 fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_and_update_applies_them_in_one_step() {
     let Some(mut s) = board() else { return };
     let track = json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 });
@@ -1404,24 +1468,26 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
     };
     assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "highest priority first");
     let rows = order(&s);
+    let third = s.palette.form.as_ref().unwrap().fields[rows[3]].source.as_ref().unwrap().value.clone();
     assert_eq!(s.palette.form.as_ref().unwrap().cursor, Some(rows[0]), "the first row has the focus");
     crate::dialogs::pcb::zone_manager::select(&mut s, rows[2]);
     let zone = s.palette.form.as_ref().unwrap().fields[rows[2]].source.as_ref().unwrap().value.clone();
     assert!(s.selected.iter().any(|id| id.to_string() == zone), "the zone of the row is selected on the canvas");
     crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Up);
     assert_eq!(order(&s)[1], rows[2], "Up moves the zone one row higher");
-    assert_eq!(priorities(&s), ["4", "3", "2", "1", "0"], "two zones of one priority are numbered apart when a zone moves");
+    assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "the priority values stay with the rows: a move swaps the values of two zones, as KiCad does");
     crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Top);
     assert_eq!(order(&s)[0], rows[2]);
     crate::dialogs::pcb::zone_manager::move_selected(&mut s, crate::dialogs::pcb::zone_manager::Move::Bottom);
     assert_eq!(order(&s)[4], rows[2]);
-    assert_eq!(priorities(&s), ["4", "3", "2", "1", "0"]);
+    assert_eq!(priorities(&s), ["5", "3", "2", "0", "0"], "equal numbers stay equal, so the last two zones are not ordered by the file");
     let sent = args(&s);
     assert_eq!(sent["priorities"][&zone].as_u64(), Some(0), "the moved zone is last");
     (crate::dialogs::pcb::ZONE_MANAGER.buttons[0].press)(&mut s);
     assert_eq!(s.palette.form.as_ref().and_then(|f| f.dialog).map(|d| d.title), Some("Copper Zone Properties"), "the properties of the chosen zone open after the order is applied");
     let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
-    assert!(board.zones.iter().any(|zone| zone.priority == 4), "the order is applied");
+    let fourth = board.zones.iter().find(|zone| zone.uuid.to_string() == third).expect("the zone is on the board");
+    assert_eq!(fourth.priority, 2, "the zone that moved up from row 4 took the number of the row");
 }
 
 #[test]
@@ -1466,41 +1532,6 @@ fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_l
 }
 
 #[test]
-fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_cannot_read() {
-    let Some(mut s) = board() else { return };
-    let dir = std::env::temp_dir().join(format!("kelvin-import-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let svg = dir.join("box.svg");
-    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
-    crate::dialogs::open(&mut s, &IMPORT_GRAPHICS);
-    let active = args(&s)["layer"].as_str().map(str::to_owned).expect("the layer is the active layer");
-    assert!(!active.is_empty() && args(&s).get("origin").is_none(), "placing with the pointer sets no origin");
-
-    fill(&mut s, "file", "nowhere.svg");
-    assert_eq!(error(&s, "file").as_deref(), Some("Could not read 'nowhere.svg'."));
-
-    fill(&mut s, "file", &svg.to_string_lossy());
-    assert!(error(&s, "file").is_none());
-    let size = |s: &State, name: &str| s.palette.form.as_ref().unwrap().values()[name].as_i64().unwrap();
-    assert_eq!(size(&s, "width"), 20_100_000);
-    assert_eq!(size(&s, "height"), 10_100_000);
-
-    fill(&mut s, "width", "40.2");
-    let form = s.palette.form.as_mut().unwrap();
-    (form.dialog.unwrap().changed)(form, "width");
-    form::check(&mut s);
-    assert_eq!(args(&s)["scale"].as_f64(), Some(2.0));
-    assert_eq!(size(&s, "height"), 20_200_000);
-
-    let form = s.palette.form.as_mut().unwrap();
-    form.choose("placement", "position");
-    form.fill("x", "5");
-    form.fill("y", "6");
-    assert_eq!(args(&s)["origin"], json!([5_000_000, 6_000_000]));
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
 fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
     let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue17971/issue17971.kicad_pcb");
     if !path.is_file() {
@@ -1524,4 +1555,24 @@ fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_t
         assert!(!s.ui.toasts.is_empty(), "button {button} calls the engine");
         assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
     }
+}
+
+#[test]
+fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in_one_undo_step() {
+    let Some(mut s) = board() else { return };
+    let references = |s: &State| -> Vec<String> { s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).collect() };
+    let before = references(&s);
+    s.run(Action::Reannotate);
+    let sent = args(&s);
+    assert_eq!((sent["sort"].as_i64(), sent["scope"].as_str(), sent["front_start"].as_i64()), (Some(0), Some("all"), Some(1)));
+    fill(&mut s, "back_start", "1000");
+    (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(&mut s);
+    let form = s.palette.form.as_ref().expect("the dialog stays open");
+    assert!(form.messages.iter().any(|(_, message)| message.contains(" -> ")), "the preview lists the new references: {:?} {:?}", form.messages, s.ui.toasts.last().map(|t| t.detail.clone()));
+    assert_eq!(references(&s), before, "the preview changes nothing");
+    form::apply(&mut s);
+    let renumbered = references(&s);
+    assert_ne!(renumbered, before, "Reannotate PCB renumbers the footprints");
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(references(&s), before, "one undo step");
 }

@@ -29,7 +29,7 @@ const fn controls() -> [Control; COUNT] {
 
 static CONTROLS: [Control; COUNT] = controls();
 
-static BUTTONS: [Button; 3] = [Button { label: "Edit zone properties", press: properties }, Button { label: "Auto-assign priorities", press: auto_assign }, Button { label: "Refill all zones", press: refill }];
+static BUTTONS: [Button; 3] = [Button { label: "Edit properties", press: properties }, Button { label: "Auto-assign", press: auto_assign }, Button { label: "Refill all zones", press: refill }];
 
 pub static ZONE_MANAGER: Dialog = Dialog {
     report: "",
@@ -88,7 +88,8 @@ fn load(s: &State, form: &mut Form) {
     for (at, zone) in zones.iter().enumerate() {
         form.fill(NAMES[at], &zone.priority.to_string());
     }
-    form.cursor = order(form).first().copied();
+    form.rows = sorted_rows(form);
+    form.cursor = form.rows.first().copied();
 }
 
 fn args(values: &Values, form: &Form) -> Values {
@@ -141,6 +142,10 @@ pub fn facts(s: &State, uuid: &str) -> Option<Facts> {
 }
 
 pub fn order(form: &Form) -> Vec<usize> {
+    form.rows.clone()
+}
+
+fn sorted_rows(form: &Form) -> Vec<usize> {
     let mut rows: Vec<(usize, u64)> = form.fields.iter().enumerate().filter(|(_, field)| field.source.is_some() && field.def.name.starts_with("zone_priority_")).map(|(at, field)| (at, priority(field))).collect();
     rows.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
     rows.into_iter().map(|(at, _)| at).collect()
@@ -168,29 +173,24 @@ pub fn select(s: &mut State, field: usize) {
     s.set_selection(std::iter::once(id).collect());
 }
 
+fn swap_priority(form: &mut Form, drag: usize, drop: usize) {
+    let (first, second) = (form.rows[drag], form.rows[drop]);
+    let (left, right) = (priority(&form.fields[first]).to_string(), priority(&form.fields[second]).to_string());
+    form.fill(form.fields[first].def.name, &right);
+    form.fill(form.fields[second].def.name, &left);
+    form.rows.swap(drag, drop);
+}
+
 pub fn move_selected(s: &mut State, movement: Move) {
     let Some(form) = s.palette.form.as_mut() else { return };
-    let mut rows = order(form);
-    let Some(at) = form.cursor.and_then(|cursor| rows.iter().position(|row| *row == cursor)) else { return };
-    let to = match movement {
-        Move::Top => 0,
-        Move::Up => at.saturating_sub(1),
-        Move::Down => (at + 1).min(rows.len() - 1),
-        Move::Bottom => rows.len() - 1,
-    };
-    if to == at {
-        return;
-    }
-    let row = rows.remove(at);
-    rows.insert(to, row);
-    let mut values: Vec<u64> = rows.iter().map(|row| priority(&form.fields[*row])).collect();
-    values.sort_unstable_by(|left, right| right.cmp(left));
-    if values.windows(2).any(|pair| pair[0] == pair[1]) {
-        values = (0..rows.len() as u64).rev().collect();
-    }
-    for (row, value) in rows.iter().zip(values) {
-        let name = form.fields[*row].def.name;
-        form.fill(name, &value.to_string());
+    let count = form.rows.len();
+    let Some(at) = form.cursor.and_then(|cursor| form.rows.iter().position(|row| *row == cursor)) else { return };
+    match movement {
+        Move::Up if at >= 1 && count > 1 => swap_priority(form, at, at - 1),
+        Move::Down if at + 1 < count => swap_priority(form, at, at + 1),
+        Move::Top if at >= 1 && count > 1 => (1..=at).rev().for_each(|cur| swap_priority(form, cur, cur - 1)),
+        Move::Bottom if at + 1 < count => (at..count - 1).for_each(|cur| swap_priority(form, cur, cur + 1)),
+        _ => return,
     }
     crate::shell::palette::form::check(s);
 }

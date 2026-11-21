@@ -5,14 +5,14 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::geom::V2;
 use crate::geom::seg::Seg;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
-use crate::pcb::layer::{B_CRTYD, EDGE_CUTS, F_CRTYD, Lset};
+use crate::pcb::layer::{B_CRTYD, EDGE_CUTS, F_CRTYD, Lset, PcbLayerId};
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{FillType, LineStyle, ShapeType};
 use crate::pcb::units::mm_to_iu;
@@ -26,6 +26,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_draw::{checked_point, drawing_layer, new_shape};
 use super::pcb_item::BoardItem;
+use super::pcb_zone_edit::{EDIT_ZONE, edit_zones};
 use super::CommandError;
 
 pub(super) const ADD_POLYGON: CommandDef = CommandDef {
@@ -84,6 +85,7 @@ fn add_polygon(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 const ZONE_LAYER_DOC: &str = "The layer of the zone, KiCad's active layer: a layer name of the board, such as F.Cu.";
+const SETTINGS_DOC: &str = "The properties that the dialog of the tool sets, as an object with the arguments of board.edit_zone except selection: layers, name, net, locked, the fill, clearance, pad connection, island, outline and keepout values. They apply to the new zone in the same step.";
 const CORNERS_DOC: &str = "The corners of the outline in order, [[x, y], ...] in nanometres.";
 
 pub(super) const ADD_ZONE: CommandDef = CommandDef {
@@ -98,6 +100,7 @@ pub(super) const ADD_ZONE: CommandDef = CommandDef {
         ArgDef::new("points", ArgKind::Points, CORNERS_DOC).required(),
         ArgDef::new("net", ArgKind::Text, "The net of a copper zone; without it, no net."),
         ArgDef::new("name", ArgKind::Text, "The zone name; without it, none."),
+        ArgDef::new("settings", ArgKind::Json, SETTINGS_DOC),
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.zone"],
     run: add_zone,
@@ -114,6 +117,7 @@ pub(super) const ADD_RULE_AREA: CommandDef = CommandDef {
         ArgDef::new("layer", ArgKind::Text, ZONE_LAYER_DOC).required(),
         ArgDef::new("points", ArgKind::Points, CORNERS_DOC).required(),
         ArgDef::new("name", ArgKind::Text, "The rule area name; without it, none."),
+        ArgDef::new("settings", ArgKind::Json, SETTINGS_DOC),
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.ruleArea"],
     run: add_rule_area,
@@ -180,6 +184,16 @@ fn default_zone(project: Option<&Project>) -> Zone {
     zone
 }
 
+pub(super) fn zone_template(project: Option<&Project>, board: &Board, layer: PcbLayerId, rule_area: bool) -> Zone {
+    let mut zone = default_zone(project);
+    zone.layers = Lset::of(&[layer]);
+    zone.is_rule_area = rule_area;
+    if zone.is_on_copper_layer() {
+        zone.priority = unique_priority(board);
+    }
+    zone
+}
+
 fn unique_priority(board: &Board) -> u32 {
     let priorities: BTreeSet<u32> = board
         .zones
@@ -201,12 +215,7 @@ fn place_zone(commit: &mut Commit, args: &Args, rule_area: bool) -> Result<(), C
     let layer = drawing_layer(commit, args)?;
     let outline = outline(args, "points")?;
     let board = commit.design().pcb();
-    let mut zone = default_zone(commit.project());
-    zone.layers = Lset::of(&[layer]);
-    zone.is_rule_area = rule_area;
-    if zone.is_on_copper_layer() {
-        zone.priority = unique_priority(board);
-    }
+    let mut zone = zone_template(commit.project(), board, layer, rule_area);
     if !rule_area && let Some(name) = args.opt_text("net") {
         if !zone.is_on_copper_layer() {
             return Err(CommandError::argument("net", "only a copper zone has a net".to_string()));
@@ -215,7 +224,12 @@ fn place_zone(commit: &mut Commit, args: &Args, rule_area: bool) -> Result<(), C
     }
     zone.name = args.opt_text("name").unwrap_or_default().to_string();
     zone.outline = vec![outline];
-    commit.add(DocId::Board, Item::Board(BoardItem::Zone(zone)))
+    let id = zone.uuid;
+    commit.add(DocId::Board, Item::Board(BoardItem::Zone(zone)))?;
+    let Some(Value::Object(settings)) = args.opt_json("settings") else { return Ok(()) };
+    let mut edit = settings.clone();
+    edit.insert("selection".to_string(), json!([id.to_string()]));
+    edit_zones(commit, &Args::parse(EDIT_ZONE.args, &Value::Object(edit))?, vec![id])
 }
 
 fn add_zone(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

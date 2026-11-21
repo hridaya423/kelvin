@@ -208,6 +208,64 @@ fn the_net_of_the_start_item_is_highlighted_until_the_route_ends() {
     assert!(ended.nets.is_empty());
 }
 
+fn pair_pad(index: u32, net: &str) -> String {
+    format!("(pad \"1\" smd rect (at 0 0) (size 0.6 0.6) (layers \"F.Cu\") (net \"{net}\") (uuid \"dddddddd-0000-4000-8000-00000000030{index}\"))")
+}
+
+fn pair_board(name: &str) -> Engine {
+    let pads = [
+        footprint(1, (10.0, 10.0), &pair_pad(1, "CLK_P")),
+        footprint(2, (10.0, 10.8), &pair_pad(2, "CLK_N")),
+        footprint(3, (40.0, 10.0), &pair_pad(3, "CLK_P")),
+        footprint(4, (40.0, 10.8), &pair_pad(4, "CLK_N")),
+    ];
+    board(name, &pads.join(" "))
+}
+
+#[test]
+fn a_differential_pair_session_routes_both_nets_and_highlights_the_pair() {
+    let mut engine = pair_board("route-pair");
+    let p = engine.design().pcb().find_net_by_name("CLK_P").unwrap();
+    let n = engine.design().pcb().find_net_by_name("CLK_N").unwrap();
+    let started = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "diff_pair": true }));
+    assert!(started.routing);
+    let mut highlighted = started.nets.clone();
+    highlighted.sort();
+    assert_eq!(highlighted, vec![p.min(n), p.max(n)]);
+
+    step(&mut engine, "route.move", json!({ "at": mm(25.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(40.0, 10.0) }));
+    let ended = step(&mut engine, "route.finish", json!({}));
+    assert!(!ended.routing);
+    let routed = |net: i32| engine.design().pcb().tracks.iter().filter(|track| matches!(track, BoardTrack::Track(t) if t.net == net)).count();
+    assert!(routed(p) >= 1 && routed(n) >= 1, "P {} N {}", routed(p), routed(n));
+
+    engine.undo().unwrap();
+    assert_eq!(tracks(&engine), (0, 0), "the pair is one undo entry");
+}
+
+#[test]
+fn a_differential_pair_cannot_start_on_a_net_without_a_partner() {
+    let mut engine = board("route-pair-alone", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    let refused = engine.route_step("route.start", &json!({ "at": mm(10.0, 10.0), "diff_pair": true }));
+    assert!(refused.is_err());
+}
+
+#[test]
+fn router_settings_are_set_by_name_and_survive_an_edit() {
+    let mut engine = board("route-settings", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.set_settings", json!({ "mode": "shove", "shove_vias": false, "free_angle_mode": true }));
+    let settings = engine.route.tool.as_mut().expect("the step made the tool").settings();
+    assert_eq!(settings.mode(), crate::router::pns_routing_settings::PnsMode::Shove);
+    assert!(!settings.shove_vias && settings.free_angle_mode && settings.remove_loops);
+
+    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": footprint(3, (50.0, 50.0), SMD_BACK) }))]).unwrap();
+    assert!(engine.route.tool.is_none(), "an edit drops the tool");
+    step(&mut engine, "route.set_settings", json!({ "remove_loops": false }));
+    let settings = engine.route.tool.as_mut().expect("the tool is back").settings();
+    assert!(!settings.shove_vias && settings.free_angle_mode && !settings.remove_loops);
+}
+
 #[test]
 fn route_steps_are_well_formed() {
     let mut names = std::collections::BTreeSet::new();

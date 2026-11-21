@@ -10,12 +10,11 @@ use crate::font::strings::{EscapeContext, escape_string};
 use crate::font::text::{clamp_text_pen_size, pen_size_for_bold, pen_size_for_normal};
 use crate::geom::V2;
 use crate::pcb::board::Board;
+use crate::pcb::text_cross_refs::convert_cross_references_to_kiids;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CRTYD, B_FAB, B_SILKS, DWGS_USER, EDGE_CUTS, F_CRTYD, F_CU, F_FAB, F_SILKS, LayerType, PcbLayerId};
 use crate::pcb::text::{HAlign, Text, VAlign};
 use crate::pcb::textbox::TextBox;
-use crate::pcb::footprint::Footprint;
-use crate::pcb::text_vars::footprint_resolve;
 use crate::pcb::units::mm_to_iu;
 use crate::project::Project;
 use crate::settings::params::{ParamScaled, Spec};
@@ -126,56 +125,6 @@ pub(super) fn is_back_layer(board: &Board, layer: PcbLayerId) -> bool {
 
 fn no_printable_chars(text: &str) -> bool {
     text.trim_matches([' ', '\t', '\n', '\r', '\u{b}', '\u{c}']).is_empty()
-}
-
-fn footprint_resolves(board: &Board, footprint: &Footprint, token: &str) -> bool {
-    footprint_resolve(board, footprint, &mut token.to_string(), 0)
-}
-
-pub(crate) fn convert_cross_references_to_kiids(board: &Board, source: &str) -> String {
-    let chars: Vec<char> = source.chars().collect();
-    let mut newbuf = String::with_capacity(source.len());
-    let mut i = 0;
-    while i < chars.len() {
-        if chars[i] == '$' && i + 1 < chars.len() && chars[i + 1] == '{' {
-            let mut token = String::new();
-            let mut is_cross_ref = false;
-            let mut nesting = 0;
-            i += 2;
-            while i < chars.len() {
-                if chars[i] == '{' && matches!(chars[i - 1], '_' | '^' | '$') {
-                    nesting += 1;
-                }
-                if chars[i] == '}' {
-                    nesting -= 1;
-                    if nesting < 0 {
-                        break;
-                    }
-                }
-                if chars[i] == ':' {
-                    is_cross_ref = true;
-                }
-                token.push(chars[i]);
-                i += 1;
-            }
-            if is_cross_ref {
-                let (reference, remainder) = token.split_once(':').map_or((token.as_str(), ""), |(r, rest)| (r, rest));
-                let found = board.footprints.iter().find(|footprint| footprint.reference().to_lowercase() == reference.to_lowercase());
-                if let Some(footprint) = found
-                    && footprint_resolves(board, footprint, remainder)
-                {
-                    token = format!("{}:{remainder}", footprint.uuid);
-                }
-            }
-            newbuf.push_str("${");
-            newbuf.push_str(&token);
-            newbuf.push('}');
-        } else {
-            newbuf.push(chars[i]);
-        }
-        i += 1;
-    }
-    newbuf
 }
 
 fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

@@ -77,9 +77,11 @@ impl Form {
             messages: Vec::new(),
             filter: 0,
             changed: None,
-            cursor: None,
             import: None,
-            export: Some(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None }),
+            table: None,
+            creating: None,
+            cursor: None, rows: Vec::new(), picker: None,
+            export: Some(Box::new(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None })),
         };
         for (name, value) in spec.initial {
             if !form.fill(name, value) {

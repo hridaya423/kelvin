@@ -67,6 +67,30 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-21 (zone and rule area settings at the first corner; `dev` `386b25f8` merged), tagged `ok/board`:
+
+- Gates on the merged tree, debug, drive C 54 GB free, build directory 6,891 MB: `cargo te` 1,718 passed, 0 failed, 3 ignored; `cargo ti` 12 + 12 + 6 + 3 + 8 + 13 + 4 + 8 + 6 + 14 + 13 + 1 passed, 0 failed; `cargo to` 225 + 18 + 1 + 1 + 44 + 6 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.
+- Order 4, first item (the zone card was the open point of "Draw Filled Zones" and "Draw Rule Areas"), note in `docs/progress/draw-board.md`:
+  - KiCad opens the zone dialog at the first corner (`ZONE_CREATE_HELPER::createNewZone`). Kelvin now does the same: the first corner opens Copper Zone Properties, Non Copper Zone Properties or Rule Area Properties with the board setup defaults; OK goes on with the outline, Esc drops the corner.
+  - Engine: `board.add_zone` and `board.add_rule_area` take `settings` (the arguments of `board.edit_zone`) and apply them in the same commit, so the zone is one undo step. `Engine::zone_template` gives the dialog what the engine will add. Test `add_zone_and_rule_area_take_the_settings_of_the_dialog_in_one_step`.
+  - App: `shell/tools/zone_settings.rs`, `Form.creating`, `dialogs::open_new`. The old net card is removed; the dialog has the net picker, and the nets that the tool offered before stay the initial net. Tests `a_zone_asks_for_its_properties_at_the_first_corner_and_commits_them_with_the_outline_in_one_step`, `closing_the_zone_dialog_drops_the_first_corner`.
+  - Scenes (rule 13d): `draw-zone-settings`, `draw-rule-area-settings`; also `draw-zone` re-judged. Judged by eye in `D:/kelvin/snaps/board/`.
+- Ledger: "Draw Filled Zones" and "Draw Rule Areas" rows updated, both still `partial` for your pass; "Draw Filled Zones" has one open point (the dialog covers the canvas while it is open). The cutout and similar modes were already in the app; the old "open" note was stale and is removed.
+- For you: diff-pair routing, Route Selected and Autoroute need entry points in the engine `RouterTool` (lane checks owns them since 20:20). The app side of those three waits for them.
+- Next: length tuning keys 7, 8, 9 over `board.place_tuning_pattern`, then the router settings dialog.
+
+Report, 2026-11-20 22:55 (Table Properties dialog; `dev` `c133b566` merged), tagged `ok/board`:
+
+- Gates on the merged tree, debug, drive C 63 GB free: `cargo te` 1,717 passed, 0 failed, 3 ignored; `cargo ti` 12 + 12 + 6 + 3 + 8 + 13 + 4 + 8 + 6 + 14 + 13 + 1 passed, 0 failed; `cargo to` 223 + 18 + 1 + 1 + 44 + 6 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files. The first `cargo to` on the merge failed on `state_stays_small` (State 32,832 bytes, limit 32,768): the import and table drafts of the form are boxed now.
+- Table Properties (order 3 of 20:55), note in `docs/progress/draw-board.md`:
+  - Engine `board.edit_table` (`core/pcb_table_edit.rs`): cell texts in the order of the dialog (back layer: columns reversed), covered cells without text, layer, locked, border and header border with width and style, row and column lines with width and style, KiCad's width -1 rules. Tests `pcb_table_edit_tests` (4).
+  - Fix on the way (`pcb/text_cross_refs.rs`): `ConvertCrossReferencesToKIIDs` had a nesting rule that 10.0.8 does not have and lacked the escaped expressions; both conversions are now a faithful port. DRC and the text commands use it; the 1,717 engine tests pass with it.
+  - App: inspector button "Table properties..." for one selected table; the dialog has the cell grid at the proportions of the table, then Table (layer picker, locked), Border and Separators with KiCad's enabling rules. Scenes `table-properties`, `table-properties-empty`, judged by eye. Test `table_properties_edit_the_cell_texts_and_the_border`.
+  - Decision: a cell is one line; a line break is typed as backslash n and shown the same way (lossless). Open: no Syntax help window, no dialog for tables of the footprint editor.
+- Ledger: "Draw Tables" row updated (`02-actions-pcb.md`), still `partial` for the open points above. "Import Graphics..." stays `partial` until you pass the dialog.
+- The Image converter is not in my work; nothing to hand over.
+- Next: the app side of router and zones, then the Ctrl+E pad edit interface when the footprint editor has its pad tools.
+
 Report, 2026-11-20 22:10 (round 39 verdict answered, then DXF import), tagged `ok/board`:
 
 - Gates on the tree merged with `dev` (`bacd3cda`), debug, drive C 65 GB free: `cargo te` 1,708 passed, 0 failed, 3 ignored; `cargo ti` 12 + 12 + 6 + 3 + 8 + 13 + 4 + 8 + 6 + 14 + 13 + 1 passed, 0 failed; `cargo to` 215 + 18 + 1 + 1 + 44 + 6 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files.

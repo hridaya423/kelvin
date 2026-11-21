@@ -124,10 +124,10 @@ fn remove_cutout(zone: &mut Zone, hole: usize) {
 
 fn delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let selection = hierarchy(commit.design(), args.ids("ids"), Children::Keep)?;
-    refuse_locked(commit, &selection, "deletes")?;
+    refuse_locked(commit, &selection)?;
     let design = commit.design();
     if let Some(&pad) = selection.iter().find(|&&id| footprint_of(design, id).is_some_and(|footprint| footprint.pads.iter().any(|pad| pad.uuid == id))) {
-        return Err(CommandError::Refused(format!("{pad} is a pad; KiCad promotes it to its footprint and deletes nothing")));
+        return Err(CommandError::Refused(format!("{pad} is a pad. A pad is not deleted by itself: delete its footprint, or open the footprint editor.")));
     }
     let items = top_items(design);
     let only_generators = selection.iter().all(|id| matches!(items.get(id), Some(BoardRef::Generator(_))));

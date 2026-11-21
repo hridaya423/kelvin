@@ -104,15 +104,14 @@ pub(super) fn schematic_netlist(design: &Design, project: Option<&Project>) -> R
     Ok(netlist)
 }
 
-fn options(args: &Args) -> UpdateOptions {
+fn options(args: &Args, lookup_by_timestamp: bool) -> UpdateOptions {
     UpdateOptions {
-        lookup_by_timestamp: !(args.opt_bool("relink_footprints") == Some(true) || args.opt_text("match") == Some("reference")),
+        lookup_by_timestamp,
         delete_unused_footprints: args.bool("delete_extra_footprints"),
         replace_footprints: args.bool("replace_footprints"),
         transfer_groups: args.bool("transfer_groups"),
         override_locks: args.bool("override_locks"),
-        update_fields: args.opt_bool("update_fields").unwrap_or(true),
-        remove_extra_fields: args.opt_bool("remove_extra_fields") == Some(true),
+        ..UpdateOptions::default()
     }
 }
 
@@ -203,7 +202,10 @@ fn update_from_schematic(commit: &mut Commit, args: &Args) -> Result<(), Command
         return Err(CommandError::Refused("the project has no board".to_string()));
     }
     let netlist = schematic_netlist(commit.design(), commit.project())?;
-    update_board(commit, args, &netlist, Vec::new())
+    let mut options = options(args, args.opt_bool("relink_footprints") != Some(true));
+    options.update_fields = args.opt_bool("update_fields").unwrap_or(true);
+    options.remove_extra_fields = args.opt_bool("remove_extra_fields") == Some(true);
+    update_board(commit, args, options, &netlist, Vec::new())
 }
 
 pub(super) const IMPORT_NETLIST: CommandDef = CommandDef {
@@ -234,19 +236,20 @@ fn import_netlist(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         return Err(CommandError::argument("netlist", "The netlist file does not exist.".to_string()));
     }
     let netlist = crate::pcb::netlist_reader::netlist_reader::read_netlist_file(file).map_err(|error| CommandError::Refused(error.to_string()))?;
-    let how = if args.text("match") == "reference" { "Using reference designators to match symbols and footprints." } else { "Using tstamps (unique IDs) to match symbols and footprints." };
+    let by_timestamp = args.text("match") != "reference";
+    let how = if !by_timestamp { "Using reference designators to match symbols and footprints." } else { "Using tstamps (unique IDs) to match symbols and footprints." };
     let head = vec![
         json!({ "severity": "info", "kind": "head", "message": format!("Reading netlist file '{}'.", file.display()) }),
         json!({ "severity": "info", "kind": "head", "message": how }),
     ];
-    update_board(commit, args, &netlist, head)
+    update_board(commit, args, options(args, by_timestamp), &netlist, head)
 }
 
-fn update_board(commit: &mut Commit, args: &Args, netlist: &Netlist, head: Vec<Value>) -> Result<(), CommandError> {
+fn update_board(commit: &mut Commit, args: &Args, options: UpdateOptions, netlist: &Netlist, head: Vec<Value>) -> Result<(), CommandError> {
     let project = commit.project();
     let dry_run = args.bool("dry_run");
     let text_style = |layer| text_defaults(project, layer);
-    let mut updater = Updater::new(commit.design(), options(args), dry_run, &text_style);
+    let mut updater = Updater::new(commit.design(), options, dry_run, &text_style);
     let added = updater.update_netlist(netlist);
     updater.finish();
     let rows = std::mem::take(&mut updater.rows);

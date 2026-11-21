@@ -1,4 +1,6 @@
-// Port of KiCad 10.0.8 pcbnew/autorouter/ar_autoplacer.cpp. The overlay, the refresh callback, the progress reporter and the free-area polygons of the overlay are left out: nothing reads them for the result.
+// Port of KiCad 10.0.8 pcbnew/autorouter/ar_autoplacer.cpp. The overlay, the refresh callback and the free-area polygons of the overlay are left out: they only update a view.
+
+use std::sync::Arc;
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -13,6 +15,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::footprint_bbox;
 use crate::pcb::layer::{B_CU, EDGE_CUTS, F_CU, Lset};
 use crate::pcb::units::mm_to_iu;
+use crate::progress_reporter::ProgressReporter;
 
 use super::ar_matrix::{ArMatrix, AR_SIDE_BOTTOM, AR_SIDE_TOP, CellOp};
 use super::pcb_item::move_footprint;
@@ -32,6 +35,7 @@ const CELL_IS_ZONE: u8 = 0x80;
 pub enum ArResult {
     Completed,
     Failure,
+    Cancelled,
 }
 
 pub struct ArAutoplacer {
@@ -43,6 +47,7 @@ pub struct ArAutoplacer {
     flags: Vec<usize>,
     cur_position: V2,
     grid_size: i32,
+    progress_reporter: Option<Arc<ProgressReporter>>,
 }
 
 pub struct Placement {
@@ -70,7 +75,12 @@ impl ArAutoplacer {
             flags: vec![0; count],
             cur_position: V2::default(),
             grid_size: mm_to_iu(1.0),
+            progress_reporter: None,
         }
+    }
+
+    pub fn set_progress_reporter(&mut self, reporter: Option<Arc<ProgressReporter>>) {
+        self.progress_reporter = reporter;
     }
 
     fn update_connectivity(&mut self, footprint: usize) {
@@ -432,16 +442,31 @@ impl ArAutoplacer {
                 self.gen_module_on_routing_matrix(footprint);
             }
         }
+        let placed_count = self.needs_placed.iter().filter(|flag| **flag).count();
+        if let Some(reporter) = &self.progress_reporter {
+            reporter.report("Autoplacing components...");
+        }
         let mut placements = Vec::new();
+        let mut cancelled = false;
         while let Some(footprint) = self.pick_footprint() {
+            if let Some(reporter) = &self.progress_reporter {
+                reporter.report(&format!("Autoplacing {}", self.board.footprints[footprint].reference()));
+            }
             self.get_optimal_fp_placement(footprint);
             let position = self.cur_position;
             self.place_footprint(footprint, position);
             self.gen_module_on_routing_matrix(footprint);
             self.needs_placed[footprint] = false;
             placements.push(Placement { footprint: self.board.footprints[footprint].uuid, position });
+            if let Some(reporter) = &self.progress_reporter {
+                reporter.set_current_progress(placements.len() as f64 / placed_count as f64);
+                if !reporter.keep_refreshing() {
+                    cancelled = true;
+                    break;
+                }
+            }
         }
         self.matrix.un_init_routing_matrix();
-        (ArResult::Completed, placements)
+        (if cancelled { ArResult::Cancelled } else { ArResult::Completed }, placements)
     }
 }

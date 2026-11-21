@@ -147,6 +147,7 @@ pub struct Commit<'a> {
     teardrop_anchors: Option<std::collections::BTreeMap<Kiid, crate::pcb::teardrop::ZoneAnchors>>,
     track_links: std::collections::BTreeMap<Kiid, std::collections::BTreeSet<Kiid>>,
     skip_teardrops: bool,
+    progress: Option<std::sync::Arc<crate::progress_reporter::ProgressReporter>>,
 }
 
 pub(super) struct Finished {
@@ -158,7 +159,16 @@ pub(super) struct Finished {
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false, progress: None }
+    }
+
+    pub(super) fn with_progress(mut self, progress: Option<std::sync::Arc<crate::progress_reporter::ProgressReporter>>) -> Commit<'a> {
+        self.progress = progress;
+        self
+    }
+
+    pub fn progress(&self) -> Option<&std::sync::Arc<crate::progress_reporter::ProgressReporter>> {
+        self.progress.as_ref()
     }
 
     pub(super) fn with_typed(mut self, typed: super::typed_items::Typed) -> Commit<'a> {

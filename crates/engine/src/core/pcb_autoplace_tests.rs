@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use serde_json::json;
 
 use crate::geom::V2;
 
 use super::pcb_tests::{board, call};
 use super::Engine;
+use crate::progress_reporter::ProgressReporter;
 
 const MOVING: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const FIXED: &str = "aaaaaaaa-0000-4000-8000-000000000002";
@@ -77,4 +80,32 @@ fn the_off_board_option_places_the_footprints_outside_the_outline() {
 fn a_board_without_edges_is_refused() {
     let mut engine = board("autoplace-no-edges", &part(MOVING, 1, (-20, -20), false));
     assert!(autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [MOVING] })).is_err());
+}
+
+#[test]
+fn the_progress_reporter_names_the_footprint_in_hand_and_ends_at_full_progress() {
+    let text = format!("{}
+{}
+{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (10, 10), false));
+    let mut engine = board("autoplace-progress", &text);
+    let reporter = Arc::new(ProgressReporter::new(1));
+    engine.set_progress_reporter(Some(reporter.clone()));
+    autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [MOVING] })).unwrap();
+    assert_eq!(reporter.message(), "Autoplacing R1");
+    assert_eq!(reporter.fraction(), Some(1.0));
+}
+
+#[test]
+fn a_cancelled_reporter_stops_the_autoplacer_and_changes_nothing() {
+    let text = format!("{}
+{}
+{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (45, 10), false));
+    let mut engine = board("autoplace-cancel", &text);
+    let reporter = Arc::new(ProgressReporter::new(1));
+    reporter.cancel();
+    engine.set_progress_reporter(Some(reporter.clone()));
+    let applied = engine.apply_batch(&[call("board.autoplace_selected", json!({ "ids": [MOVING, FIXED] }))]).unwrap();
+    assert_eq!(applied.output, vec![json!({ "placed": [], "cancelled": true })]);
+    assert_eq!(position(&engine, MOVING), V2::new(-20_000_000, -20_000_000));
+    assert_eq!(position(&engine, FIXED), V2::new(45_000_000, 10_000_000));
 }

@@ -1,0 +1,66 @@
+# Gate runs of the orchestrator
+
+The relay thread ordered on 2026-11-21 (about 05:20): a row of size L or XL is `done` only when the orchestrator ran its gate on the merged head. This file holds those runs. Tool: `bash C:/kelvin-build/orchestrator/heavy.sh <name> <gate> [args]` (release build of `xtask` in `C:/kelvin-build/target-gates`, checkout `dev-gates`, log `C:/kelvin-build/gates/<name>.log`).
+
+Each gate compares Kelvin's output with the stored output of `kicad-cli` 10.0.8 under `D:/kelvin/oracle`. A run confirms Kelvin against that store. The store itself was written by gate runs of the lanes.
+
+| Date and head | Gate | Result of my run | Rows that it confirms |
+| --- | --- | --- | --- |
+| 2026-11-21 05:35, `505bf8a1` | `pcb-roundtrip` (129 s) | identical 602 (4 of them up to the heap-address order), equal to the `kicad-cli` re-save only 47, rejected by both 3, different 0, error 0 | `Board file .kicad_pcb` (XL) |
+| 2026-11-21 05:50, `505bf8a1` | `pcb-roundtrip stock/` with `KELVIN_PCB_LIBRARIES=D:/KiCad/share/kicad/footprints` (861 s) | identical 15,467, equal to the re-save only 1 (`Symbol.pretty/Smolhaj_Scale_0.1.kicad_mod`), rejected 0, different 0, error 0 | `Footprint file .kicad_mod` (L) |
+| 2026-11-21 05:50, `505bf8a1` | `netlist-read` (32 s) | 239 of 239 oracle netlists equal, 24 of 24 netlists of `qa/data/eeschema/netlists`, 6 of 6 legacy and Cvpcb netlists; 0 different | `Netlist reader` (L) |
+| 2026-11-21 05:54, `505bf8a1` | `netlist-compare` (278 s) | kicadsexpr, kicadxml, orcadpcb2, cadstar, pads, allegro, pythonbom: 239 equal, 0 different, `kicad-cli` fails on 2; spice and spicemodel: 235 equal, 0 different, `kicad-cli` fails on 6; Kelvin fails on 0 | `Connection graph` (XL), `Simulator: ngspice device models` (XL) |
+
+Confirmed by the round itself (tests on the merged head, snapshots that I judged): `Track and graphics cleanup` (L, the test reads the corpus), `Create Array` (L), `3D Export` (L).
+
+## The 47 boards that equal only KiCad's re-save
+
+Each file carries the version of KiCad 10 but was not written by the writer of KiCad 10.0.8 as it stands. `kicad-cli pcb upgrade` changes it, and Kelvin's output equals that re-save byte for byte (new uuids masked). The causes are in the note of the row `Board file .kicad_pcb` in `docs/parity/08-formats.md`.
+
+- `demos/video/video.kicad_pcb`
+- `qa/data/cli/artwork_generation_regressions/Issue24143.kicad_pcb`
+- `qa/data/eeschema/issue23403/issue23403.kicad_pcb`
+- `qa/data/eeschema/issue23962/issue23962.kicad_pcb`
+- `qa/data/eeschema/issue24409/issue24409.kicad_pcb`
+- `qa/data/eeschema/spice_netlists/dual_subckt/dual_subckt.kicad_pcb`
+- `qa/data/pcbnew/api_kitchen_sink.kicad_pcb`
+- `qa/data/pcbnew/connect/connect.kicad_pcb`
+- `qa/data/pcbnew/drc_arc_arc_edge_clearance/drc_arc_arc_edge_clearance.kicad_pcb`
+- `qa/data/pcbnew/drc_skew/drc_skew.kicad_pcb`
+- `qa/data/pcbnew/ipc2581/dielectric-sublayer.kicad_pcb`
+- `qa/data/pcbnew/ipc2581/edgecuts-circles-only.kicad_pcb`
+- `qa/data/pcbnew/ipc2581/filled-silk-circle.kicad_pcb`
+- `qa/data/pcbnew/ipc2581/filled-tented-via.kicad_pcb`
+- `qa/data/pcbnew/ipc2581/textbox-border.kicad_pcb`
+- `qa/data/pcbnew/ipc2581/thirty-copper-layers.kicad_pcb`
+- `qa/data/pcbnew/ipc2581/whitespace-text.kicad_pcb`
+- `qa/data/pcbnew/issue23053/issue23053.kicad_pcb`
+- `qa/data/pcbnew/issue23332_min_width/issue23332_min_width.kicad_pcb`
+- `qa/data/pcbnew/issue23389/issue23389.kicad_pcb`
+- `qa/data/pcbnew/issue23418_diffnet/testing.kicad_pcb`
+- `qa/data/pcbnew/issue23467/issue23467.kicad_pcb`
+- `qa/data/pcbnew/issue23690_via_in_pad.kicad_pcb`
+- `qa/data/pcbnew/issue24211/issue24211.kicad_pcb`
+- `qa/data/pcbnew/issue24340/issue24340.kicad_pcb`
+- `qa/data/pcbnew/issue24355/issue24355.kicad_pcb`
+- `qa/data/pcbnew/issue24525/issue24525.kicad_pcb`
+- `qa/data/pcbnew/issue24597/issue24597.kicad_pcb`
+- `qa/data/pcbnew/issue24649.kicad_pcb`
+- `qa/data/pcbnew/issue24865/issue24865.kicad_pcb`
+- `qa/data/pcbnew/issue24875/issue24875.kicad_pcb`
+- `qa/data/pcbnew/issue24875_capstraight/issue24875_capstraight.kicad_pcb`
+- `qa/data/pcbnew/issue24875_fullround/issue24875_fullround.kicad_pcb`
+- `qa/data/pcbnew/issue24885/issue24885.kicad_pcb`
+- `qa/data/pcbnew/issue24924/keepout_self_exclude.kicad_pcb`
+- `qa/data/pcbnew/issue24935/issue24935.kicad_pcb`
+- `qa/data/pcbnew/issue25021/backdrill.kicad_pcb`
+- `qa/data/pcbnew/issue25089/odb_circle_edge_cases.kicad_pcb`
+- `qa/data/pcbnew/issue25089/odb_circles.kicad_pcb`
+- `qa/data/pcbnew/issue25670/issue25670.kicad_pcb`
+- `qa/data/pcbnew/length_calculations.kicad_pcb`
+- `qa/data/pcbnew/npth_mask_bridge_test.kicad_pcb`
+- `qa/data/pcbnew/plugins/kicad_sexpr/Issue23625_CorruptedStackup/corrupted_stackup.kicad_pcb`
+- `qa/data/pcbnew/plugins/kicad_sexpr/Issue24133_DuplicatedStackup/duplicated_stackup.kicad_pcb`
+- `qa/data/pcbnew/plugins/kicad_sexpr/ScientificNotation.kicad_pcb`
+- `qa/data/pcbnew/teardrop_qfn_thermal_pad_zone.kicad_pcb`
+- `qa/data/pcbnew/tuning_path_through_pad.kicad_pcb`

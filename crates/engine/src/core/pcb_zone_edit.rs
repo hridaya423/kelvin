@@ -1,5 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/edit_zone_helpers.cpp (Edit_Zone_Params) and pcbnew/zone_settings.cpp (ExportSetting), with the checks of pcbnew/dialogs/panel_zone_properties.cpp (AcceptOptions) and pcbnew/dialogs/dialog_copper_zones.cpp.
 
+use serde_json::Value;
+
+use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::units::mm_to_iu;
@@ -40,6 +43,7 @@ pub(super) const EDIT_ZONE: CommandDef = CommandDef {
         ArgDef::new("hatch_orientation", ArgKind::Number, "The hatch angle in degrees."),
         ArgDef::new("hatch_width", ArgKind::Integer, "The hatch line width in nanometres."),
         ArgDef::new("hatch_gap", ArgKind::Integer, "The hatch gap in nanometres."),
+        ArgDef::new("hatch_offsets", ArgKind::Json, "The hatch offsets of the copper layers: an object from layer name to [x, y] in nanometres. The layers of the zone that it does not name lose their offset, as the table of the dialog does."),
         ArgDef::new("smoothing_level", ArgKind::Integer, "The hatch smoothing level, 0 to 3."),
         ArgDef::new("smoothing_value", ArgKind::Number, "The hatch smoothing amount, 0 to 1."),
         ArgDef::new("clearance", ArgKind::Integer, "The zone clearance in nanometres."),
@@ -95,6 +99,20 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
             Some(set)
         }
     };
+    let offsets = match args.opt_json("hatch_offsets") {
+        None => None,
+        Some(Value::Object(rows)) => {
+            let mut offsets = Vec::new();
+            for (name, point) in rows {
+                let layer = layer_by_name(board, name).filter(|&layer| board.enabled_layers.contains(layer) && Lset::all_cu().contains(layer)).ok_or_else(|| CommandError::argument("hatch_offsets", format!("{name:?} is not an enabled copper layer of the board")))?;
+                let [x, y] = point.as_array().and_then(|pair| Some([pair.first()?.as_i64()?, pair.get(1)?.as_i64()?])).ok_or_else(|| CommandError::argument("hatch_offsets", format!("the offset of {name:?} is [x, y] in nanometres")))?;
+                let at = V2::new(i32::try_from(x).map_err(|_| CommandError::argument("hatch_offsets", "an offset is out of range".to_string()))?, i32::try_from(y).map_err(|_| CommandError::argument("hatch_offsets", "an offset is out of range".to_string()))?);
+                offsets.push((layer, at));
+            }
+            Some(offsets)
+        }
+        Some(_) => return Err(CommandError::argument("hatch_offsets", "an object from layer name to [x, y]".to_string())),
+    };
     let net = match args.opt_text("net") {
         None => None,
         Some("") => Some(0),
@@ -136,6 +154,16 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
             }
             if let Some(name) = &name {
                 zone.name.clone_from(name);
+            }
+            if let Some(offsets) = &offsets {
+                for held in zone.layer_properties.values_mut() {
+                    *held = None;
+                }
+                for &(layer, at) in offsets {
+                    if zone.layers.contains(layer) {
+                        zone.layer_properties.insert(layer, Some(at));
+                    }
+                }
             }
             if let Some(net) = net.filter(|_| !zone.is_rule_area) {
                 zone.net = net;

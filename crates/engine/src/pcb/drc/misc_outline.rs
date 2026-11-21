@@ -146,7 +146,7 @@ pub fn test_outline(run: &mut DrcRun) {
 
     let mut board_errors: Vec<OutlineError<&EdaShape>> = Vec::new();
     let mut outline = ShapePolySet::new();
-    let built = build_board_outlines_reporting(pcb, &mut outline, mm_to_iu(0.05), true, Some(&mut |error| board_errors.push(error)));
+    let built = build_board_outlines_reporting(pcb, &mut outline, mm_to_iu(0.05), mm_to_iu(DEFAULT_CHAINING_EPSILON_MM), true, Some(&mut |error| board_errors.push(error)));
     let handled = handled || !board_errors.is_empty();
     for error in board_errors {
         let index = |shape: &EdaShape| shapes.iter().position(|(_, s)| std::ptr::eq(*s, shape)).expect("an outline error names an Edge.Cuts shape");

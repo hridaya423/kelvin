@@ -4,8 +4,12 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
 use kelvin_engine::jobs::{Export3dFormat, ExportPcb3d, Job, MillimetresInFile};
+use kelvin_engine::geom::shape_poly_set::ShapePolySet;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::board_outline::build_board_outlines_reporting;
 use kelvin_engine::pcb::export::Severity;
 use kelvin_engine::pcb::export::jobs::run as run_job;
+use kelvin_engine::pcb::units::mm_to_iu;
 use kelvin_engine::pcb::footprint_bbox::{BoardVisibility, compute_bounding_box};
 use serde_json::{Value, json};
 
@@ -78,6 +82,7 @@ const JOB: JobSpec = JobSpec {
     verb: "Export",
     placeholder: "Path of the file to write",
     suffix,
+    asks_before_replacing: Some("overwrite"),
 };
 
 const SPEC: ExportSpec = ExportSpec {
@@ -151,8 +156,31 @@ fn board_modified(engine: &Engine) -> bool {
         .is_some_and(|summary| summary["documents"].as_array().is_some_and(|documents| documents.iter().any(|d| d["kind"] == "board" && d["modified"].as_bool() == Some(true))))
 }
 
+fn scaled_models(board: &Board) -> Vec<String> {
+    let mut found = Vec::new();
+    for footprint in &board.footprints {
+        found.extend(footprint.models.iter().filter(|model| model.scale != [1.0, 1.0, 1.0]).map(|model| model.filename.clone()));
+        if found.len() >= 5 {
+            break;
+        }
+    }
+    found
+}
+
 fn notice(engine: &Engine) -> Option<String> {
-    board_modified(engine).then(|| "The unsaved board is exported through a temporary copy next to the board file.".to_owned())
+    let staged = board_modified(engine).then(|| "The unsaved board is exported through a temporary copy next to the board file.".to_owned());
+    let scaled = scaled_models(engine.design().pcb());
+    let scaled = (!scaled.is_empty()).then(|| format!("Scaled models detected. Model scaling is not reliable for mechanical export. Non-unity scaled models: {}", scaled.join(", ")));
+    match (staged, scaled) {
+        (Some(staged), Some(scaled)) => Some(format!("{staged} {scaled}")),
+        (staged, scaled) => staged.or(scaled),
+    }
+}
+
+fn outline_error(board: &Board, tolerance: f64) -> Option<String> {
+    let mut outline = ShapePolySet::new();
+    let closed = build_board_outlines_reporting(board, &mut outline, mm_to_iu(0.05), mm_to_iu(tolerance), false, None);
+    (!closed).then(|| format!("Board outline is missing or not closed using {tolerance:.3} mm tolerance. Run DRC for a full analysis."))
 }
 
 fn choice(arg: &'static str, values: &[&str], chosen: usize) -> JobOption {
@@ -237,6 +265,9 @@ fn run(engine: &Engine, args: &Value, file: &Path) -> Result<(Vec<String>, Vec<S
     let board = board_file(engine).ok_or("The project has no board.")?;
     let flag = |name: &str| args[name].as_bool().unwrap_or(false);
     let tolerance = TOLERANCES.iter().find(|(label, _)| args["tolerance"] == *label).map_or(TOLERANCES[0].1, |(_, mm)| *mm);
+    if let Some(message) = outline_error(engine.design().pcb(), tolerance) {
+        return Err(message);
+    }
     if file.exists() && !flag("overwrite") {
         return Err(format!("File '{}' already exists. Turn on Overwrite old file to replace it.", file.display()));
     }
@@ -299,5 +330,48 @@ pub mod scenes {
     pub fn open(s: &mut State) {
         s.set_view(View::Board);
         s.run(Action::ExportStep);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn board_with_gap(gap_mm: f64) -> Board {
+        let line = |a: (f64, f64), b: (f64, f64), id: u32| {
+            format!("(gr_line (start {} {}) (end {} {}) (stroke (width 0.1) (type default)) (layer \"Edge.Cuts\") (uuid \"00000000-0000-0000-0000-00000000000{id}\"))", a.0, a.1, b.0, b.1)
+        };
+        let lines = [line((0.0, 0.0), (10.0, 0.0), 1), line((10.0, 0.0), (10.0, 10.0), 2), line((10.0, 10.0), (0.0, 10.0), 3), line((0.0, 10.0), (0.0, gap_mm), 4)].join("
+");
+        let text = format!("(kicad_pcb (version 20240108) (generator \"pcbnew\") (generator_version \"8.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\") {lines})");
+        kelvin_engine::pcb::parse_board(&text).expect("the board parses")
+    }
+
+    #[test]
+    fn models_with_a_scale_other_than_one_are_listed_for_the_scale_warning() {
+        let model = |name: &str, scale: &str| format!("(model \"{name}\" (offset (xyz 0 0 0)) (scale (xyz {scale})) (rotate (xyz 0 0 0)))");
+        let footprint = |id: u32, models: Vec<String>| {
+            format!("(footprint \"F{id}\" (layer \"F.Cu\") (uuid \"00000000-0000-0000-0000-0000000001{id:02}\") (at {id} 0) {})", models.join(" "))
+        };
+        let text = format!(
+            "(kicad_pcb (version 20240108) (generator \"pcbnew\") (generator_version \"8.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\") {} {} {})",
+            footprint(1, vec![model("a.step", "1 1 1"), model("b.step", "1 2 1")]),
+            footprint(2, vec![model("c.step", "25.4 25.4 25.4"), model("d.step", "1 1 1"), model("e.step", "2 2 2")]),
+            footprint(3, vec![model("f.step", "3 3 3")]),
+        );
+        let board = kelvin_engine::pcb::parse_board(&text).expect("the board parses");
+        assert_eq!(scaled_models(&board), ["b.step", "c.step", "e.step", "f.step"]);
+        assert_eq!(scaled_models(&board_with_gap(0.0)), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_board_outline_is_checked_with_the_chosen_tolerance_before_the_export() {
+        let gapped = board_with_gap(0.05);
+        for (label, tolerance) in TOLERANCES {
+            let error = outline_error(&gapped, tolerance);
+            assert_eq!(error.is_some(), tolerance < 0.05, "{label}: {error:?}");
+        }
+        assert_eq!(outline_error(&gapped, 0.001).as_deref(), Some("Board outline is missing or not closed using 0.001 mm tolerance. Run DRC for a full analysis."));
+        assert_eq!(outline_error(&board_with_gap(0.0), 0.001), None);
     }
 }

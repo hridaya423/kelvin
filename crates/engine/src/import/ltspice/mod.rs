@@ -43,10 +43,30 @@ fn documents_path() -> Option<PathBuf> {
     env::var_os("USERPROFILE").or_else(|| env::var_os("HOME")).map(|home| PathBuf::from(home).join("Documents"))
 }
 
+fn user_data_parent_path() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return env::var_os("APPDATA").map(PathBuf::from);
+    }
+    if cfg!(target_os = "macos") {
+        return env::var_os("HOME").map(|home| PathBuf::from(home).join("Library").join("Application Support"));
+    }
+    local_data_path()
+}
+
 pub fn find_data_dir(schematic: &Path) -> (PathBuf, Option<String>) {
-    let mut data_dir = local_data_path().unwrap_or_default().join("LTspice").join("lib");
+    find_data_dir_in(schematic, local_data_path(), user_data_parent_path(), documents_path())
+}
+
+fn find_data_dir_in(schematic: &Path, local_data: Option<PathBuf>, user_data_parent: Option<PathBuf>, documents: Option<PathBuf>) -> (PathBuf, Option<String>) {
+    let mut data_dir = local_data.unwrap_or_default().join("LTspice").join("lib");
     if !data_dir.is_dir() {
-        if let Some(documents) = documents_path() {
+        data_dir = user_data_parent.unwrap_or_default().join("LTspice").join("lib");
+    }
+    if cfg!(target_os = "macos") && !data_dir.is_dir() {
+        data_dir = PathBuf::from("/Applications/LTspice.app/Contents/SharedSupport/ltspice/support/ltspice/drive_c/users/crossover/AppData/Local/LTspice/lib");
+    }
+    if !data_dir.is_dir() {
+        if let Some(documents) = documents {
             let mut candidates: Vec<PathBuf> = fs::read_dir(documents)
                 .into_iter()
                 .flatten()
@@ -70,7 +90,8 @@ pub fn find_data_dir(schematic: &Path) -> (PathBuf, Option<String>) {
     if local_lib.is_dir() {
         return (local_lib, None);
     }
-    let warning = format!("Unable to find LTspice symbols.\nInstall LTspice or put its library files into {}", local_lib.display());
+    let warning = format!("Unable to find LTspice symbols.
+Install LTspice or put its library files into {}", local_lib.display());
     (data_dir, Some(warning))
 }
 

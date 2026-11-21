@@ -40,6 +40,7 @@ const JOB: JobSpec = JobSpec {
     verb: "Export",
     placeholder: "Path of the file to write",
     suffix: |_| None,
+    asks_before_replacing: None,
 };
 
 const SPEC: ExportSpec = ExportSpec {

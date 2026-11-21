@@ -97,6 +97,10 @@ fn eye(s: &State, id: i32, label: &str, visible: bool) -> El {
         .hover(c.hover)
         .help(format!("Show or hide {}", label.to_lowercase()))
         .on_press(move |s: &mut State| {
+            if id == LAYER_RATSNEST {
+                s.toggle_ratsnest();
+                return;
+            }
             let visible = s.appearance.visible(id);
             s.appearance.set_visible(id, !visible);
             s.show_appearance();

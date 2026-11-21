@@ -31,6 +31,7 @@ pub struct Appearance {
     pub high_contrast: HighContrastMode,
     pub flipped: bool,
     pub zone_display: ZoneDisplayMode,
+    pub ratsnest_mode: super::super::ratsnest::Mode,
 }
 
 impl Default for Appearance {
@@ -45,6 +46,7 @@ impl Default for Appearance {
             high_contrast: HighContrastMode::Normal,
             flipped: false,
             zone_display: ZoneDisplayMode::default(),
+            ratsnest_mode: super::super::ratsnest::Mode::default(),
         }
     }
 }

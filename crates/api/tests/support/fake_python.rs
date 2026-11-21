@@ -1,0 +1,47 @@
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::exit;
+
+fn log_path() -> PathBuf {
+    std::env::current_exe().expect("the executable has a path").with_extension("log")
+}
+
+fn log(line: &str) {
+    let mut file = OpenOptions::new().create(true).append(true).open(log_path()).expect("the log opens");
+    writeln!(file, "{line}").expect("the log is written");
+}
+
+fn make_environment(directory: &Path) {
+    let executable = std::env::current_exe().expect("the executable has a path");
+    let python = if cfg!(windows) { directory.join("Scripts").join("pythonw.exe") } else { directory.join("bin").join("python") };
+    fs::create_dir_all(python.parent().expect("the python has a folder")).expect("the folder is created");
+    fs::copy(&executable, &python).expect("the executable is copied");
+    let home = executable.parent().expect("the executable has a folder").display();
+    fs::write(directory.join("pyvenv.cfg"), format!("home = {home}\ninclude-system-site-packages = true\nexecutable = {}\ncommand = fake\n", executable.display())).expect("the config is written");
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    log(&args.join(" "));
+    if let Some(socket) = std::env::var_os("KICAD_API_SOCKET") {
+        log(&format!("socket {}", socket.to_string_lossy()));
+    }
+    if let Some(environment) = std::env::var_os("VIRTUAL_ENV") {
+        log(&format!("virtual {}", environment.to_string_lossy()));
+    }
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["-m", "venv", "--system-site-packages", directory] => make_environment(Path::new(directory)),
+        ["-m", "pip", "install", .., "-r", requirements] => {
+            if fs::read_to_string(requirements).is_ok_and(|text| text.contains("fail")) {
+                eprintln!("ERROR: no matching distribution");
+                exit(1);
+            }
+        }
+        [entrypoint] if Path::new(entrypoint).is_file() => {
+            eprintln!("py-oops");
+            exit(4);
+        }
+        _ => {}
+    }
+}

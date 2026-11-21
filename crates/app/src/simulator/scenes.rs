@@ -159,3 +159,18 @@ pub fn user_signal(s: &mut State) {
         s.simulator_add_user_signal();
     }
 }
+
+pub fn signal_menu(s: &mut State) {
+    tran(s);
+    if s.simulator.is_some() {
+        let signal = sim(s).chosen[0].clone();
+        s.simulator_signal_menu(&signal, [1150.0, 300.0]);
+    }
+}
+
+pub fn format(s: &mut State) {
+    measure(s);
+    if s.simulator.is_some() {
+        s.simulator_format_open(0);
+    }
+}

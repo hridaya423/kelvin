@@ -9,7 +9,7 @@ use crate::import::common::wx_log::WxLog;
 use crate::kiid::Kiid;
 use crate::sch::embedded::EmbeddedFiles;
 use crate::sch::field::FieldId;
-use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
+use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel, TopLevelSheetInfo};
 use crate::sch::items::LineLayer;
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::{SchItem, Screen, TitleBlock};
@@ -32,6 +32,7 @@ pub struct LoadedSchematic {
     pub schematic: Schematic,
     pub min_wire_width: Option<i32>,
     pub min_bus_width: Option<i32>,
+    pub top_level_sheets: Vec<TopLevelSheetInfo>,
 }
 
 fn is_binary_file(path: &Path) -> bool {
@@ -42,7 +43,7 @@ fn equals_ignoring_case(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
-fn kicad_file_name(altium_file: &Path) -> String {
+pub(super) fn kicad_file_name(altium_file: &Path) -> String {
     let stem = altium_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     format!("{stem}.kicad_sch")
 }
@@ -317,7 +318,7 @@ impl SchLoader<'_> {
         Ok(())
     }
 
-    fn push_screen(&mut self, file: PathBuf) -> usize {
+    pub(super) fn push_screen(&mut self, file: PathBuf) -> usize {
         self.screens.push(LoadedScreen { file, screen: Screen::new() });
         self.screens.len() - 1
     }
@@ -330,7 +331,7 @@ impl SchLoader<'_> {
     }
 }
 
-fn update_symbol_links(screens: &mut [LoadedScreen], parts: &mut HashMap<Kiid, LibSymbol>) {
+pub(super) fn update_symbol_links(screens: &mut [LoadedScreen], parts: &mut HashMap<Kiid, LibSymbol>) {
     for loaded in screens {
         let screen = &mut loaded.screen;
         let items = std::mem::take(&mut screen.items);
@@ -347,7 +348,7 @@ fn update_symbol_links(screens: &mut [LoadedScreen], parts: &mut HashMap<Kiid, L
     }
 }
 
-fn line_widths(screens: &[LoadedScreen]) -> (Option<i32>, Option<i32>) {
+pub(super) fn line_widths(screens: &[LoadedScreen]) -> (Option<i32>, Option<i32>) {
     let (mut wire, mut bus): (Option<i32>, Option<i32>) = (None, None);
     for loaded in screens {
         for item in &loaded.screen.items {
@@ -410,5 +411,5 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
         variants: Default::default(),
     };
     normalize_repeated_sheet_instances(&mut schematic);
-    Ok(LoadedSchematic { schematic, min_wire_width, min_bus_width })
+    Ok(LoadedSchematic { schematic, min_wire_width, min_bus_width, top_level_sheets: Vec::new() })
 }

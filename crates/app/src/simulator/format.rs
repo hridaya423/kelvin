@@ -1,0 +1,129 @@
+// Port of KiCad 10.0.8 eeschema/dialogs/dialog_sim_format_value.cpp (the units of a range, the range choices, TransferDataFromWindow).
+
+use kelvin_engine::sim::spice_value::{PFX_NONE, parse_si_prefix};
+use rune::TextEdit;
+
+use super::{TITLE, sim};
+use crate::shell::State;
+
+pub const RANGES: [&str; 12] = ["Auto", "f", "p", "n", "u", "m", "", "K", "M", "G", "T", "P"];
+
+pub struct Form {
+    pub row: usize,
+    pub digits: TextEdit,
+    pub range: Option<usize>,
+    pub units: String,
+    pub kind: &'static str,
+    pub precision: i32,
+}
+
+fn right(text: &str, count: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    chars[chars.len().saturating_sub(count)..].iter().collect()
+}
+
+pub fn units_of(range: &str) -> (String, &'static str) {
+    if range.ends_with('V') {
+        (right(range, 1), "Voltage")
+    } else if range.ends_with('A') {
+        (right(range, 1), "Current")
+    } else if range.ends_with('s') {
+        (right(range, 1), "Time")
+    } else if range.ends_with("Hz") {
+        (right(range, 2), "Frequency")
+    } else if range.ends_with("dB") {
+        (right(range, 3), "Gain")
+    } else if range.ends_with('\u{b0}') {
+        (right(range, 1), "Phase")
+    } else if let Some(rest) = range.strip_prefix('~') {
+        (rest.to_owned(), "Value")
+    } else if range.chars().next().is_some_and(|first| parse_si_prefix(first) != PFX_NONE) {
+        (range.chars().skip(1).collect(), "Value")
+    } else {
+        (range.to_owned(), "Value")
+    }
+}
+
+pub fn choice_label(choice: usize, units: &str) -> String {
+    if choice == 0 { RANGES[0].to_owned() } else { format!("{}{units}", RANGES[choice]) }
+}
+
+impl Form {
+    pub fn new(row: usize, format: &str) -> Form {
+        let precision = format.chars().next().and_then(|first| first.to_digit(10)).map_or(0, |digit| digit as i32);
+        let range: String = format.chars().skip(1).collect();
+        let (units, kind) = units_of(&range);
+        let selected = if range.starts_with('~') { Some(0) } else { (1..RANGES.len()).find(|choice| choice_label(*choice, &units) == range) };
+        Form { row, digits: TextEdit::new(&precision.to_string()), range: selected, units, kind, precision }
+    }
+
+    pub fn format(&self) -> String {
+        let precision = self.digits.text.trim().parse::<i32>().unwrap_or(self.precision).clamp(1, 9);
+        let range = match self.range {
+            Some(0) => format!("~{}", self.units),
+            Some(choice) => choice_label(choice, &self.units),
+            None => String::new(),
+        };
+        format!("{precision}{range}")
+    }
+}
+
+impl State {
+    pub fn simulator_format_open(&mut self, row: usize) {
+        let simulator = sim(self);
+        let Some(measurement) = simulator.measurements.get(row) else { return };
+        simulator.format_form = Some(Form::new(row, &measurement.format));
+        simulator.bottom = super::Bottom::Measurements;
+    }
+
+    pub fn simulator_format_range(&mut self, choice: usize) {
+        if let Some(form) = sim(self).format_form.as_mut() {
+            form.range = Some(choice);
+        }
+    }
+
+    pub fn simulator_format_apply(&mut self) {
+        let simulator = sim(self);
+        let Some(form) = simulator.format_form.take() else { return };
+        if let Some(measurement) = simulator.measurements.get_mut(form.row) {
+            measurement.format = form.format();
+            self.simulator_run();
+        }
+    }
+
+    pub fn simulator_format_cancel(&mut self) {
+        sim(self).format_form = None;
+    }
+
+    pub fn simulator_format_title(&self) -> String {
+        self.simulator.as_ref().and_then(|simulator| simulator.format_form.as_ref()).map_or_else(|| TITLE.to_owned(), |form| format!("Format {}", form.kind))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_units_follow_the_ending_of_the_range() {
+        assert_eq!(units_of("~V"), ("V".to_owned(), "Voltage"));
+        assert_eq!(units_of("mA"), ("A".to_owned(), "Current"));
+        assert_eq!(units_of("uHz"), ("Hz".to_owned(), "Frequency"));
+        assert_eq!(units_of("~\u{b0}"), ("\u{b0}".to_owned(), "Phase"));
+        assert_eq!(units_of("~"), (String::new(), "Value"));
+        assert_eq!(units_of("KF"), ("F".to_owned(), "Value"));
+    }
+
+    #[test]
+    fn the_form_writes_the_digits_and_the_range_as_the_dialog_does() {
+        let mut form = Form::new(0, "3~V");
+        assert_eq!((form.range, form.format().as_str()), (Some(0), "3~V"));
+        form.range = Some(5);
+        form.digits = TextEdit::new("12");
+        assert_eq!(form.format(), "9mV");
+        form.digits = TextEdit::new("0");
+        assert_eq!(form.format(), "1mV");
+        assert_eq!(Form::new(0, "4KV").range, Some(7));
+        assert_eq!(Form::new(0, "3V").range, Some(6));
+    }
+}

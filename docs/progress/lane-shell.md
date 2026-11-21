@@ -13,6 +13,12 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 Zone properties (list closed)
+
+- Row `Zone properties` (L, app): the hatch offsets were already a text row; the note said they were not rows. Two differences from `panel_zone_properties.cpp` were open and are closed: no net forces island removal to Never (the row is hidden, the dialog sends "never"), and the hatch orientation is normalized to (-180, 180] by the command.
+- Gates: `cargo te` 1,935 passed, 2 ignored; `cargo ti` all ok; `cargo to` 338 app tests ok; `cargo xtask comments` 0 forbidden. New tests: `edit_zone_normalizes_the_hatch_orientation_to_the_half_turn_around_zero`, `a_zone_without_a_net_never_removes_islands_and_the_choice_returns_with_a_net` (new file `shell/zone_properties_tests.rs`, rule 25).
+- Row is `partial` + READY FOR CONFIRMATION (rule 14).
+
 ### 2026-11-21 Track & Via Properties: net change of the touching tracks (list closed)
 
 - The net now goes to the selected tracks and to every track that connects to them (connectivity without zones), after the other edits, as `TransferDataFromWindow` does. The command refuses a change that shorts another net (text of `confirmShortingNets`) or that also changes pads (text of `confirmPadChange`) until `shorting_nets` and `connected_pads` say what to do. The dialog shows the refusal live above OK and has two choices for them.

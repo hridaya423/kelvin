@@ -40,6 +40,8 @@ mod manager_tests;
 #[cfg(test)]
 mod track_via_tests;
 #[cfg(test)]
+mod zone_properties_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;

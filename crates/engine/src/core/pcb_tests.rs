@@ -1325,6 +1325,16 @@ fn edit_zone_sets_the_dialog_values_checks_them_and_is_one_undo_step() {
 }
 
 #[test]
+fn edit_zone_normalizes_the_hatch_orientation_to_the_half_turn_around_zero() {
+    const ZONE: &str = "cccccccc-0000-4000-8000-000000000062";
+    let mut engine = board("edit-zone-orientation", &filled_zone("N3", "F.Cu", 20, ZONE));
+    for (given, kept) in [(270.0, -90.0), (-180.0, 180.0), (180.0, 180.0), (725.0, 5.0), (45.0, 45.0)] {
+        engine.apply_batch(&[call("board.edit_zone", json!({ "selection": [ZONE], "hatch_orientation": given }))]).unwrap();
+        assert_eq!(engine.design().pcb().zones[0].hatch_orientation, kept, "{given}");
+    }
+}
+
+#[test]
 fn edit_zone_sets_the_hatch_offsets_of_the_layers_and_clears_the_layers_it_does_not_name() {
     use crate::geom::V2;
     use crate::pcb::layer::{B_CU, F_CU};

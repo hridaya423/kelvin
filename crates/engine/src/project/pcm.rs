@@ -10,10 +10,11 @@ use serde_json::Value;
 
 use super::archiver::Report;
 use super::backup::sha256_hex;
-use super::env_vars::{Environment, versioned_env_var_name};
+use super::env_vars::{Environment, stock_data_dir, versioned_env_var_name};
 use super::pcm_data::{Contact, InstallationEntry, Package, PackageRuntime, PackageVersion, Repository, VersionStatus, dump};
 use super::platform::user_document_path;
 use super::zip;
+use crate::json_schema::JsonSchemaValidator;
 
 pub const PACKAGE_DIRECTORIES: [&str; 8] = ["plugins", "footprints", "3dmodels", "symbols", "resources", "colors", "templates", "scripts"];
 
@@ -146,10 +147,14 @@ pub fn repository_id(url: &str) -> String {
 }
 
 pub fn download(url: &str, limit: u64) -> Result<Vec<u8>, PcmError> {
+    download_with_progress(url, limit, &mut |_, _| {})
+}
+
+pub fn download_with_progress(url: &str, limit: u64, progress: crate::http_lib::transport::Progress) -> Result<Vec<u8>, PcmError> {
     let path = match url.strip_prefix("file://") {
         Some(rest) => PathBuf::from(rest.strip_prefix('/').filter(|r| cfg!(windows) && r.as_bytes().get(1) == Some(&b':')).unwrap_or(rest)),
         None if url.starts_with("http://") || url.starts_with("https://") => {
-            let (status, body) = crate::http_lib::transport::get_bytes(url, &[]).map_err(|_| PcmError::Download(url.to_string()))?;
+            let (status, body) = crate::http_lib::transport::get_bytes_with_progress(url, &[], progress).map_err(|_| PcmError::Download(url.to_string()))?;
             if status != 200 {
                 return Err(PcmError::Download(url.to_string()));
             }
@@ -164,7 +169,9 @@ pub fn download(url: &str, limit: u64) -> Result<Vec<u8>, PcmError> {
     if size > limit {
         return Err(PcmError::TooLarge(url.to_string()));
     }
-    std::fs::read(&path).map_err(|_| PcmError::Download(url.to_string()))
+    let bytes = std::fs::read(&path).map_err(|_| PcmError::Download(url.to_string()))?;
+    progress(size, Some(size));
+    Ok(bytes)
 }
 
 fn now() -> u64 {
@@ -179,6 +186,17 @@ pub fn user_cache_path() -> Option<PathBuf> {
         None => std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))?,
     };
     Some(base.join("kicad").join("10.0"))
+}
+
+pub fn validate_json(json: &Value, schema_version: i32, uri: &str) -> Result<(), String> {
+    let name = if schema_version >= 2 { "pcm.v2.schema.json" } else { "pcm.v1.schema.json" };
+    let path = stock_data_dir().map(|dir| dir.join("schemas").join(name)).ok_or_else(|| format!("schema file '{name}' not found"))?;
+    let validator = JsonSchemaValidator::from_file(&path).map_err(|error| error.to_string())?;
+    let errors = validator.validate(json, uri).map_err(|error| error.to_string())?;
+    match errors.first() {
+        Some(first) => Err(format!("At {}, value:\n{}\n{}\n", first.pointer, first.instance, first.message)),
+        None => Ok(()),
+    }
 }
 
 pub fn third_party_path(environment: &Environment) -> Option<PathBuf> {
@@ -294,17 +312,19 @@ impl ContentManager {
         let bytes = download(url, 20480)?;
         let js: Value = serde_json::from_slice(&bytes).map_err(|e| PcmError::Parse(e.to_string()))?;
         let schema_version = js.get("schema_version").and_then(Value::as_i64).unwrap_or(1) as i32;
+        validate_json(&js, schema_version, "#/definitions/Repository").map_err(PcmError::Parse)?;
         let mut repository: Repository = serde_json::from_value(js).map_err(|e| PcmError::Parse(e.to_string()))?;
         repository.schema_version = schema_version;
         Ok(repository)
     }
 
-    fn fetch_packages(url: &str, hash: Option<&str>) -> Result<Vec<Package>, PcmError> {
+    fn fetch_packages(url: &str, hash: Option<&str>, schema_version: i32) -> Result<Vec<Package>, PcmError> {
         let bytes = download(url, DEFAULT_DOWNLOAD_MEM_LIMIT)?;
         if hash.is_some_and(|h| h != sha256_hex(&bytes)) {
             return Err(PcmError::HashMismatch("Packages hash doesn't match. Repository may be corrupted.".into()));
         }
         let js: Value = serde_json::from_slice(&bytes).map_err(|e| PcmError::Parse(e.to_string()))?;
+        validate_json(&js, schema_version, "#/definitions/PackageArray").map_err(|e| PcmError::Parse(format!("Unable to parse packages metadata:\n\n{e}")))?;
         serde_json::from_value(js.get("packages").cloned().unwrap_or(Value::Null)).map_err(|e| PcmError::Parse(format!("Unable to parse packages metadata:\n\n{e}")))
     }
 
@@ -333,7 +353,7 @@ impl ContentManager {
                 saved
             }
             None => {
-                current.package_list = Self::fetch_packages(&current.packages.url, current.packages.sha256.as_deref())?;
+                current.package_list = Self::fetch_packages(&current.packages.url, current.packages.sha256.as_deref(), current.schema_version)?;
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::fs::write(&repo_cache, format!("{}\n", dump(&current)));
                 let _ = std::fs::write(&packages_cache, format!("{}\n", dump(&serde_json::json!({ "packages": current.package_list }))));
@@ -365,6 +385,34 @@ impl ContentManager {
         self.cache.insert(id.to_string(), repository);
         self.update_installed_packages_metadata(id);
         Ok(reports)
+    }
+
+    pub fn repository_package_icons(&self, id: &str) -> BTreeMap<String, Vec<u8>> {
+        let mut icons = BTreeMap::new();
+        let Ok(archive) = std::fs::read(self.repository_cache_dir(id).join("resources.zip")) else { return icons };
+        let Ok(entries) = zip::entries(&archive) else { return icons };
+        for entry in &entries {
+            let Some(parts) = split_archive_entry_name(&entry.name) else { continue };
+            if let [package, file] = parts.as_slice() {
+                if file == "icon.png" {
+                    if let Ok(data) = zip::read(&archive, entry) {
+                        icons.insert(package.clone(), data);
+                    }
+                }
+            }
+        }
+        icons
+    }
+
+    pub fn installed_package_icons(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut icons = BTreeMap::new();
+        let Ok(folders) = std::fs::read_dir(self.third_party.join("resources")) else { return icons };
+        for folder in folders.flatten().filter(|folder| folder.path().is_dir()) {
+            if let Ok(data) = std::fs::read(folder.path().join("icon.png")) {
+                icons.insert(folder.file_name().to_string_lossy().replace('_', "."), data);
+            }
+        }
+        icons
     }
 
     pub fn repository_packages(&self, id: &str) -> &[Package] {
@@ -536,6 +584,10 @@ impl ContentManager {
     }
 
     pub fn download_and_install(&mut self, repository_id: &str, package_id: &str, version: &str, update: bool) -> Result<Vec<Report>, PcmError> {
+        self.download_and_install_with_progress(repository_id, package_id, version, update, &mut |_, _| {})
+    }
+
+    pub fn download_and_install_with_progress(&mut self, repository_id: &str, package_id: &str, version: &str, update: bool, progress: crate::http_lib::transport::Progress) -> Result<Vec<Report>, PcmError> {
         self.cache_repository(repository_id)?;
         let package = self
             .repository_packages(repository_id)
@@ -545,7 +597,7 @@ impl ContentManager {
             .ok_or_else(|| PcmError::Metadata(format!("Package {package_id} not found!")))?;
         let url = package.versions.iter().find(|v| v.version == version).and_then(|v| v.download_url.clone()).ok_or_else(|| PcmError::Metadata(format!("Version {version} of package {package_id} not found!")))?;
         let size = package.versions.iter().find(|v| v.version == version).and_then(|v| v.download_size).unwrap_or(u64::MAX);
-        let archive = download(&url, size.max(DEFAULT_DOWNLOAD_MEM_LIMIT))?;
+        let archive = download_with_progress(&url, size.max(DEFAULT_DOWNLOAD_MEM_LIMIT), progress)?;
         self.install_archive(&package, version, repository_id, &archive, update)
     }
 
@@ -556,7 +608,9 @@ impl ContentManager {
             .find(|e| e.name == "metadata.json")
             .and_then(|e| zip::read(archive, e).ok())
             .ok_or_else(|| PcmError::Metadata("Archive does not contain a valid metadata.json file".into()))?;
-        let mut package: Package = serde_json::from_slice(&metadata).map_err(|e| PcmError::Metadata(format!("Unable to parse package metadata:\n\n{e}")))?;
+        let metadata: Value = serde_json::from_slice(&metadata).map_err(|e| PcmError::Metadata(format!("Unable to parse package metadata:\n\n{e}")))?;
+        validate_json(&metadata, 2, "#").map_err(|e| PcmError::Metadata(format!("Unable to parse package metadata:\n\n{e}")))?;
+        let mut package: Package = serde_json::from_value(metadata).map_err(|e| PcmError::Metadata(format!("Unable to parse package metadata:\n\n{e}")))?;
         prepare_package(&mut package);
         if package.versions.len() != 1 {
             return Err(PcmError::Metadata("Archive metadata must have a single version defined".into()));

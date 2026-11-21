@@ -197,12 +197,12 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
     }
 }
 
-fn is_altium_project(input: &Path) -> bool {
+pub(super) fn is_altium_project(input: &Path) -> bool {
     input.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("prjpcb"))
 }
 
-fn relink_footprint_fields(schematic: &mut Schematic, cache: &str) -> usize {
-    let mut relinked = 0;
+fn relink_footprint_fields(schematic: &mut Schematic, cache: &str, source_libs: &[String]) -> (usize, usize) {
+    let (mut relinked, mut kept_source) = (0, 0);
     for loaded in &mut schematic.screens {
         for item in &mut loaded.screen.items {
             let SchItem::Symbol(symbol) = item else { continue };
@@ -214,13 +214,17 @@ fn relink_footprint_fields(schematic: &mut Schematic, cache: &str) -> usize {
             if id.item_name.is_empty() {
                 continue;
             }
+            if !id.lib_nickname.is_empty() && source_libs.contains(&id.lib_nickname) {
+                kept_source += 1;
+                continue;
+            }
             id.lib_nickname = cache.to_string();
             let text = id.format();
             field.set_text(&text);
             relinked += 1;
         }
     }
-    relinked
+    (relinked, kept_source)
 }
 
 fn clean_up_hierarchy(schematic: Schematic, dir: &Path) -> Result<Schematic, CommandError> {
@@ -245,6 +249,7 @@ pub(super) struct SchematicResult {
     pub files: Vec<PathBuf>,
     pub library_file: Option<PathBuf>,
     pub relinked: usize,
+    pub kept_source: usize,
     pub log: Vec<String>,
 }
 
@@ -254,6 +259,7 @@ pub(super) fn import_schematic(
     project_file: &Path,
     project_name: &str,
     cache: &str,
+    source_libs: &[String],
     sch_id: Option<&str>,
     log: WxLog,
 ) -> Result<SchematicResult, CommandError> {
@@ -262,7 +268,10 @@ pub(super) fn import_schematic(
     let imported = load(format, input, dir, project_name, sch_id, &mut log)
         .map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", input.display())))?;
     let mut schematic = imported.schematic;
-    let relinked = if cache.is_empty() { 0 } else { relink_footprint_fields(&mut schematic, cache) };
+    let (relinked, kept_source) = if cache.is_empty() { (0, 0) } else { relink_footprint_fields(&mut schematic, cache, source_libs) };
+    if relinked > 0 {
+        log.message(&format!("Re-linked {relinked} imported footprint assignment(s) to library '{cache}'."));
+    }
     if !(format == SchematicFormat::Altium && is_altium_project(input)) {
         let top = schematic.top_levels[0].screen;
         schematic.screens[top].file = dir.join(format!("{project_name}.kicad_sch"));
@@ -336,7 +345,7 @@ pub(super) fn import_schematic(
     }
     project.set("schematic.page_layout_descr_file", json!(EMPTY_DRAWING_SHEET_FILE));
     write(project_file, &project.write())?;
-    Ok(SchematicResult { files, library_file, relinked, log: log.lines })
+    Ok(SchematicResult { files, library_file, relinked, kept_source, log: log.lines })
 }
 
 pub(super) fn import_into_project(format: SchematicFormat, input: &Path, project_file: &Path, sch_id: Option<&str>) -> Result<Value, CommandError> {
@@ -347,7 +356,7 @@ pub(super) fn import_into_project(format: SchematicFormat, input: &Path, project
         return Err(CommandError::Refused(format!("The project '{}' does not exist.", project_file.display())));
     }
     let project_name = project_file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let result = import_schematic(format, input, project_file, &project_name, "", sch_id, WxLog::untimed())?;
+    let result = import_schematic(format, input, project_file, &project_name, "", &[], sch_id, WxLog::untimed())?;
     Ok(json!({
         "project": project_file,
         "schematics": result.files,

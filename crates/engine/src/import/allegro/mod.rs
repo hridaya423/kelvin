@@ -67,6 +67,7 @@ pub fn load_board_with_net_settings(data: &[u8], board: &mut Board, log: &mut Wx
     builder.create_footprints()?;
     builder.enable_pad_teardrops();
     board.legacy.design_settings_loaded = true;
+    board.legacy.loaded_net_settings = Some(net_settings.loaded());
     Ok(net_settings)
 }
 

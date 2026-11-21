@@ -32,6 +32,7 @@ pub(super) const AUTOROUTE_SELECTED: CommandDef = CommandDef {
         ArgDef::new("items", ArgKind::Ids, "The pads, footprints, tracks and vias, in selection order.").required(),
         ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
         ArgDef::new("mode", ArgKind::Text, "The router mode.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
+        ArgDef::new("at", ArgKind::Point, "Only the connection that starts at this point, in nanometres; left out, every connection of the items."),
     ],
     kicad_actions: &["pcbnew.InteractiveRouter.Autoroute"],
     run: autoroute_selected,
@@ -121,12 +122,13 @@ fn autoroute_selected(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 
     let mut tool = router_tool(commit.design(), commit.project(), None, None)?;
     tool.set_mode(mode(args.text("mode")));
+    let only = args.opt_point("at").map(|[x, y]| V2::new(x as i32, y as i32));
     let mut routed_edges = BTreeSet::new();
     let (mut routed, mut failed) = (0, Vec::new());
 
     for item in items {
         for (index, at) in anchors_of(&edges, item) {
-            if routed_edges.contains(&index) {
+            if routed_edges.contains(&index) || only.is_some_and(|only| only != at) {
                 continue;
             }
             tool.set_active_layer(layer);

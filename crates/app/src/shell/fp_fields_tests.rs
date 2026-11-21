@@ -65,3 +65,16 @@ fn a_mandatory_field_is_not_deleted_and_its_name_does_not_open_and_cancel_change
     s.close_fp_fields();
     assert_eq!(fields(&s), before);
 }
+
+#[test]
+fn a_reference_with_a_space_is_refused_with_the_message_of_the_field_validator_and_the_table_stays_open() {
+    let Some(mut s) = editor() else { return };
+    let before = fields(&s);
+    let mut tx = Tx::default();
+    s.fp_fields_begin(0, 1, Some("R 1"), &mut tx);
+    s.fp_fields_commit(0, 0, &mut tx);
+    assert!(!s.fp_fields_apply());
+    assert!(s.fp_fields.as_ref().unwrap().status.as_ref().is_some_and(|(text, error)| *error && text.contains("The reference designator cannot contain space character(s).")));
+    s.close_fp_fields();
+    assert_eq!(fields(&s), before);
+}

@@ -19,6 +19,10 @@ use super::super::{BOARD, State};
 use super::super::model::LayerId;
 use super::grid::{self, Anchor, Snapper};
 use super::{Active, editor, screen, world};
+
+mod autoroute;
+
+pub use autoroute::{autoroute_selected, finish_by_hand, hand_over};
 use crate::shell::palette::form::Creating;
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -78,9 +82,13 @@ pub struct Route {
     queue: VecDeque<V2>,
     looping: bool,
     from_end: bool,
+    autoroute: Option<Box<autoroute::AutorouteRun>>,
     original_layer: Option<LayerId>,
     preview: Preview,
     corner_mode: String,
+    drag_footprints: Vec<Kiid>,
+    drag_origin: V2,
+    pub(super) shades: Vec<Vec<V2>>,
 }
 
 impl Route {
@@ -169,7 +177,11 @@ fn advance(s: &mut State) {
         let Some(r) = route(s) else { return };
         let Some(next) = r.queue.pop_front() else {
             r.looping = false;
+            let run = r.autoroute.take();
             s.tools.active = None;
+            if let Some(run) = run {
+                autoroute::autoroute_continue(s, *run);
+            }
             return;
         };
         let (original, from_end) = (r.original_layer, r.from_end);
@@ -198,15 +210,11 @@ pub fn cancel_current_item(s: &mut State) {
 
 pub fn routable(s: &State, ids: &[Kiid]) -> bool {
     let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return false };
-    let (mut tracks, mut vias) = (0, 0);
-    for id in ids {
-        match board.tracks.iter().find(|t| t.uuid() == *id) {
-            Some(BoardTrack::Track(_)) => tracks += 1,
-            Some(BoardTrack::Via(_)) => vias += 1,
-            None => return false,
-        }
+    let items: Vec<&BoardTrack> = ids.iter().filter_map(|id| board.tracks.iter().find(|t| t.uuid() == *id)).collect();
+    if items.is_empty() || items.len() != ids.len() {
+        return false;
     }
-    tracks >= 1 || vias == 1
+    items.len() == 1 || items.iter().all(|item| matches!(item, BoardTrack::Track(track) if track.mid.is_none()))
 }
 
 fn only_footprints(s: &State, ids: &[Kiid]) -> bool {
@@ -249,48 +257,6 @@ pub fn breakable(s: &State) -> bool {
     break_target(s).is_some()
 }
 
-pub fn autoroute_selected(s: &mut State) {
-    if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
-        return;
-    }
-    let items: Vec<String> = s.shown_selection().iter().map(Kiid::to_string).collect();
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
-    if items.is_empty() {
-        return;
-    }
-    let call = Call { command: "board.autoroute_selected".into(), args: json!({ "items": items, "layer": layer, "mode": s.tools.router_mode.name() }) };
-    match s.engine_apply(call) {
-        Ok(_) => {
-            let count = |key: &str| s.last_output.get(key).map_or(0, |v| v.as_u64().unwrap_or_else(|| v.as_array().map_or(0, |a| a.len() as u64)));
-            let (routed, failed) = (count("routed"), count("failed"));
-            let text = match (routed, failed) {
-                (0, 0) => "Nothing to route for the selection.".to_string(),
-                (routed, 0) => format!("{routed} connections routed."),
-                (routed, failed) => format!("{routed} connections routed, {failed} to finish by hand."),
-            };
-            s.toast("Autoroute", text, false);
-            finish_by_hand(s);
-        }
-        Err(error) => s.toast("Not done", error, false),
-    }
-}
-
-pub fn finish_by_hand(s: &mut State) {
-    let queue: VecDeque<V2> = s.last_output["failed"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(V2::new(i32::try_from(entry["at"][0].as_i64()?).ok()?, i32::try_from(entry["at"][1].as_i64()?).ok()?)))
-        .collect();
-    if queue.is_empty() {
-        return;
-    }
-    s.tools.select.cancel();
-    s.set_selection(Default::default());
-    s.tools.active = Some(Active::Route(Route { queue, looping: true, original_layer: Some(s.doc.active_layer), ..Route::default() }));
-    advance(s);
-}
-
 pub fn break_track(s: &mut State) {
     let Some(point) = s.ui.pointer else { return };
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
@@ -331,6 +297,11 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
             (Some(at), Some(layer)) => {
                 let items: Vec<String> = ids.iter().map(Kiid::to_string).collect();
                 let mode = s.tools.router_mode.name();
+                let footprints = if only_footprints(s, &ids) { ids.clone() } else { Vec::new() };
+                if let Some(r) = route(s) {
+                    r.drag_footprints = footprints;
+                    r.drag_origin = at;
+                }
                 step(s, "route.drag", json!({ "at": self::at(s, at), "items": items, "layer": layer, "free_angle": free_angle, "mode": mode }))
             }
             _ => false,
@@ -402,7 +373,14 @@ fn scene_autoroute(s: &mut State) {
     let anchor = s.engine.as_ref().and_then(|engine| engine.query("board.route_selected_anchors", &json!({ "items": [id.to_string()] })).ok());
     let Some(anchor) = anchor else { return };
     let (at, other) = (anchor["anchors"][0]["at"].clone(), anchor["anchors"][0]["other"].clone());
-    s.last_output = json!({ "routed": 0, "failed": [{ "net": "", "at": at, "reason": "" }] });
+    let net = s.engine.as_ref().and_then(|engine| {
+        let design = engine.design();
+        let edge = design.connectivity()?.unconnected_edges().into_iter().next()?;
+        design.pcb().nets.get(edge.net as usize).cloned()
+    });
+    let failed = json!([{ "net": net.unwrap_or_default(), "at": at, "reason": "the track cannot reach the pad" }]);
+    s.last_output = json!({ "routed": 3, "failed": failed });
+    super::autoroute_card::report(s, 3, failed.as_array().map_or(&[], Vec::as_slice));
     finish_by_hand(s);
     if other.is_array() {
         step(s, "route.move", json!({ "at": other }));
@@ -780,8 +758,20 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     r.moved = r.dragging;
     if r.routing {
         step(s, "route.move", json!({ "at": at(s, cursor) }));
+        refresh_shades(s, cursor);
     }
     true
+}
+
+fn refresh_shades(s: &mut State, cursor: V2) {
+    let Some(Active::Route(r)) = &s.tools.active else { return };
+    if !r.dragging || r.drag_footprints.is_empty() {
+        return;
+    }
+    let (from, to) = (editor(s).mirror(s, r.drag_origin), editor(s).mirror(s, cursor));
+    let shades = super::courtyard::shades(s, &r.drag_footprints, (i64::from(to.x) - i64::from(from.x), i64::from(to.y) - i64::from(from.y)), false);
+    let Some(Active::Route(r)) = &mut s.tools.active else { return };
+    r.shades = shades;
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -813,6 +803,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 pub fn cancel(s: &mut State) {
     if let Some(r) = route(s).filter(|r| r.looping) {
         r.queue.clear();
+        r.autoroute = None;
         r.looping = false;
         if r.routing {
             step(s, "route.cancel", json!({}));
@@ -854,7 +845,7 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     let c = &s.theme.c;
     let scale = super::canvas(s).points_per_nm as f32;
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
-    let mut out = Vec::new();
+    let mut out = super::courtyard::overlay(s, &r.shades);
     if let Some((_, Some(anchor))) = r.cursor {
         out.push(grid::marker(s, anchor));
     }
@@ -895,6 +886,24 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn only_one_item_or_plain_tracks_can_be_dragged_as_can_inline_drag_decides() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        let tracks: Vec<Kiid> = board.tracks.iter().filter_map(|t| match t { BoardTrack::Track(t) if t.mid.is_none() => Some(t.uuid), _ => None }).take(2).collect();
+        let vias: Vec<Kiid> = board.tracks.iter().filter_map(|t| match t { BoardTrack::Via(v) => Some(v.uuid), _ => None }).take(2).collect();
+        assert!(tracks.len() == 2 && vias.len() == 2, "the board has tracks and vias");
+        assert!(routable(&s, &tracks), "several plain tracks");
+        assert!(routable(&s, &vias[..1]), "one via");
+        assert!(!routable(&s, &vias), "several vias are not a drag in KiCad");
+        assert!(!routable(&s, &[tracks[0], vias[0]]), "a track with a via is not a drag in KiCad");
+    }
 
     #[test]
     fn the_pair_dimensions_dialog_sets_the_custom_pair_of_the_router() {

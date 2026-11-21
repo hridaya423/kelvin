@@ -12,6 +12,7 @@ use super::context::SheetContext;
 enum Target<'a> {
     Symbol(&'a Symbol, Option<&'a LibSymbol>, usize),
     Sheet(&'a Sheet, usize),
+    Other,
 }
 
 impl<'a> SheetContext<'a> {
@@ -22,6 +23,10 @@ impl<'a> SheetContext<'a> {
                 match item {
                     SchItem::Symbol(symbol) if symbol.uuid == id => return Some(Target::Symbol(symbol, screen.lib_symbols.get(&symbol.sch_symbol_library_name()), index)),
                     SchItem::Sheet(sheet) if sheet.uuid == id => return Some(Target::Sheet(sheet, index)),
+                    _ if item.uuid() == id => return Some(Target::Other),
+                    SchItem::Symbol(symbol) if symbol.pins.iter().any(|pin| pin.uuid == id) => return Some(Target::Other),
+                    SchItem::Sheet(sheet) if sheet.pins.iter().any(|pin| pin.uuid == id) => return Some(Target::Other),
+                    SchItem::Table(table) if table.cells.iter().any(|cell| cell.uuid == id) => return Some(Target::Other),
                     _ => {}
                 }
             }
@@ -49,10 +54,10 @@ impl<'a> SheetContext<'a> {
         found
     }
 
-    fn resolve_symbol_field(&self, symbol: &Symbol, lib: Option<&LibSymbol>, path_index: usize, field_name: &str, token: &mut String, depth: i32) {
+    fn resolve_symbol_field(&self, symbol: &Symbol, lib: Option<&LibSymbol>, path_index: usize, field_name: &str, variant_name: &str, token: &mut String, depth: i32) {
         let context = self.at_path(path_index);
         let mut name = field_name.to_owned();
-        if context.resolve_symbol_var(symbol, lib, &mut name, depth + 1) {
+        if context.resolve_symbol_var_in_variant(symbol, lib, &mut name, variant_name, depth + 1) {
             *token = name;
         } else {
             *token = format!("<Unresolved: {}:{}>", context.reference(symbol, lib, false), name);
@@ -73,10 +78,10 @@ impl<'a> SheetContext<'a> {
             }
             target_index
         };
-        let field_name = remainder.split_once(':').map_or(remainder.as_str(), |(name, _variant)| name);
+        let (field_name, variant_name) = remainder.split_once(':').unwrap_or((remainder.as_str(), ""));
         match target {
             Some(Target::Symbol(symbol, lib, index)) => {
-                self.resolve_symbol_field(symbol, lib, named_path(index), field_name, token, depth);
+                self.resolve_symbol_field(symbol, lib, named_path(index), field_name, variant_name, token, depth);
                 true
             }
             Some(Target::Sheet(sheet, index)) => {
@@ -89,9 +94,13 @@ impl<'a> SheetContext<'a> {
                 }
                 !(remainder.contains("${") || remainder.contains("@{"))
             }
+            Some(Target::Other) => {
+                *token = format!("<Unknown reference: {reference}>");
+                true
+            }
             None => {
                 match self.find_by_reference(&reference) {
-                    Some((symbol, lib, index)) => self.resolve_symbol_field(symbol, lib, index, field_name, token, depth),
+                    Some((symbol, lib, index)) => self.resolve_symbol_field(symbol, lib, index, field_name, variant_name, token, depth),
                     None => *token = format!("<Unresolved: {reference}>"),
                 }
                 true

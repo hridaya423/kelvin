@@ -3,13 +3,14 @@
 use std::borrow::Cow;
 
 use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, WheelEvent, col, el, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use super::analysis_view;
+use super::tuner::{ESeries, TunerField};
 use super::plot::{self, plot, trace_color};
 use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
 
-use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, Tuner, default_cursor_format, format, format_slot, sim};
+use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, Trace, Tuner, default_cursor_format, format, format_slot, sim};
 use crate::shell::State;
 use crate::shell::chrome::{caps, surface};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -57,12 +58,19 @@ fn line_row(s: &State, i: usize) -> El {
     row().h(ROW_H - 8.0).px(8.0).items_center().child(text(line).font(ty::FIGURE).color(c.ink_muted).truncate())
 }
 
-fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
+const SWEEP_SWATCH_W: f32 = 16.0;
+
+fn signal_row(c: &Colors, run: &Run, chosen: &[String], selected: &[String], signal: &str) -> El {
     let at = chosen.iter().position(|name| name == signal);
     let drawn = at.is_some();
-    let swatch = el().w(10.0).h(10.0).radius(5.0).fill(at.map_or(c.rule, |at| trace_color(run.traces.iter().position(|t| t.signal == signal).unwrap_or(at))));
+    let sweeps: Vec<usize> = run.traces.iter().enumerate().filter(|(_, trace)| trace.signal == signal).map(|(index, _)| index).collect();
+    let swatch = match (at, sweeps.as_slice()) {
+        (Some(_), [_, _, ..]) => row().w(SWEEP_SWATCH_W).h(10.0).children(sweeps.iter().map(|&index| el().w(SWEEP_SWATCH_W / sweeps.len() as f32).h(10.0).fill(trace_color(index)))),
+        _ => el().w(10.0).h(10.0).radius(5.0).fill(at.map_or(c.rule, |at| trace_color(sweeps.first().copied().unwrap_or(at)))),
+    };
     let (name, menu_name) = (signal.to_owned(), signal.to_owned());
-    row().key(format!("sim-signal-{signal}"))
+    let selected_row = selected.iter().any(|name| name == signal);
+    let line = row().key(format!("sim-signal-{signal}"))
         .h(ROW_H)
         .px(8.0)
         .gap(8.0)
@@ -73,17 +81,18 @@ fn signal_row(c: &Colors, run: &Run, chosen: &[String], signal: &str) -> El {
         .motion(motion::FAST)
         .role("button")
         .label(format!("{} {signal}", if drawn { "Remove" } else { "Plot" }))
-        .on_press(move |s: &mut State| s.simulator_toggle(&name))
+        .on_press_tx(move |s: &mut State, tx| s.simulator_signal_press(&name, tx.mods()))
         .on_secondary_press(move |s: &mut State, at, _| s.simulator_signal_menu(&menu_name, [at.x, at.y]))
         .child(swatch)
-        .child(text(signal.to_owned()).font(if drawn { ty::LABEL_STRONG } else { ty::LABEL }).color(if drawn { c.ink } else { c.ink_muted }).truncate().min_w(0.0).shrink())
+        .child(text(signal.to_owned()).font(if drawn { ty::LABEL_STRONG } else { ty::LABEL }).color(if drawn { c.ink } else { c.ink_muted }).truncate().min_w(0.0).shrink());
+    if selected_row { line.fill(c.active) } else { line }
 }
 
 fn signals(s: &State, c: &Colors, w: f32, bordered: bool, rows: Option<usize>) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let head = row().h(32.0).px(16.0).items_center().child(text("Signals").font(ty::LABEL_STRONG).color(c.ink));
     let body = match simulator.run.as_ref() {
-        Some(run) if !run.signals.is_empty() => col().px(8.0).gap(0.0).children(run.signals.iter().map(|signal| signal_row(c, run, &simulator.chosen, signal))),
+        Some(run) if !run.signals.is_empty() => col().px(8.0).gap(0.0).children(run.signals.iter().map(|signal| signal_row(c, run, &simulator.chosen, &simulator.selected_signals, signal))),
         Some(run) if !run.points.is_empty() => col().px(16.0).child(text("An operating point has no trace to plot. Its values are in the plot area and on the schematic.").font(ty::LABEL).color(c.ink_muted).wrap()),
         Some(_) => col().px(16.0).child(text("This analysis offers no signal.").font(ty::LABEL).color(c.ink_muted).wrap()),
         None => col().px(16.0).child(text("Run the simulation to list its signals.").font(ty::LABEL).color(c.ink_muted).wrap()),
@@ -216,27 +225,71 @@ fn quantity_label(title: &str) -> String {
     title.split(" (").next().unwrap_or(title).to_owned()
 }
 
-pub(crate) fn cursor_rows(run: &Run, cursors: &[Option<f64>], formats: &[[String; 2]]) -> Vec<CursorLine> {
+struct Placed<'r> {
+    number: usize,
+    x: f64,
+    trace: &'r Trace,
+}
+
+fn placed<'r>(run: &'r Run, cursors: &[Option<f64>], signals: &[Option<String>]) -> Vec<Placed<'r>> {
+    cursors
+        .iter()
+        .enumerate()
+        .filter_map(|(index, at)| {
+            let signal = signals.get(index)?.as_ref()?;
+            Some(Placed { number: index + 1, x: (*at)?, trace: run.traces.iter().find(|trace| &trace.signal == signal)? })
+        })
+        .collect()
+}
+
+pub(crate) fn updated_formats(run: &Run, cursors: &[Option<f64>], signals: &[Option<String>], formats: &[[String; 2]]) -> Vec<[String; 2]> {
+    let mut updated = formats.to_vec();
+    let x_unit = unit_of(&run.titles.x);
+    let y_unit = |trace: &Trace| unit_of(&run.titles.y[trace.axis.min(1)]);
+    let mut update = |slot: usize, units: [&str; 2]| {
+        if let Some(format) = updated.get_mut(slot) {
+            for axis in 0..2 {
+                let mut parsed = SpiceValueFormat::from_string(&format[axis]);
+                parsed.update_units(units[axis]);
+                format[axis] = parsed.to_format_string();
+            }
+        }
+    };
+    let cursors = placed(run, cursors, signals);
+    for cursor in &cursors {
+        update(format_slot(cursor.number), [x_unit, y_unit(cursor.trace)]);
+    }
+    if let (Some(first), Some(second)) = (cursors.iter().find(|c| c.number == 1), cursors.iter().find(|c| c.number == 2))
+        && y_unit(first.trace) == y_unit(second.trace)
+    {
+        update(2, [x_unit, y_unit(first.trace)]);
+    }
+    updated
+}
+
+pub(crate) fn cursor_rows(run: &Run, cursors: &[Option<f64>], signals: &[Option<String>], formats: &[[String; 2]]) -> Vec<CursorLine> {
     let mut rows = Vec::new();
     let x_unit = unit_of(&run.titles.x);
     let x_label = quantity_label(&run.titles.x);
-    let y_unit = |axis: usize| unit_of(&run.titles.y[axis.min(1)]);
+    let y_unit = |trace: &Trace| unit_of(&run.titles.y[trace.axis.min(1)]);
+    let y_label = |trace: &Trace| quantity_label(&run.titles.y[trace.axis.min(1)]);
     let format_of = |slot: usize, axis: usize| formats.get(slot).map_or_else(|| default_cursor_format()[axis].clone(), |slot| slot[axis].clone());
     let line = |label: String, value: String, axis: usize, kind: String| CursorLine { label, value, format: Some((axis, kind)) };
-    for (index, at) in cursors.iter().enumerate().filter_map(|(index, at)| Some((index, (*at)?))) {
-        let slot = format_slot(index + 1);
-        rows.push(line(format!("Cursor {}", index + 1), shown(at, &format_of(slot, 0), x_unit), 0, x_label.clone()));
-        for trace in &run.traces {
-            let value = plot::value_at(trace, at).map_or_else(|| "outside the data".to_owned(), |y| shown(y, &format_of(slot, 1), y_unit(trace.axis)));
-            rows.push(line(format!("  {}", trace.signal), value, 1, quantity_label(&run.titles.y[trace.axis.min(1)])));
-        }
+    let cursors = placed(run, cursors, signals);
+    for cursor in &cursors {
+        let slot = format_slot(cursor.number);
+        rows.push(line(format!("Cursor {}", cursor.number), shown(cursor.x, &format_of(slot, 0), x_unit), 0, x_label.clone()));
+        let value = plot::value_at(cursor.trace, cursor.x).map_or_else(|| "outside the data".to_owned(), |y| shown(y, &format_of(slot, 1), y_unit(cursor.trace)));
+        rows.push(line(format!("  {}", cursor.trace.name()), value, 1, y_label(cursor.trace)));
     }
-    if let [Some(first), Some(second), ..] = cursors {
-        rows.push(line("Difference".to_owned(), shown(second - first, &format_of(2, 0), x_unit), 0, x_label));
-        for trace in &run.traces {
-            if let (Some(a), Some(b)) = (plot::value_at(trace, *first), plot::value_at(trace, *second)) {
-                rows.push(line(format!("  {}", trace.signal), shown(b - a, &format_of(2, 1), y_unit(trace.axis)), 1, quantity_label(&run.titles.y[trace.axis.min(1)])));
-            }
+    if let (Some(first), Some(second)) = (cursors.iter().find(|c| c.number == 1), cursors.iter().find(|c| c.number == 2))
+        && y_unit(first.trace) == y_unit(second.trace)
+    {
+        rows.push(line("Difference".to_owned(), shown(second.x - first.x, &format_of(2, 0), x_unit), 0, x_label));
+        if let (Some(a), Some(b)) = (plot::value_at(first.trace, first.x), plot::value_at(second.trace, second.x)) {
+            let (one, two) = (first.trace.name(), second.trace.name());
+            let signal = if one == two { format!("{two}[2 - 1]") } else { format!("{two} - {one}") };
+            rows.push(line(format!("  {signal}"), shown(b - a, &format_of(2, 1), y_unit(first.trace)), 1, y_label(first.trace)));
         }
     }
     rows
@@ -374,7 +427,7 @@ fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
         if simulator.format_form.is_some() {
             return format_form(s, c);
         }
-        let rows = simulator.run.as_ref().map(|run| cursor_rows(run, &simulator.cursors, &simulator.cursor_formats)).unwrap_or_default();
+        let rows = simulator.run.as_ref().map(|run| cursor_rows(run, &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats)).unwrap_or_default();
         return col().grow(1.0).min_h(0.0).child(cursor_table(c, rows, h));
     }
     let lines = bottom_lines(s);
@@ -448,45 +501,111 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
     col().child(view).child(export)
 }
 
-fn tuner_row(c: &Colors, tuner: &Tuner, w: f32) -> El {
-    let (reference, min, max) = (tuner.reference.clone(), tuner.min, tuner.max);
-    let track_w = w - 32.0 - 24.0 - 44.0 - 64.0 - 92.0 - 4.0 * 8.0;
-    let fraction = if max > min { ((tuner.value - min) / (max - min)).clamp(0.0, 1.0) as f32 } else { 0.0 };
-    let fill = track_w * fraction;
+const TUNER_LINE_H: f32 = 32.0;
+const TUNER_H: f32 = 2.0 * TUNER_LINE_H + 8.0;
+
+fn tuner_height(s: &State) -> f32 {
+    s.simulator.as_ref().map_or(0.0, |simulator| simulator.tuners.len() as f32 * TUNER_H)
+}
+
+fn tuner_input(k: &Kit, tuner: &Tuner, field: TunerField, width: f32) -> El {
+    let (edit, name, label) = match field {
+        TunerField::Value => (&tuner.value_edit, "value", "Value"),
+        TunerField::Min => (&tuner.min_edit, "min", "Minimum"),
+        TunerField::Max => (&tuner.max_edit, "max", "Maximum"),
+        TunerField::Steps => (&tuner.steps_edit, "steps", "Steps"),
+    };
+    let (reference, submit) = (tuner.reference.clone(), tuner.reference.clone());
+    TextInput::new(edit)
+        .width(Some(width))
+        .label(label)
+        .on_edit(move |s: &mut State| {
+            let tuner = sim(s).tuners.iter_mut().find(|tuner| tuner.reference == reference).expect("the tuner is open while it shows");
+            match field {
+                TunerField::Value => &mut tuner.value_edit,
+                TunerField::Min => &mut tuner.min_edit,
+                TunerField::Max => &mut tuner.max_edit,
+                TunerField::Steps => &mut tuner.steps_edit,
+            }
+        })
+        .on_key(move |s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let enter = ev.key == Key::Enter;
+            if enter {
+                s.simulator_tuner_edit(&submit, field);
+            }
+            enter
+        })
+        .build(k)
+        .key(format!("sim-tuner-{name}-{}", tuner.reference))
+}
+
+fn steps_arrow(c: &Colors, reference: &str, glyph: &str, delta: i32) -> El {
+    let target = reference.to_owned();
+    pill(c, &format!("tuner-steps-{delta}-{reference}"), glyph, false, move |s: &mut State| s.simulator_tuner_steps(&target, delta)).w(24.0).px(0.0).justify_center()
+}
+
+fn tuner_slider(c: &Colors, tuner: &Tuner, track_w: f32) -> El {
+    let reference = tuner.reference.clone();
     let slide = reference.clone();
-    let slider = el()
-        .key(format!("sim-tuner-slider-{reference}"))
-        .size(track_w, ROW_H)
+    let fill = track_w * tuner.slider_percent().clamp(0, 100) as f32 / 100.0;
+    el().key(format!("sim-tuner-slider-{reference}"))
+        .size(track_w, TUNER_LINE_H)
         .cursor(Cursor::Pointer)
         .help(format!("Tune {reference}"))
         .on_drag(move |s: &mut State, d: &mut Drag, _| {
             if d.phase == Phase::Up && d.cancelled() {
                 return;
             }
-            s.simulator_tuner_set(&slide, min + f64::from((d.x / d.w).clamp(0.0, 1.0)) * (max - min));
-            if d.phase == Phase::Up {
-                s.simulator_run();
-            }
+            s.simulator_tuner_slide(&slide, ((d.x / d.w).clamp(0.0, 1.0) * 100.0).round() as i32, d.phase == Phase::Up);
         })
-        .child(el().pin(Some(0.0), Some(ROW_H / 2.0 - 2.0), Some(0.0), None).h(4.0).radius(2.0).fill(c.ink.alpha(0.1)))
-        .child(el().pin(Some(0.0), Some(ROW_H / 2.0 - 2.0), None, None).w(fill).h(4.0).radius(2.0).fill(c.ink_muted))
-        .child(el().pin(Some(fill - 5.0), Some(ROW_H / 2.0 - 5.0), None, None).size(10.0, 10.0).radius(5.0).fill(c.ink));
-    let (save, remove) = (reference.clone(), reference.clone());
-    row().key(format!("sim-tuner-{reference}"))
-        .h(ROW_H + 4.0)
-        .px(16.0)
-        .gap(8.0)
+        .child(el().pin(Some(0.0), Some(TUNER_LINE_H / 2.0 - 2.0), Some(0.0), None).h(4.0).radius(2.0).fill(c.ink.alpha(0.1)))
+        .child(el().pin(Some(0.0), Some(TUNER_LINE_H / 2.0 - 2.0), None, None).w(fill).h(4.0).radius(2.0).fill(c.ink_muted))
+        .child(el().pin(Some(fill - 5.0), Some(TUNER_LINE_H / 2.0 - 5.0), None, None).size(10.0, 10.0).radius(5.0).fill(c.ink))
+}
+
+fn tuner_card(c: &Colors, k: &Kit, tuner: &Tuner, w: f32) -> El {
+    let reference = tuner.reference.clone();
+    let modes = [("Single Run", false), ("Multi Run", true)].map(|(label, multi)| {
+        let target = reference.clone();
+        pill(c, &format!("tuner-mode-{multi}-{reference}"), label, tuner.multi == multi, move |s: &mut State| s.simulator_tuner_mode(&target, multi))
+    });
+    let series = ESeries::ALL.map(|series| {
+        let target = reference.clone();
+        pill(c, &format!("tuner-{}-{reference}", series.label()), series.label(), tuner.e_series == Some(series), move |s: &mut State| s.simulator_tuner_series(&target, series))
+    });
+    let remove = reference.clone();
+    let head = row()
+        .h(TUNER_LINE_H)
+        .gap(4.0)
         .items_center()
-        .child(text(reference.clone()).font(ty::LABEL_STRONG).color(c.ink).w(44.0))
-        .child(slider)
-        .child(text(plot::engineering(tuner.value)).font(ty::FIGURE).color(c.ink).w(64.0))
-        .child(pill(c, &format!("tuner-save-{save}"), "Save value", false, move |s: &mut State| s.simulator_tuner_save(&save)).w(92.0))
-        .child(pill(c, &format!("tuner-remove-{remove}"), "\u{d7}", false, move |s: &mut State| s.simulator_tuner_remove(&remove)).w(24.0).px(0.0).justify_center())
+        .child(text(format!("Tune {reference}")).font(ty::LABEL_STRONG).color(c.ink).w(72.0))
+        .children(modes)
+        .child(spacer())
+        .children(series)
+        .child(pill(c, &format!("tuner-remove-{remove}"), "\u{d7}", false, move |s: &mut State| s.simulator_tuner_remove(&remove)).w(24.0).px(0.0).justify_center());
+    let range = row().h(TUNER_LINE_H).gap(8.0).items_center().child(tuner_input(k, tuner, TunerField::Min, 64.0));
+    let range = if tuner.multi {
+        range
+            .child(text("to").font(ty::LABEL).color(c.ink_muted))
+            .child(tuner_input(k, tuner, TunerField::Max, 64.0))
+            .child(text("Steps").font(ty::LABEL).color(c.ink_muted))
+            .child(tuner_input(k, tuner, TunerField::Steps, 48.0))
+            .child(steps_arrow(c, &reference, "\u{25b2}", 1))
+            .child(steps_arrow(c, &reference, "\u{25bc}", -1))
+    } else {
+        let save = reference.clone();
+        range
+            .child(tuner_slider(c, tuner, w - 32.0 - 64.0 - 64.0 - 72.0 - 92.0 - 4.0 * 8.0))
+            .child(tuner_input(k, tuner, TunerField::Max, 64.0))
+            .child(tuner_input(k, tuner, TunerField::Value, 72.0))
+            .child(pill(c, &format!("tuner-save-{save}"), "Save value", false, move |s: &mut State| s.simulator_tuner_save(&save)).w(92.0))
+    };
+    col().key(format!("sim-tuner-{reference}")).h(TUNER_H).px(16.0).py(4.0).child(head).child(range)
 }
 
 fn tuners(s: &State, c: &Colors, w: f32) -> Option<El> {
     let simulator = s.simulator.as_ref().filter(|simulator| !simulator.tuners.is_empty())?;
-    Some(col().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).children(simulator.tuners.iter().map(|tuner| tuner_row(c, tuner, w))))
+    Some(col().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).children(simulator.tuners.iter().map(|tuner| tuner_card(c, &simulator.kit, tuner, w))))
 }
 
 fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
@@ -602,7 +721,7 @@ pub fn dock(s: &State, room: f32) -> Option<El> {
     }
     let console = simulator.console && room >= DOCK_CONSOLE_FROM;
     let plot_h = (room * 0.3).clamp(DOCK_PLOT_MIN, DOCK_PLOT_MAX);
-    let tuner_rows = simulator.tuners.len() as f32 * (ROW_H + 4.0);
+    let tuner_rows = tuner_height(s);
     let spare = room - (HEADER_H - 8.0) - TOOLBAR_H - STRIP_H - plot_h - 2.0 * space::EDGE - VIEW_H - EXPORT_H - tuner_rows - TABS_H - DOCK_SIGNALS_MIN;
     let console_h = ((spare / LINE_H).floor() * LINE_H).clamp(DOCK_BOTTOM_MIN, DOCK_BOTTOM_MAX);
     let above = (HEADER_H - 8.0) + TOOLBAR_H + STRIP_H + plot_h + 2.0 * space::EDGE + VIEW_H + EXPORT_H + tuner_rows;
@@ -636,7 +755,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     let side = s.simulator.as_ref().is_none_or(|simulator| simulator.side);
     let console = s.simulator.as_ref().is_none_or(|simulator| simulator.console);
     let plot_w = w - if side { SIDE_W } else { 0.0 } - 2.0 * space::EDGE;
-    let plot_h = room - VIEW_H - EXPORT_H - if console { BOTTOM_H + 28.0 } else { 0.0 } - 2.0 * space::EDGE;
+    let plot_h = room - VIEW_H - EXPORT_H - tuner_height(s) - if console { BOTTOM_H + 28.0 } else { 0.0 } - 2.0 * space::EDGE;
     let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(pill(c, "dock", "Dock", false, |s: &mut State| s.simulator_expand(false))).child(caps(c, &["Esc".into()]));
     let center = col()
         .grow(1.0)

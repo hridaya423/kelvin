@@ -1,6 +1,11 @@
 pub mod files;
 mod jobs;
 pub mod jobset;
+mod jobset_options;
+#[cfg(test)]
+mod jobset_tests;
+#[cfg(test)]
+mod lock_tests;
 mod new;
 pub mod tree_ops;
 mod view;
@@ -44,6 +49,7 @@ pub enum Prompt {
     Missing { file: String },
     Failed { title: String, message: String },
     ChooseEditor { files: Vec<PathBuf> },
+    UnsavedJobset { file: String, next: PathBuf },
     Name { kind: NameKind, path: PathBuf },
 }
 
@@ -115,6 +121,19 @@ fn session() -> bool {
     !rune::is_headless() && !cfg!(test)
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_LOCKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn locking() -> bool {
+    #[cfg(test)]
+    if TEST_LOCKING.get() {
+        return true;
+    }
+    session()
+}
+
 fn project_of(path: &Path) -> PathBuf {
     crate::shell::open::project_file(path).unwrap_or_else(|_| path.to_path_buf())
 }
@@ -154,7 +173,7 @@ pub fn start(s: &mut State) {
 }
 
 fn claim(s: &mut State, file: &Path, override_foreign: bool) -> Option<Vec<Lockfile>> {
-    if !session() {
+    if !locking() {
         return Some(Vec::new());
     }
     let mut locks = Vec::new();
@@ -427,6 +446,7 @@ pub fn scene(s: &mut State, name: &str) {
     let find = |s: &State, name: &str| s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| r.item.path.file_name().is_some_and(|n| n == name)).map(|r| r.item.path.clone()));
     match name {
         "jobset" => jobset::scene(s),
+        "jobset-unsaved" => jobset::scene_unsaved(s),
         "files" => {
             s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
         }

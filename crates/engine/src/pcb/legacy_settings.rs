@@ -2,8 +2,9 @@
 // parseSetup and parseNETCLASS read from a board file of KiCad 5 and older: m_LegacyDesignSettingsLoaded and
 // m_LegacyNetclassesLoaded).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
+use super::netclass::NetClass;
 use super::track::{DEFAULT_UVIA_DRILL, DEFAULT_VIA_DRILL};
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -21,6 +22,14 @@ pub struct LegacySettings {
     pub default_net_class: LegacyNetClassValues,
     pub net_classes: Vec<LegacyNetClass>,
     pub project_via_drills: HashMap<String, (i32, i32)>,
+    pub loaded_net_settings: Option<LoadedNetSettings>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadedNetSettings {
+    pub default_net_class: NetClass,
+    pub net_classes: BTreeMap<String, NetClass>,
+    pub pattern_assignments: Vec<(String, String)>,
 }
 
 impl LegacySettings {

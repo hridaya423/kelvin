@@ -1,7 +1,11 @@
 pub mod action;
 pub mod bitmap2component;
 pub mod calc;
+pub mod clipboard;
+#[cfg(test)]
+mod clipboard_tests;
 pub mod core;
+pub mod csv;
 pub mod database;
 pub mod design_block;
 pub mod drawing_sheet;
@@ -33,5 +37,6 @@ pub mod sexpr;
 pub mod sim;
 pub mod specctra;
 pub mod text_eval;
+pub mod validators;
 pub mod vcs;
 pub mod zint;

@@ -6,6 +6,7 @@ pub mod color4d;
 pub mod color_settings;
 pub mod color_settings_table;
 pub mod common_settings;
+pub mod bitmap2cmp_settings;
 pub mod cvpcb_settings;
 pub mod eda_3d_viewer_settings;
 pub mod eeschema_settings;

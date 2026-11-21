@@ -12,9 +12,9 @@ use crate::sch::netlist::spice::{SpiceExporter, convert_to_spice_markup};
 use crate::sch::netlist::with_loaded;
 use crate::sim::generator::SpiceGenerator;
 
-use super::frame::{OpPoint, Simulation, op_point_text, op_points, simulate, sort_signals, trace_data, vector_name_from_signal_name};
+use super::frame::{OpPoint, Simulation, op_point_text, op_points, sort_signals, trace_data, vector_name_from_signal_name};
 use super::measure::{RunExtras, measurement_text, parse_measurement};
-use super::multi_run::new_multi_run_tuner;
+use super::multi_run::{MultiRun, MultiRunTuner, new_multi_run_tuner, simulate_multi_run};
 use crate::sim::spice_value::{SpiceValue, SpiceValueFormat};
 use crate::sim::value;
 use super::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
@@ -42,12 +42,13 @@ pub const SIM_ARGS: [ArgDef; 3] = [
     ArgDef::new("timeout", ArgKind::Integer, "Seconds to wait for ngspice.").default("600"),
 ];
 
-pub const RUN_ARGS: [ArgDef; 10] = [
+pub const RUN_ARGS: [ArgDef; 11] = [
     SIM_ARGS[0],
     SIM_ARGS[1],
     SIM_ARGS[2],
     ArgDef::new("signals", ArgKind::Texts, "Signals as sim.signals names them; each comes back in `traces` from the same run."),
     ArgDef::new("tuners", ArgKind::Texts, "Tuned values as REF=VALUE, such as R1=4.7k; the run applies them to the symbols as the simulator's tuner does."),
+    ArgDef::new("multi_run", ArgKind::Texts, "Multi-run tuners as REF=MIN:MAX:STEPS, such as R1=1k:10k:5: the analysis runs for each combination of the steps, up to 12, and a trace holds one sweep for each run, with `run_labels` naming them."),
     ArgDef::new("measurements", ArgKind::Texts, "Measurements as the simulator's Add Measurement writes them, such as 'RMS V(/out)' or 'MAX V(/out)'; the reply lists a value for each."),
     ArgDef::new("measurement_formats", ArgKind::Texts, "The value format of each measurement, as the Format value dialog writes it: the significant digits and the range, such as 3~V or 4mV; empty for the default."),
     ArgDef::new("user_signals", ArgKind::Texts, "User-defined signals as expressions, such as 'V(/out) / V(/in)'; list one in `signals` to get its trace."),
@@ -86,6 +87,7 @@ pub struct RunRequest {
     pub timeout: u64,
     pub signals: Vec<String>,
     pub tuners: Vec<(String, f64)>,
+    pub multi_run: Vec<(String, f64, f64, i32)>,
     pub measurements: Vec<String>,
     pub measurement_formats: Vec<String>,
     pub user_signals: Vec<String>,
@@ -102,17 +104,19 @@ pub fn simulation_input(engine: &Engine) -> Result<LoadedSchematic, CommandError
     loaded_schematic(engine)
 }
 
-fn run_simulation_of(loaded: &LoadedSchematic, request: &RunRequest) -> Result<Simulation, CommandError> {
+fn run_simulation_of(loaded: &LoadedSchematic, request: &RunRequest) -> Result<MultiRun, CommandError> {
     let ngspice = Ngspice::locate_with(request.ngspice.as_deref()).map_err(|error| CommandError::Refused(error.0))?;
     let timeout = Some(Duration::from_secs(request.timeout.max(1)));
     let extras = RunExtras { user_defined_signals: user_signal_map(request), measurements: request.measurements.clone(), fourier: request.fourier.clone(), tuners: request.tuners.clone(), cancel: request.cancel.clone(), ..RunExtras::default() };
-    with_loaded(loaded, |netlist| simulate(netlist, &ngspice, &request.command, request.options, &extras, timeout).map_err(|error| error.0)).map_err(CommandError::Refused)
+    let multi_run: Vec<MultiRunTuner> =
+        request.multi_run.iter().map(|(reference, min, max, step_count)| MultiRunTuner { reference: reference.clone(), min: *min, max: *max, step_count: *step_count }).collect();
+    with_loaded(loaded, |netlist| simulate_multi_run(netlist, &ngspice, &request.command, request.options, &extras, &multi_run, timeout).map_err(|error| error.0)).map_err(CommandError::Refused)
 }
 
 fn run_simulation(engine: &Engine, args: &Args, named: Option<&str>, tuners: &[(String, f64)]) -> Result<Simulation, CommandError> {
     let options = u32::try_from(args.int("options")).map_err(|_| CommandError::argument("options", "must be a positive 32-bit number".to_string()))?;
     let request = RunRequest { command: args.text("command").to_owned(), options, timeout: args.int("timeout").max(1) as u64, tuners: tuners.to_vec(), ngspice: named.map(str::to_owned), ..RunRequest::default() };
-    run_simulation_of(&loaded_schematic(engine)?, &request)
+    run_simulation_of(&loaded_schematic(engine)?, &request).map(|multi| multi.last().clone())
 }
 
 fn op_point_json(point: &OpPoint) -> Value {
@@ -200,6 +204,15 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         let (reference, value) = text.split_once('=').ok_or_else(|| CommandError::argument("tuners", format!("'{text}' is not REF=VALUE")))?;
         tuners.push((reference.trim().to_owned(), SpiceValue::parse(value.trim()).to_double()));
     }
+    let mut multi_run = Vec::new();
+    for text in args.texts("multi_run") {
+        let bad = || CommandError::argument("multi_run", format!("'{text}' is not REF=MIN:MAX:STEPS"));
+        let (reference, range) = text.split_once('=').ok_or_else(bad)?;
+        let mut parts = range.split(':');
+        let (Some(min), Some(max), Some(steps), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else { return Err(bad()) };
+        let steps: i32 = steps.trim().parse().map_err(|_| bad())?;
+        multi_run.push((reference.trim().to_owned(), SpiceValue::parse(min.trim()).to_double(), SpiceValue::parse(max.trim()).to_double(), steps));
+    }
     let mut fourier = Vec::new();
     for text in args.texts("fourier") {
         let (signal, fundamental) = text.rsplit_once('=').ok_or_else(|| CommandError::argument("fourier", format!("'{text}' is not SIGNAL=FUNDAMENTAL")))?;
@@ -212,6 +225,7 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         timeout: args.int("timeout").max(1) as u64,
         signals: args.texts("signals").to_vec(),
         tuners,
+        multi_run,
         measurements: args.texts("measurements").to_vec(),
         measurement_formats: args.texts("measurement_formats").to_vec(),
         fourier,
@@ -223,8 +237,8 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 pub fn run_request(loaded: &LoadedSchematic, request: &RunRequest) -> Result<Value, CommandError> {
-    let simulation = run_simulation_of(loaded, request)?;
-    Ok(run_reply(&simulation, request))
+    let multi = run_simulation_of(loaded, request)?;
+    Ok(run_reply(&multi, request))
 }
 
 fn measurements_json(simulation: &Simulation, request: &RunRequest) -> Vec<Value> {
@@ -245,7 +259,8 @@ fn measurements_json(simulation: &Simulation, request: &RunRequest) -> Vec<Value
         .collect()
 }
 
-fn run_reply(simulation: &Simulation, request: &RunRequest) -> Value {
+fn run_reply(multi: &MultiRun, request: &RunRequest) -> Value {
+    let simulation = multi.last();
     let chosen = &request.signals;
     let user_signals = user_signal_map(request);
     let results = &simulation.results;
@@ -256,7 +271,7 @@ fn run_reply(simulation: &Simulation, request: &RunRequest) -> Value {
     let mut problems: Vec<String> = Vec::new();
     let mut traces = Vec::new();
     for signal in chosen {
-        match trace_json(simulation, signal, &user_signals) {
+        match trace_json(multi, signal, &user_signals) {
             Ok(trace) => traces.push(trace),
             Err(error) => {
                 let problem = error.to_string();
@@ -305,7 +320,7 @@ pub const WORKBOOK_TEXT_ARGS: [ArgDef; 3] = [
     ArgDef::new(
         "tabs",
         ArgKind::Json,
-        "A list of {command, signals, cursors, measurements}: the analysis tabs of the workbook, each with its simulation command, the signals it plots, as sim.signals names them, the x positions of cursor 1 and cursor 2 (null for a cursor that is not set), and its measurements as {expr, format}: the expression as Add Measurement writes it and its value format.",
+        "A list of {command, signals, cursors, measurements}: the analysis tabs of the workbook, each with its simulation command, the signals it plots, as sim.signals names them, the cursors, cursor 1 and cursor 2 first (null for a cursor that is not set; a number is an x position on every trace, {x, signal} puts the cursor on that one signal), and its measurements as {expr, format}: the expression as Add Measurement writes it and its value format.",
     )
     .required(),
     ArgDef::new("user_signals", ArgKind::Texts, "The user-defined signals of the workbook, as expressions."),
@@ -335,14 +350,33 @@ pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, Command
         let signals = tab["signals"].as_array().into_iter().flatten().filter_map(Value::as_str);
         let new = workbook.new_sim_tab(command);
         let sim_type = new.sim_type();
-        let cursors: Vec<(i64, f64)> = tab["cursors"].as_array().into_iter().flatten().enumerate().filter_map(|(at, x)| Some((at as i64 + 1, x.as_f64()?))).collect();
+        let cursors: Vec<(i64, f64, Option<String>)> = tab["cursors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(at, cursor)| {
+                let (x, signal) = if cursor.is_object() { (cursor["x"].as_f64()?, cursor["signal"].as_str().map(str::to_owned)) } else { (cursor.as_f64()?, None) };
+                Some((at as i64 + 1, x, signal))
+            })
+            .collect();
         if let Some(plot) = new.plot.as_mut() {
             for signal in signals {
                 let (vector, trace_type) = vector_name_from_signal_name(signal, sim_type, command, &user_signals);
                 plot.get_or_add_trace(sim_type, command, &vector, trace_type);
             }
-            for trace in plot.traces.values_mut() {
-                trace.cursors.extend(cursors.iter().copied());
+            for (number, x, signal) in &cursors {
+                match signal {
+                    Some(signal) => {
+                        let (vector, trace_type) = vector_name_from_signal_name(signal, sim_type, command, &user_signals);
+                        if let Some(trace) = plot.traces.get_mut(&trace_id(&vector, trace_type)) {
+                            trace.cursors.insert(*number, *x);
+                        }
+                    }
+                    None => plot.traces.values_mut().for_each(|trace| {
+                        trace.cursors.insert(*number, *x);
+                    }),
+                }
             }
             plot.measurements.extend(tab["measurements"].as_array().into_iter().flatten().filter_map(|m| Some((m["expr"].as_str()?.to_owned(), m["format"].as_str().unwrap_or_default().to_owned()))));
         }
@@ -385,6 +419,8 @@ fn tab_json(workbook: &Workbook, index: usize, run: Option<&TabRun>) -> Value {
             .collect();
         let saved = |number: i64| plot.traces.values().find_map(|trace| trace.cursors.get(&number).copied());
         tab_js["saved_cursors"] = json!((1..i64::from(workbook.custom_cursors_cnt.max(3))).map(saved).collect::<Vec<_>>());
+        let saved_signal = |number: i64| plot.traces.values().find(|trace| trace.cursors.contains_key(&number)).map(|trace| trace.display_name());
+        tab_js["saved_cursor_signals"] = json!((1..i64::from(workbook.custom_cursors_cnt.max(3))).map(saved_signal).collect::<Vec<_>>());
         tab_js["traces"] = json!(traces);
         tab_js["measurements"] = json!(measurements);
     }
@@ -430,9 +466,10 @@ pub fn sim_workbook(engine: &Engine, args: &Args) -> Result<Value, CommandError>
     .map_err(CommandError::Text)
 }
 
-fn trace_json(simulation: &Simulation, signal: &str, user_signals: &BTreeMap<i32, String>) -> Result<Value, CommandError> {
+fn trace_json(multi: &MultiRun, signal: &str, user_signals: &BTreeMap<i32, String>) -> Result<Value, CommandError> {
+    let simulation = multi.last();
     let (vector, trace_type) = vector_name_from_signal_name(signal, simulation.sim_type, &simulation.command, user_signals);
-    let data = trace_data(simulation, &vector, trace_type).map_err(|error| CommandError::Refused(error.0))?;
+    let (data, run_labels) = multi.combined(&vector, trace_type).map_err(|error| CommandError::Refused(error.0))?;
     let y_unit = match data.trace_type & trace::Y_AXIS_MASK {
         t if t & trace::AC_PHASE != 0 => "rad",
         t if t & trace::VOLTAGE != 0 => "V",
@@ -449,6 +486,7 @@ fn trace_json(simulation: &Simulation, signal: &str, user_signals: &BTreeMap<i32
         "y_unit": y_unit,
         "sweeps": data.sweep_count,
         "sweep_size": (data.sweep_size != usize::MAX).then_some(data.sweep_size),
+        "run_labels": run_labels,
         "x": data.x,
         "y": data.y,
     }))
@@ -456,5 +494,6 @@ fn trace_json(simulation: &Simulation, signal: &str, user_signals: &BTreeMap<i32
 
 pub fn sim_trace(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let simulation = run_simulation(engine, args, None, &[])?;
-    trace_json(&simulation, args.text("signal"), &BTreeMap::new())
+    let multi = MultiRun { steps: Vec::new(), runs: vec![simulation] };
+    trace_json(&multi, args.text("signal"), &BTreeMap::new())
 }

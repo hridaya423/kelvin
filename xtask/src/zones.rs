@@ -109,7 +109,7 @@ fn refill_with_kicad(board: &Path, copy: &Path) -> Result<f64, String> {
         fs::copy(file, copy.with_extension(file.extension().expect("an extension"))).map_err(|e| e.to_string())?;
     }
     let tmp = super::tmp_root();
-    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+    let mut command = crate::kicad_cli::command();
     command
         .args(["pcb", "drc", "--refill-zones", "--save-board", "--format", "json", "--severity-all", "--output"])
         .arg(with_suffix(copy, ".json"))

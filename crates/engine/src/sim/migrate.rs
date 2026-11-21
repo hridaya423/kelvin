@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/sim/sim_model.cpp (SIM_MODEL::MigrateSimModel for a schematic symbol).
 
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -8,6 +9,7 @@ use regex::Regex;
 use crate::project::env_vars::Environment;
 use crate::geom::util::ki_round;
 use crate::sch::bounding_box::symbol_field_bbox;
+use crate::sch::connectivity::design::Design;
 use crate::sch::common::{EdaText, HAlign};
 use crate::sch::field::{Field, FieldId};
 use crate::sch::hierarchy::Schematic;
@@ -105,9 +107,10 @@ fn default_pin_map(source_pins: &[String]) -> String {
     source_pins.iter().enumerate().map(|(ii, number)| format!("{number}={}", ii + 1)).collect::<Vec<_>>().join(" ")
 }
 
-pub fn migrate_sim_models(schematic: &mut Schematic, project_dir: Option<&Path>, environment: &Environment) {
+pub fn migrate_sim_models(schematic: &mut Schematic, project_dir: Option<&Path>, environment: &Environment, text_vars: &BTreeMap<String, String>) {
+    let shown_subtypes = shown_subtypes(schematic, text_vars);
     let current_sheet = schematic.hierarchy.first().map(|sheet| sheet.path.clone()).unwrap_or_default();
-    for loaded in &mut schematic.screens {
+    for (screen_index, loaded) in schematic.screens.iter_mut().enumerate() {
         let screen = &mut loaded.screen;
         for index in 0..screen.items.len() {
             let SchItem::Symbol(symbol) = &screen.items[index] else { continue };
@@ -126,16 +129,30 @@ pub fn migrate_sim_models(schematic: &mut Schematic, project_dir: Option<&Path>,
                 .map(|pin| pin.number.clone())
                 .collect();
             let SchItem::Symbol(symbol) = &mut screen.items[index] else { continue };
-            migrate_sim_model(symbol, pins, project_dir, environment);
+            migrate_sim_model(symbol, pins, project_dir, environment, shown_subtypes.get(&(screen_index, index)).cloned());
         }
     }
 }
 
-pub fn migrate_sim_model(symbol: &mut Symbol, mut source_pins: Vec<String>, project_dir: Option<&Path>, environment: &Environment) {
+fn shown_subtypes(schematic: &Schematic, text_vars: &BTreeMap<String, String>) -> HashMap<(usize, usize), String> {
+    let design = Design::new(schematic, Vec::new(), text_vars.clone());
+    let mut shown = HashMap::new();
+    for (screen_index, loaded) in schematic.screens.iter().enumerate() {
+        for (index, item) in loaded.screen.items.iter().enumerate() {
+            let SchItem::Symbol(symbol) = item else { continue };
+            if let Some(field) = field(symbol, SIM_DEVICE_SUBTYPE_FIELD) {
+                let text = if schematic.hierarchy.is_empty() { field.text.text.clone() } else { design.symbol_field_text(screen_index, symbol, field, 0) };
+                shown.insert((screen_index, index), text);
+            }
+        }
+    }
+    shown
+}
+
+pub fn migrate_sim_model(symbol: &mut Symbol, mut source_pins: Vec<String>, project_dir: Option<&Path>, environment: &Environment, shown_subtype: Option<String>) {
     let has = |symbol: &Symbol, name: &str| field(symbol, name).is_some();
-    let existing_subtype_field = field(symbol, SIM_DEVICE_SUBTYPE_FIELD).map(|f| f.text.text.clone());
-    if has(symbol, SIM_DEVICE_FIELD) || existing_subtype_field.is_some() || has(symbol, SIM_PINS_FIELD) || has(symbol, SIM_PARAMS_FIELD) {
-        migrate_current_fields(symbol, existing_subtype_field);
+    if has(symbol, SIM_DEVICE_FIELD) || shown_subtype.is_some() || has(symbol, SIM_PINS_FIELD) || has(symbol, SIM_PARAMS_FIELD) {
+        migrate_current_fields(symbol, shown_subtype);
         return;
     }
 
@@ -305,8 +322,8 @@ pub fn migrate_sim_model(symbol: &mut Symbol, mut source_pins: Vec<String>, proj
     }
 }
 
-fn migrate_current_fields(symbol: &mut Symbol, existing_subtype_field: Option<String>) {
-    let mut existing_subtype = existing_subtype_field.clone().unwrap_or_default().to_uppercase();
+fn migrate_current_fields(symbol: &mut Symbol, shown_subtype: Option<String>) {
+    let mut existing_subtype = shown_subtype.unwrap_or_default().to_uppercase();
     if existing_subtype == "POT"
         && let Some(pins) = field_mut(symbol, SIM_PINS_FIELD)
     {
@@ -314,7 +331,7 @@ fn migrate_current_fields(symbol: &mut Symbol, existing_subtype_field: Option<St
         pins.set_text(&pin_map);
     }
     if existing_subtype.starts_with("RAND") {
-        existing_subtype = existing_subtype_field.unwrap_or_default().to_uppercase();
+        existing_subtype = field(symbol, SIM_DEVICE_SUBTYPE_FIELD).map(|f| f.text.text.to_uppercase()).unwrap_or_default();
         if existing_subtype.contains("NORMAL") {
             existing_subtype = existing_subtype.replace("NORMAL", "GAUSSIAN");
             if let Some(subtype) = field_mut(symbol, SIM_DEVICE_SUBTYPE_FIELD) {

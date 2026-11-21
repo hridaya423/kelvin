@@ -115,31 +115,35 @@ fn read_line(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Option
     }
 }
 
-fn read_exact_into(stream: &mut dyn Connected, pending: &mut Vec<u8>, length: usize) -> Result<Vec<u8>, String> {
+fn read_exact_into(stream: &mut dyn Connected, pending: &mut Vec<u8>, length: usize, on_bytes: &mut dyn FnMut(usize)) -> Result<Vec<u8>, String> {
     while pending.len() < length {
         let mut chunk = [0u8; 8192];
         let count = stream.read(&mut chunk).map_err(|error| format!("Failure when receiving data from the peer: {error}"))?;
         if count == 0 {
             return Err("Transferred a partial file".to_string());
         }
+        on_bytes(count);
         pending.extend_from_slice(&chunk[..count]);
     }
     Ok(pending.drain(..length).collect())
 }
 
-fn read_to_end(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Vec<u8>, String> {
+fn read_to_end(stream: &mut dyn Connected, pending: &mut Vec<u8>, on_bytes: &mut dyn FnMut(usize)) -> Result<Vec<u8>, String> {
     loop {
         let mut chunk = [0u8; 8192];
         match stream.read(&mut chunk) {
             Ok(0) => return Ok(std::mem::take(pending)),
-            Ok(count) => pending.extend_from_slice(&chunk[..count]),
+            Ok(count) => {
+                on_bytes(count);
+                pending.extend_from_slice(&chunk[..count]);
+            }
             Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(std::mem::take(pending)),
             Err(error) => return Err(format!("Failure when receiving data from the peer: {error}")),
         }
     }
 }
 
-fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Vec<u8>, String> {
+fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>, on_bytes: &mut dyn FnMut(usize)) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
     loop {
         let line = read_line(stream, pending)?.ok_or_else(|| "Transferred a partial file".to_string())?;
@@ -152,12 +156,14 @@ fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Vec
             }
             return Ok(body);
         }
-        body.extend(read_exact_into(stream, pending, size)?);
-        read_exact_into(stream, pending, 2)?;
+        body.extend(read_exact_into(stream, pending, size, on_bytes)?);
+        read_exact_into(stream, pending, 2, &mut |_| {})?;
     }
 }
 
-fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+pub type Progress<'a> = &'a mut dyn FnMut(u64, Option<u64>);
+
+fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, progress: Progress) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     let mut stream = open(url)?;
     let extra: String = headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect();
     let agent = if headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("user-agent")) { "" } else { "User-Agent: Kelvin\r\n" };
@@ -185,12 +191,20 @@ fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>) -> Result
         }
     }
     let header = |name: &str| received.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
-    let body = if header("transfer-encoding").is_some_and(|value| value.to_ascii_lowercase().contains("chunked")) {
-        read_chunked(stream.as_mut(), &mut pending)?
-    } else if let Some(length) = header("content-length").and_then(|value| value.parse::<usize>().ok()) {
-        read_exact_into(stream.as_mut(), &mut pending, length)?
+    let chunked = header("transfer-encoding").is_some_and(|value| value.to_ascii_lowercase().contains("chunked"));
+    let length = header("content-length").and_then(|value| value.parse::<usize>().ok());
+    let total = if chunked { None } else { length.map(|value| value as u64) };
+    let mut done = pending.len() as u64;
+    let mut on_bytes = |count: usize| {
+        done += count as u64;
+        progress(done, total);
+    };
+    let body = if chunked {
+        read_chunked(stream.as_mut(), &mut pending, &mut on_bytes)?
+    } else if let Some(length) = length {
+        read_exact_into(stream.as_mut(), &mut pending, length, &mut on_bytes)?
     } else {
-        read_to_end(stream.as_mut(), &mut pending)?
+        read_to_end(stream.as_mut(), &mut pending, &mut on_bytes)?
     };
     Ok((status, received, body))
 }
@@ -202,22 +216,26 @@ pub fn get(url: &str, token: &str) -> Result<(u16, String), String> {
 }
 
 pub fn get_bytes(url: &str, request_headers: &[(String, String)]) -> Result<(u16, Vec<u8>), String> {
-    request(url, request_headers, None, true).map(|(status, _, body)| (status, body))
+    get_bytes_with_progress(url, request_headers, &mut |_, _| {})
+}
+
+pub fn get_bytes_with_progress(url: &str, request_headers: &[(String, String)], progress: Progress) -> Result<(u16, Vec<u8>), String> {
+    request(url, request_headers, None, true, progress).map(|(status, _, body)| (status, body))
 }
 
 pub fn post_bytes(url: &str, request_headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), String> {
-    request(url, request_headers, Some(body), true).map(|(status, _, body)| (status, body))
+    request(url, request_headers, Some(body), true, &mut |_, _| {}).map(|(status, _, body)| (status, body))
 }
 
 pub fn get_with_headers(url: &str, request_headers: &[(String, String)], follow_redirects: bool) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
-    request(url, request_headers, None, follow_redirects)
+    request(url, request_headers, None, follow_redirects, &mut |_, _| {})
 }
 
-fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool, progress: Progress) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     let mut current = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let parsed = Url::parse(&current)?;
-        let (status, headers, body) = fetch(&parsed, request_headers, post)?;
+        let (status, headers, body) = fetch(&parsed, request_headers, post, progress)?;
         if follow_redirects && matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some((_, location)) = headers.iter().find(|(name, _)| name == "location") {
                 current = parsed.resolve(location);

@@ -4,6 +4,8 @@
 use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE, ui_double_2_str};
 use kelvin_engine::properties::units::string_from_value;
 use kelvin_engine::settings::color4d::Color4d;
+
+use crate::shell::inspector::color::{self, Host, Picker};
 use rune::color::srgb_decode;
 use rune::{Color, El, TextEdit, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, Kit, Select, glyphs};
@@ -102,6 +104,42 @@ impl Item {
             "soldermask" => "#808080D4",
             _ => "#808080FF",
         }
+    }
+}
+
+impl State {
+    pub fn press_stackup_user_color(&mut self, item: usize, sub: usize, current: &str, default: &str) {
+        let picker = Picker::new(Color4d::from_string(current), Color4d::from_string(default), Host::Stackup(item, sub));
+        self.ui.layer_picker = Some(picker);
+    }
+
+    pub fn stackup_report(&mut self) -> Option<String> {
+        let units = dialog(self).units;
+        let mut args = match draft(self).args(units) {
+            Ok(args) => args,
+            Err((_, message)) => {
+                draft(self).notice = Some(message);
+                return None;
+            }
+        };
+        args["units"] = json!(match units {
+            EdaUnits::Mils => "mils",
+            EdaUnits::Inch => "in",
+            _ => "mm",
+        });
+        match self.engine.as_ref()?.query("board_stackup.report", &args) {
+            Ok(result) => result["report"].as_str().map(str::to_owned),
+            Err(error) => {
+                draft(self).notice = Some(error.to_string());
+                None
+            }
+        }
+    }
+
+    pub fn apply_stackup_color(&mut self) {
+        let Some(picker) = self.ui.layer_picker.take() else { return };
+        let Host::Stackup(item, sub) = picker.host else { return };
+        draft(self).items[item].subs[sub].color = picker.color().to_hex_string();
     }
 }
 
@@ -294,6 +332,9 @@ impl Draft {
 
     pub fn view(&self, s: &State, k: &Kit, fault: Option<&Fault>, units: EdaUnits, layer: &mut Vec<El>) -> El {
         let c = &s.theme.c;
+        if let Some(picker) = s.ui.layer_picker.as_ref().filter(|picker| matches!(picker.host, Host::Stackup(..))) {
+            layer.push(row().key("stackup-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_center().modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, c)));
+        }
         let menu = s.setup.as_ref().and_then(|d| d.menu.clone());
         let is_open = |key: &str| menu.as_deref() == Some(key);
         let copper = Select::new("stackup-copper", &COPPER_COUNTS)
@@ -432,7 +473,12 @@ impl Draft {
                     .items_center()
                     .child(text("Board thickness from stackup:").font(ty::LABEL).color(c.ink))
                     .child(text(total).font(ty::LABEL).color(c.ink))
-                    .child(adjust),
+                    .child(adjust)
+                    .child(Button::new("Export to Clipboard").variant(ButtonVariant::Ghost).on_press_tx(|s: &mut State, tx| {
+                        if let Some(report) = s.stackup_report() {
+                            tx.copy(report);
+                        }
+                    }).build(k)),
             )
             .children(self.notice.clone().map(|notice| text(notice).font(ty::LABEL).color(c.warning)))
     }
@@ -558,7 +604,12 @@ impl Draft {
                     dialog(s).menu = None;
                     let index = chosen.iter().position(|label| label == picked).unwrap_or(0);
                     let sub = &mut draft(s).items[i].subs[j];
-                    sub.color = if index == last { if sub.color.starts_with('#') { sub.color.clone() } else { default_user.to_owned() } } else { picked.to_owned() };
+                    if index == last {
+                        let current = if sub.color.starts_with('#') { sub.color.clone() } else { default_user.to_owned() };
+                        s.press_stackup_user_color(i, j, &current, default_user);
+                    } else {
+                        sub.color = picked.to_owned();
+                    }
                 })
                 .build(k, layer)
         } else {

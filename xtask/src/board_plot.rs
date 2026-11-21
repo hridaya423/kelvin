@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Instant;
 use std::{env, fs};
 
@@ -80,6 +80,31 @@ fn boards() -> Vec<Board> {
     boards
 }
 
+const PDF_ONLY_FIXTURE: &str = "fixture-phantom-text";
+
+struct Coverage {
+    board: &'static str,
+    case: &'static str,
+    file: &'static str,
+    markers: &'static [&'static str],
+}
+
+const COVERAGE: &[Coverage] = &[
+    Coverage { board: "fixture-embedded-font", case: "pdf-separate", file: "embedded-font-F_Silkscreen.pdf", markers: &["/FontFile2", "/ToUnicode", "/CIDFontType2", "/W [", "/FontDescriptor", "/CIDToGIDMap", "/Identity-H"] },
+    Coverage { board: "fixture-phantom-text", case: "pdf-separate", file: "phantom-text-F_Silkscreen.pdf", markers: &[" 3 Tr", "/KicadFont "] },
+];
+
+fn missing_coverage(board: &Board, key: &str, expected: &Path) -> Vec<String> {
+    COVERAGE
+        .iter()
+        .filter(|entry| entry.board == board.key && entry.case == key)
+        .flat_map(|entry| {
+            let text = crate::plot::pdf_text(&fs::read(expected.join(entry.file)).unwrap_or_default());
+            entry.markers.iter().filter(|marker| !text.contains(*marker)).map(|marker| format!("{}: the KiCad PDF has no `{marker}`: the fixture no longer reaches that code", entry.file)).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
     let mut argv: Vec<String> = ["pcb", "export", case.command].iter().map(|s| s.to_string()).collect();
     argv.extend(case.args.iter().map(|s| s.to_string()));
@@ -114,9 +139,8 @@ fn run_oracle(board: &Board, case: &Case) -> PathBuf {
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).expect("create oracle directory");
     let input = private_copy(board);
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
     let (stdout_path, stderr_path) = (out.with_extension("stdout"), out.with_extension("stderr"));
-    let mut command = Command::new(cli);
+    let mut command = crate::kicad_cli::command();
     command.args(arguments(case, &out, &input));
     command.stdout(fs::File::create(&stdout_path).expect("create stdout capture")).stderr(fs::File::create(&stderr_path).expect("create stderr capture")).stdin(Stdio::null());
     let started = Instant::now();
@@ -168,6 +192,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
             if case.boards.is_some_and(|only| !only.contains(&board.key.as_str())) {
                 continue;
             }
+            if board.key == PDF_ONLY_FIXTURE && case.command != "pdf" {
+                continue;
+            }
             let label = format!("{} {}-{}", board.key, case.command, case.name);
             let key = format!("{}-{}", case.command, case.name);
             if !tallies.iter().any(|(k, _)| *k == key) {
@@ -179,6 +206,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
                 tally.kicad_failed += 1;
                 println!("KICAD-FAILED {label}");
                 continue;
+            }
+            for problem in missing_coverage(board, &key, &expected) {
+                tally.different_files += 1;
+                println!("DIFF {label}: {problem}");
             }
             let actual = kelvin_root.join(&board.key).join(&key);
             let input = private_copy(board);

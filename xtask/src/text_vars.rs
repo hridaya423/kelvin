@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
 use kelvin_engine::pcb::board::Board;
@@ -186,7 +186,6 @@ fn read_board(path: &Path) -> Option<Board> {
 }
 
 fn pcb_oracle(filter: Option<&str>) -> ExitCode {
-    let cli = std::env::var("KICAD_CLI").unwrap_or_else(|_| "D:/KiCad/bin/kicad-cli.exe".into());
     for rel in boards(filter) {
         let work = work_dir(&rel);
         if work.join(".done").exists() {
@@ -207,7 +206,7 @@ fn pcb_oracle(filter: Option<&str>) -> ExitCode {
             continue;
         };
         let layers: Vec<String> = board.enabled_layers.seq().into_iter().map(PcbLayerId::name).collect();
-        let mut command = Command::new(&cli);
+        let mut command = crate::kicad_cli::command();
         command
             .current_dir(&work)
             .args(["pcb", "export", "svg", "--mode-single", "--exclude-drawing-sheet", "--layers", &layers.join(","), "-o", "board.svg"])

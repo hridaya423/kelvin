@@ -95,3 +95,18 @@ Click frames on jetson (`--trace`, frame CPU of the frame that takes the click),
 
 1. The click frame on jetson: 12.7 to 27.7 ms against 8.33 ms (see Measurements for the parts).
 2. Slices 2 to 4 wait for the board, schematic and router commands on `dev-next`.
+
+## Coroutines (decision of 2026-11-21)
+
+KiCad runs each interactive tool as a coroutine (`COROUTINE` in `include/tool/coroutine.h`): the tool loop calls `Wait()`, the manager suspends it, and `TOOL_MANAGER::dispatchInternal` resumes it with the next `TOOL_EVENT` that matches its wait list.
+
+Kelvin has no coroutines and no threads in the tool layer. The form is a state machine per tool:
+
+- A tool is a struct that holds everything its loop keeps across `Wait()` calls (the points placed so far, the lasso, the preview). It is one variant of `shell::tools::Active`.
+- `Wait()` is the return from the handler. The tool loop of KiCad is the body of one handler per `ToolEvent` variant, and the field values are the state of the loop.
+- `tools::dispatch(s, ToolEvent, tx)` is the single dispatcher: it takes one typed event (`Primary`, `Secondary`, `Moved`, `Key`, `Cancel`), and it resumes the active tool, or the selection tool when the stack is empty. `primary`, `secondary`, `moved`, `cancel` and `on_key` are the entry points that the canvas and the shell call, and each builds one event.
+- A tool that needs a second stage (for example the router after the first click) changes its own fields. A tool that hands over to another tool replaces `s.tools.active`, as `PushTool` and `PopTool` do.
+
+Why not `async` or a thread per tool: the tool state must be readable by the shell (status line, overlay, snapshots) and must survive a document undo. A suspended future hides its state; a struct shows it. The test `recorded_escape_events_unwind_the_stack_in_the_order_of_the_tool_loops` (`shell/tool_events_tests.rs`) replays a recorded event list through `dispatch`.
+
+Ported from the QA suite as engine tests: `action/action_manager.rs` (`promote_user_bound_frame_action`, `frame_namespace_prefix`: 3 tests of `test_action_manager.cpp` plus one for the stable order inside each group) and `action/tool_dispatcher.rs` (`should_drop_auto_repeat`: the 5 tests of `test_tool_dispatcher.cpp`). The 5 tests of user-bound detection and the shared-default case were already in `action/tool_action.rs`. `ToolManagerContextMenu` of `test_tool_dispatcher.cpp` needs a wx event loop and a `TOOL_MANAGER`, and has no counterpart.

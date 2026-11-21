@@ -3,9 +3,11 @@
 use std::path::Path;
 
 use crate::drawing_sheet::PngHeader;
+use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::image::ReferenceImage;
 use crate::pcb::item::Drawing;
+use crate::pcb::layer::PcbLayerId;
 use crate::sch::items::base64_encode;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -37,17 +39,18 @@ fn add_reference_image(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     let path = if path.is_absolute() { path.to_path_buf() } else { commit.design().dir.join(path) };
     let refused = || CommandError::argument("file", format!("Could not load image from '{}'.", path.display()));
     let bytes = std::fs::read(&path).map_err(|_| refused())?;
-    if !matches!(PngHeader::read(&bytes), Some(header) if header.width > 0 && header.height > 0) {
-        return Err(refused());
-    }
-    let image = ReferenceImage {
-        pos: point(args, "at")?,
+    let image = reference_image(&bytes, point(args, "at")?, layer).ok_or_else(refused)?;
+    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::ReferenceImage(image))))
+}
+
+pub(super) fn reference_image(bytes: &[u8], pos: V2, layer: PcbLayerId) -> Option<ReferenceImage> {
+    matches!(PngHeader::read(bytes), Some(header) if header.width > 0 && header.height > 0).then(|| ReferenceImage {
+        pos,
         layer,
         scale: 1.0,
         locked: false,
-        data: base64_encode(&bytes),
+        data: base64_encode(bytes),
         uuid: Kiid::random(),
         transform_origin_offset: Default::default(),
-    };
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::ReferenceImage(image))))
+    })
 }

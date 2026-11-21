@@ -81,7 +81,7 @@ pub struct RenderJob {
     pub anti_alias: bool,
     pub post_process: bool,
     pub fields: Vec<TextEdit>,
-    pub error: Option<String>,
+    pub error: Option<(usize, String)>,
     pub kit: Kit,
 }
 
@@ -156,7 +156,7 @@ impl State {
             match form.fields[at].text.trim().parse::<f64>() {
                 Ok(value) if value.is_finite() => numbers[at] = if field.whole { value.round() } else { value }.clamp(field.low, field.high),
                 _ => {
-                    form.error = Some(format!("{}: A number is needed.", field.label));
+                    form.error = Some((at, "A number is needed.".to_owned()));
                     return;
                 }
             }

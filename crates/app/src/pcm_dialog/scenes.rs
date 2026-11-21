@@ -96,7 +96,8 @@ pub(super) fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> Str
     let packages_text = serde_json::to_string_pretty(&packages).expect("the packages serialize");
     std::fs::write(repo.join("packages.json"), &packages_text).expect("the repository folder is writable");
     let repository = json!({
-        "$schema": "https://go.kicad.org/pcm/schemas/v1#/definitions/Repository",
+        "$schema": "https://go.kicad.org/pcm/schemas/v2#/definitions/Repository",
+        "schema_version": 2,
         "name": "Example repository",
         "maintainer": { "name": "Example", "contact": {} },
         "packages": { "url": url("packages.json"), "sha256": sha256_hex(packages_text.as_bytes()), "update_timestamp": 1_763_000_000u64 },
@@ -136,8 +137,41 @@ fn opened(s: &mut State, name: &str, installed: bool) {
     s.open_pcm_with(setup);
 }
 
+pub(super) fn icon_png(body: [u8; 3]) -> Vec<u8> {
+    let mut data = Vec::new();
+    let mut encoder = png::Encoder::new(&mut data, 48, 48);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("the header writes");
+    let mut pixels = Vec::with_capacity(48 * 48 * 4);
+    for y in 0..48 {
+        for x in 0..48 {
+            let inside = (6..42).contains(&x) && (6..42).contains(&y);
+            let ring = inside && !(14..34).contains(&x) || inside && !(14..34).contains(&y);
+            pixels.extend_from_slice(&if !inside { [0, 0, 0, 0] } else if ring { [body[0], body[1], body[2], 255] } else { [255, 255, 255, 235] });
+        }
+    }
+    writer.write_image_data(&pixels).expect("the pixels write");
+    drop(writer);
+    data
+}
+
+pub(super) fn write_icons(setup: &Setup, packages: &[(&str, [u8; 3])]) {
+    let mut zip = ZipWriter::new();
+    let time = LocalTime { year: 2026, month: 11, day: 21, hour: 12, minute: 0, second: 0 };
+    for (package, body) in packages {
+        zip.add(&format!("{package}/icon.png"), time, &icon_png(*body));
+    }
+    let folder = setup.cache_dir.join("pcm").join(repository_id(&setup.repositories[0].1));
+    std::fs::create_dir_all(&folder).expect("the cache folder is writable");
+    std::fs::write(folder.join("resources.zip"), zip.finish()).expect("the resources file is writable");
+}
+
 pub fn open(s: &mut State) {
-    opened(s, "scene-open", false);
+    s.set_view(View::Board);
+    let setup = local_setup("scene-open");
+    write_icons(&setup, &[("org.example.fancy", [196, 90, 70]), ("org.example.connectors", [70, 140, 196]), ("org.example.fab", [90, 170, 110])]);
+    s.open_pcm_with(setup);
 }
 
 pub fn details(s: &mut State) {
@@ -174,6 +208,18 @@ pub fn progress_failed(s: &mut State) {
     s.pcm_select_package("org.example.bom");
     s.pcm_run_action(false);
     s.pcm_apply();
+}
+
+pub fn progress_download(s: &mut State) {
+    opened(s, "scene-progress-download", true);
+    let pcm = s.pcm.as_mut().expect("open");
+    pcm.progress = Some(super::Progress {
+        steps: vec![("Update Fancy Footprints".to_owned(), super::Step::Done), ("Install Connector Pack".to_owned(), super::Step::Running), ("Install BOM Helper".to_owned(), super::Step::Waiting)],
+        reports: vec![kelvin_engine::project::archiver::Report::Info("Downloading package url: 'https://packages.example.org/connectors-0.9.2.zip'".to_owned())],
+        finished: false,
+        downloaded: 1_834_000,
+        download_total: 4_562_000,
+    });
 }
 
 pub fn repositories(s: &mut State) {

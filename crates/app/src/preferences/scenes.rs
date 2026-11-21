@@ -93,6 +93,16 @@ pub fn search(s: &mut State) {
     s.preferences.as_mut().expect("open").filter = TextEdit::new("grid");
 }
 
+pub fn hotkey_options(s: &mut State) {
+    page(s, 0);
+    s.preferences.as_mut().expect("open").filter = TextEdit::new("hotkey");
+}
+
+pub fn dimming(s: &mut State) {
+    page(s, 0);
+    s.preferences.as_mut().expect("open").filter = TextEdit::new("dimming");
+}
+
 pub fn simulator(s: &mut State) {
     page(s, 6);
 }

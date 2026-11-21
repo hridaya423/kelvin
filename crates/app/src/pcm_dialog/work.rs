@@ -1,20 +1,24 @@
 // Port of KiCad 10.0.8 kicad/pcm/pcm_task_manager.cpp (RunQueue, DownloadAndInstall, Uninstall, InstallFromFile) and kicad/pcm/dialogs/dialog_pcm.cpp (setRepositoryData, setInstalledPackages) on a worker thread.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use kelvin_engine::project::archiver::Report;
 use kelvin_engine::project::backup::sha256_hex;
-use kelvin_engine::project::env_vars::Environment;
+use kelvin_engine::project::env_vars::{Environment, versioned_env_var_name};
 use kelvin_engine::project::history::ManagerSettings;
 use kelvin_engine::project::pcm::{ContentManager, PackageState, download, third_party_path, user_cache_path};
 use kelvin_engine::project::pcm_data::PackageType;
+use kelvin_engine::project::pcm_libraries::load_global_tables;
 use kelvin_engine::project::user_settings_dir;
 
 use super::{Kind, Pcm, Pending, Row, Step};
 use crate::shell::State;
 
 const DOWNLOAD_LIMIT: u64 = 1 << 30;
+const MIN_SHOWN_DOWNLOAD: u64 = 1024;
+const REPORT_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
 
 #[derive(Clone, Debug)]
 pub struct Setup {
@@ -30,6 +34,12 @@ impl Setup {
         let settings_dir = user_settings_dir().ok_or("KiCad's settings folder is unknown.")?;
         let cache_dir = user_cache_path().ok_or("KiCad's cache folder is unknown.")?;
         Ok(Setup { third_party, settings_dir, cache_dir, repositories: repository_list() })
+    }
+
+    pub fn update_library_tables(&self) {
+        let mut environment = Environment::new();
+        environment.set(&versioned_env_var_name("3RD_PARTY"), &self.third_party.to_string_lossy());
+        let _ = load_global_tables(&self.settings_dir, &environment);
     }
 
     pub fn manager(&self) -> (ContentManager, Vec<Report>) {
@@ -52,9 +62,10 @@ pub enum Job {
 }
 
 pub enum Message {
-    Loaded { repository: String, result: Result<Vec<Row>, String>, reports: Vec<Report> },
+    Loaded { repository: String, result: Result<Vec<Row>, String>, reports: Vec<Report>, icons: BTreeMap<String, Vec<u8>> },
     Step { index: usize, step: Step, reports: Vec<Report> },
-    Applied { installed: Vec<Row> },
+    Bytes { downloaded: u64, total: u64 },
+    Applied { installed: Vec<Row>, icons: BTreeMap<String, Vec<u8>> },
     Fetched { url: String, result: Result<String, String> },
 }
 
@@ -69,6 +80,10 @@ pub fn installed_rows(setup: &Setup) -> Vec<Row> {
             Row { package: entry.package, state, current: entry.current_version, update, pinned: entry.pinned, repository_id: entry.repository_id, repository_name: entry.repository_name }
         })
         .collect()
+}
+
+pub fn installed_icons(setup: &Setup) -> BTreeMap<String, Vec<u8>> {
+    setup.manager().0.installed_package_icons()
 }
 
 fn load(setup: &Setup, repository: &str, discard: bool) -> (Result<Vec<Row>, String>, Vec<Report>) {
@@ -106,7 +121,21 @@ fn apply(setup: &Setup, queue: &[Pending], tx: &Sender<Message>) {
             Kind::Install | Kind::Update => {
                 let ready = cached.contains(&action.repository_id) || manager.cache_repository(&action.repository_id).map(|_| cached.push(action.repository_id.clone())).map_err(|e| e.to_string()).is_ok();
                 if ready {
-                    manager.download_and_install(&action.repository_id, &action.package.identifier, &action.version, action.kind == Kind::Update).map_err(|e| e.to_string())
+                    let mut latest = (0u64, 0u64);
+                    let mut last_sent = std::time::Instant::now();
+                    let outcome = manager
+                        .download_and_install_with_progress(&action.repository_id, &action.package.identifier, &action.version, action.kind == Kind::Update, &mut |done, total| {
+                            latest = (done, total.unwrap_or(0));
+                            if latest.1 > MIN_SHOWN_DOWNLOAD && last_sent.elapsed() >= REPORT_EVERY {
+                                last_sent = std::time::Instant::now();
+                                let _ = tx.send(Message::Bytes { downloaded: done, total: latest.1 });
+                            }
+                        })
+                        .map_err(|e| e.to_string());
+                    if latest.1 > MIN_SHOWN_DOWNLOAD {
+                        let _ = tx.send(Message::Bytes { downloaded: latest.1, total: latest.1 });
+                    }
+                    outcome
                 } else {
                     Err(format!("Unable to read the repository '{}'.", action.repository_name))
                 }
@@ -119,7 +148,8 @@ fn apply(setup: &Setup, queue: &[Pending], tx: &Sender<Message>) {
         let _ = manager.save_installed_packages();
         let _ = tx.send(Message::Step { index, step, reports });
     }
-    let _ = tx.send(Message::Applied { installed: installed_rows(setup) });
+    setup.update_library_tables();
+    let _ = tx.send(Message::Applied { installed: installed_rows(setup), icons: installed_icons(setup) });
 }
 
 fn install_file(setup: &Setup, path: &Path, tx: &Sender<Message>) {
@@ -132,7 +162,8 @@ fn install_file(setup: &Setup, path: &Path, tx: &Sender<Message>) {
     };
     let _ = manager.save_installed_packages();
     let _ = tx.send(Message::Step { index: 0, step, reports });
-    let _ = tx.send(Message::Applied { installed: installed_rows(setup) });
+    setup.update_library_tables();
+    let _ = tx.send(Message::Applied { installed: installed_rows(setup), icons: installed_icons(setup) });
 }
 
 pub fn spawn(pcm: &mut Pcm, job: Job) {
@@ -142,7 +173,8 @@ pub fn spawn(pcm: &mut Pcm, job: Job) {
     let run = move || match job {
         Job::Load { repository, discard } => {
             let (result, reports) = load(&setup, &repository, discard);
-            let _ = tx.send(Message::Loaded { repository, result, reports });
+            let icons = if result.is_ok() { setup.manager().0.repository_package_icons(&repository) } else { BTreeMap::new() };
+            let _ = tx.send(Message::Loaded { repository, result, reports, icons });
         }
         Job::Apply(queue) => apply(&setup, &queue, &tx),
         Job::InstallFile(path) => install_file(&setup, &path, &tx),
@@ -189,12 +221,13 @@ pub fn drain(s: &mut State) -> bool {
         };
         changed = true;
         match message {
-            Message::Loaded { repository, result, reports } => {
+            Message::Loaded { repository, result, reports, icons } => {
                 if pcm.repositories.get(pcm.selected_repository).is_some_and(|(id, ..)| *id == repository) {
                     pcm.loading = false;
                     match result {
                         Ok(rows) => {
                             pcm.repository_rows = rows;
+                            pcm.repository_icons = super::decode_icons(&icons);
                             pcm.status = reports.iter().find_map(|r| match r {
                                 Report::Error(text) => Some((text.clone(), true)),
                                 Report::Info(_) => None,
@@ -213,16 +246,27 @@ pub fn drain(s: &mut State) -> bool {
                     }
                 }
             }
+            Message::Bytes { downloaded, total } => {
+                if let Some(progress) = pcm.progress.as_mut() {
+                    progress.download_total = total;
+                    progress.downloaded = downloaded.min(total);
+                }
+            }
             Message::Step { index, step, reports } => {
                 if let Some(progress) = pcm.progress.as_mut() {
+                    if step == Step::Running {
+                        progress.downloaded = 0;
+                        progress.download_total = 0;
+                    }
                     if let Some(entry) = progress.steps.get_mut(index) {
                         entry.1 = step;
                     }
                     progress.reports.extend(reports);
                 }
             }
-            Message::Applied { installed } => {
+            Message::Applied { installed, icons } => {
                 pcm.installed_rows = installed;
+                pcm.installed_icons = super::decode_icons(&icons);
                 pcm.pending.clear();
                 if let Some(progress) = pcm.progress.as_mut() {
                     progress.finished = true;

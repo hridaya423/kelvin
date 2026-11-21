@@ -112,7 +112,7 @@ fn text_width(text: &str) -> f32 {
 }
 
 fn legend(raster: &mut Raster, c: &Colors, run: &Run, w: f32) {
-    let width = run.traces.iter().map(|t| t.signal.chars().count()).max().unwrap_or(0) as f32 * 7.0 + 44.0;
+    let width = run.traces.iter().map(|t| t.name().chars().count()).max().unwrap_or(0) as f32 * 7.0 + 44.0;
     let (x, y) = (w - plot::RIGHT - 8.0 - width, 24.0 + 8.0);
     let height = run.traces.len() as f32 * 18.0 + 8.0;
     raster.rectangle([x, y, x + width, y + height], c.raised);
@@ -120,7 +120,7 @@ fn legend(raster: &mut Raster, c: &Colors, run: &Run, w: f32) {
     for (index, trace) in run.traces.iter().enumerate() {
         let top = y + 4.0 + index as f32 * 18.0;
         raster.rectangle([x + 8.0, top + 7.5, x + 24.0, top + 10.5], plot::trace_color(index));
-        raster.text(&trace.signal, x + 32.0, top + 4.0, c.ink);
+        raster.text(&trace.name(), x + 32.0, top + 4.0, c.ink);
     }
 }
 

@@ -7,6 +7,7 @@ pub mod board_bbox;
 pub mod board_connected_item;
 pub mod board_outline;
 pub mod board_stackup;
+pub mod board_stackup_reporter;
 pub mod component_class;
 pub mod connectivity;
 pub mod design_settings;

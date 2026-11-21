@@ -10,6 +10,7 @@ mod plot;
 pub mod menu;
 pub mod scenes;
 mod tabs;
+pub mod tuner;
 pub(crate) mod view;
 mod wheel;
 
@@ -87,13 +88,21 @@ impl Bottom {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Tuner {
     pub reference: String,
     pub symbol: Option<Kiid>,
     pub value: f64,
     pub min: f64,
     pub max: f64,
+    pub e_series: Option<tuner::ESeries>,
+    pub multi: bool,
+    pub steps: i32,
+    pub value_edit: TextEdit,
+    pub min_edit: TextEdit,
+    pub max_edit: TextEdit,
+    pub steps_edit: TextEdit,
+    pub was_focused: [bool; 4],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,9 +114,16 @@ pub struct Measurement {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Trace {
     pub signal: String,
+    pub run: String,
     pub axis: usize,
     pub x: Vec<f64>,
     pub y: Vec<f64>,
+}
+
+impl Trace {
+    pub fn name(&self) -> String {
+        if self.run.is_empty() { self.signal.clone() } else { format!("{} ({})", self.signal, self.run) }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -138,24 +154,36 @@ fn magnitude_to_db(magnitude: f64) -> f64 {
     if magnitude > 0.0 { 20.0 * magnitude.log10() } else { f64::NAN }
 }
 
-fn trace_from_json(t: &Value, kind: &str) -> Trace {
+fn traces_from_json(t: &Value, kind: &str) -> Vec<Trace> {
     let signal = t["signal"].as_str().unwrap_or_default().to_owned();
     let numbers = |list: &Value| -> Vec<f64> { list.as_array().map(|items| items.iter().map(|v| v.as_f64().unwrap_or(f64::NAN)).collect()).unwrap_or_default() };
-    let (mut x, mut y) = (numbers(&t["x"]), numbers(&t["y"]));
+    let (x, y) = (numbers(&t["x"]), numbers(&t["y"]));
     let phase = signal.ends_with("(phase)");
     let current = signal.starts_with("I(");
     let power = signal.starts_with("P(");
-    if matches!(kind, "AC" | "FFT") {
-        for value in &mut y {
-            *value = if phase { value.to_degrees() } else { magnitude_to_db(*value) };
-        }
-    }
-    if matches!(kind, "AC" | "SP" | "NOISE" | "FFT") && x.first() == Some(&0.0) {
-        x.remove(0);
-        y.remove(0);
-    }
     let axis = usize::from(phase || power || (kind != "AC" && current));
-    Trace { signal, axis, x, y }
+    let labels: Vec<String> = t["run_labels"].as_array().map(|items| items.iter().map(|label| label.as_str().unwrap_or_default().to_owned()).collect()).unwrap_or_default();
+    let sweep_size = t["sweep_size"].as_u64().map_or(x.len(), |size| size as usize);
+    let sweeps: Vec<(String, Vec<f64>, Vec<f64>)> = if labels.len() > 1 && sweep_size > 0 && sweep_size * labels.len() <= x.len() {
+        labels.into_iter().enumerate().map(|(at, label)| (label, x[at * sweep_size..(at + 1) * sweep_size].to_vec(), y[at * sweep_size..(at + 1) * sweep_size].to_vec())).collect()
+    } else {
+        vec![(String::new(), x, y)]
+    };
+    sweeps
+        .into_iter()
+        .map(|(run, mut x, mut y)| {
+            if matches!(kind, "AC" | "FFT") {
+                for value in &mut y {
+                    *value = if phase { value.to_degrees() } else { magnitude_to_db(*value) };
+                }
+            }
+            if matches!(kind, "AC" | "SP" | "NOISE" | "FFT") && x.first() == Some(&0.0) {
+                x.remove(0);
+                y.remove(0);
+            }
+            Trace { signal: signal.clone(), run, axis, x, y }
+        })
+        .collect()
 }
 
 fn titles(kind: &str, traces: &[Trace]) -> Titles {
@@ -186,7 +214,7 @@ fn titles(kind: &str, traces: &[Trace]) -> Titles {
 impl Run {
     fn from_json(reply: &Value) -> Run {
         let kind = reply["type"].as_str().unwrap_or_default();
-        let traces: Vec<Trace> = reply["traces"].as_array().map(|items| items.iter().map(|t| trace_from_json(t, kind)).collect()).unwrap_or_default();
+        let traces: Vec<Trace> = reply["traces"].as_array().map(|items| items.iter().flat_map(|t| traces_from_json(t, kind)).collect()).unwrap_or_default();
         let text = |key: &str| reply[key].as_str().unwrap_or_default().to_owned();
         let lines = |key: &str| reply[key].as_str().unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
         Run {
@@ -216,6 +244,8 @@ pub struct Simulator {
     pub active: usize,
     pub command: TextEdit,
     pub chosen: Vec<String>,
+    pub selected_signals: Vec<String>,
+    pub signal_anchor: Option<String>,
     pub tuners: Vec<Tuner>,
     pub measurements: Vec<Measurement>,
     pub fourier: Vec<(String, String)>,
@@ -235,6 +265,7 @@ pub struct Simulator {
     pub bottom: Bottom,
     pub options: u32,
     pub cursors: Vec<Option<f64>>,
+    pub cursor_signals: Vec<Option<String>>,
     pub cursor_formats: Vec<[String; 2]>,
     pub cursor: usize,
     pub look: Look,
@@ -261,7 +292,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, options: DEFAULT_OPTIONS, cursors: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, options: DEFAULT_OPTIONS, cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -287,6 +318,29 @@ impl State {
         self.simulator_stop();
         self.simulator = None;
         self.simulator_show_operating_points(Vec::new());
+    }
+
+    pub fn simulator_signal_press(&mut self, signal: &str, mods: rune::Mods) {
+        let simulator = sim(self);
+        if mods.cmd || mods.ctrl {
+            match simulator.selected_signals.iter().position(|selected| selected == signal) {
+                Some(at) => {
+                    simulator.selected_signals.remove(at);
+                }
+                None => simulator.selected_signals.push(signal.to_owned()),
+            }
+            simulator.signal_anchor = Some(signal.to_owned());
+        } else if mods.shift {
+            let signals = simulator.run.as_ref().map(|run| run.signals.clone()).unwrap_or_default();
+            let at = |wanted: &str| signals.iter().position(|name| name == wanted);
+            let from = simulator.signal_anchor.as_deref().and_then(at).or_else(|| at(signal)).unwrap_or(0);
+            let to = at(signal).unwrap_or(from);
+            simulator.selected_signals = signals[from.min(to)..=from.max(to)].to_vec();
+        } else {
+            simulator.selected_signals.clear();
+            simulator.signal_anchor = Some(signal.to_owned());
+            self.simulator_toggle(signal);
+        }
     }
 
     pub fn simulator_toggle(&mut self, signal: &str) {
@@ -358,7 +412,7 @@ impl State {
         match reply {
             Ok(reply) => {
                 let number = |key: &str| reply[key].as_f64().unwrap_or_default();
-                sim(self).tuners.push(Tuner { reference: reference.to_owned(), symbol, value: number("value"), min: number("min"), max: number("max") });
+                sim(self).tuners.push(Tuner::new(reference, symbol, number("value"), number("min"), number("max")));
                 self.simulator_run();
             }
             Err(error) => self.toast(TITLE, error.to_string(), false),
@@ -367,7 +421,7 @@ impl State {
 
     pub fn simulator_tuner_set(&mut self, reference: &str, value: f64) {
         if let Some(tuner) = sim(self).tuners.iter_mut().find(|tuner| tuner.reference == reference) {
-            tuner.value = value;
+            tuner.set_value(value);
         }
     }
 
@@ -377,9 +431,9 @@ impl State {
     }
 
     pub fn simulator_tuner_save(&mut self, reference: &str) {
-        let Some(tuner) = sim(self).tuners.iter().find(|tuner| tuner.reference == reference).cloned() else { return };
+        let Some(tuner) = sim(self).tuners.iter().find(|tuner| tuner.reference == reference && !tuner.multi).cloned() else { return };
         if let Some(id) = tuner.symbol {
-            self.engine_call(Call { command: "sim.update_tuner_value".into(), args: json!({ "id": id.to_string(), "value": format!("{}", tuner.value) }) });
+            self.engine_call(Call { command: "sim.update_tuner_value".into(), args: json!({ "id": id.to_string(), "value": tuner.value_edit.text }) });
         }
     }
 
@@ -477,15 +531,43 @@ impl State {
 
     pub fn simulator_cursor_set(&mut self, x: f64) {
         let simulator = sim(self);
-        simulator.cursors[simulator.cursor] = Some(x);
+        let at = simulator.cursor;
+        simulator.cursors[at] = Some(x);
+        let plotted = |signal: &String| simulator.run.as_ref().is_some_and(|run| run.traces.iter().any(|trace| &trace.signal == signal));
+        if !simulator.cursor_signals[at].as_ref().is_some_and(plotted) {
+            simulator.cursor_signals[at] = simulator.run.as_ref().and_then(|run| run.traces.first()).map(|trace| trace.signal.clone());
+        }
+        simulator.bottom = Bottom::Cursors;
+    }
+
+    pub fn simulator_cursor_on(&mut self, number: usize, signal: &str) {
+        let simulator = sim(self);
+        if number >= simulator.cursors.len() {
+            return;
+        }
+        if simulator.cursor_signals[number].as_deref() == Some(signal) {
+            simulator.cursors[number] = None;
+            simulator.cursor_signals[number] = None;
+            return;
+        }
+        simulator.cursor_signals[number] = Some(signal.to_owned());
+        if simulator.cursors[number].is_none()
+            && let Some(run) = simulator.run.as_ref()
+        {
+            let fraction = if number == 0 { 0.4 } else { 0.6 };
+            simulator.cursors[number] = Some(plot::x_axis_of(run, simulator.shown_look()).at_fraction(fraction));
+        }
+        simulator.cursor = number;
         simulator.bottom = Bottom::Cursors;
     }
 
     pub fn simulator_cursor_add(&mut self) {
         let simulator = sim(self);
         simulator.cursors.push(None);
+        simulator.cursor_signals.push(None);
         for tab in &mut simulator.tabs {
             tab.cursors.push(None);
+            tab.cursor_signals.push(None);
         }
         simulator.cursor_formats.push(default_cursor_format());
         simulator.cursor = simulator.cursors.len() - 1;
@@ -497,8 +579,10 @@ impl State {
             return;
         }
         simulator.cursors.pop();
+        simulator.cursor_signals.pop();
         for tab in &mut simulator.tabs {
             tab.cursors.pop();
+            tab.cursor_signals.pop();
         }
         simulator.cursor_formats.pop();
         simulator.cursor = simulator.cursor.min(simulator.cursors.len() - 1);
@@ -507,6 +591,7 @@ impl State {
     pub fn simulator_cursors_clear(&mut self) {
         let simulator = sim(self);
         simulator.cursors = vec![None; simulator.cursors.len()];
+        simulator.cursor_signals = vec![None; simulator.cursors.len()];
         if simulator.bottom == Bottom::Cursors {
             simulator.bottom = Bottom::Console;
         }

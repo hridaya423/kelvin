@@ -37,6 +37,11 @@ fn main() {
                 eprintln!("ERROR: no matching distribution");
                 exit(1);
             }
+            let once = Path::new(requirements).with_file_name("slow.once");
+            if once.is_file() {
+                let _ = fs::remove_file(&once);
+                std::thread::sleep(std::time::Duration::from_secs(120));
+            }
         }
         [entrypoint] if Path::new(entrypoint).is_file() => {
             eprintln!("py-oops");

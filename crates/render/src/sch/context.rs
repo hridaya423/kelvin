@@ -14,6 +14,7 @@ use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::sch::sheet::Sheet;
 use kelvin_engine::sch::symbol::Symbol;
 use kelvin_engine::sch::plot::{directive_in_rule_area, Attribute};
+use kelvin_engine::sch::variants::Attribute as VariantAttribute;
 use kelvin_engine::sch::LibSymbol;
 
 use super::inputs::LabelNet;
@@ -185,6 +186,10 @@ impl<'a> SheetContext<'a> {
     }
 
     pub(super) fn resolve_symbol_var(&self, symbol: &Symbol, lib: Option<&LibSymbol>, token: &mut String, depth: i32) -> bool {
+        self.resolve_symbol_var_in_variant(symbol, lib, token, "", depth)
+    }
+
+    pub(super) fn resolve_symbol_var_in_variant(&self, symbol: &Symbol, lib: Option<&LibSymbol>, token: &mut String, variant_name: &str, depth: i32) -> bool {
         if token.contains(':') && self.resolve_cross_reference(token, depth) {
             return true;
         }
@@ -197,6 +202,8 @@ impl<'a> SheetContext<'a> {
             if token.eq_ignore_ascii_case(&name) {
                 *token = if field.id == FieldId::Reference {
                     self.reference(symbol, lib, true)
+                } else if let Some(value) = symbol.instance(&self.path.path).and_then(|instance| instance.variants.get(variant_name)).and_then(|variant| variant.fields.get(&name)).filter(|_| !variant_name.is_empty()) {
+                    value.clone()
                 } else {
                     self.field_text(field, Owner::Symbol(symbol, lib), false, depth + 1)
                 };
@@ -212,10 +219,10 @@ impl<'a> SheetContext<'a> {
             "SHORT_REFERENCE" => Some(self.reference(symbol, lib, false)),
             "SYMBOL_LIBRARY" => Some(symbol.lib_id.lib_nickname.clone()),
             "SYMBOL_NAME" => Some(symbol.lib_id.item_name.clone()),
-            "DNP" => Some(if symbol.dnp { "DNP".to_string() } else { String::new() }),
-            "EXCLUDE_FROM_BOM" => Some(if symbol.excluded_from_bom { "Excluded from BOM".to_string() } else { String::new() }),
-            "EXCLUDE_FROM_BOARD" => Some(if symbol.excluded_from_board { "Excluded from board".to_string() } else { String::new() }),
-            "EXCLUDE_FROM_SIM" => Some(if symbol.excluded_from_sim { "Excluded from simulation".to_string() } else { String::new() }),
+            "DNP" => Some(if self.symbol_attribute(symbol, VariantAttribute::Dnp, variant_name) { "DNP".to_string() } else { String::new() }),
+            "EXCLUDE_FROM_BOM" => Some(if self.symbol_attribute(symbol, VariantAttribute::ExcludedFromBom, variant_name) { "Excluded from BOM".to_string() } else { String::new() }),
+            "EXCLUDE_FROM_BOARD" => Some(if self.symbol_attribute(symbol, VariantAttribute::ExcludedFromBoard, variant_name) { "Excluded from board".to_string() } else { String::new() }),
+            "EXCLUDE_FROM_SIM" => Some(if self.symbol_attribute(symbol, VariantAttribute::ExcludedFromSim, variant_name) { "Excluded from simulation".to_string() } else { String::new() }),
             _ => None,
         };
         if let Some(value) = value {
@@ -223,6 +230,10 @@ impl<'a> SheetContext<'a> {
             return true;
         }
         self.resolve_sheet_var(self.sheet, token, depth)
+    }
+
+    fn symbol_attribute(&self, symbol: &Symbol, attribute: VariantAttribute, variant_name: &str) -> bool {
+        symbol.get_attribute(attribute, Some(&self.path.path), variant_name)
     }
 
     pub fn expand(&self, text: &str, owner: Owner, depth: i32) -> String {
@@ -400,7 +411,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("cross_reference.kicad_sch");
-        std::fs::write(&file, include_str!("cross_reference.kicad_sch")).unwrap();
+        std::fs::write(&file, include_str!("../../../../xtask/fixtures/sch-scene/cross_reference/cross_reference.kicad_sch")).unwrap();
         let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();
         let context = SheetContext::new(&loaded.schematic, 0, &[]);
         let text = context.items().iter().find_map(|item| match item {
@@ -410,8 +421,26 @@ mod tests {
         let text = text.expect("the sheet holds a text item");
         assert_eq!(
             context.text_shown(&text.text.text, Owner::Page),
-            "X:10K|R1|24Cxx|<Unresolved: NOPE>|Resistor_THT:R_Axial_DIN0207|<Unresolved: R1:NOFIELD>|24Cxx"
+            "X:10K|R1|24Cxx|<Unresolved: NOPE>|Resistor_THT:R_Axial_DIN0207|<Unresolved: R1:NOFIELD>|24Cxx|<Unknown reference: aaaaaaaa-0000-4000-8000-000000000003>"
         );
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_cross_reference_with_a_variant_name_shows_the_value_and_the_attribute_of_that_variant() {
+        let directory = std::env::temp_dir().join(format!("a_cross_reference_with_a_variant-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("variant_reference.kicad_sch");
+        std::fs::write(&file, include_str!("../../../../xtask/fixtures/sch-scene/variant_reference/variant_reference.kicad_sch")).unwrap();
+        let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();
+        let context = SheetContext::new(&loaded.schematic, 0, &[]);
+        let text = context.items().iter().find_map(|item| match item {
+            SchItem::Text(text) => Some(text),
+            _ => None,
+        });
+        let text = text.expect("the sheet holds a text item");
+        assert_eq!(context.text_shown(&text.text.text, Owner::Page), "V:47K|1M|10K|10K|DNP|||24Cxx|47K");
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }

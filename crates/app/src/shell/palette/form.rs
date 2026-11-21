@@ -205,7 +205,7 @@ impl Field {
         self.schema.get("type").and_then(Value::as_str)
     }
 
-    fn choices(&self) -> &[Value] {
+    pub(crate) fn choices(&self) -> &[Value] {
         self.schema.get("enum").and_then(Value::as_array).map_or(&[], Vec::as_slice)
     }
 
@@ -768,7 +768,7 @@ pub fn check(s: &mut State) {
                     form.fields[i].error = Some(reason);
                     Outcome::Invalid
                 }
-                (_, error) => Outcome::Failed(error.to_string()),
+                (_, error) => Outcome::Failed(crate::dialogs::refusal_words(form.dialog.map(|dialog| dialog.command), error.to_string())),
             }
         }
     };

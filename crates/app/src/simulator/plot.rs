@@ -135,10 +135,10 @@ pub(super) fn dashed(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
 }
 
 fn legend(c: &Colors, run: &Run, top: f32, right: f32) -> El {
-    let width = run.traces.iter().map(|t| t.signal.chars().count()).max().unwrap_or(0) as f32 * 7.0 + 44.0;
+    let width = run.traces.iter().map(|t| t.name().chars().count()).max().unwrap_or(0) as f32 * 7.0 + 44.0;
     let rows = run.traces.iter().enumerate().map(|(index, trace)| {
         let swatch = el().w(16.0).h(3.0).radius(1.5).fill(trace_color(index));
-        row().h(18.0).gap(8.0).items_center().child(swatch).child(text(trace.signal.clone()).font(ty::FIGURE).color(c.ink))
+        row().h(18.0).gap(8.0).items_center().child(swatch).child(text(trace.name()).font(ty::FIGURE).color(c.ink))
     });
     col().w(width).px(8.0).py(4.0).fill(c.raised).radius(4.0).border(0.5, c.edge).pin(None, Some(top), Some(right), None).children(rows)
 }
@@ -206,7 +206,10 @@ impl Axis {
 
 impl Axis {
     pub fn at_pixel(self, w: f32, px: f32) -> f64 {
-        let u = f64::from(((px - LEFT) / (w - LEFT - RIGHT)).clamp(0.0, 1.0));
+        self.at_fraction(f64::from(((px - LEFT) / (w - LEFT - RIGHT)).clamp(0.0, 1.0)))
+    }
+
+    pub fn at_fraction(self, u: f64) -> f64 {
         if self.log { 10f64.powf(self.lo.log10() + u * (self.hi.log10() - self.lo.log10())) } else { self.lo + u * (self.hi - self.lo) }
     }
 }
@@ -351,7 +354,7 @@ mod tests {
 
     #[test]
     fn a_cursor_reads_a_trace_by_linear_interpolation_and_a_pixel_by_the_axis() {
-        let trace = Trace { signal: "V(a)".into(), axis: 0, x: vec![0.0, 1.0, 3.0], y: vec![0.0, 2.0, 6.0] };
+        let trace = Trace { signal: "V(a)".into(), run: String::new(), axis: 0, x: vec![0.0, 1.0, 3.0], y: vec![0.0, 2.0, 6.0] };
         assert_eq!(value_at(&trace, 0.5), Some(1.0));
         assert_eq!(value_at(&trace, 2.0), Some(4.0));
         assert_eq!(value_at(&trace, 4.0), None);

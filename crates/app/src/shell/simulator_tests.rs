@@ -110,7 +110,7 @@ fn a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused()
     let first = s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces[0].y.clone();
     s.simulator_tune("R1", None);
     let tuner = s.simulator.as_ref().unwrap().tuners[0].clone();
-    assert!(tuner.min > 0.0 && tuner.max > tuner.min && (tuner.value - tuner.max / 2.0).abs() < 1e-6 * tuner.max, "{tuner:?}");
+    assert!(tuner.min > 0.0 && tuner.max > tuner.min && (tuner.value - tuner.max / 2.0).abs() < 1e-6 * tuner.max, "{} {} {}", tuner.min, tuner.value, tuner.max);
     s.simulator_tuner_set("R1", tuner.max);
     s.simulator_run();
     let tuned = s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces[0].y.clone();
@@ -120,6 +120,69 @@ fn a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused()
     assert_eq!(s.simulator.as_ref().unwrap().tuners.len(), 1);
     s.simulator_tuner_remove("R1");
     assert!(s.simulator.as_ref().unwrap().tuners.is_empty());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_multi_run_tuner_plots_one_trace_for_each_step_and_the_single_run_mode_brings_back_one() {
+    let Some((directory, mut s)) = demo_copy("multi-run") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let signals = s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces.len();
+    s.simulator_tune("R1", None);
+    sim(&mut s).tuners[0].steps_edit = rune::TextEdit::new("3");
+    s.simulator_tuner_edit("R1", crate::simulator::tuner::TunerField::Steps);
+    s.simulator_tuner_mode("R1", true);
+    let run = s.simulator.as_ref().unwrap().run.as_ref().unwrap();
+    assert_eq!(run.traces.len(), 3 * signals);
+    let first = &run.traces[0];
+    assert!(first.run.starts_with("R1="), "{}", first.run);
+    let labels: Vec<&str> = run.traces.iter().filter(|trace| trace.signal == first.signal).map(|trace| trace.run.as_str()).collect();
+    assert_eq!(labels.len(), 3);
+    assert!(labels[0] != labels[1] && labels[1] != labels[2], "{labels:?}");
+    let ends: Vec<f64> = run.traces.iter().filter(|trace| trace.signal == first.signal).map(|trace| *trace.y.last().unwrap()).collect();
+    assert!(ends.windows(2).any(|pair| (pair[0] - pair[1]).abs() > 1e-6), "{ends:?}");
+    assert_eq!(first.name(), format!("{} ({})", first.signal, first.run));
+    s.simulator_tuner_mode("R1", false);
+    assert_eq!(s.simulator.as_ref().unwrap().run.as_ref().unwrap().traces.len(), signals);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_steps_arrows_change_the_steps_by_one_and_never_go_below_two() {
+    let Some((directory, mut s)) = demo_copy("steps-arrows") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_tune("R1", None);
+    s.simulator_tuner_mode("R1", true);
+    s.simulator_tuner_steps("R1", 1);
+    assert_eq!((sim(&mut s).tuners[0].steps, sim(&mut s).tuners[0].steps_edit.text.clone()), (6, "6".to_owned()));
+    for _ in 0..8 {
+        s.simulator_tuner_steps("R1", -1);
+    }
+    assert_eq!((sim(&mut s).tuners[0].steps, sim(&mut s).tuners[0].steps_edit.text.clone()), (2, "2".to_owned()));
+    let run = s.simulator.as_ref().unwrap().run.as_ref().unwrap();
+    let first = &run.traces[0];
+    assert_eq!(run.traces.iter().filter(|trace| trace.signal == first.signal).count(), 2);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_tuner_field_takes_its_text_when_it_loses_focus() {
+    let Some((directory, mut s)) = demo_copy("tuner-blur") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    s.simulator_tune("R1", None);
+    sim(&mut s).tuners[0].max_edit = rune::TextEdit::new("20k");
+    sim(&mut s).tuners[0].max_edit.focused = true;
+    assert!(!s.simulator_commit_blurred());
+    let before = sim(&mut s).tuners[0].max;
+    assert_ne!(before, 20_000.0);
+    sim(&mut s).tuners[0].max_edit.focused = false;
+    assert!(s.simulator_commit_blurred());
+    let after = sim(&mut s).tuners[0].max;
+    assert_eq!(after, 20_000.0, "the maximum was {before} before the field lost focus");
+    assert!(!s.simulator_commit_blurred());
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -296,7 +359,7 @@ fn the_signal_menu_adds_measurements_and_a_fourier_analysis_and_the_format_chang
     let signal = s.simulator.as_ref().unwrap().chosen[0].clone();
     s.simulator_signal_menu(&signal, [10.0, 10.0]);
     let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| if let Row::Item { label, .. } = row { Some(label.clone()) } else { None }).collect();
-    assert_eq!(labels, ["Measure Min", "Measure Max", "Measure Average", "Measure RMS", "Measure Peak-to-peak", "Measure Time of Min", "Measure Time of Max", "Measure Integral", "Perform Fourier Analysis...", "Copy Signal Name"]);
+    assert_eq!(labels, ["Cursor 1", "Cursor 2", "Measure Min", "Measure Max", "Measure Average", "Measure RMS", "Measure Peak-to-peak", "Measure Time of Min", "Measure Time of Max", "Measure Integral", "Perform Fourier Analysis...", "Copy Signal Name"]);
     let rms = s.palette.menu.as_ref().unwrap().rows.iter().find_map(|row| match row {
         Row::Item { label, pick: Pick::Simulator(pick), .. } if label == "Measure RMS" => Some(pick.clone()),
         _ => None,
@@ -324,6 +387,41 @@ fn the_signal_menu_adds_measurements_and_a_fourier_analysis_and_the_format_chang
 }
 
 #[test]
+fn a_menu_measurement_covers_every_selected_signal_row_and_a_plain_click_plots_and_clears_the_selection() {
+    use crate::shell::palette::menu::{Pick, Row};
+    let Some((directory, mut s)) = demo_copy("signal-selection") else { return };
+    s.open_simulator();
+    sim(&mut s).command = rune::TextEdit::new(".tran 10u 2m");
+    s.simulator_run();
+    let signals: Vec<String> = s.simulator.as_ref().unwrap().run.as_ref().unwrap().signals.iter().filter(|signal| signal.starts_with("V(")).take(3).cloned().collect();
+    let ctrl = rune::Mods { ctrl: true, ..Default::default() };
+    let shift = rune::Mods { shift: true, ..Default::default() };
+    s.simulator_signal_press(&signals[0], ctrl);
+    s.simulator_signal_press(&signals[2], ctrl);
+    assert_eq!(s.simulator.as_ref().unwrap().selected_signals, [signals[0].clone(), signals[2].clone()]);
+    s.simulator_signal_menu(&signals[0], [10.0, 10.0]);
+    let max = s.palette.menu.as_ref().unwrap().rows.iter().find_map(|row| match row {
+        Row::Item { label, pick: Pick::Simulator(pick), .. } if label == "Measure Max" => Some(pick.clone()),
+        _ => None,
+    });
+    let mut tx = rune::Tx::default();
+    s.simulator_pick(&max.unwrap(), &mut tx);
+    let expressions: Vec<String> = s.simulator.as_ref().unwrap().measurements.iter().map(|measurement| measurement.expr.clone()).collect();
+    assert_eq!(expressions, [format!("MAX {}", signals[0]), format!("MAX {}", signals[2])]);
+    s.simulator_signal_press(&signals[0], shift);
+    let range = s.simulator.as_ref().unwrap().selected_signals.clone();
+    assert!(range.first() == Some(&signals[0]) && range.last() == Some(&signals[2]) && range.contains(&signals[1]), "shift selects the rows from the anchor to the click");
+    s.simulator_signal_press(&signals[2], shift);
+    assert_eq!(s.simulator.as_ref().unwrap().selected_signals, [signals[2].clone()]);
+    let chosen_before = s.simulator.as_ref().unwrap().chosen.contains(&signals[1]);
+    s.simulator_signal_press(&signals[1], rune::Mods::default());
+    let simulator = s.simulator.as_ref().unwrap();
+    assert!(simulator.selected_signals.is_empty(), "a plain click clears the selection");
+    assert_ne!(simulator.chosen.contains(&signals[1]), chosen_before, "a plain click plots or removes the trace");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook() {
     let Some((directory, mut s)) = demo_copy("cursors-three") else { return };
     s.open_simulator();
@@ -333,7 +431,7 @@ fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook()
     s.simulator_cursor_set(at);
     let texts = |s: &mut State| {
         let simulator = sim(s);
-        crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_formats).into_iter().map(|line| (line.label, line.value)).collect::<Vec<_>>()
+        crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats).into_iter().map(|line| (line.label, line.value)).collect::<Vec<_>>()
     };
     let before = texts(&mut s);
     assert_eq!(sim(&mut s).cursors.len(), 3);
@@ -352,6 +450,45 @@ fn cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook()
     let simulator = sim(&mut s);
     assert_eq!(simulator.cursors, vec![None, None, Some(at)]);
     assert!(simulator.cursor_formats.len() == 4 && simulator.cursor_formats[3][0].starts_with('6'));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_cursor_sits_on_one_signal_and_the_workbook_keeps_its_signal_and_the_units_of_its_formats() {
+    use crate::simulator::menu::SimPick;
+    let Some((directory, mut s)) = demo_copy("cursor-signal") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    let signals: Vec<String> = sim(&mut s).run.as_ref().unwrap().traces.iter().map(|trace| trace.signal.clone()).collect();
+    assert!(signals.len() >= 2, "{signals:?}");
+    let mut tx = rune::Tx::default();
+    s.simulator_pick(&SimPick::CursorOn(0, signals[1].clone()), &mut tx);
+    let simulator = sim(&mut s);
+    assert_eq!(simulator.cursor_signals[0].as_deref(), Some(signals[1].as_str()));
+    let x = simulator.cursors[0].expect("the cursor takes its place on the plot");
+    let rows = crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats);
+    assert_eq!(rows.len(), 2, "one line for the position and one for the one signal that it sits on");
+    assert!(rows[1].label.contains(signals[1].as_str()) && !rows.iter().any(|row| row.label.contains(signals[0].as_str())));
+    s.simulator_pick(&SimPick::CursorOn(1, signals[0].clone()), &mut tx);
+    let simulator = sim(&mut s);
+    let units_differ = crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats);
+    assert!(!units_differ.iter().any(|row| row.label == "Difference"), "a gain and a phase have no difference");
+    s.simulator_pick(&SimPick::CursorOn(1, signals[1].clone()), &mut tx);
+    let simulator = sim(&mut s);
+    let rows = crate::simulator::view::cursor_rows(simulator.run.as_ref().unwrap(), &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats);
+    assert!(rows.iter().any(|row| row.label == "Difference"), "two cursors on signals of one unit have a difference");
+    s.simulator_save_workbook();
+    let text = std::fs::read_to_string(directory.join("sallen_key.wbk")).unwrap();
+    assert_eq!(text.matches("\"cursor1\"").count(), 1, "cursor 1 is saved on its one trace");
+    assert!(text.contains("\"x_format\": \"3~Hz\"") || text.contains("\"x_format\":\"3~Hz\""), "the saved format of the x axis carries the unit of the axis: {text}");
+    s.simulator_pick(&SimPick::CursorOn(0, signals[1].clone()), &mut tx);
+    assert_eq!((sim(&mut s).cursors[0], sim(&mut s).cursor_signals[0].clone()), (None, None), "choosing the signal again removes the cursor");
+    sim(&mut s).cursors[1] = None;
+    s.simulator_open_workbook();
+    let simulator = sim(&mut s);
+    assert_eq!(simulator.cursor_signals[0].as_deref(), Some(signals[1].as_str()));
+    assert_eq!(simulator.cursor_signals[1].as_deref(), Some(signals[1].as_str()));
+    assert_eq!(simulator.cursors[0].map(|loaded| (loaded - x).abs() < x.abs() * 1e-6 + 1e-12), Some(true));
     let _ = std::fs::remove_dir_all(&directory);
 }
 

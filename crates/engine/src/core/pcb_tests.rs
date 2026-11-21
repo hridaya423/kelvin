@@ -1772,6 +1772,20 @@ fn track_and_via_properties_set_the_dialog_fields_of_the_selection_and_leave_abs
 }
 
 #[test]
+fn a_preview_lists_an_item_as_modified_only_when_its_value_differs_from_before() {
+    let mut engine = board("preview-untouched", &footprint(""));
+    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": track() }))]).unwrap();
+    let preview = |engine: &mut Engine, args: Value| engine.preview_batch(&[call("board_item.set_track_via_properties", args)]).unwrap();
+    assert!(preview(&mut engine, json!({ "selection": [TRACK] })).modified.is_empty(), "nothing set, nothing changed");
+    let width = match &engine.design().pcb().tracks[0] {
+        BoardTrack::Track(track) => track.width,
+        BoardTrack::Via(_) => panic!("a track"),
+    };
+    assert!(preview(&mut engine, json!({ "selection": [TRACK], "width": width })).modified.is_empty(), "the loaded value set again changes nothing");
+    assert_eq!(preview(&mut engine, json!({ "selection": [TRACK], "width": width + 1000 })).modified.len(), 1);
+}
+
+#[test]
 fn via_protection_presets_set_and_read_back_the_tenting_plugging_covering_filling_and_capping() {
     let via_id = "cccccccc-0000-4000-8000-000000000061";
     let via = format!("(via (at 5 5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"N1\") (uuid \"{via_id}\"))");
@@ -1848,4 +1862,7 @@ fn track_net_change_follows_the_touching_tracks_and_asks_about_pads_and_shorts()
     run(&mut engine, json!({ "selection": [TRACK], "width": 800_000, "net": "N4", "connected_pads": "change", "shorting_nets": "apply" })).unwrap();
     let after = nets(&engine);
     assert_eq!([&after[0], &after[1], &after[2], &after[4], &after[5]], ["N4", "N4", "N2", "N4", "N4"], "the touching track and the pad follow, the far track keeps its net");
+    let equal = engine.preview_batch_output(&[call("board_item.set_track_via_properties", json!({ "selection": [TRACK], "net": "N4" }))]).unwrap().0;
+    let ids: Vec<&str> = equal.modified.iter().map(|change| change.id.as_str()).collect();
+    assert!(ids.iter().all(|id| *id == TRACK), "{ids:?}: the net that the track has already changes nothing beyond the selection");
 }

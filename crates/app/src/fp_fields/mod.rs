@@ -174,12 +174,20 @@ impl State {
             kit: kit(&self.theme.c),
             removed: false,
         }));
-        self.palette.form = None;
+        self.kept_form = self.palette.form.take().map(Box::new);
         self.ui.palette_open = false;
     }
 
     pub fn close_fp_fields(&mut self) {
         self.fp_fields = None;
+        self.restore_kept_form();
+    }
+
+    pub fn restore_kept_form(&mut self) {
+        if let Some(form) = self.kept_form.take() {
+            self.palette.form = Some(*form);
+            self.ui.palette_open = true;
+        }
     }
 
     pub fn fp_fields_activate(&mut self, row: usize, column: usize, tx: &mut Tx) {

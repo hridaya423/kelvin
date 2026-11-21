@@ -15,7 +15,7 @@ use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
+use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
 use rune::Waker;
 
@@ -234,6 +234,19 @@ impl Pcb {
         self.draw_markers(scene);
     }
 
+    pub fn display(&mut self, scene: &mut Scene, board: &Board, display: DisplayOptions) {
+        let view = ViewOptions { display, ..self.builder.view().clone() };
+        let dim = scene.dim_normal;
+        self.with(scene, |b, inputs| b.set_view(board, inputs, view));
+        scene.dim_normal = dim;
+        (self.ratsnest, self.marker_layers) = add_view_layers(&self.builder, scene);
+        self.marker_shapes.clear();
+        self.ratsnest_shapes.clear();
+        self.draw_ratsnest(scene);
+        self.draw_markers(scene);
+        scene.build_hit_index();
+    }
+
     pub fn flip(&mut self, scene: &mut Scene, board: &Board, flipped: bool) {
         let view = ViewOptions { flipped, ..self.builder.view().clone() };
         let dim = scene.dim_normal;
@@ -313,6 +326,10 @@ impl Pcb {
 
     pub fn net_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<i32> {
         self.smallest_at(scene, at, slop, |item| net_of(board, item).filter(|&n| n > 0))
+    }
+
+    pub fn selection_nets(&self, board: &Board, selected: &HashSet<Kiid>) -> std::collections::BTreeSet<i32> {
+        self.picked(selected).filter_map(|item| net_of(board, item)).collect()
     }
 
     pub fn net_bounds(&self, scene: &Scene, board: &Board, code: i32) -> Option<(V2, V2)> {

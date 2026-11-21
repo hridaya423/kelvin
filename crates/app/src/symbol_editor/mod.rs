@@ -582,7 +582,7 @@ pub fn scene(s: &mut State, name: &str) {
             }
             s.refresh(false);
         }
-        "selected" | "selected-field" | "selected-all" | "tool-pin" | "tool-rectangle" | "tool-circle" | "tool-arc" | "tool-lines" => {
+        "selected" | "selected-field" | "selected-all" | "tool-pin" | "tool-rectangle" | "tool-circle" | "tool-arc" | "tool-lines" | "tool-polygon" | "tool-textbox" | "tool-anchor" => {
             s.open_library_symbol("Device:R".into(), true);
             stage_tool(s, name);
         }
@@ -622,6 +622,9 @@ fn stage_tool(s: &mut State, name: &str) {
         "tool-pin" => tools::symbol_draw_scene(s, DrawKind::Pin, &[], (-30480, 0)),
         "tool-rectangle" => tools::symbol_draw_scene(s, DrawKind::Rectangle, &[(15240, -12700)], (35560, 12700)),
         "tool-circle" => tools::symbol_draw_scene(s, DrawKind::Circle, &[(25400, 0)], (38100, 0)),
+        "tool-polygon" => tools::symbol_draw_scene(s, DrawKind::Polygon, &[(20320, -12700), (30480, -5080), (20320, 5080)], (30480, 15240)),
+        "tool-textbox" => tools::symbol_draw_scene(s, DrawKind::TextBox, &[(15240, -12700)], (35560, 12700)),
+        "tool-anchor" => tools::symbol_draw_scene(s, DrawKind::Anchor, &[], (-5080, 7620)),
         "tool-arc" => tools::symbol_draw_scene(s, DrawKind::Arc, &[(20320, -12700), (30480, 0)], (20320, 12700)),
         _ => tools::symbol_draw_scene(s, DrawKind::Polyline, &[(20320, -12700), (30480, -5080), (20320, 5080)], (30480, 15240)),
     }

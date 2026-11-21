@@ -25,7 +25,10 @@ pub enum Kind {
     Circle,
     Arc,
     Polyline,
+    Polygon,
     Text,
+    TextBox,
+    Anchor,
 }
 
 impl Kind {
@@ -36,17 +39,24 @@ impl Kind {
             Kind::Circle => Action::SymbolCircle,
             Kind::Arc => Action::SymbolArc,
             Kind::Polyline => Action::SymbolLines,
+            Kind::Polygon => Action::SymbolPolygon,
             Kind::Text => Action::PlaceText,
+            Kind::TextBox => Action::SymbolTextBox,
+            Kind::Anchor => Action::SymbolAnchor,
         }
     }
 
     fn points(self) -> Option<usize> {
         match self {
-            Kind::Pin | Kind::Text => Some(1),
-            Kind::Rectangle | Kind::Circle => Some(2),
+            Kind::Pin | Kind::Text | Kind::Anchor => Some(1),
+            Kind::Rectangle | Kind::Circle | Kind::TextBox => Some(2),
             Kind::Arc => Some(3),
-            Kind::Polyline => None,
+            Kind::Polyline | Kind::Polygon => None,
         }
+    }
+
+    fn open_ended(self) -> bool {
+        matches!(self, Kind::Polyline | Kind::Polygon)
     }
 }
 
@@ -78,6 +88,9 @@ impl Draw {
         match (self.kind, self.points.len()) {
             (Kind::Pin, _) => "click to place a pin; it faces the body",
             (Kind::Text, _) => "click where the text goes",
+            (Kind::Anchor, _) => "click where the symbol anchor goes",
+            (Kind::TextBox, 0) => "click the first corner of the text box",
+            (Kind::TextBox, _) => "click the opposite corner",
             (Kind::Rectangle, 0) => "click the first corner",
             (Kind::Rectangle, _) => "click the opposite corner",
             (Kind::Circle, 0) => "click the centre",
@@ -85,8 +98,8 @@ impl Draw {
             (Kind::Arc, 0) => "click the start",
             (Kind::Arc, 1) => "click a point on the arc",
             (Kind::Arc, _) => "click the end",
-            (Kind::Polyline, 0) => "click the first point",
-            (Kind::Polyline, _) => "click the next point; double-click or press Enter to end",
+            (Kind::Polyline | Kind::Polygon, 0) => "click the first point",
+            (Kind::Polyline | Kind::Polygon, _) => "click the next point; double-click or press Enter to end",
         }
     }
 }
@@ -125,6 +138,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     let Some(Active::SymbolDraw(draw)) = s.tools.active.as_mut() else { return };
     let dragged = d.dx.hypot(d.dy) > DRAG_SLOP;
     let two_point = draw.kind.points() == Some(2);
+    let open_ended = draw.kind.open_ended();
     match d.phase {
         Phase::Down => {
             if draw.points.last() != Some(&at) {
@@ -134,7 +148,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Phase::Move => {}
         Phase::Up if d.cancelled() => {}
         Phase::Up if two_point && dragged && draw.points.len() == 1 => draw.points.push(at),
-        Phase::Up if draw.kind == Kind::Polyline && d.clicks >= 2 => {
+        Phase::Up if open_ended && d.clicks >= 2 => {
             finish(s, tx);
             return;
         }
@@ -147,7 +161,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 
 pub fn on_key(s: &mut State, key: &Key, tx: &mut Tx) -> bool {
     let Some(Active::SymbolDraw(draw)) = &s.tools.active else { return false };
-    if *key != Key::Enter || draw.kind != Kind::Polyline {
+    if *key != Key::Enter || !draw.kind.open_ended() {
         return false;
     }
     finish(s, tx);
@@ -176,26 +190,33 @@ fn facing(s: &State, at: V2) -> &'static str {
     }
 }
 
-fn finish(s: &mut State, tx: &mut Tx) {
+pub(super) fn finish(s: &mut State, tx: &mut Tx) {
     let Some(Active::SymbolDraw(draw)) = s.tools.active.as_mut() else { return };
     let (kind, points) = (draw.kind, std::mem::take(&mut draw.points));
-    if kind != Kind::Text {
-        commit(s, kind, points);
-        return;
-    }
-    if let Some(&at) = points.first() {
-        s.open_symbol_form("lib_text.add", tx);
-        if let Some(form) = s.palette.form.as_mut() {
-            form.preset_point("at", library(at));
+    match (kind, points.as_slice()) {
+        (Kind::Text, [at, ..]) => {
+            s.open_symbol_form("lib_text.add", tx);
+            if let Some(form) = s.palette.form.as_mut() {
+                form.preset_point("at", library(*at));
+            }
         }
+        (Kind::TextBox, [start, end]) => {
+            s.open_symbol_form("lib_text_box.add", tx);
+            if let Some(form) = s.palette.form.as_mut() {
+                form.preset_point("start", library(*start));
+                form.preset_point("end", library(*end));
+            }
+        }
+        (Kind::Text | Kind::TextBox, _) => {}
+        _ => commit(s, kind, points),
     }
 }
 
 pub(super) fn commit(s: &mut State, kind: Kind, mut points: Vec<V2>) {
-    if kind == Kind::Polyline {
+    if kind.open_ended() {
         points.dedup();
     }
-    if points.len() < 2 && !matches!(kind, Kind::Pin | Kind::Text) {
+    if points.len() < 2 && !matches!(kind, Kind::Pin | Kind::Text | Kind::Anchor) {
         return;
     }
     let id = Kiid::random();
@@ -210,7 +231,11 @@ pub(super) fn commit(s: &mut State, kind: Kind, mut points: Vec<V2>) {
             let (length, name_size, number_size) = (mils(defaults.defaults_pin_length), mils(defaults.defaults_pin_name_size), mils(defaults.defaults_pin_num_size));
             s.symbol_call("lib_pin.add", json!({ "id": id.to_string(), "at": nm[0], "number": number, "orientation": orientation, "unit": unit, "body_style": body_style, "length": length, "name_size": name_size, "number_size": number_size }))
         }
-        Kind::Text => false,
+        Kind::Text | Kind::TextBox => false,
+        Kind::Anchor => {
+            s.symbol_call("lib_symbol.move_anchor", json!({ "at": nm[0] }));
+            false
+        }
         shape => {
             let name = match shape {
                 Kind::Rectangle => "rectangle",
@@ -257,7 +282,7 @@ fn preview(s: &State, draw: &Draw, cursor: V2) -> Shape {
     let mut points = draw.points.clone();
     points.push(cursor);
     match (draw.kind, draw.points.as_slice()) {
-        (Kind::Rectangle, [first]) => {
+        (Kind::Rectangle | Kind::TextBox, [first]) => {
             let corners = [*first, V2::new(cursor.x, first.y), cursor, V2::new(first.x, cursor.y)];
             shape = shape.stroke_with(corners.iter().map(|&p| screen(s, p)).collect::<Vec<_>>(), true, width, LineCap::Round, color);
         }
@@ -272,7 +297,7 @@ fn preview(s: &State, draw: &Draw, cursor: V2) -> Shape {
         (Kind::Arc, [start, mid]) => {
             shape = shape.stroke_with(arc(*start, *mid, cursor).into_iter().map(world).collect::<Vec<_>>(), false, width, LineCap::Round, color);
         }
-        (Kind::Arc | Kind::Polyline, [_, ..]) => {
+        (Kind::Arc | Kind::Polyline | Kind::Polygon, [_, ..]) => {
             for pair in points.windows(2) {
                 shape = line(shape, pair[0], pair[1]);
             }

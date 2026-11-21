@@ -279,6 +279,10 @@ pub fn start_symbol_draw(s: &mut State, kind: SymbolDrawKind) {
     symbol_draw::start(s, kind);
 }
 
+pub fn finish_symbol_draw(s: &mut State, tx: &mut Tx) {
+    symbol_draw::finish(s, tx);
+}
+
 pub fn symbol_draw_scene(s: &mut State, kind: SymbolDrawKind, points: &[(i32, i32)], cursor: (i32, i32)) {
     let to = |&(x, y): &(i32, i32)| V2::new(x, y);
     s.tools.active = Some(Active::SymbolDraw(symbol_draw::Draw::rigged(kind, points.iter().map(to).collect(), to(&cursor))));

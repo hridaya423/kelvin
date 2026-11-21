@@ -230,6 +230,26 @@ fn color_theme_not_rewritten_when_unchanged() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn colour_theme_migrations_follow_the_source() {
+    let mut theme = new_color_settings("legacy", true);
+    theme.doc.internals = serde_json::json!({
+        "meta": { "version": 0 },
+        "fpedit": { "background": "rgb(1, 2, 3)" },
+        "3d_viewer": { "copper": "rgba(10, 20, 30, 0.502)" },
+        "board": { "grid": "rgb(4, 5, 6)" },
+        "schematic": { "grid": "rgb(7, 8, 9)" },
+    });
+    assert!(theme.migrate(None));
+    let migrated = &theme.doc.internals;
+    assert_eq!(migrated["meta"]["version"], 5);
+    assert!(migrated.get("fpedit").is_none());
+    assert_eq!(migrated["board"]["via_hole"], "rgba(128, 102, 0, 0.800)");
+    assert_eq!(migrated["3d_viewer"]["copper"], "rgb(10, 20, 30)");
+    assert_eq!(migrated["board"]["page_limits"], "rgb(4, 5, 6)");
+    assert_eq!(migrated["schematic"]["page_limits"], "rgb(7, 8, 9)");
+}
+
 fn defaults_round_trip<T: Params + Default>(make: fn() -> JsonSettings<T>, entries: usize) {
     let mut written = make();
     let text = written.format_as_string();

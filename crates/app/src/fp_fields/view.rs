@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text, text_input};
 use rune_kit::{Button, ButtonVariant};
 
-use super::{COLUMNS, FpFields, Kind, cell_key, row_key, table};
+use super::{COLUMNS, FpFields, Kind, ORIENTATION, cell_key, pick, row_key, table};
 use crate::shell::State;
 use crate::shell::chrome::caps;
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -90,11 +90,12 @@ fn cell(t: &FpFields, at: usize, column: usize, c: &Colors) -> El {
             .border(1.0, c.accent)
             .caret(c.accent, c.accent_wash)
             .on_edit(|s: &mut State| &mut table(s).edit)
-            .on_input_key(|s: &mut State, ev, tx| {
+            .on_input_key(move |s: &mut State, ev, tx| {
                 match ev.key {
                     Key::Enter => s.fp_fields_commit(1, 0, tx),
                     Key::Tab => s.fp_fields_commit(0, if ev.mods.shift { -1 } else { 1 }, tx),
                     Key::Escape => s.fp_fields_cancel(tx),
+                    Key::Up | Key::Down if column == ORIENTATION => return pick::keys(s, ev, tx),
                     _ => return false,
                 }
                 true
@@ -174,7 +175,7 @@ fn summary(t: &FpFields, c: &Colors) -> El {
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
         .child(text(format!("The first {mandatory} fields are mandatory and keep their names.")).font(ty::LABEL).color(c.ink_muted).truncate())
         .child(spacer())
-        .child(text(format!("Lengths in {}, orientation in degrees, layer as a layer name such as F.Fab", t.length_unit())).font(ty::LABEL).color(c.ink_muted))
+        .child(text(format!("Lengths in {}, orientation in degrees", t.length_unit())).font(ty::LABEL).color(c.ink_muted))
 }
 
 fn footer(t: &FpFields, c: &Colors) -> El {
@@ -234,4 +235,5 @@ pub fn view(s: &State, t: &FpFields, window: [f32; 2]) -> El {
         })
         .center()
         .child(sheet)
+        .children(pick::view(s, t))
 }

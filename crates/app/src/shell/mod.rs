@@ -44,6 +44,8 @@ mod zone_properties_tests;
 #[cfg(test)]
 mod editing_options_tests;
 #[cfg(test)]
+mod stackup_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -84,6 +86,8 @@ mod net_highlight_tests;
 mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
+#[cfg(test)]
+mod plot_tests;
 #[cfg(test)]
 mod footprint_properties_tests;
 #[cfg(test)]
@@ -281,6 +285,7 @@ pub struct State {
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
+    pub kept_form: Option<Box<palette::form::Form>>,
     pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
@@ -462,6 +467,7 @@ impl State {
             pin_table: None,
             pad_table: None,
             fp_fields: None,
+            kept_form: None,
             lib_links: None,
             lib_fields: None,
             simulator: None,
@@ -507,6 +513,11 @@ pub fn setup(s: &mut State, waker: Waker) {
 }
 
 impl State {
+    #[cfg(test)]
+    pub(crate) fn open_for_test(&mut self, path: &std::path::Path) {
+        self.install(open::open(path, self.look(), None).unwrap());
+    }
+
     fn install(&mut self, opened: Opened) {
         eprintln!(
             "kelvin: {} opened: engine {:.0} ms, first sheet scene {:.0} ms, board scene {:.0} ms",
@@ -2288,6 +2299,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-setup-rules", |s| setup_page(s, Action::BoardSetup, "Custom Rules")),
     ("board-setup-defaults", |s| setup_page(s, Action::BoardSetup, "Defaults")),
     ("board-setup-stackup", |s| setup_page(s, Action::BoardSetup, "Physical Stackup")),
+    ("board-setup-stackup-color", |s| {
+        setup_page(s, Action::BoardSetup, "Physical Stackup");
+        s.press_stackup_user_color(4, 0, "#336699D4", "#808080D4");
+    }),
     ("board-setup-finish", |s| setup_page(s, Action::BoardSetup, "Board Finish")),
     ("board-setup-hatch", |s| setup_page(s, Action::BoardSetup, "Zone Hatch Offsets")),
     ("board-setup-profiles", |s| setup_page(s, Action::BoardSetup, "Tuning Profiles")),
@@ -2673,6 +2688,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("bom-dialog", crate::bom_dialog::scenes::open),
     ("bom-dialog-run", crate::bom_dialog::scenes::run),
     ("bom-dialog-missing", crate::bom_dialog::scenes::missing),
+    ("bom-dialog-help", crate::bom_dialog::scenes::help),
+    ("bom-dialog-duplicate-sheets", crate::bom_dialog::scenes::duplicate_sheets),
+    ("bom-dialog-unannotated", crate::bom_dialog::scenes::unannotated),
     ("sim-model-editor-button", crate::sim_model_dialog::scenes::selected),
     ("sim-model-editor", crate::sim_model_dialog::scenes::open),
     ("sim-model-editor-bjt", crate::sim_model_dialog::scenes::transistor),

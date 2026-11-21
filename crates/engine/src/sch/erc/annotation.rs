@@ -53,11 +53,15 @@ pub fn export_job_warnings(netlist: &mut Netlist) -> Vec<&'static str> {
     if !references.is_empty() && !check_annotation(&mut references, &project_annotation_settings(netlist)).is_empty() {
         warnings.push("Warning: schematic has annotation errors, please use the schematic editor to fix them");
     }
-    let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
-    let mut erc = Erc::new(netlist, &settings);
-    erc.test_duplicate_sheet_names();
-    if !erc.screens.markers.is_empty() {
+    if has_duplicate_sheet_names(netlist) {
         warnings.push("Warning: duplicate sheet names.");
     }
     warnings
+}
+
+pub fn has_duplicate_sheet_names(netlist: &mut Netlist) -> bool {
+    let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+    let mut erc = Erc::new(netlist, &settings);
+    erc.test_duplicate_sheet_names();
+    !erc.screens.markers.is_empty()
 }

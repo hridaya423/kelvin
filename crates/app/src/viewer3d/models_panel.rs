@@ -150,12 +150,13 @@ impl State {
             browse: None,
         };
         self.viewer3d.models_panel = Some(Box::new(panel));
-        self.palette.form = None;
+        self.kept_form = self.palette.form.take().map(Box::new);
         self.ui.palette_open = false;
     }
 
     pub fn close_footprint_models(&mut self) {
         self.viewer3d.models_panel = None;
+        self.restore_kept_form();
     }
 
     pub fn footprint_models_ok(&mut self) {
@@ -173,6 +174,7 @@ impl State {
             None => Call { command: "board.set_footprint_models".into(), args: json!({ "selection": [panel.footprint.to_string()], "models": models }) },
         };
         self.engine_call(call);
+        self.restore_kept_form();
     }
 
     pub fn take_models_browse(&mut self, tx: &mut Tx) -> bool {

@@ -203,7 +203,7 @@ fn load_sheet_from_file(commit: &mut Commit, file: &Path, text: &str, current: &
     let design = commit.design();
     let project_dir = commit.project().map(|_| design.dir.as_path());
     let environment = crate::sim::lib_mgr::sim_environment(&design.text_vars, project_dir);
-    crate::sim::migrate::migrate_sim_models(&mut loaded, project_dir, &environment);
+    crate::sim::migrate::migrate_sim_models(&mut loaded, project_dir, &environment, &design.text_vars);
     Ok(loaded.screens.swap_remove(0).screen)
 }
 

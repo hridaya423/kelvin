@@ -469,6 +469,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
     super::setup::SETUP_QUERY,
+    super::setup::REPORT,
     super::setup::CHECK_RULES,
     super::setup::TUNING_CALCULATE,
     super::footprint_edit::CHECK,

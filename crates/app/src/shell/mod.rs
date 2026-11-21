@@ -1092,6 +1092,7 @@ impl State {
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
             Action::ConfigurePaths => self.open_configure_paths(),
+            Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
@@ -1656,6 +1657,19 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             bar.edit = TextEdit::new("R18");
         }
         find_bar::search(s, true);
+    }),
+    ("import-netlist", |s| {
+        s.set_view(View::Board);
+        let file = std::env::temp_dir().join("kelvin-scene-import.net");
+        let netlist = r#"(export (version "E") (components (comp (ref "R1") (value "4k7") (footprint "") (libsource (lib "Device") (part "R")) (sheetpath (names "/") (tstamps "/")) (tstamps "00000000-0000-0000-0000-000000000000"))))"#;
+        if std::fs::write(&file, netlist).is_ok() {
+            crate::dialogs::open(s, &crate::dialogs::pcb::IMPORT_NETLIST);
+            if let Some(form) = s.palette.form.as_mut() {
+                form.fill("netlist", &file.to_string_lossy());
+                form.choose("match", "reference");
+            }
+            (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(s);
+        }
     }),
     ("get-footprint", |s| {
         s.set_view(View::Board);

@@ -68,13 +68,13 @@ impl FindBar {
 }
 
 pub fn open(s: &mut State) {
-    let text = s.find.pcb_text.clone();
+    let text = s.find.pcb.text.clone();
     s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options: Options::default(), more: false, status: Status::Idle }));
 }
 
 pub fn close(s: &mut State) {
     if let Some(bar) = s.find_bar.take() {
-        s.find.pcb_text = bar.edit.text.clone();
+        s.find.pcb.text = bar.edit.text.clone();
     }
 }
 
@@ -90,7 +90,7 @@ pub fn search(s: &mut State, forward: bool) {
         return;
     }
     let hits: Vec<Value> = s.last_output["hits"].as_array().cloned().unwrap_or_default();
-    let remembered = s.find.pcb_hit.take().filter(|(kept, _)| *kept == signature).map(|(_, id)| id);
+    let remembered = s.find.pcb.hit.take().filter(|(kept, _)| *kept == signature).map(|(_, id)| id);
     let current = remembered.and_then(|id| hits.iter().position(|hit| hit["id"].as_str() == Some(id.as_str())));
     let target = match (forward, current) {
         _ if hits.is_empty() => None,
@@ -110,8 +110,8 @@ pub fn search(s: &mut State, forward: bool) {
         }
     };
     let kept = target.or(current).map(|index| hits[index]["id"].as_str().unwrap_or_default().to_owned()).unwrap_or_default();
-    s.find.pcb_hit = Some((signature, kept));
-    s.find.pcb_text = find;
+    s.find.pcb.hit = Some((signature, kept));
+    s.find.pcb.text = find;
     if let Some(bar) = s.find_bar.as_mut() {
         bar.status = status;
     }
@@ -205,7 +205,7 @@ pub fn view(s: &State) -> Option<El> {
         .autofocus()
         .grow(1.0)
         .min_w(0.0)
-        .placeholder("Find on the board", c.ink_muted)
+        .placeholder(" Find on the board", c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| match s.find_bar.as_mut().map(|bar| &mut bar.edit) {
             Some(edit) => edit,

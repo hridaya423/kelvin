@@ -10,7 +10,7 @@ use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_check, no_close
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
 
-static CONTROLS: [Control; 1] = [Control::new(ArgDef::new("reference", ArgKind::Text, "").required(), "Reference designator", "").picker(Picker::References("None")).help("Choose from the available footprints or type the reference.")];
+static CONTROLS: [Control; 1] = [Control::new(ArgDef::new("reference", ArgKind::Text, "").required(), "Reference designator", "").picker(Picker::References).help("Choose from the available footprints or type the reference.")];
 
 static BUTTONS: [Button; 1] = [Button { label: "Get and Move", press: get_and_move }];
 

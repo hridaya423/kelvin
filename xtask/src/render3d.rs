@@ -32,7 +32,7 @@ pub enum Gate {
     Quality,
 }
 
-const FIXTURE_BOARDS: &[&str] = &["idf/idf.kicad_pcb", "items/items.kicad_pcb", "backdrill/backdrill.kicad_pcb", "machining/machining.kicad_pcb"];
+const FIXTURE_BOARDS: &[&str] = &["idf/idf.kicad_pcb", "idfboard/idfboard.kicad_pcb", "iges/iges.kicad_pcb", "items/items.kicad_pcb", "backdrill/backdrill.kicad_pcb", "machining/machining.kicad_pcb"];
 
 const STEP_FIXTURES: &[&str] = &["coil/coil.kicad_pcb"];
 

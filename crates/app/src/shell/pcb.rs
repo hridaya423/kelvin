@@ -192,6 +192,7 @@ impl Pcb {
         std::mem::swap(scene, &mut self.builder.scene);
     }
 
+    #[cfg(test)]
     pub fn hi_contrast_factor(&self) -> f64 {
         self.builder.settings().hi_contrast_factor
     }

@@ -110,7 +110,7 @@ impl Item {
 impl State {
     pub fn press_stackup_user_color(&mut self, item: usize, sub: usize, current: &str, default: &str) {
         let picker = Picker::new(Color4d::from_string(current), Color4d::from_string(default), Host::Stackup(item, sub));
-        self.ui.layer_picker = Some(picker);
+        self.ui.layer_picker = Some(Box::new(picker));
     }
 
     pub fn stackup_report(&mut self) -> Option<String> {

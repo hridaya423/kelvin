@@ -8,7 +8,9 @@ mod block;
 mod board;
 mod clarify;
 mod courtyard;
-pub use courtyard::{conflicting_pair, scene as courtyard_scene};
+pub use courtyard::scene as courtyard_scene;
+#[cfg(test)]
+pub use courtyard::conflicting_pair;
 mod draw;
 mod draw_dimension;
 mod draw_marks;
@@ -22,6 +24,7 @@ pub mod zone_settings;
 mod edit;
 mod filter;
 mod grid;
+mod highlight_net;
 mod meander;
 mod footprint_place;
 pub mod pad_tool;
@@ -100,6 +103,7 @@ pub enum Active {
     Block(block::Block),
     Probe,
     Tune,
+    HighlightNets,
 }
 
 #[derive(Default)]
@@ -203,6 +207,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Pick(_)) => pick::primary(s, d, tx.mods()),
         Some(Active::Probe) => probe::primary(s, d, false),
         Some(Active::Tune) => probe::primary(s, d, true),
+        Some(Active::HighlightNets) => highlight_net::primary(s, d),
         None => select::primary(s, d, tx),
     }
 }
@@ -234,7 +239,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => false,
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -357,6 +362,14 @@ pub fn start_probe(s: &mut State) {
 
 pub fn start_tune(s: &mut State) {
     probe::start(s, Active::Tune);
+}
+
+pub fn start_highlight_nets(s: &mut State) {
+    highlight_net::start(s);
+}
+
+pub fn highlighting_nets(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::HighlightNets))
 }
 
 pub fn start_move(s: &mut State) {
@@ -706,7 +719,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -778,6 +791,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Block(b)) => return Some(format!("{} · {} · Esc ends", s.keymap.binding(Action::PlaceDesignBlock).name.trim_end_matches("..."), b.label())),
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
+        Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };
     let name = s.keymap.binding(action).name.clone();

@@ -9,7 +9,7 @@ use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::layer::F_CU;
 use kelvin_engine::pcb::pad::Pad;
-use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas, text};
+use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas, row, text};
 use serde_json::{Value, json};
 
 use super::super::keymap::Action;
@@ -265,7 +265,7 @@ pub fn overlay(s: &State, tool: &PadTool) -> Vec<El> {
                 }
                 if let Some(label) = numbered {
                     let at = to_screen(pad.pos);
-                    labels.push(text(label.clone()).font(ty::MONO).color(c.ink).pin(Some(at[0] + 6.0), Some(at[1] - 8.0), None, None));
+                    labels.push(row().key(format!("pad-label-{}", pad.uuid)).px(5.0).h(16.0).items_center().radius(4.0).fill(c.accent).pin(Some(at[0] - 10.0), Some(at[1] - 8.0), None, None).child(text(label.clone()).font(ty::LABEL_STRONG).color(c.accent_ink)));
                 }
             }
         }

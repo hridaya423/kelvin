@@ -709,6 +709,9 @@ pub fn apply(s: &mut State) {
 
 fn creating_summary(form: &Form) -> String {
     let Some(creating) = &form.creating else { return String::new() };
+    if creating.command == "footprint.renumber_pads" {
+        return "Click the pads in the order of the numbers. Pad names hold 4 characters at most.".into();
+    }
     let what = if creating.command == "board.add_rule_area" { "rule area" } else { "zone" };
     format!("Draws a {what} on {}. Its outline follows.", creating.base["layer"].as_str().unwrap_or_default())
 }

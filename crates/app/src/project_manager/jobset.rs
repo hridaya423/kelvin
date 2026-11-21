@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::jobs::jobset::{Jobset, JobsetJob};
+use kelvin_engine::jobs::jobset::{DestinationType, Jobset, JobsetJob};
 use kelvin_engine::jobs::{Job, REGISTERED_TYPES};
 use kelvin_engine::kiid::Kiid;
 use rune::{Cursor, El, ScrollSpec, TextEdit, col, el, icon, row, spacer, text, text_input};
@@ -20,6 +20,7 @@ pub struct Editor {
     pub jobset: Jobset,
     saved: String,
     pub adding: bool,
+    pub adding_destination: bool,
     pub error: Option<String>,
     selected: Option<usize>,
     options: Vec<OptionField>,
@@ -67,7 +68,7 @@ pub fn open(s: &mut State, path: &Path) {
     match loaded {
         Ok((_, jobset)) => {
             let saved = jobset.to_text();
-            s.manager.editor = Some(Box::new(Editor { path: path.to_path_buf(), jobset, saved, adding: false, error: None, selected: None, options: Vec::new() }));
+            s.manager.editor = Some(Box::new(Editor { path: path.to_path_buf(), jobset, saved, adding: false, adding_destination: false, error: None, selected: None, options: Vec::new() }));
             s.manager.pane = Pane::Jobset;
         }
         Err(error) => s.toast("Jobset", format!("Cannot open {}: {error}", file_name(path)), false),
@@ -107,6 +108,24 @@ pub(crate) fn add(s: &mut State, job_type: &'static str) {
             editor.jobset.jobs.push(JobsetJob { id: Kiid::random().to_string(), job_type: job_type.to_owned(), description: String::new(), job });
         }
         editor.adding = false;
+    });
+}
+
+pub(crate) fn store_destination(s: &mut State, index: Option<usize>, destination: kelvin_engine::jobs::jobset::JobsetDestination) {
+    edit(s, |editor| {
+        editor.adding_destination = false;
+        match index.filter(|at| *at < editor.jobset.destinations.len()) {
+            Some(at) => editor.jobset.destinations[at] = destination,
+            None => editor.jobset.destinations.push(destination),
+        }
+    });
+}
+
+pub(crate) fn remove_destination(s: &mut State, index: usize) {
+    edit(s, |editor| {
+        if index < editor.jobset.destinations.len() {
+            editor.jobset.destinations.remove(index);
+        }
     });
 }
 
@@ -298,6 +317,8 @@ fn destination_row(i: usize, jobset: &Jobset, c: &Colors) -> El {
         .items_center()
         .child(col().shrink().child(text(name).font(ty::LABEL_STRONG).color(c.ink).truncate()).child(text(format!("{kind}: {} ({} {})", destination.output_path, count, if count == 1 { "job" } else { "jobs" })).font(ty::MICRO).color(c.ink_muted).truncate()))
         .child(spacer())
+        .child(icon_button(format!("jobset-destination-edit-{i}"), &glyphs::FILE_CODE, "Edit the destination", true, c).on_press(move |s: &mut State| s.destination_edit(i)))
+        .child(icon_button(format!("jobset-destination-remove-{i}"), &glyphs::CLOSE, "Remove the destination", true, c).on_press(move |s: &mut State| remove_destination(s, i)))
         .child(button(&format!("jobset-generate-{i}"), "Generate", false, c).on_press(move |s: &mut State| run(s, Some(id.clone()))))
 }
 
@@ -335,6 +356,12 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
     let empty = (count == 0).then(|| col().px(space::ROW_PAD).py(8.0).child(text("This jobset has no job. Press Add job to choose one.").font(ty::LABEL).color(c.ink_muted)));
     let types = editor.adding.then(|| col().key("jobset-types").px(4.0).py(4.0).gap(1.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).children(REGISTERED_TYPES.iter().map(|job_type| type_row(job_type, c))));
     let destinations = (0..editor.jobset.destinations.len()).map(|i| destination_row(i, &editor.jobset, c));
+    let destination_types = editor.adding_destination.then(|| {
+        col().key("jobset-destination-types").px(4.0).py(4.0).gap(1.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).children([DestinationType::Folder, DestinationType::Archive].map(|kind| {
+            let name = crate::destination_dialog::default_description(kind);
+            row().key(format!("jobset-destination-type-{name}")).h(space::ROW_H).px(space::ROW_PAD).items_center().radius(radius::ROW).hover(c.hover).press(c.active).cursor(Cursor::Pointer).role("button").label(name).on_press(move |s: &mut State| s.destination_new(kind)).child(text(name).font(ty::LABEL).color(c.ink))
+        }))
+    });
     let no_destination = editor.jobset.destinations.is_empty().then(|| col().px(space::ROW_PAD).py(8.0).child(text("No destination: the jobs run, and write where each job says.").font(ty::LABEL).color(c.ink_muted)));
     let error = editor.error.clone().map(|error| text(error).font(ty::LABEL).color(c.error).wrap());
     let body = col()
@@ -348,7 +375,8 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
         .children(jobs)
         .children(types)
         .child(el().h(12.0))
-        .child(section("Destinations", editor.jobset.destinations.len(), c))
+        .child(row().items_center().child(section("Destinations", editor.jobset.destinations.len(), c)).child(spacer()).child(button("jobset-add-destination", "Add destination", false, c).on_press(|s: &mut State| edit(s, |editor| editor.adding_destination = !editor.adding_destination))))
+        .children(destination_types)
         .children(no_destination)
         .children(destinations)
         .children(error);

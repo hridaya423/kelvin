@@ -45,13 +45,13 @@ fn variables(p: &JobSettings, c: &Colors) -> El {
                 .child(text(value.clone()).font(if runtime { ty::MICRO } else { ty::LABEL }).color(c.ink_muted).grow(1.0).min_w(0.0).truncate()),
         );
     }
-    col().px(20.0).pb(4.0).gap(4.0).child(text("Available text variables:").font(ty::LABEL).color(c.ink)).child(rows)
+    col().px(20.0).pb(4.0).gap(4.0).child(text("Available text variables").font(ty::LABEL).color(c.ink)).child(rows)
 }
 
 fn copy_files(p: &JobSettings, c: &Colors) -> Vec<El> {
     vec![
-        line(c, "Source:", input(p, "Source", "job-source", &p.source, |s| &mut form(s).source, false)),
-        line(c, "Destination:", input(p, "Destination", "job-dest", &p.dest, |s| &mut form(s).dest, false)),
+        line(c, "Source", input(p, "Source", "job-source", &p.source, |s| &mut form(s).source, false)),
+        line(c, "Destination", input(p, "Destination", "job-dest", &p.dest, |s| &mut form(s).dest, false)),
         check(p, "Generate error if no files copied", "job-generate-error", p.generate_error, |p| p.generate_error = !p.generate_error),
         check(p, "Overwrite files in destination", "job-overwrite", p.overwrite, |p| p.overwrite = !p.overwrite),
     ]
@@ -77,8 +77,8 @@ fn execute(p: &JobSettings, c: &Colors) -> Vec<El> {
         .build(&p.kit)
         .key("job-output");
     vec![
-        row().px(20.0).py(4.0).gap(8.0).child(text("Command:").font(ty::LABEL).color(c.ink).w(LABEL_W)).child(command.grow(1.0).min_w(0.0)),
-        line(c, "Output path:", output),
+        row().px(20.0).py(4.0).gap(8.0).child(text("Command").font(ty::LABEL).color(c.ink).w(LABEL_W)).child(command.grow(1.0).min_w(0.0)),
+        line(c, "Output path", output),
         check(p, "Record output messages", "job-record", p.record_output, |p| p.record_output = !p.record_output),
         check(p, "Ignore non-zero exit code", "job-ignore", p.ignore_exit_code, |p| p.ignore_exit_code = !p.ignore_exit_code),
         group_label(c, "Variables").px(20.0),

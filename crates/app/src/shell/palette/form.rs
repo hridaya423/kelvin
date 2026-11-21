@@ -253,7 +253,7 @@ fn is_point_list(schema: &Value) -> bool {
     schema.get("type").and_then(Value::as_str) == Some("array") && schema.pointer("/items/type").and_then(Value::as_str) == Some("integer")
 }
 
-fn exact_length(nm: i64, units: Units) -> String {
+pub(crate) fn exact_length(nm: i64, units: Units) -> String {
     match units {
         Units::Mm => trim_zeros(&format!("{:.6}", nm as f64 / 1e6)),
         Units::Mil => trim_zeros(&format!("{:.4}", nm as f64 / 25_400.0)),
@@ -264,7 +264,7 @@ fn trim_zeros(number: &str) -> String {
     if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
 }
 
-pub(in crate::shell) fn length_nm(raw: &str, units: Units) -> Option<i64> {
+pub(crate) fn length_nm(raw: &str, units: Units) -> Option<i64> {
     let (eda, scale) = match units {
         Units::Mm => (EdaUnits::Mm, 1e6),
         Units::Mil => (EdaUnits::Mils, 25_400.0),

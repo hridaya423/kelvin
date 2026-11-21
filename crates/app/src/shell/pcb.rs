@@ -328,6 +328,10 @@ impl Pcb {
         self.smallest_at(scene, at, slop, |item| net_of(board, item).filter(|&n| n > 0))
     }
 
+    pub fn selection_nets(&self, board: &Board, selected: &HashSet<Kiid>) -> std::collections::BTreeSet<i32> {
+        self.picked(selected).filter_map(|item| net_of(board, item)).collect()
+    }
+
     pub fn net_bounds(&self, scene: &Scene, board: &Board, code: i32) -> Option<(V2, V2)> {
         board_items(board).into_iter().filter(|&item| net_of(board, item) == Some(code)).filter_map(|item| box_of(scene, self.builder.handles(item))).reduce(join)
     }

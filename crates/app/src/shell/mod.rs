@@ -298,7 +298,12 @@ pub fn init() -> State {
     let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
     if at_once {
         match open::open(&path, s.look(), None) {
-            Ok(opened) => s.install(opened),
+            Ok(opened) => {
+                s.install(opened);
+                if args.scene.as_deref().is_some_and(|scene| scene.starts_with("gerber-") && scene != "gerber-empty") {
+                    s.open_plotted_board_in_gerber_viewer(&path);
+                }
+            }
             Err(message) => s.opening = Opening::Failed { path, message },
         }
     } else {

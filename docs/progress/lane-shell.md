@@ -13,6 +13,12 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 Edit options: the tools read the settings
+
+- Settings now reach the tools through `Ui.pcbnew` (refreshed on OK): rotate step and flip axis (defaults of the forms), Ctrl+click highlight, track drag mode, magnetic pads, tracks and graphics (anchors only at Always, as `pcb_grid_helper.cpp`).
+- Gates: `cargo test -p kelvin-app` ok; new tests in `shell/editing_options_tests.rs` (rule 25): `the_rotate_and_flip_forms_start_from_the_editing_options`, `ctrl_click_highlights_the_net_only_when_the_option_is_on`, `pads_and_tracks_are_snap_points_only_when_their_magnetic_setting_is_always`. Engine untouched.
+- Row stays `partial`; the note holds a sized remainder list (10 items).
+
 ### 2026-11-21 Zone properties (list closed)
 
 - Row `Zone properties` (L, app): the hatch offsets were already a text row; the note said they were not rows. Two differences from `panel_zone_properties.cpp` were open and are closed: no net forces island removal to Never (the row is hidden, the dialog sends "never"), and the hatch orientation is normalized to (-180, 180] by the command.

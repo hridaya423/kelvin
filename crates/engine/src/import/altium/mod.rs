@@ -20,6 +20,7 @@ pub mod pcb_pads;
 pub mod pcb_primitives;
 pub mod pcb_regions;
 pub mod pcb_texts;
+pub mod project_files;
 pub mod project_variants;
 pub mod props_utils;
 pub mod rule_transformer;

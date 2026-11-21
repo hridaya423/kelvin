@@ -208,6 +208,7 @@ pub fn load_schematic_project(properties: &BTreeMap<String, String>, project_dir
     let mut loader = SchLoader::new(log);
     loader.project_dir = project_dir.to_path_buf();
     loader.project_name = project_name.to_string();
+    loader.root_file_path = Some(PathBuf::new());
     loader.screens.push(LoadedScreen { file: PathBuf::new(), screen: Screen::new() });
     loader.sheet_path.push(SheetFrame { screen: 0, uuid: Kiid::NIL, item: None });
     let (sheets, pages) = loader.load_schematic_project(properties).map_err(|error: AltiumError| error.0)?;

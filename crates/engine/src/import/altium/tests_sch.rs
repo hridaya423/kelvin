@@ -430,3 +430,17 @@ fn project_variants_mark_the_symbols_of_their_designators() {
     assert_eq!(alternate[0].1.get("Value").map(String::as_str), Some("Resistor"));
     assert_eq!(alternate[0].1.get("Footprint").map(String::as_str), Some("Foo:Bar"));
 }
+
+#[test]
+fn a_project_that_lists_the_channel_first_still_has_the_repeated_schematic_as_its_only_top_level_sheet() {
+    let source = corpus("eeschema/plugins/altium/issue24861");
+    let directory = private_dir("channel-first");
+    let mut properties = std::collections::BTreeMap::new();
+    properties.insert("sch0".to_string(), source.join("Channel.SchDoc").display().to_string());
+    properties.insert("sch1".to_string(), source.join("Repeated_Schematic.SchDoc").display().to_string());
+    let mut loaded = super::sch_project::load_schematic_project(&properties, &directory, "Repeated_Schematic", &mut WxLog::default()).expect("the project loads");
+    assert_eq!(loaded.schematic.top_levels.len(), 1);
+    assert_eq!(loaded.top_level_sheets.iter().map(|sheet| sheet.name.as_str()).collect::<Vec<_>>(), ["Repeated_Schematic"]);
+    loaded.schematic.refresh_hierarchy();
+    assert_eq!(loaded.schematic.hierarchy.len(), 4);
+}

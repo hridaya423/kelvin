@@ -134,18 +134,18 @@ fn parse_variation_string(value: &str) -> VariantEntry {
     entry
 }
 
-struct IniGroup {
-    name: String,
+pub(super) struct IniGroup {
+    pub name: String,
     entries: Vec<(String, String)>,
 }
 
 impl IniGroup {
-    fn read(&self, key: &str) -> &str {
+    pub fn read(&self, key: &str) -> &str {
         self.entries.iter().find(|(name, _)| name.eq_ignore_ascii_case(key)).map_or("", |(_, value)| value.as_str())
     }
 }
 
-fn read_ini(text: &str) -> Vec<IniGroup> {
+pub(super) fn read_ini(text: &str) -> Vec<IniGroup> {
     let mut groups: Vec<IniGroup> = Vec::new();
     let mut current: Option<usize> = None;
     for line in text.trim_start_matches('\u{feff}').lines() {

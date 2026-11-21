@@ -113,7 +113,7 @@ Decisions and deviations:
 
 ## Open
 
-- `LoadSchematicProject` (`.PrjPcb`: the `sch0..` properties, the virtual nil-uuid root, removal of sub-sheets from the root, hierarchical labels to global labels on top-level sheets), `ParseAltiumProjectVariants` (the `wxFileConfig` ini reader of `common/io/altium/altium_project_variants.cpp`; no caller exists in the PCB plugins either) and its use for symbol variants, and the default net class wire and bus width (`LoadedSchematic` returns the minima; Kelvin has no project net settings writer yet). No oracle exists for them (`kicad-cli` imports no schematic) and the caller is the project import flow of lane shell (`kicad/import_proj.cpp`), which waits for a new-project writer. The loader already takes a per-file parse into a given sheet frame, so the project loop is a small addition when that flow exists.
+- Project import (slice 8): `sch_project.rs` (`LoadSchematicProject` and the project branch of `LoadSchematicFile`), `project_variants.rs` (`ParseAltiumProjectVariants`, `ParseVariationString`, the `wxFileConfig` reader with `wxCONFIG_USE_NO_ESCAPE_CHARACTERS`, case-insensitive keys), `project_files.rs` (`AltiumProjectHandler`) and the `.PrjPcb` branch of `project.import`. Still open: the board and the local libraries of a `.PrjPcb`, the project net settings (the wire and bus width minima are returned, nothing writes them), the field validators.
 - QA test `NetNamesTakeSchematicCase`: it needs the `.CSPcbDoc` and a schematic; both loaders exist now, but the test runs through the project import.
 - `.IntLib` schematic libraries: no corpus file; the compressed-stream branch is shared with the footprint reader (fixture `Espressif.IntLib`).
 - `import/altium/parser_pcb.rs` is 1,180 lines (the file over 1,000 lines of the orchestrator's list; splitting it is a slice of its own).
@@ -122,4 +122,4 @@ Decisions and deviations:
 
 - 08-formats.md, Altium Designer board `.PcbDoc` and library `.PcbLib`, `.IntLib`: done (boards 7 of 7; libraries 5 of 5, see "Slice 3").
 - 08-formats.md, CircuitMaker `.CMPcbDoc`, CircuitStudio `.CSPcbDoc`, SolidWorks `.SWPcbDoc`; 14-unassigned.md, SolidWorks: done (slice 2). CircuitMaker and SolidWorks have no corpus board: their note says so.
-- 08-formats.md, Altium schematic `.SchDoc`, `.SchLib`, `.IntLib`: in progress; the single-file loader and the library loader are done (slice 4), the project import and project variants are open.
+- 08-formats.md, Altium schematic `.SchDoc`, `.SchLib`, `.IntLib`: in progress; the single-file loader, the library loader (slice 4) and the schematic part of the project import with the project variants (slice 8) are done; the board and libraries of a `.PrjPcb`, the project net settings and the field validators are open.

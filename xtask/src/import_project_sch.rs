@@ -209,13 +209,14 @@ pub fn run(args: &[&str]) -> ExitCode {
             Ok(_) => match project_op("project.import_schematic", &into_args(&open, format, &input, sch_id.as_deref())) {
                 Err(error) => problems.push(format!("project.import_schematic fails: {error}")),
                 Ok(into) => {
-                    if lines(&into["schematics"]).len() != pages.len() || lines(&into["log"]).len() != lines(&result["log"]).len() {
+                    let without_relink = |value: &Value| lines(value).into_iter().filter(|line| !line.contains("imported footprint assignment(s) to library")).count();
+                    if lines(&into["schematics"]).len() != pages.len() || without_relink(&into["log"]) != without_relink(&result["log"]) {
                         problems.push(format!(
                             "the import into the project writes {} pages and {} log lines, the project import {} and {}",
                             lines(&into["schematics"]).len(),
-                            lines(&into["log"]).len(),
+                            without_relink(&into["log"]),
                             pages.len(),
-                            lines(&result["log"]).len()
+                            without_relink(&result["log"])
                         ));
                     }
                     match Engine::open(&open) {

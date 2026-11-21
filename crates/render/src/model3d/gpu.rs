@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
+
 use super::circle_texture::{circle_texture, SIZE_OF_CIRCLE_TEXTURE};
 use super::grid::LineSegment;
 use super::layer_triangles::Vertex;
@@ -9,6 +11,10 @@ use super::spheres_gizmo::sphere_vertices;
 
 pub const DEPTH_STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 pub const SAMPLE_COUNT: u32 = 4;
+
+pub fn sample_count(cfg: &Eda3dViewerSettings, is_moving: bool) -> u32 {
+    if cfg.render_opengl_aa_mode == 0 || (is_moving && cfg.render_opengl_aa_disable_on_move) { 1 } else { SAMPLE_COUNT }
+}
 
 pub struct Renderer3d {
     color_format: wgpu::TextureFormat,

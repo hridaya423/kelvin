@@ -9,7 +9,7 @@ use crate::theme::{space, text as ty};
 
 const BUTTON: f32 = 28.0;
 
-const KINDS: [DrawKind; 6] = [DrawKind::Pin, DrawKind::Rectangle, DrawKind::Circle, DrawKind::Arc, DrawKind::Polyline, DrawKind::Text];
+const KINDS: [DrawKind; 9] = [DrawKind::Pin, DrawKind::Rectangle, DrawKind::Circle, DrawKind::Arc, DrawKind::Polyline, DrawKind::Polygon, DrawKind::Text, DrawKind::TextBox, DrawKind::Anchor];
 
 fn glyph(kind: DrawKind) -> &'static Icon {
     match kind {
@@ -18,7 +18,10 @@ fn glyph(kind: DrawKind) -> &'static Icon {
         DrawKind::Circle => &icons::CIRCLE,
         DrawKind::Arc => &icons::ARC,
         DrawKind::Polyline => &icons::POLYLINE,
+        DrawKind::Polygon => &icons::POLYGON,
         DrawKind::Text => &icons::TEXT,
+        DrawKind::TextBox => &icons::TEXT_BOX,
+        DrawKind::Anchor => &icons::ANCHOR,
     }
 }
 

@@ -1,7 +1,7 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
 use kelvin_engine::import::cadstar::sch_load::load_schematic_file;
@@ -67,7 +67,7 @@ fn source_counts(file: &Path) -> Result<ItemCounts, String> {
 
 pub(crate) fn export_pdf(private: &Path, root_page: &str) -> Option<String> {
     let pdf = private.join(format!("{root_page}.pdf"));
-    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+    let mut command = crate::kicad_cli::command();
     command.args(["sch", "export", "pdf", "--output"]).arg(&pdf).arg(private.join(root_page));
     command.stdout(Stdio::null()).stderr(Stdio::null());
     if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {

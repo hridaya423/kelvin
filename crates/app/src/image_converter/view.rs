@@ -22,6 +22,31 @@ fn fact(c: &Colors, name: &'static str, value: String) -> El {
     row().min_h(ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(text(name).font(ty::LABEL).color(c.ink_muted).w(88.0)).child(text(value).font(ty::FIGURE).color(c.ink).truncate().grow(1.0).min_w(0.0))
 }
 
+fn recent(s: &State, p: &ImageConverter, c: &Colors) -> Option<El> {
+    if s.image_converter_history.is_empty() {
+        return None;
+    }
+    let rows = s.image_converter_history.iter().enumerate().map(|(at, path)| {
+        let name = std::path::Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+        row().key(format!("image-recent-{at}"))
+            .h(ROW_H)
+            .px(space::ROW_PAD)
+            .items_center()
+            .radius(radius::ROW)
+            .hover(c.hover)
+            .press(c.active)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(format!("Open {name}"))
+            .help(path.clone())
+            .motion(motion::FAST)
+            .on_press(move |s: &mut State| s.image_converter_recent(at))
+            .child(text(name).font(ty::LABEL).color(c.ink).truncate().grow(1.0).min_w(0.0))
+    });
+    let clear = Button::new("Clear list").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(|s: &mut State| s.image_converter_clear_history()).build(&p.kit).key("image-recent-clear");
+    Some(col().child(group_label(c, "Recent Images")).children(rows).child(row().px(space::ROW_PAD).py(4.0).child(clear)))
+}
+
 fn information(p: &ImageConverter, c: &Colors) -> El {
     let (size, ppi, depth) = match &p.image {
         Some(loaded) => (
@@ -136,17 +161,17 @@ fn format_group(p: &ImageConverter, c: &Colors, layer: &mut Vec<El>) -> El {
         .child(row().min_h(ROW_H + 8.0).px(space::ROW_PAD).gap(8.0).items_center().child(text("Layer").font(ty::LABEL).color(if footprint { c.ink } else { c.ink_muted }).w(48.0)).child(select))
 }
 
-fn side(p: &ImageConverter, c: &Colors, room: f32, layer: &mut Vec<El>) -> El {
+fn side(s: &State, p: &ImageConverter, c: &Colors, room: f32, layer: &mut Vec<El>) -> El {
     col().w(SIDE_W)
         .h(room)
         .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
-        .child(col().key("image-side").grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).child(information(p, c)).child(output_size(p, c)).child(options(p, c)).child(format_group(p, c, layer)))
+        .child(col().key("image-side").grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).child(information(p, c)).children(recent(s, p, c)).child(output_size(p, c)).child(options(p, c)).child(format_group(p, c, layer)))
 }
 
 fn picture(p: &ImageConverter, c: &Colors) -> El {
-    let frame = col().grow(1.0).min_h(0.0).mx(16.0).mb(16.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).clip_rounded(radius::ROW).role("img").label(p.tab.label());
+    let frame = col().key("image-drop").grow(1.0).min_h(0.0).mx(16.0).mb(16.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).clip_rounded(radius::ROW).role("img").label(p.tab.label()).on_drop_files(|s: &mut State, files, _| s.image_converter_drop(files));
     if p.image.is_none() {
-        return frame.center().child(text("No image loaded.").font(ty::BODY).color(c.ink)).child(text("Choose Load Source Image to start.").font(ty::LABEL).color(c.ink_muted));
+        return frame.center().child(text("No image loaded.").font(ty::BODY).color(c.ink)).child(text("Choose Load Source Image or drop an image file here.").font(ty::LABEL).color(c.ink_muted));
     }
     frame.child(el().key("image-picture").grow(1.0).min_h(0.0).pixels_fit(&p.pictures[p.tab.index()], SurfaceFit::Fit))
 }
@@ -184,7 +209,7 @@ pub fn view(s: &State, p: &ImageConverter, window: [f32; 2]) -> El {
     let room = h - FOOTER_H - HEADER_H;
     let mut layer = Vec::new();
     let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
-    let body = row().h(room).child(side(p, c, room, &mut layer)).child(main_pane(p, c, room));
+    let body = row().h(room).child(side(s, p, c, room, &mut layer)).child(main_pane(p, c, room));
     let sheet = col()
         .key("image-converter")
         .w(w)

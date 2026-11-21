@@ -47,3 +47,54 @@ fn a_clean_jobset_is_replaced_at_once_and_the_open_file_only_shows_its_pane() {
     jobset::open(&mut s, &other);
     assert!(s.manager.prompt.is_none() && s.manager.editor.as_ref().unwrap().path == other);
 }
+
+fn gerber_options() -> State {
+    let mut s = State::blank();
+    jobset::scene(&mut s);
+    s
+}
+
+#[test]
+fn an_option_shows_the_label_of_the_dialog_and_the_control_that_its_kind_needs() {
+    let s = gerber_options();
+    let shape = |key: &str| jobset::option_shape(&s, key).expect("the gerber job has the option");
+    assert_eq!(shape("crossout_dnp_footprints_on_fab_layers").0, "Cross-out DNP footprints on fabrication layers");
+    assert_eq!(shape("hide_dnp_footprints_on_fab_layers").0, "Hide DNP footprints on fabrication layers");
+    assert_eq!(shape("use_x2_format").1, "toggle");
+    let (label, kind, choices) = shape("drill_shape");
+    assert_eq!((label.as_str(), kind), ("Drill marks", "choice"));
+    assert_eq!(choices, ["None", "Small", "Actual size"]);
+    let (label, kind, names) = shape("layers");
+    assert_eq!((label.as_str(), kind), ("Include layers", "layers"));
+    assert!(names.iter().take(3).eq(["F.Cu", "In1.Cu", "In2.Cu"]) && names.iter().any(|name| name == "Edge.Cuts") && !names.iter().any(|name| name == "In7.Cu" || name == "User.10"), "{names:?}");
+    assert_eq!(shape("precision").1, "text");
+}
+
+#[test]
+fn a_choice_and_a_layer_are_written_into_the_job_and_a_layer_leaves_the_list_when_it_is_pressed_again() {
+    let mut s = gerber_options();
+    jobset::pick_option(&mut s, "drill_shape", serde_json::json!("none"));
+    assert_eq!(jobset::job_setting(&s, 1, "drill_shape"), "none");
+    jobset::toggle_option_layer(&mut s, "layers", "B.Cu");
+    jobset::toggle_option_layer(&mut s, "layers", "F.Cu");
+    jobset::toggle_option_layer(&mut s, "layers", "Edge.Cuts");
+    assert_eq!(jobset::job_setting(&s, 1, "layers"), serde_json::json!(["F.Cu", "B.Cu", "Edge.Cuts"]));
+    jobset::toggle_option_layer(&mut s, "layers", "B.Cu");
+    assert_eq!(jobset::job_setting(&s, 1, "layers"), serde_json::json!(["F.Cu", "Edge.Cuts"]));
+    assert!(s.manager.editor.as_ref().unwrap().dirty() && s.manager.editor.as_ref().unwrap().error.is_none());
+}
+
+#[test]
+fn a_list_of_names_is_typed_as_words_between_commas_and_the_format_of_a_schematic_plot_is_fixed() {
+    let mut s = State::blank();
+    jobset::scene(&mut s);
+    jobset::add(&mut s, "sch_export_bom");
+    jobset::add(&mut s, "sch_export_plot_pdf");
+    let (bom, plot) = (5, 6);
+    jobset::select(&mut s, bom);
+    jobset::type_option(&mut s, "fields_ordered", "Reference, Value ,,Footprint");
+    assert_eq!(jobset::job_setting(&s, bom, "fields_ordered"), serde_json::json!(["Reference", "Value", "Footprint"]));
+    assert_eq!(jobset::option_shape(&s, "fields_ordered").map(|shape| shape.1), Some("list"));
+    jobset::select(&mut s, plot);
+    assert_eq!(jobset::option_shape(&s, "format").map(|shape| shape.1), Some("fixed"));
+}

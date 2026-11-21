@@ -9,10 +9,12 @@ use rune::{Cursor, El, ScrollSpec, TextEdit, col, el, icon, row, spacer, text, t
 use serde_json::{Number, Value};
 use rune_kit::glyphs;
 
+use super::jobset_options::{self, Kind, chosen_layers, kind_of, label, parse_list, shown, toggled_layers};
 use super::new::button;
 use super::{Pane, Prompt, jobs};
 use crate::shell::State;
 use crate::shell::chrome::face;
+use crate::shell::palette::form::chip;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub struct Editor {
@@ -29,27 +31,14 @@ pub struct Editor {
 struct OptionField {
     key: String,
     description: bool,
+    kind: Kind,
     value: Value,
     edit: TextEdit,
 }
 
-fn shown(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    }
-}
-
-fn label_of(key: &str) -> String {
-    let mut label = key.replace('_', " ");
-    if let Some(first) = label.get_mut(0..1) {
-        first.make_ascii_uppercase();
-    }
-    label
-}
-
 fn parse_like(original: &Value, text: &str) -> Result<Value, String> {
     match original {
+        Value::Array(_) => parse_list(original, text),
         Value::String(_) => Ok(Value::String(text.to_owned())),
         Value::Number(number) if number.is_f64() => text.trim().parse::<f64>().ok().and_then(Number::from_f64).map(Value::Number).ok_or_else(|| "A number is needed.".to_owned()),
         Value::Number(_) => text.trim().parse::<i64>().map(Value::from).map_err(|_| "A whole number is needed.".to_owned()),
@@ -168,9 +157,16 @@ pub(crate) fn select(s: &mut State, index: usize) {
             return;
         }
         let Some(entry) = editor.jobset.jobs.get(index) else { return };
-        let mut options = vec![OptionField { key: "description".to_owned(), description: true, value: Value::String(entry.description.clone()), edit: TextEdit::new(&entry.description) }];
+        let mut options = vec![OptionField { key: "description".to_owned(), description: true, kind: Kind::Text, value: Value::String(entry.description.clone()), edit: TextEdit::new(&entry.description) }];
         if let Value::Object(settings) = entry.job.to_settings() {
-            options.extend(settings.into_iter().filter(|(key, _)| key != "description").map(|(key, value)| OptionField { edit: TextEdit::new(&shown(&value)), key, description: false, value }));
+            options.extend(settings.into_iter().filter(|(key, _)| key != "description").map(|(key, value)| OptionField {
+                kind: kind_of(&entry.job, &entry.job_type, &key, &value),
+                edit: TextEdit::new(&shown(&value)),
+                key,
+                description: false,
+                value,
+            }));
+            options[1..].sort_by_key(|field| !matches!(field.kind, Kind::Layers(_)));
         }
         editor.selected = Some(index);
         editor.options = options;
@@ -179,30 +175,43 @@ pub(crate) fn select(s: &mut State, index: usize) {
 
 fn change(s: &mut State, k: usize, toggled: bool) {
     edit(s, |editor| {
-        let (Some(index), Some(field)) = (editor.selected, editor.options.get_mut(k)) else { return };
+        let Some(field) = editor.options.get(k) else { return };
         let value = if toggled { Ok(Value::Bool(!field.value.as_bool().unwrap_or(false))) } else { parse_like(&field.value, &field.edit.text) };
-        let value = match value {
-            Ok(value) => value,
-            Err(message) => {
-                editor.error = Some(format!("{}: {message}", label_of(&field.key)));
-                return;
-            }
-        };
-        field.value = value.clone();
-        if toggled {
-            field.edit = TextEdit::new(&shown(&value));
-        }
-        let Some(entry) = editor.jobset.jobs.get_mut(index) else { return };
-        if field.description {
-            entry.description = shown(&value);
-            return;
-        }
-        let Value::Object(mut settings) = entry.job.to_settings() else { return };
-        settings.insert(field.key.clone(), value);
-        if let Err(error) = entry.job.read_params(&Value::Object(settings)) {
-            editor.error = Some(error.to_string());
+        match value {
+            Ok(value) => commit(editor, k, value),
+            Err(message) => editor.error = Some(format!("{}: {message}", label(&field.key))),
         }
     });
+}
+
+fn pick(s: &mut State, k: usize, value: Value) {
+    edit(s, |editor| commit(editor, k, value));
+}
+
+fn toggle_layer(s: &mut State, k: usize, name: &str) {
+    edit(s, |editor| {
+        let Some(field) = editor.options.get(k) else { return };
+        let value = toggled_layers(&field.value, name);
+        commit(editor, k, value);
+    });
+}
+
+fn commit(editor: &mut Editor, k: usize, value: Value) {
+    let (Some(index), Some(field)) = (editor.selected, editor.options.get_mut(k)) else { return };
+    field.value = value.clone();
+    if !matches!(field.kind, Kind::Text | Kind::List) {
+        field.edit = TextEdit::new(&shown(&value));
+    }
+    let Some(entry) = editor.jobset.jobs.get_mut(index) else { return };
+    if field.description {
+        entry.description = shown(&value);
+        return;
+    }
+    let Value::Object(mut settings) = entry.job.to_settings() else { return };
+    settings.insert(field.key.clone(), value);
+    if let Err(error) = entry.job.read_params(&Value::Object(settings)) {
+        editor.error = Some(error.to_string());
+    }
 }
 
 #[cfg(test)]
@@ -212,6 +221,44 @@ pub(crate) fn type_option(s: &mut State, key: &str, value: &str) {
         editor.options[k].edit = TextEdit::new(value);
     }
     change(s, k, false);
+}
+
+#[cfg(test)]
+fn option_index(s: &State, key: &str) -> Option<usize> {
+    s.manager.editor.as_ref()?.options.iter().position(|field| field.key == key)
+}
+
+#[cfg(test)]
+pub(crate) fn option_shape(s: &State, key: &str) -> Option<(String, &'static str, Vec<String>)> {
+    let field = &s.manager.editor.as_ref()?.options[option_index(s, key)?];
+    let (kind, names) = match &field.kind {
+        Kind::Text => ("text", Vec::new()),
+        Kind::Toggle => ("toggle", Vec::new()),
+        Kind::Fixed => ("fixed", Vec::new()),
+        Kind::List => ("list", Vec::new()),
+        Kind::Choice(choices) => ("choice", choices.iter().map(|(_, name)| name.clone()).collect()),
+        Kind::Layers(names) => ("layers", names.clone()),
+    };
+    Some((label(key), kind, names))
+}
+
+#[cfg(test)]
+pub(crate) fn pick_option(s: &mut State, key: &str, value: Value) {
+    if let Some(k) = option_index(s, key) {
+        pick(s, k, value);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn toggle_option_layer(s: &mut State, key: &str, name: &str) {
+    if let Some(k) = option_index(s, key) {
+        toggle_layer(s, k, name);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn job_setting(s: &State, job: usize, key: &str) -> Value {
+    s.manager.editor.as_ref().expect("open").jobset.jobs[job].job.to_settings()[key].clone()
 }
 
 pub(crate) fn remove(s: &mut State, index: usize) {
@@ -260,10 +307,38 @@ fn icon_button(key: String, glyph: &'static rune::Icon, help: &str, enabled: boo
 }
 
 fn option_row(k: usize, field: &OptionField, c: &Colors) -> El {
-    let label = label_of(&field.key);
-    let input = match field.value.as_bool() {
-        Some(on) => button(&format!("jobset-option-{k}"), if on { "On" } else { "Off" }, on, c).on_press(move |s: &mut State| change(s, k, true)),
-        None => row().h(space::CONTROL).px(10.0).items_center().grow(1.0).shrink().min_w(0.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).child(
+    let label = label(&field.key);
+    let chips = |children: Vec<El>| row().role("radiogroup").label(label.clone()).flex_wrap().gap(6.0).grow(1.0).shrink().min_w(0.0).children(children);
+    let input = match &field.kind {
+        Kind::Toggle => {
+            let on = field.value.as_bool().unwrap_or(false);
+            button(&format!("jobset-option-{k}"), if on { "On" } else { "Off" }, on, c).on_press(move |s: &mut State| change(s, k, true))
+        }
+        Kind::Choice(choices) => chips(
+            choices
+                .iter()
+                .enumerate()
+                .map(|(at, (value, name))| {
+                    let pressed = value.clone();
+                    chip(format!("jobset-option-{k}-{at}"), name.clone(), *value == field.value, c).on_press(move |s: &mut State| pick(s, k, pressed.clone()))
+                })
+                .collect(),
+        ),
+        Kind::Layers(names) => {
+            let on = chosen_layers(&field.value);
+            chips(
+                names
+                    .iter()
+                    .map(|name| {
+                        let chosen = kelvin_engine::pcb::layer::PcbLayerId::name_to_layer(name).is_some_and(|layer| on.contains(&layer));
+                        let pressed = name.clone();
+                        chip(format!("jobset-option-{k}-{name}"), name.clone(), chosen, c).on_press(move |s: &mut State| toggle_layer(s, k, &pressed))
+                    })
+                    .collect(),
+            )
+        }
+        Kind::Fixed => text(jobset_options::choice_label(&field.value)).font(ty::LABEL).color(c.ink).grow(1.0),
+        Kind::Text | Kind::List => row().h(space::CONTROL).px(10.0).items_center().grow(1.0).shrink().min_w(0.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).child(
             text_input(&field.edit, ty::BODY)
                 .key(format!("jobset-option-{k}"))
                 .label(label.clone())
@@ -276,7 +351,7 @@ fn option_row(k: usize, field: &OptionField, c: &Colors) -> El {
                 .on_input_change(move |s: &mut State, _| change(s, k, false)),
         ),
     };
-    row().h(space::CONTROL + 4.0).gap(10.0).items_center().child(text(label).font(ty::LABEL).color(c.ink_muted).w(260.0).truncate()).child(input)
+    row().min_h(space::CONTROL + 4.0).py(2.0).gap(10.0).items_start().child(text(label).font(ty::LABEL).color(c.ink_muted).w(260.0).pt(6.0)).child(input)
 }
 
 fn job_row(i: usize, entry: &JobsetJob, last: bool, selected: bool, c: &Colors) -> El {

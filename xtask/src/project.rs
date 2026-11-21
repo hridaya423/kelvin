@@ -160,6 +160,7 @@ pub fn roundtrip() -> ExitCode {
     let mut tallies: BTreeMap<Kind, [usize; 4]> = BTreeMap::new();
     let mut older_reasons: BTreeMap<(Kind, String), usize> = BTreeMap::new();
     let mut problems = Vec::new();
+    let mut older_files = Vec::new();
     for (kind, path) in &files {
         let Ok(bytes) = fs::read(path) else {
             problems.push(format!("ERROR {}: unreadable", path.display()));
@@ -174,6 +175,7 @@ pub fn roundtrip() -> ExitCode {
             Outcome::Identical => tally[0] += 1,
             Outcome::OlderFormat(reason) => {
                 tally[1] += 1;
+                older_files.push(format!("OLDER {}: {reason}", path.display()));
                 *older_reasons.entry((*kind, reason)).or_default() += 1;
             }
             Outcome::Different(reason) => {
@@ -198,6 +200,9 @@ pub fn roundtrip() -> ExitCode {
     println!("{:<14} identical {:>4}  older-format {:>4}  different {:>4}  error {:>4}", "total", totals[0], totals[1], totals[2], totals[3]);
     for ((kind, reason), count) in &older_reasons {
         println!("older-format {} x{count}: {reason}", kind.label());
+    }
+    for file in older_files.iter().filter(|line| line.contains(".kicad_pro")) {
+        println!("{file}");
     }
     for problem in &problems {
         println!("{problem}");

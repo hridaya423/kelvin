@@ -1,4 +1,4 @@
-use super::image::{ImageSize, SizeUnit, format_output_size};
+use super::image::{ImageSize, SizeUnit, SourceImage, format_output_size, stated_density};
 use super::potrace::{Bitmap, Params, Sign, Tag, trace};
 use super::{OutputFormat, convert_bitmap};
 
@@ -267,4 +267,42 @@ fn the_output_size_follows_the_unit_and_the_dpi() {
     assert_eq!(format_output_size(size.output_size(), size.unit()), "150");
     size.set_unit(SizeUnit::Mm);
     assert_eq!(format_output_size(size.output_size(), size.unit()), "101.6");
+}
+
+fn jpeg_with_density(unit: u8, x: u16, y: u16) -> Vec<u8> {
+    let mut data = vec![0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10];
+    data.extend_from_slice(b"JFIF\0");
+    data.extend_from_slice(&[1, 1, unit]);
+    data.extend_from_slice(&x.to_be_bytes());
+    data.extend_from_slice(&y.to_be_bytes());
+    data.extend_from_slice(&[0, 0, 0xff, 0xd9]);
+    data
+}
+
+fn bmp_with_pixels_per_metre(x: i32, y: i32, header: i32) -> Vec<u8> {
+    let mut data = vec![0u8; 54];
+    data[..2].copy_from_slice(b"BM");
+    data[14..18].copy_from_slice(&header.to_le_bytes());
+    data[38..42].copy_from_slice(&x.to_le_bytes());
+    data[42..46].copy_from_slice(&y.to_le_bytes());
+    data
+}
+
+#[test]
+fn the_density_of_a_jpeg_or_bmp_file_follows_wximage_and_the_panel_of_kicad() {
+    assert_eq!(stated_density(&jpeg_with_density(1, 96, 96)), (96, 96));
+    assert_eq!(stated_density(&jpeg_with_density(2, 118, 118)), (300, 300));
+    assert_eq!(stated_density(&jpeg_with_density(0, 72, 72)), (72, 72));
+    assert_eq!(stated_density(&jpeg_with_density(0, 1, 1)), (300, 300), "a shape ratio is no density");
+    assert_eq!(stated_density(&bmp_with_pixels_per_metre(11811, 11811, 40)), (300, 300));
+    assert_eq!(stated_density(&bmp_with_pixels_per_metre(3780, 3780, 40)), (94, 94), "37 per centimetre, as wxBMPHandler divides");
+    assert_eq!(stated_density(&bmp_with_pixels_per_metre(0, 0, 40)), (300, 300));
+    assert_eq!(stated_density(&bmp_with_pixels_per_metre(11811, 11811, 12)), (300, 300), "the old core header has none");
+    assert_eq!(stated_density(b"GIF89a"), (300, 300));
+}
+
+#[test]
+fn the_grey_of_a_pixel_is_rounded_as_wxcolour_makegrey_rounds_it() {
+    let image = SourceImage::from_rgba(2, 1, 300, 300, vec![0, 0, 5, 255, 255, 255, 255, 255], false);
+    assert_eq!((image.greyscale_at(0, 0, false), image.greyscale_at(1, 0, false)), (1, 255));
 }

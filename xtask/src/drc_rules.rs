@@ -2,7 +2,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 use std::{env, fs};
 
@@ -86,8 +86,7 @@ fn oracle(fixture: &Fixture, oracle_dir: &Path, work: &Path) -> Result<Value, St
     if fs::read_to_string(&made_from).ok() != Some(inputs.clone()) || !report.exists() {
         let board = fixture.prepare(work);
         let produced = work.join("oracle-report.json");
-        let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set");
-        let mut command = Command::new(cli);
+        let mut command = crate::kicad_cli::command();
         command.args(drc_args(&produced, &board)).stdout(Stdio::null()).stderr(Stdio::null());
         let finished = super::run_with_timeout(&mut command, Duration::from_secs(900));
         if !finished || !produced.exists() {

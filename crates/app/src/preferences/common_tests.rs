@@ -1,0 +1,168 @@
+use rune::TextEdit;
+use serde_json::Value;
+
+use super::pages::{File, PAGES, Row};
+use crate::shell::State;
+
+const COMMON: usize = 0;
+
+fn label_of(row: &Row) -> Option<&'static str> {
+    match row {
+        Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Text(label, _) => Some(label),
+        Row::Number { label, .. } => Some(label),
+        _ => None,
+    }
+}
+
+fn opened() -> State {
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(COMMON);
+    s
+}
+
+fn row(label: &str) -> usize {
+    PAGES[COMMON].rows.iter().position(|row| label_of(row) == Some(label)).unwrap_or_else(|| panic!("the Common page has no row {label}"))
+}
+
+fn stored(s: &State, path: &str) -> i64 {
+    s.preferences.as_ref().unwrap().number_of(File::Common, path)
+}
+
+fn text(s: &State, path: &str) -> String {
+    s.preferences.as_ref().unwrap().json(File::Common, path).and_then(Value::as_str).unwrap_or_default().to_owned()
+}
+
+fn real(s: &State, path: &str) -> f64 {
+    s.preferences.as_ref().unwrap().json(File::Common, path).and_then(Value::as_f64).unwrap_or_default()
+}
+
+fn flips(s: &mut State, label: &str, path: &str, stored_when_box_on: bool) {
+    let index = row(label);
+    let (Row::Check(..) | Row::Inverted(..)) = &PAGES[COMMON].rows[index] else { panic!("{label} is a check box") };
+    let before = stored(s, path) != 0;
+    let box_before = s.preferences.as_ref().unwrap().flag(&PAGES[COMMON].rows[index], File::Common);
+    s.preferences_toggle(COMMON, index);
+    let box_after = s.preferences.as_ref().unwrap().flag(&PAGES[COMMON].rows[index], File::Common);
+    assert_ne!(box_before, box_after, "{label}: the box flips");
+    assert_eq!(stored(s, path) != 0, if stored_when_box_on { box_after } else { !box_after }, "{label}: the stored value follows the box");
+    assert_ne!(stored(s, path) != 0, before, "{label}: the setting changes");
+}
+
+fn typed(s: &mut State, label: &str, text: &str) {
+    let index = row(label);
+    s.preferences.as_mut().unwrap().edits[COMMON][index] = TextEdit::new(text);
+    s.preferences_edited(COMMON, index);
+}
+
+fn picked(s: &mut State, label: &str, value: i64) {
+    s.preferences_pick(COMMON, row(label), value);
+}
+
+#[test]
+fn the_rendering_engine_and_antialiasing_choices_write_the_graphics_settings() {
+    let mut s = opened();
+    assert_eq!(stored(&s, "graphics.canvas_type"), 1, "Accelerated Graphics is the default");
+    picked(&mut s, "Rendering engine", 2);
+    assert_eq!(stored(&s, "graphics.canvas_type"), 2, "Fallback Graphics");
+    for mode in 0..=2 {
+        picked(&mut s, "Antialiasing", mode);
+        assert_eq!(stored(&s, "graphics.antialiasing_mode"), mode);
+    }
+}
+
+#[test]
+fn the_helper_application_fields_write_the_editor_the_file_manager_and_the_pdf_viewer() {
+    let mut s = opened();
+    typed(&mut s, "Text editor", "C:/Tools/edit.exe");
+    typed(&mut s, "File manager", "C:/Tools/files.exe");
+    typed(&mut s, "Other", "C:/Tools/pdf.exe");
+    assert_eq!(text(&s, "system.text_editor"), "C:/Tools/edit.exe");
+    assert_eq!(text(&s, "system.file_explorer"), "C:/Tools/files.exe");
+    assert_eq!(text(&s, "system.pdf_viewer_name"), "C:/Tools/pdf.exe");
+    flips(&mut s, "System default PDF viewer", "system.use_system_pdf_viewer", true);
+}
+
+#[test]
+fn every_check_box_of_the_user_interface_group_writes_its_setting_and_the_cursor_box_is_inverted() {
+    let mut s = opened();
+    for (label, path) in [
+        ("Show icons in menus", "appearance.use_icons_in_menus"),
+        ("Show scrollbars in editors", "appearance.show_scrollbars"),
+        ("Focus follows mouse between schematic and PCB editors", "input.focus_follow_sch_pcb"),
+        ("Show popup indicator when toggling settings with hotkeys", "input.hotkey_feedback"),
+        ("Use alternating row colors in tables", "appearance.grid_striping"),
+    ] {
+        flips(&mut s, label, path, true);
+    }
+    flips(&mut s, "Disable custom cursors", "appearance.use_custom_cursors", false);
+}
+
+#[test]
+fn the_icon_theme_app_theme_and_toolbar_size_choices_write_their_values() {
+    let mut s = opened();
+    for theme in [0, 1, 2] {
+        picked(&mut s, "Icon theme", theme);
+        picked(&mut s, "App theme", theme);
+        assert_eq!((stored(&s, "appearance.icon_theme"), stored(&s, "appearance.app_theme")), (theme, theme));
+    }
+    for size in [16, 24, 32] {
+        picked(&mut s, "Toolbar icon size", size);
+        assert_eq!(stored(&s, "appearance.toolbar_icon_size"), size, "Small, Normal, Large");
+    }
+}
+
+#[test]
+fn the_canvas_scale_and_the_high_contrast_dimming_factor_are_typed_as_kicad_shows_them() {
+    let mut s = opened();
+    typed(&mut s, "Canvas scale", "1.5");
+    assert_eq!(real(&s, "appearance.zoom_correction_factor"), 1.5);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[COMMON][row("High-contrast mode dimming factor")].text, "80", "0.8 stored is 80 % shown, as %.0f of KiCad");
+    typed(&mut s, "High-contrast mode dimming factor", "65");
+    assert_eq!(real(&s, "appearance.hicontrast_dimming_factor"), 0.65, "the percentage is stored as a factor");
+    typed(&mut s, "High-contrast mode dimming factor", "x");
+    assert_eq!(s.preferences.as_ref().unwrap().invalid, vec![(COMMON, row("High-contrast mode dimming factor"))], "a word is refused and the dialog stays open");
+    s.preferences_ok();
+    assert!(s.preferences.is_some());
+}
+
+#[test]
+fn the_editing_group_writes_the_warp_and_the_inverted_first_hotkey_option() {
+    let mut s = opened();
+    assert_eq!(stored(&s, "input.immediate_actions"), 1, "KiCad starts with hotkeys that act at once, so the box is off");
+    assert!(!s.preferences.as_ref().unwrap().flag(&PAGES[COMMON].rows[row("First hotkey selects tool")], File::Common));
+    flips(&mut s, "First hotkey selects tool", "input.immediate_actions", false);
+    assert_eq!(stored(&s, "input.immediate_actions"), 0, "the box on means the first hotkey only selects the tool");
+    flips(&mut s, "Warp mouse to anchor of moved object", "input.warp_mouse_on_move", true);
+}
+
+#[test]
+fn the_session_group_writes_the_open_files_option_and_the_file_history_size() {
+    let mut s = opened();
+    flips(&mut s, "Remember open files for next project launch", "session.remember_open_files", true);
+    typed(&mut s, "File history size", "12");
+    assert_eq!(stored(&s, "system.file_history_size"), 12);
+    typed(&mut s, "File history size", "x");
+    assert_eq!(s.preferences.as_ref().unwrap().invalid.len(), 1);
+}
+
+#[test]
+fn the_project_backup_group_writes_the_switch_the_format_the_location_and_the_size_in_bytes() {
+    let mut s = opened();
+    flips(&mut s, "Automatically backup projects", "auto_backup.enabled", true);
+    picked(&mut s, "Format", 1);
+    picked(&mut s, "Location", 1);
+    typed(&mut s, "Maximum total backup size", "50");
+    assert_eq!((stored(&s, "auto_backup.format"), stored(&s, "auto_backup.location")), (1, 1), "Zip archive in the user data directory");
+    assert_eq!(stored(&s, "auto_backup.limit_total_size"), 50 * 1024 * 1024, "the field is in MB, the setting in bytes");
+}
+
+#[test]
+fn a_changed_value_marks_the_common_file_and_ok_closes_the_dialog() {
+    let mut s = opened();
+    assert!(!s.preferences.as_ref().unwrap().touched[File::Common as usize], "an untouched page leaves the file alone");
+    flips(&mut s, "Show scrollbars in editors", "appearance.show_scrollbars", true);
+    assert!(s.preferences.as_ref().unwrap().touched[File::Common as usize]);
+    s.preferences_ok();
+    assert!(s.preferences.is_none(), "OK closes the dialog");
+}

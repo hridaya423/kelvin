@@ -23,6 +23,13 @@ pub trait Param: Sized {
     const EXPECTED: &'static str;
     fn from_json(value: &Value) -> Option<Self>;
     fn to_json(&self) -> Value;
+    fn choices() -> Option<Vec<Value>> {
+        None
+    }
+}
+
+pub trait JobChoices {
+    fn option_choices(&self, key: &str) -> Option<Vec<Value>>;
 }
 
 pub fn read<T: Param>(settings: &Value, key: &str, default: T) -> Result<T, JobError> {
@@ -240,6 +247,9 @@ macro_rules! json_enum {
             fn to_json(&self) -> ::serde_json::Value {
                 self.json_value()
             }
+            fn choices() -> Option<Vec<::serde_json::Value>> {
+                Some($name::ALL.iter().map(|v| v.json_value()).filter(|value| !value.is_null()).collect())
+            }
         }
     };
 }
@@ -297,10 +307,24 @@ macro_rules! job_params {
                 Ok(())
             }
 
+            pub fn choices(key: &str) -> Option<Vec<::serde_json::Value>> {
+                $( if let Some(choices) = <$pty>::choices(key) { return Some(choices); } )*
+                match key {
+                    $( $key => <$ty as $crate::jobs::params::Param>::choices(), )*
+                    _ => None,
+                }
+            }
+
             pub fn write_params(&self, settings: &mut ::serde_json::Map<String, ::serde_json::Value>) {
                 $( { let _ = stringify!($dir); self.base.write_params(settings); } )?
                 $( self.$pfield.write_params(settings); )*
                 $( settings.insert($key.to_string(), $crate::jobs::params::Param::to_json(&self.$field)); )*
+            }
+        }
+
+        impl $crate::jobs::params::JobChoices for $name {
+            fn option_choices(&self, key: &str) -> Option<Vec<::serde_json::Value>> {
+                $name::choices(key)
             }
         }
     };

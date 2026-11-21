@@ -46,6 +46,8 @@ mod editing_options_tests;
 #[cfg(test)]
 mod stackup_tests;
 #[cfg(test)]
+mod tool_events_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -296,6 +298,7 @@ pub struct State {
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub image_converter: Option<Box<crate::image_converter::ImageConverter>>,
     pub image_converter_settings: crate::image_converter::Settings,
+    pub image_converter_history: Vec<String>,
     pub pcm: Option<Box<crate::pcm_dialog::Pcm>>,
     pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
     pub check_job: Option<Box<crate::check_job::CheckJob>>,
@@ -478,6 +481,7 @@ impl State {
             board_statistics: None,
             image_converter: None,
             image_converter_settings: crate::image_converter::Settings::default(),
+            image_converter_history: Vec::new(),
             pcm: None,
             remote_symbols: None,
             check_job: None,
@@ -1466,7 +1470,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    let inspected = s.commit_blurred(tx);
+    let inspected = s.commit_blurred(tx) | s.simulator_commit_blurred();
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);
     s.reveal_library_row(tx);
@@ -2665,6 +2669,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">layer");
     }),
     ("preferences", crate::preferences::scenes::open),
+    ("preferences-hotkey-options", crate::preferences::scenes::hotkey_options),
+    ("preferences-dimming", crate::preferences::scenes::dimming),
     ("preferences-mouse", crate::preferences::scenes::mouse),
     ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
     ("preferences-pcb", crate::preferences::scenes::pcb),

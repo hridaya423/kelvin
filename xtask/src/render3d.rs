@@ -233,8 +233,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
     let Some(filter) = filter else { return compare_each(command, &boards) };
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/render3d");
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
-    let cli = env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml");
-    let models_dir = Path::new(&cli).parent().and_then(Path::parent).map(|root| root.join("share/kicad/3dmodels")).unwrap_or_default();
+    let models_dir = crate::kicad_cli::install().join("share/kicad/3dmodels");
     let (mut pictures, mut largest, mut failed) = (0, 0.0f64, Vec::new());
     let (mut dropped, mut absent) = (0, 0);
     for relative in boards.iter().filter(|b| b.contains(filter)) {
@@ -242,7 +241,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
         let board = if fixture { fixtures.join(relative) } else { demos.join(relative) };
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);
-        let copy = if fixture { copy_fixture(&board, &work) } else { prepare(&board, &work, kind, &demos, &cli) };
+        let copy = if fixture { copy_fixture(&board, &work) } else { prepare(&board, &work, kind, &demos) };
         if dropping {
             let (board_dropped, board_absent) = library_models(&board, &models_dir);
             println!("{stem}: {board_dropped} library models dropped, {board_absent} of them without a STEP file in the install");
@@ -254,7 +253,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
             let expected_path = work.join(format!("kicad-{side}.png"));
             if !expected_path.exists() {
                 let started = Instant::now();
-                let mut command = Command::new(&cli);
+                let mut command = crate::kicad_cli::command();
                 command.args(["pcb", "render"]).args(&options).arg("-o").arg(&expected_path).arg(&copy);
                 let finished = super::run_with_timeout(command.stdout(Stdio::null()).stderr(Stdio::null()), TIMEOUT);
                 println!("{name}: kicad-cli {} in {:.1} s", if finished { "finished" } else { "timed out" }, started.elapsed().as_secs_f64());

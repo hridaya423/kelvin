@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::Instant;
 use std::{env, fs};
 
@@ -24,8 +24,7 @@ const LIBRARIES: [&str; 10] = [
 ];
 
 fn stock_root() -> PathBuf {
-    let cli = PathBuf::from(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
-    cli.parent().and_then(Path::parent).expect("kicad-cli sits in KiCad's bin directory").join("share/kicad/footprints")
+    crate::kicad_cli::install().join("share/kicad/footprints")
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -150,7 +149,7 @@ fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally) -> Result<
     let saved = library.join(format!("{name}.kicad_mod"));
     let ours = read(&saved)?;
     let out = dir.join("kicad.pretty");
-    let mut command = Command::new(env::var("KICAD_CLI").expect("KICAD_CLI is set in .cargo/config.toml"));
+    let mut command = crate::kicad_cli::command();
     command.args(["fp", "upgrade", "--force", "-o"]).arg(&out).arg(&library);
     run_with_timeout(command).map_err(|e| format!("kicad-cli fp upgrade: {e}"))?;
     let theirs = read(&out.join(format!("{name}.kicad_mod")))?;

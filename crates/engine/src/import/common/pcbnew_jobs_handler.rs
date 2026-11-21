@@ -161,6 +161,12 @@ pub struct LibraryPlugin {
 
 pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
     LibraryPlugin {
+        name: "Legacy",
+        can_read_library: |path| path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("mod")),
+        footprint_enumerate: |path, _| kicad_legacy::library::footprint_enumerate(path).map_err(|error| error.0),
+        footprint_load: |path, name, _| kicad_legacy::library::footprint_load(path, name).map_err(|error| error.0),
+    },
+    LibraryPlugin {
         name: "Altium Designer",
         can_read_library: altium::designer::can_read_library,
         footprint_enumerate: |path, _| altium::designer::footprint_enumerate(path).map_err(|error| error.0),

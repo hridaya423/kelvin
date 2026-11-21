@@ -55,6 +55,8 @@ mod clipboard_tests;
 #[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
+mod footprint_clipboard_tests;
+#[cfg(test)]
 mod footprint_draw_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;

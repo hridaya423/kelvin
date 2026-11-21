@@ -447,3 +447,55 @@ fn graphics_drawn_with_a_document_go_into_the_footprint_and_undo_removes_them() 
     assert_eq!(drawings(&engine), before);
 }
 
+
+#[test]
+fn a_copy_of_footprint_items_pastes_into_the_open_footprint_with_new_ids_and_one_undo_step() {
+    let (mut engine, _) = project("clipboard");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "board.add_line", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [0, -2_000_000], "end": [1_000_000, -2_000_000] }));
+    let line = footprint(&engine, "Test:R").drawings.last().unwrap().uuid();
+    let copied = engine.query("clipboard.copy", &json!({ "ids": [PAD_1, REFERENCE, line.to_string()], "reference": [-1_000_000, 0] })).unwrap();
+    let text = copied["text"].as_str().unwrap().to_string();
+    assert!(text.starts_with("(footprint \"clipboard:"), "{text}");
+    let clip = crate::pcb::parse_footprint(&text).unwrap();
+    assert_eq!(clip.pads.len(), 1, "only the selected pad is copied");
+    assert_eq!(clip.pads[0].pos, V2::new(0, 0), "the pad is moved by the reference point");
+    assert_eq!(clip.drawings.len(), 1);
+    assert!(clip.fields.iter().all(|field| field.text.base.text.is_empty() && field.text.base.pos == V2::new(0, 0)), "the mandatory fields are the new footprint's own");
+    let pads = |engine: &Engine| footprint(engine, "Test:R").pads.len();
+    let drawings = |engine: &Engine| footprint(engine, "Test:R").drawings.len();
+    let (pads_before, drawings_before) = (pads(&engine), drawings(&engine));
+    let fields_before = footprint(&engine, "Test:R").fields.len();
+    apply(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": text, "at": [5_000_000, 0] }));
+    assert_eq!((pads(&engine), drawings(&engine)), (pads_before + 1, drawings_before + 1));
+    let pasted = footprint(&engine, "Test:R").pads.last().unwrap().clone();
+    assert_eq!((pasted.number.as_str(), pasted.pos, pasted.net), ("1", V2::new(5_000_000, 0), 0));
+    assert!(pasted.uuid.to_string() != PAD_1, "the pasted pad has a new id");
+    assert_eq!(footprint(&engine, "Test:R").fields.len(), fields_before, "the mandatory fields of the clipboard are not added");
+    engine.undo().unwrap();
+    assert_eq!((pads(&engine), drawings(&engine)), (pads_before, drawings_before));
+}
+
+#[test]
+fn text_that_is_no_footprint_pastes_into_the_editor_as_a_text_item_on_the_chosen_layer() {
+    let (mut engine, _) = project("clipboard-text");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let before = footprint(&engine, "Test:R").drawings.len();
+    apply(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": "hello", "layer": "F.SilkS" }));
+    assert_eq!(footprint(&engine, "Test:R").drawings.len(), before + 1);
+    let message = refused(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": "hello", "layer": "Nope.Cu" }));
+    assert!(message.contains("not a layer"), "{message}");
+}
+
+#[test]
+fn a_rotated_clipboard_footprint_turns_its_graphics_about_themselves_as_the_editor_paste_does() {
+    let (mut engine, _) = project("clipboard-rotated");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let text = "(footprint \"X\" (layer \"F.Cu\") (at 0 0 90)         (fp_line (start 1 0) (end 2 0) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"eeeeeeee-0000-4000-8000-000000000001\")))";
+    let before = footprint(&engine, "Test:R").drawings.len();
+    apply(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": text }));
+    let drawings = &footprint(&engine, "Test:R").drawings;
+    assert_eq!(drawings.len(), before + 1);
+    let crate::pcb::item::Drawing::Shape(line) = drawings.last().unwrap() else { panic!("a line") };
+    assert_eq!((line.base.start, line.base.end), (V2::new(1_000_000, 0), V2::new(2_000_000, 0)));
+}

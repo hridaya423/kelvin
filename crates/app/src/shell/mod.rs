@@ -1024,6 +1024,7 @@ impl State {
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleNetNavigator => net_navigator::toggle(self),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
+            Action::SchHighlightNets => tools::start_highlight_nets(self),
             Action::SchClearHighlight => sch_highlight::clear(self),
             Action::FindNetInNavigator => net_navigator::find_net(self),
             Action::NextNetItem => net_navigator::step(self, true),

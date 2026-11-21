@@ -102,7 +102,7 @@ impl Sheets {
         if self.entered.is_some_and(|group| !self.groups.is_group(group)) {
             self.entered = None;
         }
-        let boxes: HashMap<Kiid, Box2I> = group_boxes(design, DocId::Screen(schematic.hierarchy[self.current].screen)).into_iter().collect();
+        let boxes: HashMap<Kiid, Box2I> = group_boxes(design, self.current).into_iter().collect();
         self.groups.boxes = boxes.iter().map(|(&id, b)| (id, (b.origin(), b.end()))).collect();
         let built = self.scene_with(schematic, colors, cfg, boxes);
         self.owner = built.items.iter().enumerate().flat_map(|(k, item)| item.handles.iter().map(move |h| (h.0, k))).collect();

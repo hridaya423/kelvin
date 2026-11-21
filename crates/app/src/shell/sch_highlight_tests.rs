@@ -56,3 +56,36 @@ fn the_clear_action_and_a_miss_remove_the_highlight_and_escape_does_too() {
     assert_eq!(highlighted(&s).0, "", "Escape clears the highlight when the setting is on");
     clear(&mut s);
 }
+
+fn first_item_at(s: &State, net: &str) -> Option<[i64; 2]> {
+    let current = s.sheets.as_ref()?.current;
+    let reply = s.engine.as_ref()?.query("schematic.net_navigator", &serde_json::json!({ "net": net })).ok()?;
+    reply["nets"][0]["sheets"].as_array()?.iter().flat_map(|node| node["items"].as_array().into_iter().flatten()).find(|item| item["sheet"].as_u64() == Some(current as u64)).map(|item| [item["at"][0].as_i64().unwrap(), item["at"][1].as_i64().unwrap()])
+}
+
+#[test]
+fn the_highlight_tool_stays_active_after_a_click_and_each_click_picks_the_connection_under_it_until_escape() {
+    let Some(mut s) = opened() else { return };
+    s.run(Action::SchHighlightNets);
+    assert!(super::tools::highlighting_nets(&s));
+    assert!(super::tools::status(&s).is_some_and(|hint| hint.contains("highlight its net")));
+    s.canvases[super::SHEET].set_viewport([800.0, 600.0]);
+    let at = first_item_at(&s, "/PC-DATA-OUT").expect("the net has an item on the current sheet");
+    s.canvases[super::SHEET].jump_to(([at[0] as f64 * 100.0, at[1] as f64 * 100.0], 1e-5));
+    super::sch_highlight::highlight_net_at(&mut s, [400.0, 300.0]);
+    assert_eq!(highlighted(&s).0, "/PC-DATA-OUT");
+    assert!(super::tools::highlighting_nets(&s), "the picker stays for the next click");
+    s.canvases[super::SHEET].jump_to(([-9.0e9, -9.0e9], 1e-5));
+    super::sch_highlight::highlight_net_at(&mut s, [400.0, 300.0]);
+    assert_eq!(highlighted(&s).0, "", "a click on nothing clears the highlight");
+    super::tools::cancel(&mut s);
+    assert!(!super::tools::highlighting_nets(&s), "Escape ends the picker");
+}
+
+#[test]
+fn the_highlight_tool_starts_only_in_the_schematic_editor() {
+    let mut s = State::blank();
+    s.ui.view = View::Board;
+    s.run(Action::SchHighlightNets);
+    assert!(!super::tools::highlighting_nets(&s));
+}

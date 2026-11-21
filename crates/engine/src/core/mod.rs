@@ -129,6 +129,8 @@ pub mod sch_draw;
 mod sch_import_graphics;
 pub mod sch_place;
 pub mod sch_edit;
+#[cfg(test)]
+mod sch_group_boxes_tests;
 pub mod sch_fields;
 pub mod sch_fields_table;
 #[cfg(test)]

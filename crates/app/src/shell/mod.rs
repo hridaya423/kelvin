@@ -2626,6 +2626,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">layer");
     }),
     ("preferences", crate::preferences::scenes::open),
+    ("preferences-hotkey-options", crate::preferences::scenes::hotkey_options),
+    ("preferences-dimming", crate::preferences::scenes::dimming),
     ("preferences-mouse", crate::preferences::scenes::mouse),
     ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
     ("preferences-pcb", crate::preferences::scenes::pcb),

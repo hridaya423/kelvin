@@ -13,6 +13,15 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 15:20 Common settings closed (third row of the closing order)
+
+- Two defects found by reading `panel_common_settings.cpp` against the page: `First hotkey selects tool` wrote the setting straight (KiCad stores `immediate_actions = !m_NonImmediateActions`; the box was on at the default), and the dimming factor showed 0.8 where KiCad shows and types 80 % (`dimmingPercent`). Both fixed in `preferences/pages.rs`; judged `s82-preferences-hotkey-options.png` (box off by default) and `s82-preferences-dimming.png` (80 %).
+- Tests: `preferences/common_tests.rs`, nine, one per group of the page and one for OK (names in the row note). They fail on the two defects above.
+- Remainder items 1, 2, 4 are not functions of the page in KiCad 10.0.8: the canvas scale spin buttons need the advanced setting `AllowManualCanvasScale` (default false, line 83), the font icon scaling is hidden on every platform (line 125, not only GTK), and the colour theme is not on the page. Item 3 (effect of each setting on the open session) is `CommonSettingsChanged` consumer work, not the panel: new row `Common settings: effect on the open session` (M, partial, nine [S] items, two settings not applicable with reasons) directly below.
+- Removed a duplicate `self.ui.pcbnew = ...` block in `preferences_ok` that the merge of round 69 left.
+- Row `Common settings`: nothing open; `partial` + READY FOR CONFIRMATION (rule 14). Left the list `Rows that cannot close`.
+- Gates: engine untouched since the 14:20 run (`cargo te` 2,058 passed, `cargo ti` ok); `cargo to` ok (kelvin-app 421 passed); `cargo xtask comments` 0 forbidden; `cargo xtask parity 2026-11-21` ran (Dialogs and panels 265 rows). Next in the closing order: `Board painter` (XL), then `Eeschema editing options`, `Settings manager`, `Grid helper and snapping`.
+
 ### 2026-11-21 14:45 Speed items split from their parents (rule 28 g; ledger text only)
 
 - `Select item(s)` (04-actions-common.md): item 5 (click frame, 12.7 to 27.7 ms against 8.33 ms) is now the row `Select item(s): click frame time` (L) directly below.
@@ -691,7 +700,6 @@ One line each: row, cause, proposed closing criterion. I do not close these rows
 
 - `Rendering abstraction` (XL): item 5, the present mode `AutoVsync`, is a Rune change outside this repository (a function of the window, not a speed item). Criterion: Rune offers a present-mode setting and Kelvin sets it; or the orchestrator waives the item.
 - `Application settings JSON` (L): the input corpus lacks legacy settings files (item 1, migrations). Criterion: the corpus gets one legacy file per settings class and version, written by an older `kicad-cli`, or the orchestrator waives item 1.
-- `Common settings` (L): item 4, icon scaling for fonts, is GTK only: no effect on Windows and macOS. Criterion: the row closes with that item marked not applicable on this platform.
 - `Tool framework` (XL): item 1 needs user key bindings in the shell (the Hotkeys page of the preferences); item 2 needs key-up state and a repeat flag in Rune's `KeyEvent` (Rune is outside this repository). Criterion: the Hotkeys page row is done and wires the user bindings into `Keymap`, and Rune carries the key-up state; or the orchestrator waives the two wires and closes the row on the ported functions and their tests.
 
 Speed rows, with the user (rule 28 j: the GPU of the target): `Select item(s): click frame time`, `Rendering: GPU culling for the UHD 770`, `Rendering: level of detail for the whole-board view`, `Board painter: scene build time`. Split from their parents on 2026-11-21; the parents close on function. No work on them until the answer.

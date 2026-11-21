@@ -120,7 +120,7 @@ pub(super) struct SelectionFilter {
 }
 
 impl SelectionFilter {
-    const ALL: SelectionFilter = SelectionFilter {
+    pub(super) const ALL: SelectionFilter = SelectionFilter {
         locked_items: true,
         footprints: true,
         text: true,
@@ -207,6 +207,10 @@ pub(super) struct Scope<'a> {
 
 impl<'a> Scope<'a> {
     pub fn new(engine: &'a Engine, args: &Args, entered: Option<Kiid>) -> Result<Scope<'a>, CommandError> {
+        Scope::with_filter(engine, SelectionFilter::from_args(args)?, entered)
+    }
+
+    pub(super) fn with_filter(engine: &'a Engine, filter: SelectionFilter, entered: Option<Kiid>) -> Result<Scope<'a>, CommandError> {
         let design = engine.design();
         let connectivity = design.connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
         let board = design.pcb();
@@ -232,7 +236,6 @@ impl<'a> Scope<'a> {
             return Err(CommandError::argument("entered_group", format!("{id} is not a group of the board")));
         }
         let generators = board.generators.iter().map(|generator| generator.uuid).collect();
-        let filter = SelectionFilter::from_args(args)?;
         Ok(Scope { board, connectivity, items, parents, locked_groups, generators, filter, entered })
     }
 

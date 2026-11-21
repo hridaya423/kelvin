@@ -689,6 +689,8 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,
+        Some(Active::Route(r)) if r.looping() && r.from_end() => Action::RouteSelectedFromEnd,
+        Some(Active::Route(r)) if r.looping() => Action::RouteSelected,
         Some(Active::Route(r)) if r.diff_pair() => Action::RouteDiffPair,
         Some(Active::Route(_)) => Action::RouteSingleTrack,
         Some(Active::Draw(_) | Active::Meander(_) | Active::Pad(_)) => return None,

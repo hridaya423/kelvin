@@ -273,7 +273,7 @@ fn scene_pairs(s: &State, across: bool) -> Vec<(V2, V2)> {
 fn scene_pair(s: &mut State, layer: &str, mode: &str) {
     let Some(start) = super::pair_fixture::add_pads(s) else { return };
     if step(s, "route.start", json!({ "at": [start.x, start.y], "layer": layer, "mode": mode, "diff_pair": true })) {
-        step(s, "route.move", json!({ "at": [start.x + 14_000_000, start.y] }));
+        step(s, "route.move", json!({ "at": [start.x + 14_000_000, start.y + 400_000] }));
     }
 }
 

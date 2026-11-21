@@ -68,7 +68,7 @@ fn units(args: &Args) -> EdaUnits {
 pub(in crate::core) const LIB_SYMBOL_PIN_TABLE_TEXT: QueryDef = QueryDef {
     name: "lib_symbol.pin_table_text",
     title: "Export rows of the pin table",
-    description: "The CSV text that the pin table's Export writes for the given rows, as the dialog holds them before OK: each                   row has the keys of the pins that lib_symbol.pin_table returns (number, name, type, shape, orientation,                   number_size, name_size, length, at in nanometres, visible, unit, body_style), and the symbol gives the                   names of units and body styles.",
+    description: "The CSV text that the pin table's Export writes for the given rows, as the dialog holds them before OK: each row has the keys of the pins that lib_symbol.pin_table returns (number, name, type, shape, orientation, number_size, name_size, length, at in nanometres, visible, unit, body_style), and the symbol gives the names of units and body styles.",
     args: &[LIBRARY, SYMBOL, UNITS, ArgDef::new("rows", ArgKind::Json, "The pins to export, in the order of the file.").required()],
     run: lib_symbol_pin_table_text,
 };
@@ -76,7 +76,7 @@ pub(in crate::core) const LIB_SYMBOL_PIN_TABLE_TEXT: QueryDef = QueryDef {
 pub(in crate::core) const LIB_PIN_PARSE_TABLE: QueryDef = QueryDef {
     name: "lib_pin.parse_table",
     title: "Read rows for the pin table",
-    description: "Reads a CSV or TSV text, or a file, as the pin table's Import does and returns the new pins as rows with the                   keys of lib_symbol.pin_table, without an id and in nanometres, and the messages of KiCad's reader (unknown                   columns, a visibility that is no boolean). The symbol is not changed: the dialog holds the rows until OK.",
+    description: "Reads a CSV or TSV text, or a file, as the pin table's Import does and returns the new pins as rows with the keys of lib_symbol.pin_table, without an id and in nanometres, and the messages of KiCad's reader (unknown columns, a visibility that is no boolean). The symbol is not changed: the dialog holds the rows until OK.",
     args: &[
         LIBRARY,
         SYMBOL,

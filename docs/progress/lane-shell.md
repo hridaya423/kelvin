@@ -6,6 +6,11 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 20:05 `State` margin (relay task of 17:32)
+
+- After the merge of `dev` (round 75, `b7984f0d`) `size_of::<State>()` was 28,608 bytes, 256 under the limit of 28,864. Largest inline fields: `engine` 5,520 (`Option<Engine>`), `ui.inspect` 3,456, `ui.layer_picker` 3,032 (`Option<Picker>`), `gerbview` 2,112, `tools` 2,000, `manager` 1,568, `palette` 1,520, `ds` 1,480, `pcb` 1,360, `symbol_editor` 1,312.
+- `ui.layer_picker` is `Option<Box<Picker>>` now (five places that set it, one `as_deref_mut`). `State` is 25,584 bytes: 3,280 under the limit, above the 2,048 asked. The limit is unchanged. Next candidates if a round needs more: `ui.inspect` (3,456), `engine` (5,520), `gerbview` (2,112).
+
 ### 2026-11-21 19:10 Eeschema editing options: effect on the schematic tools, items 3 and 8 (form level)
 
 - Item 3: the form of `item.repeat` starts from `drawing.default_repeat_offset_x` and `_y` (mils to nm) and `drawing.repeat_label_increment` (`apply_editing_options` in `shell/palette/form.rs`). Test `the_repeat_form_starts_from_the_offsets_and_the_label_step_of_the_schematic_editing_options`. Open: the key Insert (Repeat Last Item) has no action in the shell.

@@ -10,6 +10,7 @@ pub(crate) const KIND_EDGE: u32 = 2;
 pub(crate) const KIND_ARC: u32 = 3;
 pub(crate) const KIND_DISC: u32 = 4;
 pub(crate) const KIND_RECT: u32 = 5;
+pub(crate) const KIND_CROSS: u32 = 6;
 pub(crate) const CORNERS_SHIFT: u32 = 8;
 pub(crate) const AXIS_ALIGNED: u32 = 1 << 12;
 pub(crate) const ARC_WIDE: u32 = 1 << 13;
@@ -39,6 +40,7 @@ pub(crate) struct GpuTri {
 pub(crate) fn encode(shape: &Shape, id: u32, prims: &mut Vec<GpuPrim>, tris: &mut Vec<GpuTri>) {
     match *shape {
         Shape::Segment { a, b, width } => prims.push(segment(a, b, width, id)),
+        Shape::Cross { center } => prims.push(GpuPrim { p0: [center.x, center.y], kind: KIND_CROSS, shape: id, ..GpuPrim::default() }),
         Shape::Hairline { a, b } => prims.push(segment(a, b, 0, id)),
         Shape::Arc { center, radius, start, end, width } => prims.push(arc(center, radius, start, end, width, id)),
         Shape::HairlineArc { center, radius, start, end } => prims.push(arc(center, radius, start, end, 0, id)),

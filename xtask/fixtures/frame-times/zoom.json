@@ -1,0 +1,9 @@
+[
+  {"t": 0.6, "type": "wheel", "x": 700, "y": 420, "dx": 0, "dy": 60, "precise": false},
+  {"t": 0.7, "type": "wheel", "x": 700, "y": 420, "dx": 0, "dy": 60, "precise": false},
+  {"t": 0.8, "type": "wheel", "x": 700, "y": 420, "dx": 0, "dy": 60, "precise": false},
+  {"t": 1.8, "type": "wheel", "x": 700, "y": 420, "dx": 0, "dy": -60, "precise": false},
+  {"t": 1.9, "type": "wheel", "x": 700, "y": 420, "dx": 0, "dy": -60, "precise": false},
+  {"t": 2.0, "type": "wheel", "x": 700, "y": 420, "dx": 0, "dy": -60, "precise": false},
+  {"t": 3.0, "type": "move", "x": 720, "y": 450}
+]

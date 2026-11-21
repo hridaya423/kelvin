@@ -70,7 +70,6 @@ pub struct Paint {
     pub class: ItemClass,
     pub inactive: bool,
     pub opaque: bool,
-    pub faint: bool,
 }
 
 pub struct RenderSettings {
@@ -203,9 +202,6 @@ impl RenderSettings {
         };
         if paint.opaque && color.a > 0.0 {
             color.a = 1.0;
-        }
-        if paint.faint {
-            color.a *= self.faint_text_alpha;
         }
         color
     }

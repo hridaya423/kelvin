@@ -33,6 +33,7 @@ pub struct Renderer {
     composite_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     view: wgpu::Buffer,
     emphasis: Grown,
+    lods: Grown,
     shared: Option<wgpu::BindGroup>,
     layers: Vec<LayerBuffers>,
     tones: Grown,
@@ -106,7 +107,7 @@ impl Renderer {
         let storage = |binding| layout_entry(binding, buffer_type(wgpu::BufferBindingType::Storage { read_only: true }, false));
         let shared_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kelvin shared"),
-            entries: &[layout_entry(0, buffer_type(wgpu::BufferBindingType::Uniform, false)), storage(1)],
+            entries: &[layout_entry(0, buffer_type(wgpu::BufferBindingType::Uniform, false)), storage(1), storage(2)],
         });
         let layer_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kelvin layer"),
@@ -209,6 +210,7 @@ impl Renderer {
         });
         Renderer {
             emphasis: Grown::new(device, "kelvin emphasis", 4096),
+            lods: Grown::new(device, "kelvin lods", 4096),
             tones: Grown::new(device, "kelvin tones", 64 * std::mem::size_of::<Tone>() as u64),
             shared_layout,
             layer_layout,
@@ -239,6 +241,10 @@ impl Renderer {
         if self.emphasis.write(device, queue, &scene.emphasis.items, Some(dirty)) {
             self.shared = None;
         }
+        let dirty = scene.lods.take_dirty();
+        if self.lods.write(device, queue, &scene.lods.items, Some(dirty)) {
+            self.shared = None;
+        }
         for (i, layer) in scene.layers.iter_mut().enumerate() {
             let prims = layer.prims.take_dirty();
             let tris = layer.tris.take_dirty();
@@ -249,6 +255,9 @@ impl Renderer {
 
     pub(crate) fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
         if self.emphasis.write(device, queue, &scene.emphasis.items, None) {
+            self.shared = None;
+        }
+        if self.lods.write(device, queue, &scene.lods.items, None) {
             self.shared = None;
         }
         for (i, layer) in scene.layers.iter().enumerate() {
@@ -338,7 +347,7 @@ impl Renderer {
         size: (u32, u32),
     ) {
         let size = (size.0.max(1), size.1.max(1));
-        queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&camera.view(size, scene.dim_normal)));
+        queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&camera.view(size, scene)));
         let visible: Vec<usize> = scene
             .draw_order()
             .into_iter()
@@ -390,6 +399,7 @@ impl Renderer {
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: self.view.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: self.emphasis.buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: self.lods.buffer.as_entire_binding() },
                 ],
             }));
         }

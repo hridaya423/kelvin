@@ -627,9 +627,9 @@ impl State {
         if self.ui.view != View::Board {
             return false;
         }
-        let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
+        let Some(pcb) = self.pcb.as_mut() else { return false };
         let canvas = &mut self.canvases[BOARD];
-        pcb.set_zoom(&mut canvas.scene, board, canvas.points_per_nm)
+        pcb.set_zoom(&mut canvas.scene, canvas.points_per_nm)
     }
 
     pub fn board_drawn(&self) -> bool {

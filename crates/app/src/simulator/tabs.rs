@@ -13,13 +13,14 @@ pub struct Tab {
     pub command: String,
     pub chosen: Vec<String>,
     pub tuners: Vec<Tuner>,
+    pub measurements: Vec<String>,
     pub run: Option<Run>,
     pub cursors: [Option<f64>; 2],
 }
 
 impl Tab {
     pub fn new(command: &str) -> Tab {
-        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), run: None, cursors: [None; 2] }
+        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), run: None, cursors: [None; 2] }
     }
 }
 
@@ -41,7 +42,7 @@ pub fn label(command: &str, run: Option<&Run>, number: usize) -> String {
 impl State {
     fn simulator_park(&mut self) {
         let simulator = sim(self);
-        let current = Tab { command: simulator.command.text.clone(), chosen: std::mem::take(&mut simulator.chosen), tuners: std::mem::take(&mut simulator.tuners), run: simulator.run.take(), cursors: std::mem::take(&mut simulator.cursors) };
+        let current = Tab { command: simulator.command.text.clone(), chosen: std::mem::take(&mut simulator.chosen), tuners: std::mem::take(&mut simulator.tuners), measurements: std::mem::take(&mut simulator.measurements), run: simulator.run.take(), cursors: std::mem::take(&mut simulator.cursors) };
         let at = simulator.active;
         simulator.tabs[at] = current;
     }
@@ -52,7 +53,7 @@ impl State {
         let tab = std::mem::replace(&mut simulator.tabs[at], Tab::new(""));
         simulator.cursors = tab.cursors;
         simulator.command = TextEdit::new(&tab.command);
-        (simulator.chosen, simulator.tuners, simulator.run) = (tab.chosen, tab.tuners, tab.run);
+        (simulator.chosen, simulator.tuners, simulator.measurements, simulator.run) = (tab.chosen, tab.tuners, tab.measurements, tab.run);
         simulator.error = None;
         simulator.stopped = false;
     }
@@ -108,19 +109,20 @@ impl State {
     pub fn simulator_save_workbook(&mut self) {
         let Some(file) = self.workbook_file() else { return };
         let simulator = sim(self);
+        let user_signals = simulator.user_signals.clone();
         let tabs: Vec<Value> = (0..simulator.tabs.len())
             .map(|at| {
-                let (command, chosen, run, cursors) = if at == simulator.active {
-                    (&simulator.command.text, &simulator.chosen, simulator.run.as_ref(), simulator.cursors)
+                let (command, chosen, run, cursors, measurements) = if at == simulator.active {
+                    (&simulator.command.text, &simulator.chosen, simulator.run.as_ref(), simulator.cursors, &simulator.measurements)
                 } else {
                     let tab = &simulator.tabs[at];
-                    (&tab.command, &tab.chosen, tab.run.as_ref(), tab.cursors)
+                    (&tab.command, &tab.chosen, tab.run.as_ref(), tab.cursors, &tab.measurements)
                 };
-                json!({ "command": run.map_or(command.as_str(), |run| run.command.as_str()), "signals": chosen, "cursors": cursors })
+                json!({ "command": run.map_or(command.as_str(), |run| run.command.as_str()), "signals": chosen, "cursors": cursors, "measurements": measurements })
             })
             .filter(|tab| !tab["command"].as_str().unwrap_or_default().is_empty())
             .collect();
-        let saved = self.engine.as_ref().ok_or("No project is open.".to_owned()).and_then(|engine| engine.query("sim.workbook_text", &json!({ "tabs": tabs })).map_err(|error| error.to_string())).and_then(|reply| {
+        let saved = self.engine.as_ref().ok_or("No project is open.".to_owned()).and_then(|engine| engine.query("sim.workbook_text", &json!({ "tabs": tabs, "user_signals": user_signals })).map_err(|error| error.to_string())).and_then(|reply| {
             std::fs::write(&file, reply["workbook"].as_str().unwrap_or_default()).map_err(|error| format!("{}: {error}", file.display()))
         });
         match saved {
@@ -149,6 +151,7 @@ impl State {
                 let mut opened = Tab::new(tab["command"].as_str().unwrap_or_default());
                 opened.chosen = tab["traces"].as_array().into_iter().flatten().filter_map(|trace| trace["signal"].as_str().map(str::to_owned)).collect();
                 opened.cursors = [0, 1].map(|at| tab["saved_cursors"][at].as_f64());
+                opened.measurements = tab["measurements"].as_array().into_iter().flatten().filter_map(|measurement| measurement["expr"].as_str().map(str::to_owned)).collect();
                 opened
             })
             .collect();
@@ -157,6 +160,7 @@ impl State {
         }
         self.simulator_settle();
         let simulator = sim(self);
+        simulator.user_signals = reply["user_defined_signals"].as_array().into_iter().flatten().filter_map(|signal| signal.as_str().map(str::to_owned)).collect();
         simulator.tabs = tabs;
         self.simulator_unpark(0);
         self.simulator_run();

@@ -55,7 +55,7 @@ fn line(links: &LibLinks, c: &Colors, index: usize) -> El {
                 .key(format!("links-candidate-{index}-{at}"))
         }))
     });
-    let new = col().grow(1.0).min_w(0.0).px(4.0).py(6.0).gap(4.0).child(input.grow(1.0).min_w(0.0)).children(chips);
+    let new = col().grow(1.0).min_w(0.0).px(4.0).py(6.0).gap(4.0).child(row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).child(input.grow(1.0).min_w(0.0))).children(chips);
     row().key(format!("links-row-{index}")).px(12.0).items_start().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(refs).child(current).child(new)
 }
 

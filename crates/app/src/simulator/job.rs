@@ -78,6 +78,8 @@ impl State {
             timeout: TIMEOUT,
             signals: simulator.chosen.clone(),
             tuners: simulator.tuners.iter().map(|tuner| (tuner.reference.clone(), tuner.value)).collect(),
+            measurements: simulator.measurements.clone(),
+            user_signals: simulator.user_signals.clone(),
             ngspice: Some(simulator.path.clone()),
             cancel: CancelFlag(Some(cancel.clone())),
         };

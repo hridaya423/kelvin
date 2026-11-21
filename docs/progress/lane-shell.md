@@ -11,7 +11,7 @@ Newest first (rule 17).
 - Merged `dev` b78dff9c (three conflicts: `DIALOGS` now has 29 entries with Table Properties and Footprint Associations; the `Form` constructor and `form_export.rs` keep `table`, `creating`, the boxed `Export` and `rows`/`picker`). `text_field` runs `open_picker(s, index)` before `changed(s, name)`: `open_picker` only sets `Form.picker` to the field index, and `changed` reads the field text, so the order is safe.
 - `State` was 32,400 bytes after the merge. Field sizes (scratch test, not committed): `Ui` 8,528, `Option<Engine>` 4,800, `Vcs` 4,568, `Tools` 1,952, `Manager` 1,544, drawing sheet editor 1,480, `Option<Form>` 368. I boxed `Vcs` (`State.vcs: Box<Vcs>`): `State` is 27,840 bytes. The limit of `shell::stack_tests` is 28,864 (size plus 1,024).
 - Gates: `cargo te` 1,733 passed; `cargo test -p kelvin-app` 232 passed; `cargo ti` passed; `cargo xtask comments` 0 forbidden.
-- Not in this tag: the Footprint Checker dialog waits on branch `shell-checker-wip` and joins the next tag.
+- Not in tag `cd3f3257`: the Footprint Checker dialog (engine command `footprint.checker`, dialog `footprint_checker.rs`, scene `footprint-checker`, snapshot `D:/kelvin/snaps/r43/footprint-checker.png`) sits on top of it and joins the next tag. Parity row set to partial. Gates for it: `cargo te` 1,733 passed, app 233 tests.
 
 ### 2026-11-21 08:10, round 42 faults
 

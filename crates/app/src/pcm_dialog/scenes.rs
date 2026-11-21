@@ -1,0 +1,182 @@
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::project::backup::sha256_hex;
+use kelvin_engine::project::pcm::repository_id;
+use kelvin_engine::project::platform::LocalTime;
+use kelvin_engine::project::zip::ZipWriter;
+use serde_json::{Value, json};
+
+use super::{Category, Setup};
+use crate::shell::{State, View};
+
+pub(super) fn package_zip(identifier: &str, name: &str, version: &str, files: &[(&str, &str)]) -> Vec<u8> {
+    let mut zip = ZipWriter::new();
+    let time = LocalTime { year: 2026, month: 11, day: 17, hour: 12, minute: 0, second: 0 };
+    let metadata = json!({
+        "$schema": "https://go.kicad.org/pcm/schemas/v1",
+        "name": name,
+        "description": "Footprints for fancy parts",
+        "description_full": "A library of footprints.",
+        "identifier": identifier,
+        "type": "library",
+        "author": { "name": "A. Maker", "contact": { "web": "https://example.org" } },
+        "license": "CC-BY-SA-4.0",
+        "resources": {},
+        "versions": [{ "version": version, "status": "stable", "kicad_version": "8.0" }],
+    });
+    zip.add("metadata.json", time, metadata.to_string().as_bytes());
+    for (file, text) in files {
+        zip.add(file, time, text.as_bytes());
+    }
+    zip.finish()
+}
+
+fn file_url(path: &Path) -> String {
+    format!("file:///{}", path.to_string_lossy().replace('\\', "/").trim_start_matches('/'))
+}
+
+fn version(url: &dyn Fn(&str) -> String, repo: &Path, number: &str, status: &str, kicad: &str, archive: Option<&[u8]>) -> Value {
+    let mut js = json!({ "version": number, "status": status, "kicad_version": kicad });
+    if let Some(bytes) = archive {
+        let file = format!("fancy-{number}.zip");
+        std::fs::write(repo.join(&file), bytes).expect("the repository folder is writable");
+        js["download_url"] = url(&file).into();
+        js["download_sha256"] = sha256_hex(bytes).into();
+        js["download_size"] = (bytes.len() as u64).into();
+        js["install_size"] = (bytes.len() as u64 * 3).into();
+    }
+    js
+}
+
+fn package(identifier: &str, name: &str, kind: &str, description: &str, full: &str, author: &str, versions: Vec<Value>) -> Value {
+    json!({
+        "name": name,
+        "description": description,
+        "description_full": full,
+        "identifier": identifier,
+        "type": kind,
+        "author": { "name": author, "contact": { "web": "https://example.org" } },
+        "license": "CC-BY-SA-4.0",
+        "resources": { "homepage": format!("https://example.org/{identifier}") },
+        "tags": ["parts", "connectors"],
+        "keep_on_update": ["^footprints/org_example_fancy/user\\.txt$"],
+        "versions": versions,
+    })
+}
+
+pub(super) fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> String {
+    let repo = root.join("repo");
+    std::fs::create_dir_all(&repo).expect("the repository folder is writable");
+    let v1 = package_zip("org.example.fancy", "Fancy Footprints", "1.0.0", &[("footprints/Fancy.pretty/A.kicad_mod", "(footprint \"A\")"), ("footprints/user.txt", "one")]);
+    let v2 = package_zip("org.example.fancy", "Fancy Footprints", "1.1.0", &[("footprints/Fancy.pretty/A.kicad_mod", "(footprint \"A2\")"), ("footprints/user.txt", "two")]);
+    let fab = package("org.example.fab", "Fab Exporter", "plugin", "Exports for a fab", "Writes the files a fab asks for.", "B. Fab", vec![version(url, &repo, "0.3", "stable", "10.0", None)]);
+    let mut fab = fab;
+    fab["category"] = "fab".into();
+    let packages = json!({ "packages": [
+        package(
+            "org.example.fancy",
+            "Fancy Footprints",
+            "library",
+            "Footprints for fancy parts",
+            "A library of footprints for connectors, headers and the other parts that a fancy board needs. Each footprint follows the IPC density level B land pattern.",
+            "A. Maker",
+            vec![
+                version(url, &repo, "1.0.0", "stable", "8.0", Some(&v1)),
+                version(url, &repo, "1.1.0", "stable", "9.0", Some(&v2)),
+                version(url, &repo, "2.0.0", "testing", "11.0", None),
+            ],
+        ),
+        package("org.example.connectors", "Connector Pack", "library", "Headers, sockets and card edges", "Pin headers, sockets and card edge connectors with 3D models.", "C. Pins", vec![version(url, &repo, "0.9.2", "stable", "8.0", None)]),
+        package("org.example.symbols", "Symbols Pro", "library", "Analog and power symbols", "Symbols for amplifiers, regulators and references, drawn to the IEEE 315 style.", "D. Symbol", vec![version(url, &repo, "3.4.0", "stable", "9.0", None)]),
+        fab,
+        package("org.example.bom", "BOM Helper", "plugin", "Groups and prices a bill of materials", "Reads the schematic, groups the parts by value and writes a priced bill of materials.", "E. Parts", vec![version(url, &repo, "2.1.0", "stable", "8.0", None)]),
+        package("org.example.midnight", "Midnight", "colortheme", "A dark colour theme", "A dark colour theme with low contrast copper layers.", "F. Dusk", vec![version(url, &repo, "1.0", "stable", "8.0", None)]),
+        package("org.example.prices", "Supplier Prices", "datasource", "Live part prices", "A data source with supplier prices and stock for the parts of a design.", "G. Cost", vec![version(url, &repo, "0.2.0", "development", "9.0", None)]),
+    ]});
+    let packages_text = serde_json::to_string_pretty(&packages).expect("the packages serialize");
+    std::fs::write(repo.join("packages.json"), &packages_text).expect("the repository folder is writable");
+    let repository = json!({
+        "$schema": "https://go.kicad.org/pcm/schemas/v1#/definitions/Repository",
+        "name": "Example repository",
+        "maintainer": { "name": "Example", "contact": {} },
+        "packages": { "url": url("packages.json"), "sha256": sha256_hex(packages_text.as_bytes()), "update_timestamp": 1_763_000_000u64 },
+    });
+    std::fs::write(repo.join("repository.json"), serde_json::to_string_pretty(&repository).expect("the repository serializes")).expect("the repository folder is writable");
+    url("repository.json")
+}
+
+pub(super) fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("kelvin-pcm-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
+    dir
+}
+
+pub(super) fn setup_at(root: &Path, repository_url: &str) -> Setup {
+    Setup { third_party: root.join("3rdparty"), settings_dir: root.join("settings"), cache_dir: root.join("cache"), repositories: vec![("Example repository".to_owned(), repository_url.to_owned())] }
+}
+
+pub(super) fn local_setup(name: &str) -> Setup {
+    let root = scratch(name);
+    let repo = root.join("repo");
+    let url = write_repository(&root, &|file: &str| file_url(&repo.join(file)));
+    setup_at(&root, &url)
+}
+
+fn opened(s: &mut State, name: &str, installed: bool) {
+    s.set_view(View::Board);
+    let setup = local_setup(name);
+    if installed {
+        let (mut manager, _) = setup.manager();
+        let id = repository_id(&setup.repositories[0].1);
+        manager.cache_repository(&id).expect("the example repository reads");
+        manager.download_and_install(&id, "org.example.fancy", "1.0.0", false).expect("the example package installs");
+        manager.save_installed_packages().expect("the installed list saves");
+    }
+    s.open_pcm_with(setup);
+}
+
+pub fn open(s: &mut State) {
+    opened(s, "scene-open", false);
+}
+
+pub fn details(s: &mut State) {
+    opened(s, "scene-details", true);
+    s.pcm_select_package("org.example.fancy");
+    s.pcm_show_all_versions();
+}
+
+pub fn pending(s: &mut State) {
+    opened(s, "scene-pending", true);
+    s.pcm_select_package("org.example.fancy");
+    s.pcm_select_version("1.1.0");
+    s.pcm_run_action(false);
+    s.pcm_category(Category::Plugins);
+    s.pcm_select_package("org.example.bom");
+    s.pcm_run_action(false);
+    s.pcm_category(Category::Pending);
+}
+
+pub fn progress(s: &mut State) {
+    opened(s, "scene-progress", true);
+    s.pcm_select_package("org.example.fancy");
+    s.pcm_select_version("1.1.0");
+    s.pcm_run_action(false);
+    s.pcm_apply();
+}
+
+pub fn progress_failed(s: &mut State) {
+    opened(s, "scene-progress-failed", true);
+    s.pcm_select_package("org.example.fancy");
+    s.pcm_select_version("1.1.0");
+    s.pcm_run_action(false);
+    s.pcm_category(Category::Plugins);
+    s.pcm_select_package("org.example.bom");
+    s.pcm_run_action(false);
+    s.pcm_apply();
+}
+
+pub fn repositories(s: &mut State) {
+    opened(s, "scene-repositories", false);
+    s.pcm_manage_open();
+}

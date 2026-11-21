@@ -111,3 +111,20 @@ fn a_selected_group_gives_the_symbols_of_its_nested_groups_and_nothing_else() {
     assert_eq!(shown.iter().filter(|(id, _)| id == ids[2]).map(|(_, reference)| reference.as_str()).collect::<Vec<_>>(), ["R?"]);
     assert!(shown.iter().filter(|(id, _)| id != ids[2]).all(|(_, reference)| reference.starts_with('R') && !reference.ends_with('?')), "{shown:?}");
 }
+
+#[test]
+fn symbols_of_a_sheet_added_in_the_same_batch_are_found_and_annotated_without_a_refresh() {
+    let (_dir, mut engine) = project("issue22651");
+    let before = engine.design().schematic().hierarchy.len();
+    engine
+        .apply_batch(&[
+            call("sheet.add", json!({ "document": "p.kicad_sch", "name": "TestSubSheet", "file": "s.kicad_sch", "at": [25_400_000, 25_400_000], "size": [25_400_000, 12_700_000] })),
+            call("symbol.place", json!({ "document": "s.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000], "annotate": false })),
+            call("symbol.place", json!({ "document": "s.kicad_sch", "lib_id": "Device:R", "at": [50_800_000, 25_400_000], "annotate": false })),
+        ])
+        .unwrap();
+    assert_eq!(engine.design().schematic().hierarchy.len(), before + 1, "the sheet is in the hierarchy at once");
+    let (lines, changed, _) = run(&mut engine, "schematic.annotate", json!({ "document": "s.kicad_sch", "scope": "sheet" }));
+    assert_eq!(lines, ["Annotated R as R1.", "Annotated R as R2.", "Annotation complete."]);
+    assert_eq!(changed, 2);
+}

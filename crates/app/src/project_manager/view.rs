@@ -274,6 +274,18 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
                 button("prompt-ok", "OK", true, c).on_press(|s: &mut State| s.manager.prompt = None),
             ],
         ),
+        Prompt::UnsavedJobset { file, next } => (
+            "Unsaved changes".into(),
+            format!("Save the changes to {file} before opening {}?", next.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()),
+            vec![
+                button("prompt-cancel", "Cancel", false, c).on_press(|s: &mut State| {
+                    s.manager.prompt = None;
+                    s.manager.pane = Pane::Jobset;
+                }),
+                button("prompt-discard", "Discard changes", false, c).on_press(|s: &mut State| super::jobset::open_after_unsaved(s, false)),
+                button("prompt-save", "Save", true, c).on_press(|s: &mut State| super::jobset::open_after_unsaved(s, true)),
+            ],
+        ),
         Prompt::Name { kind, path } => {
             let (title, words) = super::tree_ops::name_words(*kind, path);
             let input = text_input(&s.manager.entry, ty::BODY)

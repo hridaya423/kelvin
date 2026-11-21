@@ -37,11 +37,13 @@ mod pcb_modify_lines;
 mod pcb_polygon_boolean;
 mod pcb_delete;
 mod pcb_fillet_tracks;
-mod ar_autoplacer;
+pub mod ar_autoplacer;
 mod ar_matrix;
 mod pcb_autoplace;
 #[cfg(test)]
 mod pcb_autoplace_tests;
+#[cfg(test)]
+mod pcb_autoroute_tests;
 mod pcb_clipboard;
 mod pcb_outset;
 mod pcb_convert;
@@ -427,6 +429,7 @@ pub struct Engine {
     project_modified: bool,
     load_errors: Vec<String>,
     drc_rules_modified: bool,
+    autoplace_hooks: ar_autoplacer::AutoplaceHooks,
 }
 
 impl Engine {
@@ -442,6 +445,7 @@ impl Engine {
             project_modified: false,
             load_errors: Vec::new(),
             drc_rules_modified: false,
+            autoplace_hooks: Default::default(),
         }
     }
 
@@ -515,7 +519,12 @@ impl Engine {
             project_modified: false,
             load_errors,
             drc_rules_modified: false,
+            autoplace_hooks: Default::default(),
         })
+    }
+
+    pub fn set_autoplace_hooks(&mut self, hooks: ar_autoplacer::AutoplaceHooks) {
+        self.autoplace_hooks = hooks;
     }
 
     pub fn load_errors(&self) -> Vec<String> {
@@ -555,7 +564,15 @@ impl Engine {
         self.apply_typed(tx, typed_items::Typed::default())
     }
 
+    pub fn apply_appending(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
+        self.apply_with(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() }, typed_items::Typed::default(), true)
+    }
+
     pub fn apply_typed(&mut self, tx: Transaction, typed: typed_items::Typed) -> Result<Applied, BatchError> {
+        self.apply_with(tx, typed, false)
+    }
+
+    fn apply_with(&mut self, tx: Transaction, typed: typed_items::Typed, append_undo: bool) -> Result<Applied, BatchError> {
         self.end_route();
         let (pickers, output, files) = self.run(&tx.calls, typed)?;
         let refuse = |error: String| {
@@ -577,7 +594,10 @@ impl Engine {
         }
         let diff = self.diff(&pickers);
         self.record(&pickers);
-        self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers });
+        match self.undo.last_mut() {
+            Some(previous) if append_undo => previous.pickers.extend(pickers),
+            _ => self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers }),
+        }
         self.redo.clear();
         Ok(Applied { revision: self.revision, description: tx.label, diff, output })
     }
@@ -796,6 +816,13 @@ impl Engine {
         self.route.tool.as_ref().map(|tool| tool.preview())
     }
 
+    pub fn route_courtyard_conflicts(&self) -> Result<Vec<Kiid>, CommandError> {
+        let Some((moved, offset)) = self.route.tool.as_ref().and_then(|tool| tool.footprint_drag()) else {
+            return Ok(Vec::new());
+        };
+        Ok(checks::DrcInput::new(self)?.footprint_move_conflicts(moved, offset))
+    }
+
     fn end_route(&mut self) {
         let Some(tool) = self.route.tool.as_mut() else { return };
         if tool.routing_in_progress() {
@@ -830,7 +857,7 @@ impl Engine {
     }
 
     fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed);
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone());
         for (index, call) in calls.iter().enumerate() {
             let result = match typed_items::run(&mut commit, &call.command, &call.args) {
                 Some(result) => result,
@@ -919,6 +946,7 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
         project_modified: false,
         load_errors: Vec::new(),
         drc_rules_modified: false,
+        autoplace_hooks: Default::default(),
     })
 }
 

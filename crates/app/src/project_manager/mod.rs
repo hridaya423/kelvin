@@ -1,6 +1,8 @@
 pub mod files;
 mod jobs;
 pub mod jobset;
+#[cfg(test)]
+mod jobset_tests;
 mod new;
 mod repository;
 pub mod tree_ops;
@@ -46,6 +48,7 @@ pub enum Prompt {
     Missing { file: String },
     Failed { title: String, message: String },
     ChooseEditor { files: Vec<PathBuf> },
+    UnsavedJobset { file: String, next: PathBuf },
     Name { kind: NameKind, path: PathBuf },
 }
 
@@ -437,6 +440,7 @@ pub fn scene(s: &mut State, name: &str) {
     match name {
         "jobset" => jobset::scene(s),
         "clone" | "clone-ssh" | "clone-local" | "clone-error" => repository::scene(s, name),
+        "jobset-unsaved" => jobset::scene_unsaved(s),
         "files" => {
             s.manager.pane = if s.manager.files.is_some() { Pane::Files } else { Pane::New };
         }

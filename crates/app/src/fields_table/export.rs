@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_fields_table.cpp (PreviewRefresh, GetCurrentBomFmtSettings, OnExport, SetUserBomFmtPresets, rebuildBomFmtPresetsWidget, onFmtChoice): the format, the preview and the file of the Export tab.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::Call;
@@ -213,8 +214,16 @@ impl State {
             return;
         }
         let Some(root) = self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref().map(|_| engine.design().file(kelvin_engine::core::DocId::Screen(0)).to_path_buf())) else { return };
-        let project_name = root.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let path = resolved(&pattern.replace("${PROJECTNAME}", &project_name), root.parent().unwrap_or(Path::new("")));
+        let directory = root.parent().unwrap_or(Path::new(""));
+        let overrides = BTreeMap::from([("KIPRJMOD".to_owned(), directory.to_string_lossy().into_owned())]);
+        let mut variables = kelvin_engine::jobs::project_path_variables(&root, &overrides);
+        if let (Some(engine), Some(sheets)) = (self.engine.as_ref(), self.sheets.as_ref()) {
+            let schematic = engine.design().schematic();
+            let block = &schematic.screens[schematic.hierarchy[sheets.current].screen].screen.title_block;
+            variables.extend([("TITLE", &block.title), ("ISSUE_DATE", &block.date), ("REVISION", &block.revision), ("COMPANY", &block.company)].map(|(name, value)| (name.to_owned(), value.clone())));
+            variables.extend(block.comments.iter().enumerate().map(|(at, comment)| (format!("COMMENT{}", at + 1), comment.clone())));
+        }
+        let path = resolved(&kelvin_engine::jobs::expand_path_variables(&pattern, &variables), directory);
         self.fields_table_preview();
         let t = table(self);
         let text = t.export.preview.clone();

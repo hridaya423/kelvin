@@ -19,6 +19,7 @@ The layer panel code is `crates/app/src/shell/layers_panel*` and `shell/board_st
 | 1 | Objects tab, layer display options (inactive layers, flip board view), high contrast keys, `.kicad_prl` round trip, layer colour edit | done (1b: lane `shell`, 2026-11-18) |
 | 2 | Nets tab (net list, filter, ratsnest toggle per net, Show All, Hide Others; done 2026-11-20 10:50). Net classes list with a ratsnest toggle per class (also kept in the file). Open: net colours and the Net Display Options (the renderer has no net colours), layer presets and viewports in `.kicad_pro`. The layer context menu is done (see below) | partial |
 | 3 | Net inspector panel | not started |
+| 4 | Display modes of the board and footprint views: Sketch Pads, Vias, Tracks (K), Graphic Items, Text Items, Show Pad Numbers, Draw Zone Fills, Outlines, Fracture Borders, Triangulation, Toggle Zone Display | done (lane views, 2026-11-21) |
 
 ## Slice 1: what is built
 
@@ -169,3 +170,10 @@ tab), `theme-edit.png` (F.Cu orange on the board and in the panel after OK).
 - A pick sets the visibility of the layers through `layers_panel/layer_menu.rs::pick`; when the active layer would be hidden, the active layer moves to a visible one.
 - Test: `the_layer_menu_shows_and_hides_the_layers_of_its_presets_as_kicad_does` (by layer id, because the user can rename layers). Judged: `D:/kelvin/snaps/layermenu/lm-layer-menu.png` (scene `layer-menu`; the scene puts the menu at a fixed point, a real press opens it at the pointer).
 - Open: the named layer presets of the preset list (Ctrl+Tab) and the viewports.
+
+## Slice 4: display modes (2026-11-21, lane views)
+
+- Who: the layout engineer who checks a pad, a track or a zone by its outline. How often: many times in a routing session. Shortest path: the key K or the menu View, Drawing Mode.
+- Before this slice the renderer had the options (`DisplayOptions`) but the app never passed them: the Display Options page of the preferences changed nothing on the board. Now `board_display_options()` builds them from `pcbnew.json` (`pcb_display.*`) and `rebuild_board`, `open` and the footprint editor pass them; a change of the page rebuilds the scene (`apply_board_display`).
+- Actions (`shell/board_display.rs`, keymap rows `Scope::Board`): `padDisplayMode`, `viaDisplayMode`, `trackDisplayMode` (K), `graphicOutlines`, `textOutlines`, `showPadNumbers`, `zoneDisplayEnable`, `zoneDisplayDisable`, `zoneDisplayOutlines`, `zoneDisplayTesselation`, `zoneDisplayToggle`. KiCad keeps the pad, graphic, text and pad number modes in the viewer settings (`pcb_display.*` of `pcbnew.json` in the board editor, `footprint_editor.json` in the footprint editor) and the zone mode in the session options. The footprint editor has no track, via or zone mode.
+- Tests: `shell/board_display_tests.rs`. Snapshots judged: `s4-board-sketch-all.png` (pads, vias, tracks, graphics, text as outlines; zones as outlines), `s4-board-sketch-none.png`, `s4-board-zone-fractured.png`, `s4-board-zone-triangulated.png` (triangle edges drawn).

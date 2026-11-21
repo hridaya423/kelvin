@@ -7,13 +7,17 @@
 use serde_json::{Value, json};
 
 use crate::pcb::board::Board;
+use crate::libeval::units::EdaUnits;
 use crate::pcb::board_stackup::{board_stackup, panel_stackup_items, stackup_allowed_brd_layers};
+use crate::pcb::board_stackup_reporter::build_stackup_report;
 use crate::pcb::layer::*;
 use crate::pcb::setup::{DielectricPrms, NOT_SPECIFIED_PRM, StackupItem, StackupItemType, is_prm_specified};
 
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
+use super::super::queries::QueryDef;
+use super::super::Engine;
 use super::super::CommandError;
 use super::layers::{MANDATORY, removed_layers_with_items, through_hole_pads_on_inner_layers};
 
@@ -232,13 +236,15 @@ fn check_items(items: &[StackupItem]) -> Result<(), CommandError> {
     if error_msg.is_empty() { Ok(()) } else { Err(CommandError::Refused(error_msg)) }
 }
 
-fn stackup_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let board = commit.design().pcb();
-    let count = match args.opt_int("copper_layers") {
-        Some(n) if (2..=32).contains(&n) && n % 2 == 0 => n as i32,
-        Some(_) => return Err(CommandError::argument("copper_layers", "the value is an even number from 2 to 32".to_string())),
-        None => board.copper_layer_count,
-    };
+fn copper_count(board: &Board, args: &Args) -> Result<i32, CommandError> {
+    match args.opt_int("copper_layers") {
+        Some(n) if (2..=32).contains(&n) && n % 2 == 0 => Ok(n as i32),
+        Some(_) => Err(CommandError::argument("copper_layers", "the value is an even number from 2 to 32".to_string())),
+        None => Ok(board.copper_layer_count),
+    }
+}
+
+fn chosen_items(board: &Board, args: &Args, count: i32) -> Result<(Lset, Vec<StackupItem>), CommandError> {
     let mut items = panel_items(board);
     if let Some(given) = args.opt_json("items") {
         let Value::Array(given) = given else {
@@ -262,6 +268,13 @@ fn stackup_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let shown = enabled.and(stackup_allowed_brd_layers());
     let chosen: Vec<StackupItem> = items.into_iter().filter(|item| item_enabled(item, shown, count)).collect();
     check_items(&chosen)?;
+    Ok((enabled, chosen))
+}
+
+fn stackup_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let board = commit.design().pcb();
+    let count = copper_count(board, args)?;
+    let (enabled, chosen) = chosen_items(board, args, count)?;
     let impedance = args.opt_bool("impedance_controlled").unwrap_or_else(|| board_stackup(board).has_dielectric_constrains);
     let removed = removed_layers_with_items(board, enabled);
     if !removed.is_empty() {
@@ -295,6 +308,33 @@ fn stackup_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         through_hole_pads_on_inner_layers(commit)?;
     }
     Ok(())
+}
+
+pub const REPORT: QueryDef = QueryDef {
+    name: "board_stackup.report",
+    title: "Stackup report",
+    description: "Returns the text that Export to Clipboard of the Physical Stackup page copies: one line per enabled stackup item with                   its type, color, thickness, material, epsilon R and loss tangent, then the finish and its options. The arguments                   are those of board_stackup.set; the stackup is built from them and nothing changes. The finish comes from the board.",
+    args: &[
+        ArgDef::new("copper_layers", ArgKind::Integer, "The number of copper layers: an even number from 2 to 32."),
+        ArgDef::new("impedance_controlled", ArgKind::Bool, "Impedance controlled."),
+        ArgDef::new("items", ArgKind::Json, "The stackup items to change, as in board_stackup.set."),
+        ArgDef::new("units", ArgKind::Text, "The unit of the thicknesses.").default("\"mm\"").values(&["mm", "mils", "in"]),
+    ],
+    run: stackup_report,
+};
+
+fn stackup_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let board = engine.design().board.as_ref().map(|(_, board)| board).ok_or_else(|| CommandError::Refused("the project has no board".to_string()))?;
+    let count = copper_count(board, args)?;
+    let (_, chosen) = chosen_items(board, args, count)?;
+    let mut stackup = board_stackup(board);
+    stackup.has_dielectric_constrains = args.opt_bool("impedance_controlled").unwrap_or(stackup.has_dielectric_constrains);
+    let units = match args.opt_text("units") {
+        Some("mils") => EdaUnits::Mils,
+        Some("in") => EdaUnits::Inch,
+        _ => EdaUnits::Mm,
+    };
+    Ok(json!({ "report": build_stackup_report(board, &chosen, &stackup, units) }))
 }
 
 pub const FINISH: CommandDef = CommandDef {

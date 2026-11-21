@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/drawing_sheet/drawing_sheet_parser.cpp.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use super::base64;
@@ -10,6 +11,56 @@ use super::{
 use crate::sexpr::{self, Atom, List, Node};
 
 const OVERBAR_FIX_VERSION: i64 = 20210606;
+
+const BARE_KEYWORDS: &[&str] = &[
+    "generator", "generator_version", "setup", "line", "rect", "polygon", "bitmap", "tbtext", "linewidth", "textsize", "textlinewidth", "left_margin",
+    "right_margin", "top_margin", "bottom_margin", "comment", "name", "option", "repeat", "incrx", "incry", "start", "end", "pos", "rotate", "pts", "xy",
+    "scale", "data", "pngdata", "incrlabel", "maxlen", "maxheight", "font", "justify", "face", "size", "color",
+];
+
+fn with_implied_parentheses(text: &str) -> Cow<'_, str> {
+    let bytes = text.as_bytes();
+    let mut out: Option<String> = None;
+    let mut copied = 0;
+    let mut previous = 0u8;
+    let mut at = 0;
+    while at < bytes.len() {
+        let byte = bytes[at];
+        match byte {
+            b'"' => {
+                at += 1;
+                while at < bytes.len() && bytes[at] != b'"' {
+                    at += if bytes[at] == b'\\' { 2 } else { 1 };
+                }
+                previous = b'"';
+                at += 1;
+            }
+            b'(' | b')' => {
+                previous = byte;
+                at += 1;
+            }
+            _ if byte.is_ascii_whitespace() => at += 1,
+            _ => {
+                let end = bytes[at..].iter().position(|b| b.is_ascii_whitespace() || matches!(*b, b'(' | b')' | b'"')).map_or(bytes.len(), |n| at + n);
+                if previous == b')' && BARE_KEYWORDS.contains(&&text[at..end]) {
+                    let buffer = out.get_or_insert_with(String::new);
+                    buffer.push_str(&text[copied..at]);
+                    buffer.push('(');
+                    copied = at;
+                }
+                previous = bytes[end - 1];
+                at = end;
+            }
+        }
+    }
+    match out {
+        Some(mut buffer) => {
+            buffer.push_str(&text[copied..]);
+            Cow::Owned(buffer)
+        }
+        None => Cow::Borrowed(text),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawingSheetError {
@@ -49,7 +100,8 @@ impl DrawingSheet {
     fn read_into(&mut self, text: &str) -> Result<i64> {
         let sheet = self;
         let mut version = 0;
-        let root = sexpr::parse(text).map_err(|e| DrawingSheetError { offset: e.offset, message: format!("{:?}", e.kind) })?;
+        let text = with_implied_parentheses(text);
+        let root = sexpr::parse(&text).map_err(|e| DrawingSheetError { offset: e.offset, message: format!("{:?}", e.kind) })?;
         let mut generator_version = String::new();
         let mut body = root.args();
 

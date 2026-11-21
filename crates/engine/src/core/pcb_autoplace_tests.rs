@@ -1,9 +1,13 @@
+use std::sync::{Arc, Mutex};
+
 use serde_json::json;
 
 use crate::geom::V2;
 
 use super::pcb_tests::{board, call};
 use super::Engine;
+use super::ar_autoplacer::{AutoplaceHooks, RefreshCallback};
+use crate::progress_reporter::ProgressReporter;
 
 const MOVING: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const FIXED: &str = "aaaaaaaa-0000-4000-8000-000000000002";
@@ -77,4 +81,68 @@ fn the_off_board_option_places_the_footprints_outside_the_outline() {
 fn a_board_without_edges_is_refused() {
     let mut engine = board("autoplace-no-edges", &part(MOVING, 1, (-20, -20), false));
     assert!(autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [MOVING] })).is_err());
+}
+
+#[test]
+fn the_progress_reporter_names_the_footprint_in_hand_and_ends_at_full_progress() {
+    let text = format!("{}
+{}
+{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (10, 10), false));
+    let mut engine = board("autoplace-progress", &text);
+    let reporter = Arc::new(ProgressReporter::new(1));
+    engine.set_autoplace_hooks(AutoplaceHooks { progress: Some(reporter.clone()), refresh: None });
+    autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [MOVING] })).unwrap();
+    assert_eq!(reporter.message(), "Autoplacing R1");
+    assert_eq!(reporter.fraction(), Some(1.0));
+}
+
+#[test]
+fn a_cancelled_reporter_stops_the_autoplacer_and_changes_nothing() {
+    let text = format!("{}
+{}
+{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (45, 10), false));
+    let mut engine = board("autoplace-cancel", &text);
+    let reporter = Arc::new(ProgressReporter::new(1));
+    reporter.cancel();
+    engine.set_autoplace_hooks(AutoplaceHooks { progress: Some(reporter.clone()), refresh: None });
+    let applied = engine.apply_batch(&[call("board.autoplace_selected", json!({ "ids": [MOVING, FIXED] }))]).unwrap();
+    assert_eq!(applied.output, vec![json!({ "placed": [], "cancelled": true })]);
+    assert_eq!(position(&engine, MOVING), V2::new(-20_000_000, -20_000_000));
+    assert_eq!(position(&engine, FIXED), V2::new(45_000_000, 10_000_000));
+}
+
+#[test]
+fn the_refresh_callback_gets_each_footprint_that_moved_after_one_call_without_a_footprint() {
+    let text = format!("{}
+{}
+{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (45, 10), false));
+    let mut engine = board("autoplace-refresh", &text);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    let refresh: RefreshCallback = Arc::new(move |placement| sink.lock().unwrap().push(placement.map(|placement| (placement.footprint.to_string(), placement.position))));
+    engine.set_autoplace_hooks(AutoplaceHooks { progress: None, refresh: Some(refresh) });
+    autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [MOVING, FIXED] })).unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(seen[0], None);
+    let moved: Vec<&str> = seen[1..].iter().map(|entry| entry.as_ref().unwrap().0.as_str()).collect();
+    assert!(moved.contains(&MOVING) && moved.contains(&FIXED), "{moved:?}");
+    assert_eq!(seen[1].as_ref().unwrap().1, position(&engine, &seen[1].as_ref().unwrap().0));
+}
+
+#[test]
+fn a_commit_that_appends_joins_the_previous_undo_step_and_redo_brings_both_back() {
+    let text = format!("{}
+{}
+{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (45, 10), false));
+    let mut engine = board("autoplace-append", &text);
+    let (moving, fixed) = (position(&engine, MOVING), position(&engine, FIXED));
+    engine.apply_batch(&[call("board.autoplace_selected", json!({ "ids": [MOVING] }))]).unwrap();
+    engine.apply_appending(&[call("board.autoplace_selected", json!({ "ids": [FIXED] }))]).unwrap();
+    let (moved, also_moved) = (position(&engine, MOVING), position(&engine, FIXED));
+    assert_ne!((moved, also_moved), (moving, fixed));
+    engine.undo().unwrap();
+    assert_eq!((position(&engine, MOVING), position(&engine, FIXED)), (moving, fixed), "one undo takes both commits back");
+    engine.redo().unwrap();
+    assert_eq!((position(&engine, MOVING), position(&engine, FIXED)), (moved, also_moved), "one redo brings both back");
 }

@@ -1,0 +1,44 @@
+PCBNEW-LibModule-V1  2024-02-01 08:00:00
+# encoding utf-8
+Units mm
+$INDEX
+CONN_TEST
+$EndINDEX
+$MODULE CONN_TEST
+Po 0 0 90 15 00000000 00000000 ~P
+Li CONN_TEST
+Cd Connector with a keepout
+Kw conn
+Sc 00000000
+AR
+Op 0 0 0
+T0 0 -2.5 1 1 0 0.15 N V 21 N "REF**"
+T1 0 2.5 1 1 0 0.15 N V 21 N "CONN_TEST"
+DS -2.54 -1.27 2.54 -1.27 0.15 21
+DS 2.54 -1.27 2.54 1.27 0.15 21
+DS 2.54 1.27 -2.54 1.27 0.15 21
+DS -2.54 1.27 -2.54 -1.27 0.15 21
+DC 0 0 0.5 0 0.1 22
+$PAD
+Sh "1" R 1.7 1.7 0 0 0
+Dr 1 0 0
+At STD N 00E0FFFF
+Ne 0 ""
+Po -1.27 0
+$EndPAD
+$PAD
+Sh "2" C 1.7 1.7 0 0 0
+Dr 1 0 0
+At STD N 00E0FFFF
+Ne 0 ""
+Po 1.27 0
+$EndPAD
+$PAD
+Sh "" C 3 3 0 0 0
+Dr 3 0 0
+At HOLE N 00E0FFFF
+Ne 0 ""
+Po 0 0
+$EndPAD
+$EndMODULE CONN_TEST
+$EndLIBRARY

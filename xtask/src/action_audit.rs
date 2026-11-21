@@ -1,0 +1,220 @@
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use kelvin_engine::action::ACTIONS;
+use kelvin_engine::core::{COMMANDS, ROUTE_STEPS};
+
+const SOURCE_ROOTS: &[&str] = &["crates/app/src", "crates/app/tests", "crates/cli/src", "crates/engine/src", "crates/engine/tests", "crates/render/src", "xtask/src"];
+const KEYMAP: &str = "crates/app/src/shell/keymap.rs";
+const ACTION_FRAMEWORK: &str = "crates/engine/src/action/";
+const APP: &str = "crates/app/";
+const GATES: &str = "xtask/";
+const TEST_MODULE: &str = "#[cfg(test)]\nmod tests {";
+const VARIANT: &str = "Action::";
+const VERDICTS: [&str; 3] = ["provable now", "present without a test", "absent"];
+
+#[derive(Default)]
+struct Evidence {
+    literals: HashMap<String, String>,
+    arms: HashMap<String, String>,
+    variants: HashMap<String, String>,
+}
+
+impl Evidence {
+    fn read(&mut self, text: &str, file: &str) {
+        for line in text.lines() {
+            for literal in line.split('"').skip(1).step_by(2) {
+                self.literals.entry(literal.to_string()).or_insert_with(|| file.to_string());
+            }
+            let mut rest = line;
+            while let Some(at) = rest.find(VARIANT) {
+                let before = rest[..at].trim_end();
+                let after = &rest[at + VARIANT.len()..];
+                let end = after.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(after.len());
+                let (variant, tail) = after.split_at(end);
+                let tail = tail.strip_prefix('(').and_then(|inner| inner.split_once(')')).map_or(tail, |(_, tail)| tail).trim_start();
+                if tail.starts_with("=>") || tail.starts_with('|') || before.ends_with('|') || before.ends_with("==") {
+                    self.arms.entry(variant.to_string()).or_insert_with(|| file.to_string());
+                }
+                self.variants.entry(variant.to_string()).or_insert_with(|| file.to_string());
+                rest = tail;
+            }
+        }
+    }
+}
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn rust_files(folder: &Path, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(folder) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_files(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+struct Sources {
+    code: Evidence,
+    tests: Evidence,
+    gates: Evidence,
+}
+
+fn sources() -> Sources {
+    let (mut code, mut tests, mut gates) = (Evidence::default(), Evidence::default(), Evidence::default());
+    let root = root();
+    let mut files = Vec::new();
+    for folder in SOURCE_ROOTS {
+        rust_files(&root.join(folder), &mut files);
+    }
+    files.sort();
+    for path in files {
+        let file = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        if file.starts_with(ACTION_FRAMEWORK) || file == KEYMAP || file.ends_with("scenes.rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{file}: {error}"));
+        if file.starts_with(GATES) {
+            gates.read(&text, &file);
+        } else if file.ends_with("tests.rs") || file.contains("/tests/") {
+            tests.read(&text, &file);
+        } else {
+            let (before, after) = text.split_once(TEST_MODULE).unwrap_or((&text, ""));
+            code.read(before, &file);
+            tests.read(after, &file);
+        }
+    }
+    Sources { code, tests, gates }
+}
+
+struct KeymapRow {
+    variant: String,
+    command: String,
+}
+
+fn keymap() -> HashMap<String, Vec<KeymapRow>> {
+    let text = fs::read_to_string(root().join(KEYMAP)).unwrap_or_else(|error| panic!("{KEYMAP}: {error}"));
+    let mut rows: HashMap<String, Vec<KeymapRow>> = HashMap::new();
+    for line in text.lines() {
+        let Some(row) = line.trim_start().strip_prefix("Row(Action::") else { continue };
+        let variant: String = row.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+        let mut strings = row.split('"').skip(1).step_by(2);
+        let (Some(action), Some(command)) = (strings.next(), strings.next()) else { continue };
+        if !action.is_empty() {
+            rows.entry(action.to_string()).or_default().push(KeymapRow { variant, command: command.to_string() });
+        }
+    }
+    rows
+}
+
+struct Finding {
+    verdict: usize,
+    line: String,
+}
+
+fn judge(action: &str, surface: &str, keymap: &HashMap<String, Vec<KeymapRow>>, sources: &Sources) -> (usize, String) {
+    let Sources { code, tests, gates } = sources;
+    let counts = |file: &&String| surface != "app" || file.starts_with(APP);
+    let command_test = |command: &str| tests.literals.get(command).or_else(|| gates.literals.get(command)).filter(counts);
+    let commands = COMMANDS.iter().map(|def| (def.name, def.kicad_actions));
+    let steps = ROUTE_STEPS.iter().map(|def| (def.name, def.kicad_actions));
+    let commands: Vec<&str> = commands.chain(steps).filter(|(_, actions)| actions.contains(&action)).map(|(name, _)| name).collect();
+    let rows = keymap.get(action).map(Vec::as_slice).unwrap_or_default();
+    let mut registry = Vec::new();
+    let mut handler = Vec::new();
+    let mut test = Vec::new();
+    for command in &commands {
+        registry.push(format!("engine command `{command}`"));
+        handler.push(format!("engine command `{command}`"));
+        if let Some(file) = command_test(command) {
+            test.push(format!("`{command}` in `{file}`"));
+        }
+    }
+    for row in rows {
+        registry.push(format!("keymap row `Action::{}`", row.variant));
+        if let Some(file) = code.arms.get(&row.variant) {
+            handler.push(format!("match arm in `{file}`"));
+        }
+        if !row.command.is_empty() {
+            handler.push(format!("engine command `{}`", row.command));
+            if let Some(file) = command_test(&row.command) {
+                test.push(format!("`{}` in `{file}`", row.command));
+            }
+        }
+        if let Some(file) = tests.variants.get(&row.variant).filter(counts) {
+            test.push(format!("`Action::{}` in `{file}`", row.variant));
+        }
+    }
+    if let Some(file) = code.literals.get(action) {
+        registry.push(format!("name in `{file}`"));
+        if rows.is_empty() && commands.is_empty() {
+            handler.push(format!("name in `{file}`"));
+        }
+    }
+    if let Some(file) = tests.literals.get(action).filter(counts) {
+        test.push(format!("name in `{file}`"));
+    }
+    let verdict = match (registry.is_empty() || handler.is_empty(), test.is_empty()) {
+        (true, _) => 2,
+        (false, true) => 1,
+        (false, false) => 0,
+    };
+    let first = |list: &[String]| list.first().cloned().unwrap_or_else(|| "none".to_string());
+    (verdict, format!("registry: {}; handler: {}; test: {}", first(&registry), first(&handler), first(&test)))
+}
+
+fn weight(size: &str) -> u32 {
+    match size {
+        "S" => 1,
+        "M" => 3,
+        "L" => 8,
+        "XL" => 20,
+        _ => 0,
+    }
+}
+
+pub fn run() -> ExitCode {
+    let sources = sources();
+    let keymap = keymap();
+    let mut findings = Vec::new();
+    let mut tally: BTreeMap<(String, usize), (u32, u32)> = BTreeMap::new();
+    let folder = root().join("docs/parity");
+    let mut files: Vec<PathBuf> = fs::read_dir(&folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display())).flatten().map(|entry| entry.path()).collect();
+    files.sort();
+    for path in files {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
+        for line in text.lines().filter(|line| line.starts_with("| ")) {
+            let unescaped = line.replace("\\|", "\u{0}");
+            let cells: Vec<&str> = unescaped.split('|').map(str::trim).collect();
+            let [_, feature, _, stream, size, surface, _, status, ..] = cells.as_slice() else { continue };
+            let Some(action) = feature.split('`').skip(1).step_by(2).find(|token| ACTIONS.iter().any(|action| action.name == *token)) else { continue };
+            let (verdict, proof) = judge(action, surface, &keymap, &sources);
+            let entry = tally.entry((status.to_string(), verdict)).or_default();
+            entry.0 += 1;
+            entry.1 += weight(size);
+            if *status != "done" {
+                findings.push(Finding { verdict, line: format!("{name}\t{status}\t{size}\t{surface}\t{stream}\t{action}\t{proof}") });
+            }
+        }
+    }
+    println!("action-audit: ledger rows that name a KiCad action, read against the code. A handler counts when an engine command lists the action or a match arm names its keymap variant; the check does not read the arm. A test counts when a test module or a test file names the action, its keymap variant or its command, or an xtask gate names its command; for a row of the app surface the test must be in the app crate. Scene files and the port of KiCad's action framework are not read.");
+    for (index, verdict) in VERDICTS.iter().enumerate() {
+        println!("\n== {verdict}");
+        for finding in findings.iter().filter(|finding| finding.verdict == index) {
+            println!("{}", finding.line);
+        }
+    }
+    println!();
+    for ((status, verdict), (rows, weight)) in &tally {
+        println!("action-audit: {status}, {}: {rows} rows, weight {weight}", VERDICTS[*verdict]);
+    }
+    ExitCode::SUCCESS
+}

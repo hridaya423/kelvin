@@ -265,6 +265,13 @@ impl Viewer3d {
         true
     }
 
+    pub fn scene_options(&mut self, change: impl Fn(&mut Eda3dViewerSettings), moving: bool) {
+        self.cfg = appearance::load_settings();
+        change(&mut self.cfg);
+        self.settings_loaded = true;
+        self.mouse_is_moving = moving;
+    }
+
     fn is_footprint_of(&self, item: BoardItemRef, reference: &str) -> bool {
         let BoardItemRef::Footprint(index) = item else { return false };
         self.built.as_ref().and_then(|built| built.adapter.board.footprints.get(index as usize)).is_some_and(|footprint| footprint.reference() == reference)

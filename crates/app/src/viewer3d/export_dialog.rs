@@ -56,7 +56,8 @@ fn get_pixel_size(original: [u32; 2], width: f64, height: f64, x_resolution: f64
         PIXELS => [width as i64, height as i64],
         PERCENT => [(width * f64::from(original[0]) / 100.0) as i64, (height * f64::from(original[1]) / 100.0) as i64],
         MM => [(width * x_resolution / 25.4) as i64, (height * y_resolution / 25.4) as i64],
-        _ => [(width * x_resolution) as i64, (height * y_resolution) as i64],
+        INCHES => [(width * x_resolution) as i64, (height * y_resolution) as i64],
+        _ => [10, 10],
     }
 }
 

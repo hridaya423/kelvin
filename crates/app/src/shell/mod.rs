@@ -2109,6 +2109,22 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
+    ("3d-aa-off", |s| {
+        s.viewer3d.scene_options(|cfg| cfg.render_opengl_aa_mode = 0, false);
+        turned_3d(s, &[]);
+    }),
+    ("3d-while-moving", |s| {
+        s.viewer3d.scene_options(
+            |cfg| {
+                cfg.render_opengl_aa_disable_on_move = true;
+                cfg.render_opengl_thickness_disable_on_move = true;
+                cfg.render_opengl_holes_disable_on_move = true;
+                cfg.render_opengl_vias_disable_on_move = true;
+            },
+            true,
+        );
+        turned_3d(s, &[]);
+    }),
     ("3d-hover-model", |s| {
         turned_3d(s, &[]);
         s.viewer3d.scene_aim = Some((false, "C1"));

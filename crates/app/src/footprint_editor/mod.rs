@@ -415,6 +415,26 @@ pub fn scene(s: &mut State, name: &str) {
             crate::shell::tools::draw_scene(s, "circle", "commit");
             crate::shell::tools::draw_scene(s, "line", "started");
         }
+        "import" | "import-placed" => {
+            s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+            let Some(dir) = s.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+            let file = dir.join("mark.svg");
+            if std::fs::write(&file, MARK_SVG).is_err() {
+                return;
+            }
+            s.run(crate::shell::keymap::Action::ImportGraphics);
+            if let Some(form) = s.palette.form.as_mut() {
+                form.fill("file", "mark.svg");
+                form.choose("placement", "position");
+                form.fill("x", "0");
+                form.fill("y", "0");
+            }
+            crate::shell::palette::form::check(s);
+            if name == "import-placed" {
+                crate::shell::palette::form::apply(s);
+                s.zoom_to_selection(false);
+            }
+        }
         "menu" | "menu-file" => {
             s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
             s.ui.palette_open = true;
@@ -439,3 +459,9 @@ pub fn scene(s: &mut State, name: &str) {
         _ => {}
     }
 }
+
+const MARK_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="3mm" height="2mm" viewBox="0 0 3 2">
+  <rect x="0.1" y="0.1" width="2.8" height="1.8" fill="none" stroke="#000000" stroke-width="0.15"/>
+  <circle cx="1.5" cy="1" r="0.5" fill="none" stroke="#000000" stroke-width="0.15"/>
+</svg>
+"##;

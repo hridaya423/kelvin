@@ -2617,6 +2617,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-no-match", |s| footprint_editor::scene(s, "no-match")),
     ("footprint-edited", |s| footprint_editor::scene(s, "edited")),
     ("footprint-draw", |s| footprint_editor::scene(s, "draw")),
+    ("footprint-import-graphics", |s| footprint_editor::scene(s, "import")),
+    ("footprint-import-graphics-placed", |s| footprint_editor::scene(s, "import-placed")),
     ("footprint-menu", |s| footprint_editor::scene(s, "menu")),
     ("footprint-menu-file", |s| footprint_editor::scene(s, "menu-file")),
     ("symbol-empty", |s| symbol_editor::scene(s, "empty")),

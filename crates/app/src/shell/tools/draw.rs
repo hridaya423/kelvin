@@ -303,7 +303,8 @@ pub(super) fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
     let row = s.doc.layer(s.doc.active_layer)?;
     let base = || line_thickness(s.engine.as_ref().and_then(|e| e.project.as_ref()), PcbLayerId(i32::from(row.id.0)));
     let width = d.width.filter(|(id, _)| *id == row.id).map_or_else(base, |(_, width)| width);
-    Some((row.name.clone(), width))
+    let name = if s.ui.view == View::Footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() };
+    Some((name, width))
 }
 
 fn constrained(d: &Draw, at: V2, mods: Mods) -> V2 {
@@ -740,7 +741,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::DrawBarcode => Kind::Barcode,
         Action::DrawReferenceImage => Kind::ReferenceImage,
         Action::DrawTextBox => Kind::TextBox,
-        Action::ImportGraphics => return s.ui.view == View::Board && draw_import::open_dialog(s),
+        Action::ImportGraphics => return (s.ui.view == View::Board || s.ui.view == View::Footprint) && draw_import::open_dialog(s),
         _ => return tool_action(s, a),
     };
     start(s, kind);

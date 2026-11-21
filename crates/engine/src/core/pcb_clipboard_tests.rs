@@ -96,3 +96,18 @@ fn text_that_is_not_an_item_becomes_one_text_on_the_chosen_layer() {
     assert_eq!((texts[0].base.text.as_str(), texts[0].base.pos), ("Hello (world", V2::new(1_000_000, 2_000_000)));
     assert_eq!(texts[0].layer.name(), "F.SilkS");
 }
+
+#[test]
+fn a_pad_copies_inside_a_new_footprint_and_a_field_copies_as_a_text_with_its_value() {
+    let mut engine = board("clip-pad-field", &items());
+    let text = copy(&engine, &[PAD], Some([10_000_000, 10_000_000]));
+    assert!(text.starts_with("(footprint"), "{text}");
+    let wrapper = crate::pcb::parse_footprint(&text).unwrap();
+    assert_eq!((wrapper.pads.len(), wrapper.pads[0].number.as_str(), wrapper.pos), (1, "1", V2::new(0, 0)));
+    paste(&mut engine, json!({ "text": text, "at": [30_000_000, 20_000_000] })).unwrap();
+    assert_eq!(engine.design().pcb().footprints.len(), 2, "the pad pastes as a footprint of its own");
+    let reference = "cccccccc-0000-4000-8000-000000000004";
+    let text = copy(&engine, &[reference], None);
+    assert!(text.contains("(gr_text \"R1\""), "the field is a text with the reference: {text}");
+    assert!(!text.contains("(footprint"), "{text}");
+}

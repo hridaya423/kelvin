@@ -4,6 +4,7 @@
 
 use kelvin_app::canvas::FIT_MARGIN;
 use kelvin_engine::core::{Call, DocId};
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::library::search::search;
 use kelvin_engine::library::{LibraryKind, LibraryManager};
 use kelvin_engine::pcb::board::Board;
@@ -49,6 +50,7 @@ pub struct FootprintEditor {
     pub board: Option<Board>,
     pub pcb: Option<Pcb>,
     pub export_requested: bool,
+    pub open_footprint: Option<Kiid>,
 }
 
 impl State {
@@ -250,7 +252,19 @@ impl State {
     }
 
     pub fn rebuild_footprint(&mut self, fit: bool) {
-        let doc = self.footprint_editor.open.as_deref().and_then(|lib_id| self.footprint_document(lib_id));
+        let mut doc = self.footprint_editor.open.as_deref().and_then(|lib_id| self.footprint_document(lib_id));
+        if doc.is_none()
+            && let (Some(uuid), Some(engine)) = (self.footprint_editor.open_footprint, &self.engine)
+        {
+            let design = engine.design();
+            doc = design.documents().into_iter().find(|&candidate| matches!(candidate, DocId::Footprint(_)) && design.footprint(candidate).uuid == uuid);
+            if let Some(found) = doc {
+                self.footprint_editor.open = Some(design.name(found).to_owned());
+            }
+        }
+        if let (Some(found), Some(engine)) = (doc, &self.engine) {
+            self.footprint_editor.open_footprint = Some(engine.design().footprint(found).uuid);
+        }
         let (Some(doc), Some(engine)) = (doc, &self.engine) else {
             let fe = &mut self.footprint_editor;
             (fe.open, fe.board, fe.pcb) = (None, None, None);

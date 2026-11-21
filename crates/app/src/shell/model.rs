@@ -68,6 +68,10 @@ pub enum ItemAction {
 }
 
 impl ItemAction {
+    pub fn is_properties_dialog(self) -> bool {
+        !matches!(self, ItemAction::UpdateFromLibrary | ItemAction::Change | ItemAction::SimulationModel)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             ItemAction::UpdateFromLibrary => "Update from library",

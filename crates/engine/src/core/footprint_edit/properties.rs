@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp (Validate and
-// TransferDataFromWindow, without the fields grid and the name, which footprint_item.* and footprint.rename edit)
+// TransferDataFromWindow, without the fields grid, which footprint_item.* edits)
 // and LAYER_UTILS::GetUsedFootprintLayers and GetOrphanedFootprintLayers (pcbnew/layer_utils.cpp).
 
 use std::collections::BTreeSet;
@@ -10,12 +10,15 @@ use crate::pcb::footprint::{
     FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE, Footprint, Model3d, StackupMode,
 };
 use crate::pcb::footprint_editor::tech_and_user_layers;
-use crate::pcb::layer::{Lset, PcbLayerId, RESCUE};
+use crate::pcb::layer::{
+    B_ADHES, B_CRTYD, B_FAB, B_MASK, B_PASTE, B_SILKS, EDGE_CUTS, F_ADHES, F_CRTYD, F_FAB, F_MASK, F_PASTE, F_SILKS, Lset, MARGIN, PcbLayerId, RESCUE,
+};
 
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::CommandError;
+use super::library::{check_name, make_room};
 use super::{footprint_document, modify_footprint};
 
 const TYPES: &[&str] = &["through_hole", "smd", "unspecified"];
@@ -30,6 +33,8 @@ pub(in super::super) const SET_PROPERTIES: CommandDef = CommandDef {
                   left out keeps its value. Lengths are in nanometres; null clears an override.",
     args: &[
         ArgDef::new("document", ArgKind::Text, "The footprint document, as Nickname:Name.").required(),
+        ArgDef::new("name", ArgKind::Text, "The footprint name; a save writes the footprint under it. The value does not follow the name."),
+        ArgDef::new("overwrite", ArgKind::Bool, "Replace a footprint of that name in the library.").default("false"),
         ArgDef::new("description", ArgKind::Text, "The library description."),
         ArgDef::new("keywords", ArgKind::Text, "The keywords."),
         ArgDef::new("type", ArgKind::Text, "The component type.").values(TYPES),
@@ -82,6 +87,10 @@ fn layers(json: &Json, name: &str) -> Result<Lset, CommandError> {
         set.set(PcbLayerId::name_to_layer(text).ok_or_else(|| bad(name, &format!("{text:?} is not a layer")))?);
     }
     Ok(set)
+}
+
+fn forbidden_private_layers() -> Lset {
+    Lset::all_cu().or(Lset::of(&[F_ADHES, B_ADHES, F_PASTE, B_PASTE, F_SILKS, B_SILKS, F_MASK, B_MASK, F_CRTYD, B_CRTYD, F_FAB, B_FAB, EDGE_CUTS, MARGIN]))
 }
 
 fn texts(json: &Json, name: &str) -> Result<Vec<String>, CommandError> {
@@ -160,7 +169,11 @@ fn custom_layers(footprint: &mut Footprint, json: &Json) -> Result<(), CommandEr
     }
     let mut set = Lset::all_cu_mask(count as i32);
     if let Some(user) = json.get("user_layers") {
-        set = set.or(layers(user, "custom_layers")?);
+        let chosen = layers(user, "custom_layers")?;
+        if let Some(layer) = chosen.without(Lset::user_defined_layers()).seq().first() {
+            return Err(bad("custom_layers", &format!("{} is not a user layer", layer.name())));
+        }
+        set = set.or(chosen);
     }
     let orphans = orphaned_footprint_layers(footprint, set);
     if orphans.any() {
@@ -205,7 +218,17 @@ fn set_flag(attributes: &mut i32, flag: i32, on: Option<bool>) {
 
 fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = footprint_document(commit.design(), args.text("document"))?;
+    let mut target = commit.design().library_footprint(doc).target.clone();
+    let renamed = args.opt_text("name").filter(|name| *name != target.name).map(str::to_string);
+    if let Some(name) = &renamed {
+        check_name(name)?;
+        make_room(commit, &target.nickname, &target.dir, name, args.bool("overwrite"), Some(doc))?;
+        target.name.clone_from(name);
+    }
     modify_footprint(commit, doc, |footprint| {
+        if let Some(name) = &renamed {
+            footprint.fpid.item.clone_from(name);
+        }
         if let Some(text) = args.opt_text("description") {
             footprint.lib_description = text.to_string();
         }
@@ -260,7 +283,11 @@ fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
             };
         }
         if let Some(json) = args.opt_json("private_layers") {
-            footprint.private_layers = layers(json, "private_layers")?;
+            let chosen = layers(json, "private_layers")?;
+            if let Some(layer) = chosen.and(forbidden_private_layers()).seq().first() {
+                return Err(bad("private_layers", &format!("{} cannot be a private layer", layer.name())));
+            }
+            footprint.private_layers = chosen;
         }
         if let Some(json) = args.opt_json("custom_layers") {
             custom_layers(footprint, json)?;
@@ -278,5 +305,9 @@ fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
             footprint.models = models(json)?;
         }
         Ok(())
-    })
+    })?;
+    if renamed.is_some() {
+        commit.set_library_target(doc, target);
+    }
+    Ok(())
 }

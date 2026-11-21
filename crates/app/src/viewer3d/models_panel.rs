@@ -30,6 +30,7 @@ pub struct ModelRow {
 pub struct ModelsPanel {
     kit: Kit,
     footprint: Kiid,
+    document: Option<String>,
     reference: String,
     pub(crate) rows: Vec<ModelRow>,
     selected: usize,
@@ -125,7 +126,25 @@ impl State {
         let panel = ModelsPanel {
             kit: kit(&self.theme.c),
             footprint: footprint.uuid,
+            document: None,
             reference: footprint.reference().to_owned(),
+            rows: footprint.models.iter().map(ModelRow::new).collect(),
+            selected: 0,
+            browse: None,
+        };
+        self.viewer3d.models_panel = Some(Box::new(panel));
+        self.palette.form = None;
+        self.ui.palette_open = false;
+    }
+
+    pub fn open_document_models(&mut self) {
+        let Some(document) = self.footprint_editor.open.clone() else { return };
+        let Some(footprint) = self.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()) else { return };
+        let panel = ModelsPanel {
+            kit: kit(&self.theme.c),
+            footprint: footprint.uuid,
+            document: Some(document),
+            reference: footprint.fpid.item.clone(),
             rows: footprint.models.iter().map(ModelRow::new).collect(),
             selected: 0,
             browse: None,
@@ -149,7 +168,11 @@ impl State {
             .iter()
             .map(|model| json!({ "filename": model.filename, "show": model.show, "scale": model.scale, "rotation": model.rotation, "offset": model.offset, "opacity": model.opacity }))
             .collect();
-        self.engine_call(Call { command: "board.set_footprint_models".into(), args: json!({ "selection": [panel.footprint.to_string()], "models": models }) });
+        let call = match panel.document {
+            Some(document) => Call { command: "footprint.set_properties".into(), args: json!({ "document": document, "models": models }) },
+            None => Call { command: "board.set_footprint_models".into(), args: json!({ "selection": [panel.footprint.to_string()], "models": models }) },
+        };
+        self.engine_call(call);
     }
 
     pub fn take_models_browse(&mut self, tx: &mut Tx) -> bool {

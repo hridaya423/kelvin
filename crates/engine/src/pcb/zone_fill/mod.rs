@@ -48,12 +48,14 @@ const EXTRA_CLEARANCE: i32 = 500;
 
 pub const MAX_REFILL_ITERATIONS: usize = 8;
 
+#[derive(Clone, Copy)]
 pub struct FillRules<'a> {
     pub design: &'a BoardDesignSettings,
     pub net_settings: &'a NetSettings,
     pub project: Option<&'a ProjectFile>,
     pub rules_path: Option<&'a Path>,
     pub prototype_zone_fill: bool,
+    pub iterative_refill: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +110,7 @@ fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFil
         project: project.as_ref(),
         rules_path: rules_path.exists().then_some(rules_path.as_path()),
         prototype_zone_fill: local.is_some_and(|local| local.board().prototype_zone_fills),
+        iterative_refill: true,
     };
     run(board, &rules)
 }
@@ -165,15 +168,16 @@ struct Filler<'a, 's> {
     zones: Vec<ZoneInfo<'a>>,
     max_error: i32,
     zone_knockout_slack: i32,
+    iterative_refill: bool,
     bboxes: RefCell<HashMap<ItemId, Box2I>>,
     state: &'s mut FillState,
 }
 
 impl<'a, 's> Filler<'a, 's> {
-    fn new(expr: &'a ExprBoard<'a>, engine: &'a DrcEngine, state: &'s mut FillState) -> Filler<'a, 's> {
+    fn new(expr: &'a ExprBoard<'a>, engine: &'a DrcEngine, state: &'s mut FillState, iterative_refill: bool) -> Filler<'a, 's> {
         let max_error = expr.design.max_error;
         let zones = zone_infos(expr.board);
-        Filler { expr, engine, zones, max_error, zone_knockout_slack: EXTRA_CLEARANCE + max_error, bboxes: RefCell::default(), state }
+        Filler { expr, engine, zones, max_error, zone_knockout_slack: EXTRA_CLEARANCE + max_error, iterative_refill, bboxes: RefCell::default(), state }
     }
 
     fn board(&self) -> &'a Board {
@@ -283,7 +287,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         let (valid, outline) = board_polygon_outlines(board, true);
         state.board_outline_valid = valid;
         state.board_outline = outline;
-        let mut filler = Filler::new(&expr, &engine, &mut state);
+        let mut filler = Filler::new(&expr, &engine, &mut state, rules.iterative_refill);
         for (z, layer) in filler.fill_order(&to_fill) {
             if let Some(fill) = filler.fill_single_zone(z, layer) {
                 filler.state.fills.insert((z, layer), fill);
@@ -583,6 +587,9 @@ struct Refill<'r> {
 
 impl Refill<'_> {
     fn run(&mut self, removed_island_layers: &BTreeSet<(u32, PcbLayerId)>, initially_fully_isolated: &BTreeSet<(u32, PcbLayerId)>) -> bool {
+        if !self.rules.iterative_refill {
+            return true;
+        }
         let seeds = self.same_net_overlap_seeds();
         if removed_island_layers.is_empty() && seeds.is_empty() {
             return true;
@@ -647,7 +654,7 @@ impl Refill<'_> {
     fn candidates(&mut self, changed: &BTreeSet<(u32, PcbLayerId)>) -> Vec<(u32, PcbLayerId)> {
         let connectivity: &ConnectivityData = self.connectivity;
         let expr = expr_board(self.board, self.rules, connectivity);
-        let filler = Filler::new(&expr, self.engine, self.state);
+        let filler = Filler::new(&expr, self.engine, self.state, self.rules.iterative_refill);
         let mut list = Vec::new();
         let mut seen = BTreeSet::new();
         for &(changed_zone, changed_layer) in changed {
@@ -686,7 +693,7 @@ impl Refill<'_> {
         }
         let connectivity: &ConnectivityData = self.connectivity;
         let expr = expr_board(self.board, self.rules, connectivity);
-        let mut filler = Filler::new(&expr, self.engine, self.state);
+        let mut filler = Filler::new(&expr, self.engine, self.state, self.rules.iterative_refill);
         let mut snapshot: HashMap<FillKey, ShapePolySet> = HashMap::new();
         for (i, info) in filler.zones.iter().enumerate() {
             if info.zone.is_rule_area {

@@ -1,18 +1,23 @@
-// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp (the footprint editor's Footprint Properties: metadata, fabrication attributes, overrides, zone connection, net ties and jumpers).
+// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp (the footprint editor's Footprint Properties: name, metadata, fabrication attributes, custom and private layers, overrides, zone connection, net ties and jumpers).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
-use kelvin_engine::pcb::footprint::{FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE, Footprint};
+use kelvin_engine::pcb::footprint::{FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE, Footprint, StackupMode};
+use kelvin_engine::pcb::layer::Lset;
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
 const GROUPS: &str = "Groups of pad numbers, a group in each part between semicolons: 1, 2; 3, 4.";
+const LAYER_NAMES: &str = "Layer names separated by commas, such as User.1, User.2.";
+const COPPER_COUNTS: [&str; 16] = ["2", "4", "6", "8", "10", "12", "14", "16", "18", "20", "22", "24", "26", "28", "30", "32"];
 const OVERRIDE: &str = "Empty: the value of the netclass or the board.";
 
-static CONTROLS: [Control; 17] = [
+static CONTROLS: [Control; 23] = [
+    Control::new(ArgDef::new("name", ArgKind::Text, ""), "Footprint name", "Metadata").help("A save writes the footprint under this name."),
+    Control::new(ArgDef::new("overwrite", ArgKind::Bool, "").default("false"), "Replace a footprint of that name", "Metadata").help("Needed when the library holds the name."),
     Control::new(ArgDef::new("description", ArgKind::Text, ""), "Description", "Metadata"),
     Control::new(ArgDef::new("keywords", ArgKind::Text, ""), "Keywords", "Metadata"),
     Control::new(ArgDef::new("type", ArgKind::Text, "").values(&["through_hole", "smd", "unspecified"]).default("\"unspecified\""), "Component type", "Fabrication Attributes").choices(&["Through hole", "SMD", "Unspecified"]),
@@ -20,6 +25,10 @@ static CONTROLS: [Control; 17] = [
     Control::new(ArgDef::new("exclude_from_position_files", ArgKind::Bool, "").default("false"), "Exclude from position files", "Fabrication Attributes"),
     Control::new(ArgDef::new("exclude_from_bom", ArgKind::Bool, "").default("false"), "Exclude from bill of materials", "Fabrication Attributes"),
     Control::new(ArgDef::new("dnp", ArgKind::Bool, "").default("false"), "Do not populate", "Fabrication Attributes"),
+    Control::new(ArgDef::new("custom_stackup", ArgKind::Bool, "").default("false"), "Use custom stackup", "Custom Layers"),
+    Control::new(ArgDef::new("copper_layers", ArgKind::Text, "").values(&COPPER_COUNTS).default("\"2\""), "Copper layers", "Custom Layers").choices(&COPPER_COUNTS),
+    Control::new(ArgDef::new("user_layers", ArgKind::Text, ""), "User layers", "Custom Layers").help(LAYER_NAMES),
+    Control::new(ArgDef::new("private_layers", ArgKind::Text, ""), "Private layers", "Private Layers").help(LAYER_NAMES),
     Control::new(ArgDef::new("clearance", ArgKind::Integer, LENGTH), "Pad clearance", "Clearances").help(OVERRIDE),
     Control::new(ArgDef::new("solder_mask_margin", ArgKind::Integer, LENGTH), "Solder mask expansion", "Clearances").help(OVERRIDE),
     Control::new(ArgDef::new("solder_paste_margin", ArgKind::Integer, LENGTH), "Solder paste clearance", "Clearances").help(OVERRIDE),
@@ -32,6 +41,12 @@ static CONTROLS: [Control; 17] = [
     Control::new(ArgDef::new("jumper_pad_groups", ArgKind::Text, ""), "Explicit jumper pad groups", "Jumpers").help(GROUPS),
 ];
 
+static BUTTONS: [Button; 1] = [Button { label: "3D Models", press: edit_3d_models }];
+
+fn edit_3d_models(s: &mut State) {
+    s.open_document_models();
+}
+
 pub static FOOTPRINT_PROPERTIES: Dialog = Dialog {
     report: "",
     idle: "",
@@ -40,12 +55,12 @@ pub static FOOTPRINT_PROPERTIES: Dialog = Dialog {
     controls: &CONTROLS,
     args,
     renamed: &[],
-    shown: |_, _| true,
+    shown: |values, name| !matches!(name, "copper_layers" | "user_layers") || values.get("custom_stackup") == Some(&Value::Bool(true)),
     changed: unchanged,
     key: title_key,
     check: no_check,
     apply: "OK",
-    buttons: &[],
+    buttons: &BUTTONS,
     default: None,
     modeless: false,
     selection: false,
@@ -58,6 +73,10 @@ fn groups_of(text: &Value) -> Value {
     json!(text.split(';').map(str::trim).filter(|group| !group.is_empty()).collect::<Vec<_>>())
 }
 
+fn layer_names(text: &Value) -> Vec<&str> {
+    text.as_str().unwrap_or_default().split(',').map(str::trim).filter(|name| !name.is_empty()).collect()
+}
+
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
     args.insert("document".into(), json!(form.document));
@@ -66,6 +85,19 @@ fn args(values: &Values, form: &Form) -> Values {
     for name in ["description", "keywords"] {
         args.insert(name.into(), text(name));
     }
+    for name in ["name", "overwrite"] {
+        if let Some(value) = values.get(name) {
+            args.insert(name.into(), value.clone());
+        }
+    }
+    args.insert("private_layers".into(), json!(layer_names(&text("private_layers"))));
+    let custom = if values.get("custom_stackup") == Some(&Value::Bool(true)) {
+        let copper = text("copper_layers").as_str().and_then(|count| count.parse::<i64>().ok()).unwrap_or(2);
+        json!({ "copper_layers": copper, "user_layers": layer_names(&text("user_layers")) })
+    } else {
+        Value::Null
+    };
+    args.insert("custom_layers".into(), custom);
     for name in ["clearance", "solder_mask_margin", "solder_paste_margin", "solder_paste_margin_ratio"] {
         args.insert(name.into(), optional(name));
     }
@@ -85,7 +117,12 @@ fn load(s: &State, form: &mut Form) {
     fill(form, footprint);
 }
 
+fn layer_list(layers: Lset) -> String {
+    layers.ui_order().iter().map(|layer| layer.name()).collect::<Vec<_>>().join(", ")
+}
+
 fn fill(form: &mut Form, footprint: &Footprint) {
+    form.fill("name", &footprint.fpid.item);
     form.fill("description", &footprint.lib_description);
     form.fill("keywords", &footprint.keywords);
     let kind = if footprint.attributes & FP_THROUGH_HOLE != 0 {
@@ -107,6 +144,13 @@ fn fill(form: &mut Form, footprint: &Footprint) {
     if let Some(ratio) = footprint.solder_paste_margin_ratio {
         form.fill_number("solder_paste_margin_ratio", ratio * 100.0);
     }
+    let custom = footprint.stackup_mode == StackupMode::CustomLayers;
+    form.toggle("custom_stackup", custom);
+    if custom {
+        form.choose("copper_layers", &footprint.stackup_layers.and(Lset::all_cu()).count().to_string());
+        form.fill("user_layers", &layer_list(footprint.stackup_layers.and(Lset::user_defined_layers())));
+    }
+    form.fill("private_layers", &layer_list(footprint.private_layers));
     form.toggle("allow_solder_mask_bridges", footprint.allow_solder_mask_bridges);
     form.toggle("allow_missing_courtyard", footprint.allow_missing_courtyard);
     form.choose("zone_connection", ["inherited", "none", "thermal", "full"][usize::try_from(footprint.zone_connection + 1).unwrap_or(0).min(3)]);

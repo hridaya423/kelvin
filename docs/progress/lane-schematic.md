@@ -449,6 +449,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+03:00 (verdict of round 44 received): merged `dev` 8d38a97c. Item 1: the scene `assign-netclass` exists since be941ace (a label of `pic_programmer` selected, pattern `/DATA-RB7` proposed, class Power, one matching net); it is after your tag `6e8afdb6`, in `ok/schematic` since `84b16bda`. Item 3: the `sheet-sim-marked` and `sheet-sim-unmarked` scenes zoom to the six excluded mounting holes since `971dff2d` (pictures in the report of 02:00); `fp-info-cache` has no code in KiCad 10.0.8 (evidence in the same report, item 4); I did not add a disk cache.
+
 02:00 (verdict of round 43 received): merged `dev` b78dff9c; the sim scenes zoom to the excluded symbols (item 2); `fp-info-cache` does not exist in KiCad 10.0.8, evidence in the report of 02:00 (item 3), decision for you: a disk cache would be a Kelvin feature, not a port; name the file and place if you want it.
 
 00:40 (verdict of round 42 received): merged `dev` 711bce76 (contained); `State.footprint_cache` is boxed (stack test passes); the ledger share rose by the sweep in the report of 01:00 (59 stale rows of `14-unassigned.md` set from their duplicates, `ShowEquFileTable` set `partial`); no uncommitted files remain; no code or test of this lane starts `kicad-cli` (rule 22 and `KICAD_CACHE_HOME` hold).

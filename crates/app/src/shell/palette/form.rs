@@ -10,7 +10,8 @@ use serde_json::{Map, Value, json};
 use super::form_export;
 use super::form_import::{self, ImportDraft};
 use super::form_table::{self, TableDraft};
-use super::form_report::{Details, counts, report_panel, summary};
+pub use super::form_report::Details;
+use super::form_report::{counts, report_panel, summary};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
 use super::super::{State, View};
@@ -255,7 +256,7 @@ fn is_point_list(schema: &Value) -> bool {
     schema.get("type").and_then(Value::as_str) == Some("array") && schema.pointer("/items/type").and_then(Value::as_str) == Some("integer")
 }
 
-fn exact_length(nm: i64, units: Units) -> String {
+pub(crate) fn exact_length(nm: i64, units: Units) -> String {
     match units {
         Units::Mm => trim_zeros(&format!("{:.6}", nm as f64 / 1e6)),
         Units::Mil => trim_zeros(&format!("{:.4}", nm as f64 / 25_400.0)),
@@ -266,7 +267,7 @@ fn trim_zeros(number: &str) -> String {
     if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
 }
 
-pub(in crate::shell) fn length_nm(raw: &str, units: Units) -> Option<i64> {
+pub(crate) fn length_nm(raw: &str, units: Units) -> Option<i64> {
     let (eda, scale) = match units {
         Units::Mm => (EdaUnits::Mm, 1e6),
         Units::Mil => (EdaUnits::Mils, 25_400.0),
@@ -1156,7 +1157,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
     let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let fields = match form.dialog {
-        Some(_) if form.details.is_some() => col().key("arg-fields"),
+        Some(dialog) if form.details.is_some() && dialog.controls.is_empty() => col().key("arg-fields"),
         Some(dialog) => dialog_fields(s, form, dialog, room, c),
         None if reported => col().key("arg-fields"),
         None => {

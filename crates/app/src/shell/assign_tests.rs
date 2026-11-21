@@ -56,6 +56,12 @@ fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
     assert_eq!(tool.model.netlist.components.iter().map(|component| component.reference.as_str()).collect::<Vec<_>>(), ["C1", "R1", "R2"]);
     assert_eq!(tool.libraries, [("Mini".to_owned(), 2)]);
     assert_eq!(tool.candidates.len(), 2);
+    s.fp_step_library(true);
+    assert_eq!(s.assign.as_ref().unwrap().library, "Mini");
+    s.fp_step_library(false);
+    assert_eq!(s.assign.as_ref().unwrap().library, "Mini", "with one library the step stays on it");
+    s.fp_pick_library("Mini");
+    assert!(s.assign.as_ref().unwrap().library.is_empty());
     s.fp_toggle_filter(1);
     assert_eq!(s.assign.as_ref().unwrap().candidates.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["Mini:R_Mini"], "the pin count of the capacitor");
     s.fp_toggle_filter(1);

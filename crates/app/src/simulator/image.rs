@@ -124,7 +124,7 @@ fn legend(raster: &mut Raster, c: &Colors, run: &Run, w: f32) {
     }
 }
 
-pub fn png(c: &Colors, run: &Run, look: Look, cursors: [Option<f64>; 2]) -> Vec<u8> {
+pub fn png(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>]) -> Vec<u8> {
     let drawing = plot::drawing(c, run, look, cursors, WIDTH, HEIGHT);
     let mut raster = Raster::new((WIDTH * SCALE) as usize, (HEIGHT * SCALE) as usize, c.raised);
     if let Some(well) = drawing.well {

@@ -318,9 +318,13 @@ pub(super) fn drawing_uuid(drawing: &mut Drawing) -> &mut Kiid {
 }
 
 pub(super) fn reset_uuids(item: &mut BoardItem) {
+    remap_uuids(item, &mut |_| Kiid::random());
+}
+
+pub(super) fn remap_uuids(item: &mut BoardItem, assign: &mut dyn FnMut(Kiid) -> Kiid) {
     let mut renamed: HashMap<Kiid, Kiid> = HashMap::new();
     let mut reset = |id: &mut Kiid| {
-        let new = Kiid::random();
+        let new = assign(*id);
         renamed.insert(*id, new);
         *id = new;
     };

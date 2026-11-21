@@ -969,6 +969,27 @@ fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defau
 }
 
 #[test]
+fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad() {
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(15);
+    let actions = |s: &State| {
+        let e = &s.ui.eeschema;
+        (e.simulator_mouse_wheel_actions_vertical_unmodified, e.simulator_mouse_wheel_actions_vertical_with_ctrl, e.simulator_mouse_wheel_actions_vertical_with_shift, e.simulator_mouse_wheel_actions_vertical_with_alt, e.simulator_mouse_wheel_actions_horizontal)
+    };
+    assert_eq!(actions(&s), (4, 1, 3, 0, 0));
+    s.preferences_preset(15, 8);
+    s.preferences_pick(15, 4, 6);
+    s.preferences_ok();
+    assert_eq!(actions(&s), (3, 4, 1, 6, 1), "the trackpad defaults, then Alt set to Zoom vertically");
+    s.open_preferences();
+    s.preferences_page(15);
+    s.preferences_preset(15, 7);
+    s.preferences_ok();
+    assert_eq!(actions(&s), (4, 1, 3, 0, 0));
+}
+
+#[test]
 fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
@@ -1518,6 +1539,36 @@ fn a_nested_table_row_opens_as_a_tab_and_ok_writes_the_nested_table() {
     let written = LibraryTable::read(&directory.join("nested-sym-table"), LibraryTableType::Symbol).expect("OK writes the nested table");
     assert_eq!(written.rows.iter().map(|row| row.nickname.as_str()).collect::<Vec<_>>(), ["inner", "second"]);
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn filter_selected_items_trims_the_selection_to_the_kinds_that_stay_checked() {
+    let Some(mut s) = board() else { return };
+    let (footprint, track, zone) = {
+        let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+        let track = board.tracks.iter().find_map(|item| match item {
+            kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(track.uuid),
+            _ => None,
+        });
+        (board.footprints[0].uuid, track.expect("the board has a track"), board.zones[0].uuid)
+    };
+    s.set_selection([footprint, track, zone].into_iter().collect());
+    s.run(Action::FilterSelectedItems);
+    assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog.map(|dialog| dialog.title)), Some("Filter Selected Items"));
+    assert_eq!(args(&s)["ids"].as_array().map(Vec::len), Some(3), "the dialog works on the selection");
+    assert_eq!(s.palette.form.as_ref().unwrap().values()["all_items"], json!(true), "every kind starts on");
+    toggle(&mut s, "tracks", false);
+    assert_eq!(s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == "all_items").map(|f| matches!(f.input, Input::Toggle(Some(false)))), Some(true), "All items is off when some kinds are off");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.shown_selection().into_iter().collect::<std::collections::HashSet<_>>(), [footprint, zone].into_iter().collect(), "the track leaves the selection and nothing else on the board");
+    s.run(Action::FilterSelectedItems);
+    toggle(&mut s, "all_items", false);
+    let values = s.palette.form.as_ref().unwrap().values();
+    assert!(["footprints", "tracks", "vias", "zones", "texts"].iter().all(|name| values[*name] == json!(false)), "All items off clears every kind");
+    assert!(!(s.palette.form.as_ref().unwrap().dialog.unwrap().shown)(&values, "locked_footprints"), "locked footprints belong to footprints");
+    form::apply(&mut s);
+    assert!(s.shown_selection().is_empty(), "no kind is kept");
 }
 
 #[test]
@@ -2315,16 +2366,6 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
 }
 
 #[test]
-fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them() {
-    let Some(mut s) = board() else { return };
-    s.run(Action::CollectModels);
-    let board = s.engine.as_ref().expect("the board is open").design().pcb();
-    let links: Vec<&str> = board.footprints.iter().flat_map(|footprint| &footprint.models).filter_map(|model| model.filename.strip_prefix("kicad-embed://")).collect();
-    assert_eq!(links.len() as u64, s.last_output["embedded"].as_u64().unwrap_or(0));
-    assert!(links.iter().all(|name| board.embedded_files.contains_key(*name)), "every link names an embedded file");
-}
-
-#[test]
 fn the_footprint_editor_inspector_offers_the_pad_form_and_it_edits_the_library_pad() {
     use super::model::ItemAction;
     let Some(mut s) = board() else { return };
@@ -2355,6 +2396,32 @@ fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
     let document = s.footprint_editor.open.clone().unwrap();
     s.engine_call(kelvin_engine::core::Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [1_000_000, 1_000_000] }) });
     assert!(s.doc.dirty, "the status bar shows Edited after the anchor edit");
+}
+
+#[test]
+fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::About);
+    let about = s.palette.about.as_ref().expect("the action opens the dialog");
+    assert_eq!(about.tab, crate::shell::palette::about::Tab::About);
+    assert_eq!(crate::shell::palette::about::build_version(), "Version: 10.0.8-kelvin");
+    let info = crate::shell::palette::about::version_info_data("Kelvin");
+    assert!(info.starts_with("Application: Kelvin "), "{info}");
+    assert!(info.contains("Version: 10.0.8-kelvin, "), "{info}");
+    assert!(info.contains("Platform: "), "{info}");
+    assert!(s.palette.about.is_some() && s.ui.palette_open);
+    s.palette.about = None;
+    s.ui.palette_open = false;
+}
+
+#[test]
+fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::CollectModels);
+    let board = s.engine.as_ref().expect("the board is open").design().pcb();
+    let links: Vec<&str> = board.footprints.iter().flat_map(|footprint| &footprint.models).filter_map(|model| model.filename.strip_prefix("kicad-embed://")).collect();
+    assert_eq!(links.len() as u64, s.last_output["embedded"].as_u64().unwrap_or(0));
+    assert!(links.iter().all(|name| board.embedded_files.contains_key(*name)), "every link names an embedded file");
 }
 
 #[test]

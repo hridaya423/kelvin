@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 
 use crate::geom::box2::Box2I;
 use crate::geom::trigo::test_segment_hit;
-use crate::geom::util::ki_round;
+use crate::geom::vector2d::V2D;
+use crate::action::grid_helper::GridHelper;
 use crate::geom::{V2, V2L};
 use crate::kiid::Kiid;
 use crate::sch::LibSymbol;
@@ -87,11 +88,8 @@ pub(super) fn item_grid(work: &Work, item: &SchItem) -> Grid {
 }
 
 pub(super) fn align(point: V2, size: i32, use_grid: bool) -> V2 {
-    if !use_grid {
-        return point;
-    }
-    let nearest = |value: i32| ki_round(f64::from(value) / f64::from(size)) * size;
-    V2::new(nearest(point.x), nearest(point.y))
+    let grid = V2D::new(f64::from(size), f64::from(size));
+    GridHelper { manual_grid: grid, enable_grid: use_grid, ..GridHelper::default() }.align(point)
 }
 
 fn compute_anchors(

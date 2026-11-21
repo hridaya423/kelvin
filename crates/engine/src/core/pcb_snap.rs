@@ -7,23 +7,20 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value as Json, json};
 
+use crate::action::grid_helper::{GridHelper, SNAPPABLE};
+use crate::action::pcb_grid_helper::{pad_anchors, track_anchors};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::circle::Circle;
 use crate::geom::intersection::{IntersectableGeom, find_intersections};
 use crate::geom::nearest::{NearableGeom, get_nearest_point, get_nearest_point_of_any};
-use crate::geom::oval::{OVAL_CAP_TIPS, OVAL_CARDINAL_EXTREMES, OVAL_CENTER, OVAL_SIDE_MIDPOINTS, get_oval_key_points};
 use crate::geom::point_types::{
-    PT_CENTER, PT_CORNER, PT_END, PT_INTERSECTION, PT_MID, PT_NONE, PT_ON_ELEMENT, PT_QUADRANT, TypedPoint2I,
+    PT_CENTER, PT_CORNER, PT_END, PT_INTERSECTION, PT_MID, PT_NONE, PT_ON_ELEMENT, PT_QUADRANT,
 };
 use crate::geom::seg::Seg;
-use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_arc::ShapeArc;
-use crate::geom::shape_poly_set::ShapePolySet;
-use crate::geom::shape_segment::ShapeSegment;
-use crate::geom::shape_utils::get_circle_key_points;
-use crate::geom::trigo::rotate_point;
 use crate::geom::util::ki_round;
+use crate::geom::vector2d::V2D;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::items::zone_bbox;
@@ -31,12 +28,10 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::group::Group;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox, pad_bbox, point_bbox, track_bbox};
-use crate::pcb::layer::{F_CU, Lset};
+use crate::pcb::layer::Lset;
 use crate::pcb::pad::Pad;
-use crate::pcb::padstack::PadShape;
 use crate::pcb::point::Point;
 use crate::pcb::shape::{EdaShape, ShapeType};
-use crate::pcb::shape_geom::geom_angle;
 use crate::pcb::table::Table;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::trigo::{ANGLE_90, ANGLE_180, ANGLE_270, ANGLE_0};
@@ -86,7 +81,6 @@ pub(super) const SNAP: QueryDef = QueryDef {
     run: snap,
 };
 
-const OVAL_KEY_POINTS: u32 = OVAL_CENTER | OVAL_CAP_TIPS | OVAL_SIDE_MIDPOINTS | OVAL_CARDINAL_EXTREMES;
 const SNAP_SIZE: f64 = 25.0;
 const SNAP_HYSTERESIS: f64 = 5.0;
 const GRID_MIN_SPACING: f64 = 10.0;
@@ -182,12 +176,6 @@ impl<'a> Snapper<'a> {
         self.anchors.push(Anchor { pos, constructed: false, types, items: vec![item] });
     }
 
-    fn typed(&mut self, points: Vec<TypedPoint2I>, view: View<'a>) {
-        for point in points {
-            self.anchor(point.point, view, point.types);
-        }
-    }
-
     fn layer_set(&self, view: View<'a>, depth: usize) -> Lset {
         match view {
             View::Footprint(footprint) => Lset::of(&[footprint.layer]),
@@ -260,10 +248,8 @@ impl<'a> Snapper<'a> {
             },
             View::Track(BoardTrack::Track(track)) => {
                 if self.magnetic.tracks {
-                    self.anchor(track.start, view, PT_END);
-                    self.anchor(track.end, view, PT_END);
-                    if let Some(mid) = track.mid {
-                        self.anchor(mid, view, PT_MID);
+                    for spec in track_anchors(track, false).into_iter().filter(|spec| spec.flags & SNAPPABLE != 0) {
+                        self.anchor(spec.pos, view, spec.point_type);
                     }
                 }
             }
@@ -315,59 +301,8 @@ impl<'a> Snapper<'a> {
     }
 
     fn pad_shape_anchors(&mut self, pad: &'a Pad, layer: crate::pcb::layer::PcbLayerId, view: View<'a>) {
-        self.anchor(pad.pos, view, PT_CENTER);
-        let orientation = geom_angle(pad.padstack.orientation);
-        match pad.shape(layer) {
-            PadShape::Circle => {
-                let circle = Circle { center: pad.shape_pos(layer), radius: pad.size(F_CU).x / 2 };
-                self.typed(get_circle_key_points(&circle, false), view);
-            }
-            PadShape::Oval => {
-                let oval = ShapeSegment::by_size_and_center(pad.size(layer), pad.pos, orientation);
-                self.typed(get_oval_key_points(&oval, OVAL_KEY_POINTS), view);
-            }
-            PadShape::Rectangle | PadShape::Trapezoid | PadShape::RoundRect | PadShape::ChamferedRect => {
-                let half = pad.size(layer) / 2.0;
-                let delta = match pad.shape(layer) {
-                    PadShape::Trapezoid => pad.padstack.copper_layer(layer).shape.trapezoid_delta_size / 2.0,
-                    _ => V2::default(),
-                };
-                let mut corners = [
-                    V2::new(-half.x - delta.y, half.y + delta.x),
-                    V2::new(half.x + delta.y, half.y - delta.x),
-                    V2::new(half.x - delta.y, -half.y + delta.x),
-                    V2::new(-half.x + delta.y, -half.y - delta.x),
-                ];
-                for corner in &mut corners {
-                    rotate_point(corner, orientation);
-                    *corner = *corner + pad.shape_pos(layer);
-                }
-                for ii in 0..4 {
-                    let seg = Seg::new(corners[ii], corners[(ii + 1) % 4]);
-                    self.anchor(seg.a, view, PT_CORNER);
-                    self.anchor(seg.center(), view, PT_MID);
-                    if ii == 3 {
-                        self.anchor(seg.b, view, PT_CORNER);
-                    }
-                }
-            }
-            PadShape::Custom => {
-                let mut outline = ShapePolySet::new();
-                pad.transform_shape_to_polygon(&mut outline, layer, 0, self.board.design.max_error, ErrorLoc::Inside, self.board.design.max_error);
-                if outline.outline_count() > 0 {
-                    for &point in outline.coutline(0).cpoints() {
-                        self.anchor(point, view, PT_NONE);
-                    }
-                }
-            }
-        }
-        let hole = pad.padstack.drill.size;
-        if hole.x > 0 && hole.y > 0 {
-            if hole.x == hole.y {
-                self.typed(get_circle_key_points(&Circle { center: pad.pos, radius: hole.x / 2 }, true), view);
-            } else {
-                self.typed(get_oval_key_points(&ShapeSegment::by_size_and_center(hole, pad.pos, orientation), OVAL_KEY_POINTS), view);
-            }
+        for spec in pad_anchors(pad, layer, self.board.design.max_error, false) {
+            self.anchor(spec.pos, view, spec.point_type);
         }
     }
 
@@ -516,17 +451,7 @@ fn visible_grid(grid: V2, pixel: f64) -> (f64, f64) {
 }
 
 fn align(point: V2, grid: V2, origin: V2, aux_axis: Option<V2>) -> V2 {
-    let nearest = |p: i32, g: i32, o: i32| ki_round(f64::from(p - o) / f64::from(g)).wrapping_mul(g).wrapping_add(o);
-    let mut aligned = V2::new(nearest(point.x, grid.x, origin.x), nearest(point.y, grid.y, origin.y));
-    if let Some(axis) = aux_axis {
-        if (axis.x - point.x).abs() < (aligned.x - point.x).abs() {
-            aligned.x = axis.x;
-        }
-        if (axis.y - point.y).abs() < (aligned.y - point.y).abs() {
-            aligned.y = axis.y;
-        }
-    }
-    aligned
+    GridHelper { manual_grid: V2D::from(grid), manual_origin: origin, aux_axis, ..GridHelper::default() }.align(point)
 }
 
 fn to_v2(point: [i64; 2], name: &str) -> Result<V2, CommandError> {

@@ -376,8 +376,12 @@ impl State {
     }
 
     fn apply_symbol_call(&mut self, command: &str, args: serde_json::Value) -> Result<(), String> {
+        self.apply_symbol_batch(vec![Call { command: command.to_owned(), args }])
+    }
+
+    pub fn apply_symbol_batch(&mut self, calls: Vec<Call>) -> Result<(), String> {
         let engine = self.engine.as_mut().ok_or_else(|| "No project is open.".to_owned())?;
-        match engine.apply_batch(&[Call { command: command.to_owned(), args }]) {
+        match engine.apply_batch(&calls) {
             Ok(applied) => {
                 if !applied.diff.is_empty() {
                     self.toast(applied.description, "The library holds the change. Save writes it.", true);

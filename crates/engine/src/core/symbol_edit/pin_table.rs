@@ -15,7 +15,8 @@ use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::queries::QueryDef;
 use super::super::{CommandError, Engine};
-use super::{Edit, LIBRARY, SYMBOL, symbol_in};
+use super::draw::{orientation_name, pin_shape_name, pin_type_name};
+use super::{Edit, LIBRARY, SYMBOL, nm, symbol_in};
 
 const UNITS: ArgDef =
     ArgDef::new("units", ArgKind::Text, "The user units of the sizes, lengths and positions in the table.").default("\"mils\"").values(&["mils", "mm", "in"]);
@@ -26,7 +27,8 @@ pub(in crate::core) const LIB_SYMBOL_PIN_TABLE: QueryDef = QueryDef {
     description: "The pins of a symbol as the pin table's Export writes them to a file or to the clipboard: a CSV text \
                   with a header row and one row per pin (number, name, electrical type, graphic style, orientation, \
                   number and name text size, length, X and Y position in the given units, visibility, unit, body \
-                  style). lib_pin.import_table reads it back.",
+                  style), as csv; and the same pins as pins, rows with their ids, sizes and positions in nanometres \
+                  and the tokens that lib_pin.set takes. lib_pin.import_table reads the CSV back.",
     args: &[LIBRARY, SYMBOL, UNITS],
     run: lib_symbol_pin_table,
 };
@@ -74,7 +76,27 @@ fn lib_symbol_pin_table(engine: &Engine, args: &Args) -> Result<Value, CommandEr
             _ => None,
         })
         .collect();
-    Ok(json!({ "csv": export_data(&symbol, &pins, units(args)) }))
+    let rows: Vec<Value> = pins
+        .iter()
+        .map(|pin| {
+            json!({
+                "id": pin.uuid.to_string(),
+                "number": pin.number,
+                "name": pin.name,
+                "type": pin_type_name(pin.kind),
+                "shape": pin_shape_name(pin.shape),
+                "orientation": orientation_name(pin.orientation),
+                "number_size": nm(pin.number_text_size),
+                "name_size": nm(pin.name_text_size),
+                "length": nm(pin.length),
+                "at": [nm(pin.position.x), nm(pin.position.y)],
+                "visible": pin.visible,
+                "unit": pin.unit,
+                "body_style": pin.body_style,
+            })
+        })
+        .collect();
+    Ok(json!({ "csv": export_data(&symbol, &pins, units(args)), "pins": rows }))
 }
 
 fn lib_pin_import_table(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

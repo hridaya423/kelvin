@@ -44,7 +44,6 @@ pub use gpu::Viewer3dGpu;
 pub use stage::{stage, status};
 
 pub const MARK: u32 = 0x6B33;
-const ROTATION_INCREMENT: f64 = 10.0;
 const DELTA_MOVE_STEP_FACTOR: f32 = 0.7;
 const WHEEL_ZOOM: f32 = 1.1;
 const ZOOM_STEP: f32 = 1.26;
@@ -417,7 +416,7 @@ impl State {
             return true;
         }
         let viewer = &mut self.viewer3d;
-        let rotation = ROTATION_INCREMENT.to_radians() as f32;
+        let rotation = viewer.cfg.camera_rotation_increment.to_radians() as f32;
         let delta_move = viewer.delta_move();
         match action {
             Action::V3dViewTop => viewer.view(View3dType::Top),

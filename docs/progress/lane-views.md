@@ -118,6 +118,15 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-21 01:20, "3D viewer option panels in Preferences", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag
+  `ok/views`. New pages `3D Viewer > General`, `Realtime Renderer`, `Raytracing Renderer` (all controls of the three KiCad
+  panels, colours through the colour picker, spin ranges as in KiCad). OK writes the changed paths to `3d_viewer.json`, applies
+  them to the live settings and rebuilds the open 3D view. Rotate-view actions use `camera.rotation_increment`. Loop:
+  `cargo test -p kelvin-app` 232 passed (one new test); `cargo ti` 100 passed; `cargo xtask comments` 0; reference folder
+  clean; engine and render unchanged since the previous report (`cargo te` 1,734, `cargo to` 302). Ledger: Raytracing options
+  `done`; General and Realtime options `partial` (stored, not yet read: Redraw while moving, Redraw speed, Anti-aliasing mode,
+  While Moving options). Snapshots judged: `D:/kelvin/snaps/prefs-3d/preferences-3d-*.png` (5 files). Fault found and fixed:
+  the colour picker opened behind the dialog. Known fault: the picker shows an opacity field that KiCad's panel does not.
 - 2026-11-21 00:15, "Answer to the missing cast shadow; ray tracer quality gate; hover and selection in the 3D view", model
   `claude-sonnet-5-5`, branch `t3/resume-views-lane`. Answer (full text: `docs/progress/3d-viewer.md`, slice 3, item 7): the app's
   ray tracer uses the viewer defaults (shadows, reflections, refractions, post-processing, procedural textures and

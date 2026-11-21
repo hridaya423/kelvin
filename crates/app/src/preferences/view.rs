@@ -1,12 +1,14 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp: the page list and the page of Preferences in Kelvin's look.
 
-use rune::{Color, Cursor, El, Key, ScrollSpec, col, el, row, spacer, text};
+use kelvin_engine::settings::color4d::Color4d;
+use rune::{Align, Color, Cursor, El, Key, ScrollSpec, Side, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, TextInput};
 
 use super::pages::{PAGES, Row};
 use super::{Preferences, TITLE, edit_of, filter_of};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
+use crate::shell::inspector::color::{self, Host};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const WIDTH: f32 = 980.0;
@@ -107,7 +109,30 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::Number { label, unit, .. } => labelled(c, label, field(p, at, unit, FIELD_W, c)),
         Row::Text(label, _) => labelled(c, label, field(p, at, "", TEXT_W, c)),
+        Row::Swatch(label, path, _) => {
+            let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
+            let swatch = color::swatch(&current, 24.0, c)
+                .key(swatch_key(at))
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .role("button")
+                .label(*label)
+                .help("Change colour")
+                .on_press(move |s: &mut State| s.press_preference_swatch(page, index));
+            labelled(c, label, swatch)
+        }
     }
+}
+
+fn swatch_key((page, index): (usize, usize)) -> String {
+    format!("preferences-swatch-{page}-{index}")
+}
+
+pub fn picker_overlay(s: &State) -> Option<El> {
+    let picker = s.ui.layer_picker.as_ref()?;
+    let Host::Preference(page, row) = picker.host else { return None };
+    s.preferences.as_ref()?;
+    Some(color::view(picker, &s.theme.c).anchored_fit(swatch_key((page, row)), Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
 }
 
 fn found(p: &Preferences, c: &Colors, hits: &[(usize, usize)]) -> Vec<El> {

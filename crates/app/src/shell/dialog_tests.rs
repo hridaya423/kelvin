@@ -837,6 +837,34 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 }
 
 #[test]
+fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let zones = s.viewer3d.cfg.render_show_zones;
+    s.preferences_page(5);
+    s.preferences_toggle(5, 3);
+    s.preferences.as_mut().unwrap().edits[5][9] = rune::TextEdit::new("9");
+    s.preferences_edited(5, 9);
+    s.preferences_page(7);
+    s.preferences.as_mut().unwrap().edits[7][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(7, 8);
+    s.preferences.as_mut().unwrap().edits[7][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(7, 22);
+    s.preferences_page(6);
+    s.press_preference_swatch(6, 5);
+    assert!(s.ui.layer_picker.is_some());
+    s.apply_preference_color();
+    s.preferences_ok();
+    assert!(s.preferences.is_none());
+    let cfg = &s.viewer3d.cfg;
+    assert_eq!(cfg.render_show_zones, !zones);
+    assert_eq!(cfg.camera_moving_speed_multiplier, 5, "the redraw speed stops at its largest value");
+    assert!((cfg.render_raytrace_spread_shadows - 0.125).abs() < 1e-6);
+    assert_eq!(cfg.render_raytrace_light_elevation[0], -45);
+    assert_eq!(cfg.render_raytrace_light_elevation[1], 67, "a light that was not edited keeps its angle");
+}
+
+#[test]
 fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table() {
     use kelvin_engine::library::LibraryKind;
     use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};

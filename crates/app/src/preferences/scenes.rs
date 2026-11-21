@@ -33,6 +33,28 @@ pub fn invalid(s: &mut State) {
     s.preferences_edited(4, 15);
 }
 
+pub fn viewer3d_general(s: &mut State) {
+    page(s, 5);
+}
+
+pub fn viewer3d_opengl(s: &mut State) {
+    page(s, 6);
+}
+
+pub fn viewer3d_raytracing(s: &mut State) {
+    page(s, 7);
+}
+
+pub fn viewer3d_lights(s: &mut State) {
+    page(s, 7);
+    s.preferences.as_mut().expect("open").filter = TextEdit::new("light 1");
+}
+
+pub fn viewer3d_swatch(s: &mut State) {
+    page(s, 6);
+    s.press_preference_swatch(6, 5);
+}
+
 pub fn search(s: &mut State) {
     page(s, 0);
     s.preferences.as_mut().expect("open").filter = TextEdit::new("grid");

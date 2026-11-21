@@ -68,6 +68,12 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## Reports
 
+Report, 2026-11-21 (tuning keys and Length Tuning Settings dialog), tagged `ok/board`:
+
+- Gates on the merged tree, debug: `cargo te` 1,742 passed, 0 failed; `cargo ti` 100 passed, 0 failed; `cargo to` 318 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files; `cargo xtask parity` parses (`docs/parity.md` restored).
+- Built: keys 1 to 4 in the tuning tool (spacing and amplitude steps in the preview and the placement), Ctrl+L Tuning Pattern Properties dialog (scene `tune-settings`, judged by eye), settings kept in `Tools::tuning` (boxed). Test `the_amplitude_keys_and_the_settings_dialog_change_the_pattern_that_the_tool_places`.
+- Ledger: the four spacing and amplitude rows carry the app note; `Length Tuning Settings` `done`; dialog row `Tuning Pattern Properties` `partial` (target delay and time domain open).
+
 Report, 2026-11-21 (round 46 notes, Differential Pair Dimensions dialog; `dev` `02e6b790` merged), tagged `ok/board` after the gates below:
 
 - Gates on the merged tree, debug: `cargo te` 1,742 passed, 0 failed; `cargo ti` 100 passed, 0 failed; `cargo to` 317 passed, 0 failed; `cargo xtask comments` 0 forbidden in 0 files; `cargo xtask parity` parses (`docs/parity.md` restored).

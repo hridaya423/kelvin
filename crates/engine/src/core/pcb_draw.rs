@@ -126,7 +126,7 @@ pub(super) const DOCUMENT: ArgDef = ArgDef::new(
 );
 
 pub(super) fn add_drawing(commit: &mut Commit, args: &Args, drawing: Drawing) -> Result<(), CommandError> {
-    let Some(name) = args.opt_text("document") else { return commit.add(DocId::Board, Item::Board(BoardItem::Drawing(drawing))) };
+    let Some(name) = args.declares("document").then(|| args.opt_text("document")).flatten() else { return commit.add(DocId::Board, Item::Board(BoardItem::Drawing(drawing))) };
     let doc = footprint_document(commit.design(), name)?;
     modify_footprint(commit, doc, |footprint| {
         footprint.drawings.push(drawing);
@@ -199,7 +199,7 @@ pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, 
 
 pub(super) fn drawing_layer_of(design: &Design, args: &Args) -> Result<PcbLayerId, CommandError> {
     let holder;
-    let board = match args.opt_text("document") {
+    let board = match args.declares("document").then(|| args.opt_text("document")).flatten() {
         Some(document) => {
             let doc = footprint_document(design, document)?;
             holder = holder_board(design.footprint(doc), None, &design.footprint_editor.settings);

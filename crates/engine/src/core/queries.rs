@@ -463,6 +463,8 @@ pub static QUERIES: &[QueryDef] = &[
     super::setup::TUNING_CALCULATE,
     super::footprint_edit::CHECK,
     super::footprint_edit::COPY,
+    super::footprint_edit::PAD_TABLE,
+    super::footprint_edit::EXPORT_FILE,
     super::symbol_edit::LIB_SYMBOL_TEXT,
     super::symbol_edit::LIB_SYMBOL_ITEMS,
     super::symbol_edit::LIB_SYMBOL_CHECK,

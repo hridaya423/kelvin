@@ -353,3 +353,43 @@ fn a_linked_block_updates_from_the_selection_the_sheet_and_the_board() {
     let board = std::fs::read_to_string(block_dir(&dir, "p").join("p.kicad_pcb")).unwrap();
     assert_eq!(board, engine.design().render(super::super::DocId::Board));
 }
+
+fn shown_references(engine: &Engine) -> Vec<String> {
+    let design = engine.design();
+    let doc = design.documents()[0];
+    let mut shown: Vec<String> = design
+        .screen(doc)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(super::super::sch_create::shown_reference(design, doc, symbol)),
+            _ => None,
+        })
+        .collect();
+    shown.sort();
+    shown
+}
+
+#[test]
+fn a_block_placed_with_kept_annotations_or_without_annotation_still_renumbers_its_power_symbols() {
+    let (_dir, mut engine) = project("power-keep");
+    engine
+        .apply_batch(&[
+            call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000] })),
+            call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "power:+5V", "at": [50_800_000, 25_400_000] })),
+        ])
+        .unwrap();
+    assert_eq!(shown_references(&engine), ["#PWR01", "R1"]);
+    let ids: Vec<String> = engine.design().screen(engine.design().documents()[0]).items.iter().map(|item| item.uuid().to_string()).collect();
+    engine.apply_batch(&[call("design_block.save_selection", json!({ "ids": ids, "library": "Blocks", "name": "rail" }))]).unwrap();
+
+    let place = |x: i64, extra: Value| {
+        let mut args = json!({ "block": "Blocks:rail", "document": "p.kicad_sch", "at": [x, 76_200_000] });
+        args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        call("design_block.place", args)
+    };
+    engine.apply_batch(&[place(101_600_000, json!({ "keep_annotations": true }))]).unwrap();
+    assert_eq!(shown_references(&engine), ["#PWR01", "#PWR02", "R1", "R1"], "the placed resistor keeps R1, the colliding power symbol takes the next number");
+    engine.apply_batch(&[place(152_400_000, json!({ "auto_annotate": false }))]).unwrap();
+    assert_eq!(shown_references(&engine), ["#PWR01", "#PWR02", "#PWR03", "R1", "R1", "R?"], "without annotation the resistor is not numbered and the power symbol still is");
+}

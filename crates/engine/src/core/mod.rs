@@ -144,6 +144,8 @@ pub mod sch_wire;
 pub mod setup;
 mod sim_model_editor;
 #[cfg(test)]
+mod sch_netlist_tests;
+#[cfg(test)]
 mod sim_model_editor_tests;
 mod sim_tuner;
 pub mod symbol_edit;

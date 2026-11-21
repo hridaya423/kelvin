@@ -46,6 +46,8 @@ mod editing_options_tests;
 #[cfg(test)]
 mod stackup_tests;
 #[cfg(test)]
+mod tool_events_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -2664,6 +2666,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">layer");
     }),
     ("preferences", crate::preferences::scenes::open),
+    ("preferences-hotkey-options", crate::preferences::scenes::hotkey_options),
+    ("preferences-dimming", crate::preferences::scenes::dimming),
     ("preferences-mouse", crate::preferences::scenes::mouse),
     ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
     ("preferences-pcb", crate::preferences::scenes::pcb),

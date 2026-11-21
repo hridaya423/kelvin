@@ -245,6 +245,7 @@ fn set_track(commit: &mut Commit, id: Kiid, args: &Args) -> Result<(), CommandEr
 }
 
 fn set_track_via_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    commit.record_changes_only();
     let selection = args.opt_ids("selection").unwrap_or_default().to_vec();
     let kinds: Vec<(Kiid, bool)> = selection
         .iter()

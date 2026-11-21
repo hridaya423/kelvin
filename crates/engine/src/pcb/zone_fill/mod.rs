@@ -4,7 +4,7 @@
 mod connect;
 mod copper;
 mod hatch;
-pub(in crate::pcb) mod items;
+pub(crate) mod items;
 mod spokes;
 #[cfg(test)]
 mod tests;

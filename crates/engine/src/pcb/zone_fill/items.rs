@@ -147,7 +147,7 @@ pub(in crate::pcb) fn shape_to_polygon(shape: &EdaShape, buffer: &mut ShapePolyS
     }
 }
 
-pub(in crate::pcb) fn table_to_polygon(table: &Table, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
+pub(crate) fn table_to_polygon(table: &Table, buffer: &mut ShapePolySet, clearance: i32, max_error: i32, error_loc: ErrorLoc) {
     let mut gap = clearance;
     if table.stroke_columns || table.stroke_rows {
         gap = gap.max(clearance + table.separators_stroke.width / 2);

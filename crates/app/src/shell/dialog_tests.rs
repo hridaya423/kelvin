@@ -909,6 +909,26 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 }
 
 #[test]
+fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = 13;
+    let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
+    let before = values(&s);
+    assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
+    assert_eq!((before.excellon_defaults_mm_integer_len, before.excellon_defaults_mm_mantissa_len, before.excellon_defaults_inch_integer_len, before.excellon_defaults_inch_mantissa_len), (3, 3, 2, 4));
+    s.preferences_page(page);
+    s.preferences_pick(page, 1, 1);
+    s.preferences_pick(page, 2, 0);
+    s.preferences_pick(page, 4, 5);
+    s.preferences_pick(page, 7, 6);
+    let after = values(&s);
+    assert!(after.excellon_defaults_unit_mm && !after.excellon_defaults_lz_format);
+    assert_eq!((after.excellon_defaults_mm_integer_len, after.excellon_defaults_mm_mantissa_len, after.excellon_defaults_inch_integer_len, after.excellon_defaults_inch_mantissa_len), (5, 3, 2, 6));
+    assert!(s.preferences.as_ref().unwrap().touched[5], "the page marks the Gerber viewer file as changed");
+}
+
+#[test]
 fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();

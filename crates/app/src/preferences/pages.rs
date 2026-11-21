@@ -7,6 +7,7 @@ pub enum File {
     Eeschema,
     SymbolEditor,
     Viewer3d,
+    Gerbview,
 }
 
 pub type Options = &'static [(i64, &'static str)];
@@ -355,7 +356,20 @@ static VIEWER3D_RAYTRACING: [Row; 45] = [
     whole("Light 8 azimuth", "render.raytrace_lightAzimuth.7", "deg"),
 ];
 
-pub static PAGES: [Page; 13] = [
+const DIGITS: Options = &[(2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6")];
+
+static GERBVIEW_EXCELLON: [Row; 8] = [
+    Row::Group("File Format"),
+    Row::Pick("File units", "excellon_defaults.unit_mm", &[(0, "Inches"), (1, "mm")]),
+    Row::Pick("Zero format", "excellon_defaults.lz_format", &[(0, "No leading zeros (TZ format)"), (1, "No trailing zeros (LZ format)")]),
+    Row::Group("Coordinates Format"),
+    Row::Pick("Format for mm, integer digits", "excellon_defaults.mm_integer_len", DIGITS),
+    Row::Pick("Format for mm, mantissa digits", "excellon_defaults.mm_mantissa_len", DIGITS),
+    Row::Pick("Format for inches, integer digits", "excellon_defaults.inch_integer_len", DIGITS),
+    Row::Pick("Format for inches, mantissa digits", "excellon_defaults.inch_mantissa_len", DIGITS),
+];
+
+pub static PAGES: [Page; 14] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
@@ -369,6 +383,7 @@ pub static PAGES: [Page; 13] = [
     Page { group: "3D Viewer", title: "Realtime Renderer", file: File::Viewer3d, rows: &VIEWER3D_OPENGL },
     Page { group: "3D Viewer", title: "Raytracing Renderer", file: File::Viewer3d, rows: &VIEWER3D_RAYTRACING },
     Page { group: "Plugins", title: "KiCad API", file: File::Common, rows: &PLUGINS },
+    Page { group: "Gerber Viewer", title: "Excellon Settings", file: File::Gerbview, rows: &GERBVIEW_EXCELLON },
 ];
 
 impl Row {

@@ -17,6 +17,16 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Reports
 
+### Report 1 (2026-11-21 23:50): the read calls of `pcbnew`
+
+- Hook test (step 0): both calls refused with `Refused by the Kelvin hook` (result A). Model: `claude-sonnet-5-5`. Started from head `56d716d6`.
+- First `pcbnew-compare` line (head `83ec0c3d`, board `interf_u`): `pcbnew-compare: 1479 calls, 1302 equal, 161 different, 16 missing`.
+- Line on the tested head, one board at a time (the same call list, KiCad 10.0.8's own Python as the oracle): `interf_u`: `pcbnew-compare: 1655 calls, 1655 equal, 0 different, 0 missing`; `pic_programmer`: `pcbnew-compare: 1567 calls, 1567 equal, 0 different, 0 missing`.
+- What the package gives (`crates/api/python/pcbnew/`): the 870 integer constants of KiCad's module; `FromMM`, `ToMM`, `FromMils`, `ToMils` and the unit helpers; `VECTOR2I`, `wxPoint`, `wxSize`, `BOX2I`, `EDA_ANGLE`, `LSET`; `LoadBoard`, `GetBoard`, the `BOARD` getters (footprints, pads, tracks, drawings, zones, nets, layers, title block, bounding boxes); the item classes `FOOTPRINT`, `PAD`, `PCB_TRACK`, `PCB_ARC`, `PCB_VIA`, `ZONE`, `PCB_SHAPE`, `PCB_TEXT`, `PCB_TEXTBOX`, `PCB_GROUP`, the five dimension classes with the getters in `calls.py`. The return types follow KiCad (`list`, `tuple`, `TRACKS`, `DRAWINGS`, `PADS`, `NETNAMES_MAP`). Bounding boxes come from the server's `GetBoundingBox`, so they are KiCad's own numbers.
+- Kept KiCad behaviour found by the oracle: `FromMM` and `FromMils` truncate (they do not round); `VECTOR2I` has no `*` and no hash; `VECTOR2I.Distance` accepts only `VECTOR2L`; `EuclideanNorm` takes the 45 degree and the axis shortcuts; a headless `BOARD.GetVisibleLayers()` has all 128 bits; a layer name is the board's user name (`top_copper`); the item messages carry the net name only, so the net code comes from `GetNets`. KiCad asserts (a modal dialog that freezes a headless Python) on `PCB_VIA.GetWidth()` without a layer: `compare.py` ends a run after 400 s and names the last call that started.
+- Coverage by class: `docs/progress/pcbnew-coverage.md` (made by `xtask/fixtures/pcbnew/coverage.py`): classes 41 of 180, class members 366 of 4,077, functions 33 of 193, integers 870 of 870.
+- Next: the edit calls (Add, Remove, setters, SaveBoard, Refresh) with a compare of the board after a reload; then the action plugin classes.
+
 ## For the orchestrator
 
 - Step 0, item 1 (2026-11-21 23:12): the hook file `C:/kelvin-build/lane-settings-no-cargo.local.json` is copied to `.claude/settings.local.json` (the file is git-ignored). Test: the call `C:/kelvin-build/tmp-plugins/no-such-folder/kicad-cli.exe --version` was refused with `Refused by the Kelvin hook` (result A). The call `cargo --version` was refused with `Refused by the Kelvin hook: this lane has no build directory yet ...`. Both refusals are as the brief wants.

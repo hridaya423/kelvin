@@ -38,12 +38,17 @@ pub fn load_board_with_templates(path: &Path, log: &mut WxLog) -> std::result::R
     };
     let mut io = PcbIoEagle::new();
     io.file_name = path.display().to_string();
+    io.min_trace = i32::MAX;
+    io.min_hole = i32::MAX;
+    io.min_via = i32::MAX;
+    io.min_annulus = i32::MAX;
     let loaded = io.load_all_sections(&doc);
     log.lines.append(&mut io.log.lines);
     loaded.map_err(|error| match error {
         EagleError::Parser(_) => format!("{error}\n@ {}", io.xpath.contents()),
         EagleError::Io(message) => message,
     })?;
+    io.take_design_settings();
     if io.custom_rules.contains("(rule ") {
         let _ = fs::write(path.with_extension("kicad_dru"), &io.custom_rules);
     }

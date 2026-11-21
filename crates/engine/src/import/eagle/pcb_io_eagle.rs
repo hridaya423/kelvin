@@ -10,10 +10,13 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::pcb::board::Board;
+use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::dimension::{DimUnits, Dimension, DimensionKind};
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
+use crate::pcb::net_settings::NetSettings;
+use crate::pcb::netclass::{NetClass, DEFAULT};
 use crate::pcb::polyline::{arc_to_segment_count, LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType, Stroke, ARC_HIGH_DEF};
 use crate::pcb::text::{FieldId, Text};
@@ -157,6 +160,11 @@ pub struct PcbIoEagle {
     pub(super) eagle_layers_ids: BTreeMap<String, i32>,
     pub(super) layer_map: BTreeMap<String, PcbLayerId>,
     pub(super) class_map: BTreeMap<String, String>,
+    pub(super) net_settings: NetSettings,
+    pub(super) min_trace: i32,
+    pub(super) min_hole: i32,
+    pub(super) min_via: i32,
+    pub(super) min_annulus: i32,
     pub(super) custom_rules: String,
     pub(super) rules: Erules,
     pub(super) hole_count: i32,
@@ -177,6 +185,11 @@ impl PcbIoEagle {
             eagle_layers_ids: BTreeMap::new(),
             layer_map: BTreeMap::new(),
             class_map: BTreeMap::new(),
+            net_settings: NetSettings::default(),
+            min_trace: 0,
+            min_hole: 0,
+            min_via: 0,
+            min_annulus: 0,
             custom_rules: String::new(),
             rules: Erules::default(),
             hole_count: 0,
@@ -653,7 +666,17 @@ impl PcbIoEagle {
         let mut eclasses = Vec::new();
         for node in &classes.children {
             let eclass = Eclass::parse(node)?;
-            let name = if eclass.name.eq_ignore_ascii_case("default") { "Default".to_string() } else { eclass.name.clone() };
+            let name = if eclass.name.eq_ignore_ascii_case("default") { DEFAULT.to_string() } else { eclass.name.clone() };
+            if name != DEFAULT {
+                self.net_settings.net_classes.insert(name.clone(), NetClass::new(&name, true));
+            }
+            let netclass = self.net_class_mut(&name);
+            netclass.track_width.set(i32::MAX, &name);
+            netclass.via_diameter.set(i32::MAX, &name);
+            netclass.via_drill.set(i32::MAX, &name);
+            if let Some(clearance) = eclass.clearance_map.get("0") {
+                netclass.clearance.set(clearance.to_pcb_units(), &name);
+            }
             self.class_map.insert(eclass.number.clone(), name);
             eclasses.push(eclass);
         }
@@ -682,6 +705,60 @@ impl PcbIoEagle {
         Ok(())
     }
 
+    pub(super) fn take_design_settings(&mut self) {
+        let defaults = BoardDesignSettings::from_board(&self.board);
+        let legacy = &mut self.board.legacy;
+        if self.min_trace < defaults.track_min_width {
+            legacy.track_min_width = Some(self.min_trace);
+        }
+        if self.min_via < defaults.vias_min_size {
+            legacy.vias_min_size = Some(self.min_via);
+        }
+        if self.min_hole < defaults.min_through_drill {
+            legacy.min_through_drill = Some(self.min_hole);
+        }
+        if self.min_annulus < defaults.vias_min_annular_width {
+            legacy.vias_min_annular_width = Some(self.min_annulus);
+        }
+        let mut min_clearance = defaults.min_clearance;
+        if self.rules.md_wire_wire != 0.0 {
+            min_clearance = ki_round(self.rules.md_wire_wire);
+            legacy.min_clearance = Some(min_clearance);
+        }
+        self.finish_net_classes(min_clearance);
+        self.board.legacy.loaded_net_settings = Some(self.net_settings.loaded());
+        self.board.legacy.design_settings_loaded = true;
+    }
+
+    pub(super) fn net_class_mut(&mut self, name: &str) -> &mut NetClass {
+        if name == DEFAULT {
+            &mut self.net_settings.default_net_class
+        } else {
+            self.net_settings.net_classes.get_mut(name).expect("a class of the class map is in the net settings")
+        }
+    }
+
+    pub(super) fn finish_net_classes(&mut self, min_clearance: i32) {
+        let defaults = NetClass::new("dummy", true);
+        let finish = |netclass: &mut NetClass| {
+            let name = netclass.name();
+            if !netclass.clearance.has() {
+                netclass.clearance.set(min_clearance, &name);
+            }
+            if netclass.track_width.value == Some(i32::MAX) {
+                netclass.track_width.set(defaults.track_width.get(), &name);
+            }
+            if netclass.via_diameter.value == Some(i32::MAX) {
+                netclass.via_diameter.set(defaults.via_diameter.get(), &name);
+            }
+            if netclass.via_drill.value == Some(i32::MAX) {
+                netclass.via_drill.set(defaults.via_drill.get(), &name);
+            }
+        };
+        finish(&mut self.net_settings.default_net_class);
+        self.net_settings.net_classes.values_mut().for_each(finish);
+    }
+
     fn load_signals(&mut self, signals: Option<&XmlNode>) -> Result<()> {
         let Some(signals) = signals else { return Ok(()) };
         self.xpath.push("signals.signal", "name");
@@ -690,6 +767,13 @@ impl PcbIoEagle {
             let mut saw_pad = false;
             let mut zones = Vec::new();
             let net_name = escape_name(net.attr("name"));
+            let mut net_class = None;
+            if net.has_attribute("class") {
+                if let Some(class_name) = self.class_map.get(net.attr("class")).cloned() {
+                    self.net_settings.set_netclass_pattern_assignment(&net_name, &class_name);
+                    net_class = Some(class_name);
+                }
+            }
             self.xpath.value(&net_name);
             self.board.nets.push(net_name);
             for item in &net.children {
@@ -705,6 +789,13 @@ impl PcbIoEagle {
                             let start = Self::point(w.x1, w.y1);
                             let end = Self::point(w.x2, w.y2);
                             let width = w.width.to_pcb_units();
+                            self.min_trace = self.min_trace.min(width);
+                            if let Some(class_name) = &net_class {
+                                let netclass = self.net_class_mut(class_name);
+                                if width < netclass.track_width.get() {
+                                    netclass.track_width.set(width, class_name);
+                                }
+                            }
                             let mid = match w.curve {
                                 Some(curve) => {
                                     let center = convert_arc_center(start, end, curve).map_err(EagleError::Io)?;
@@ -741,7 +832,21 @@ impl PcbIoEagle {
                         let front = self.kicad_layer(v.layer_front_most);
                         let back = self.kicad_layer(v.layer_back_most);
                         if front.is_copper() && back.is_copper() && front != back {
-                            self.board.tracks.push(BoardTrack::Via(self.make_via(&v, front, back, net_code)));
+                            let (via, kidiam) = self.make_via(&v, front, back, net_code);
+                            let drillz = v.drill.to_pcb_units();
+                            self.min_via = self.min_via.min(kidiam);
+                            self.min_hole = self.min_hole.min(drillz);
+                            self.min_annulus = self.min_annulus.min((kidiam - drillz) / 2);
+                            if let Some(class_name) = &net_class {
+                                let netclass = self.net_class_mut(class_name);
+                                if kidiam < netclass.via_diameter.get() {
+                                    netclass.via_diameter.set(kidiam, class_name);
+                                }
+                                if drillz < netclass.via_drill.get() {
+                                    netclass.via_drill.set(drillz, class_name);
+                                }
+                            }
+                            self.board.tracks.push(BoardTrack::Via(via));
                         }
                     }
                     "contactref" => {
@@ -775,7 +880,7 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    fn make_via(&self, v: &Evia, front: PcbLayerId, back: PcbLayerId, net_code: i32) -> Via {
+    fn make_via(&self, v: &Evia, front: PcbLayerId, back: PcbLayerId, net_code: i32) -> (Via, i32) {
         let rules = &self.rules;
         let drillz = v.drill.to_pcb_units();
         let mut via = Via::new();
@@ -806,7 +911,7 @@ impl PcbIoEagle {
         via.padstack.drill.end = back;
         via.pos = Self::point(v.x, v.y);
         via.net = net_code;
-        via
+        (via, kidiam)
     }
 }
 

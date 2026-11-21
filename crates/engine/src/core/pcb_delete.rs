@@ -65,7 +65,7 @@ fn table_of(design: &Design, id: Kiid) -> Option<Kiid> {
     })
 }
 
-fn child_and_members(footprint: &Footprint, id: Kiid) -> BTreeSet<Kiid> {
+pub(super) fn child_and_members(footprint: &Footprint, id: Kiid) -> BTreeSet<Kiid> {
     let mut gone = BTreeSet::from([id]);
     let mut pending = vec![id];
     while let Some(next) = pending.pop() {
@@ -80,7 +80,7 @@ fn child_and_members(footprint: &Footprint, id: Kiid) -> BTreeSet<Kiid> {
     gone
 }
 
-fn remove_children(footprint: &mut Footprint, gone: &BTreeSet<Kiid>) {
+pub(super) fn remove_children(footprint: &mut Footprint, gone: &BTreeSet<Kiid>) {
     footprint.drawings.retain(|drawing| !gone.contains(&drawing.uuid()));
     footprint.zones.retain(|zone| !gone.contains(&zone.uuid));
     footprint.points.retain(|point| !gone.contains(&point.uuid));
@@ -92,7 +92,7 @@ fn remove_children(footprint: &mut Footprint, gone: &BTreeSet<Kiid>) {
     }
 }
 
-fn modify_footprint(commit: &mut Commit, footprint: Kiid, change: impl FnOnce(&mut Footprint)) -> Result<(), CommandError> {
+pub(super) fn modify_footprint(commit: &mut Commit, footprint: Kiid, change: impl FnOnce(&mut Footprint)) -> Result<(), CommandError> {
     commit.modify(DocId::Board, footprint, |item| match item {
         Item::Board(BoardItem::Footprint(footprint)) => change(footprint),
         _ => unreachable!("a footprint id names a footprint"),

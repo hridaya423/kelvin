@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::macros::Macro;
-use super::math::{add, kiround, rotate_point};
+use super::math::{IU_PER_MM, add, kiround, rotate_point};
 use super::x2::{FileFunction, NetAttributes};
 use crate::geom::V2;
 
@@ -138,6 +138,8 @@ pub struct GerberImage {
     pub image_justify_offset: V2,
     pub image_offset: V2,
     pub image_rotation: i32,
+    pub display_offset: V2,
+    pub display_rotation: f64,
     pub metric: bool,
     pub has_dcode: bool,
     pub has_missing_dcode: bool,
@@ -184,6 +186,36 @@ impl GerberImage {
         if !params.mirror_b {
             ab.y = ab.y.wrapping_neg();
         }
-        ab
+        if self.display_rotation != 0.0 {
+            ab = rotate_point(ab, self.display_rotation);
+        }
+        add(ab, self.display_offset)
+    }
+
+    pub fn set_draw_offset_and_rotation(&mut self, offset_mm: (f64, f64), rotation: f64) {
+        self.display_offset = V2::new(kiround(offset_mm.0 * IU_PER_MM), kiround(offset_mm.1 * IU_PER_MM));
+        self.display_rotation = rotation;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_display_rotation_turns_the_drawn_position_before_the_display_offset_moves_it() {
+        let mut image = GerberImage::default();
+        let params = LayerParams::default();
+        let point = V2::new(100_000, 50_000);
+        let plain = image.ab_position(&params, point);
+        assert_eq!(plain, V2::new(100_000, -50_000), "the draw axis runs top to bottom");
+        image.set_draw_offset_and_rotation((1.5, -2.0), 0.0);
+        assert_eq!(image.display_offset, V2::new(150_000, -200_000));
+        assert_eq!(image.ab_position(&params, point), V2::new(250_000, -250_000));
+        image.set_draw_offset_and_rotation((0.0, 0.0), 90.0);
+        assert_eq!(image.ab_position(&params, point), rotate_point(plain, 90.0));
+        assert_eq!(image.ab_position(&params, point), V2::new(-50_000, -100_000));
+        image.set_draw_offset_and_rotation((1.0, 1.0), 180.0);
+        assert_eq!(image.ab_position(&params, point), V2::new(-100_000 + 100_000, 50_000 + 100_000));
     }
 }

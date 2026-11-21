@@ -350,8 +350,17 @@ pub fn write_item_with_nets(board: &Board, nets: &[String], item: BoardRef) -> S
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), nets);
     out.board_layers = Some(board.enabled_layers);
     out.board = Some(board);
-    let cu_stack = board.enabled_layers.cu_stack();
     out.print("(kicad_pcb");
+    format_ref(&mut out, board, item);
+    out.print(")");
+    let written = out.w.finish(FormatMode::Normal);
+    let lines: Vec<&str> = written.lines().collect();
+    let inner = &lines[1..lines.len().saturating_sub(1).max(1)];
+    inner.iter().map(|line| format!("{}\n", line.strip_prefix('\t').unwrap_or(line))).collect()
+}
+
+pub(super) fn format_ref(out: &mut Out, board: &Board, item: BoardRef) {
+    let cu_stack = board.enabled_layers.cu_stack();
     match item {
         BoardRef::Footprint(footprint) => out.format_footprint(footprint, Some(&cu_stack)),
         BoardRef::Drawing(drawing) => match drawing {
@@ -370,9 +379,4 @@ pub fn write_item_with_nets(board: &Board, nets: &[String], item: BoardRef) -> S
         BoardRef::Group(group) => out.format_groups(std::slice::from_ref(group), &HashMap::new()),
         BoardRef::Generator(generator) => out.format_generators(std::slice::from_ref(generator), &HashMap::new()),
     }
-    out.print(")");
-    let written = out.w.finish(FormatMode::Normal);
-    let lines: Vec<&str> = written.lines().collect();
-    let inner = &lines[1..lines.len().saturating_sub(1).max(1)];
-    inner.iter().map(|line| format!("{}\n", line.strip_prefix('\t').unwrap_or(line))).collect()
 }

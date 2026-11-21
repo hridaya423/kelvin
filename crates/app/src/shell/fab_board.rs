@@ -45,6 +45,7 @@ const DRILL_JOB: JobSpec = JobSpec {
     placeholder: "Path of the folder to write",
     preview: drill_preview,
     suffix: |_| None,
+    asks_before_replacing: None,
 };
 
 const DRILL: ExportSpec = ExportSpec {
@@ -108,6 +109,7 @@ const POS_JOB: JobSpec = JobSpec {
     placeholder: "Path of the directory to write",
     preview: position_preview,
     suffix: |_| None,
+    asks_before_replacing: None,
 };
 
 const POSITION: ExportSpec = ExportSpec {

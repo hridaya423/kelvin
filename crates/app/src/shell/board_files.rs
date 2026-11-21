@@ -42,6 +42,7 @@ const IPC_JOB: JobSpec = JobSpec {
     placeholder: "Path of the file to write",
     preview: no_preview,
     suffix: |_| None,
+    asks_before_replacing: None,
 };
 
 const IPC: ExportSpec = ExportSpec {
@@ -90,6 +91,7 @@ const ODB_JOB: JobSpec = JobSpec {
     placeholder: "Path of the file or folder to write",
     preview: no_preview,
     suffix: |_| None,
+    asks_before_replacing: None,
 };
 
 const ODB: ExportSpec = ExportSpec {

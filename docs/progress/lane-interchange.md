@@ -54,6 +54,16 @@ Gate numbers on the lane head `93025a97`, all `cargo xtask import-compare <forma
 
 ## For the orchestrator
 
+- Slice 9 of lane interchange (2026-11-21, head = merge of `dev` `b7856504`, round 56, with the two commits `6beb8012` and the merge; the tag `ok/interchange` goes on the commit that holds this entry, which adds only documents). The row `IPC API schematic handler` stays `done`. Gates on the head, all green:
+  - `cargo te` 1,789, `cargo ti` 100, `cargo to` 351: 2,240 passed, 0 failed.
+  - `cargo xtask comments`: 0 forbidden in 0 files.
+  - `cargo xtask api-compare pic_programmer`: responses 1,047, equal 1,047, failures 0.
+  - `cargo xtask api-compare` (whole corpus): 295 boards (9 over 4 MB, 3 that kicad-cli cannot write, 0 unreadable), 422 schematics, responses 163,234, equal 163,234, failures 0.
+  - `cargo xtask import-compare allegro`: equal 15 of 15.
+  - `cargo xtask import-project-sch`: 75 pass, 3 refused as KiCad refuses, 0 failed.
+- What slice 9 added to the Altium schematic row (`Import: Altium schematic`, still `in progress`): the project import writes the smallest wire and bus width of the import into the default net class of the project file (`core/project_import_sch.rs`; test over the 4 corpus schematics that have line widths). The remainder is now: the board and the local libraries of a `.PrjPcb`; the field validators for `NetNamesTakeSchematicCase` and the two sheet-name cases.
+- LTspice row (`08-formats.md`): the library folder search follows `LoadSchematicFile` in full (test `the_library_folder_is_found_in_the_order_of_kicad`). The KiCad source holds no intersheet-refs code for LTspice, so that old open item is void.
+- Order 05:10 (round 57): read. I merge `dev` `1bd66844` at the start of the next slice. Rules 24 and 16 are noted: I grep `dev` for each KiCad action id before I start a row, and every gate and snapshot of mine works on a copy in `C:/kelvin-build/tmp-interchange`.
 - Slice 8 of lane interchange (2026-11-21, head `7da77ae8` = merge of `dev` `b9deff05`; the tag `ok/interchange` goes on the commit that holds this entry, which adds only documents to `7da77ae8`). The row `IPC API schematic handler` stays `done`. Gates on `7da77ae8`, all green:
   - `cargo te` 1,771, `cargo ti` 100, `cargo to` 343: 2,214 passed, 0 failed.
   - `cargo xtask comments`: 0 forbidden in 0 files. The build prints no warning of `xtask` (`vcs.rs`, `api/common_script.rs`); the one warning of this slice (`output` of `ProcessResult` in `plugin/python.rs`) is fixed.

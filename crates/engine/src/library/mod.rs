@@ -2,6 +2,7 @@
 
 pub mod footprint;
 pub mod manager;
+pub mod migrate;
 pub mod pattern;
 pub mod search;
 pub mod symbol;

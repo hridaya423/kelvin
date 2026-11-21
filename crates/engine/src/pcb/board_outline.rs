@@ -550,17 +550,17 @@ fn inferred_outline(board: &Board) -> ShapePolySet {
 }
 
 pub fn build_board_polygon_outlines(board: &Board, outlines: &mut ShapePolySet, infer_outline_if_necessary: bool) -> bool {
-    build_board_outlines_reporting(board, outlines, board.design.max_error, infer_outline_if_necessary, None)
+    build_board_outlines_reporting(board, outlines, board.design.max_error, mm_to_iu(DEFAULT_CHAINING_EPSILON_MM), infer_outline_if_necessary, None)
 }
 
 pub fn build_board_outlines_reporting<'b>(
     board: &'b Board,
     outlines: &mut ShapePolySet,
     error_max: i32,
+    chaining_epsilon: i32,
     infer_outline_if_necessary: bool,
     handler: Option<&mut dyn FnMut(OutlineError<&'b EdaShape>)>,
 ) -> bool {
-    let chaining_epsilon = mm_to_iu(DEFAULT_CHAINING_EPSILON_MM);
     let mut fp_holes = ShapePolySet::new();
     let mut success = false;
     let mut used_by_holes: BTreeSet<*const EdaShape> = BTreeSet::new();

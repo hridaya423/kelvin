@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 kicad/project_tree_pane.cpp and kicad/project_tree_item.cpp.
 
 use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::project::tree::{FileKind, TreeItem, in_git_repository, list_dir, project_tree};
@@ -27,7 +28,11 @@ pub struct Files {
     pub rows: Vec<Row>,
     pub selected: Vec<PathBuf>,
     anchor: Option<PathBuf>,
+    watched_at: f64,
+    watched: u64,
 }
+
+const WATCH_INTERVAL: f64 = 1.0;
 
 impl Files {
     pub fn load(project: &Path) -> Files {
@@ -40,9 +45,52 @@ impl Files {
             rows: Vec::new(),
             selected: Vec::new(),
             anchor: None,
+            watched_at: f64::NEG_INFINITY,
+            watched: 0,
         };
         files.refresh();
+        files.watched = files.signature();
         files
+    }
+
+    pub fn monitors_changes(&self) -> bool {
+        !(cfg!(windows) && self.project.to_string_lossy().starts_with("\\\\"))
+    }
+
+    pub fn watcher_info(&self) -> Option<&'static str> {
+        cfg!(windows).then(|| if self.monitors_changes() { "Local path: monitoring folder changes" } else { "Network path: not monitoring folder changes" })
+    }
+
+    fn signature(&self) -> u64 {
+        let directories = self.project.parent().into_iter().chain(self.open.iter().map(PathBuf::as_path));
+        let mut total = 0u64;
+        for directory in directories {
+            for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.to_string_lossy().contains(".history") {
+                    continue;
+                }
+                let metadata = entry.metadata().ok();
+                let mut hasher = DefaultHasher::new();
+                (&path, metadata.as_ref().map(|m| (m.len(), m.modified().ok()))).hash(&mut hasher);
+                total ^= hasher.finish();
+            }
+        }
+        total
+    }
+
+    pub fn changed(&mut self, now: f64) -> bool {
+        if !self.monitors_changes() || now - self.watched_at < WATCH_INTERVAL {
+            return false;
+        }
+        self.watched_at = now;
+        let signature = self.signature();
+        if signature == self.watched {
+            return false;
+        }
+        self.watched = signature;
+        self.refresh();
+        true
     }
 
     pub fn refresh(&mut self) {

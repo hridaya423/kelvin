@@ -71,6 +71,7 @@ mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
 mod pcb_footprint_properties;
 mod pcb_collect_models;
+mod pcb_footprint_models;
 mod pcb_zone_edit;
 mod pcb_swap_layers;
 pub(crate) mod pcb_text;
@@ -143,6 +144,9 @@ pub mod sch_swap_labels;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;
+mod sim_model_editor;
+#[cfg(test)]
+mod sim_model_editor_tests;
 mod sim_tuner;
 pub mod symbol_edit;
 pub mod sync;
@@ -188,6 +192,8 @@ mod pcb_tests;
 mod pcb_barcode_tests;
 #[cfg(test)]
 mod pcb_collect_models_tests;
+#[cfg(test)]
+mod pcb_footprint_models_tests;
 #[cfg(test)]
 mod pcb_image_tests;
 #[cfg(test)]

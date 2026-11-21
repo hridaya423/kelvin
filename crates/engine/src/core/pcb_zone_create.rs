@@ -24,7 +24,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::pcb_draw::{checked_point, drawing_layer, new_shape};
+use super::pcb_draw::{DOCUMENT, add_drawing, checked_point, drawing_layer, new_shape};
 use super::pcb_item::BoardItem;
 use super::pcb_zone_edit::{EDIT_ZONE, edit_zones};
 use super::CommandError;
@@ -42,6 +42,7 @@ pub(super) const ADD_POLYGON: CommandDef = CommandDef {
             .required(),
         ArgDef::new("points", ArgKind::Points, "The corners in order, [[x, y], ...] in nanometres.").required(),
         ArgDef::new("width", ArgKind::Integer, "The line width in nanometres; without it, the board setup's width."),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.graphicPolygon"],
     run: add_polygon,
@@ -81,7 +82,7 @@ fn add_polygon(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     poly.base.stroke.style = LineStyle::Solid;
     poly.base.poly = vec![vec![outline]];
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(poly))))
+    add_drawing(commit, args, Drawing::Shape(poly))
 }
 
 const ZONE_LAYER_DOC: &str = "The layer of the zone, KiCad's active layer: a layer name of the board, such as F.Cu.";

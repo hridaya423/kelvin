@@ -8,6 +8,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
 use crate::sim::simulator::command_dialog;
 use crate::sim::simulator::queries as sim;
+use super::sim_model_editor;
 use super::{
     CommandError, Engine, calc, drawing_sheet, drc_rules, item_properties, library, listing, pcb_item, pcb_property, sch_annotate, sch_bus, sch_cvpcb,
     sch_fields, sch_fields_table, sch_find, sch_grid, sch_item, sch_terminal, variants,
@@ -202,6 +203,13 @@ pub static QUERIES: &[QueryDef] = &[
         description: "The value that the simulator's tuner starts from for a symbol and the range of its slider: half to twice the value;                       0 to 1 for a potentiometer. Refused for a symbol that is not a passive R, L or C or a V or I source.",
         args: &sim::TUNER_ARGS,
         run: sim::sim_tuner,
+    },
+    QueryDef {
+        name: "sim.model_editor",
+        title: "Simulation model editor",
+        description: "The state of KiCad's Simulation Model Editor for a symbol: the source, the devices and types, the parameters in their groups, the pin assignments, the code preview, and the library models. One edit may be applied to the state first. The call keeps no state: it returns a session, and the next call takes that session back.",
+        args: &sim_model_editor::SIM_MODEL_EDITOR_ARGS,
+        run: sim_model_editor::sim_model_editor,
     },
     QueryDef {
         name: "sim.ngspice",

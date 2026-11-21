@@ -368,7 +368,7 @@ fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog(
     };
     s.set_selection(std::collections::HashSet::from([symbol]));
     let selection = s.doc.selection.clone().expect("the symbol is described");
-    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change]);
+    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::SimulationModel]);
     let pins = selection.groups.iter().find(|g| g.title == "Pins").expect("a Pins group");
     let numbers: Vec<&str> = pins.props.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(numbers, ["Pin 1", "Pin 2", "Pin 3", "Pin 4", "Pin 5", "Pin 6", "Pin 7", "Pin 8", "Pin 9"]);
@@ -2194,11 +2194,17 @@ fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
     jobset::add(&mut s, "pcb_drc");
     jobset::shift(&mut s, 2, -1);
     jobset::remove(&mut s, 0);
+    jobset::select(&mut s, 0);
+    jobset::type_option(&mut s, "description", "Check the board");
+    jobset::type_option(&mut s, "output_filename", "drc.rpt");
+    assert_eq!(s.manager.editor.as_ref().unwrap().error, None);
     assert!(s.manager.editor.as_ref().unwrap().dirty());
     assert!(jobset::save(&mut s));
     let saved = Jobset::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let types: Vec<&str> = saved.jobs.iter().map(|entry| entry.job_type.as_str()).collect();
     assert_eq!(types, ["pcb_drc", "pcb_export_drill"]);
+    assert_eq!(saved.jobs[0].description, "Check the board");
+    assert_eq!(saved.jobs[0].job.base().map(|base| base.output_path.as_str()), Some("drc.rpt"));
     assert!(!s.manager.editor.as_ref().unwrap().dirty());
     let _ = std::fs::remove_dir_all(&directory);
 }

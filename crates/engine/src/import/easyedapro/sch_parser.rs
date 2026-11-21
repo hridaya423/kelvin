@@ -397,7 +397,7 @@ impl SchParser {
                     self.apply_font_style(&font_styles, &mut text.text, &font_style)?;
                     symbol.items.push(LibItem::Text(text));
                 }
-                "OBJ" => {}
+                "OBJ" => super::sch_sheet::symbol_picture(line, &mut symbol)?,
                 "HEAD" => symbol_type = symbol_type_of_head(line)?,
                 "PIN" => {
                     let pin_id = string_at(line, 1)?;

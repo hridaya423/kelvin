@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/import_gfx/dialog_import_graphics.cpp (the options of the dialog and their order of use).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::pcb::layer::PcbLayerId;
 use serde_json::{Value, json};
 
 use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close};
@@ -84,13 +85,15 @@ fn changed(form: &mut Form, name: &str) {
 }
 
 fn load(s: &State, form: &mut Form) {
-    let active = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap_or_default();
+    let footprint = s.ui.view == crate::shell::View::Footprint;
+    let active = s.doc.layer(s.doc.active_layer).map(|row| if footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() }).unwrap_or_default();
     let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
     if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == "layer") {
         field.hint = Some(format!("Active layer ({active})"));
         field.picks_shown = LAYERS_SHOWN;
     }
     form.import = Some(Box::new(ImportDraft::new(dir, active)));
+    form.document = if footprint { s.footprint_editor.open.clone() } else { None };
     form.fill("x", "0");
     form.fill("y", "0");
 }
@@ -104,6 +107,9 @@ fn args(values: &Values, form: &Form) -> Values {
     }
     if let Some(nm) = values.get("line_width").and_then(Value::as_i64) {
         args.insert("line_width".to_owned(), json!(nm as f64 / 1e6));
+    }
+    if let Some(document) = &form.document {
+        args.insert("document".to_owned(), json!(document));
     }
     let chosen = values.get("layer").and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned);
     if let Some(layer) = chosen.or_else(|| form.import.as_ref().map(|draft| draft.active_layer.clone())) {

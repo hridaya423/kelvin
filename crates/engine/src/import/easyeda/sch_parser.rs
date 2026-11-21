@@ -18,18 +18,19 @@ use crate::sch::bounding_box::{symbol_body_bbox, DrawingSettings};
 use crate::sch::common::{EdaText, Fill, FillType, HAlign, KiidPath, LibId, LineStyle, Stroke, VAlign, KICAD_FONT_NAME};
 use crate::sch::field::{Field, FieldId};
 use crate::sch::format::IU_PER_MILS;
-use crate::sch::items::{Junction, Line, LineLayer, NoConnect};
+use crate::sch::items::{base64_decode, Junction, Line, LineLayer, NoConnect};
 use crate::sch::label::{set_spin_style, Label, LabelKind, LabelShape, SpinStyle};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinType, PowerKind};
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::symbol::{Symbol, SYM_MIRROR_X, SYM_ROTATE_CLOCKWISE, SYM_ROTATE_COUNTERCLOCKWISE};
 use crate::sch::text::Text;
-use crate::sch::transform::{label_rotate90, symbol_set_orientation};
+use crate::sch::transform::{label_rotate90, shape_move, symbol_set_orientation};
 
 use super::super::common::sch_screen::{append_symbol, new_symbol, set_page_size};
 use super::base::{at, baseline_offset, convert, wx_split, ParserBase};
 use super::common::unescape_html;
+use super::svg_picture;
 use super::IoError;
 
 const ATTRIBUTES_WHITELIST: [&str; 10] = [
@@ -304,6 +305,17 @@ impl SchParser {
                     shape.stroke = stroke;
                     shape.fill = fill_of(&fill_color, stroke_color);
                     symbol.items.push(LibItem::Shape(shape));
+                }
+                "Pimage" => {
+                    let start = V2D::new(convert(at(&arr, 6))?, convert(at(&arr, 7))?);
+                    let size = V2D::new(convert(at(&arr, 8))?, convert(at(&arr, 9))?);
+                    let (mime_type, data) = svg_picture::data_url(at(&arr, 10));
+                    if mime_type == "image/svg+xml"
+                        && let Some(bytes) = base64_decode(&data)
+                    {
+                        let offset = self.rel_pos_sym(start);
+                        symbol.items.extend(svg_picture::symbol_items(&bytes, size, V2D::new(f64::from(offset.x), f64::from(offset.y)), false));
+                    }
                 }
                 "P" => self.parse_pin(symbol, shape_str)?,
                 "T" => self.parse_symbol_text(symbol, &arr)?,
@@ -638,6 +650,20 @@ impl SchParser {
                     item.text.pos = item.text.pos + baseline_offset(item.text.size.y, EdaAngle(item.text.angle), baseline_align);
                     created.push(Created::Item(SchItem::Text(item)));
                 }
+                "I" => {
+                    let start = V2D::new(convert(at(&arr, 1))?, convert(at(&arr, 2))?);
+                    let size = V2D::new(convert(at(&arr, 3))?, convert(at(&arr, 4))?);
+                    let (mime_type, data) = svg_picture::data_url(at(&arr, 6));
+                    if mime_type == "image/svg+xml"
+                        && let Some(bytes) = base64_decode(&data)
+                    {
+                        let commands = svg_picture::parse_image_transform(at(&arr, 9));
+                        for mut item in svg_picture::sheet_items(&bytes, size, self.base.rel_pos(start)) {
+                            self.apply_image_transform(&mut item, &commands);
+                            created.push(Created::Item(item));
+                        }
+                    }
+                }
                 "R" => {
                     let start = V2D::new(convert(at(&arr, 1))?, convert(at(&arr, 2))?);
                     let size = V2D::new(convert(at(&arr, 5))?, convert(at(&arr, 6))?);
@@ -681,6 +707,32 @@ impl SchParser {
             }
         }
         Ok(())
+    }
+
+    fn apply_image_transform(&self, item: &mut SchItem, commands: &[(String, Vec<f64>)]) {
+        let to_v2 = |value: V2D| V2::new(value.x as i32, value.y as i32);
+        for (name, arguments) in commands {
+            match (name.as_str(), arguments.as_slice()) {
+                ("rotate", &[angle, x, y]) => {
+                    let around = to_v2(self.base.rel_pos(V2D::new(x, y)));
+                    let mut left = 360.0 - angle;
+                    while left > 0.0 {
+                        svg_picture::rotate_clockwise(item, around);
+                        left -= 90.0;
+                    }
+                }
+                ("translate", &[x, y]) => svg_picture::move_by(item, to_v2(self.base.scale_pos(V2D::new(x, y)))),
+                ("scale", &[x, y]) => {
+                    if x < 0.0 {
+                        svg_picture::mirror_horizontally(item, 0);
+                    }
+                    if y < 0.0 {
+                        svg_picture::mirror_vertically(item, 0);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     fn parse_flag(&mut self, part: &str, arr: &[String], sheet_path: &KiidPath, created: &mut Vec<Created>) -> Result<(), IoError> {
@@ -852,10 +904,7 @@ fn move_item(item: &mut SchItem, offset: V2) {
         SchItem::NoConnect(no_connect) => no_connect.position = no_connect.position + offset,
         SchItem::Junction(junction) => junction.position = junction.position + offset,
         SchItem::Text(text) => text.text.pos = text.text.pos + offset,
-        SchItem::Shape(shape) => {
-            shape.start = shape.start + offset;
-            shape.end = shape.end + offset;
-        }
+        SchItem::Shape(shape) => shape_move(shape, offset),
         _ => unreachable!("ParseSchematic makes no other item"),
     }
 }

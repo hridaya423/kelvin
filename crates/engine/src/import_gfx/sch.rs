@@ -204,6 +204,7 @@ impl GraphicsImporter for SchImporter {
 
     fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, fill_color: Color4) {
         let mut points: Vec<V2> = vertices.iter().map(|&vertex| self.map_coordinate(vertex)).collect();
+        points.dedup();
         let Some(&first) = points.first() else { return };
         let mut polygon = self.new_shape(ShapeKind::Poly);
         let specified = fill_color != Color4::UNSPECIFIED;

@@ -8,7 +8,7 @@ use crate::geom::box2::Box2I;
 use crate::geom::shape::FlipDirection;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::trigo::rotate_point_around;
-use crate::geom::eda_angle::ANGLE_90;
+use crate::geom::eda_angle::ANGLE_270;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
@@ -16,6 +16,7 @@ use crate::import::common::sch_screen::{append_symbol, new_symbol, set_page_size
 use crate::import::common::wx_log::WxLog;
 use crate::import::easyeda::common::unescape_html;
 use crate::import::easyeda::sch_parser::scale_size;
+use crate::import::easyeda::svg_picture;
 use crate::import::easyeda::IoError;
 use crate::kiid::Kiid;
 use crate::sch::annotate::set_ref;
@@ -33,7 +34,7 @@ use crate::sch::screen::{SchItem, Screen};
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::symbol::Symbol;
 use crate::sch::text::Text;
-use crate::sch::transform::{label_rotate90, symbol_mirror, symbol_rotate};
+use crate::sch::transform::{label_rotate90, shape_move, symbol_mirror, symbol_rotate};
 
 use crate::import::altium::sch_records::sch_lib_id;
 use super::import_utils::{any_map_to_string_map, to_kicad_lib_id};
@@ -51,15 +52,6 @@ enum Created {
 fn set_symbol_position(symbol: &mut Symbol, position: V2) {
     let offset = position - symbol.position;
     symbol.move_by(offset);
-}
-
-fn mime_and_data(url: &str) -> (String, String) {
-    let Some((scheme, rest)) = url.split_once(':') else { return (String::new(), String::new()) };
-    if scheme != "data" {
-        return (String::new(), String::new());
-    }
-    let (params, data) = rest.split_once(',').map_or((rest, ""), |(params, data)| (params, data));
-    (params.split(';').next().unwrap_or("").to_string(), data.to_string())
 }
 
 fn missing_map_key() -> IoError {
@@ -300,11 +292,11 @@ impl SchParser {
             flipped = int(at(line, 8)?)?;
             let image_url = string_at(line, 9)?;
             match image_url.split(':').next().unwrap_or("") {
-                "data" => (mime_type, base64_data) = mime_and_data(&image_url),
+                "data" => (mime_type, base64_data) = svg_picture::data_url(&image_url),
                 "blob" => {
                     let object_id = image_url.rsplit(':').next().unwrap_or("");
                     if let Some(blob) = blobs.get(object_id) {
-                        (mime_type, base64_data) = mime_and_data(&blob.url);
+                        (mime_type, base64_data) = svg_picture::data_url(&blob.url);
                     }
                 }
                 _ => {}
@@ -318,10 +310,25 @@ impl SchParser {
         }
         let kstart = scale_pos(start.x, start.y);
         let ksize = V2D::new(scale_size(size.x), scale_size(size.y));
-        if mime_type.is_empty() || base64_data.is_empty() || mime_type == "image/svg+xml" {
+        if mime_type.is_empty() || base64_data.is_empty() {
             return Ok(());
         }
         let Some(data) = base64_decode(&base64_data) else { return Ok(()) };
+        if mime_type == "image/svg+xml" {
+            let origin = to_v2(kstart);
+            for mut item in svg_picture::sheet_items(&data, size, kstart) {
+                let mut left = angle;
+                while left > 0.0 {
+                    svg_picture::rotate_clockwise(&mut item, origin);
+                    left -= 90.0;
+                }
+                if flipped != 0 {
+                    svg_picture::mirror_horizontally(&mut item, origin.x);
+                }
+                created.push(Created::Item(item));
+            }
+            return Ok(());
+        }
         let Some(pixels) = png_size(&data) else { return Ok(()) };
         let ppi = png_ppi(&data);
         let kcenter = V2::new((kstart.x + ksize.x / 2.0) as i32, (kstart.y + ksize.y / 2.0) as i32);
@@ -332,7 +339,7 @@ impl SchParser {
         let origin = to_v2(kstart);
         let mut left = angle;
         while left > 0.0 {
-            rotate_point_around(&mut bitmap.position, origin, ANGLE_90);
+            rotate_point_around(&mut bitmap.position, origin, ANGLE_270);
             left -= 90.0;
         }
         if flipped != 0 {
@@ -570,11 +577,35 @@ fn move_item(item: &mut SchItem, offset: V2) {
         }
         SchItem::NoConnect(no_connect) => no_connect.position += offset,
         SchItem::Text(text) => text.text.pos += offset,
-        SchItem::Shape(shape) => {
-            shape.start += offset;
-            shape.end += offset;
-        }
+        SchItem::Shape(shape) => shape_move(shape, offset),
         SchItem::Bitmap(bitmap) => bitmap.position += offset,
         _ => unreachable!("ParseSchematic makes no other item"),
     }
+}
+
+pub(super) fn symbol_picture(line: &Value, symbol: &mut LibSymbol) -> Result<(), IoError> {
+    let mut start = V2D::default();
+    let mut size = V2D::default();
+    let mut mime_type = String::new();
+    let mut data = String::new();
+    let mut upside_down = 0;
+    if at(line, 3)?.is_number() {
+        start = V2D::new(double(at(line, 3)?)?, double(at(line, 4)?)?);
+        size = V2D::new(double(at(line, 5)?)?, double(at(line, 6)?)?);
+        upside_down = int(at(line, 8)?)?;
+        (mime_type, data) = svg_picture::data_url(&string_at(line, 9)?);
+    } else if at(line, 3)?.is_string() {
+        mime_type = string_at(line, 3)?.split(';').next().unwrap_or("").to_string();
+        start = V2D::new(double(at(line, 4)?)?, double(at(line, 5)?)?);
+        size = V2D::new(double(at(line, 6)?)?, double(at(line, 7)?)?);
+        data = string_at(line, 9)?;
+    }
+    if mime_type.is_empty() || data.is_empty() {
+        return Ok(());
+    }
+    let Some(bytes) = base64_decode(&data) else { return Ok(()) };
+    if mime_type == "image/svg+xml" {
+        symbol.items.extend(svg_picture::symbol_items(&bytes, size, scale_pos(start.x, start.y), upside_down != 0));
+    }
+    Ok(())
 }

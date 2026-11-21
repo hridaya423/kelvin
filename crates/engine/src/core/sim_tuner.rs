@@ -88,7 +88,7 @@ fn tuned_fields(design: &Design, path: &KiidPath, symbol: &Symbol, value: &str) 
     Ok(fields)
 }
 
-fn write_fields(symbol: &mut Symbol, fields: Vec<SimField>, text_size: i32) {
+pub(super) fn write_fields(symbol: &mut Symbol, fields: Vec<SimField>, text_size: i32) {
     let mut old = std::mem::take(&mut symbol.fields);
     for written in fields {
         match old.iter().position(|field| field.name == written.name) {

@@ -34,6 +34,8 @@ pub enum Gate {
 
 const FIXTURE_BOARDS: &[&str] = &["idf/idf.kicad_pcb", "items/items.kicad_pcb", "backdrill/backdrill.kicad_pcb", "machining/machining.kicad_pcb"];
 
+const STEP_FIXTURES: &[&str] = &["coil/coil.kicad_pcb"];
+
 const COVERAGE_TOLERANCE: f64 = 0.02;
 
 const COVERAGE_ALPHA: u8 = 128;
@@ -214,7 +216,7 @@ fn pictures_of(gate: Gate) -> Vec<(String, Vec<&'static str>)> {
 pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
     let (command, directory, boards, kind) = match gate {
         Gate::Models => ("render3d-compare-models", "3d-render-models", [MODEL_BOARDS, FIXTURE_BOARDS].concat(), Models::Project),
-        Gate::Step => ("render3d-compare-step", "3d-render-step", STEP_BOARDS.to_vec(), Models::Library),
+        Gate::Step => ("render3d-compare-step", "3d-render-step", [STEP_BOARDS, STEP_FIXTURES].concat(), Models::Library),
         Gate::Plain => ("render3d-compare", "3d-render", BOARDS.to_vec(), Models::None),
         Gate::Presets => ("render3d-compare-presets", "3d-render-presets", PRESET_BOARDS.to_vec(), Models::None),
         Gate::Quality => ("render3d-compare-quality", "3d-render-quality", [MODEL_BOARDS, FIXTURE_BOARDS].concat(), Models::Project),
@@ -236,7 +238,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
     let (mut pictures, mut largest, mut failed) = (0, 0.0f64, Vec::new());
     let (mut dropped, mut absent) = (0, 0);
     for relative in boards.iter().filter(|b| b.contains(filter)) {
-        let fixture = FIXTURE_BOARDS.contains(relative);
+        let fixture = FIXTURE_BOARDS.contains(relative) || STEP_FIXTURES.contains(relative);
         let board = if fixture { fixtures.join(relative) } else { demos.join(relative) };
         let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
         let work = oracle.join(&stem);

@@ -2,6 +2,14 @@
 
 Lane `shell`, branch `t3/shell-lane-implementation`. Brief: `docs/briefs/ui.md`, section "dialogs-pcb and dialogs-sch"; `docs/briefs/lane-shell.md`. Owned: `crates/app/src/dialogs/sch/` and the rows of `docs/parity/11-dialogs.md` with stream `dialogs-sch`. The dialog form is the one of dialogs-pcb (`docs/progress/dialogs-pcb.md`), with the additions below.
 
+## Hand-over 2026-11-21 (lane shell to lane views)
+
+The scope `dialogs-sch` moves from lane shell to lane views (orchestrator decision of round 63). No slice is in flight. Open rows: `grep -n "| dialogs-sch |" docs/parity/*.md`; many `not started` rows are the schematic property dialogs (Text, Label, Sheet, Sheet Pin, Wire & Bus, Junction, Line, Image, Table, Table Cell, Shape).
+
+How a dialog is built (lane shell, form system stays with lane shell): a `static Dialog` in `crates/app/src/dialogs/sch/` (or `pcb/`) names the engine command or query, the `Control` list (section, label, picker, help), `args` (values to command arguments), `shown` (conditional controls), `load` (fills from the selection), `closed`. Register it in `dialogs/sch.rs` `DIALOGS`; open it with `crate::dialogs::open(s, &DIALOG)` from an `Action` row in `shell/keymap.rs` and `shell/mod.rs`. `Form::of_dialog` accepts an engine command or an engine query. A dialog loads from the selection each time (reset the fields first, see `dialogs/pcb/track_via_properties.rs`: restored last values would otherwise stay in fields that `load` does not fill). Scenes go into the list at the end of `shell/mod.rs`; judge each snapshot on a project copy. New app tests go into a test file of the scope, not into `dialog_tests.rs` (rule 25).
+
+The status of each row is in the ledger; the history of lane shell is in the Reports of `docs/progress/lane-shell.md` and in this file below.
+
 ## Additions to the dialog form (2026-11-19)
 
 - `Dialog::args` takes the form (`fn(&Values, &Form) -> Values`): the selected ids, and the document and page number of the sheet that the schematic view shows (`Form::document`, `Form::page`, from `form::sheet_of`). A sheet or selection scope sends them.

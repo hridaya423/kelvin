@@ -399,6 +399,8 @@ The thresholds stay at IoU >= 0.97 and region <= 0.5 mm².
 
 ## Remaining
 
+- 2026-11-21 (lane shell): the entries "Selection shadow", "Per-item-type opacity" and "Zone triangulation display" below are closed: KiCad has no selection shadow (the locked item shadow is drawn); `BoardScene::step_layer_alpha` and `ViewOptions::opacity` exist; `ZoneDisplayMode::ShowTriangulation` draws the triangle edges (`paint/zone.rs`, `pcb_snap --zones triangulation`).
+
 - The thin-line layers that fail on IoU only (see Causes). A possible oracle fix: take Edge's screenshot at device scale 2 and average each 2x2 block to coverage before the threshold, which makes Skia's quantization one eighth of a pixel. It costs four times the screenshot memory.
 - Selection shadow: KiCad draws a selected item with a shadow (`LAYER_SELECT_OVERLAY` and the selection colours); the scene has `Emphasis::Highlight` only.
 - Per-item-type opacity (`layerAlphaInc` and `layerAlphaDec`, the opacity sliders): `RenderSettings::opacity` exists and `get_color` applies it, but `BoardScene` has no setter.

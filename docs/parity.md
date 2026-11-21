@@ -14,8 +14,8 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | engine | 1485 | 3178 | 75.2 % | 84.4 % | 80.9 % |
-| app | 818 | 1966 | 39.3 % | 56.9 % | 38.3 % |
-| **both** | 2303 | 5144 | 61.5 % | 73.9 % | 65.8 % |
+| app | 818 | 1966 | 39.9 % | 57.4 % | 38.5 % |
+| **both** | 2303 | 5144 | 61.7 % | 74.1 % | 65.9 % |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -29,8 +29,8 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 | File formats, importers, exporters, plotters, netlists | 96 | 694 | 73.5 % | 85.0 % | 70.8 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 99.4 % | 99.7 % | 99.4 % |
-| Dialogs and panels | 258 | 763 | 35.3 % | 53.5 % | 35.3 % |
-| Other programs and services | 190 | 637 | 53.2 % | 68.1 % | 66.8 % |
+| Dialogs and panels | 258 | 763 | 36.3 % | 54.5 % | 35.7 % |
+| Other programs and services | 190 | 637 | 53.7 % | 68.4 % | 67.4 % |
 | Core libraries and engines | 137 | 653 | 52.7 % | 74.0 % | 67.9 % |
 <!-- weighted:end -->
 

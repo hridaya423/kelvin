@@ -218,4 +218,22 @@ mod tests {
         image.set_draw_offset_and_rotation((1.0, 1.0), 180.0);
         assert_eq!(image.ab_position(&params, point), V2::new(-100_000 + 100_000, 50_000 + 100_000));
     }
+
+    #[test]
+    fn a_d_code_that_is_selected_but_never_defined_is_not_in_the_aperture_list() {
+        let text = "%FSLAX24Y24*%
+%MOMM*%
+%ADD10C,0.5*%
+D10*
+X0Y0D02*
+X10000Y0D01*
+D12*
+X0Y10000D03*
+M02*
+";
+        let image = crate::gerber::read_gerber(text.as_bytes());
+        let listed: Vec<(i32, bool, bool)> = image.apertures.values().filter(|a| a.in_use || a.defined).map(|a| (a.number, a.defined, a.in_use)).collect();
+        assert_eq!(listed, [(10, true, true)]);
+        assert!(image.has_missing_dcode, "the file reports the missing definition of D12");
+    }
 }

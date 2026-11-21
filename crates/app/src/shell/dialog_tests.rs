@@ -941,9 +941,12 @@ fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_t
     assert_eq!(s.preferences.as_ref().unwrap().edits[14][3].text, "1", "the opacity stays between 0 and 1");
     s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("0.35");
     s.preferences_edited(14, 3);
+    assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
+    s.preferences_name(14, 4, "A3");
     s.preferences_ok();
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
     assert_eq!(s.gerbview.opacity, 0.35);
+    assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::A3, "the page size pick is the text A3 in the settings and the view opens that sheet");
 }
 
 #[test]
@@ -963,6 +966,80 @@ fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defau
     s.preferences_pick(1, 13, 307);
     s.preferences_preset(1, mouse);
     assert_eq!(input(&s), (0, 308, 306, false, false, false), "no key zooms, Ctrl pans left/right, Shift pans up/down, horizontal panning off");
+}
+
+#[test]
+fn the_bom_dialog_runs_a_generator_over_the_netlist_and_keeps_its_list_and_its_messages() {
+    let Some((directory, mut s)) = project_copy("bom-dialog") else { return };
+    s.open_bom_dialog();
+    let dialog = s.bom_dialog.as_ref().expect("Tools > Generate Legacy Bill of Materials opens the dialog");
+    assert_eq!(dialog.entries.len(), 3, "the three generators that KiCad ships are listed");
+    assert!(dialog.selected.is_none() && dialog.messages.is_empty());
+    s.bom_dialog_select(1);
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!(dialog.name.text, "bom_csv_grouped_by_value");
+    assert!(dialog.command.text.contains("bom_csv_grouped_by_value.py") && dialog.command.text.ends_with("\"%I\" \"%O.csv\""), "{}", dialog.command.text);
+    assert!(dialog.messages.contains("Command line:"), "the Messages box shows the header of the script");
+    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new("echo %B");
+    s.bom_dialog_command_edited();
+    s.bom_dialog_generate();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!(dialog.messages, "echo pic_programmer
+Done.
+pic_programmer
+", "{:?}", dialog.messages);
+    assert!(dialog.error.is_none() && directory.join("pic_programmer.xml").is_file(), "the intermediate netlist is written next to the schematic");
+    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new("exit 3");
+    s.bom_dialog_command_edited();
+    s.bom_dialog_generate();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!((dialog.error.as_deref(), dialog.messages.as_str()), (Some("Failed to create file."), "exit 3
+Command error. Return code 3.
+"));
+    s.bom_dialog_remove();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().entries.len(), 2);
+    assert_eq!(s.bom_dialog.as_ref().unwrap().selected, Some(1), "the next entry is selected after a removal");
+    s.close_bom_dialog();
+    assert_eq!(s.ui.eeschema.bom_plugins.as_array().map(Vec::len), Some(2));
+    assert_eq!(s.ui.eeschema.bom_selected_plugin, "bom_csv_grouped_by_value_with_fp");
+    s.open_bom_dialog();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().selected, Some(1), "the dialog opens on the generator that stood selected");
+    s.bom_dialog_reset();
+    assert_eq!((s.bom_dialog.as_ref().unwrap().entries.len(), s.bom_dialog.as_ref().unwrap().selected), (3, None));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_bom_dialog_adds_a_generator_with_a_nickname_and_shows_a_missing_script() {
+    let Some((directory, mut s)) = project_copy("bom-add") else { return };
+    let script = directory.join("shop.py");
+    std::fs::write(&script, "\"\"\"
+@package
+The list of the shop.
+\"\"\"
+").unwrap();
+    s.open_bom_dialog();
+    s.bom_dialog_choose(&script);
+    assert_eq!(s.bom_dialog.as_ref().unwrap().adding.as_ref().unwrap().name.text, "shop");
+    s.bom_dialog.as_mut().unwrap().adding.as_mut().unwrap().name = rune::TextEdit::new("bom_csv_grouped_extra");
+    s.bom_dialog_add();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().error.as_deref(), Some("Nickname 'bom_csv_grouped_extra' already in use."));
+    s.bom_dialog.as_mut().unwrap().adding.as_mut().unwrap().name = rune::TextEdit::new("shop list");
+    s.bom_dialog_add();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert!(dialog.adding.is_none() && dialog.error.is_none());
+    assert_eq!((dialog.entries.len(), dialog.selected, dialog.name.text.as_str()), (4, Some(3), "shop list"));
+    assert!(dialog.messages.contains("The list of the shop."));
+    s.bom_dialog.as_mut().unwrap().name = rune::TextEdit::new("shop for all");
+    s.bom_dialog_name_edited();
+    assert_eq!(s.bom_dialog.as_ref().unwrap().entries[3].label(), "shop for all");
+    std::fs::remove_file(&script).unwrap();
+    s.close_bom_dialog();
+    s.open_bom_dialog();
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert_eq!(dialog.entries[3].label(), "shop for all (file missing)");
+    assert!(dialog.selected.is_none(), "the label of a missing script carries a suffix that the saved selection does not have, as in KiCad");
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -2363,6 +2440,50 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
 }
 
 #[test]
+fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::About);
+    let about = s.palette.about.as_ref().expect("the action opens the dialog");
+    assert_eq!(about.tab, crate::shell::palette::about::Tab::About);
+    assert_eq!(crate::shell::palette::about::build_version(), "Version: 10.0.8-kelvin");
+    let info = crate::shell::palette::about::version_info_data("Kelvin");
+    assert!(info.starts_with("Application: Kelvin "), "{info}");
+    assert!(info.contains("Version: 10.0.8-kelvin, "), "{info}");
+    assert!(info.contains("Platform: "), "{info}");
+    assert!(s.palette.about.is_some() && s.ui.palette_open);
+    s.palette.about = None;
+    s.ui.palette_open = false;
+}
+
+#[test]
+fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection() {
+    let Some((_directory, mut s)) = project_copy("track-via-properties") else { return };
+    crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 1);
+    let form = s.palette.form.as_ref().expect("the dialog is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Track & Via Properties"));
+    let loaded = form.values();
+    assert_eq!(loaded["kinds"], json!("both"));
+    assert!(loaded["width"].as_i64().is_some_and(|width| width > 0) && loaded["diameter"].as_i64().is_some_and(|diameter| diameter > 0), "{loaded:?}");
+    assert!(loaded.get("start_x").is_some() && loaded.get("net").is_none(), "one track has a start and two kinds of item share no net: {loaded:?}");
+    fill(&mut s, "width", "0.45");
+    fill(&mut s, "diameter", "1.1");
+    toggle(&mut s, "locked", true);
+    let sent = args(&s);
+    assert_eq!((sent["width"].clone(), sent["diameter"].clone(), sent["locked"].clone()), (json!(450_000), json!(1_100_000), json!(true)));
+    assert!(sent.get("net").is_none(), "a net left blank on two items stays as it is");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let ids = s.shown_selection();
+    for track in board.tracks.iter().filter(|track| ids.contains(&track.uuid())) {
+        match track {
+            kelvin_engine::pcb::track::BoardTrack::Track(track) => assert!(track.width == 450_000 && track.locked),
+            kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
+        }
+    }
+}
+
+#[test]
 fn the_footprint_editor_inspector_offers_the_pad_form_and_it_edits_the_library_pad() {
     use super::model::ItemAction;
     let Some(mut s) = board() else { return };
@@ -2396,22 +2517,6 @@ fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
 }
 
 #[test]
-fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
-    let Some(mut s) = board() else { return };
-    s.run(Action::About);
-    let about = s.palette.about.as_ref().expect("the action opens the dialog");
-    assert_eq!(about.tab, crate::shell::palette::about::Tab::About);
-    assert_eq!(crate::shell::palette::about::build_version(), "Version: 10.0.8-kelvin");
-    let info = crate::shell::palette::about::version_info_data("Kelvin");
-    assert!(info.starts_with("Application: Kelvin "), "{info}");
-    assert!(info.contains("Version: 10.0.8-kelvin, "), "{info}");
-    assert!(info.contains("Platform: "), "{info}");
-    assert!(s.palette.about.is_some() && s.ui.palette_open);
-    s.palette.about = None;
-    s.ui.palette_open = false;
-}
-
-#[test]
 fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them() {
     let Some(mut s) = board() else { return };
     s.run(Action::CollectModels);
@@ -2419,32 +2524,4 @@ fn collect_and_embed_links_each_found_model_to_an_embedded_copy_and_counts_them(
     let links: Vec<&str> = board.footprints.iter().flat_map(|footprint| &footprint.models).filter_map(|model| model.filename.strip_prefix("kicad-embed://")).collect();
     assert_eq!(links.len() as u64, s.last_output["embedded"].as_u64().unwrap_or(0));
     assert!(links.iter().all(|name| board.embedded_files.contains_key(*name)), "every link names an embedded file");
-}
-
-#[test]
-fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection() {
-    let Some((_directory, mut s)) = project_copy("track-via-properties") else { return };
-    crate::dialogs::pcb::track_via_properties::scene(&mut s, 1, 1);
-    let form = s.palette.form.as_ref().expect("the dialog is open");
-    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Track & Via Properties"));
-    let loaded = form.values();
-    assert_eq!(loaded["kinds"], json!("both"));
-    assert!(loaded["width"].as_i64().is_some_and(|width| width > 0) && loaded["diameter"].as_i64().is_some_and(|diameter| diameter > 0), "{loaded:?}");
-    assert!(loaded.get("start_x").is_some() && loaded.get("net").is_none(), "one track has a start and two kinds of item share no net: {loaded:?}");
-    fill(&mut s, "width", "0.45");
-    fill(&mut s, "diameter", "1.1");
-    toggle(&mut s, "locked", true);
-    let sent = args(&s);
-    assert_eq!((sent["width"].clone(), sent["diameter"].clone(), sent["locked"].clone()), (json!(450_000), json!(1_100_000), json!(true)));
-    assert!(sent.get("net").is_none(), "a net left blank on two items stays as it is");
-    form::apply(&mut s);
-    assert!(s.palette.form.is_none());
-    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
-    let ids = s.shown_selection();
-    for track in board.tracks.iter().filter(|track| ids.contains(&track.uuid())) {
-        match track {
-            kelvin_engine::pcb::track::BoardTrack::Track(track) => assert!(track.width == 450_000 && track.locked),
-            kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
-        }
-    }
 }

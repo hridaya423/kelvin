@@ -66,6 +66,9 @@ impl Compositor<State> for ShellCompositor {
 
 fn main() {
     let _ = shell::STARTED.set(Instant::now());
+    if std::env::args().any(|argument| argument == "--scene") {
+        kelvin_engine::offline::forbid_network();
+    }
     let spec = AppSpec {
         min_size: Some((960.0, 640.0)),
         scenes: shell::SCENES,

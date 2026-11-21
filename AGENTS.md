@@ -59,6 +59,8 @@ Each change in `crates/app` or in a render scene must meet `docs/design-bar.md`,
 
 The corpus is `D:/kelvin/ref/kicad/demos` and `D:/kelvin/ref/kicad/qa/data`.
 
+No scene and no test reaches the network: the engine refuses and records each attempt under `KELVIN_OFFLINE=1` and in `--scene` runs, and `cargo xtask network-check` (a merge-gate check) fails on a recorded attempt (rule 30 of `docs/briefs/lanes.md`).
+
 Report a gate result with its real numbers. If a gate fails, say so and list what fails.
 
 ## Working as a delegate

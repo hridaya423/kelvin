@@ -1,0 +1,294 @@
+// Port of KiCad 10.0.8 pcbnew/dialogs/panel_fp_properties_3d_model.cpp: the 3D Models page of Footprint Properties (the grid of models and the offset, rotation, scale and opacity of the selected one).
+
+use kelvin_engine::core::Call;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::footprint::Model3d;
+use rune::{El, FileDialogOptions, Key, TextEdit, Tx, col, el, row, spacer, text};
+use rune_kit::{Button, ButtonVariant, Kit, TextInput};
+use serde_json::json;
+
+use crate::shell::State;
+use crate::shell::chrome::group_label;
+use crate::shell::palette::form::chip;
+use crate::theme::{Colors, kit, radius, space, text as ty};
+
+const TITLE: &str = "3D Models";
+const WIDTH: f32 = 780.0;
+const LABEL_W: f32 = 90.0;
+const FIELD_W: f32 = 84.0;
+const AXES: [&str; 3] = ["X", "Y", "Z"];
+
+pub struct ModelRow {
+    pub(crate) filename: TextEdit,
+    pub(crate) show: bool,
+    pub(crate) scale: [TextEdit; 3],
+    rotation: [TextEdit; 3],
+    offset: [TextEdit; 3],
+    opacity: TextEdit,
+}
+
+pub struct ModelsPanel {
+    kit: Kit,
+    footprint: Kiid,
+    reference: String,
+    pub(crate) rows: Vec<ModelRow>,
+    selected: usize,
+    browse: Option<Browse>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Browse {
+    Add,
+    Replace(usize),
+}
+
+#[derive(Clone, Copy)]
+enum Field {
+    Scale(usize),
+    Rotation(usize),
+    Offset(usize),
+    Opacity,
+}
+
+fn shown(value: f64) -> TextEdit {
+    TextEdit::new(format!("{value}"))
+}
+
+fn triple(values: [f64; 3]) -> [TextEdit; 3] {
+    values.map(shown)
+}
+
+impl ModelRow {
+    fn new(model: &Model3d) -> ModelRow {
+        ModelRow {
+            filename: TextEdit::new(model.filename.clone()),
+            show: model.show,
+            scale: triple(model.scale),
+            rotation: triple(model.rotation),
+            offset: triple(model.offset),
+            opacity: shown(model.opacity),
+        }
+    }
+
+    fn field(&mut self, field: Field) -> &mut TextEdit {
+        match field {
+            Field::Scale(axis) => &mut self.scale[axis],
+            Field::Rotation(axis) => &mut self.rotation[axis],
+            Field::Offset(axis) => &mut self.offset[axis],
+            Field::Opacity => &mut self.opacity,
+        }
+    }
+
+    fn numbers(edits: &[TextEdit; 3]) -> Option<[f64; 3]> {
+        let mut values = [0.0; 3];
+        for (value, edit) in values.iter_mut().zip(edits) {
+            *value = number(edit)?;
+        }
+        Some(values)
+    }
+
+    fn model(&self) -> Option<Model3d> {
+        let opacity = number(&self.opacity).filter(|opacity| (0.0..=1.0).contains(opacity))?;
+        Some(Model3d {
+            filename: self.filename.text.clone(),
+            offset: Self::numbers(&self.offset)?,
+            scale: Self::numbers(&self.scale)?,
+            rotation: Self::numbers(&self.rotation)?,
+            opacity,
+            show: self.show,
+        })
+    }
+}
+
+fn number(edit: &TextEdit) -> Option<f64> {
+    edit.text.trim().parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
+impl ModelsPanel {
+    fn models(&self) -> Option<Vec<Model3d>> {
+        self.rows.iter().map(ModelRow::model).collect()
+    }
+}
+
+fn panel(s: &mut State) -> &mut ModelsPanel {
+    s.viewer3d.models_panel.as_mut().expect("the 3D Models panel is open")
+}
+
+fn row_of(s: &mut State, index: usize) -> &mut ModelRow {
+    &mut panel(s).rows[index]
+}
+
+impl State {
+    pub fn open_footprint_models(&mut self, ids: &[String]) {
+        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board)) else { return };
+        let Some(footprint) = board.footprints.iter().find(|footprint| ids.iter().any(|id| *id == footprint.uuid.to_string())) else { return };
+        let panel = ModelsPanel {
+            kit: kit(&self.theme.c),
+            footprint: footprint.uuid,
+            reference: footprint.reference().to_owned(),
+            rows: footprint.models.iter().map(ModelRow::new).collect(),
+            selected: 0,
+            browse: None,
+        };
+        self.viewer3d.models_panel = Some(Box::new(panel));
+        self.palette.form = None;
+        self.ui.palette_open = false;
+    }
+
+    pub fn close_footprint_models(&mut self) {
+        self.viewer3d.models_panel = None;
+    }
+
+    pub fn footprint_models_ok(&mut self) {
+        let Some(panel) = self.viewer3d.models_panel.take() else { return };
+        let Some(models) = panel.models() else {
+            self.viewer3d.models_panel = Some(panel);
+            return;
+        };
+        let models: Vec<_> = models
+            .iter()
+            .map(|model| json!({ "filename": model.filename, "show": model.show, "scale": model.scale, "rotation": model.rotation, "offset": model.offset, "opacity": model.opacity }))
+            .collect();
+        self.engine_call(Call { command: "board.set_footprint_models".into(), args: json!({ "selection": [panel.footprint.to_string()], "models": models }) });
+    }
+
+    pub fn take_models_browse(&mut self, tx: &mut Tx) -> bool {
+        let Some(browse) = self.viewer3d.models_panel.as_mut().and_then(|panel| panel.browse.take()) else { return false };
+        let options = FileDialogOptions { title: "Select 3D Model".into(), ..FileDialogOptions::default() }.filter("3D models", &["wrl", "wrz", "stp", "step", "stpz", "igs", "iges"]);
+        tx.open_file(options, move |s: &mut State, result, _| match result {
+            Ok(Some(path)) => s.footprint_models_chosen(browse, &path.to_string_lossy().replace('\\', "/")),
+            Ok(None) => {}
+            Err(error) => s.toast("No file dialog", error.to_string(), false),
+        });
+        true
+    }
+
+    pub(crate) fn footprint_models_chosen(&mut self, browse: Browse, filename: &str) {
+        let Some(panel) = self.viewer3d.models_panel.as_mut() else { return };
+        match browse {
+            Browse::Add => {
+                panel.rows.push(ModelRow::new(&Model3d { filename: filename.to_owned(), offset: [0.0; 3], scale: [1.0; 3], rotation: [0.0; 3], opacity: 1.0, show: true }));
+                panel.selected = panel.rows.len() - 1;
+            }
+            Browse::Replace(index) => {
+                if let Some(row) = panel.rows.get_mut(index) {
+                    row.filename = TextEdit::new(filename.to_owned());
+                }
+            }
+        }
+    }
+}
+
+fn input(p: &ModelsPanel, key: String, label: &'static str, edit: &TextEdit, width: Option<f32>, access: impl Fn(&mut State) -> &mut TextEdit + 'static) -> El {
+    TextInput::new(edit).width(width).label(label).text_style(ty::LABEL).height(28.0).on_edit(access).build(&p.kit).key(key)
+}
+
+fn triple_line(p: &ModelsPanel, c: &Colors, label: &'static str, unit: &'static str, selected: usize, edits: &[TextEdit; 3], field: fn(usize) -> Field) -> El {
+    let mut line = row().gap(8.0).items_center().px(space::ROW_PAD).min_h(32.0).child(row().w(LABEL_W).items_center().child(text(label).font(ty::LABEL).color(c.ink)));
+    for (axis, edit) in edits.iter().enumerate() {
+        let name = AXES[axis];
+        line = line.child(input(p, format!("models-{label}-{name}"), name, edit, Some(FIELD_W), move |s: &mut State| row_of(s, selected).field(field(axis))));
+    }
+    line.child(text(unit).font(ty::LABEL).color(c.ink_muted))
+}
+
+fn model_line(p: &ModelsPanel, c: &Colors, index: usize) -> El {
+    let model = &p.rows[index];
+    let name = format!("Model {}", index + 1);
+    let select = chip(format!("models-select-{index}"), name, index == p.selected, c).on_press(move |s: &mut State| panel(s).selected = index);
+    let show = chip(format!("models-show-{index}"), "Show".to_owned(), model.show, c).on_press(move |s: &mut State| {
+        let row = row_of(s, index);
+        row.show = !row.show;
+    });
+    let browse = Button::new("Select").variant(ButtonVariant::Outline).on_press(move |s: &mut State| panel(s).browse = Some(Browse::Replace(index))).build(&p.kit).key(format!("models-browse-{index}"));
+    let remove = Button::new("Remove").variant(ButtonVariant::Outline).on_press(move |s: &mut State| {
+        let panel = panel(s);
+        panel.rows.remove(index);
+        panel.selected = panel.selected.min(panel.rows.len().saturating_sub(1));
+    }).build(&p.kit).key(format!("models-remove-{index}"));
+    row()
+        .gap(8.0)
+        .items_center()
+        .px(space::ROW_PAD)
+        .min_h(32.0)
+        .child(select)
+        .child(input(p, format!("models-filename-{index}"), "Filename", &model.filename, None, move |s: &mut State| &mut row_of(s, index).filename).grow(1.0).min_w(0.0))
+        .child(show)
+        .child(browse)
+        .child(remove)
+}
+
+pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
+    let p = s.viewer3d.models_panel.as_ref()?;
+    let c = &s.theme.c;
+    let list = if p.rows.is_empty() {
+        col().px(space::ROW_PAD).child(text("This footprint has no 3D model.").font(ty::LABEL).color(c.ink_muted))
+    } else {
+        col().gap(4.0).children((0..p.rows.len()).map(|index| model_line(p, c, index)))
+    };
+    let models = col().gap(4.0).child(group_label(c, "3D models")).child(list);
+    let detail = p.rows.get(p.selected).map(|model| {
+        let selected = p.selected;
+        col()
+            .gap(4.0)
+            .child(group_label(c, "Offset, rotation and scale of the selected model"))
+            .child(triple_line(p, c, "Scale", "", selected, &model.scale, Field::Scale))
+            .child(triple_line(p, c, "Rotation", "deg", selected, &model.rotation, Field::Rotation))
+            .child(triple_line(p, c, "Offset", "mm", selected, &model.offset, Field::Offset))
+            .child(
+                row()
+                    .gap(8.0)
+                    .items_center()
+                    .px(space::ROW_PAD)
+                    .min_h(32.0)
+                    .child(row().w(LABEL_W).items_center().child(text("Opacity").font(ty::LABEL).color(c.ink)))
+                    .child(input(p, "models-opacity".to_owned(), "Opacity", &model.opacity, Some(FIELD_W), move |s: &mut State| row_of(s, selected).field(Field::Opacity)))
+                    .child(text("0 to 1").font(ty::LABEL).color(c.ink_muted)),
+            )
+    });
+    let valid = p.models().is_some();
+    let footer = row()
+        .px(16.0)
+        .py(12.0)
+        .gap(12.0)
+        .items_center()
+        .child(Button::new("Add 3D model").variant(ButtonVariant::Outline).on_press(|s: &mut State| panel(s).browse = Some(Browse::Add)).build(&p.kit).key("models-add"))
+        .child(spacer())
+        .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_footprint_models()).build(&p.kit).key("models-cancel"))
+        .child(Button::new("OK").variant(ButtonVariant::Submit).disabled(!valid).on_press(|s: &mut State| s.footprint_models_ok()).build(&p.kit).key("models-ok"));
+    let title = format!("{TITLE} of {}", p.reference);
+    let sheet = col()
+        .key("models")
+        .w(WIDTH.min(window[0] - 2.0 * space::EDGE))
+        .py(8.0)
+        .gap(12.0)
+        .fill(c.raised)
+        .radius(radius::SHEET)
+        .border(0.5, c.edge)
+        .shadow(24.0, 64.0, c.shadow)
+        .role("dialog")
+        .label(TITLE)
+        .child(row().px(16.0).h(40.0).items_center().child(text(title).font(ty::BODY_STRONG).color(c.ink)))
+        .child(models)
+        .children(detail)
+        .child(footer)
+        .on_key(|s: &mut State, ev, tx| {
+            let ok = ev.key == Key::Enter && s.viewer3d.models_panel.as_ref().is_some_and(|panel| panel.models().is_some());
+            if ok {
+                tx.instant();
+                s.footprint_models_ok();
+            }
+            ok
+        });
+    Some(
+        el().key("models-scrim")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(c.scrim)
+            .modal_tx(false, |s: &mut State, tx| {
+                tx.instant();
+                s.close_footprint_models();
+            })
+            .center()
+            .child(sheet),
+    )
+}

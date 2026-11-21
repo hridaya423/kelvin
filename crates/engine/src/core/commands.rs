@@ -362,6 +362,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_pad_properties::SET_PAD_PROPERTIES,
     super::pcb_footprint_properties::SET_FOOTPRINT_PROPERTIES,
     super::pcb_collect_models::COLLECT_3D_MODELS,
+    super::pcb_footprint_models::SET_FOOTPRINT_MODELS,
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
     pcb_image::ADD_REFERENCE_IMAGE,

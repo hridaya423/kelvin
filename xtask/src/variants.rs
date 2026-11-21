@@ -271,7 +271,28 @@ const ALLEGRO_DEVICES: &str = "devices/";
 
 fn read_text(dir: &Path, name: &str) -> String {
     let text = fs::read(dir.join(name)).map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n")).unwrap_or_default();
-    normalize(&text.replace(kelvin_engine::pcb::export::BUILD_VERSION, "10.0.8"), dir)
+    let text = normalize(&text.replace(kelvin_engine::pcb::export::BUILD_VERSION, "10.0.8"), dir);
+    text.lines().map(|line| format!("{}\n", mask_design_paths(&mask_design_paths(line, ".kicad_sch"), ".kicad_pcb"))).collect()
+}
+
+fn mask_design_paths(line: &str, extension: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find(extension) {
+        let head = &rest[..at + extension.len()];
+        let drive = head.char_indices().rev().find(|&(i, c)| c.is_ascii_alphabetic() && head[i + 1..].starts_with(':'));
+        match drive {
+            Some((i, _)) => {
+                out.push_str(&head[..i]);
+                out.push_str("<ROOT>/");
+                out.push_str(head.rsplit(['/', '\\']).next().unwrap_or(head));
+            }
+            None => out.push_str(head),
+        }
+        rest = &rest[head.len()..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn compare_outputs(case: &Case, ours: &Path, theirs: &Path) -> Result<(), String> {

@@ -206,7 +206,10 @@ impl Axis {
 
 impl Axis {
     pub fn at_pixel(self, w: f32, px: f32) -> f64 {
-        let u = f64::from(((px - LEFT) / (w - LEFT - RIGHT)).clamp(0.0, 1.0));
+        self.at_fraction(f64::from(((px - LEFT) / (w - LEFT - RIGHT)).clamp(0.0, 1.0)))
+    }
+
+    pub fn at_fraction(self, u: f64) -> f64 {
         if self.log { 10f64.powf(self.lo.log10() + u * (self.hi.log10() - self.lo.log10())) } else { self.lo + u * (self.hi - self.lo) }
     }
 }

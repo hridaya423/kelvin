@@ -1333,7 +1333,7 @@ fn right(s: &State, room: f32) -> El {
     let room = room - toasts::LANE;
     let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
     let mut compact_checks = false;
-    if let Some(sel) = s.doc.selection.as_ref() {
+    if let Some(sel) = s.doc.selection.as_ref().filter(|_| s.ui.view != View::Footprint) {
         column = column.child(if s.ui.inspector_open {
             const GAP: f32 = 8.0;
             let below = match (checks_shown, s.ui.checks_open) {
@@ -1807,6 +1807,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-hover", |s| tools::tune_scene(s, "hover")),
     ("tune-preview", |s| tools::tune_scene(s, "preview")),
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
+    ("tune-settings", tools::tuning_settings_scene),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
     ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
@@ -2388,6 +2389,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("route-settings", |s| tools::route_settings_scene(s, "walkaround")),
     ("route-settings-shove", |s| tools::route_settings_scene(s, "shove")),
+    ("route-pair-dimensions", tools::pair_dimensions_scene),
     ("footprint-pad-edit", |s| {
         footprint_editor::scene(s, "open");
         tools::pad_scene(s, "edit");

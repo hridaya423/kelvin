@@ -2356,3 +2356,13 @@ fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
     s.engine_call(kelvin_engine::core::Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [1_000_000, 1_000_000] }) });
     assert!(s.doc.dirty, "the status bar shows Edited after the anchor edit");
 }
+
+#[test]
+fn the_vrml_form_opens_like_kicads_dialog_with_the_models_embedded_and_a_shapes3d_folder_ready() {
+    let Some(mut s) = board() else { return };
+    s.export_board(Action::ExportVrml);
+    let args = |s: &State| s.palette.form.as_ref().expect("File > Export opens the VRML form").call().args;
+    assert_eq!((args(&s)["copy_models"].as_bool(), args(&s)["models_dir"].as_str()), (Some(false), Some("shapes3D")));
+    s.palette.form.as_mut().unwrap().toggle("copy_models", true);
+    assert_eq!(args(&s)["copy_models"].as_bool(), Some(true));
+}

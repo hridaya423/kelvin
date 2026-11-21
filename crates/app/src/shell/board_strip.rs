@@ -8,10 +8,10 @@ use super::{State, View};
 use crate::theme::space;
 
 const BUTTON: f32 = 28.0;
-pub const WIDTH: f32 = 402.0;
+pub const WIDTH: f32 = 432.0;
 
 const GROUPS: [&[Action]; 4] = [
-    &[Action::RouteSingleTrack],
+    &[Action::RouteSingleTrack, Action::RouteDiffPair],
     &[Action::DrawLine, Action::DrawRectangle, Action::DrawCircle, Action::DrawArc, Action::DrawBezier, Action::DrawPolygon],
     &[Action::DrawZone, Action::DrawRuleArea],
     &[Action::DrawText, Action::Measure],
@@ -20,6 +20,7 @@ const GROUPS: [&[Action]; 4] = [
 fn glyph(action: Action) -> &'static Icon {
     match action {
         Action::RouteSingleTrack => &icons::ROUTE,
+        Action::RouteDiffPair => &icons::ROUTE_PAIR,
         Action::DrawLine => &icons::LINE,
         Action::DrawRectangle => &icons::RECTANGLE,
         Action::DrawCircle => &icons::CIRCLE,

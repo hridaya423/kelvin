@@ -79,6 +79,8 @@ mod sch_edit_text_tests;
 #[cfg(test)]
 mod layer_switch_tests;
 #[cfg(test)]
+mod net_highlight_tests;
+#[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
@@ -246,6 +248,8 @@ pub struct State {
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
     pub net: Option<i32>,
+    pub last_net: Option<i32>,
+    pub current_net: Option<i32>,
     pub net_filter: rune::TextEdit,
     probe_other: bool,
     pub cursor: LiveText,
@@ -424,6 +428,8 @@ impl State {
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
+            last_net: None,
+            current_net: None,
             net_filter: TextEdit::new(""),
             probe_other: false,
             cursor: LiveText::new(""),
@@ -958,7 +964,10 @@ impl State {
             Action::PrevMarker => self.step_marker(false),
             Action::NextMarker => self.step_marker(true),
             Action::HighlightNet => self.highlight_net_under_pointer(),
-            Action::ClearHighlight => self.set_net(None),
+            Action::ClearHighlight => self.clear_highlight(),
+            Action::HighlightNetSelection => self.highlight_net_selection(),
+            Action::ToggleNetHighlight => self.toggle_net_highlight(),
+            Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleDesignBlocks => design_blocks::toggle(self),
             Action::AssignFootprints => self.open_footprint_assignment(),

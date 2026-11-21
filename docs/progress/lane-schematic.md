@@ -116,6 +116,16 @@ schematic tools need.
 
 Newest first (rule 17 of `docs/briefs/lanes.md`). The times before 07:02 are the commit times of the heads.
 
+### 2026-11-21 06:30, Plot tabs cursors and Simulation Analysis form (scope sim), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
+
+Gate on head `2b650b34` (`dev` `505bf8a1` inside), debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,293 test results over all packages), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on the ledger commit above `2b650b34`. `cargo xtask parity 2026-11-21` ran after the ledger edits; I restored `docs/parity.md`.
+1. Cursors: Create new cursor and Remove last cursor, any number of cursors, each drawn with its number; the Cursors panel prints values in the cursor format (default 3~s, 3~V, units of the axis; Format value on a right click). The workbook carries the count and the formats: `sim.workbook_text` argument `cursor_formats`, `sim.workbook` reply `cursor_formats` and `saved_cursors` of every cursor. Surprise: KiCad's load formula (`2 * saved - count` when `saved > count > 2`) adds extra empty cursors for four or more cursors; the engine port keeps it, the app drops trailing empty cursors.
+2. Simulation Analysis: engine queries `sim.command_form` and `sim.command_build` (port of `parseCommand` and `TransferDataFromWindow`), and an app form over the plot with all nine pages (button Edit analysis, the + of the tab strip, keymap actions `newAnalysisTab` and `simAnalysisProperties`). Esc and the scrim cancel the form first.
+3. Tests: app `cursors_beyond_two_read_the_traces_in_their_format_and_survive_the_workbook`, `the_analysis_form_writes_the_command_of_each_page_and_reads_it_back`, `the_analysis_form_writes_the_noise_pole_zero_fft_and_sparameter_commands`; engine `a_workbook_with_four_cursors_and_formats_loads_back_with_the_same_cursors_and_formats`. Scenes on a copy of sallen_key, judged by eye: `simulator-cursors`, `simulator-cursor-format`, `simulator-analysis`, `simulator-analysis-new` (faults corrected: the cursor controls overflowed the strip and moved to the export row; DC sources in two columns; chips wrap).
+4. Ledger: `Format %s` is `done` (digits and range from a measurement and a cursor). `Plot tabs`, `Simulation Analysis` (L), `New Analysis Tab...` and `Edit Analysis Tab...` stay `partial`; each note names the gate command or the tests and the remainder (Plot setup tab, netlist options, compatibility mode, Add Measurement dialog).
+5. Rule 24: `git grep` on `dev` found none of these names. Round 58 and 59 verdicts noted: I put test and scene names in each L or XL note.
+Next: the options of the netlist and the Plot setup of the Simulation Analysis dialog, then the next heavy app row.
+
 ### 2026-11-21 05:40, schematic Edit Text and Graphic Properties (scopes sch-edit, dialogs-sch), model `claude-sonnet-5-5`, branch `t3/schematic-lane-implementation`
 
 Gate on head `93fc1c06` (`dev` `b7856504` inside), debug profile, full prefix on every cargo command: comments 0 forbidden in 0 files, `cargo te`, `cargo ti`, `cargo to` 0 failed (2,225 test results over all packages), `cargo xtask sim-compare`: corpus 31 projects equal (546 vectors identical, 0 different), 18 IBIS cache files equal. Tag `ok/schematic` is set on `495da9d6` (ledger-only commit on the gated head). `cargo xtask parity 2026-11-21` ran after the ledger edits (8 cells in every row); I restored `docs/parity.md` afterwards.
@@ -526,6 +536,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 ## For the orchestrator
 
 Open: none.
+
+06:30 (verdicts of rounds 58 and 59 received): GREEN noted; I merge `dev` `4a95647d` now. Tag `ok/schematic` is on the head with the cursor and Simulation Analysis work (gate 2,293 pass, 0 failed; sim-compare 31 equal). Each L or XL row note names its tests and scenes.
 
 05:40 (new slice): schematic Edit Text and Graphic Properties is built (engine command and dialog); tag `ok/schematic` is on `495da9d6` (gate 2,225 pass, 0 failed; sim-compare 31 equal). The orientation list quirk of KiCad is ported as it is. `dev` has no schematic command of this name (rule 24 checked).
 

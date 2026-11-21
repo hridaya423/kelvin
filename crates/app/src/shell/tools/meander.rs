@@ -556,14 +556,13 @@ mod tests {
         assert_eq!(s.tools.tuning.as_deref().and_then(|now| now["amplitude_steps"].as_i64()), Some(2));
         assert_ne!(strokes(&mut s), plain, "the amplitude steps change the preview");
         assert!(action(&mut s, Action::TuneSettings));
-        let form = s.palette.form.as_mut().expect("Ctrl+L opens the dialog");
-        let shown = form.values();
-        assert_eq!(
-            (shown.get("min_amplitude").and_then(Value::as_i64), shown.get("max_amplitude").and_then(Value::as_i64), shown.get("spacing").and_then(Value::as_i64)),
-            (Some(200_000), Some(1_000_000), Some(600_000)),
-            "the dialog shows the values in force"
-        );
-        assert_eq!((shown.get("corner_style").and_then(Value::as_str), shown.get("corner_radius_percentage").and_then(Value::as_i64)), (Some("round"), Some(80)));
+        let shown = s.palette.form.as_ref().expect("Ctrl+L opens the dialog").values();
+        let defaults = s.engine.as_ref().unwrap().tuning_defaults("single");
+        for key in ["min_amplitude", "max_amplitude", "spacing", "corner_radius_percentage"] {
+            assert!(defaults[key].as_i64().is_some_and(|value| shown.get(key).and_then(Value::as_i64) == Some(value)), "{key} shows the value in force");
+        }
+        assert_eq!(shown.get("corner_style"), Some(&defaults["corner_style"]));
+        let form = s.palette.form.as_mut().unwrap();
         form.fill_length("spacing", 900_000);
         form.toggle("single_sided", true);
         crate::shell::palette::form::apply(&mut s);

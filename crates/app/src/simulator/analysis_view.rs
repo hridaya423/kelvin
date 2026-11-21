@@ -1,7 +1,7 @@
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea, TextInput};
 
-use super::analysis::Form;
+use super::analysis::{Form, OPTION_FLAGS};
 use super::sim;
 use super::view::pill;
 use crate::shell::State;
@@ -20,7 +20,7 @@ fn text_mut<'a>(s: &'a mut State, key: &str) -> &'a mut rune::TextEdit {
     sim(s).analysis.as_mut().expect("the form is open while it shows").texts.get_mut(key).expect("the field exists")
 }
 
-fn field(s: &State, c: &Colors, key: &str, label: &str, unit: &str) -> El {
+fn input(s: &State, key: &str, label: &str) -> El {
     let k = &s.simulator.as_ref().expect("the simulator is open").kit;
     let name = key.to_owned();
     let input = TextInput::new(&form(s).texts[key])
@@ -36,7 +36,11 @@ fn field(s: &State, c: &Colors, key: &str, label: &str, unit: &str) -> El {
         })
         .build(k)
         .key(format!("sim-analysis-{key}"));
-    line(c, label, row().gap(8.0).items_center().child(input).child(text(unit.to_owned()).font(ty::LABEL).color(c.ink_muted)))
+    input
+}
+
+fn field(s: &State, c: &Colors, key: &str, label: &str, unit: &str) -> El {
+    line(c, label, row().gap(8.0).items_center().child(input(s, key, label)).child(text(unit.to_owned()).font(ty::LABEL).color(c.ink_muted)))
 }
 
 fn line(c: &Colors, label: &str, body: El) -> El {
@@ -162,6 +166,19 @@ fn page(s: &State, c: &Colors) -> Vec<El> {
     }
 }
 
+fn settings(s: &State, c: &Colors) -> Vec<El> {
+    let f = form(s);
+    let labels = ["Add full path for .include library directives", "Save all voltages", "Save all currents", "Save all power dissipations", "Save all digital event data"];
+    let options = row().gap(4.0).flex_wrap().children(OPTION_FLAGS.iter().zip(labels).map(|((key, _), label)| flag(s, c, key, label)));
+    let plot = row().gap(4.0).flex_wrap().child(flag(s, c, "plot.grid", "Show grid")).child(flag(s, c, "plot.legend", "Show legend")).child(flag(s, c, "plot.dotted", "Dotted current/phase"));
+    let mut rows: Vec<El> = vec![text("Netlist options").font(ty::LABEL_STRONG).color(c.ink).into(), options, text("Plot setup").font(ty::LABEL_STRONG).color(c.ink).into(), plot];
+    for (slot, name) in &f.axes {
+        let body = row().gap(8.0).items_center().child(flag(s, c, &format!("plot.lock{slot}"), &format!("Fixed {name} scale"))).child(text("Min").font(ty::LABEL).color(c.ink_muted)).child(input(s, &format!("plot.min{slot}"), "Minimum")).child(text("Max").font(ty::LABEL).color(c.ink_muted)).child(input(s, &format!("plot.max{slot}"), "Maximum"));
+        rows.push(body);
+    }
+    rows
+}
+
 pub fn panel(s: &State, c: &Colors, w: f32, h: f32) -> El {
     let f = form(s);
     let k = &s.simulator.as_ref().expect("the simulator is open").kit;
@@ -178,7 +195,7 @@ pub fn panel(s: &State, c: &Colors, w: f32, h: f32) -> El {
         .child(spacer())
         .child(Button::new("Cancel").control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_analysis_cancel()).build(k).key("sim-analysis-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.simulator_analysis_apply()).build(k).key("sim-analysis-ok"));
-    let body = col().px(16.0).py(12.0).gap(10.0).child(text(f.title.clone()).font(ty::BODY_STRONG).color(c.ink)).children(kinds).children(page(s, c)).children(error);
+    let body = col().px(16.0).py(12.0).gap(10.0).child(text(f.title.clone()).font(ty::BODY_STRONG).color(c.ink)).children(kinds).children(page(s, c)).children(settings(s, c)).children(error);
     col().w(w)
         .h(h)
         .child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(body))

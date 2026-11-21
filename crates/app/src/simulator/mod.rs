@@ -37,6 +37,8 @@ fn path_file() -> Option<PathBuf> {
     user_settings_dir().filter(|_| !session_only()).map(|dir| dir.join("ngspice_path.txt"))
 }
 
+pub const DEFAULT_OPTIONS: u32 = 2544;
+
 pub fn default_cursor_format() -> [String; 2] {
     ["3~s".to_owned(), "3~V".to_owned()]
 }
@@ -230,6 +232,7 @@ pub struct Simulator {
     pub path_input: TextEdit,
     pub missing: Option<String>,
     pub bottom: Bottom,
+    pub options: u32,
     pub cursors: Vec<Option<f64>>,
     pub cursor_formats: Vec<[String; 2]>,
     pub cursor: usize,
@@ -257,7 +260,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, cursors: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, options: DEFAULT_OPTIONS, cursors: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();

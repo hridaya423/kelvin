@@ -444,3 +444,28 @@ fn the_analysis_form_writes_the_noise_pole_zero_fft_and_sparameter_commands() {
     }
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_analysis_form_sets_the_netlist_options_and_the_fixed_scale_of_the_plot() {
+    let Some((directory, mut s)) = demo_copy("analysis-settings") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    assert!(sim(&mut s).run.as_ref().unwrap().signals.iter().any(|signal| signal.starts_with("I(")));
+    s.simulator_analysis_open(false);
+    s.simulator_analysis_flip("options.currents");
+    s.simulator_analysis_flip("plot.grid");
+    s.simulator_analysis_flip("plot.lock0");
+    for (key, value) in [("plot.min0", "-40"), ("plot.max0", "10")] {
+        sim(&mut s).analysis.as_mut().unwrap().texts.insert(key.to_owned(), rune::TextEdit::new(value));
+    }
+    s.simulator_analysis_apply();
+    let simulator = sim(&mut s);
+    assert_eq!(simulator.options, 2544 & !0x80);
+    assert!(simulator.look.hide_grid);
+    assert_eq!(simulator.look.fixed, [Some((-40.0, 10.0)), None]);
+    assert!(!simulator.run.as_ref().unwrap().signals.iter().any(|signal| signal.starts_with("I(")), "the run leaves out the currents");
+    s.simulator_analysis_open(false);
+    let form = sim(&mut s).analysis.as_ref().unwrap();
+    assert!(!form.flag("options.currents") && form.flag("plot.lock0") && form.text("plot.min0") == "-40");
+    let _ = std::fs::remove_dir_all(&directory);
+}

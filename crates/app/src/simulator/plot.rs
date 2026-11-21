@@ -14,11 +14,13 @@ const TICKS: usize = 6;
 const DASH: [f32; 2] = [3.0, 4.0];
 const HUES: [f32; 8] = [250.0, 45.0, 150.0, 320.0, 95.0, 200.0, 20.0, 285.0];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Look {
     pub dark: bool,
     pub legend: bool,
     pub dotted: bool,
+    pub hide_grid: bool,
+    pub fixed: [Option<(f64, f64)>; 2],
 }
 
 pub fn trace_color(index: usize) -> Color {
@@ -194,19 +196,19 @@ pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f3
     let x_axis = x_axis_of(run);
     let y_axes: [Option<Axis>; 2] = [0, 1].map(|slot| {
         let values: Vec<f64> = run.traces.iter().filter(|t| t.axis == slot).flat_map(decimated).map(|(_, y)| y).collect();
-        (!values.is_empty()).then(|| Axis::fit(values, false))
+        (!values.is_empty()).then(|| look.fixed[slot].map_or_else(|| Axis::fit(values, false), |(lo, hi)| Axis { lo, hi, log: false }))
     });
     let (grid, frame) = if look.dark { (oklch(0.32, 0.0, 0.0), oklch(0.7, 0.0, 0.0)) } else { (c.rule, c.edge) };
     let corner = |u: f32, v: f32| [x0 + u * pw, y1 - v * ph];
     let line = |from: [f32; 2], to: [f32; 2], color: Color| Stroke { points: vec![from, to], closed: false, width: 1.0, cap: LineCap::Butt, color };
     let mut strokes = Vec::new();
-    if let Some(axis) = y_axes[0].or(y_axes[1]) {
+    if let Some(axis) = y_axes[0].or(y_axes[1]).filter(|_| !look.hide_grid) {
         for tick in axis.ticks() {
             let v = axis.at(tick);
             strokes.push(line(corner(0.0, v), corner(1.0, v), grid));
         }
     }
-    for tick in x_axis.ticks() {
+    for tick in x_axis.ticks().into_iter().filter(|_| !look.hide_grid) {
         let u = x_axis.at(tick);
         strokes.push(line(corner(u, 0.0), corner(u, 1.0), grid));
     }

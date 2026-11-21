@@ -200,3 +200,16 @@ pub fn analysis_new(s: &mut State) {
         s.simulator_analysis_flip("dc.enable2");
     }
 }
+
+pub fn fixed_scale(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        s.simulator_analysis_open(false);
+        s.simulator_analysis_flip("plot.lock0");
+        for (key, value) in [("plot.min0", "-60"), ("plot.max0", "10")] {
+            super::sim(s).analysis.as_mut().expect("the form is open").texts.insert(key.to_owned(), rune::TextEdit::new(value));
+        }
+        s.simulator_analysis_flip("plot.grid");
+        s.simulator_analysis_apply();
+    }
+}

@@ -2455,6 +2455,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-cursor-format", crate::simulator::scenes::cursor_format),
     ("simulator-analysis", crate::simulator::scenes::analysis),
     ("simulator-analysis-new", crate::simulator::scenes::analysis_new),
+    ("simulator-fixed-scale", crate::simulator::scenes::fixed_scale),
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),

@@ -17,11 +17,12 @@ pub struct Tab {
     pub fourier: Vec<(String, String)>,
     pub run: Option<Run>,
     pub cursors: Vec<Option<f64>>,
+    pub options: u32,
 }
 
 impl Tab {
     pub fn new(command: &str) -> Tab {
-        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), run: None, cursors: vec![None; 2] }
+        Tab { command: command.to_owned(), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), run: None, cursors: vec![None; 2], options: super::DEFAULT_OPTIONS }
     }
 }
 
@@ -43,7 +44,7 @@ pub fn label(command: &str, run: Option<&Run>, number: usize) -> String {
 impl State {
     fn simulator_park(&mut self) {
         let simulator = sim(self);
-        let current = Tab { command: simulator.command.text.clone(), chosen: std::mem::take(&mut simulator.chosen), tuners: std::mem::take(&mut simulator.tuners), measurements: std::mem::take(&mut simulator.measurements), fourier: std::mem::take(&mut simulator.fourier), run: simulator.run.take(), cursors: std::mem::take(&mut simulator.cursors) };
+        let current = Tab { command: simulator.command.text.clone(), chosen: std::mem::take(&mut simulator.chosen), tuners: std::mem::take(&mut simulator.tuners), measurements: std::mem::take(&mut simulator.measurements), fourier: std::mem::take(&mut simulator.fourier), run: simulator.run.take(), cursors: std::mem::take(&mut simulator.cursors), options: simulator.options };
         let at = simulator.active;
         simulator.tabs[at] = current;
     }
@@ -53,6 +54,7 @@ impl State {
         simulator.active = at;
         let tab = std::mem::replace(&mut simulator.tabs[at], Tab::new(""));
         simulator.cursors = tab.cursors;
+        simulator.options = tab.options;
         simulator.cursors.resize(simulator.cursor_formats.len() - 1, None);
         simulator.cursor = simulator.cursor.min(simulator.cursors.len() - 1);
         simulator.command = TextEdit::new(&tab.command);

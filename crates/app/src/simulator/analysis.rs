@@ -5,12 +5,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
-use super::{TITLE, sim};
+use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue};
+
+use super::{DEFAULT_OPTIONS, Simulator, TITLE, sim};
 use crate::shell::State;
 
 const TEXTS: [&str; 19] = [
     "ac.points", "ac.start", "ac.stop", "sp.points", "sp.start", "sp.stop", "dc.start1", "dc.stop1", "dc.incr1", "dc.start2", "dc.stop2", "dc.incr2", "tran.step", "tran.final", "tran.initial", "tran.max_step", "noise.points", "noise.start", "noise.stop",
 ];
+
+pub const OPTION_FLAGS: [(&str, u32); 5] = [("options.paths", 0x10), ("options.voltages", 0x40), ("options.currents", 0x80), ("options.dissipations", 0x100), ("options.events", 0x800)];
 
 pub struct Form {
     pub new_tab: bool,
@@ -29,6 +33,7 @@ pub struct Form {
     pub selected: BTreeSet<String>,
     pub error: Option<String>,
     pub previous: String,
+    pub axes: Vec<(usize, String)>,
 }
 
 impl Form {
@@ -51,6 +56,7 @@ impl Form {
             selected: BTreeSet::new(),
             error: None,
             previous: previous.to_owned(),
+            axes: Vec::new(),
         };
         for (page, fields) in reply["fields"].as_object().into_iter().flatten() {
             for (name, value) in fields.as_object().into_iter().flatten() {
@@ -72,6 +78,31 @@ impl Form {
             }
         }
         form
+    }
+
+    fn settings_from(&mut self, simulator: &Simulator) {
+        for (key, bit) in OPTION_FLAGS {
+            self.flags.insert(key.to_owned(), simulator.options & bit != 0);
+        }
+        let look = simulator.look;
+        self.flags.insert("plot.grid".to_owned(), !look.hide_grid);
+        self.flags.insert("plot.legend".to_owned(), look.legend);
+        self.flags.insert("plot.dotted".to_owned(), look.dotted);
+        if self.new_tab {
+            return;
+        }
+        let Some(run) = simulator.run.as_ref() else { return };
+        for slot in 0..2 {
+            if !run.traces.iter().any(|trace| trace.axis == slot) {
+                continue;
+            }
+            let fixed = look.fixed[slot];
+            let shown = |value: Option<f64>| value.map_or_else(String::new, |value| SpiceValue::new(value, PFX_NONE).to_spice_string());
+            self.axes.push((slot, run.titles.y[slot].split(" (").next().unwrap_or_default().to_owned()));
+            self.flags.insert(format!("plot.lock{slot}"), fixed.is_some());
+            self.texts.insert(format!("plot.min{slot}"), TextEdit::new(&shown(fixed.map(|range| range.0))));
+            self.texts.insert(format!("plot.max{slot}"), TextEdit::new(&shown(fixed.map(|range| range.1))));
+        }
     }
 
     pub fn text(&self, key: &str) -> &str {
@@ -120,7 +151,11 @@ impl State {
         let signals = simulator.run.as_ref().map(|run| run.signals.clone()).unwrap_or_default();
         let reply = self.engine.as_ref().map(|engine| engine.query("sim.command_form", &json!({ "command": command })));
         match reply {
-            Some(Ok(reply)) => sim(self).analysis = Some(Box::new(Form::load(&reply, if new_tab { "" } else { &current }, signals))),
+            Some(Ok(reply)) => {
+                let mut form = Form::load(&reply, if new_tab { "" } else { &current }, signals);
+                form.settings_from(sim(self));
+                sim(self).analysis = Some(Box::new(form));
+            }
             Some(Err(error)) => self.toast(TITLE, error.to_string(), false),
             None => {}
         }
@@ -174,6 +209,26 @@ impl State {
         }
     }
 
+    fn simulator_apply_settings(&mut self, form: &Form) {
+        let simulator = sim(self);
+        let mut options = DEFAULT_OPTIONS;
+        for (key, bit) in OPTION_FLAGS {
+            if !form.flag(key) {
+                options &= !bit;
+            }
+        }
+        simulator.options = options;
+        simulator.look.hide_grid = !form.flag("plot.grid");
+        simulator.look.legend = form.flag("plot.legend");
+        simulator.legend_docked = form.flag("plot.legend");
+        simulator.look.dotted = form.flag("plot.dotted");
+        let number = |key: String| Some(form.text(&key)).filter(|text| !text.is_empty()).map(|text| SpiceValue::parse(text).to_double());
+        for (slot, _) in &form.axes {
+            let range = number(format!("plot.min{slot}")).zip(number(format!("plot.max{slot}")));
+            simulator.look.fixed[*slot] = range.filter(|_| form.flag(&format!("plot.lock{slot}")));
+        }
+    }
+
     pub fn simulator_analysis_cancel(&mut self) {
         sim(self).analysis = None;
     }
@@ -195,9 +250,12 @@ impl State {
             }
             Ok(reply) => {
                 let command = reply["command"].as_str().unwrap_or_default().to_owned();
-                sim(self).analysis = None;
+                let form = sim(self).analysis.take();
                 if new_tab {
                     self.simulator_new_tab();
+                }
+                if let Some(form) = form {
+                    self.simulator_apply_settings(&form);
                 }
                 sim(self).command = TextEdit::new(&command);
                 self.simulator_run();

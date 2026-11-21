@@ -95,26 +95,32 @@ fn row_of(class: &NetClass) -> NetClassRow {
 }
 
 fn built_in_default() -> NetClass {
-    let defaults = netclass::NetClass::new(netclass::DEFAULT, true);
+    let mut defaults = netclass::NetClass::new(netclass::DEFAULT, true);
+    defaults.priority = i32::MAX;
+    project_net_class(&defaults)
+}
+
+pub(in crate::core) fn project_net_class(class: &netclass::NetClass) -> NetClass {
     let mm = |param: &netclass::Param| to_mm(param.value.map(i64::from));
+    let mils = |param: &netclass::Param| param.value.map(|iu| (f64::from(iu) / SCH_IU_PER_MIL).round());
     NetClass {
-        name: netclass::DEFAULT.to_string(),
-        priority: Some(i64::from(i32::MAX)),
-        schematic_color: Some(unspecified()),
-        pcb_color: Some(unspecified()),
-        tuning_profile: Some(String::new()),
-        wire_width: defaults.wire_width.value.map(|iu| (f64::from(iu) / SCH_IU_PER_MIL).round()),
-        bus_width: defaults.bus_width.value.map(|iu| (f64::from(iu) / SCH_IU_PER_MIL).round()),
-        line_style: defaults.line_style.value.map(i64::from),
-        clearance: mm(&defaults.clearance),
-        track_width: mm(&defaults.track_width),
-        via_diameter: mm(&defaults.via_diameter),
-        via_drill: mm(&defaults.via_drill),
-        microvia_diameter: mm(&defaults.uvia_diameter),
-        microvia_drill: mm(&defaults.uvia_drill),
-        diff_pair_width: mm(&defaults.diff_pair_width),
-        diff_pair_gap: mm(&defaults.diff_pair_gap),
-        diff_pair_via_gap: mm(&defaults.diff_pair_via_gap),
+        name: class.name(),
+        priority: Some(i64::from(class.priority)),
+        schematic_color: Some(class.schematic_color.to_css_string()),
+        pcb_color: Some(class.pcb_color.to_css_string()),
+        tuning_profile: Some(class.tuning_profile.clone()),
+        wire_width: mils(&class.wire_width),
+        bus_width: mils(&class.bus_width),
+        line_style: class.line_style.value.map(i64::from),
+        clearance: mm(&class.clearance),
+        track_width: mm(&class.track_width),
+        via_diameter: mm(&class.via_diameter),
+        via_drill: mm(&class.via_drill),
+        microvia_diameter: mm(&class.uvia_diameter),
+        microvia_drill: mm(&class.uvia_drill),
+        diff_pair_width: mm(&class.diff_pair_width),
+        diff_pair_gap: mm(&class.diff_pair_gap),
+        diff_pair_via_gap: mm(&class.diff_pair_via_gap),
     }
 }
 

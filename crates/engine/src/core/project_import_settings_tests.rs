@@ -1,0 +1,78 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+
+use crate::project::project_file::ProjectFile;
+
+use super::project::project_op;
+
+#[test]
+fn the_net_classes_and_design_rules_of_an_eagle_board_reach_the_project_file() {
+    let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml");
+    let source = PathBuf::from(reference).join("kicad/qa/data/pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.brd");
+    let directory = std::env::temp_dir().join(format!("kelvin-project-settings-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("the private folder is created");
+    let project = directory.join("imported.kicad_pro");
+    let args = json!({ "format": "eagle", "input": source, "path": project, "create_folder": false });
+    project_op("project.import", &args).expect("the project import works");
+
+    let file = ProjectFile::parse(&fs::read_to_string(&project).expect("the project is written")).expect("the project parses");
+    let settings = file.net_settings();
+    let names: Vec<&str> = settings.classes.iter().map(|class| class.name.as_str()).collect();
+    assert_eq!(names, ["Default", "highpower", "lowpower"]);
+    let default = &settings.classes[0];
+    assert_eq!((default.priority, default.clearance, default.track_width, default.via_diameter, default.via_drill), (Some(i64::from(i32::MAX)), Some(0.2), Some(0.2), Some(0.6), Some(0.3)));
+    let highpower = &settings.classes[1];
+    assert_eq!((highpower.via_diameter, highpower.via_drill, highpower.clearance), (Some(0.889), Some(0.4826), Some(0.2)));
+    assert_eq!(settings.netclass_patterns.iter().map(|p| (p.pattern.as_str(), p.netclass.as_str())).collect::<Vec<_>>(), [("VCC", "highpower")]);
+    assert_eq!(file.get("board.design_settings.rules.min_clearance"), Some(&json!(0.2032)));
+    let _ = fs::remove_dir_all(&directory);
+}
+
+fn private_directory(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!("kelvin-project-boards-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("the private folder is created");
+    directory
+}
+
+fn reference(relative: &str) -> PathBuf {
+    Path::new(&std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data").join(relative)
+}
+
+#[test]
+fn a_cadstar_board_imports_through_the_project_command_with_its_net_classes() {
+    let directory = private_directory("cadstar");
+    let source = directory.join("source.cpa");
+    fs::copy(reference("pcbnew/plugins/cadstar/route_offset/minimal_route_offset_curved_track.cpa"), &source).expect("the board is copied");
+    let project = directory.join("target/imported.kicad_pro");
+    fs::create_dir_all(project.parent().unwrap()).expect("the target folder is created");
+    let args = json!({ "format": "cadstar", "input": source, "path": project, "create_folder": false });
+    let result = project_op("project.import", &args).expect("the project import works");
+
+    assert!(project.with_extension("kicad_pcb").is_file());
+    assert_eq!(PathBuf::from(result["board"].as_str().expect("the result names the board")), project.with_extension("kicad_pcb"));
+    let file = ProjectFile::parse(&fs::read_to_string(&project).expect("the project is written")).expect("the project parses");
+    let names: Vec<String> = file.net_settings().classes.into_iter().map(|class| class.name).collect();
+    assert_eq!(names, ["Default", "Route code: Signal"]);
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_pads_board_imports_through_the_project_command_without_a_footprint_cache() {
+    let directory = private_directory("pads");
+    let source = directory.join("issue23297.asc");
+    fs::copy(reference("pcbnew/plugins/pads/issue23297.asc"), &source).expect("the board is copied");
+    let project = directory.join("target/imported.kicad_pro");
+    fs::create_dir_all(project.parent().unwrap()).expect("the target folder is created");
+    let args = json!({ "format": "pads", "input": source, "path": project, "create_folder": false });
+    let result = project_op("project.import", &args).expect("the project import works");
+
+    assert!(project.with_extension("kicad_pcb").is_file());
+    assert_eq!(PathBuf::from(result["board"].as_str().expect("the result names the board")), project.with_extension("kicad_pcb"));
+    assert_eq!(result["footprints_saved_to_cache"], 0);
+    assert!(!project.with_file_name("imported-import-fps.pretty").exists());
+    let _ = fs::remove_dir_all(&directory);
+}

@@ -8,7 +8,7 @@ mod defaults;
 mod enabled_layers;
 mod hatch;
 mod layers;
-mod net_classes;
+pub(super) mod net_classes;
 mod plot_settings;
 mod bom_presets;
 mod viewports_3d;

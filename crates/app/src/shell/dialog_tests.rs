@@ -56,7 +56,7 @@ fn move_item_turns_polar_coordinates_into_the_offset_and_remembers_its_values() 
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &MOVE_EXACT);
     let id = s.palette.form.as_ref().unwrap().ids[0].clone();
-    assert_eq!(args(&s), json!({ "ids": [id], "dx": 0, "dy": 0, "angle": 0.0, "anchor": "item" }));
+    assert_eq!(args(&s), json!({ "ids": [id], "dx": 0, "dy": 0, "angle": 0.0, "anchor": "item", "anchor_x": 0, "anchor_y": 0 }));
     fill(&mut s, "x", "1");
     fill(&mut s, "y", "2");
     toggle(&mut s, "polar", true);
@@ -235,6 +235,13 @@ fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_s
     assert_eq!(find_words(&s), format!("2 of {total}"));
     super::find_bar::search(&mut s, false);
     assert_eq!(find_words(&s), format!("1 of {total}"), "Shift+Enter steps back");
+    s.find_bar.as_mut().unwrap().replace = rune::TextEdit::new("BAT54");
+    super::find_bar::replace(&mut s, false);
+    assert_eq!(find_words(&s), format!("1 of {}", total - 1), "Replace changes the hit and goes on to the next one");
+    super::find_bar::replace(&mut s, true);
+    assert!(find_words(&s).ends_with(" replaced") && !find_words(&s).starts_with("0 "), "{}", find_words(&s));
+    let replaced = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT54" })).unwrap();
+    assert!(replaced["matches"].as_array().unwrap().len() >= total, "every BAT43 is BAT54 now");
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("QQQ");
     super::find_bar::search(&mut s, true);
     assert_eq!(find_words(&s), "not found");
@@ -1588,6 +1595,34 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
 }
 
 #[test]
+fn space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_use_it() {
+    let Some(mut s) = board() else { return };
+    let position = |s: &State, reference: &str| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == reference).map(|footprint| footprint.pos).unwrap();
+    let (u1, u2) = (position(&s, "U1"), position(&s, "U2"));
+    s.focus_on_selection();
+    s.ui.pointer = Some(super::tools::screen(&s, u1));
+    s.run(Action::ResetLocalCoordinates);
+    let origin = s.local_origin;
+    assert!(origin != kelvin_engine::geom::V2::ZERO && (origin.x - u1.x).abs() < 3_000_000, "Space puts the local origin at the pointer");
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &MOVE_EXACT);
+    choose(&mut s, "anchor", "point");
+    let sent = args(&s);
+    assert_eq!((sent["anchor"].as_str(), sent["anchor_x"].as_i64(), sent["anchor_y"].as_i64()), (Some("point"), Some(i64::from(origin.x)), Some(i64::from(origin.y))));
+    form::close(&mut s);
+    select_footprints(&mut s, &["U1"]);
+    s.run(Action::PositionRelative);
+    choose(&mut s, "reference", "local_origin");
+    let sent = args(&s);
+    assert_eq!((sent["reference"].as_str(), sent["reference_x"].as_i64(), sent["reference_y"].as_i64()), (Some("point"), Some(i64::from(origin.x)), Some(i64::from(origin.y))));
+    (crate::dialogs::pcb::POSITION_RELATIVE.buttons[0].press)(&mut s);
+    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "Select Item waits for a click");
+    super::tools::pick_click(&mut s, u2);
+    let sent = args(&s);
+    assert_eq!((sent["reference"].as_str(), sent["reference_x"].as_i64(), sent["reference_y"].as_i64()), (Some("point"), Some(i64::from(u2.x)), Some(i64::from(u2.y))), "the item under the pointer is the reference, a footprint or not");
+}
+
+#[test]
 fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_loads_the_current_offset() {
     let Some(mut s) = board() else { return };
     select_footprints(&mut s, &["U1", "U2"]);
@@ -1610,7 +1645,7 @@ fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_l
     fill(&mut s, "y", "2");
     let sent = args(&s);
     assert_eq!((sent["reference_x"].as_i64(), sent["reference_y"].as_i64(), sent["dx"].as_i64(), sent["dy"].as_i64()), (Some(10_000_000), Some(20_000_000), Some(1_000_000), Some(2_000_000)));
-    (crate::dialogs::pcb::POSITION_RELATIVE.buttons[0].press)(&mut s);
+    (crate::dialogs::pcb::POSITION_RELATIVE.buttons[2].press)(&mut s);
     let anchor = {
         let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
         let mut footprints: Vec<_> = board.footprints.iter().filter(|f| ["U1", "U2"].contains(&f.reference())).map(|f| f.pos).collect();
@@ -1764,6 +1799,7 @@ fn find_words(s: &State) -> String {
     s.find_bar.as_ref().map(|bar| match bar.status {
         super::find_bar::Status::Found { index, total } => format!("{index} of {total}"),
         super::find_bar::Status::NotFound => "not found".to_owned(),
+        super::find_bar::Status::Replaced(count) => format!("{count} replaced"),
         super::find_bar::Status::End => "no more".to_owned(),
         super::find_bar::Status::Idle => String::new(),
     }).unwrap_or_default()
@@ -1863,4 +1899,27 @@ fn import_netlist_dialog_reports_a_dry_run_changes_nothing_and_update_pcb_follow
     let value = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == "R1").map(|footprint| footprint.value().to_owned());
     assert_eq!(value(&s).as_deref(), Some("4k7"), "Update PCB follows the netlist");
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn create_array_select_point_and_select_item_take_the_centre_from_the_canvas() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &CREATE_ARRAY);
+    s.palette.form.as_mut().unwrap().choose("kind", "circular");
+    let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == "U1").map(|footprint| footprint.pos).unwrap();
+    s.focus_on_selection();
+    (CREATE_ARRAY.buttons[0].press)(&mut s);
+    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "the dialog waits while the pick tool runs");
+    super::tools::cancel(&mut s);
+    assert!(s.palette.form.is_some() && s.tools.active.is_none(), "Esc returns to the dialog");
+    assert_eq!(args(&s)["centre"], json!([0, 0]));
+    (CREATE_ARRAY.buttons[0].press)(&mut s);
+    super::tools::pick_click(&mut s, footprint);
+    let centre = args(&s)["centre"].clone();
+    assert!(s.palette.form.is_some() && centre != json!([0, 0]), "Select Point fills the centre");
+    assert!((centre[0].as_i64().unwrap() - i64::from(footprint.x)).abs() < 3_000_000 && (centre[1].as_i64().unwrap() - i64::from(footprint.y)).abs() < 3_000_000, "{centre} is the clicked point after snapping");
+    (CREATE_ARRAY.buttons[1].press)(&mut s);
+    super::tools::pick_click(&mut s, footprint);
+    assert_eq!(args(&s)["centre"], json!([footprint.x, footprint.y]), "Select Item takes the position of the item under the pointer");
 }

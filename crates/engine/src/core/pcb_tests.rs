@@ -1075,6 +1075,9 @@ fn move_exact_moves_then_turns_about_the_anchor() {
     engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1)], "dx": 1_000_000, "angle": 90.0 }))]).unwrap();
     assert_eq!((line_start(&engine, 1), end(&engine, 1)), (V2::new(1_000_000, 0), V2::new(1_000_000, -2_000_000)));
     engine.undo().unwrap();
+    engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1)], "angle": 90.0, "anchor": "point", "anchor_x": 1_000_000, "anchor_y": 0 }))]).unwrap();
+    assert_eq!((line_start(&engine, 1), end(&engine, 1)), (V2::new(1_000_000, 1_000_000), V2::new(1_000_000, -1_000_000)), "a turn of 90 degrees about the local origin (1 mm, 0)");
+    engine.undo().unwrap();
     engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [line_id(1), line_id(2)], "angle": 180.0 }))]).unwrap();
     assert_eq!((line_start(&engine, 1), end(&engine, 2)), (V2::new(2_000_000, 4_000_000), V2::new(0, 0)));
     engine.apply_batch(&[call("board_item.lock", json!({ "ids": [line_id(2)], "mode": "lock" }))]).unwrap();

@@ -32,3 +32,13 @@ pub fn filter(s: &mut State) {
 pub fn footprints(s: &mut State) {
     s.open_library_tables(LibraryKind::Footprint);
 }
+
+pub fn migrate(s: &mut State) {
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_add();
+    let row = s.library_tables.as_ref().expect("open").selected.unwrap_or_default();
+    for (column, text) in [(super::NICKNAME, "old_parts"), (super::URI, "${KIPRJMOD}/old_parts.lib"), (super::FORMAT, "Legacy")] {
+        super::edit_of(s, row, column).clone_from(&TextEdit::new(text));
+    }
+    s.library_tables_migrate();
+}

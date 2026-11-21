@@ -173,6 +173,30 @@ fn the_version_control_menu_follows_the_git_settings() {
 }
 
 #[test]
+fn the_tree_follows_the_folder_of_the_project_once_a_second_and_ignores_the_history_folder() {
+    let directory = std::env::temp_dir().join(format!("kelvin-tree-watch-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join(".history")).unwrap();
+    std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
+    std::fs::write(directory.join("a.txt"), "a").unwrap();
+    let mut files = Files::load(&directory.join("demo.kicad_pro"));
+    let names = |files: &Files| -> Vec<String> { files.rows.iter().map(|row| row.item.path.file_name().unwrap().to_string_lossy().into_owned()).collect() };
+    assert!(!names(&files).contains(&"b.txt".to_owned()));
+    assert_eq!(files.watcher_info().is_some(), cfg!(windows), "only KiCad on Windows names the watcher");
+    assert!(!files.changed(10.0), "nothing changed");
+    std::fs::write(directory.join("b.txt"), "b").unwrap();
+    assert!(!files.changed(10.5), "the folder is looked at once a second");
+    assert!(files.changed(11.0), "a new file changes the tree");
+    assert!(names(&files).contains(&"b.txt".to_owned()));
+    std::fs::write(directory.join(".history").join("backup.zip"), "z").unwrap();
+    assert!(!files.changed(12.5), "a change below .history is no change of the tree");
+    std::fs::remove_file(directory.join("a.txt")).unwrap();
+    assert!(files.changed(14.0), "a deleted file changes the tree");
+    assert!(!names(&files).contains(&"a.txt".to_owned()));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn several_rows_of_the_tree_are_selected_and_the_menu_takes_the_rows_that_kicad_allows_for_the_selection() {
     let directory = std::env::temp_dir().join(format!("kelvin-tree-select-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);

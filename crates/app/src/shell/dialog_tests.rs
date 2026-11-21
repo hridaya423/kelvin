@@ -622,7 +622,11 @@ fn the_3d_export_form_follows_the_format_in_the_file_name_writes_the_file_and_ke
     s.palette.form.as_mut().unwrap().export.as_mut().unwrap().log = None;
     s.palette.form.as_mut().unwrap().toggle("overwrite", false);
     form::apply(&mut s);
-    assert!(footer(&s).contains("already exists"), "an existing file is not replaced without Overwrite old file: {}", footer(&s));
+    assert!(footer(&s).contains("already exists") && footer(&s).contains("Press Enter again"), "an existing file is asked about when Overwrite old file is off: {}", footer(&s));
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.export.as_ref().is_some_and(|export| export.log.is_none())), "nothing was exported yet");
+    std::fs::write(directory.join("board.stl"), "old").unwrap();
+    form::apply(&mut s);
+    assert!(std::fs::metadata(directory.join("board.stl")).unwrap().len() > 3, "the second Enter replaces the file: {}", footer(&s));
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -1301,6 +1305,12 @@ fn the_zone_dialog_loads_the_zone_names_its_layers_and_ok_sets_the_fields_in_one
     fill(&mut s, "corner_radius", "1.5");
     choose(&mut s, "outline_style", "full");
     fill(&mut s, "name", "Ground plane");
+    fill(&mut s, "hatch_offsets", "top_layer 0.5 0.25; bottom_layer 0 1");
+    let sent = args(&s);
+    assert_eq!(sent["hatch_offsets"], json!({ "top_layer": [500_000, 250_000], "bottom_layer": [0, 1_000_000] }));
+    fill(&mut s, "hatch_offsets", "top_layer wide");
+    assert!(args(&s)["hatch_offsets"].is_string(), "a row that is not a layer and two numbers goes to the command as text and is refused there");
+    fill(&mut s, "hatch_offsets", "top_layer 0.5 0.25; bottom_layer 0 1");
     let sent = args(&s);
     assert_eq!(sent["layers"], json!(["top_layer", "bottom_layer"]));
     assert_eq!((sent["corner_radius"].as_i64(), sent["outline_style"].as_str(), sent["name"].as_str()), (Some(1_500_000), Some("full"), Some("Ground plane")));
@@ -1308,7 +1318,92 @@ fn the_zone_dialog_loads_the_zone_names_its_layers_and_ok_sets_the_fields_in_one
     let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
     let zone = board.zones.iter().find(|zone| zone.name == "Ground plane").expect("the zone is renamed");
     assert_eq!((zone.layers.count(), zone.corner_radius, zone.fill_mode), (2, 1_500_000, kelvin_engine::pcb::zone::ZoneFillMode::HatchPattern));
+    assert_eq!(zone.layer_properties.values().filter(|offset| offset.is_some()).count(), 2, "both layers have a hatch offset");
     assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
+    let again = args(&s);
+    s.item_action(ItemAction::ZoneProperties);
+    let reopened = args(&s);
+    assert_eq!(reopened["hatch_offsets"], again["hatch_offsets"], "the dialog loads the offsets of the zone");
+}
+
+#[test]
+fn a_teardrop_zone_gets_the_legacy_teardrop_title_and_the_fields_of_the_copper_zone() {
+    use kelvin_engine::pcb::zone::TeardropType;
+    let Some(s) = board() else { return };
+    let mut zone = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.zones[0].clone()).expect("the board has a zone");
+    assert_eq!(crate::dialogs::pcb::properties_of(&zone).title, "Copper Zone Properties");
+    zone.teardrop_type = TeardropType::ViaPad;
+    let dialog = crate::dialogs::pcb::properties_of(&zone);
+    assert_eq!(dialog.title, "Legacy Teardrop Properties");
+    assert!(dialog.controls.iter().any(|control| control.def.name == "clearance"), "the fields are those of the copper zone");
+}
+
+#[test]
+fn create_zone_from_selection_asks_for_the_conversion_settings_and_ok_converts_in_one_step() {
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "zone", false);
+    let zones_before = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.zones.len()).unwrap();
+    s.run(Action::ConvertToZone);
+    let form = s.palette.form.as_ref().expect("the conversion dialog is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Convert to Copper Zone"));
+    let names: Vec<&str> = form.fields.iter().map(|f| f.def.name).collect();
+    for wanted in ["strategy", "gap", "delete_originals", "clearance", "fill_mode"] {
+        assert!(names.contains(&wanted), "the dialog has no {wanted} field");
+    }
+    assert_eq!(super::palette::form::creating_summary(form), "Converts the 1 selected item into a zone.");
+    assert!(!(form.dialog.unwrap().shown)(&form.values(), "gap"), "the gap belongs to the bounding hull only");
+    choose(&mut s, "strategy", "bounding_hull");
+    assert!((s.palette.form.as_ref().unwrap().dialog.unwrap().shown)(&s.palette.form.as_ref().unwrap().values(), "gap"));
+    fill(&mut s, "gap", "0.5");
+    toggle(&mut s, "delete_originals", false);
+    let sent = args(&s);
+    assert_eq!((sent["strategy"].as_str(), sent["gap"].as_i64(), sent["delete_originals"].as_bool()), (Some("bounding_hull"), Some(500_000), Some(false)));
+    assert!(sent["ids"].as_array().is_some_and(|ids| ids.len() == 1), "the selection travels with the call");
+    assert!(sent["settings"]["layers"].is_array() && sent["settings"].get("strategy").is_none(), "the zone fields go under settings");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "OK closes the dialog");
+    let zones_after = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.zones.len()).unwrap();
+    assert_eq!(zones_after, zones_before + 1, "the conversion adds the zone and keeps the source");
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the conversion is one undo step");
+}
+
+#[test]
+fn migrate_libraries_asks_then_writes_the_current_format_and_replaces_the_row() {
+    use crate::library_tables::{FORMAT, NICKNAME, URI, edit_of};
+    use kelvin_engine::library::LibraryKind;
+    let Some((directory, mut s)) = project_copy("library-migrate") else { return };
+    let legacy = "EESchema-LIBRARY Version 2.4\n#encoding utf-8\n#\n# R\n#\nDEF R R 0 0 N Y 1 F N\nF0 \"R\" 0 0 50 H V C CNN\nF1 \"R\" 0 0 50 H V C CNN\nDRAW\nS -50 -50 50 50 0 1 0 N\nENDDRAW\nENDDEF\n#\n#End Library\n";
+    std::fs::write(directory.join("old.lib"), legacy).unwrap();
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    s.library_tables_add();
+    let row = s.library_tables.as_ref().unwrap().selected.unwrap();
+    for (column, text) in [(NICKNAME, "old"), (URI, "${KIPRJMOD}/old.lib"), (FORMAT, "Legacy")] {
+        edit_of(&mut s, row, column).clone_from(&rune::TextEdit::new(text));
+    }
+    s.library_tables_select(0);
+    s.library_tables_migrate();
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Select one or more rows containing libraries to save as current KiCad format."), "a KiCad row has nothing to migrate");
+    s.library_tables_select(row);
+    s.library_tables_migrate();
+    let asked = s.library_tables.as_ref().unwrap().migration.as_ref().map(|migration| migration.question.clone());
+    assert_eq!(asked.as_deref(), Some("Save 'old' as current KiCad format (*.kicad_sym) and replace legacy entry in table?"));
+    s.library_tables_answer(false);
+    assert!(!directory.join("old.kicad_sym").exists(), "No leaves the files alone");
+    s.library_tables_migrate();
+    s.library_tables_answer(true);
+    let written = std::fs::read_to_string(directory.join("old.kicad_sym")).expect("the library is saved in the current format");
+    assert!(written.contains("(symbol \"R\""));
+    let entry = &s.library_tables.as_ref().unwrap().side().unwrap().entries[row];
+    assert_eq!((entry.cells[URI].text.as_str(), entry.cells[FORMAT].text.as_str()), ("${KIPRJMOD}/old.kicad_sym", "KiCad"), "the row points at the new file");
+    s.library_tables_migrate();
+    assert!(s.library_tables.as_ref().unwrap().migration.is_none(), "a KiCad row is not offered again");
+    edit_of(&mut s, row, FORMAT).clone_from(&rune::TextEdit::new("Legacy"));
+    s.library_tables_migrate();
+    s.library_tables_answer(true);
+    let overwrite = s.library_tables.as_ref().unwrap().migration.as_ref().map(|migration| migration.question.clone());
+    assert!(overwrite.is_some_and(|question| question.contains("already exists")), "an existing file is asked about");
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]

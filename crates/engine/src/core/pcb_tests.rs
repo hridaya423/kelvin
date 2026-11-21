@@ -1325,6 +1325,28 @@ fn edit_zone_sets_the_dialog_values_checks_them_and_is_one_undo_step() {
 }
 
 #[test]
+fn edit_zone_sets_the_hatch_offsets_of_the_layers_and_clears_the_layers_it_does_not_name() {
+    use crate::geom::V2;
+    use crate::pcb::layer::{B_CU, F_CU};
+    const ZONE: &str = "cccccccc-0000-4000-8000-000000000061";
+    let mut engine = board("edit-zone-offsets", &filled_zone("N3", "F.Cu", 20, ZONE));
+    let edit = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([ZONE]);
+        engine.apply_batch(&[call("board.edit_zone", args)])
+    };
+    let offsets = |engine: &Engine| engine.design().pcb().zones[0].layer_properties.clone();
+    edit(&mut engine, json!({ "layers": ["F.Cu", "B.Cu"], "fill_mode": "hatched", "hatch_offsets": { "F.Cu": [100_000, 200_000], "B.Cu": [0, 50_000] } })).unwrap();
+    assert_eq!(offsets(&engine).get(&F_CU), Some(&Some(V2::new(100_000, 200_000))));
+    assert_eq!(offsets(&engine).get(&B_CU), Some(&Some(V2::new(0, 50_000))));
+    edit(&mut engine, json!({ "hatch_offsets": { "F.Cu": [5, 6] } })).unwrap();
+    assert_eq!((offsets(&engine).get(&F_CU).cloned(), offsets(&engine).get(&B_CU).cloned()), (Some(Some(V2::new(5, 6))), Some(None)), "the layer that the table no longer names loses its offset");
+    for bad in [json!({ "hatch_offsets": { "Nowhere": [0, 0] } }), json!({ "hatch_offsets": { "F.SilkS": [0, 0] } }), json!({ "hatch_offsets": { "F.Cu": [1] } }), json!({ "hatch_offsets": [1, 2] })] {
+        assert!(edit(&mut engine, bad.clone()).is_err(), "{bad} is refused");
+    }
+}
+
+#[test]
 fn board_tables_are_sized_to_their_text_and_start_at_the_point() {
     let mut engine = board("boardtables", &footprint(""));
     let before = engine.design().render(DocId::Board);

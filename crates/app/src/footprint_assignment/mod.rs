@@ -362,6 +362,21 @@ impl State {
         self.fp_refresh(false);
     }
 
+    pub fn fp_step_library(&mut self, down: bool) {
+        let assign = tool(self);
+        let at = assign.libraries.iter().position(|(name, _)| *name == assign.library);
+        let last = assign.libraries.len().saturating_sub(1);
+        let next = match (at, down) {
+            (None, true) => 0,
+            (None, false) => last,
+            (Some(at), true) => (at + 1).min(last),
+            (Some(at), false) => at.saturating_sub(1),
+        };
+        let Some((name, _)) = assign.libraries.get(next) else { return };
+        assign.library = name.clone();
+        self.fp_refresh(false);
+    }
+
     fn fp_associate(&mut self, index: usize, footprint: &str, first: bool) {
         let assign = tool(self);
         if let Err(message) = assign.model.associate_footprint(&Association::new(index, footprint), first, true) {

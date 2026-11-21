@@ -94,6 +94,12 @@ Written 2026-11-21 for the order of 11:16 (item 4). I do not close these rows my
 
 ## Reports
 
+Report, 2026-11-21 (closing order: Footprint Properties value checks and kept form; InlineDrag routable), tagged `ok/board` after the gates below on `e9a51d2b` (`dev` `15ddd735` is merged)
+
+- Gates on `e9a51d2b` (debug build, `C:/kelvin-build/target-board`): `cargo xtask comments` 0 forbidden in 0 files; `cargo te` 2,033 passed, 0 failed, 3 ignored; `cargo ti` and `cargo to` pass; `cargo test -p kelvin-app` 393 passed, 0 failed.
+- Footprint Properties (`11-dialogs.md`): the Reference, Value and Datasheet cells of an edited Fields row are checked as `FIELD_VALIDATOR` does, with KiCad's messages (engine `footprint.edit_fields`); the dialog values survive the Fields and 3D Models pages (`State::kept_form`). The remainder is now one item: [M] pick lists. The old Move Up and Move Down buttons and the text variable button do not exist in KiCad 10.0.8 and were removed from the list.
+- InlineDrag (`02-actions-pcb.md`): `routable` follows `ROUTER_TOOL::CanInlineDrag`; a selection of several vias is not draggable in KiCad, so it is no gap. The remainder is one item: [M] the courtyard conflicts while a footprint moves. The same engine piece (`interactive_courtyard_conflicts`) also closes item 7 of `Edit options` (`11-dialogs.md`) and the app part of `DRC engine: Interactive courtyard clearance` (`06-drc.md`); I do it next as one piece.
+
 Report, 2026-11-21 (closing order: Graphics import, Autoplacer, Autoroute; the Commit append flag), tagged `ok/board` after the gates below on the code of `af9c079e` (`dev` is not merged yet: it is merged at the start of the next slice)
 
 - Closing order of 11:16, rows 1 to 3 (these were the first rows of my own list, not new breadth). Rows that carry the mark `READY FOR CONFIRMATION (rule 14, size L)` now: `Graphics import (DXF, SVG)` (`08-formats.md`), `Autoplacer and footprint spreading` (`12-programs.md`), `Attempt Finish Selected (Autoroute)` (`02-actions-pcb.md`). Each note names its gate line.

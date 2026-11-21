@@ -219,9 +219,6 @@ fn a_dragged_footprint_takes_the_tracks_on_its_pads_with_it() {
     step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
     let first = "dddddddd-0000-4000-8000-000000000001";
 
-    let refused = engine.route_step("route.drag", &json!({ "at": mm(10.0, 10.0), "items": [first], "free_angle": true }));
-    assert!(refused.unwrap_err().to_string().contains("cannot be dragged freely"));
-
     let started = step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [first] }));
     assert!(started.routing);
     step(&mut engine, "route.move", json!({ "at": mm(10.0, 14.0) }));
@@ -548,4 +545,74 @@ fn a_step_reports_the_corner_mode_of_the_router() {
     assert_eq!(changed.corner_mode, "rounded_90");
     let next = step(&mut engine, "route.corner_mode", json!({ "mode": "next" }));
     assert_ne!(next.corner_mode, "rounded_90");
+}
+
+fn routed_two_pads(name: &str) -> (Engine, String) {
+    let mut engine = board(name, &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+    let track = engine.design().pcb().tracks.iter().find_map(|track| if let BoardTrack::Track(t) = track { Some(t.uuid.to_string()) } else { None }).expect("the route has a track");
+    (engine, track)
+}
+
+const FIRST_FOOTPRINT: &str = "dddddddd-0000-4000-8000-000000000001";
+
+#[test]
+fn a_selection_that_starts_with_a_footprint_takes_footprints_only_and_the_free_angle_does_not_refuse_it() {
+    let (mut engine, track) = routed_two_pads("route-drag-select-footprint");
+    let refused = engine.route_step("route.drag", &json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT, track] }));
+    assert!(refused.unwrap_err().to_string().contains("only with other footprints"));
+    let free = step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT], "free_angle": true }));
+    assert!(free.routing);
+    step(&mut engine, "route.cancel", json!({}));
+}
+
+#[test]
+fn a_selection_that_starts_with_a_track_skips_the_footprints_after_it() {
+    let (mut engine, track) = routed_two_pads("route-drag-select-track");
+    let started = step(&mut engine, "route.drag", json!({ "at": mm(20.0, 15.0), "items": [track, FIRST_FOOTPRINT] }));
+    assert!(started.routing);
+    step(&mut engine, "route.cancel", json!({}));
+    let refused = engine.route_step("route.drag", &json!({ "at": mm(10.0, 10.0), "items": ["dddddddd-0000-4000-8000-000000000201"] }));
+    assert!(refused.unwrap_err().to_string().contains("Only tracks, vias and footprints"));
+}
+
+#[test]
+fn a_locked_first_track_is_unlocked_for_the_drag() {
+    let (mut engine, track) = routed_two_pads("route-drag-locked");
+    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [track], "mode": "lock" }))]).unwrap();
+    let started = step(&mut engine, "route.drag", json!({ "at": mm(20.0, 15.0), "items": [track] }));
+    assert!(started.routing);
+    step(&mut engine, "route.cancel", json!({}));
+}
+
+#[test]
+fn a_single_footprint_drag_starts_at_the_cursor_or_at_the_anchor_when_the_cursor_warps() {
+    let dragged_to = |warp: bool| {
+        let (mut engine, _) = routed_two_pads("route-drag-warp");
+        step(&mut engine, "route.drag", json!({ "at": mm(12.0, 12.0), "items": [FIRST_FOOTPRINT], "warp_cursor": warp }));
+        step(&mut engine, "route.move", json!({ "at": mm(10.0, 14.0) }));
+        step(&mut engine, "route.drag_fix", json!({ "at": mm(10.0, 14.0) }));
+        let pos = engine.design().pcb().footprints.iter().find(|f| f.uuid.to_string() == FIRST_FOOTPRINT).unwrap().pos;
+        (pos.x, pos.y)
+    };
+    assert_eq!(dragged_to(true), (10_000_000, 14_000_000));
+    assert_eq!(dragged_to(false), (8_000_000, 12_000_000));
+}
+
+#[test]
+fn a_dragged_footprint_reports_the_footprints_whose_courtyards_it_overlaps() {
+    let courtyard = |index: u32, at: (f64, f64)| {
+        footprint(index, at, &format!("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-00000000050{index}\")) (fp_rect (start -3 -3) (end 3 3) (stroke (width 0.05) (type solid)) (fill none) (layer \"F.CrtYd\") (uuid \"dddddddd-0000-4000-8000-00000000040{index}\"))"))
+    };
+    let mut engine = board("route-drag-courtyard", &format!("{} {}", courtyard(1, (10.0, 10.0)), courtyard(2, (30.0, 10.0))));
+    step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT] }));
+    step(&mut engine, "route.move", json!({ "at": mm(15.0, 10.0) }));
+    assert!(engine.route_courtyard_conflicts().unwrap().is_empty());
+    step(&mut engine, "route.move", json!({ "at": mm(26.0, 10.0) }));
+    let conflicts: Vec<String> = engine.route_courtyard_conflicts().unwrap().iter().map(|id| id.to_string()).collect();
+    assert!(conflicts.contains(&FIRST_FOOTPRINT.to_string()) && conflicts.contains(&"dddddddd-0000-4000-8000-000000000002".to_string()), "{conflicts:?}");
+    step(&mut engine, "route.cancel", json!({}));
+    assert!(engine.route_courtyard_conflicts().unwrap().is_empty());
 }

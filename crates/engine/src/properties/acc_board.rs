@@ -480,9 +480,9 @@ fn pcb_text(name: &str) -> Option<Accessor> {
     }
 }
 
-fn set_is_proxy_item(shape: &mut crate::pcb::shape::EdaShape, proxy: bool) {
+fn set_is_proxy_item(shape: &mut crate::pcb::shape::EdaShape, proxy: bool, parent_spoke_width: Option<i32>) {
     if proxy && !shape.proxy_item {
-        shape.stroke.width = if shape.shape == crate::pcb::shape::ShapeType::Segment { mm_to_iu(0.5) } else { 1 };
+        shape.stroke.width = if shape.shape == crate::pcb::shape::ShapeType::Segment { parent_spoke_width.unwrap_or(mm_to_iu(0.5)) } else { 1 };
     } else if shape.proxy_item && !proxy {
         shape.stroke.width = mm_to_iu(crate::pcb::shape::DEFAULT_LINE_WIDTH_MM);
     }
@@ -516,17 +516,16 @@ fn pcb_shape(name: &str) -> Option<Accessor> {
                 Ok(())
             },
         ),
-        "Number Box" | "Thermal Spoke Template" => partial(
+        "Number Box" | "Thermal Spoke Template" => read_write(
             |_, i| match i {
                 ItemRef::PcbShape(s) => Ok(Value::Bool(s.base.proxy_item)),
                 _ => wrong_item(),
             },
-            |_, i, v| {
+            |cx, i, v| {
                 let ItemMut::PcbShape(s) = i else { wrong_item() };
-                set_is_proxy_item(&mut s.base, boolean(v));
+                set_is_proxy_item(&mut s.base, boolean(v), cx.entered_pad_spoke_width);
                 Ok(())
             },
-            "the thermal spoke width of the pad that the footprint editor has entered (PCB_SHAPE::SetIsProxyItem looks the pad up through the editor)",
         ),
         _ => None,
     }

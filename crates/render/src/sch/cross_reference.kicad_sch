@@ -141,7 +141,7 @@
 			)
 		)
 	)
-	(text "X:${R1:Value}|${R1:Reference}|${U1:Value}|${NOPE:Value}|${R1:Footprint}|${R1:NOFIELD}|${aaaaaaaa-0000-4000-8000-000000000002:Value}"
+	(text "X:${R1:Value}|${R1:Reference}|${U1:Value}|${NOPE:Value}|${R1:Footprint}|${R1:NOFIELD}|${aaaaaaaa-0000-4000-8000-000000000002:Value}|${aaaaaaaa-0000-4000-8000-000000000003:Value}"
 		(exclude_from_sim no)
 		(at 100 60 0)
 		(effects

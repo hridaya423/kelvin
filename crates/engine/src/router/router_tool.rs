@@ -13,6 +13,8 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::pcb::board::Board;
+use crate::pcb::footprint::Footprint;
+use crate::pcb::item::Drawing;
 use crate::pcb::layer::{Lset, PcbLayerId, B_CU, EDGE_CUTS, F_CU, MARGIN};
 use crate::pcb::track::ViaType as BoardViaType;
 use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
@@ -199,28 +201,34 @@ impl RouterTool {
 
     pub fn start_drag(&mut self, at: V2, items: &[Kiid], free_angle: bool) -> Result<(), RouteFailure> {
         self.with(|iface, router, state| {
+            let footprints: Vec<&Footprint> = items.iter().filter_map(|uuid| iface.board().footprints.iter().find(|f| f.uuid == *uuid)).collect();
             let mut to_drag = ItemSet::new();
-            let board = iface.board();
-            for uuid in items {
-                if let Some(footprint) = board.footprints.iter().find(|footprint| footprint.uuid == *uuid) {
-                    if free_angle {
-                        return Err(RouteFailure::new("Footprints cannot be dragged at a free angle.", at));
-                    }
-                    let drawings = footprint.drawings.iter().filter(|drawing| {
-                        let layers = drawing.layer_set();
-                        layers.contains(EDGE_CUTS) || layers.contains(MARGIN) || layers.and(Lset::all_cu()).any()
-                    });
-                    let children = footprint.pads.iter().map(|pad| pad.uuid).chain(footprint.zones.iter().map(|zone| zone.uuid)).chain(drawings.map(|drawing| drawing.uuid()));
-                    for child in children {
-                        for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, child) {
+            if footprints.is_empty() {
+                for uuid in items {
+                    for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, *uuid) {
+                        if router.get_world().item(id).of_kind(SEGMENT_T | VIA_T | ARC_T) {
                             to_drag.add(id);
                         }
                     }
-                    continue;
                 }
-                for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, *uuid) {
-                    if router.get_world().item(id).of_kind(SEGMENT_T | VIA_T | ARC_T) {
-                        to_drag.add(id);
+            } else {
+                if footprints.len() != items.len() {
+                    return Err(RouteFailure::new("Footprints can be dragged only with other footprints.", at));
+                }
+                if free_angle {
+                    return Err(RouteFailure::new("Footprints cannot be dragged freely.", at));
+                }
+                for footprint in footprints {
+                    let parts = footprint
+                        .pads
+                        .iter()
+                        .map(|pad| pad.uuid)
+                        .chain(footprint.zones.iter().map(|zone| zone.uuid))
+                        .chain(footprint.drawings.iter().filter(|drawing| matches!(drawing.layer(), EDGE_CUTS | MARGIN) || drawing.layer().is_copper()).map(Drawing::uuid));
+                    for uuid in parts {
+                        for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, uuid) {
+                            to_drag.add(id);
+                        }
                     }
                 }
             }

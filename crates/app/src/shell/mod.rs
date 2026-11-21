@@ -73,6 +73,8 @@ mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;
 #[cfg(test)]
+mod drill_origin_tests;
+#[cfg(test)]
 mod placed_item_tests;
 #[cfg(test)]
 mod footprint_clipboard_tests;
@@ -1151,6 +1153,8 @@ impl State {
             Action::SheetUndoSegment => self.run(Action::Delete),
             Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
             Action::AnnotateAuto => self.ui.annotate_auto = !self.ui.annotate_auto,
+            Action::DrillOrigin => tools::start_drill_origin(self),
+            Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {

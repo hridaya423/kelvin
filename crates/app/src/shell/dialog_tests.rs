@@ -1301,6 +1301,12 @@ fn the_zone_dialog_loads_the_zone_names_its_layers_and_ok_sets_the_fields_in_one
     fill(&mut s, "corner_radius", "1.5");
     choose(&mut s, "outline_style", "full");
     fill(&mut s, "name", "Ground plane");
+    fill(&mut s, "hatch_offsets", "top_layer 0.5 0.25; bottom_layer 0 1");
+    let sent = args(&s);
+    assert_eq!(sent["hatch_offsets"], json!({ "top_layer": [500_000, 250_000], "bottom_layer": [0, 1_000_000] }));
+    fill(&mut s, "hatch_offsets", "top_layer wide");
+    assert!(args(&s)["hatch_offsets"].is_string(), "a row that is not a layer and two numbers goes to the command as text and is refused there");
+    fill(&mut s, "hatch_offsets", "top_layer 0.5 0.25; bottom_layer 0 1");
     let sent = args(&s);
     assert_eq!(sent["layers"], json!(["top_layer", "bottom_layer"]));
     assert_eq!((sent["corner_radius"].as_i64(), sent["outline_style"].as_str(), sent["name"].as_str()), (Some(1_500_000), Some("full"), Some("Ground plane")));
@@ -1308,7 +1314,53 @@ fn the_zone_dialog_loads_the_zone_names_its_layers_and_ok_sets_the_fields_in_one
     let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
     let zone = board.zones.iter().find(|zone| zone.name == "Ground plane").expect("the zone is renamed");
     assert_eq!((zone.layers.count(), zone.corner_radius, zone.fill_mode), (2, 1_500_000, kelvin_engine::pcb::zone::ZoneFillMode::HatchPattern));
+    assert_eq!(zone.layer_properties.values().filter(|offset| offset.is_some()).count(), 2, "both layers have a hatch offset");
     assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
+    let again = args(&s);
+    s.item_action(ItemAction::ZoneProperties);
+    let reopened = args(&s);
+    assert_eq!(reopened["hatch_offsets"], again["hatch_offsets"], "the dialog loads the offsets of the zone");
+}
+
+#[test]
+fn a_teardrop_zone_gets_the_legacy_teardrop_title_and_the_fields_of_the_copper_zone() {
+    use kelvin_engine::pcb::zone::TeardropType;
+    let Some(s) = board() else { return };
+    let mut zone = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.zones[0].clone()).expect("the board has a zone");
+    assert_eq!(crate::dialogs::pcb::properties_of(&zone).title, "Copper Zone Properties");
+    zone.teardrop_type = TeardropType::ViaPad;
+    let dialog = crate::dialogs::pcb::properties_of(&zone);
+    assert_eq!(dialog.title, "Legacy Teardrop Properties");
+    assert!(dialog.controls.iter().any(|control| control.def.name == "clearance"), "the fields are those of the copper zone");
+}
+
+#[test]
+fn create_zone_from_selection_asks_for_the_conversion_settings_and_ok_converts_in_one_step() {
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "zone", false);
+    let zones_before = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.zones.len()).unwrap();
+    s.run(Action::ConvertToZone);
+    let form = s.palette.form.as_ref().expect("the conversion dialog is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Convert to Copper Zone"));
+    let names: Vec<&str> = form.fields.iter().map(|f| f.def.name).collect();
+    for wanted in ["strategy", "gap", "delete_originals", "clearance", "fill_mode"] {
+        assert!(names.contains(&wanted), "the dialog has no {wanted} field");
+    }
+    assert_eq!(super::palette::form::creating_summary(form), "Converts the 1 selected item into a zone.");
+    assert!(!(form.dialog.unwrap().shown)(&form.values(), "gap"), "the gap belongs to the bounding hull only");
+    choose(&mut s, "strategy", "bounding_hull");
+    assert!((s.palette.form.as_ref().unwrap().dialog.unwrap().shown)(&s.palette.form.as_ref().unwrap().values(), "gap"));
+    fill(&mut s, "gap", "0.5");
+    toggle(&mut s, "delete_originals", false);
+    let sent = args(&s);
+    assert_eq!((sent["strategy"].as_str(), sent["gap"].as_i64(), sent["delete_originals"].as_bool()), (Some("bounding_hull"), Some(500_000), Some(false)));
+    assert!(sent["ids"].as_array().is_some_and(|ids| ids.len() == 1), "the selection travels with the call");
+    assert!(sent["settings"]["layers"].is_array() && sent["settings"].get("strategy").is_none(), "the zone fields go under settings");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "OK closes the dialog");
+    let zones_after = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.zones.len()).unwrap();
+    assert_eq!(zones_after, zones_before + 1, "the conversion adds the zone and keeps the source");
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the conversion is one undo step");
 }
 
 #[test]

@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 57 verdict
+
+- Merged `dev` 1bd66844 (rule 24: `git grep` for `convert_to_zone`, `hatch_offsets` found no app code on dev; the engine commands exist, the app side is mine).
+- Copper Zone Properties (L) is `done`. Remainder, each with its test: `hatch_offsets` argument of `board.edit_zone` (engine test `edit_zone_sets_the_hatch_offsets_of_the_layers_and_clears_the_layers_it_does_not_name`) and one text field in the dialog; Legacy Teardrop Properties title (`properties_of`); Convert to Copper Zone and Convert to Non Copper Zone dialogs behind `pcbnew.Convert.convertToZone` (Use centerlines, Create bounding hull, Gap, Delete source objects; OK is one undo step). Scene `convert-to-zone`, snapshot `C:/kelvin-build/tmp-shell/convert-to-zone.png` judged: the gap field shows only for the bounding hull, the footer reads "Converts the 1 selected item into a zone." The first snapshot showed a wrong footer ("Draws a zone on ."); fixed in `creating_summary`.
+- Gates: `cargo te` 1,789 passed, `cargo test -p kelvin-app` 278 passed, `cargo ti` passed, `cargo xtask comments` 0 forbidden.
+- Left, written down: Conversion Settings dialog of the polygon, rule area and lines conversions (`convertToPoly`, `convertToKeepout`, `convertToLines`, `convertToArc`, `convertToTracks`) has no app action yet; the engine commands exist. The hatch offsets are a text field, not a grid.
+
 ### 2026-11-21 round 55 verdict
 
 - Merged `dev` 85d03f15.

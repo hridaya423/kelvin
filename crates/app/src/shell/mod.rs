@@ -1140,6 +1140,7 @@ impl State {
             Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
             Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
+            Action::ConvertToZone => crate::dialogs::pcb::open_convert_to_zone(self),
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
             Action::GeneratorsManager => {
                 if self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(_, board)| board.generators.is_empty()) {
@@ -1505,6 +1506,18 @@ fn zone_scene(s: &mut State, hatched: bool) {
     }
 }
 
+fn convert_zone_scene(s: &mut State) {
+    inspector::scene(s, "zone", false);
+    s.run(Action::ConvertToZone);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.choose("strategy", "bounding_hull");
+        form.fill("gap", "0.5");
+        let dialog = form.dialog.expect("a dialog form");
+        (dialog.changed)(form, "strategy");
+        palette::form::check(s);
+    }
+}
+
 fn overlapping_zones(s: &mut State) {
     s.set_view(View::Board);
     let Some((at, nets)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| {
@@ -1688,6 +1701,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("zone-properties", |s| zone_scene(s, false)),
     ("zone-properties-hatched", |s| zone_scene(s, true)),
+    ("convert-to-zone", convert_zone_scene),
     ("rule-area-properties", |s| rule_area_scene(s, false)),
     ("rule-area-properties-placement", |s| rule_area_scene(s, true)),
     ("board-footprint-properties", |s| {

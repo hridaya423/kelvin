@@ -303,7 +303,12 @@ pub fn init() -> State {
     let at_once = scene_needs_design || (args.script.is_none() && args.strip.is_none() && (args.snap.is_some() || args.tree.is_some()));
     if at_once {
         match open::open(&path, s.look(), None) {
-            Ok(opened) => s.install(opened),
+            Ok(opened) => {
+                s.install(opened);
+                if args.scene.as_deref().is_some_and(|scene| scene.starts_with("gerber-") && scene != "gerber-empty") {
+                    s.open_plotted_board_in_gerber_viewer(&path);
+                }
+            }
             Err(message) => s.opening = Opening::Failed { path, message },
         }
     } else {
@@ -988,6 +993,7 @@ impl State {
             Action::GenerateDrill | Action::GeneratePosition => self.fab_board(a),
             Action::ExportIpc2581 | Action::ExportOdb => self.board_files(a),
             Action::ExportStep => self.export_3d_model(),
+            Action::CollectModels => self.collect_3d_models(),
             Action::Plot => self.plot(),
             Action::GenerateBom => self.generate_bom(),
             Action::ExportNetlist => self.export_netlist(),
@@ -2145,6 +2151,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::RunErc);
     }),
     ("gerber-empty", |s| s.ui.view = View::Gerber),
+    ("collect-3d-models", |s| s.run(Action::CollectModels)),
     ("sheet-markers", |s| {
         s.set_view(View::Schematic);
         s.run(Action::RunErc);

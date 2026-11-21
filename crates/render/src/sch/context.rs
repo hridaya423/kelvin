@@ -33,6 +33,19 @@ const MAX_DEPTH: i32 = 10;
 
 impl<'a> SheetContext<'a> {
     pub fn new(schematic: &'a Schematic, path_index: usize, text_vars: &[(String, String)]) -> SheetContext<'a> {
+        let project = ProjectVars {
+            name: schematic.project_name.clone(),
+            text_vars: text_vars.iter().cloned().collect(),
+            ..ProjectVars::default()
+        };
+        Self::build(schematic, path_index, project, Clock::utc_now(), DrawingSheet::default_sheet())
+    }
+
+    pub(super) fn at_path(&self, path_index: usize) -> SheetContext<'a> {
+        Self::build(self.schematic, path_index, self.project.clone(), self.clock.clone(), self.drawing_sheet.clone())
+    }
+
+    fn build(schematic: &'a Schematic, path_index: usize, project: ProjectVars, clock: Clock, drawing_sheet: DrawingSheet) -> SheetContext<'a> {
         let path = &schematic.hierarchy[path_index];
         let screen = &schematic.screens[path.screen].screen;
         let mut sheet = None;
@@ -47,21 +60,7 @@ impl<'a> SheetContext<'a> {
                 current = schematic.sheet_screens[current][k];
             }
         }
-        let project = ProjectVars {
-            name: schematic.project_name.clone(),
-            text_vars: text_vars.iter().cloned().collect(),
-            ..ProjectVars::default()
-        };
-        SheetContext {
-            schematic,
-            path,
-            screen,
-            sheet,
-            sheet_names,
-            project,
-            clock: Clock::utc_now(),
-            drawing_sheet: DrawingSheet::default_sheet(),
-        }
+        SheetContext { schematic, path, screen, sheet, sheet_names, project, clock, drawing_sheet }
     }
 
     pub fn page_info(&self) -> PageInfo {
@@ -132,7 +131,10 @@ impl<'a> SheetContext<'a> {
         self.project.text_var_resolver(token, &self.clock)
     }
 
-    fn resolve_sheet_var(&self, sheet: Option<&Sheet>, token: &mut String, depth: i32) -> bool {
+    pub(super) fn resolve_sheet_var(&self, sheet: Option<&Sheet>, token: &mut String, depth: i32) -> bool {
+        if token.contains(':') && self.resolve_cross_reference(token, depth) {
+            return true;
+        }
         if let Some(sheet) = sheet {
             for field in &sheet.fields {
                 let name = if field.id.is_mandatory() { field.id.canonical_name().to_uppercase() } else { field.name.clone() };
@@ -146,6 +148,9 @@ impl<'a> SheetContext<'a> {
     }
 
     fn resolve_label_var(&self, label: &Label, vars: LabelVars, token: &mut String, depth: i32) -> bool {
+        if token.contains(':') && self.resolve_cross_reference(token, depth) {
+            return true;
+        }
         let net = vars.net;
         let value = match token.as_str() {
             "INTERSHEET_REFS" if label.kind == LabelKind::Global => Some(vars.intersheet_refs.unwrap_or("?").to_string()),
@@ -179,7 +184,10 @@ impl<'a> SheetContext<'a> {
         self.resolve_sheet_var(self.sheet, token, depth)
     }
 
-    fn resolve_symbol_var(&self, symbol: &Symbol, lib: Option<&LibSymbol>, token: &mut String, depth: i32) -> bool {
+    pub(super) fn resolve_symbol_var(&self, symbol: &Symbol, lib: Option<&LibSymbol>, token: &mut String, depth: i32) -> bool {
+        if token.contains(':') && self.resolve_cross_reference(token, depth) {
+            return true;
+        }
         for field in &symbol.fields {
             let name = if field.id.is_mandatory() { field.id.canonical_name() } else { field.name.clone() };
             let text_token: String = field.text.text.replace(' ', "");
@@ -383,6 +391,27 @@ mod tests {
         };
         assert_eq!(shown("Netclass"), "DNP");
         assert_eq!(shown("Component Class"), "Excluded from BOM|");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_cross_reference_shows_the_field_of_the_symbol_that_a_reference_or_an_id_names() {
+        let directory = std::env::temp_dir().join(format!("a_cross_reference_shows_the_field-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("cross_reference.kicad_sch");
+        std::fs::write(&file, include_str!("cross_reference.kicad_sch")).unwrap();
+        let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();
+        let context = SheetContext::new(&loaded.schematic, 0, &[]);
+        let text = context.items().iter().find_map(|item| match item {
+            SchItem::Text(text) => Some(text),
+            _ => None,
+        });
+        let text = text.expect("the sheet holds a text item");
+        assert_eq!(
+            context.text_shown(&text.text.text, Owner::Page),
+            "X:10K|R1|24Cxx|<Unresolved: NOPE>|Resistor_THT:R_Axial_DIN0207|<Unresolved: R1:NOFIELD>|24Cxx"
+        );
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }

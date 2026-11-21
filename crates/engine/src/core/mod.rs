@@ -68,6 +68,7 @@ mod pcb_global_tracks;
 mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
 mod pcb_footprint_properties;
+mod pcb_collect_models;
 mod pcb_zone_edit;
 mod pcb_swap_layers;
 pub(crate) mod pcb_text;
@@ -179,6 +180,8 @@ mod pcb_corner_tests;
 mod pcb_tests;
 #[cfg(test)]
 mod pcb_barcode_tests;
+#[cfg(test)]
+mod pcb_collect_models_tests;
 #[cfg(test)]
 mod pcb_image_tests;
 #[cfg(test)]

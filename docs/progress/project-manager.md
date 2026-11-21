@@ -130,6 +130,29 @@ Decisions: downloads read `file://` URLs and paths only; `http(s)` reports an er
 - Tests: `cargo test -p kelvin-app check_job` 4. Snapshots judged: `check-job-drc-1x.png`, `check-job-erc-1x.png`, `check-job-stats-1x.png`, `check-job-nothing-1x.png`. Fault found and fixed: the statistics scene showed the Report format beside a `.json` path.
 - Open: the export and upgrade job types still use the generic option fields.
 
+### Remainder slice (lane output, 2026-11-21, order of the orchestrator of 11:16)
+
+- Rows of size L in my scopes that were `partial`: 13. Ten carry a numbered remainder with sizes: `PDF plotter`, `Plugin And Content Manager`, `Applying Package Changes`, `Project manager: Plugin and Content Manager`, `Project manager: Remote providers`, `Jobsets: Jobset editor panel`, `Plot`, `Bill of Materials`, `Plot Schematic`, `Image converter: Bitmap to footprint`. Three have nothing open and carry the mark of rule 14 with the gate line: `Project file .kicad_pro`, `Render PCB Job Options`, `Authentication for remote providers`. Three S rows carry the mark too (`Rc job`, `Board stats job`, `%s Destination`).
+- Splits (parent row, new row or named row, size of the new row):
+  - `.kicad_pro` row: new row `schema migration from versions 1 and 2 to 3` (M, not started); new row `defaults for the params that a file lacks` (M, not started); typed access of the class and tuning settings: named row `Net classes, component classes, tuning profiles inside the project file`.
+  - `Plugin And Content Manager` and `Applying Package Changes`: byte progress moved to `Applying Package Changes`, icons kept in `Plugin And Content Manager`, library table entry and schema check moved to `Project manager: Plugin and Content Manager`, start-up update notice named to `Update Available` and `Packages and updates`; new row `run against the real KiCad repository` (S, not started).
+  - `Authentication for remote providers`: the sign-in flow named to `Project manager: Remote providers`.
+  - `Project manager: Remote providers`: new row `Remote symbol panel` (L, not started); the action row `Remote Symbols` names it.
+  - `Jobsets: Jobset editor panel`: run log named to `Jobset Run Log`; new row `option dialogs of the export and upgrade jobs` (L, not started).
+  - `Bill of Materials`: the Edit button named to `Open Text Editor`.
+- Weight added by the five new rows: 23. Gate: `cargo xtask parity 2026-11-21` ran (File formats 98 rows, weight 700; Dialogs 258 rows, weight 763; Other programs 193 rows, weight 654).
+- Closing order, from the next slice (weight divided by the size of the remainder): 1. `Jobsets: Jobset editor panel` (L, one [S]); 2. `Plugin And Content Manager` (L, one [S]); 3. `Applying Package Changes` (L, one [M]). Then `Image converter: Bitmap to footprint` (L, three [S] and a row that cannot close), `PDF plotter` (L, [S] and [M]), `Bill of Materials` (L, four [S]), `Plot Schematic` (L, [S] and [M]).
+- New test for rule 14 of the oauth row: `oauth::tests::the_token_store_does_not_serialize_into_the_provider_settings` (the eighth KiCad QA case; `cargo te oauth` 12 passed, 1 ignored).
+
+### Rows that cannot close
+
+- `Image converter: Bitmap to footprint`: cause: KiCad has no command for the converter, so no oracle. Proposed criterion: the writers equal the C++ by reading, the potracer reference tests pass (5), and the four scenes are judged.
+- `Remote symbol panel`: cause: Rune has no web view. Proposed criterion: a native panel that lists the parts of a provider and starts an import replaces the web page; the user decides whether that counts.
+- `Project manager: Plugin and Content Manager: run against the real KiCad repository`: cause: no test may contact an outside service. Proposed criterion: one run by the user, recorded in this file.
+- `Render PCB Job Options`: cause: Rune has no query for the display size, so an unset size starts at 1920 by 1080 (KiCad uses the display size). Proposed criterion: accept the documented deviation.
+- `Authentication for remote providers`: cause: the credential store round trip (`tokens_go_to_the_credential_manager_and_back`) cannot run in this logon session. Proposed criterion: the 8 QA cases pass and the user runs the ignored test once on the interactive session.
+- `Project file .kicad_pro` and its two new rows: cause: `kicad-cli` does not re-save or migrate a project file, and 1 corpus file (`keepout_disallow.kicad_pro`) was not written by KiCad. Proposed criterion: 312 identical, the 21 older files each explained, the different one explained; the two new rows close when the ported migration and default table reproduce the 21 older files after reading.
+
 ## Gates
 
 Slice 1 on the merged head `74fcc64` (dev-next merged at `74fcc64`):

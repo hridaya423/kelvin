@@ -30,8 +30,11 @@ The relay thread ordered on 2026-11-21 (about 06:45): the gates compare Kelvin w
 | --- | --- | --- | --- | --- |
 | 2026-11-21 07:15 | `pcb-roundtrip`, `D:/kelvin/oracle/upgrade/pcb-io` | 20 boards, `kicad-cli pcb upgrade --force` on a private copy | 20: 16 byte for byte, 4 equal except the uuids that KiCad makes new at each run for items that have none in the source (`ipc2581/filled-tented-via`, `ipc2581/whitespace-text`, `ipc2581/edgecuts-circles-only`, `issue24649`) | 0 |
 | 2026-11-21 07:45 | `netlist-compare` and `netlist-read`, `D:/kelvin/oracle/netlist` (2,143 files in 9 formats) | 20 files over the formats, `kicad-cli sch export netlist --format <format>` or `sch export python-bom` on a private copy (`oracle-sample-netlist.py`) | 20: 4 byte for byte (pads, spice), 16 equal except the folder path of the copy and the time of the export, which KiCad writes into the file | 0 |
+| 2026-11-21 08:26 | `pcb-roundtrip` on footprints, `D:/kelvin/oracle/upgrade/pcb-io` (135 stored footprint libraries of the corpus and of the stock set) | 8 libraries with 512 footprints, `kicad-cli fp upgrade --force --output` on a private copy (`oracle-sample-fp.py`) | 512: 211 byte for byte, 301 equal except the uuids that KiCad makes new at each run for items that have none in the source | 0 |
 
-Still to sample: the stock footprints, the four `render3d` gates, `model3d-compare`, `board-plot-compare`, `plot-compare`.
+The stock footprint gate reads the store for few files: 15,467 of its 15,468 files carry the current format version, and for those the expected text is the shipped file itself.
+
+Still to sample: the four `render3d` gates, `model3d-compare`, `board-plot-compare`, `plot-compare`.
 
 ## The 47 boards that equal only KiCad's re-save
 

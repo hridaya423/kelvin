@@ -40,6 +40,10 @@ mod manager_tests;
 #[cfg(test)]
 mod track_via_tests;
 #[cfg(test)]
+mod zone_properties_tests;
+#[cfg(test)]
+mod editing_options_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -103,6 +107,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
+use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
 use kelvin_render::Scene;
 use kelvin_render::pcb::{ViewOptions, Visibility};
@@ -214,6 +219,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: Box<EeschemaSettings>,
+    pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub annotate_auto: bool,
 }
@@ -316,6 +322,7 @@ pub fn init() -> State {
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
+    s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
@@ -393,6 +400,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: Box::default(),
+                pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 annotate_auto: true,
             },

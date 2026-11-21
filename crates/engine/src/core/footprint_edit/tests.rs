@@ -348,3 +348,31 @@ fn copy_returns_the_footprint_with_its_unsaved_edits_and_paste_takes_it_back() {
     assert_eq!(footprint(&engine, "Test:R_copy").pads.len(), 1);
     assert!(engine.query("footprint.copy", &json!({ "footprint": "Test:Missing" })).is_err());
 }
+
+#[test]
+fn the_pad_table_lists_the_pads_and_the_edit_sets_every_row_in_one_undo_step() {
+    use crate::pcb::layer::F_CU;
+    use crate::pcb::pad::PadAttrib;
+    use crate::pcb::padstack::PadShape;
+    let (mut engine, library) = project("pad-table");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let table = engine.query("footprint.pad_table", &json!({ "document": "Test:R" })).unwrap();
+    let rows = table["pads"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0]["number"].as_str(), rows[0]["type"].as_str(), rows[0]["shape"].as_str()), (Some("1"), Some("smd"), Some("rectangle")));
+    assert_eq!((rows[0]["x"].as_i64(), rows[0]["size_x"].as_i64()), (Some(-1_000_000), Some(1_000_000)));
+    assert!(rows[0].get("drill_x").is_none());
+    let edits = json!([
+        { "id": PAD_1, "number": "A", "type": "through_hole", "shape": "oval", "x": -2_000_000, "y": 0, "size_x": 2_000_000, "size_y": null, "drill_x": 800_000 },
+        { "id": PAD_2, "number": "B", "type": "smd", "shape": null, "x": 1_000_000, "y": 0, "pad_to_die_length": 5_000 },
+    ]);
+    apply(&mut engine, "footprint.edit_pads", json!({ "document": "Test:R", "rows": edits }));
+    let pads = &footprint(&engine, "Test:R").pads;
+    assert_eq!((pads[0].number.as_str(), pads[0].attribute, pads[0].shape(F_CU)), ("A", PadAttrib::Pth, PadShape::Oval));
+    assert_eq!((pads[0].size(F_CU), pads[0].pos, pads[0].padstack.drill.size), (V2::new(2_000_000, 1_000_000), V2::new(-2_000_000, 0), V2::new(800_000, 800_000)));
+    assert_eq!((pads[1].number.as_str(), pads[1].shape(F_CU), pads[1].pad_to_die_length), ("B", PadShape::Rectangle, 5_000));
+    assert!(refused(&mut engine, "footprint.edit_pads", json!({ "document": "Test:R", "rows": [{ "id": REFERENCE }] })).contains("not a pad"));
+    engine.undo().unwrap();
+    assert_eq!(footprint(&engine, "Test:R").pads[0].number, "1");
+    let _ = std::fs::remove_dir_all(library.parent().unwrap());
+}

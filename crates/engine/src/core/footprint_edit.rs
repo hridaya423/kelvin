@@ -11,6 +11,7 @@ mod from_board;
 mod items;
 mod library;
 mod pad_edit;
+mod pad_table;
 mod pads;
 mod properties;
 #[cfg(test)]
@@ -41,6 +42,7 @@ pub(super) use from_board::LOAD_FROM_BOARD;
 pub(super) use items::{ITEM_ADD, ITEM_DELETE, ITEM_DUPLICATE, ITEM_FLIP, ITEM_MIRROR, ITEM_MOVE, ITEM_REPLACE, ITEM_ROTATE};
 pub(super) use library::{CLOSE, COPY, DELETE, DUPLICATE, EDIT, IMPORT, NEW, PASTE, RENAME, REVERT, SAVE_AS};
 pub(super) use pad_edit::{EXPLODE_PAD, RECOMBINE_PAD};
+pub(super) use pad_table::{EDIT_PADS, PAD_TABLE};
 pub(super) use pads::{APPLY_PAD_SETTINGS, COPY_PAD_SETTINGS, PLACE_PAD, PUSH_PAD_SETTINGS, RENUMBER_PADS, SET_PAD_PROPERTIES};
 pub(super) use properties::SET_PROPERTIES;
 

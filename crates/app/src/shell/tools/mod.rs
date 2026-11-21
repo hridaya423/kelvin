@@ -190,7 +190,8 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Meander(_)) => meander::moved(s, point, tx.mods()),
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
-        Some(Active::Pick(_) | Active::Block(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => false,
+        Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -263,7 +264,10 @@ pub fn tuning(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Tune))
 }
 
-#[cfg(test)]
+pub fn pick_hover(s: &mut State, at: V2) {
+    pick::hover(s, at, Mods::default());
+}
+
 pub fn pick_click(s: &mut State, at: V2) {
     let point = screen(s, at);
     pick::click(s, point, Mods::default());
@@ -623,7 +627,8 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Meander(m)) => meander::overlay(s, m),
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
-        Some(Active::Pick(_) | Active::Block(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Pick(p)) => pick::overlay(s, p),
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }

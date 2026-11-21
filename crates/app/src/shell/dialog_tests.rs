@@ -10,7 +10,7 @@ use super::model::PropValue;
 use super::props::Edit;
 use super::{State, View, open, select_footprints};
 use crate::dialogs::pcb::{CREATE_ARRAY, IMPORT_GRAPHICS, MOVE_EXACT, OUTSET};
-use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, FIND_REPLACE, INCREMENT, UPDATE_SYMBOLS};
+use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, INCREMENT, UPDATE_SYMBOLS};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -250,31 +250,42 @@ fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_s
 }
 
 #[test]
-fn find_next_walks_the_matches_in_page_order_and_wraps_and_replace_all_keeps_the_dialog_open() {
+fn find_and_replace_opens_the_bar_with_the_replace_row_and_no_dialog() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::FindAndReplace);
+    assert!(s.palette.form.is_none() && s.find_bar.as_ref().is_some_and(|bar| bar.replacing));
+    s.run(Action::Find);
+    assert!(s.find_bar.as_ref().is_some_and(|bar| bar.replacing), "Find keeps the bar and its replace row");
+}
+
+#[test]
+fn find_next_walks_the_matches_in_page_order_and_wraps_and_replace_all_leaves_the_bar_open() {
     let Some(mut s) = schematic() else { return };
     crate::dialogs::sch::find::next(&mut s, false);
-    assert!(s.palette.form.as_ref().is_some_and(|f| f.dialog.is_some_and(|d| std::ptr::eq(d, &FIND_REPLACE))), "no text opens the dialog");
-    fill(&mut s, "find", "BAT43");
+    assert!(s.find_bar.is_some() && s.palette.form.is_none(), "no text opens the bar");
+    s.ui.eeschema.base.params.find_replace_find_string = "BAT43".into();
     let found = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT43" })).unwrap();
     let items: Vec<String> = found["matches"].as_array().unwrap().iter().map(|m| m["item"].as_str().unwrap().to_owned()).collect();
     assert!(items.len() > 1);
     let selected = |s: &State, item: &str| s.selected.contains(&Kiid::parse(item).unwrap());
     for item in &items {
-        form::enter(&mut s);
+        crate::dialogs::sch::find::next(&mut s, false);
         assert!(selected(&s, item), "{item} is selected");
     }
-    form::enter(&mut s);
+    crate::dialogs::sch::find::next(&mut s, false);
     assert!(selected(&s, &items[0]));
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("Reached end of schematic."));
     crate::dialogs::sch::find::next(&mut s, true);
     assert!(selected(&s, &items[items.len() - 1]), "Find Previous goes back from the first match to the last");
 
-    fill(&mut s, "replace", "BAT54");
-    form::apply(&mut s);
-    assert!(s.palette.form.is_some(), "Replace All leaves the dialog open");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("BAT43");
+    s.find_bar.as_mut().unwrap().replace = rune::TextEdit::new("BAT54");
+    super::find_bar::replace(&mut s, true);
+    assert!(s.find_bar.is_some(), "Replace All leaves the bar open");
+    assert_eq!(find_words(&s), format!("{} replaced", items.len()));
     let replaced = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT54" })).unwrap();
     assert_eq!(replaced["matches"].as_array().unwrap().len(), items.len());
-    form::close(&mut s);
+    super::find_bar::close(&mut s);
     assert_eq!(s.ui.eeschema.base.params.find_replace_replace_string, "BAT54");
 
     s.ui.eeschema.base.params.find_replace_find_string = "QQQ".into();
@@ -588,6 +599,34 @@ fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_f
 }
 
 #[test]
+fn the_3d_export_form_follows_the_format_in_the_file_name_writes_the_file_and_keeps_its_log() {
+    let Some(mut s) = board() else { return };
+    s.export_3d_model();
+    assert_eq!(s.palette.form.as_ref().expect("File > Export opens the 3D export form").name, "pcb.export_3d");
+    let directory = std::env::temp_dir().join(format!("kelvin-export-3d-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let set = |s: &mut State, path: &std::path::Path| {
+        s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(path.to_string_lossy().as_ref());
+        form::check(s);
+    };
+    set(&mut s, &directory.join("board.step"));
+    s.palette.form.as_mut().unwrap().choose("format", "STL");
+    s.palette.form.as_mut().unwrap().toggle("export_components", false);
+    form::check(&mut s);
+    let path = s.palette.form.as_ref().unwrap().export.as_ref().unwrap().path.text.clone();
+    assert!(path.ends_with("board.stl"), "the file name takes the extension of the chosen format: {path}");
+    form::apply(&mut s);
+    assert!(directory.join("board.stl").exists(), "the file is written: {}", footer(&s));
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.export.as_ref().is_some_and(|export| export.log.is_some())), "the log of the export stays open");
+    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().log = None;
+    s.palette.form.as_mut().unwrap().toggle("overwrite", false);
+    form::apply(&mut s);
+    assert!(footer(&s).contains("already exists"), "an existing file is not replaced without Overwrite old file: {}", footer(&s));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_the_current_one() {
     let Some(mut s) = schematic() else { return };
     s.plot();
@@ -771,9 +810,6 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
 #[test]
 fn replace_changes_the_current_match_then_finds_the_next_one() {
     let Some(mut s) = schematic() else { return };
-    crate::dialogs::sch::find::next(&mut s, false);
-    fill(&mut s, "find", "BAT43");
-    fill(&mut s, "replace", "BAT54");
     s.ui.eeschema.base.params.find_replace_find_string = "BAT43".into();
     s.ui.eeschema.base.params.find_replace_replace_string = "BAT54".into();
     let count = |s: &State, text: &str| s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": text })).unwrap()["matches"].as_array().unwrap().len();
@@ -781,7 +817,7 @@ fn replace_changes_the_current_match_then_finds_the_next_one() {
     assert!(total > 2);
     crate::dialogs::sch::find::replace_and_find_next(&mut s);
     assert_eq!(count(&s, "BAT43"), total, "without a current match nothing is replaced");
-    form::enter(&mut s);
+    crate::dialogs::sch::find::next(&mut s, false);
     let first = s.find_after_item();
     crate::dialogs::sch::find::replace_and_find_next(&mut s);
     assert_eq!((count(&s, "BAT43"), count(&s, "BAT54")), (total - 1, 1), "one match is replaced");
@@ -869,6 +905,49 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 }
 
 #[test]
+fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defaults_of_kicad() {
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(1);
+    let input = |s: &State| {
+        let v = &s.preferences.as_ref().unwrap().common.values;
+        (v.input_scroll_modifier_zoom, v.input_scroll_modifier_pan_h, v.input_scroll_modifier_pan_v, v.input_reverse_scroll_zoom, v.input_reverse_scroll_pan_h, v.input_horizontal_pan)
+    };
+    let (mouse, trackpad) = (19, 20);
+    s.preferences_toggle(1, 14);
+    s.preferences_preset(1, trackpad);
+    assert_eq!(input(&s), (308, 306, 0, false, false, true), "Ctrl zooms, Shift pans left/right, no key pans up/down, horizontal panning on");
+    s.preferences_toggle(1, 17);
+    s.preferences_pick(1, 13, 307);
+    s.preferences_preset(1, mouse);
+    assert_eq!(input(&s), (0, 308, 306, false, false, false), "no key zooms, Ctrl pans left/right, Shift pans up/down, horizontal panning off");
+}
+
+#[test]
+fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(7);
+    s.preferences_pick(7, 4, 4);
+    s.preferences_toggle(7, 2);
+    s.preferences_pick(7, 19, 1);
+    s.preferences_toggle(7, 11);
+    s.preferences_page(8);
+    s.preferences_pick(8, 1, 2);
+    s.preferences_toggle(8, 3);
+    s.preferences_page(12);
+    s.preferences_toggle(12, 1);
+    s.preferences.as_mut().unwrap().edits[12][3] = rune::TextEdit::new("C:/Python/python.exe");
+    s.preferences_edited(12, 3);
+    let preferences = s.preferences.as_ref().unwrap();
+    let pcbnew = &preferences.pcbnew.values;
+    assert_eq!((pcbnew.pcb_display_track_clearance_mode, pcbnew.pcb_display_pad_numbers), (4, false));
+    assert!(!pcbnew.base.params.cross_probing_on_selection, "the cross-probing rows of the PCB page write the common cross_probing group");
+    assert_eq!((pcbnew.pcb_display_origin_mode, pcbnew.pcb_display_origin_invert_x_axis, pcbnew.pcb_display_origin_invert_y_axis), (2, true, false));
+    assert_eq!((preferences.common.values.api_enable_server, preferences.common.values.api_interpreter_path.as_str()), (true, "C:/Python/python.exe"));
+}
+
+#[test]
 fn symbol_editor_preferences_reach_the_session_on_ok() {
     let mut s = State::blank();
     let (hidden, types, length) = (s.ui.symbol_editor.show_hidden_lib_pins, s.ui.symbol_editor.show_pin_electrical_type, s.ui.symbol_editor.defaults_pin_length);
@@ -892,17 +971,17 @@ fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
     let mut s = State::blank();
     s.open_preferences();
     let zones = s.viewer3d.cfg.render_show_zones;
-    s.preferences_page(7);
-    s.preferences_toggle(7, 3);
-    s.preferences.as_mut().unwrap().edits[7][9] = rune::TextEdit::new("9");
-    s.preferences_edited(7, 9);
     s.preferences_page(9);
-    s.preferences.as_mut().unwrap().edits[9][8] = rune::TextEdit::new("12.5");
-    s.preferences_edited(9, 8);
-    s.preferences.as_mut().unwrap().edits[9][22] = rune::TextEdit::new("-45");
-    s.preferences_edited(9, 22);
-    s.preferences_page(8);
-    s.press_preference_swatch(8, 5);
+    s.preferences_toggle(9, 3);
+    s.preferences.as_mut().unwrap().edits[9][9] = rune::TextEdit::new("9");
+    s.preferences_edited(9, 9);
+    s.preferences_page(11);
+    s.preferences.as_mut().unwrap().edits[11][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(11, 8);
+    s.preferences.as_mut().unwrap().edits[11][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(11, 22);
+    s.preferences_page(10);
+    s.press_preference_swatch(10, 5);
     assert!(s.ui.layer_picker.is_some());
     s.apply_preference_color();
     s.preferences_ok();
@@ -1533,6 +1612,10 @@ fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_an
         assert_eq!(values[name].as_bool(), Some(true), "{name} starts on");
     }
     assert_eq!(values["selected_only"].as_bool(), Some(false));
+    assert_eq!(values["refill_zones"].as_bool(), Some(false), "refilling the zones is off, as in KiCad");
+    toggle(&mut s, "refill_zones", true);
+    assert_eq!(args(&s)["refill_zones"].as_bool(), Some(true));
+    toggle(&mut s, "refill_zones", false);
     (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(&mut s);
     let messages = s.palette.form.as_ref().unwrap().messages.clone();
     assert!(messages.iter().any(|(_, message)| message == "Remove duplicate track"), "{messages:?}");
@@ -1911,9 +1994,12 @@ fn create_array_select_point_and_select_item_take_the_centre_from_the_canvas() {
     let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == "U1").map(|footprint| footprint.pos).unwrap();
     s.focus_on_selection();
     (CREATE_ARRAY.buttons[0].press)(&mut s);
-    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "the dialog waits while the pick tool runs");
+    assert!(super::tools::overlay(&s).is_empty(), "no mark before the pointer is over the board");
+    super::tools::pick_hover(&mut s, footprint);
+    assert_eq!(super::tools::overlay(&s).len(), 1, "the tool marks the snapped point");
+    assert!(s.palette.form.is_none() && s.tools.active.is_some() && !s.ui.palette_open, "the dialog waits while the pick tool runs and nothing covers the board");
     super::tools::cancel(&mut s);
-    assert!(s.palette.form.is_some() && s.tools.active.is_none(), "Esc returns to the dialog");
+    assert!(s.palette.form.is_some() && s.tools.active.is_none() && s.ui.palette_open, "Esc returns to the dialog");
     assert_eq!(args(&s)["centre"], json!([0, 0]));
     (CREATE_ARRAY.buttons[0].press)(&mut s);
     super::tools::pick_click(&mut s, footprint);

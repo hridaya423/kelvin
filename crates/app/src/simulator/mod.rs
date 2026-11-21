@@ -52,6 +52,8 @@ pub enum Bottom {
     Console,
     Netlist,
     Cursors,
+    Measurements,
+    UserSignals,
 }
 
 impl Bottom {
@@ -60,6 +62,8 @@ impl Bottom {
             Bottom::Console => "Console",
             Bottom::Netlist => "Netlist",
             Bottom::Cursors => "Cursors",
+            Bottom::Measurements => "Measurements",
+            Bottom::UserSignals => "User signals",
         }
     }
 }
@@ -101,6 +105,7 @@ pub struct Run {
     pub values: Vec<(String, f64)>,
     pub csv: Option<String>,
     pub problems: Vec<String>,
+    pub measured: Vec<(String, String)>,
 }
 
 fn magnitude_to_db(magnitude: f64) -> f64 {
@@ -161,6 +166,7 @@ impl Run {
         Run {
             titles: titles(kind, &traces),
             csv: reply["csv"].as_str().map(str::to_owned),
+            measured: reply["measurements"].as_array().map(|items| items.iter().map(|m| (m["expr"].as_str().unwrap_or_default().to_owned(), m["text"].as_str().unwrap_or_default().to_owned())).collect()).unwrap_or_default(),
             problems: reply["problems"].as_array().map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
             command: text("command"),
             analysis: text("analysis"),
@@ -184,6 +190,10 @@ pub struct Simulator {
     pub command: TextEdit,
     pub chosen: Vec<String>,
     pub tuners: Vec<Tuner>,
+    pub measurements: Vec<String>,
+    pub user_signals: Vec<String>,
+    pub measure_input: TextEdit,
+    pub signal_input: TextEdit,
     pub run: Option<Run>,
     pub running: Option<Running>,
     pub rerun: bool,
@@ -219,7 +229,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, cursors: [None; 2], cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), tuners: Vec::new(), measurements: Vec::new(), user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, cursors: [None; 2], cursor: 0, look: Look { legend: true, ..Look::default() }, legend_docked: false, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -338,6 +348,55 @@ impl State {
         let Some(tuner) = sim(self).tuners.iter().find(|tuner| tuner.reference == reference).cloned() else { return };
         if let Some(id) = tuner.symbol {
             self.engine_call(Call { command: "sim.update_tuner_value".into(), args: json!({ "id": id.to_string(), "value": format!("{}", tuner.value) }) });
+        }
+    }
+
+    pub fn simulator_add_measurement(&mut self) {
+        let simulator = sim(self);
+        let expression = simulator.measure_input.text.trim().to_owned();
+        if expression.is_empty() || simulator.measurements.contains(&expression) {
+            return;
+        }
+        simulator.measurements.push(expression);
+        simulator.measure_input = TextEdit::new("");
+        self.simulator_run();
+    }
+
+    pub fn simulator_remove_measurement(&mut self, row: usize) {
+        let simulator = sim(self);
+        if row < simulator.measurements.len() {
+            simulator.measurements.remove(row);
+            self.simulator_run();
+        }
+    }
+
+    pub fn simulator_suggest_measurement(&mut self, function: &str) {
+        let simulator = sim(self);
+        let signal = simulator.chosen.iter().find(|signal| signal.starts_with(['V', 'I', 'P'])).map(|signal| signal.split(" (").next().unwrap_or(signal).to_owned()).unwrap_or_else(|| "V(out)".to_owned());
+        simulator.measure_input = TextEdit::new(&format!("{function} {signal}"));
+    }
+
+    pub fn simulator_add_user_signal(&mut self) {
+        let simulator = sim(self);
+        let expression = simulator.signal_input.text.trim().to_owned();
+        if expression.is_empty() || simulator.user_signals.contains(&expression) {
+            return;
+        }
+        simulator.user_signals.push(expression.clone());
+        simulator.chosen.push(expression);
+        simulator.signal_input = TextEdit::new("");
+        self.simulator_run();
+    }
+
+    pub fn simulator_remove_user_signal(&mut self, at: usize) {
+        let simulator = sim(self);
+        if at < simulator.user_signals.len() {
+            let removed = simulator.user_signals.remove(at);
+            simulator.chosen.retain(|signal| *signal != removed);
+            if let Some(run) = simulator.run.as_mut() {
+                run.traces.retain(|trace| trace.signal != removed);
+            }
+            self.simulator_run();
         }
     }
 

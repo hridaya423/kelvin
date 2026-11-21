@@ -438,10 +438,10 @@ pub static COMMANDS: &[CommandDef] = &[
     sync::IMPORT_NETLIST,
     sync::EXCHANGE_FOOTPRINTS,
     super::footprint_edit::CHECKER,
-    super::footprint_edit::SET_ANCHOR,
     super::footprint_edit::LOAD_FROM_BOARD,
     super::pcb_find::BOARD_FIND,
     super::pcb_find::FIND_FOOTPRINT,
+    super::footprint_edit::EXPORT_FOOTPRINTS,
     super::footprint_edit::NEW,
     super::footprint_edit::EDIT,
     super::footprint_edit::CLOSE,
@@ -463,6 +463,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::footprint_edit::ITEM_DUPLICATE,
     super::footprint_edit::PLACE_PAD,
     super::footprint_edit::EXPLODE_PAD,
+    super::footprint_edit::SET_ANCHOR,
     super::footprint_edit::RECOMBINE_PAD,
     super::footprint_edit::RENUMBER_PADS,
     super::footprint_edit::COPY_PAD_SETTINGS,
@@ -649,7 +650,7 @@ pub(super) fn set_item_property(commit: &mut Commit, id: Kiid, field: Option<&st
     item_effects::apply(commit, doc, holder, effects)
 }
 
-fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
+pub(super) fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     let Some((path, board)) = &commit.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };

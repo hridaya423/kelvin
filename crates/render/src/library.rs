@@ -10,7 +10,6 @@ use kelvin_engine::pcb::connectivity::build_connectivity;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
-use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
@@ -127,17 +126,10 @@ pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Prev
     board.footprints.push(footprint.clone());
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
-    let bbox = footprint_bbox(&board, &board.footprints[0], text_only(footprint))?;
+    let bbox = footprint_bbox(&board, &board.footprints[0], true)?;
     let camera = fit(&bbox, size)?;
     let scene = BoardScene::build(&board, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
-}
-
-fn text_only(footprint: &Footprint) -> bool {
-    footprint.drawings.iter().all(|drawing| {
-        let layer = drawing.layer();
-        (layer.0 >= 0 && footprint.private_layers.contains(layer)) || matches!(drawing, Drawing::Text(_))
-    })
 }
 
 fn fit(bbox: &Box2I, size: (u32, u32)) -> Option<Camera> {

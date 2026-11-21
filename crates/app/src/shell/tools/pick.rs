@@ -1,10 +1,10 @@
 // Port of KiCad 10.0.8 common/tool/picker_tool.cpp (PICKER_TOOL::Main: one click returns a point, snapped to the grid, or the item under the pointer) as the Select Point and Select Item buttons of pcbnew/dialogs/dialog_create_array.cpp and pcbnew/dialogs/dialog_position_relative.cpp: the dialog waits while the tool runs and takes the point or the position of the item.
 
 use kelvin_engine::geom::V2;
-use rune::{Drag, Mods, Phase};
+use rune::{Drag, El, Mods, Phase, canvas};
 use serde_json::json;
 
-use super::grid::{self, Snapper};
+use super::grid::{self, Anchor, Snapper};
 use super::select::{self, ACCURACY_PIXELS, Modifiers};
 use super::{Active, editor, per_point, world};
 use crate::shell::State;
@@ -16,6 +16,7 @@ pub struct Pick {
     x: &'static str,
     y: &'static str,
     then: Option<(&'static str, &'static str)>,
+    mark: Option<Anchor>,
 }
 
 pub fn start(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
@@ -24,7 +25,8 @@ pub fn start(s: &mut State, item: bool, x: &'static str, y: &'static str, then: 
     }
     let Some(form) = s.palette.form.take() else { return };
     s.tools.select.cancel();
-    s.tools.active = Some(Active::Pick(Box::new(Pick { form: Box::new(form), item, x, y, then })));
+    s.ui.palette_open = false;
+    s.tools.active = Some(Active::Pick(Box::new(Pick { form: Box::new(form), item, x, y, then, mark: None })));
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -55,6 +57,24 @@ pub fn pointer_snapped(s: &State) -> Option<V2> {
     Some(snapped(s, world(s, point), Mods::default()))
 }
 
+pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    hover(s, world(s, point), mods)
+}
+
+pub fn hover(s: &mut State, at: V2, mods: Mods) -> bool {
+    let (pos, anchor) = grid::best_snap(s, at, mods, &mut Snapper::default(), &|_| true);
+    let Some(Active::Pick(pick)) = &mut s.tools.active else { return false };
+    let mark = Anchor { pos, types: anchor.map_or(0, |anchor| anchor.types) };
+    let changed = pick.mark != Some(mark);
+    pick.mark = Some(mark);
+    changed
+}
+
+pub fn overlay(s: &State, pick: &Pick) -> Vec<El> {
+    let Some(mark) = pick.mark else { return Vec::new() };
+    vec![canvas(grid::indicator(s, mark, s.theme.c.accent)).key("pick-mark").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
+}
+
 fn snapped(s: &State, at: V2, mods: Mods) -> V2 {
     grid::best_snap(s, at, mods, &mut Snapper::default(), &|_| true).0
 }
@@ -78,5 +98,6 @@ fn finish(s: &mut State, at: Option<V2>) {
         }
     }
     s.palette.form = Some(*form);
+    s.ui.palette_open = true;
     form::check(s);
 }

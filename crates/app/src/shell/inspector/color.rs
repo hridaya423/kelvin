@@ -181,7 +181,7 @@ fn picker_mut(s: &mut State, host: Host) -> Option<&mut Picker> {
             Some(Popup::Color(picker)) => Some(picker),
             _ => None,
         },
-        Host::Layer(_) | Host::Viewer3d(_) | Host::Preference(..) | Host::Stackup(..) => s.ui.layer_picker.as_mut(),
+        Host::Layer(_) | Host::Viewer3d(_) | Host::Preference(..) | Host::Stackup(..) => s.ui.layer_picker.as_deref_mut(),
     }
 }
 
@@ -228,7 +228,7 @@ fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
                     Some(Popup::Color(picker)) => Some(picker),
                     _ => None,
                 },
-                Host::Layer(_) | Host::Viewer3d(_) | Host::Preference(..) | Host::Stackup(..) => s.ui.layer_picker.as_mut(),
+                Host::Layer(_) | Host::Viewer3d(_) | Host::Preference(..) | Host::Stackup(..) => s.ui.layer_picker.as_deref_mut(),
             };
             match open {
                 Some(picker) => picker.field(channel),

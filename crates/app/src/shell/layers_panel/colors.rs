@@ -129,7 +129,7 @@ impl State {
             return;
         };
         let current = theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
-        self.ui.layer_picker = Some(Picker::new(current, default_color(layer), Host::Layer(layer)));
+        self.ui.layer_picker = Some(Box::new(Picker::new(current, default_color(layer), Host::Layer(layer))));
     }
 
     pub fn apply_layer_color(&mut self) {

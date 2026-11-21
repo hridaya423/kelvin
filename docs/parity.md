@@ -13,33 +13,33 @@ State of the row files on 2026-11-21, computed by `cargo xtask parity 2026-11-21
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1503 | 3223 | 84.0 % | 89.5 % | 82.8 % |
-| app | 845 | 2063 | 52.3 % | 67.1 % | 47.2 % |
-| **both** | 2348 | 5286 | 71.6 % | 80.7 % | 70.0 % |
+| engine | 1505 | 3225 | 85.4 % | 90.2 % | 83.1 % |
+| app | 846 | 2064 | 53.7 % | 68.2 % | 48.0 % |
+| **both** | 2351 | 5289 | 73.0 % | 81.6 % | 70.4 % |
 
 A `done` row is without a KiCad oracle when its oracle column starts with `none` or its note starts with `No KiCad oracle: `; `cargo xtask parity-without-oracle` prints those rows.
 
 | Surface | Weighted done | Done with a KiCad oracle | Done without a KiCad oracle | `done` rows without | Their weight |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 84.0 % | 66.1 % | 17.9 % | 278 | 577 |
-| app | 52.3 % | 8.8 % | 43.5 % | 332 | 897 |
-| **both** | 71.6 % | 43.7 % | 27.9 % | 610 | 1474 |
+| engine | 85.4 % | 67.3 % | 18.1 % | 281 | 584 |
+| app | 53.7 % | 8.9 % | 44.8 % | 338 | 924 |
+| **both** | 73.0 % | 44.5 % | 28.5 % | 619 | 1508 |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 85.7 % | 92.9 % | 85.7 % |
-| Actions: PCB editor and footprint editor | 360 | 601 | 62.6 % | 71.7 % | 59.2 % |
-| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 67.3 % | 80.8 % | 71.2 % |
+| Actions: PCB editor and footprint editor | 362 | 603 | 62.7 % | 71.8 % | 59.4 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 67.6 % | 80.9 % | 71.7 % |
 | Actions: shared framework | 190 | 226 | 16.4 % | 26.1 % | 16.3 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 79.1 % | 85.1 % | 77.4 % |
 | Design rule checks | 186 | 275 | 89.1 % | 94.5 % | 88.7 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |
-| File formats, importers, exporters, plotters, netlists | 108 | 722 | 87.1 % | 92.3 % | 75.9 % |
+| File formats, importers, exporters, plotters, netlists | 108 | 722 | 90.7 % | 94.1 % | 78.7 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 100.0 % | 100.0 % | 100.0 % |
-| Dialogs and panels | 266 | 785 | 49.0 % | 66.4 % | 42.1 % |
-| Other programs and services | 196 | 668 | 72.5 % | 81.4 % | 75.5 % |
-| Core libraries and engines | 152 | 699 | 71.8 % | 83.8 % | 72.4 % |
+| Dialogs and panels | 266 | 785 | 50.2 % | 67.2 % | 42.9 % |
+| Other programs and services | 196 | 668 | 75.3 % | 83.6 % | 77.0 % |
+| Core libraries and engines | 153 | 700 | 74.7 % | 85.3 % | 73.2 % |
 <!-- weighted:end -->
 
 - **Weight scale.** S = 1, M = 3, L = 8, XL = 20. The weight is a rough measure of the work to port the row, not of its value to a user.

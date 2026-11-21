@@ -213,6 +213,13 @@ pub static QUERIES: &[QueryDef] = &[
         run: sim_model_editor::sim_model_editor,
     },
     QueryDef {
+        name: "sim.library_model_editor",
+        title: "Simulation model editor of a library symbol",
+        description: "The state of KiCad's Simulation Model Editor for a symbol of a symbol library, as the Symbol Properties dialog opens it: the same view as sim.model_editor, with the pins of the library symbol and its fields resolved without a schematic. The call keeps no state: it returns a session, and the next call takes that session back.",
+        args: &sim_model_editor::SIM_LIBRARY_MODEL_EDITOR_ARGS,
+        run: sim_model_editor::sim_library_model_editor,
+    },
+    QueryDef {
         name: "sim.ngspice",
         title: "Find ngspice",
         description: "Says whether the simulator program, ngspice, is found, and where: the path given, the KELVIN_NGSPICE variable, the folders beside the application, then the PATH.",

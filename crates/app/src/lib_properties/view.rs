@@ -147,7 +147,13 @@ fn fields_tab(p: &LibProperties, c: &Colors) -> El {
         .child(head(&format!("Size ({})", p.length_unit()), Some(fields_w::SIZE)))
         .child(el().w(fields_w::ACTIONS).shrink());
     let rows = col().key("libprops-fields").grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children((0..p.fields.len()).map(|at| field_row(p, c, at)));
-    let add = row().h(48.0).px(12.0).items_center().child(Button::new("Add field").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.lib_properties_add_field()).build(&p.kit).key("libprops-add-field"));
+    let add = row()
+        .h(48.0)
+        .px(12.0)
+        .gap(8.0)
+        .items_center()
+        .child(Button::new("Add field").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.lib_properties_add_field()).build(&p.kit).key("libprops-add-field"))
+        .child(Button::new("Edit Simulation Model…").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.lib_properties_edit_sim_model()).build(&p.kit).key("libprops-sim-model"));
     col().grow(1.0).min_h(0.0).child(heads).child(rows).child(add)
 }
 

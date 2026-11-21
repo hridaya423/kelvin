@@ -226,6 +226,27 @@ pub fn calls(p: &LibProperties, symbol: &str, on: &impl Fn(&str, &str, Value) ->
 }
 
 impl State {
+    pub fn lib_properties_edit_sim_model(&mut self) {
+        let p = props(self);
+        if p.fields.iter().any(|draft| draft.changed(p.display)) || !p.removed.is_empty() {
+            p.status = Some(("Press OK to keep the field changes, then edit the simulation model: the editor reads the symbol as the library holds it.".to_owned(), true));
+            return;
+        }
+        self.open_library_sim_model_dialog();
+    }
+
+    pub fn lib_properties_sim_applied(&mut self) {
+        let (library, symbol) = {
+            let p = props(self);
+            (p.library.clone(), p.symbol.clone())
+        };
+        let Ok(symbol) = self.symbol_view(&library, &symbol) else { return };
+        let p = props(self);
+        let display = p.display;
+        p.fields = symbol.ordered_fields().into_iter().enumerate().map(|(at, field)| FieldDraft::of(field, at, display)).collect();
+        p.active_field = p.active_field.min(p.fields.len().saturating_sub(1));
+    }
+
     pub fn lib_properties_add_field(&mut self) {
         let p = props(self);
         let draft = FieldDraft::added(p.display);

@@ -419,4 +419,28 @@ mod tests {
         cancel(&mut s);
         assert!(s.tools.active.is_none(), "a second Esc ends the tool");
     }
+
+    #[test]
+    fn the_pair_modes_place_a_pattern_on_a_coupled_pair_in_one_step() {
+        let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/skew_within_diff_pairs_drc.kicad_pcb");
+        if !path.is_file() {
+            return;
+        }
+        for mode in [Mode::DiffPair, Mode::DiffPairSkew] {
+            let mut s = State::blank();
+            s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+            s.ui.view = crate::shell::View::Board;
+            let tracks = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks.len();
+            let before = tracks(&s);
+            start(&mut s, mode);
+            let (_, at, to) = candidate(&mut s, mode).expect("the board has a pair that takes a pattern");
+            click(&mut s, at);
+            assert!(matches!(state_of(&mut s).unwrap().preview, Some(Ok(_))), "the picked pair shows a preview");
+            state_of(&mut s).unwrap().cursor = to;
+            click(&mut s, to);
+            assert!(tracks(&s) > before, "the pattern adds tracks");
+            s.engine.as_mut().unwrap().undo().unwrap();
+            assert_eq!(tracks(&s), before, "one undo step");
+        }
+    }
 }

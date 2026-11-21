@@ -2342,7 +2342,6 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
 }
 
 #[test]
-<<<<<<< HEAD
 fn about_shows_the_version_in_three_tabs_and_closes_with_ok() {
     let Some(mut s) = board() else { return };
     s.run(Action::About);
@@ -2384,7 +2383,9 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
             kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
         }
     }
-=======
+}
+
+#[test]
 fn the_footprint_editor_inspector_offers_the_pad_form_and_it_edits_the_library_pad() {
     use super::model::ItemAction;
     let Some(mut s) = board() else { return };
@@ -2415,5 +2416,4 @@ fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
     let document = s.footprint_editor.open.clone().unwrap();
     s.engine_call(kelvin_engine::core::Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [1_000_000, 1_000_000] }) });
     assert!(s.doc.dirty, "the status bar shows Edited after the anchor edit");
->>>>>>> dev
 }

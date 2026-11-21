@@ -6,6 +6,12 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 60 verdict
+
+- Merged `dev` 916017b6. Git merged two tests that both ended `dialog_tests.rs` into one broken function without a conflict marker (the build caught it, `cargo test -p kelvin-app` 303 passed after the repair); the ledger conflict in the Fp lib table row took dev's `done` text.
+- `manager-jobset`: the canvas tool bars (board, sheet, symbol strips) no longer show while the project manager is in front (`shell/mod.rs`, one `strips` flag). Judged `manager-jobset` on `C:/kelvin-build/tmp-shell/pp2`: the file name `release.kicad_jobset` and its path stand clear.
+- Ledger rule: `cargo xtask parity <date>` ran before the tag and passes. My last row edit had lost a `|` between two cells (found by that run).
+
 ### 2026-11-21 Track & Via Properties
 
 - Row Track & Via Properties (L, was not started) is `partial` + READY FOR CONFIRMATION (rule 14). Engine command `board_item.set_track_via_properties` applies the dialog fields through the existing item.set setters (properties of KiCad's property system), so the side effects are KiCad's; absent argument = unchanged. Dialog `dialogs/pcb/track_via_properties.rs`; opened by the inspector button for tracks and vias.

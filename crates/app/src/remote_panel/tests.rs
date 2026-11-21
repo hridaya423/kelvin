@@ -165,6 +165,21 @@ fn a_placement_without_a_schematic_editor_is_refused_after_the_symbol_is_saved()
 }
 
 #[test]
+fn a_placement_with_a_schematic_open_starts_the_place_tool_for_the_symbol_that_was_just_saved() {
+    let pic = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !pic.is_file() {
+        return;
+    }
+    let (mut s, directory, _) = shown("place-open", signed_in_provider, false);
+    s.install(crate::shell::open::open(pic, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    let replies = download_symbol(&mut s, "PLACE");
+    assert_eq!((replies[0]["status"].as_str(), replies[0]["response_to"].as_i64()), (Some("OK"), Some(5)), "{replies:?}");
+    assert!(directory.join("libs/symbols/acme_device.kicad_sym").is_file());
+    assert!(s.tools.active.is_some(), "the place tool follows the cursor with the downloaded symbol");
+}
+
+#[test]
 fn a_provider_that_the_page_cannot_reach_in_the_library_table_reports_the_import_error() {
     let (mut s, _directory, _) = shown("no-table", signed_in_provider, true);
     s.remote_panel.as_mut().unwrap().settings_dir = None;

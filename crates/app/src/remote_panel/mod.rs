@@ -63,14 +63,32 @@ pub enum Inbound {
     Loaded,
 }
 
+#[cfg(not(test))]
 static INBOX: Mutex<VecDeque<Inbound>> = Mutex::new(VecDeque::new());
 
+#[cfg(test)]
+thread_local! {
+    static INBOX: std::cell::RefCell<VecDeque<Inbound>> = const { std::cell::RefCell::new(VecDeque::new()) };
+}
+
+#[cfg(not(test))]
 pub fn push_inbound(message: Inbound) {
     INBOX.lock().expect("the inbox lock is not poisoned").push_back(message);
 }
 
+#[cfg(test)]
+pub fn push_inbound(message: Inbound) {
+    INBOX.with_borrow_mut(|inbox| inbox.push_back(message));
+}
+
+#[cfg(not(test))]
 fn take_inbound() -> Vec<Inbound> {
     INBOX.lock().expect("the inbox lock is not poisoned").drain(..).collect()
+}
+
+#[cfg(test)]
+fn take_inbound() -> Vec<Inbound> {
+    INBOX.with_borrow_mut(|inbox| inbox.drain(..).collect())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

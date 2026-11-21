@@ -118,6 +118,12 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-21 02:00, "Export Image and Copy 3D image", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag `ok/views`.
+  Export Image writes the 3D view as PNG or JPEG through the save dialog; Copy puts the image on the clipboard. Loop:
+  `cargo test -p kelvin-app` 233 passed; `cargo to` all passed (render, cli); `cargo xtask comments` 0; reference folder clean.
+  Ledger: both rows `partial` (size dialog open; clipboard write not read back on this machine). Snapshot of the written file judged
+  by eye: `D:/kelvin/snaps/prefs-3d/export-test.png`. Fault found on the way: an export that ran before the first drawn frame
+  wrote a 1 x 1 picture; it now waits for the first frame.
 - 2026-11-21 01:20, "3D viewer option panels in Preferences", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`, tag
   `ok/views`. New pages `3D Viewer > General`, `Realtime Renderer`, `Raytracing Renderer` (all controls of the three KiCad
   panels, colours through the colour picker, spin ranges as in KiCad). OK writes the changed paths to `3d_viewer.json`, applies

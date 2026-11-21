@@ -1192,7 +1192,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
-    let built = s.take_3d_build(now);
+    let built = s.take_3d_build(now) | s.take_3d_export(tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
@@ -2021,6 +2021,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new("/grid");
     }),
     ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
+    ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
     ("3d-raytraced-top", |s| {
         s.run(Action::View3d);
         s.run(Action::V3dToggleRaytracing);

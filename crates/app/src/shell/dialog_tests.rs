@@ -1533,10 +1533,14 @@ fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_l
 
 #[test]
 fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
-    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue17971/issue17971.kicad_pcb");
+    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue22536.kicad_pcb");
     if !path.is_file() {
         return;
     }
+    let mut empty = board().expect("pic_programmer");
+    empty.run(Action::GeneratorsManager);
+    assert!(empty.palette.form.is_none(), "a board without generators opens no dialog");
+    assert_eq!(empty.ui.toasts.last().map(|t| t.detail.as_str()), Some("The board has no generators."));
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.run(Action::GeneratorsManager);
@@ -1616,4 +1620,18 @@ fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in
     assert_ne!(renumbered, before, "Reannotate PCB renumbers the footprints");
     s.engine.as_mut().unwrap().undo().unwrap();
     assert_eq!(references(&s), before, "one undo step");
+}
+
+#[test]
+fn the_footprint_associations_dialog_lists_the_library_and_the_symbol_of_the_selected_footprint() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    s.run(Action::FootprintAssociations);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a footprint");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Footprint Associations"));
+    let messages: Vec<&str> = form.messages.iter().map(|(_, message)| message.as_str()).collect();
+    assert!(messages.iter().any(|message| message.starts_with("Library: ")), "{messages:?}");
+    assert!(messages.iter().any(|message| message.starts_with("Footprint: ")), "{messages:?}");
+    assert!(messages.iter().any(|message| message.starts_with("Symbol:")), "{messages:?}");
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "the dialog changes nothing");
 }

@@ -1087,8 +1087,20 @@ impl State {
             Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
-            Action::GeneratorsManager => crate::dialogs::open(self, &crate::dialogs::pcb::GENERATORS),
+            Action::GeneratorsManager => {
+                if self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(_, board)| board.generators.is_empty()) {
+                    self.toast("Generator Objects", "The board has no generators.", false);
+                } else {
+                    crate::dialogs::open(self, &crate::dialogs::pcb::GENERATORS);
+                }
+            }
             Action::Reannotate => crate::dialogs::open(self, &crate::dialogs::pcb::REANNOTATE),
+            Action::FootprintAssociations => {
+                crate::dialogs::open(self, &crate::dialogs::pcb::FOOTPRINT_ASSOCIATIONS);
+                if self.palette.form.is_some() {
+                    palette::form::apply(self);
+                }
+            }
             Action::CleanupGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS),
             Action::CleanupTracks => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
@@ -1602,7 +1614,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         fill_dialog(s, Action::Reannotate, &[], &[]);
         (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(s);
     }),
-    ("generators", |s| fill_dialog(s, Action::GeneratorsManager, &[], &[])),
+    ("footprint-associations", |s| dialog_scene(s, Action::FootprintAssociations, &[], &[])),
+    ("generators", |s| {
+        fill_dialog(s, Action::GeneratorsManager, &[], &[]);
+        if let Some(form) = s.palette.form.as_mut()
+            && let Some(at) = form.fields.iter().position(|field| field.def.name == "generator")
+        {
+            let second = form.fields[at].picks.get(1).map(|pick| pick.label.clone());
+            form.picker = Some(at);
+            if let Some(value) = second {
+                form.fill("generator", &value);
+            }
+            palette::form::check(s);
+        }
+    }),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("push-pad-properties", |s| {
@@ -1736,6 +1761,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-zone", |s| tools::draw_scene(s, "zone", "started")),
     ("draw-zone-commit", |s| tools::draw_scene(s, "zone", "commit")),
     ("draw-rule-area", |s| tools::draw_scene(s, "rule-area", "started")),
+    ("tune-hover", |s| tools::tune_scene(s, "hover")),
+    ("tune-preview", |s| tools::tune_scene(s, "preview")),
+    ("tune-commit", |s| tools::tune_scene(s, "commit")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
     ("draw-rule-area-settings", |s| tools::draw_scene(s, "rule-area", "settings")),
     ("technical", |s| {

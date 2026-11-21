@@ -218,6 +218,24 @@ impl Placer {
         }
     }
 
+    pub fn spacing_step(&mut self, world: &World<'_>, sign: i32) {
+        match self {
+            Placer::Meander(placer) => placer.spacing_step(world, sign),
+            Placer::MeanderSkew(placer) => placer.base.spacing_step(world, sign),
+            Placer::DpMeander(placer) => placer.spacing_step(world, sign),
+            _ => {}
+        }
+    }
+
+    pub fn amplitude_step(&mut self, sign: i32) {
+        match self {
+            Placer::Meander(placer) => placer.amplitude_step(sign),
+            Placer::MeanderSkew(placer) => placer.base.amplitude_step(sign),
+            Placer::DpMeander(placer) => placer.amplitude_step(sign),
+            _ => {}
+        }
+    }
+
     pub fn update_settings(&mut self, settings: &MeanderSettings) {
         match self {
             Placer::Meander(placer) => placer.update_settings(settings),

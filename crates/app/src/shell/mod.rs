@@ -2868,6 +2868,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
     ("footprint-fields", crate::fp_fields::scenes::open),
     ("footprint-fields-edited", crate::fp_fields::scenes::edited),
+    ("footprint-fields-layers", crate::fp_fields::scenes::layers),
+    ("footprint-fields-orientation", crate::fp_fields::scenes::orientations),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),

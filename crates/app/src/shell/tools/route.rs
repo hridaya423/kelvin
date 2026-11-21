@@ -207,15 +207,11 @@ pub fn cancel_current_item(s: &mut State) {
 
 pub fn routable(s: &State, ids: &[Kiid]) -> bool {
     let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return false };
-    let (mut tracks, mut vias) = (0, 0);
-    for id in ids {
-        match board.tracks.iter().find(|t| t.uuid() == *id) {
-            Some(BoardTrack::Track(_)) => tracks += 1,
-            Some(BoardTrack::Via(_)) => vias += 1,
-            None => return false,
-        }
+    let items: Vec<&BoardTrack> = ids.iter().filter_map(|id| board.tracks.iter().find(|t| t.uuid() == *id)).collect();
+    if items.is_empty() || items.len() != ids.len() {
+        return false;
     }
-    tracks >= 1 || vias == 1
+    items.len() == 1 || items.iter().all(|item| matches!(item, BoardTrack::Track(track) if track.mid.is_none()))
 }
 
 fn only_footprints(s: &State, ids: &[Kiid]) -> bool {
@@ -863,6 +859,24 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn only_one_item_or_plain_tracks_can_be_dragged_as_can_inline_drag_decides() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        let tracks: Vec<Kiid> = board.tracks.iter().filter_map(|t| match t { BoardTrack::Track(t) if t.mid.is_none() => Some(t.uuid), _ => None }).take(2).collect();
+        let vias: Vec<Kiid> = board.tracks.iter().filter_map(|t| match t { BoardTrack::Via(v) => Some(v.uuid), _ => None }).take(2).collect();
+        assert!(tracks.len() == 2 && vias.len() == 2, "the board has tracks and vias");
+        assert!(routable(&s, &tracks), "several plain tracks");
+        assert!(routable(&s, &vias[..1]), "one via");
+        assert!(!routable(&s, &vias), "several vias are not a drag in KiCad");
+        assert!(!routable(&s, &[tracks[0], vias[0]]), "a track with a via is not a drag in KiCad");
+    }
 
     #[test]
     fn the_pair_dimensions_dialog_sets_the_custom_pair_of_the_router() {

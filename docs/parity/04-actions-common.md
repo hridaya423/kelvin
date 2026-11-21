@@ -36,7 +36,7 @@ Status, stream and note: set by the ledger run of 2026-11-17 and updated at 20:1
 | Remove Items (`common.Interactive.removeFromGroup`; Remove items from group) | common/tool/actions.cpp | pcb-edit | S | engine | none | in progress |  |
 | Enter Group (`common.Interactive.groupEnter`; Enter the group to edit items) | common/tool/actions.cpp | pcb-edit | S | engine | none | in progress |  |
 | Leave Group (`common.Interactive.groupLeave`; Leave the current group) | common/tool/actions.cpp | pcb-edit | S | engine | none | in progress |  |
-| `common.Groups.groupProperties` (internal event, no label) | common/tool/actions.cpp | pcb-edit | S | engine | none | in progress |  |
+| `common.Groups.groupProperties` (internal event, no label) | common/tool/actions.cpp | pcb-edit | S | engine | none | done | `board_group.set` (`core/pcb_group.rs`); the app action is `kelvin.Groups.properties` (KiCad gives the action no friendly name); test `group_properties_set_name_lock_link_and_members_and_refuse_a_cycle` |
 | `common.Groups.selectNewGroupMember` (internal event, no label) | common/tool/actions.cpp | pcb-edit | S | engine | none | in progress |  |
 | Cancel (`common.Interactive.cancel`; Cancel current tool) | common/tool/actions.cpp | app-tools | S | app | none | in progress |  |
 | Finish (`common.Interactive.finish`; key End; Finish current tool) | common/tool/actions.cpp | app-tools | S | app | none | in progress |  |

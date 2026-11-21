@@ -613,7 +613,7 @@ const ROWS: &[Row] = &[
     Row(Action::UpdateSymbols, "eeschema.InteractiveEdit.updateSymbols", "", "Tools", Scope::Schematic, ""),
     Row(Action::ChangeSymbols, "eeschema.InteractiveEdit.changeSymbols", "", "Tools", Scope::Schematic, ""),
     Row(Action::IncrementAnnotations, "eeschema.EditorControl.incrementAnnotations", "", "Tools", Scope::Schematic, ""),
-    Row(Action::GroupProperties, "common.Groups.groupProperties", "Group Properties...", "Edit", Scope::Board, ""),
+    Row(Action::GroupProperties, "kelvin.Groups.properties", "Group Properties...", "Edit", Scope::Board, ""),
     Row(Action::EditSymbolLibraryLinks, "eeschema.EditorControl.editSymbolLibraryLinks", "", "Tools", Scope::Schematic, ""),
     Row(Action::AssignNetclass, "eeschema.InteractiveEdit.assignNetclass", "", "Edit", Scope::Schematic, ""),
     Row(Action::FindAndReplace, "common.Interactive.findAndReplace", "", "Edit", Scope::Schematic, "mod+alt+f"),

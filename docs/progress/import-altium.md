@@ -113,7 +113,7 @@ Decisions and deviations:
 
 ## Open
 
-- Project import (slice 8): `sch_project.rs` (`LoadSchematicProject` and the project branch of `LoadSchematicFile`), `project_variants.rs` (`ParseAltiumProjectVariants`, `ParseVariationString`, the `wxFileConfig` reader with `wxCONFIG_USE_NO_ESCAPE_CHARACTERS`, case-insensitive keys), `project_files.rs` (`AltiumProjectHandler`) and the `.PrjPcb` branch of `project.import`. Still open: the board and the local libraries of a `.PrjPcb`, the project net settings (the wire and bus width minima are returned, nothing writes them), the field validators.
+- Project import (slice 8): `sch_project.rs` (`LoadSchematicProject` and the project branch of `LoadSchematicFile`), `project_variants.rs` (`ParseAltiumProjectVariants`, `ParseVariationString`, the `wxFileConfig` reader with `wxCONFIG_USE_NO_ESCAPE_CHARACTERS`, case-insensitive keys), `project_files.rs` (`AltiumProjectHandler`) and the `.PrjPcb` branch of `project.import`. Still open: the board and the local libraries of a `.PrjPcb`, the field validators. The smallest wire and bus width of the import is written into the default net class of the project file (`project_import_sch.rs`).
 - QA test `NetNamesTakeSchematicCase`: it needs the `.CSPcbDoc` and a schematic; both loaders exist now, but the test runs through the project import.
 - `.IntLib` schematic libraries: no corpus file; the compressed-stream branch is shared with the footprint reader (fixture `Espressif.IntLib`).
 - `import/altium/parser_pcb.rs` is 1,180 lines (the file over 1,000 lines of the orchestrator's list; splitting it is a slice of its own).
@@ -122,4 +122,4 @@ Decisions and deviations:
 
 - 08-formats.md, Altium Designer board `.PcbDoc` and library `.PcbLib`, `.IntLib`: done (boards 7 of 7; libraries 5 of 5, see "Slice 3").
 - 08-formats.md, CircuitMaker `.CMPcbDoc`, CircuitStudio `.CSPcbDoc`, SolidWorks `.SWPcbDoc`; 14-unassigned.md, SolidWorks: done (slice 2). CircuitMaker and SolidWorks have no corpus board: their note says so.
-- 08-formats.md, Altium schematic `.SchDoc`, `.SchLib`, `.IntLib`: in progress; the single-file loader, the library loader (slice 4) and the schematic part of the project import with the project variants (slice 8) are done; the board and libraries of a `.PrjPcb`, the project net settings and the field validators are open.
+- 08-formats.md, Altium schematic `.SchDoc`, `.SchLib`, `.IntLib`: in progress; the single-file loader, the library loader (slice 4) and the schematic part of the project import with the project variants (slice 8) are done; the board and libraries of a `.PrjPcb` and the field validators are open.

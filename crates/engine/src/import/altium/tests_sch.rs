@@ -444,3 +444,41 @@ fn a_project_that_lists_the_channel_first_still_has_the_repeated_schematic_as_it
     loaded.schematic.refresh_hierarchy();
     assert_eq!(loaded.schematic.hierarchy.len(), 4);
 }
+
+fn altium_schematics(directory: &std::path::Path, files: &mut Vec<PathBuf>) {
+    for path in fs::read_dir(directory).into_iter().flatten().flatten().map(|entry| entry.path()) {
+        if path.is_dir() {
+            altium_schematics(&path, files);
+        } else if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("schdoc")) {
+            files.push(path);
+        }
+    }
+}
+
+#[test]
+fn a_schematic_import_writes_the_smallest_line_widths_into_the_default_net_class() {
+    let mut files = Vec::new();
+    altium_schematics(&corpus("eeschema/plugins/altium"), &mut files);
+    altium_schematics(&corpus("pcbnew/plugins/altium"), &mut files);
+    files.sort();
+    let mut checked = 0;
+    for input in files {
+        let stem = input.file_stem().expect("a file has a stem").to_string_lossy().into_owned();
+        let loaded = load_schematic_file(&input, &private_dir("widths-load"), &stem, &mut WxLog::default()).expect("the schematic loads");
+        if loaded.min_wire_width.is_none() && loaded.min_bus_width.is_none() {
+            continue;
+        }
+        let project = private_dir("widths").join("imported").join("project.kicad_pro");
+        let args = serde_json::json!({ "format": "altium", "input": input, "path": project, "create_folder": false });
+        crate::core::project::project_op("project.import", &args).expect("the project import works");
+        let written: serde_json::Value = serde_json::from_str(&fs::read_to_string(&project).expect("the project is written")).expect("the project is JSON");
+        let classes = written["net_settings"]["classes"].as_array().expect("the project has net classes");
+        let default = classes.iter().find(|class| class["name"] == "Default").expect("the project has the default class");
+        let mils = |width: Option<i32>| width.map(|width| (f64::from(width) / 254.0).round() as i64);
+        assert_eq!(default["wire_width"].as_i64(), mils(loaded.min_wire_width), "{stem}");
+        assert_eq!(default["bus_width"].as_i64(), mils(loaded.min_bus_width), "{stem}");
+        checked += 1;
+    }
+    println!("schematics with line widths: {checked}");
+    assert!(checked > 0);
+}

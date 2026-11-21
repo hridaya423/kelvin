@@ -187,6 +187,7 @@ impl State {
     }
 
     pub fn apply_sim_model_dialog(&mut self) {
+        self.sim_model_edit(json!({ "op": "evaluate_params" }));
         let dialog = panel(self);
         let call = Call { command: dialog.target.command().into(), args: dialog.target.args(&dialog.session) };
         let library = matches!(dialog.target, SimTarget::Library { .. });

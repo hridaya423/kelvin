@@ -155,6 +155,7 @@ fn param_input(d: &SimModelDialog, c: &Colors, index: usize, param: &Value) -> E
             .height(ROW_H)
             .on_edit(move |s: &mut State| &mut s.sim_model_dialog.as_mut().expect("open").params[index].edit)
             .on_change(move |s: &mut State, _| s.sim_model_param_edited(index))
+            .on_submit(|s: &mut State, _| s.sim_model_edit(json!({ "op": "evaluate_params" })))
             .build(&d.kit)
             .key(format!("sim-param-{name}"));
         return row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).w(200.0).shrink().child(input.grow(1.0).min_w(0.0));

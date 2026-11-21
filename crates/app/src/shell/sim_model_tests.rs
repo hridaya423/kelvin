@@ -51,6 +51,17 @@ fn the_simulation_model_editor_edits_a_parameter_and_ok_writes_it_into_the_symbo
 }
 
 #[test]
+fn the_simulation_model_editor_evaluates_an_expression_in_a_parameter_when_ok_is_pressed() {
+    let Some(mut s) = schematic() else { return };
+    crate::sim_model_dialog::scenes::open(&mut s);
+    s.sim_model_dialog.as_mut().unwrap().params[0].edit = rune::TextEdit::new("2200+500");
+    s.sim_model_param_edited(0);
+    s.sim_model_edit(json!({ "op": "set_stored_in_value", "on": false }));
+    s.apply_sim_model_dialog();
+    assert_eq!(symbol_field(&s, "R1", "Sim.Params").as_deref(), Some("r=2.7k"));
+}
+
+#[test]
 fn the_simulation_model_editor_picks_a_device_a_pin_assignment_and_a_library_model() {
     let Some(mut s) = schematic() else { return };
     crate::sim_model_dialog::scenes::transistor(&mut s);

@@ -1,7 +1,7 @@
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea, TextInput};
 
-use super::analysis::{Form, OPTION_FLAGS};
+use super::analysis::{Form, MARGIN_SIDES, OPTION_FLAGS};
 use super::sim;
 use super::view::pill;
 use crate::shell::State;
@@ -136,8 +136,7 @@ fn page(s: &State, c: &Colors) -> Vec<El> {
             flag(s, c, "tran.uic", "Use initial conditions"),
         ],
         "fft" => {
-            let needle = f.filter.text.to_lowercase();
-            let chips = row().gap(4.0).flex_wrap().children(f.signals.iter().filter(|signal| needle.is_empty() || signal.to_lowercase().contains(&needle) || f.selected.contains(*signal)).take(NET_ROWS).map(|signal| {
+            let chips = row().gap(4.0).flex_wrap().children(f.matching_signals().take(NET_ROWS).map(|signal| {
                 let pressed = signal.clone();
                 pill(c, &format!("an-fft-{signal}"), signal, f.selected.contains(signal), move |s: &mut State| s.simulator_analysis_signal(&pressed))
             }));
@@ -171,7 +170,9 @@ fn settings(s: &State, c: &Colors) -> Vec<El> {
     let labels = ["Add full path for .include library directives", "Save all voltages", "Save all currents", "Save all power dissipations", "Save all digital event data"];
     let options = row().gap(4.0).flex_wrap().children(OPTION_FLAGS.iter().zip(labels).map(|((key, _), label)| flag(s, c, key, label)));
     let plot = row().gap(4.0).flex_wrap().child(flag(s, c, "plot.grid", "Show grid")).child(flag(s, c, "plot.legend", "Show legend")).child(flag(s, c, "plot.dotted", "Dotted current/phase"));
-    let mut rows: Vec<El> = vec![text("Netlist options").font(ty::LABEL_STRONG).color(c.ink).into(), options, text("Plot setup").font(ty::LABEL_STRONG).color(c.ink).into(), plot];
+    let compat = line(c, "Compatibility mode", choices(s, c, "options.compat", &[("0", "User configuration"), ("1", "Spice"), ("2", "PSpice"), ("3", "LTSpice"), ("4", "PSpice and LTSpice"), ("5", "HSpice")]));
+    let margins = row().gap(8.0).items_center().flex_wrap().children(MARGIN_SIDES.iter().zip(["Top", "Right", "Bottom", "Left"]).flat_map(|(side, label)| [text(format!("{label}:")).font(ty::LABEL).color(c.ink_muted).into(), input(s, &format!("plot.margin_{side}"), label)]));
+    let mut rows: Vec<El> = vec![text("Netlist options").font(ty::LABEL_STRONG).color(c.ink).into(), options, compat, text("Plot setup").font(ty::LABEL_STRONG).color(c.ink).into(), plot, line(c, "Margins", margins)];
     for (slot, name) in &f.axes {
         let body = row().gap(8.0).items_center().child(flag(s, c, &format!("plot.lock{slot}"), &format!("Fixed {name} scale"))).child(text("Min").font(ty::LABEL).color(c.ink_muted)).child(input(s, &format!("plot.min{slot}"), "Minimum")).child(text("Max").font(ty::LABEL).color(c.ink_muted)).child(input(s, &format!("plot.max{slot}"), "Maximum"));
         rows.push(body);

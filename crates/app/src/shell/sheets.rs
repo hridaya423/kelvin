@@ -342,3 +342,33 @@ pub(super) fn alternate_pins(screen: &Screen, item: &SchItem) -> bool {
     let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
     lib.is_some_and(|lib| lib.items.iter().any(|lib_item| matches!(lib_item, LibItem::Pin(pin) if !pin.alternates.is_empty())))
 }
+
+pub(super) fn sim_exclusion_scene(s: &mut State, marked: bool) {
+    s.set_view(View::Schematic);
+    if !marked {
+        s.run(Action::SchMarkSimExclusions);
+    }
+    let Some(sheets) = s.sheets.as_ref() else { return };
+    let shown: HashSet<Kiid> = sheets.items.iter().map(|item| item.uuid).collect();
+    let mut groups: Vec<(&kelvin_engine::sch::common::LibId, Vec<Kiid>)> = Vec::new();
+    let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return };
+    for doc in design.documents().into_iter().filter(|doc| matches!(doc, DocId::Screen(_))) {
+        for item in &design.screen(doc).items {
+            let SchItem::Symbol(symbol) = item else { continue };
+            if !symbol.excluded_from_sim || !shown.contains(&symbol.uuid) {
+                continue;
+            }
+            match groups.iter_mut().find(|(lib_id, _)| **lib_id == symbol.lib_id) {
+                Some((_, ids)) => ids.push(symbol.uuid),
+                None => groups.push((&symbol.lib_id, vec![symbol.uuid])),
+            }
+        }
+    }
+    let Some(ids) = groups.into_iter().map(|(_, ids)| ids).reduce(|best, next| if next.len() > best.len() { next } else { best }) else { return };
+    s.set_selection(ids.into_iter().collect());
+    if let Some((lo, hi)) = s.selection_bounds() {
+        let margin = (hi.x - lo.x).max(hi.y - lo.y) / 4;
+        s.probe_to(V2::new(lo.x - margin, lo.y - margin), V2::new(hi.x + margin, hi.y + margin), false);
+    }
+    s.set_selection(HashSet::new());
+}

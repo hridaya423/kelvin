@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use super::form_export;
 use super::form_import::{self, ImportDraft};
 use super::form_table::{self, TableDraft};
-use super::form_report::{counts, report_panel, summary};
+use super::form_report::{Details, counts, report_panel, summary};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
 use super::super::{State, View};
@@ -82,11 +82,13 @@ pub struct Form {
     pub table: Option<Box<TableDraft>>,
     pub creating: Option<Box<Creating>>,
     pub messages: Vec<(String, String)>,
+    pub pool: Vec<String>,
     pub filter: usize,
     pub changed: Option<usize>,
     pub cursor: Option<usize>,
     pub rows: Vec<usize>,
     pub picker: Option<usize>,
+    pub details: Option<Box<Details>>,
 }
 
 pub struct Export {
@@ -352,11 +354,13 @@ impl Form {
             table: None,
             creating: None,
             messages: Vec::new(),
+            pool: Vec::new(),
             filter: 0,
             changed: None,
             cursor: None,
             rows: Vec::new(),
             picker: None,
+            details: None,
         }
     }
 
@@ -449,7 +453,7 @@ impl Form {
                         field.pick_empty = none;
                         field.by_label = true;
                         let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
-                        let labels: Vec<String> = board.into_iter().flat_map(|board| board.generators.iter()).map(|generator| format!("{}  \u{b7}  {}", generator.name, generator.pattern.last_net_name)).collect();
+                        let labels: Vec<String> = board.into_iter().flat_map(|board| board.generators.iter()).map(|generator| format!("{}  \u{b7}  {}", generator.name, kelvin_engine::font::strings::unescape_string(&generator.pattern.last_net_name))).collect();
                         field.picks = board
                             .into_iter()
                             .flat_map(|board| board.generators.iter())
@@ -474,7 +478,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None })
+        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None })
     }
 
     pub fn values(&self) -> Values {
@@ -757,8 +761,10 @@ pub fn record_messages(s: &mut State) {
         .filter(|message| !message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().is_empty())
         .map(|message| (message["severity"].as_str().unwrap_or("info").to_owned(), message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().to_owned()))
         .collect();
+    let details = Details::of(&s.last_output["details"]);
     if let Some(form) = s.palette.form.as_mut().filter(|form| form.dialog.is_some_and(|d| !d.report.is_empty())) {
         form.messages = messages;
+        form.details = details;
     }
 }
 
@@ -1068,6 +1074,14 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
     if dialog.report.is_empty() { fields } else { fields.shrink().min_h(0.0) }
 }
 
+fn matching_count(n: usize) -> String {
+    match n {
+        0 => "No net matches the pattern.".to_owned(),
+        1 => "1 matching net".to_owned(),
+        n => format!("{n} matching nets"),
+    }
+}
+
 fn footer(form: &Form, c: &Colors) -> El {
     let (words, color) = match &form.outcome {
         Outcome::Missing(names) if names.is_empty() => (String::new(), c.ink_muted),
@@ -1079,6 +1093,7 @@ fn footer(form: &Form, c: &Colors) -> El {
             },
             c.ink_muted,
         ),
+        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
         Outcome::Preview(_) if form.creating.is_some() => (creating_summary(form), c.ink),
@@ -1114,6 +1129,9 @@ fn footer(form: &Form, c: &Colors) -> El {
     });
     let primary = dialog.default.is_none();
     let run = super::hotkeys::button("dialog-apply", dialog.apply, primary, c).on_press(apply).opacity(if ready { 1.0 } else { 0.4 });
+    if dialog.apply.is_empty() {
+        return bar.children(others);
+    }
     bar.children(others).child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run))
 }
 
@@ -1133,6 +1151,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
     let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let fields = match form.dialog {
+        Some(_) if form.details.is_some() => col().key("arg-fields"),
         Some(dialog) => dialog_fields(s, form, dialog, room, c),
         None if reported => col().key("arg-fields"),
         None => {

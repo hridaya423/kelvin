@@ -75,12 +75,16 @@ impl Form {
             document: None,
             page: super::form::sheet_of(s).1,
             messages: Vec::new(),
+            pool: Vec::new(),
             filter: 0,
             changed: None,
             import: None,
             table: None,
             creating: None,
-            cursor: None, rows: Vec::new(), picker: None,
+            cursor: None,
+            rows: Vec::new(),
+            picker: None,
+            details: None,
             export: Some(Box::new(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None })),
         };
         for (name, value) in spec.initial {

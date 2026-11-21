@@ -26,6 +26,7 @@ mod pcb_property;
 mod pcb_select;
 mod pcb_select_point;
 mod pcb_corner;
+mod pcb_embedded;
 mod pcb_origin;
 mod pcb_snap;
 mod pcb_inspect;
@@ -41,6 +42,7 @@ mod pcb_swap;
 mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
+mod pcb_find;
 mod pcb_net_query;
 mod pcb_create;
 mod pcb_dimension;
@@ -92,6 +94,7 @@ pub mod sch_bus;
 pub mod sch_change_symbols;
 pub mod sch_clipboard;
 pub mod sch_connection;
+pub mod sch_netclass_assign;
 pub mod sch_copy_text;
 pub mod sch_create;
 pub mod sch_cvpcb;
@@ -149,6 +152,8 @@ mod pcb_array_tests;
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
 mod pcb_position_relative_tests;
+#[cfg(test)]
+mod pcb_find_tests;
 #[cfg(test)]
 mod pcb_reannotate_tests;
 #[cfg(test)]

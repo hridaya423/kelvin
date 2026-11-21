@@ -222,6 +222,15 @@ fn find_from(text: &[char], pattern: &[char], from: usize) -> Option<usize> {
     (from..=text.len() - pattern.len()).find(|&at| text[at..at + pattern.len()] == *pattern)
 }
 
+pub(super) fn text_matches(text: &str, find: &str, match_case: bool, mode: &str) -> bool {
+    let mode = match mode {
+        "whole_word" => Mode::WholeWord,
+        "wildcard" => Mode::Wildcard,
+        _ => Mode::Plain,
+    };
+    Search { find: find.to_string(), replace: String::new(), match_case, mode, all_fields: false, all_pins: false, replace_references: false }.matches(text)
+}
+
 pub(super) fn wildcard_matches(text: &[char], pattern: &[char]) -> bool {
     let (mut t, mut p) = (0, 0);
     let mut star: Option<(usize, usize)> = None;

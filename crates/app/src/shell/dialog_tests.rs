@@ -837,6 +837,34 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 }
 
 #[test]
+fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let zones = s.viewer3d.cfg.render_show_zones;
+    s.preferences_page(5);
+    s.preferences_toggle(5, 3);
+    s.preferences.as_mut().unwrap().edits[5][9] = rune::TextEdit::new("9");
+    s.preferences_edited(5, 9);
+    s.preferences_page(7);
+    s.preferences.as_mut().unwrap().edits[7][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(7, 8);
+    s.preferences.as_mut().unwrap().edits[7][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(7, 22);
+    s.preferences_page(6);
+    s.press_preference_swatch(6, 5);
+    assert!(s.ui.layer_picker.is_some());
+    s.apply_preference_color();
+    s.preferences_ok();
+    assert!(s.preferences.is_none());
+    let cfg = &s.viewer3d.cfg;
+    assert_eq!(cfg.render_show_zones, !zones);
+    assert_eq!(cfg.camera_moving_speed_multiplier, 5, "the redraw speed stops at its largest value");
+    assert!((cfg.render_raytrace_spread_shadows - 0.125).abs() < 1e-6);
+    assert_eq!(cfg.render_raytrace_light_elevation[0], -45);
+    assert_eq!(cfg.render_raytrace_light_elevation[1], 67, "a light that was not edited keeps its angle");
+}
+
+#[test]
 fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table() {
     use kelvin_engine::library::LibraryKind;
     use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
@@ -1562,6 +1590,47 @@ fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_t
 }
 
 #[test]
+fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_class() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::AssignNetclass);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No nets selected."));
+    let call = kelvin_engine::core::Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }) };
+    s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    let label = crate::dialogs::sch::assign_netclass::first_label_on_sheet(&s).expect("the sheet has a label");
+    s.selected = std::iter::once(label).collect();
+    s.run(Action::AssignNetclass);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a labeled net");
+    let text = |form: &form::Form, name: &str| match &form.fields.iter().find(|f| f.def.name == name).unwrap().input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => unreachable!(),
+    };
+    assert_eq!(text(form, "netclass"), "Power");
+    let proposed = text(form, "pattern");
+    assert!(!proposed.is_empty() && !form.pool.is_empty());
+    assert!(form.messages.iter().any(|(_, net)| *net == proposed), "the net of the selection matches its own pattern");
+
+    let set_pattern = |s: &mut State, pattern: &str| {
+        let form = s.palette.form.as_mut().unwrap();
+        form.fill("pattern", pattern);
+        let dialog = form.dialog.unwrap();
+        (dialog.changed)(form, "pattern");
+        form::check(s);
+    };
+    set_pattern(&mut s, "no_such_net_*");
+    assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    set_pattern(&mut s, "*");
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.messages.len(), form.pool.len());
+    set_pattern(&mut s, &proposed);
+    assert_eq!(args(&s), json!({ "patterns": [proposed.clone()], "netclass": "Power" }));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
+    assert!(patterns.iter().any(|entry| entry.pattern == proposed && entry.netclass == "Power"));
+}
+
+#[test]
 fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in_one_undo_step() {
     let Some(mut s) = board() else { return };
     let references = |s: &State| -> Vec<String> { s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).collect() };
@@ -1582,15 +1651,41 @@ fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in
 }
 
 #[test]
-fn the_footprint_associations_dialog_lists_the_library_and_the_symbol_of_the_selected_footprint() {
+fn the_footprint_associations_dialog_shows_the_library_link_and_the_schematic_link_of_the_selected_footprint() {
     let Some(mut s) = board() else { return };
     select_footprints(&mut s, &["U1"]);
     s.run(Action::FootprintAssociations);
     let form = s.palette.form.as_ref().expect("the dialog opens for a footprint");
     assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Footprint Associations"));
-    let messages: Vec<&str> = form.messages.iter().map(|(_, message)| message.as_str()).collect();
-    assert!(messages.iter().any(|message| message.starts_with("Library: ")), "{messages:?}");
-    assert!(messages.iter().any(|message| message.starts_with("Footprint: ")), "{messages:?}");
-    assert!(messages.iter().any(|message| message.starts_with("Symbol:")), "{messages:?}");
+    assert!(form.details.is_some(), "the dialog shows a labelled view, not a list of messages");
+    let details = &s.last_output["details"];
+    assert_eq!(details["title"].as_str().map(|title| title.starts_with("U1 ")), Some(true), "{details}");
+    let groups = details["groups"].as_array().unwrap();
+    let label_of = |group: usize, index: usize| groups[group]["rows"][index]["label"].as_str().unwrap_or_default().to_owned();
+    assert_eq!((groups[0]["name"].as_str(), label_of(0, 0), label_of(0, 1)), (Some("Library link"), "Library".to_owned(), "Footprint".to_owned()));
+    assert!(!groups[0]["rows"][0]["note"].as_str().unwrap_or_default().is_empty() || !groups[0]["rows"][1]["note"].as_str().unwrap_or_default().is_empty(), "a description of the library or of the footprint shows");
+    let schematic = groups[1]["rows"].as_array().unwrap();
+    assert_eq!(groups[1]["name"].as_str(), Some("Schematic link"));
+    let symbol = schematic.last().expect("a symbol row");
+    assert_eq!((symbol["label"].as_str(), symbol["value"].as_str()), (Some("Symbol"), Some("U1")), "{schematic:?}");
+    assert!(schematic.iter().all(|row| row["value"].as_str().is_some_and(|value| value.len() != 36)), "no row shows a uuid: {schematic:?}");
     assert!(!s.engine.as_ref().unwrap().can_undo(), "the dialog changes nothing");
+}
+
+#[test]
+fn the_footprint_checker_dialog_lists_the_markers_of_the_open_footprint_and_changes_nothing() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::FootprintChecker);
+    assert!(s.palette.form.is_none(), "the footprint editor is not open");
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
+    s.engine_call(kelvin_engine::core::Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+    s.run(Action::FootprintChecker);
+    let form = s.palette.form.as_ref().expect("the dialog opens for the open footprint");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Footprint Checker"));
+    assert!(form.messages.iter().any(|(severity, message)| severity == "error" && message.contains(" mm")), "{:?}", form.messages);
+    let revision = s.engine.as_ref().unwrap().revision();
+    form::apply(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "the checker changes nothing");
 }

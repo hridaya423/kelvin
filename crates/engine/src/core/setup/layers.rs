@@ -80,7 +80,7 @@ pub const LAYERS: CommandDef = CommandDef {
 
 const BAD_CHARS: &str = "*?\\/:\"<>|%";
 
-fn has_items_on_layer(board: &Board, layer: PcbLayerId) -> bool {
+pub(super) fn has_items_on_layer(board: &Board, layer: PcbLayerId) -> bool {
     let (count, front, back) = (board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back);
     let track_on = |track: &BoardTrack| match track {
         BoardTrack::Via(via) if via.via_type == ViaType::Through => false,

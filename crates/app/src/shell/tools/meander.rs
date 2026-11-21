@@ -353,6 +353,13 @@ fn candidate(s: &mut State, mode: Mode) -> Option<(Kiid, V2, V2)> {
     None
 }
 
+pub fn place_patterns(s: &mut State, count: usize) {
+    for _ in 0..count {
+        let Some((track, at, to)) = candidate(s) else { return };
+        s.engine_call(place_call(Mode::Single, track, at, to));
+    }
+}
+
 pub fn scene(s: &mut State, state: &str) {
     s.ui.view = super::super::View::Board;
     let (mode, state) = match state.split_once('-') {

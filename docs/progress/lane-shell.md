@@ -6,6 +6,21 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 44 verdict
+
+- Merged `dev` 8d38a97c (one conflict in `DIALOGS`; both sides kept, 30 entries with the Footprint Checker). `State` order closed (27,840 bytes, limit 28,864).
+- `footprint-associations` sent back and redone as a labelled view. The command gives `details` (title with reference and value; group Library link with library and footprint and the description of each; group Schematic link with the sheets by name and path and the symbol by reference and library id; a missing link says so). The report panel has a details mode (`form_report.rs`, `Form.details`, boxed); a dialog with an empty `apply` has no apply button (here a Close button). No severity tabs, no Refresh, no uuid. Snapshot `D:/kelvin/snaps/r44/fa-view2.png`. Parity row set to done.
+- `generators`: the scene places two tuning patterns itself (`tools::place_tuning_patterns`, two `board.place_tuning_pattern` calls on the longest free tracks) and opens the dialog with the list open and no text in the field, so both generators show. The empty state is the scene `generators-empty`. The label of a generator now shows the net name unescaped (`/VPP/MCLR`, was `/VPP{slash}MCLR`). Snapshots `D:/kelvin/snaps/r44/generators.png`, `generators-empty.png`.
+- Also on this branch: the Footprint Checker (the State tag held it back until now) and the engine command `board.find` (the hit list of the PCB Find dialog; its dialog is the next slice).
+- Gates: `cargo te` 1,738 passed; `cargo test -p kelvin-app` 235 passed; `cargo xtask comments` 0 forbidden.
+
+### 2026-11-21 round 43, room in State
+
+- Merged `dev` b78dff9c (three conflicts: `DIALOGS` now has 29 entries with Table Properties and Footprint Associations; the `Form` constructor and `form_export.rs` keep `table`, `creating`, the boxed `Export` and `rows`/`picker`). `text_field` runs `open_picker(s, index)` before `changed(s, name)`: `open_picker` only sets `Form.picker` to the field index, and `changed` reads the field text, so the order is safe.
+- `State` was 32,400 bytes after the merge. Field sizes (scratch test, not committed): `Ui` 8,528, `Option<Engine>` 4,800, `Vcs` 4,568, `Tools` 1,952, `Manager` 1,544, drawing sheet editor 1,480, `Option<Form>` 368. I boxed `Vcs` (`State.vcs: Box<Vcs>`): `State` is 27,840 bytes. The limit of `shell::stack_tests` is 28,864 (size plus 1,024).
+- Gates: `cargo te` 1,733 passed; `cargo test -p kelvin-app` 232 passed; `cargo ti` passed; `cargo xtask comments` 0 forbidden.
+- Not in tag `cd3f3257`: the Footprint Checker dialog (engine command `footprint.checker`, dialog `footprint_checker.rs`, scene `footprint-checker`, snapshot `D:/kelvin/snaps/r43/footprint-checker.png`) sits on top of it and joins the next tag. Parity row set to partial. Gates for it: `cargo te` 1,733 passed, app 233 tests.
+
 ### 2026-11-21 08:10, round 42 faults
 
 - Merged `dev` `711bce76` (conflicts in `DIALOGS`, the form constructors, `text_field` and the menu count: both sides kept, `(159, 126, 83, 67)`).

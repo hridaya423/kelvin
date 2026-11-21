@@ -84,7 +84,7 @@ impl Headless3d {
     }
 
     pub fn draw_frame(&mut self, adapter: &BoardAdapter, camera: &TrackBall) {
-        let frame = redraw(adapter, &self.lists, &mut self.state, camera, None);
+        let frame = redraw(adapter, &self.lists, &mut self.state, camera, None, &[]);
         self.renderer.prepare(&self.device, &self.queue, &frame);
         let target_view = self.target.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("model3d") });

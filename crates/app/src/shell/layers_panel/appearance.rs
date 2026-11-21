@@ -32,6 +32,9 @@ pub struct Appearance {
     pub flipped: bool,
     pub zone_display: ZoneDisplayMode,
     pub ratsnest_mode: super::super::ratsnest::Mode,
+    pub presets_open: bool,
+    pub mru: Vec<String>,
+    pub switcher: Option<super::presets::Switcher>,
 }
 
 impl Default for Appearance {
@@ -47,6 +50,9 @@ impl Default for Appearance {
             flipped: false,
             zone_display: ZoneDisplayMode::default(),
             ratsnest_mode: super::super::ratsnest::Mode::default(),
+            presets_open: false,
+            mru: Vec::new(),
+            switcher: None,
         }
     }
 }

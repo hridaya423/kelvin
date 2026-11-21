@@ -89,6 +89,7 @@ mod sch_edit_text_tests;
 #[cfg(test)]
 mod layer_switch_tests;
 #[cfg(test)]
+mod layer_presets_tests;
 mod net_highlight_tests;
 mod net_inspector_tests;
 #[cfg(test)]
@@ -1058,6 +1059,7 @@ impl State {
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleNetNavigator => net_navigator::toggle(self),
             Action::ToggleNetInspector => net_inspector::toggle(self),
+            Action::LayerPresetSwitcher => layers_panel::presets::open_switcher(self),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
             Action::SchHighlightNets => tools::start_highlight_nets(self),
             Action::SchClearHighlight => sch_highlight::clear(self),
@@ -1990,6 +1992,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
+    ("layer-presets", |s| layers_panel::presets::scene(s, false)),
+    ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
     ("net-inspector-classes", |s| net_inspector::scene(s, true)),
     ("footprint-3d-models", |s| {

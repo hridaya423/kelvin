@@ -61,8 +61,9 @@ Decision: no dialog. `Properties` (E) shows the inspector on the selection (done
 | Update Symbol from Library | Button "Update from library" below the list: runs `symbol.update` on the selected symbol with the update defaults. One undo step, no confirmation | done |
 | Change Symbol | Button "Change symbol…": opens the palette form of `symbol.update` with the selected symbol as `ids`, the first field `new_lib_id` | done |
 | Pin table: Number, Base Name, Alternate Assignment, Electrical Type, Graphic Style | Inspector, group "Pins": one row for each pin of the symbol, sorted by `PIN_NUMBERS::Compare` (ported in `engine/src/sch/pin_numbers.rs`); the value is the alternate assignment for a pin whose library pin has alternates, else the base name; type and style are in the row's help. Left out for a symbol with several body styles, as KiCad disables the page | read-only; the alternate choice waits for the engine (below) |
-| Edit Symbol, Edit Library Symbol | Open. The app has no symbol editor view yet | open |
-| Simulation Model | Open. The `Sim.*` fields show as field rows; the model dialog (library, parameters, pin assignment) is a flow of its own and needs lane schematic's `sim` model API | open |
+| Edit Library Symbol | Button "Edit library symbol..." below the list: `edit_library_symbol` opens the library symbol in the symbol editor view | done (lane views 2026-11-21) |
+| Edit Symbol (the schematic copy of the library symbol, `SYMBOL_PROPS_EDIT_SCHEMATIC_SYMBOL`) | Open. The symbol editor opens library symbols only; the copy in the schematic needs a load and a save-back that the schematic lane owns | open |
+| Simulation Model | Button "Simulation model..." (`sim_model_dialog/`, `sim.model_editor` and `sim.set_model`) | done (sim lane) |
 | Embedded Files page | Open: the app has no embedded files panel | open |
 | Template field names not yet on the symbol | Open with the field rows | open |
 

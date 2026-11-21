@@ -57,6 +57,7 @@ pub struct PropertyGroup {
 pub enum ItemAction {
     UpdateFromLibrary,
     Change,
+    EditLibrarySymbol,
     SimulationModel,
     ZoneProperties,
     FootprintProperties,
@@ -71,6 +72,7 @@ impl ItemAction {
         match self {
             ItemAction::UpdateFromLibrary => "Update from library",
             ItemAction::Change => "Change symbol\u{2026}",
+            ItemAction::EditLibrarySymbol => "Edit library symbol\u{2026}",
             ItemAction::SimulationModel => "Simulation model\u{2026}",
             ItemAction::ZoneProperties => "Zone properties\u{2026}",
             ItemAction::RuleAreaProperties => "Rule area properties\u{2026}",
@@ -85,6 +87,7 @@ impl ItemAction {
         match self {
             ItemAction::UpdateFromLibrary => format!("Update {reference} from its library symbol, as Update Symbol from Library does."),
             ItemAction::Change => format!("Change {reference} to another library symbol, as Change Symbol does."),
+            ItemAction::EditLibrarySymbol => format!("Open the library symbol of {reference} in the symbol editor, as Edit Library Symbol does."),
             ItemAction::SimulationModel => format!("Edit the simulation model of {reference}: its device, type, parameters and pin assignments, or a model of a library file."),
             ItemAction::ZoneProperties => format!("Edit the layers, outline, corners, fill and connection of {reference} in one form."),
             ItemAction::RuleAreaProperties => format!("Edit the layers, keepouts, placement and outline of {reference} in one form."),

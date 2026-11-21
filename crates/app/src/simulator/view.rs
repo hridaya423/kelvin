@@ -620,7 +620,7 @@ fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
         Some(run) if !run.traces.is_empty() => {
             let look = simulator.shown_look();
             let axis = plot::x_axis_of(run, look);
-            let width = w;
+            let (width, margins) = (w, look.margins);
             plot(c, run, look, &simulator.cursors, w, h).key("sim-plot").cursor(Cursor::Crosshair).on_wheel(move |s: &mut State, e: WheelEvent, tx: &mut Tx| {
                 s.simulator_plot_wheel(&e, w, h);
                 tx.live_only();
@@ -629,7 +629,7 @@ fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
                 if d.phase == Phase::Up && d.cancelled() {
                     return;
                 }
-                s.simulator_cursor_set(axis.at_pixel(width, d.x));
+                s.simulator_cursor_set(axis.at_pixel(margins, width, d.x));
             })
         }
         Some(run) if run.traces.is_empty() && !run.points.is_empty() => col()

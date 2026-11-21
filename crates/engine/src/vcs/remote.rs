@@ -1,6 +1,7 @@
 // Port of the remote functions of KiCad 10.0.8 common/git/libgit_backend.cpp (`Clone`, `Push`, `PerformFetch`,
 // `PerformPull` with its merge, fast-forward, and rebase paths, `ResetToUpstream`, `RebaseOntoUpstream`,
-// `SetupRemote`) and of `KIGIT::IsPrivateKeyEncrypted` of common/git/kicad_git_common.cpp.
+// `SetupRemote`), of `KIGIT::IsPrivateKeyEncrypted` of common/git/kicad_git_common.cpp, and of `get_repo_name` of
+// common/dialogs/git/dialog_git_repository.cpp.
 //
 // KiCad runs libgit2 with its own credential callbacks. Here the `git` program runs, and the credential helper of
 // the system answers: an SSH agent, the SSH configuration, or `credential.helper`. A command never prompts.
@@ -216,6 +217,22 @@ fn network(git: &Git, args: &[&str], limit: Duration) -> Result<String, VcsError
         env.extend(variables.iter().map(|(name, value)| (name.as_str(), value.as_str())));
     }
     git.run_with(&full, &env, b"", Some(limit))
+}
+
+pub fn repository_name(address: &str) -> String {
+    static WEB_SUFFIX: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(/-)?/(tree|blob|commits?|raw|releases|tags|branches|pulls|pull|issues|merge_requests|wiki|actions)/.*$").expect("a valid pattern"));
+    let mut address = WEB_SUFFIX.replace_all(address, "").into_owned();
+    while address.ends_with('/') {
+        address.pop();
+    }
+    if let Some(stripped) = address.strip_suffix(".git") {
+        address.truncate(stripped.len());
+    }
+    match address.rfind('/') {
+        Some(last_slash) => address[last_slash + 1..].to_string(),
+        None => address,
+    }
 }
 
 pub fn clone_repository(url: &str, path: &Path, limit: Duration) -> Result<(), String> {

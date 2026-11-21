@@ -1,8 +1,10 @@
+use std::path::Path;
+
 use rune::TextEdit;
 use serde_json::Value;
 
 use super::pages::{File, PAGES, Row};
-use crate::shell::State;
+use crate::shell::{State, open};
 
 const COMMON: usize = 0;
 
@@ -165,4 +167,23 @@ fn a_changed_value_marks_the_common_file_and_ok_closes_the_dialog() {
     assert!(s.preferences.as_ref().unwrap().touched[File::Common as usize]);
     s.preferences_ok();
     assert!(s.preferences.is_none(), "OK closes the dialog");
+}
+
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+#[test]
+fn the_dimming_factor_of_the_common_settings_sets_how_much_the_other_layers_fade() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    let factor = |s: &State| s.pcb.as_ref().unwrap().hi_contrast_factor();
+    assert!((factor(&s) - 0.2).abs() < 1e-6, "the stock 80 % leaves 0.2 of the colour, as 1 - hicontrast_dimming_factor");
+    s.open_preferences();
+    s.preferences_page(COMMON);
+    typed(&mut s, "High-contrast mode dimming factor", "65");
+    s.preferences_ok();
+    assert!((factor(&s) - 0.35).abs() < 1e-9, "65 % leaves 0.35 of the colour: {}", factor(&s));
 }

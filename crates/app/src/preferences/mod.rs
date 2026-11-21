@@ -362,6 +362,10 @@ impl State {
         if preferences.touched[File::Gerbview as usize] {
             self.apply_gerbview_display(&preferences.gerbview.values);
         }
+        if preferences.touched[File::Common as usize] {
+            self.ui.common = Box::new(preferences.common.values.clone());
+            self.show_appearance();
+        }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = Box::new(preferences.eeschema.values.clone());
         }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use kelvin_engine::sim::simulator::ngspice::{CANCELLED, CancelFlag};
 use kelvin_engine::sim::simulator::queries::{RunRequest, run_request, simulation_input};
 use rune::Tx;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{DEFAULT_TRACES, Run, sim};
 use crate::shell::State;
@@ -21,6 +21,11 @@ type Outcome = Result<(Value, Vec<String>), String>;
 pub struct Running {
     result: Receiver<Outcome>,
     cancel: Arc<AtomicBool>,
+}
+
+pub fn project_compatibility(engine: Option<&kelvin_engine::core::Engine>) -> i64 {
+    let project = engine.and_then(|engine| simulation_input(engine).ok()).and_then(|loaded| loaded.project);
+    project.and_then(|project| project.get("schematic.ngspice.model_mode").and_then(Value::as_i64)).unwrap_or(4)
 }
 
 fn default_signals(reply: &Value) -> Vec<String> {
@@ -62,7 +67,12 @@ impl State {
         let Some(simulator) = self.simulator.as_ref().filter(|simulator| simulator.missing.is_none()) else { return };
         let Some(engine) = self.engine.as_ref() else { return };
         let loaded = match simulation_input(engine) {
-            Ok(loaded) => loaded,
+            Ok(mut loaded) => {
+                if let Some(project) = loaded.project.as_mut() {
+                    project.set("schematic.ngspice.model_mode", json!(simulator.compat));
+                }
+                loaded
+            }
             Err(error) => {
                 let message = error.to_string();
                 let simulator = sim(self);

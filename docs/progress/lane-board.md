@@ -94,6 +94,12 @@ Written 2026-11-21 for the order of 11:16 (item 4). I do not close these rows my
 
 ## Reports
 
+Report, 2026-11-21 18:00 (order of 17:47, item 4: the teardrop outlines of `issue21482`), tagged `ok/board` after the gates below; `dev` `b7984f0d` is merged.
+
+- Answer: KiCad 10.0.8 gives the outline of the engine. I ran the DRC job with `--refill-zones --save-board` through the wrapper on a scratch copy (it calls `ZONE_FILLER_TOOL::FillAllZones`, which runs `TEARDROP_MANAGER::UpdateTeardrops` with a full update); the user-files check passed. The stored KiCad 9 file and the board that KiCad 10 saved both hold 3,953 teardrop zones and differ in 3,950 of them. The engine's no-op update rebuilds 8 zones; all 8 are in KiCad 10's output, none of the stored 8 is. The engine's rebuild on KiCad 10's own board changes nothing. The engine needs no change: the strict check of `sync-compare` compares against outlines that KiCad 9 wrote.
+- Ledger: new row `Teardrop rebuild of BOARD_COMMIT::Push on a KiCad 9 board` (size S, `done`) in `02-actions-pcb.md`, with the method, the numbers and the two options for lane schematic (compare against what KiCad 10 writes, or leave KiCad 9 boards with teardrops out of the strict set). No xtask check holds the result: one board, by hand. The scratch test that I used is deleted; the comparison scripts stay in my scratch folder.
+- Gates: `cargo xtask parity 2026-11-21` validates the ledger. No source code changed in this slice.
+
 Report, 2026-11-21 16:20 (round 73 results: `InlineDrag` not confirmed), tagged `ok/board` after the gates below on the merge of `dev` `c980ea23`'s predecessor `0b748b3f`.
 
 - `InlineDrag`: the note named a test that does not exist, `a_footprint_does_not_drag_at_a_free_angle`. I read KiCad 10.0.8 again: `ROUTER_TOOL::InlineDrag` passes the drag mode of the event to `StartDragging` (`router_tool.cpp` line 2542); `ROUTER::StartDragging` makes a `COMPONENT_DRAGGER` for a set of footprints (`pns_router.cpp` lines 174 to 191), and that dragger does not read the free-angle mode. So KiCad drags a footprint at a free angle, the code does too (the refusal of the engine copy is gone from `dev`), and the real test `a_footprint_drags_at_a_free_angle_as_it_does_in_any_other_mode` states it. The ledger note and this file now name that test and the KiCad lines. The row keeps READY FOR CONFIRMATION (rule 14, size L).

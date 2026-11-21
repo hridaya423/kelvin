@@ -49,7 +49,7 @@ pub fn open(s: &mut State, at: [f32; 2]) {
     }
     rows.push(item("Show Only Back Layers", LayerPick::Back));
     rows.push(item("Show Only Back Assembly Layers", LayerPick::BackAssembly));
-    s.palette.menu = Some(Menu { at, rows, open: None, clear: None });
+    s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None });
 }
 
 fn preset(pick: LayerPick) -> Lset {

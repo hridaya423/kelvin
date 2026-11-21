@@ -12,7 +12,7 @@ use crate::geom::V2L;
 use crate::kiid::Kiid;
 use crate::sch::LibSymbol;
 use crate::drawing_sheet::{PageInfo, PageSizeType};
-use crate::sch::autoplace_fields::{AutoplaceAlgo, ScreenItemBox, autoplace_fields};
+use crate::sch::autoplace_fields::{AutoplaceAlgo, AutoplaceOptions, ScreenItemBox, autoplace_fields};
 use crate::sch::bounding_box::{self as bbox, DrawingSettings};
 use crate::sch::common::unescape_string;
 use crate::sch::connectivity::design::Design as TextResolver;
@@ -71,7 +71,11 @@ pub(super) const ITEM_AUTOPLACE_FIELDS: CommandDef = CommandDef {
     name: "item.autoplace_fields",
     title: "Autoplace fields",
     description: "Places the fields of symbols, sheets, and labels again, as KiCad's Autoplace Fields command (key O)                   does. A symbol's fields go to the side of its body that collides with no item of the sheet and stays                   inside the drawing sheet's border, else to the side with the fewest pins, and fit between horizontal                   wires; a sheet's name goes above it and its file name below; a label's fields go along it. A sheet                   pin stands for its sheet. Other items are ignored. The fields stay autoplaced after later edits.",
-    args: &[ArgDef::new("ids", ArgKind::Ids, "The symbols, sheets, labels, and sheet pins, all on one sheet.").required()],
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The symbols, sheets, labels, and sheet pins, all on one sheet.").required(),
+        ArgDef::new("allow_rejustify", ArgKind::Bool, "Let the placement change the justification of a symbol's fields: the editing option Allow field autoplace to change justification.").default("true"),
+        ArgDef::new("align_to_grid", ArgKind::Bool, "Put the fields of a symbol on the 50 mil grid: the editing option Always align autoplaced fields to the 50 mil grid.").default("true"),
+    ],
     kicad_actions: &["eeschema.InteractiveEdit.autoplaceFields"],
     run: item_autoplace_fields,
 };
@@ -437,12 +441,12 @@ fn autoplace_symbol(work: &mut Work, id: Kiid) {
     if !symbol.fields_autoplaced {
         return;
     }
-    autoplace(work, &mut symbol, AutoplaceAlgo::Auto);
+    autoplace(work, &mut symbol, AutoplaceAlgo::Auto, AutoplaceOptions::default());
     work.put(SchItem::Symbol(symbol));
 }
 
 pub(super) fn autoplace_placed_symbol(design: &Design, doc: DocId, symbol: &mut Symbol) {
-    autoplace(&Work::new(design, doc), symbol, AutoplaceAlgo::Auto);
+    autoplace(&Work::new(design, doc), symbol, AutoplaceAlgo::Auto, AutoplaceOptions::default());
 }
 
 pub(super) fn autoplace_placed_label(design: &Design, doc: DocId, label: &mut Label) {
@@ -491,7 +495,7 @@ fn possible_colliders(work: &Work, symbol: &Symbol) -> Vec<ScreenItemBox> {
         .collect()
 }
 
-fn autoplace(work: &Work, symbol: &mut Symbol, algo: AutoplaceAlgo) {
+fn autoplace(work: &Work, symbol: &mut Symbol, algo: AutoplaceAlgo, options: AutoplaceOptions) {
     let shown: Vec<(Field, String)> = symbol.fields.iter().map(|field| (field.clone(), work.symbol_field(symbol, field))).collect();
     let lookup = |field: &Field| {
         shown.iter().find(|(known, _)| known.id == field.id && known.name == field.name).map_or_else(String::new, |(_, text)| text.clone())
@@ -503,11 +507,12 @@ fn autoplace(work: &Work, symbol: &mut Symbol, algo: AutoplaceAlgo) {
         AutoplaceAlgo::Manual => (possible_colliders(work, symbol), drawable_area(work)),
         AutoplaceAlgo::Auto => (Vec::new(), Box2I::default()),
     };
-    autoplace_fields(symbol, lib, unit, is_power, algo, &lookup, &screen, area, work.settings());
+    autoplace_fields(symbol, lib, unit, is_power, algo, &lookup, &screen, area, work.settings(), options);
 }
 
 fn item_autoplace_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, targets) = selection(commit, args.ids("ids"))?;
+    let options = AutoplaceOptions { allow_rejustify: args.opt_bool("allow_rejustify").unwrap_or(true), align_to_grid: args.opt_bool("align_to_grid").unwrap_or(true) };
     let mut work = Work::new(commit.design(), doc);
     for target in targets {
         let id = match target {
@@ -516,7 +521,7 @@ fn item_autoplace_fields(commit: &mut Commit, args: &Args) -> Result<(), Command
         };
         match work.get(id) {
             Some(SchItem::Symbol(mut symbol)) => {
-                autoplace(&work, &mut symbol, AutoplaceAlgo::Manual);
+                autoplace(&work, &mut symbol, AutoplaceAlgo::Manual, options);
                 work.put(SchItem::Symbol(symbol));
             }
             Some(SchItem::Sheet(mut sheet)) => {

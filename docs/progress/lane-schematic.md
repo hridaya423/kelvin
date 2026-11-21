@@ -729,3 +729,18 @@ Answered at 07:14, and done:
 - `xtask/src/sync.rs`: a teardrop zone that the update adds counts as rebuilt only with an equal zone that the update removed (equal but for the identifier, the priority and an old `$teardrop_...$` name; KiCad 10 `createTeardrop` sets no name and `setTeardropPriorities` hands out the priorities again). `cargo xtask sync-compare`: 11 unchanged, 28 changed only where parity does not check, 1 changed where it checks (`issue21482`, a KiCad 9 file: the outline of its 11 teardrop zones differs from the rebuild, first point 253556333 against 253544093 nm), 0 failed. Row `Netlist reader for the board` marked again with that line.
 - Gates at this commit (after the merge of `dev` at 16:00): `cargo xtask comments` 0; `cargo xtask kicad-cli-check` 0 places; `cargo te` 2,146 passed; `cargo ti` 100 passed; `cargo to` 549 passed; all 0 failed.
 - Next: Design block panel remainder (preview of the block in the panel, double click to place), then Text variables remainder (3 [M]).
+
+## 2026-11-21 17:50 Design block panel
+
+- Panel preview (the schematic of the chosen block, canvas `PREVIEW` as the Place chooser) and double click to place. Test `the_panel_previews_the_selected_block_and_a_double_click_places_it`; `cargo xtask design-blocks` equal 59, different 0, failed 0; scene `sheet-design-blocks` judged. Row marked (rule 14, size L). `cargo test -p kelvin-app design_blocks` 3 passed. The preview canvas is shared with the Place chooser: the chooser replaces the panel preview until the next selection.
+
+## 2026-11-21 18:10 Simulation Analysis remainder
+
+- Four items of the row closed: plot margins (`Look.margins`), compatibility mode (`Simulator.compat`, written to `schematic.ngspice.model_mode` before each run; the log shows `Compatibility modes selected: hs a`), plot setup for each tab (`Tab.look`; workbook keeps grid, dotted, legend, margins, fixed scales), FFT signal filter (`CombinedMatcher::for_signal`, `EDA_COMBINED_MATCHER` with `CTX_SIGNAL`). Four new app tests and one engine test; `cargo test -p kelvin-app --bin kelvin-app simulator` 42 passed.
+- Relay 17:47: round 75 GREEN, dev `b7984f0d`; `issue21482` becomes a ledger row of lane board (size S): name that row in the Netlist reader row when it exists. A panel held as `Option` in `State` goes in a `Box` (the analysis form already does).
+- Next: merge `dev`, gates, tag; then Text variables remainder (3 [M]).
+
+## 2026-11-21 18:40 Gates and tag after the merge of dev (b7984f0d)
+
+- `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo te` 2,205 passed (a first run showed one failure of `sch::symbol_clipboard_export_tests::svg_export_contains_circle` that passes alone and in the second full run: not reproduced, no change of mine touches it); `cargo ti` all ok; `cargo to` 506 + 47 + 18 + 7 + 6 + 4 + 1 + 1 passed, 0 failed.
+- Tag `ok/schematic` at the merge commit of this entry.

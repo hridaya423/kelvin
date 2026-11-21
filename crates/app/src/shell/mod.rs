@@ -2763,6 +2763,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("remote-symbols-empty", crate::remote_symbols::scenes::empty),
     ("remote-symbols-invalid", crate::remote_symbols::scenes::invalid),
     ("remote-symbols-failed", crate::remote_symbols::scenes::failed),
+    ("remote-symbols-signing-in", crate::remote_symbols::scenes::signing_in),
     ("footprint-assignment", crate::footprint_assignment::scenes::open),
     ("footprint-assignment-loading", crate::footprint_assignment::scenes::loading),
     ("footprint-assignment-equ", crate::footprint_assignment::scenes::equ),

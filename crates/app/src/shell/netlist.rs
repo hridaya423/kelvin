@@ -35,6 +35,7 @@ const JOB: JobSpec = JobSpec {
     preview,
     suffix: |_| None,
     asks_before_replacing: None,
+    extras: None,
 };
 
 const SPEC: ExportSpec = ExportSpec {

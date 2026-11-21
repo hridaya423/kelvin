@@ -2,8 +2,8 @@
 
 use serde_json::Value;
 use crate::settings_struct;
-use super::params::{Param, lambda_json};
-use super::app_settings::AppSettingsBase;
+use super::params::{Param, Prefixed, lambda_json};
+use super::app_settings::{AppSettingsBase, WindowSettings};
 use super::app_settings::{migrate_fix_lib_tree_column_width, migrate_lib_tree_width};
 use super::json_settings::{erase, JsonSettings, SettingsLoc};
 use crate::project::json;
@@ -12,6 +12,8 @@ use crate::settings::params::ParamValue;
 settings_struct! {
     pub struct PcbnewSettings {
         group base: AppSettingsBase = AppSettingsBase::new("pcbnew"),
+        group footprint_viewer_window: Prefixed<WindowSettings> = Prefixed::new("footprint_viewer", WindowSettings::new("pcbnew", 0, 0)),
+        group footprint_wizard_window: Prefixed<WindowSettings> = Prefixed::new("footprint_wizard", WindowSettings::new("pcbnew", 0, 0)),
         param aui_show_layer_manager: bool = Param::new("aui.show_layer_manager", true),
         param aui_right_panel_width: i32 = Param::new("aui.right_panel_width", -1),
         param aui_net_inspector_width: i32 = Param::new("aui.net_inspector_width", -1),

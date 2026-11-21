@@ -45,6 +45,7 @@ pub struct Field {
     pub picks_shown: usize,
     pub source: Option<Pick>,
     pub by_label: bool,
+    pub movable: bool,
 }
 
 pub struct Pick {
@@ -150,6 +151,13 @@ pub struct JobSpec {
     pub preview: fn(&Engine, &Value) -> Vec<String>,
     pub suffix: fn(&Value) -> Option<&'static str>,
     pub asks_before_replacing: Option<&'static str>,
+    pub extras: Option<&'static Extras>,
+}
+
+pub struct Extras {
+    pub remember: fn(&Engine, &Value, &Path) -> Call,
+    pub movable: &'static [&'static str],
+    pub below: fn(&State, &Colors) -> Option<(El, f32)>,
 }
 
 pub fn no_preview(_: &Engine, _: &Value) -> Vec<String> {
@@ -180,7 +188,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -608,6 +616,26 @@ impl Form {
         if let Some(Input::Toggle(state)) = self.fields.iter_mut().find(|f| f.def.name == name).map(|f| &mut f.input) {
             *state = Some(on);
         }
+    }
+
+    pub fn set_ticks(&mut self, name: &str, picks: Vec<Pick>, ticked: Vec<bool>) {
+        if let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) {
+            field.set_many(picks, ticked);
+        }
+    }
+
+    pub fn ticks(&self, name: &str) -> Vec<(&str, bool)> {
+        let Some(field) = self.fields.iter().find(|f| f.def.name == name) else { return Vec::new() };
+        let Input::Many(ticked) = &field.input else { return Vec::new() };
+        field.picks.iter().zip(ticked).map(|(pick, on)| (pick.value.as_str(), *on)).collect()
+    }
+
+    pub fn tick(&mut self, name: &str, value: &str, on: bool) -> bool {
+        let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) else { return false };
+        let Input::Many(ticked) = &mut field.input else { return false };
+        let Some(at) = field.picks.iter().position(|pick| pick.value == value) else { return false };
+        ticked[at] = on;
+        true
     }
 
     pub fn tick_all(&mut self, name: &str, on: bool) {
@@ -1154,7 +1182,7 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         Input::Text(edit) => text_field(field, index, edit, form.units, c).w(DIALOG_INPUT_W),
         Input::Choice(chosen) => choice_field(field, index, *chosen, inline.map(|(at, input)| (at, inline_input(form, input, c))), c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
-        Input::Many(ticked) => super::form_many::many_field(field, index, ticked, c),
+        Input::Many(ticked) => col().grow(1.0).min_w(0.0).child(super::form_many::many_field(field, index, ticked, c)),
     };
     let first_line = (matches!(field.input, Input::Choice(_)) || field.has_picker()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
     let mut label = row().w(DIALOG_LABEL_W).items_center().gap(6.0);
@@ -1282,13 +1310,15 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .child(caps(c, &["Esc".into()]));
     let about = (form.dialog.is_none() && !form.export.as_ref().is_some_and(|export| export.log.is_some())).then(|| el().w_full().px(12.0).pb(8.0).child(text(form.description).font(ty::LABEL).color(c.ink_muted).w_full().max_lines(3)));
     let reported = form.export.as_ref().is_some_and(|export| export.log.is_some());
+    let below = form.export.as_ref().and_then(|export| export.spec.job).and_then(|job| job.extras).and_then(|extras| (extras.below)(s, c));
+    let below_h = below.as_ref().map_or(0.0, |(_, height)| *height);
     let fields = match form.dialog {
         Some(dialog) if dialog.controls.is_empty() && form.table.is_none() => col().key("arg-fields"),
         Some(dialog) => dialog_fields(s, form, dialog, room, c),
         None if reported => col().key("arg-fields"),
         None => {
             let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name))).map(|i| field_view(form, i, c)));
-            fields.max_h(room - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
+            fields.max_h(room - below_h - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
         }
     };
     let empty = (form.fields.is_empty() && form.export.is_none() && form.dialog.is_none_or(|d| d.report.is_empty())).then(|| el().px(12.0).py(10.0).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
@@ -1298,6 +1328,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .children(about)
         .child(el().h(0.5).fill(c.rule))
         .child(fields)
+        .children(below.map(|(line, _)| row().px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(line)))
         .children(report_panel(form, room, c))
         .children(empty)
         .child(footer(form, c))

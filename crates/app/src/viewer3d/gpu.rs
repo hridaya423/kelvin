@@ -8,6 +8,7 @@ use rune::compose::{DeviceKey, Frame};
 use rune::render::EffectSite;
 
 use super::MARK;
+use super::preview::PREVIEW_MARK;
 use crate::shell::State;
 
 struct Gpu {
@@ -19,10 +20,38 @@ struct Gpu {
 #[derive(Default)]
 pub struct Viewer3dGpu {
     gpu: Option<Gpu>,
+    preview: Option<Gpu>,
 }
 
 impl Viewer3dGpu {
     pub fn render(&mut self, f: &mut Frame<'_, State>) {
+        self.render_view(f);
+        self.render_preview(f);
+    }
+
+    fn render_preview(&mut self, f: &mut Frame<'_, State>) {
+        let Some(rect) = slot_rect(&f.rt.instances, PREVIEW_MARK) else { return };
+        let key = f.device_key();
+        let (device, queue) = (f.device, f.queue);
+        let scale = f.rt.env.scale;
+        let preview = &mut f.rt.state.viewer3d.preview;
+        let Some(built) = &preview.built else { return };
+        if self.preview.as_ref().is_none_or(|gpu| gpu.key != key) {
+            self.preview = Some(Gpu { key, canvas: Canvas3d::new(device), generation: 0 });
+        }
+        let gpu = self.preview.as_mut().expect("made above");
+        if gpu.generation != preview.generation {
+            gpu.canvas.reset_scene();
+            gpu.generation = preview.generation;
+        }
+        let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
+        preview.scale = scale;
+        preview.camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
+        preview.gizmo.set_viewport(0, 0, size.0 as i32, size.1 as i32);
+        gpu.canvas.render(device, queue, f.encoder, &built.adapter, &built.lists, &preview.camera, &preview.gizmo, &[], size, preview.moving);
+    }
+
+    fn render_view(&mut self, f: &mut Frame<'_, State>) {
         let Some(rect) = slot_rect(&f.rt.instances, MARK) else { return };
         let key = f.device_key();
         let (device, queue) = (f.device, f.queue);
@@ -53,10 +82,12 @@ impl Viewer3dGpu {
     }
 
     pub fn composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, site: &EffectSite<'_>) -> bool {
-        if site.mark != MARK {
-            return false;
-        }
-        let Some(gpu) = self.gpu.as_mut() else { return true };
+        let gpu = match site.mark {
+            MARK => self.gpu.as_mut(),
+            PREVIEW_MARK => self.preview.as_mut(),
+            _ => return false,
+        };
+        let Some(gpu) = gpu else { return true };
         let r = site.instance.rect;
         let rect = [r[0].round() - site.origin[0], r[1].round() - site.origin[1], r[2].round().max(1.0), r[3].round().max(1.0)];
         gpu.canvas.composite(device, queue, pass, CompositeTarget { format: site.format, linear: !site.srgb_blend, size: site.size }, rect);

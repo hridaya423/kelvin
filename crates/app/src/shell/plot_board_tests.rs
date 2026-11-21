@@ -1,0 +1,135 @@
+use std::path::{Path, PathBuf};
+
+use super::palette::form::{self, Input};
+use super::palette::form_many;
+use super::{State, View, open, plot_board};
+
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+const ALL_LAYERS: &str = "layers_to_include_on_all_layers";
+
+fn board_copy(tag: &str) -> Option<(PathBuf, State)> {
+    let source = Path::new(PIC).parent()?;
+    if !source.is_dir() {
+        return None;
+    }
+    let directory = std::env::temp_dir().join(format!("kelvin-plot-board-test-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    Some((directory, s))
+}
+
+fn list_at(s: &State) -> usize {
+    s.palette.form.as_ref().unwrap().fields.iter().position(|field| field.def.name == ALL_LAYERS).expect("the plot on all layers list")
+}
+
+fn order(s: &State) -> Vec<String> {
+    s.palette.form.as_ref().unwrap().fields[list_at(s)].picks.iter().map(|pick| pick.value.clone()).collect()
+}
+
+fn tick(s: &mut State, layer: &str, on: bool) {
+    let at = list_at(s);
+    let field = &mut s.palette.form.as_mut().unwrap().fields[at];
+    let pick = field.picks.iter().position(|pick| pick.value == layer).expect("the layer is in the list");
+    if let Input::Many(ticked) = &mut field.input {
+        ticked[pick] = on;
+    }
+}
+
+#[test]
+fn the_plot_on_all_layers_list_starts_in_stackup_order_and_the_arrows_and_the_stackup_button_move_layers() {
+    let Some((directory, mut s)) = board_copy("order") else { return };
+    s.plot_board();
+    let at = list_at(&s);
+    let stackup = order(&s);
+    assert_eq!(stackup.first().map(String::as_str), Some("B.Cu"), "KiCad lists the enabled layers in plotting stackup order: {stackup:?}");
+    assert!(s.palette.form.as_ref().unwrap().fields[at].movable);
+    form_many::shift(&mut s, at, ALL_LAYERS, 0, true);
+    assert_eq!(order(&s), stackup, "the first row cannot move up");
+    tick(&mut s, "B.Cu", true);
+    form_many::shift(&mut s, at, ALL_LAYERS, 0, false);
+    let moved = order(&s);
+    assert_eq!((moved[0].as_str(), moved[1].as_str()), (stackup[1].as_str(), "B.Cu"));
+    let ticked = match &s.palette.form.as_ref().unwrap().fields[at].input {
+        Input::Many(ticked) => ticked.clone(),
+        _ => panic!("the list holds ticks"),
+    };
+    assert_eq!(ticked.iter().position(|on| *on), Some(1), "the tick moves with its layer");
+    assert_eq!(s.palette.form.as_ref().unwrap().values()[ALL_LAYERS], serde_json::json!(["B.Cu"]));
+    form::close(&mut s);
+    s.plot_board();
+    assert_eq!(order(&s), moved, "the order of the last plot dialog of the session returns");
+    let at = list_at(&s);
+    form_many::stackup_order(&mut s, at, ALL_LAYERS);
+    assert_eq!(order(&s), stackup, "Stackup order restores the plotting order");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn plotting_writes_the_plot_settings_into_the_board_and_undo_takes_them_back() {
+    let Some((directory, mut s)) = board_copy("remember") else { return };
+    let out = directory.join("fab-out");
+    s.plot_board();
+    let form = s.palette.form.as_mut().unwrap();
+    form.export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
+    form.toggle("use_x2_format", false);
+    form.toggle("plot_pad_numbers", true);
+    form.choose("drill_shape", "full");
+    tick(&mut s, "Edge.Cuts", true);
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "the plot ran and closed the form");
+    let plot = &s.engine.as_ref().unwrap().design().pcb().plot_params;
+    assert!(!plot.use_gerber_x2_format && plot.plot_pad_numbers, "the options of the form are in the board");
+    assert_eq!(plot.output_directory, "fab-out", "an output directory below the board file is written relative to it");
+    assert!(plot.plot_on_all_layers.contains(kelvin_engine::pcb::layer::EDGE_CUTS) && plot.plot_on_all_layers_sequence == [kelvin_engine::pcb::layer::EDGE_CUTS]);
+    s.engine.as_mut().unwrap().undo().unwrap();
+    let plot = &s.engine.as_ref().unwrap().design().pcb().plot_params;
+    assert!(plot.use_gerber_x2_format && plot.output_directory.is_empty() && plot.plot_on_all_layers_sequence.is_empty(), "undo restores the plot settings");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn run_drc_in_the_plot_form_reports_the_known_violations_and_exclusions() {
+    let Some((directory, mut s)) = board_copy("drc") else { return };
+    s.plot_board();
+    assert_eq!(plot_board::drc_summary(&s), None, "no result of a run: no line");
+    s.run_drc();
+    assert!(s.checks.running.is_some(), "the button starts the design rules check");
+    s.wait_for_check();
+    let markers = &s.checks.drc.as_ref().expect("the run finished").markers;
+    let (known, exclusions) = (markers.errors + markers.warnings, markers.exclusions);
+    assert_eq!(plot_board::drc_summary(&s), (known > 0 || exclusions > 0).then(|| format!("({known} known DRC violations; {exclusions} exclusions)")));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_solder_mask_alert_shows_for_gerber_when_the_mask_expansion_or_minimum_width_is_not_zero() {
+    let Some((directory, mut s)) = board_copy("alert") else { return };
+    s.plot_board();
+    assert!(!plot_board::mask_alert_shown(&s), "the board has no mask expansion and no minimum width");
+    let call = kelvin_engine::core::Call { command: "mask_paste.set".into(), args: serde_json::json!({ "solder_mask_min_width": 100_000 }) };
+    s.engine_apply(call).unwrap();
+    assert!(plot_board::mask_alert_shown(&s));
+    s.palette.form.as_mut().unwrap().choose("format", "svg");
+    assert!(!plot_board::mask_alert_shown(&s), "only the Gerber format shows the alert");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn generate_drill_files_writes_the_plot_settings_first_and_opens_the_drill_form_in_the_same_directory() {
+    let Some((directory, mut s)) = board_copy("drill") else { return };
+    s.plot_board();
+    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(directory.join("gen").to_string_lossy().as_ref());
+    plot_board::generate_drill_files(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().plot_params.output_directory, "gen", "the drill files follow the plot directory");
+    let form = s.palette.form.as_ref().expect("the drill form opens");
+    assert_ne!(form.name, "pcb.plot");
+    assert_eq!(form.export.as_ref().unwrap().path.text, directory.join("gen").to_string_lossy());
+    let _ = std::fs::remove_dir_all(&directory);
+}

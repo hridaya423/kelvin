@@ -462,7 +462,7 @@ impl State {
         true
     }
 
-    pub(super) fn wait_for_check(&mut self) {
+    pub(in crate::shell) fn wait_for_check(&mut self) {
         if let Some(Ok(result)) = self.checks.running.as_ref().map(|running| running.result.recv()) {
             self.finish_check(result);
         }

@@ -4,14 +4,17 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use crate::settings_struct;
 use super::color4d::Color4d;
-use super::params::{Param, ParamEnum, Point, Size, lambda_json};
-use super::app_settings::AppSettingsBase;
+use super::params::{Lambda, Param, ParamEnum, Point, Prefixed, Size};
+use super::app_settings::{AppSettingsBase, WindowSettings};
+use crate::project::json;
 use super::app_settings::{migrate_fix_lib_tree_column_width, migrate_lib_tree_width};
 use super::json_settings::{JsonSettings, SettingsLoc};
 
 settings_struct! {
     pub struct EeschemaSettings {
         group base: AppSettingsBase = AppSettingsBase::new("eeschema"),
+        group simulator_window: Prefixed<WindowSettings> = Prefixed::new("simulator.window", WindowSettings::new("eeschema", 500, 400)),
+        group lib_view_window: Prefixed<WindowSettings> = Prefixed::new("lib_view.window", WindowSettings::new("eeschema", 500, 400)),
         param appearance_footprint_preview: bool = Param::new("appearance.footprint_preview", true),
         param appearance_print_sheet_reference: bool = Param::new("appearance.print_sheet_reference", true),
         param appearance_default_font: String = Param::new("appearance.default_font", "KiCad Font".to_string()),
@@ -105,8 +108,8 @@ settings_struct! {
         param annotation_options: i32 = Param::new("annotation.options", 0).limits(0, 2),
         param annotation_messages_filter: i32 = Param::new("annotation.messages_filter", -1),
         param bom_selected_plugin: String = Param::new("bom.selected_plugin", "".to_string()),
-        param bom_plugins: Value = lambda_json("bom.plugins", serde_json::json!([{"name": "bom_csv_grouped_extra", "path": "bom_csv_grouped_extra.py"}, {"name": "bom_csv_grouped_by_value", "path": "bom_csv_grouped_by_value.py"}, {"name": "bom_csv_grouped_by_value_with_fp", "path": "bom_csv_grouped_by_value_with_fp.py"}])),
-        param netlist_plugins: Value = lambda_json("netlist.plugins", Value::Null),
+        param bom_plugins: Value = Lambda::new("bom.plugins", default_bom_plugins(), Value::clone, bom_plugins_from_json),
+        param netlist_plugins: Value = Lambda::new("netlist.plugins", Value::Array(Vec::new()), Value::clone, netlist_plugins_from_json),
         param page_settings_export_paper: bool = Param::new("page_settings.export_paper", false),
         param page_settings_export_revision: bool = Param::new("page_settings.export_revision", false),
         param page_settings_export_date: bool = Param::new("page_settings.export_date", false),
@@ -166,6 +169,156 @@ pub fn new_eeschema_settings() -> JsonSettings<EeschemaSettings> {
     settings
 }
 
-fn migrate_bom_settings(_internals: &mut Value) -> bool {
+fn default_bom_plugins() -> Value {
+    plugins_from_json(&[
+        serde_json::json!({"name": "bom_csv_grouped_extra", "path": "bom_csv_grouped_extra.py"}),
+        serde_json::json!({"name": "bom_csv_grouped_by_value", "path": "bom_csv_grouped_by_value.py"}),
+        serde_json::json!({"name": "bom_csv_grouped_by_value_with_fp", "path": "bom_csv_grouped_by_value_with_fp.py"}),
+    ])
+}
+
+fn plugins_from_json(list: &[Value]) -> Value {
+    Value::Array(
+        list.iter()
+            .filter_map(|entry| {
+                let object = entry.as_object()?;
+                let (name, path) = (object.get("name")?, object.get("path")?);
+                let command = object.get("command").cloned().unwrap_or_else(|| Value::from(""));
+                Some(serde_json::json!({"name": name, "path": path, "command": command}))
+            })
+            .collect(),
+    )
+}
+
+fn bom_plugins_from_json(value: &Value) -> Value {
+    match value.as_array() {
+        Some(list) if list.is_empty() => default_bom_plugins(),
+        Some(list) => plugins_from_json(list),
+        None => default_bom_plugins(),
+    }
+}
+
+fn netlist_plugins_from_json(value: &Value) -> Value {
+    match value.as_array() {
+        Some(list) => plugins_from_json(list),
+        None => Value::Array(Vec::new()),
+    }
+}
+
+enum Token {
+    Left,
+    Right,
+    Word(String),
+    Quoted(String),
+}
+
+fn tokenize(text: &str) -> Vec<Token> {
+    let mut tokens = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c == '(' || c == ')' {
+            chars.next();
+            tokens.push(if c == '(' { Token::Left } else { Token::Right });
+        } else if c == '"' {
+            chars.next();
+            let mut quoted = String::new();
+            while let Some(c) = chars.next() {
+                match c {
+                    '"' => break,
+                    '\\' => {
+                        if let Some(escaped) = chars.next() {
+                            quoted.push(match escaped {
+                                'n' => '\n',
+                                'r' => '\r',
+                                't' => '\t',
+                                other => other,
+                            });
+                        }
+                    }
+                    _ => quoted.push(c),
+                }
+            }
+            tokens.push(Token::Quoted(quoted));
+        } else if c.is_whitespace() {
+            chars.next();
+        } else {
+            let mut word = String::new();
+            while let Some(&c) = chars.peek() {
+                if c.is_whitespace() || c == '(' || c == ')' {
+                    break;
+                }
+                word.push(c);
+                chars.next();
+            }
+            tokens.push(Token::Word(word));
+        }
+    }
+    tokens
+}
+
+fn need_symbol_or_number(tokens: &mut impl Iterator<Item = Token>) -> Option<String> {
+    match tokens.next()? {
+        Token::Word(text) | Token::Quoted(text) => Some(text),
+        Token::Left | Token::Right => None,
+    }
+}
+
+fn need_right(tokens: &mut impl Iterator<Item = Token>) -> Option<()> {
+    matches!(tokens.next()?, Token::Right).then_some(())
+}
+
+fn parse_generator(tokens: &mut impl Iterator<Item = Token>) -> Option<Value> {
+    let path = need_symbol_or_number(tokens)?;
+    let (mut name, mut command) = (String::new(), String::new());
+    loop {
+        match tokens.next() {
+            None | Some(Token::Right) => break,
+            Some(Token::Left) => {}
+            Some(Token::Word(keyword)) if keyword == "cmd" => {
+                command = need_symbol_or_number(tokens)?;
+                need_right(tokens)?;
+            }
+            Some(Token::Word(keyword)) if keyword == "opts" => {
+                let option = need_symbol_or_number(tokens)?;
+                if let Some(nickname) = option.strip_prefix("nickname=") {
+                    name = nickname.to_string();
+                }
+                need_right(tokens)?;
+            }
+            Some(_) => return None,
+        }
+    }
+    Some(serde_json::json!({"name": name, "path": path, "command": command}))
+}
+
+fn parse_bom_plugins(text: &str) -> Option<Vec<Value>> {
+    let mut tokens = tokenize(text).into_iter();
+    let mut plugins = default_bom_plugins().as_array().cloned().unwrap_or_default();
+    loop {
+        let mut token = match tokens.next() {
+            None | Some(Token::Right) => break,
+            Some(token) => token,
+        };
+        if matches!(token, Token::Left) {
+            match tokens.next() {
+                Some(next) => token = next,
+                None => break,
+            }
+        }
+        if matches!(&token, Token::Word(keyword) if keyword == "plugin") {
+            plugins.push(parse_generator(&mut tokens)?);
+        }
+    }
+    Some(plugins)
+}
+
+fn migrate_bom_settings(internals: &mut Value) -> bool {
+    let Some(text) = json::at(internals, "bom.plugins").and_then(Value::as_str).map(str::to_string) else {
+        return false;
+    };
+    let Some(plugins) = parse_bom_plugins(&text) else {
+        return false;
+    };
+    json::set(internals, "bom.plugins", Value::Array(plugins));
     true
 }

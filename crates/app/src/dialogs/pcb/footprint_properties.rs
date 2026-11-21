@@ -2,16 +2,16 @@
 
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::pcb::footprint::{FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE, Footprint, StackupMode};
-use kelvin_engine::pcb::layer::Lset;
+use kelvin_engine::pcb::layer::{CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, Lset};
 use serde_json::{Value, json};
 
 use super::LENGTH;
 use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
-use crate::shell::palette::form::Form;
+use crate::shell::LayerId;
+use crate::shell::palette::form::{Form, Pick};
 
 const GROUPS: &str = "Groups of pad numbers, a group in each part between semicolons: 1, 2; 3, 4.";
-const LAYER_NAMES: &str = "Layer names separated by commas, such as User.1, User.2.";
 const COPPER_COUNTS: [&str; 16] = ["2", "4", "6", "8", "10", "12", "14", "16", "18", "20", "22", "24", "26", "28", "30", "32"];
 const OVERRIDE: &str = "Empty: the value of the netclass or the board.";
 
@@ -27,8 +27,8 @@ static CONTROLS: [Control; 23] = [
     Control::new(ArgDef::new("dnp", ArgKind::Bool, "").default("false"), "Do not populate", "Fabrication Attributes"),
     Control::new(ArgDef::new("custom_stackup", ArgKind::Bool, "").default("false"), "Use custom stackup", "Custom Layers"),
     Control::new(ArgDef::new("copper_layers", ArgKind::Text, "").values(&COPPER_COUNTS).default("\"2\""), "Copper layers", "Custom Layers").choices(&COPPER_COUNTS),
-    Control::new(ArgDef::new("user_layers", ArgKind::Text, ""), "User layers", "Custom Layers").help(LAYER_NAMES),
-    Control::new(ArgDef::new("private_layers", ArgKind::Text, ""), "Private layers", "Private Layers").help(LAYER_NAMES),
+    Control::new(ArgDef::new("user_layers", ArgKind::Text, ""), "User layers", "Custom Layers"),
+    Control::new(ArgDef::new("private_layers", ArgKind::Text, ""), "Private layers", "Private Layers"),
     Control::new(ArgDef::new("clearance", ArgKind::Integer, LENGTH), "Pad clearance", "Clearances").help(OVERRIDE),
     Control::new(ArgDef::new("solder_mask_margin", ArgKind::Integer, LENGTH), "Solder mask expansion", "Clearances").help(OVERRIDE),
     Control::new(ArgDef::new("solder_paste_margin", ArgKind::Integer, LENGTH), "Solder paste clearance", "Clearances").help(OVERRIDE),
@@ -77,10 +77,6 @@ fn groups_of(text: &Value) -> Value {
     json!(text.split(';').map(str::trim).filter(|group| !group.is_empty()).collect::<Vec<_>>())
 }
 
-fn layer_names(text: &Value) -> Vec<&str> {
-    text.as_str().unwrap_or_default().split(',').map(str::trim).filter(|name| !name.is_empty()).collect()
-}
-
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
     args.insert("document".into(), json!(form.document));
@@ -94,10 +90,11 @@ fn args(values: &Values, form: &Form) -> Values {
             args.insert(name.into(), value.clone());
         }
     }
-    args.insert("private_layers".into(), json!(layer_names(&text("private_layers"))));
+    let ticked = |name: &str| values.get(name).cloned().unwrap_or_else(|| json!([]));
+    args.insert("private_layers".into(), ticked("private_layers"));
     let custom = if values.get("custom_stackup") == Some(&Value::Bool(true)) {
         let copper = text("copper_layers").as_str().and_then(|count| count.parse::<i64>().ok()).unwrap_or(2);
-        json!({ "copper_layers": copper, "user_layers": layer_names(&text("user_layers")) })
+        json!({ "copper_layers": copper, "user_layers": ticked("user_layers") })
     } else {
         Value::Null
     };
@@ -118,14 +115,20 @@ fn args(values: &Values, form: &Form) -> Values {
 fn load(s: &State, form: &mut Form) {
     let Some(footprint) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()) else { return };
     form.document = s.footprint_editor.open.clone();
-    fill(form, footprint);
+    fill(s, form, footprint);
 }
 
-fn layer_list(layers: Lset) -> String {
-    layers.ui_order().iter().map(|layer| layer.name()).collect::<Vec<_>>().join(", ")
+fn layer_checks(s: &State, form: &mut Form, name: &str, allowed: Lset, chosen: Lset) {
+    let layers = allowed.ui_order();
+    let picks = layers.iter().map(|layer| Pick { value: layer.name(), label: layer.name(), color: Some(s.layer_color(LayerId(layer.0 as u8))) }).collect();
+    form.set_ticks(name, picks, layers.iter().map(|layer| chosen.contains(*layer)).collect());
 }
 
-fn fill(form: &mut Form, footprint: &Footprint) {
+fn private_layer_choices() -> Lset {
+    Lset::of(&[DWGS_USER, CMTS_USER, ECO1_USER, ECO2_USER]).or(Lset::user_defined_layers())
+}
+
+fn fill(s: &State, form: &mut Form, footprint: &Footprint) {
     form.fill("name", &footprint.fpid.item);
     form.fill("description", &footprint.lib_description);
     form.fill("keywords", &footprint.keywords);
@@ -152,9 +155,9 @@ fn fill(form: &mut Form, footprint: &Footprint) {
     form.toggle("custom_stackup", custom);
     if custom {
         form.choose("copper_layers", &footprint.stackup_layers.and(Lset::all_cu()).count().to_string());
-        form.fill("user_layers", &layer_list(footprint.stackup_layers.and(Lset::user_defined_layers())));
     }
-    form.fill("private_layers", &layer_list(footprint.private_layers));
+    layer_checks(s, form, "user_layers", Lset::user_defined_layers(), footprint.stackup_layers);
+    layer_checks(s, form, "private_layers", private_layer_choices(), footprint.private_layers);
     form.toggle("allow_solder_mask_bridges", footprint.allow_solder_mask_bridges);
     form.toggle("allow_missing_courtyard", footprint.allow_missing_courtyard);
     form.choose("zone_connection", ["inherited", "none", "thermal", "full"][usize::try_from(footprint.zone_connection + 1).unwrap_or(0).min(3)]);

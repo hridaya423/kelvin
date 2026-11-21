@@ -43,6 +43,7 @@ const IPC_JOB: JobSpec = JobSpec {
     preview: no_preview,
     suffix: |_| None,
     asks_before_replacing: None,
+    extras: None,
 };
 
 const IPC: ExportSpec = ExportSpec {
@@ -92,6 +93,7 @@ const ODB_JOB: JobSpec = JobSpec {
     preview: no_preview,
     suffix: |_| None,
     asks_before_replacing: None,
+    extras: None,
 };
 
 const ODB: ExportSpec = ExportSpec {

@@ -1403,6 +1403,79 @@ fn migrate_libraries_asks_then_writes_the_current_format_and_replaces_the_row() 
 }
 
 #[test]
+fn the_options_editor_lists_the_choices_of_the_format_and_ok_writes_the_row_options() {
+    use crate::library_tables::options::option_edit;
+    use crate::library_tables::{OPTIONS, edit_of};
+    use kelvin_engine::library::LibraryKind;
+    let mut s = State::blank();
+    s.open_library_tables(LibraryKind::Footprint);
+    s.library_tables_select(0);
+    edit_of(&mut s, 0, OPTIONS).clone_from(&rune::TextEdit::new("debug_level=2"));
+    s.library_tables_edit_options();
+    let options = s.library_tables.as_ref().unwrap().options.as_ref().expect("the editor is open");
+    let names: Vec<&str> = options.choices.iter().map(|choice| choice.0).collect();
+    assert_eq!(names, ["debug_level", "enable_transaction_logging", "password", "python_footprint_plugin", "read_filter_regex", "username"]);
+    assert_eq!(options.rows.iter().map(|cells| (cells[0].text.as_str(), cells[1].text.as_str())).collect::<Vec<_>>(), [("debug_level", "2")], "the grid holds the options of the row");
+    s.options_choose(4);
+    s.options_append();
+    assert_eq!(s.library_tables.as_ref().unwrap().options.as_ref().unwrap().rows.len(), 2, "the chosen option takes a new row");
+    option_edit(&mut s, 1, 1).clone_from(&rune::TextEdit::new(" ^R_ "));
+    s.options_add_row();
+    s.options_ok();
+    assert!(s.library_tables.as_ref().unwrap().options.is_none());
+    let written = s.library_tables.as_ref().unwrap().side().unwrap().entries[0].cells[OPTIONS].text.clone();
+    assert_eq!(written, "debug_level=2|read_filter_regex=^R_", "the options are sorted, trimmed and a row without a name is dropped");
+    s.library_tables_edit_options();
+    s.options_select(0);
+    s.options_delete();
+    s.options_cancel();
+    assert_eq!(s.library_tables.as_ref().unwrap().side().unwrap().entries[0].cells[OPTIONS].text, written, "Cancel keeps the options");
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_select(0);
+    s.library_tables_edit_options();
+    assert!(s.library_tables.as_ref().unwrap().options.as_ref().unwrap().choices.is_empty(), "a KiCad symbol library has no option choices");
+}
+
+#[test]
+fn a_nested_table_row_opens_as_a_tab_and_ok_writes_the_nested_table() {
+    use crate::library_tables::{FORMAT, NICKNAME, URI, edit_of};
+    use kelvin_engine::library::LibraryKind;
+    use kelvin_engine::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
+    let Some((directory, mut s)) = project_copy("library-nested") else { return };
+    let inner = LibraryTableRow { nickname: "inner".into(), library_type: "KiCad".into(), uri: "${KIPRJMOD}/inner.kicad_sym".into(), ..LibraryTableRow::default() };
+    let table = LibraryTable { table_type: LibraryTableType::Symbol, version: Some(7), rows: vec![inner] };
+    std::fs::write(directory.join("nested-sym-table"), table.write()).unwrap();
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    s.library_tables_add();
+    let row = s.library_tables.as_ref().unwrap().selected.unwrap();
+    for (column, text) in [(NICKNAME, "nest"), (URI, "${KIPRJMOD}/nested-sym-table"), (FORMAT, "Table")] {
+        edit_of(&mut s, row, column).clone_from(&rune::TextEdit::new(text));
+    }
+    s.library_tables_select(row);
+    s.library_tables_edit_options();
+    assert!(s.library_tables.as_ref().unwrap().options.is_none(), "a nested table has no options");
+    s.library_tables_open_table();
+    let tables = s.library_tables.as_ref().unwrap();
+    assert_eq!((tables.tab, tables.sides.len(), tables.nested.clone()), (2, 3, vec!["nest".to_owned()]));
+    assert_eq!(tables.side().unwrap().entries.len(), 1, "the tab lists the rows of the nested table");
+    s.library_tables_tab(1);
+    s.library_tables_select(row);
+    s.library_tables_open_table();
+    assert_eq!(s.library_tables.as_ref().unwrap().sides.len(), 3, "the same table opens one tab");
+    s.library_tables_add();
+    let added = s.library_tables.as_ref().unwrap().selected.unwrap();
+    for (column, text) in [(NICKNAME, "second"), (URI, "${KIPRJMOD}/second.kicad_sym")] {
+        edit_of(&mut s, added, column).clone_from(&rune::TextEdit::new(text));
+    }
+    s.library_tables_ok();
+    assert!(s.library_tables.is_none());
+    let written = LibraryTable::read(&directory.join("nested-sym-table"), LibraryTableType::Symbol).expect("OK writes the nested table");
+    assert_eq!(written.rows.iter().map(|row| row.nickname.as_str()).collect::<Vec<_>>(), ["inner", "second"]);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_board_footprint_dialog_loads_the_footprint_and_ok_sets_the_values_in_one_step() {
     use super::model::ItemAction;
     let Some(mut s) = board() else { return };

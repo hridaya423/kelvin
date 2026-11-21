@@ -23,7 +23,7 @@ const SELECT_W: f32 = 36.0;
 const FLAG_W: f32 = 56.0;
 const COLUMNS: [(usize, &str, f32); 4] = [(NICKNAME, "Nickname", 190.0), (FORMAT, "Library Format", 130.0), (OPTIONS, "Options", 150.0), (DESCRIPTION, "Description", 230.0)];
 
-fn tab(p: &LibraryTables, c: &Colors, index: usize, title: &'static str) -> El {
+fn tab(p: &LibraryTables, c: &Colors, index: usize, title: &str) -> El {
     let on = index == p.tab;
     row().key(format!("library-tab-{index}"))
         .h(32.0)
@@ -51,6 +51,7 @@ fn toolbar(p: &LibraryTables, c: &Colors) -> El {
     let has_table = p.side().is_some();
     let row_ok = p.selected.is_some_and(|row| row < rows);
     let movable = row_ok && p.filter.text.trim().is_empty();
+    let is_table = row_ok && p.selected.and_then(|row| p.side()?.entries.get(row)).is_some_and(|entry| entry.cells[FORMAT].text.trim() == kelvin_engine::library::TABLE_ROW_TYPE);
     row().h(TABS_H)
         .px(16.0)
         .gap(8.0)
@@ -58,12 +59,15 @@ fn toolbar(p: &LibraryTables, c: &Colors) -> El {
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
         .child(tab(p, c, 0, "Global Libraries"))
         .child(tab(p, c, 1, "Project Specific Libraries"))
+        .children(p.nested.iter().enumerate().map(|(at, title)| tab(p, c, at + 2, title)))
         .child(spacer())
         .child(TextInput::new(&p.filter).width(Some(220.0)).label("Filter libraries").placeholder("Filter libraries").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("library-filter"))
         .child(Button::new("Add Existing").variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!has_table).on_press_tx(add_existing).build(&p.kit).key("library-add-existing"))
         .child(tool(p, "library-add", "Add Row", has_table, |s| s.library_tables_add()))
         .child(tool(p, "library-up", "Move Up", movable && p.selected != Some(0), |s| s.library_tables_move(true)))
         .child(tool(p, "library-down", "Move Down", movable && p.selected.is_some_and(|row| row + 1 < rows), |s| s.library_tables_move(false)))
+        .child(tool(p, "library-open-table", "Open Table", is_table, |s| s.library_tables_open_table()))
+        .child(tool(p, "library-options", "Edit Options", row_ok && !is_table, |s| s.library_tables_edit_options()))
         .child(tool(p, "library-remove", "Remove", row_ok, |s| s.library_tables_remove()))
 }
 
@@ -229,4 +233,5 @@ pub fn view(s: &State, p: &LibraryTables, window: [f32; 2]) -> El {
         })
         .center()
         .child(sheet)
+        .children(super::options::view(p, c, window))
 }

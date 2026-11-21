@@ -6,7 +6,7 @@ mod polygon;
 mod tests;
 mod utils;
 
-pub use edit::{teardrop_anchors, update_teardrops_after_edit, DirtyCopper, TeardropEdit, ZoneAnchors};
+pub use edit::{teardrop_anchors, track_links, update_teardrops_after_edit, DirtyCopper, TeardropEdit, ZoneAnchors};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

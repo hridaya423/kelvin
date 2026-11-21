@@ -49,3 +49,14 @@ fn a_blank_net_or_expansion_clears_what_the_items_share_and_a_preset_sets_the_pr
     });
     assert_eq!(via.map(kelvin_engine::pcb::via_protection::preset_of), Some("vii"));
 }
+
+#[test]
+fn the_properties_key_opens_the_dialog_of_a_track_or_via_selection() {
+    use super::keymap::Action;
+    let Some(mut s) = board() else { return };
+    scene(&mut s, 1, 1);
+    s.palette.form = None;
+    s.ui.palette_open = false;
+    s.run(Action::Properties);
+    assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog.map(|dialog| dialog.title)), Some("Track & Via Properties"));
+}

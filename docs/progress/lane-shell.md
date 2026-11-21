@@ -13,6 +13,12 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 Properties key opens the item dialog
+
+- The `e` key and the Edit Properties menu entry open the properties dialog of the selection (pad, footprint, zone, rule area, table, track, via). Other items keep the inspector. `ItemAction::is_properties_dialog` decides; Simulation model, Change and Update from library are not properties dialogs.
+- Gates: `cargo test -p kelvin-app` 335 tests (the first run failed one symbol test because Simulation model counted as a properties dialog; fixed), `cargo xtask comments` clean.
+- Track & Via Properties stays `partial` without a mark: two items remain (padstack mode with Edit layer; net change of touching tracks).
+
 ### 2026-11-21 Track & Via Properties, part 2
 
 - Done: IPC-4761 protection presets (engine `pcb/via_protection.rs`, command argument `protection`, dialog choice), blank Net and Solder mask expansion clear the value when the selected items share it (hidden control `mixed`), the dialog loads from the selection every time and not from the last values. Gates: `cargo te` 1,895 passed, `cargo test -p kelvin-app` 323 passed, `cargo xtask comments` 0 forbidden.

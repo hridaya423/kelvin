@@ -8,7 +8,9 @@ mod block;
 mod board;
 mod clarify;
 mod courtyard;
-pub use courtyard::{conflicting_pair, scene as courtyard_scene};
+pub use courtyard::scene as courtyard_scene;
+#[cfg(test)]
+pub use courtyard::conflicting_pair;
 mod draw;
 mod draw_dimension;
 mod draw_marks;
@@ -432,6 +434,10 @@ pub fn refresh_sheet_draw(s: &mut State) {
 
 pub fn drag_scene(s: &mut State) {
     sheet_draw::scene_drag(s);
+}
+
+pub fn drop_scene(s: &mut State) {
+    edit::drop_scene(s);
 }
 
 pub fn next_unit_scene(s: &mut State) {

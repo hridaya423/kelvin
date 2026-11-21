@@ -117,6 +117,7 @@ pub mod sch_change_symbols;
 pub mod sch_clipboard;
 pub mod sch_bom;
 pub mod sch_connection;
+pub mod sch_move_to_sheet;
 pub mod sch_netclass_assign;
 pub mod sch_net_navigator;
 pub mod sch_copy_text;
@@ -229,6 +230,8 @@ mod sch_import_tests;
 mod sch_global_edit_tests;
 #[cfg(test)]
 mod sch_import_graphics_tests;
+#[cfg(test)]
+mod sch_move_to_sheet_tests;
 #[cfg(test)]
 mod sch_text_tests;
 #[cfg(test)]

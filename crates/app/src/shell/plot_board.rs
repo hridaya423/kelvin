@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use kelvin_engine::core::setup::LAST_PLOT_PATH;
 use kelvin_engine::core::{ArgDef, ArgKind, Call, Engine};
 use kelvin_engine::jobs::{ExportPcbDxf, ExportPcbGerbers, ExportPcbPdf, ExportPcbPs, ExportPcbSvg, Job};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
@@ -18,7 +19,7 @@ use super::palette::hotkeys::button;
 use super::State;
 use crate::theme::{Colors, text as ty};
 
-const ARGS: [ArgDef; 34] = [
+const ARGS: [ArgDef; 35] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["gerber", "post", "svg", "dxf", "pdf"]).default("\"gerber\""),
     ArgDef::new("layers", ArgKind::Texts, "").required(),
     ArgDef::new("layers_to_include_on_all_layers", ArgKind::Texts, "Layers that print on every plotted layer, in this order"),
@@ -37,6 +38,7 @@ const ARGS: [ArgDef; 34] = [
     ArgDef::new("dxf_units", ArgKind::Text, "").values(&["in", "mm"]).default("\"in\""),
     ArgDef::new("polygon_mode", ArgKind::Bool, "Unchecked, graphic items plot as their center lines").default("true"),
     ArgDef::new("single_file", ArgKind::Bool, "").default("false"),
+    ArgDef::new("background_color", ArgKind::Text, "A CSS colour, such as #ffffff or rgba(255,255,255,1); transparent when it is left as it is").default("\"rgba(0,0,0,0)\""),
     ArgDef::new("pdf_metadata", ArgKind::Bool, "Document properties from the AUTHOR and SUBJECT text variables").default("true"),
     ArgDef::new("front_fp_property_popups", ArgKind::Bool, "").default("true"),
     ArgDef::new("back_fp_property_popups", ArgKind::Bool, "").default("true"),
@@ -110,6 +112,7 @@ const SPEC: ExportSpec = ExportSpec {
         ("dxf_units", "Export units"),
         ("polygon_mode", "Plot graphic items using their contours"),
         ("single_file", "Single document"),
+        ("background_color", "Background Color"),
         ("pdf_metadata", "Generate metadata from AUTHOR and SUBJECT variables"),
         ("front_fp_property_popups", "Generate property popups for front footprints"),
         ("back_fp_property_popups", "Generate property popups for back footprints"),
@@ -130,7 +133,7 @@ const SPEC: ExportSpec = ExportSpec {
     ],
 };
 
-fn shown(values: &Value, name: &str) -> bool {
+pub(super) fn shown(values: &Value, name: &str) -> bool {
     let format = values["format"].as_str().unwrap_or("gerber");
     let is = |formats: &[&str]| formats.contains(&format);
     match name {
@@ -143,6 +146,7 @@ fn shown(values: &Value, name: &str) -> bool {
         "dxf_units" | "polygon_mode" => format == "dxf",
         "single_file" => is(&["pdf", "dxf"]),
         "pdf_metadata" | "front_fp_property_popups" | "back_fp_property_popups" => format == "pdf",
+        "background_color" => format == "pdf" && values["black_and_white"].as_str() != Some("Black and white"),
         "x_scale_factor" | "y_scale_factor" | "track_width_correction" | "force_a4" => format == "post",
         _ => true,
     }
@@ -173,7 +177,8 @@ fn options(engine: &Engine) -> Vec<JobOption> {
 pub(super) fn output_directory(engine: &Engine) -> Option<String> {
     let (path, board) = board_of(engine)?;
     let directory = path.parent()?;
-    let chosen = board.plot_params.output_directory.trim();
+    let last_path = engine.project.as_ref().and_then(|project| project.file.get(LAST_PLOT_PATH)).and_then(Value::as_str).unwrap_or_default();
+    let chosen = if last_path.is_empty() { board.plot_params.output_directory.trim() } else { last_path };
     Some(if chosen.is_empty() { directory.to_path_buf() } else { directory.join(chosen) }.to_string_lossy().into_owned())
 }
 
@@ -438,6 +443,7 @@ fn board_defaults(form: &mut Form, engine: &Engine) {
     form.choose("gerber_precision", if params.gerber_precision == 6 { "6" } else { "5" });
     form.choose("dxf_units", if params.dxf_units_inch { "in" } else { "mm" });
     form.fill("svg_precision", &params.svg_precision.to_string());
+    form.fill("background_color", &params.pdf_background_color.to_css_string());
     form.fill("x_scale_factor", &params.fine_scale_adjust_x.to_string());
     form.fill("y_scale_factor", &params.fine_scale_adjust_y.to_string());
 }
@@ -482,6 +488,7 @@ pub mod scenes {
         open(s);
         if let Some(form) = s.palette.form.as_mut() {
             form.choose("format", "pdf");
+            form.choose("black_and_white", "Color");
         }
         form::check(s);
     }

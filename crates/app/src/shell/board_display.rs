@@ -36,6 +36,7 @@ impl State {
             zone_display: self.appearance.zone_display,
             show_page_limits: p.pcb_display_show_page_borders,
             printing: false,
+            plotting: false,
         }
     }
 

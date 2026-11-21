@@ -25,6 +25,8 @@ use super::{State, View};
 use super::keymap::Action;
 
 const FIT_PIXELS: f64 = 1400.0;
+const NM_PER_IU: f64 = 100.0;
+pub(super) const REPAINT_ZOOM_STEP: f64 = 0.05;
 
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct SheetEntry {
@@ -54,6 +56,7 @@ pub struct Sheets {
     highlights: Vec<NetHighlight>,
     pub op_values: HashMap<String, f64>,
     operating: Vec<OperatingOverlay>,
+    pub zoom: f64,
 }
 
 impl Sheets {
@@ -93,7 +96,12 @@ impl Sheets {
             highlights: Vec::new(),
             op_values: HashMap::new(),
             operating: Vec::new(),
+            zoom: 0.0,
         }
+    }
+
+    pub fn zoom_dependent(&self, schematic: &Schematic) -> bool {
+        !self.operating.is_empty() || self.screen(schematic).items.iter().any(|item| matches!(item, SchItem::Group(group) if !group.name.is_empty()))
     }
 
     pub fn build(&mut self, design: &Design, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> Scene {
@@ -122,7 +130,7 @@ impl Sheets {
         let mut render = SchRenderSettings::editor(&self.settings);
         render.apply_appearance(cfg);
         render.layer_colors = colors.into_iter().collect();
-        render.world_per_pixel = f64::from(context.page_size().x) / FIT_PIXELS;
+        render.world_per_pixel = if self.zoom > 0.0 { 1.0 / (self.zoom * NM_PER_IU) } else { f64::from(context.page_size().x) / FIT_PIXELS };
         let mut connectivity = Connectivity::defaults(&self.settings);
         connectivity.group_boxes = boxes;
         if let Some(nets) = self.nets.get(self.current) {

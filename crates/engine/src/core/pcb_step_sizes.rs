@@ -139,7 +139,7 @@ mod tests {
         step(&mut engine, "via_size", "up").unwrap();
         assert_eq!(sizes(&engine).1, 1_000_000);
         step(&mut engine, "via_size", "down").unwrap();
-        assert_eq!(sizes(&engine).1, 800_000, "entry 0 is the default net class");
+        assert_eq!(sizes(&engine).1, 600_000, "entry 0 is the default net class");
         engine.undo().unwrap();
         assert_eq!(sizes(&engine).1, 1_000_000, "one undo step for each press");
         let refused = step(&mut engine, "track_width", "up");

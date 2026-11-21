@@ -845,14 +845,23 @@ mod settings_tests {
         let mut s = State::blank();
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.ui.view = crate::shell::View::Board;
+        let track = {
+            let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| board).unwrap();
+            board.tracks.iter().find_map(|t| match t {
+                BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
+                _ => None,
+            })
+        }
+        .expect("the board has a horizontal track");
+        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [track.to_string()] }) }).unwrap();
         let (id, before) = {
             let design = s.engine.as_ref().unwrap().design();
-            let edge = design.connectivity().unwrap().unconnected_edges().into_iter().next().expect("the board has an unrouted connection");
+            let edge = design.connectivity().unwrap().unconnected_edges().into_iter().next().expect("the deleted track left an unrouted connection");
             let board = design.board.as_ref().map(|(_, board)| board).unwrap();
             (board.item_uuid(edge.source), board.tracks.len())
         };
         s.set_selection(std::collections::HashSet::from([id]));
-        assert!(crate::shell::palette::enable::disabled(&s, &crate::shell::palette::Target::Command(Action::RouteAutoroute)).is_none());
+        assert!(crate::shell::palette::disabled(&s, &crate::shell::palette::Target::Command(Action::RouteAutoroute)).is_none());
         autoroute_selected(&mut s);
         let routed = s.last_output["routed"].as_u64().unwrap();
         let failed = s.last_output["failed"].as_array().unwrap().len() as u64;
@@ -861,7 +870,7 @@ mod settings_tests {
         assert_eq!(routed > 0, after > before);
         if routed > 0 {
             s.history_apply(false).unwrap();
-            assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.tracks.len()).unwrap(), before, "one undo step");
+            assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.tracks.len()).unwrap(), before, "one undo step takes the routed tracks back");
         }
     }
 }

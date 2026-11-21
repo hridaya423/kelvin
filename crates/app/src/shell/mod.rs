@@ -56,6 +56,8 @@ mod clipboard_tests;
 #[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
+mod footprint_draw_tests;
+#[cfg(test)]
 mod footprint_to_board_tests;
 mod design_blocks;
 mod board_strip;
@@ -845,6 +847,9 @@ impl State {
             return;
         }
         if self.ui.view == View::Board && (tools::draw_action(self, a) || tools::route_action(self, a)) {
+            return;
+        }
+        if self.ui.view == View::Footprint && tools::draw_action(self, a) {
             return;
         }
         if self.ui.view == View::Schematic && tools::sheet_draw_action(self, a) {
@@ -2640,6 +2645,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-filter", |s| footprint_editor::scene(s, "filter")),
     ("footprint-no-match", |s| footprint_editor::scene(s, "no-match")),
     ("footprint-edited", |s| footprint_editor::scene(s, "edited")),
+    ("footprint-draw", |s| footprint_editor::scene(s, "draw")),
+    ("footprint-import-graphics", |s| footprint_editor::scene(s, "import")),
+    ("footprint-import-graphics-placed", |s| footprint_editor::scene(s, "import-placed")),
     ("footprint-menu", |s| footprint_editor::scene(s, "menu")),
     ("footprint-menu-file", |s| footprint_editor::scene(s, "menu-file")),
     ("symbol-empty", |s| symbol_editor::scene(s, "empty")),

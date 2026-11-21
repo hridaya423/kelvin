@@ -6,6 +6,12 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 18:35 Common settings: effect on the open session, item 2 (dimming factor)
+
+- The board painter takes `1 - hicontrast_dimming_factor` from the common settings, as `pcb_painter.cpp` line 176 does. `State::ui.common` (boxed `CommonSettings`) holds them for the session; `ViewOptions::hi_contrast_factor` carries the value into `RenderSettings`; OK in Preferences stores the new settings and repaints the dimmed layers (`show_appearance`). The footprint editor view takes it too.
+- Test: `the_dimming_factor_of_the_common_settings_sets_how_much_the_other_layers_fade` (`preferences/common_tests.rs`): the stock 80 % gives 0.2, typed 65 % gives 0.35 after OK. `cargo to` 465 passed, `cargo xtask comments` 0, `kicad-cli-check` 0 places.
+- Row `Common settings: effect on the open session` stays partial (items 1, 3 to 9 open). Items 6 and 8: Kelvin has one theme (`Theme::cold()`) and no menu icons or toolbars; I decide them as not applicable only after a check of the design bar, not yet done.
+
 ### 2026-11-21 17:40 Grid helper and snapping: CAPTURE_CURSOR_IN_TRACK_TOOL
 
 - Item 2 of the remainder is done. `TOOL_BASE::checkSnap` is ported as `check_snap` in `crates/engine/src/router/router_tool.rs`: the end of a route snaps to the picked item only when it is a via, segment or arc and `snap_to_tracks` is on, or a pad and `snap_to_pads` is on. A segment drag never snaps to the links of the line that it moves. Without a snap, the end is the mouse position, as `m_gridHelper->Align` gives it in KiCad (the app aligned the position already).

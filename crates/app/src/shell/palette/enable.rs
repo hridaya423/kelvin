@@ -76,7 +76,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::ExplodePad if super::super::tools::editable_pad(s).is_none() => Some("Select one custom-shaped pad first."),
         Action::RecombinePad if super::super::tools::entered_pad(s).is_none() => Some("No pad is open for editing."),
         Action::BreakTrack if s.ui.view != View::Board => Some("The board editor breaks tracks."),
-        Action::BreakTrack if !super::super::tools::breakable_track(s) => Some("Select one track segment or arc first."),
+        Action::BreakTrack if !super::super::tools::breakable_track(s) => Some("Point at a track segment or select one first."),
         Action::EditLibFpInFpEditor if s.ui.view == View::Footprint => Some("The open footprint is a library footprint."),
         Action::EditLibFpInFpEditor if s.selected_footprint().is_none() => Some("Select a footprint first."),
         Action::PlacePin | Action::SymbolLines | Action::PlaceText if s.ui.view != View::Symbol => Some("The symbol editor draws this."),

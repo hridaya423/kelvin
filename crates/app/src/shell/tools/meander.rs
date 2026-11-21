@@ -150,7 +150,7 @@ fn arc_points(start: V2, mid: V2, end: V2) -> Vec<V2> {
         .collect()
 }
 
-fn track_at(s: &State, at: V2) -> Option<Kiid> {
+pub(super) fn track_at(s: &State, at: V2) -> Option<Kiid> {
     let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
     let accuracy = (per_point(s) * PICK_SLOP) as i32;
     let active = i32::from(s.doc.active_layer.0);

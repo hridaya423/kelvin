@@ -123,10 +123,19 @@ pub fn routable(s: &State, ids: &[Kiid]) -> bool {
     tracks >= 1 || vias == 1
 }
 
-pub fn breakable(s: &State) -> bool {
-    let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return false };
+fn break_target(s: &State) -> Option<Kiid> {
+    let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b)?;
+    let plain = |id: Kiid| matches!(board.tracks.iter().find(|t| t.uuid() == id), Some(BoardTrack::Track(_)));
     let ids: Vec<Kiid> = s.selected.iter().copied().collect();
-    matches!(ids[..], [id] if matches!(board.tracks.iter().find(|t| t.uuid() == id), Some(BoardTrack::Track(_))))
+    match ids[..] {
+        [id] if plain(id) => Some(id),
+        [] => s.ui.pointer.and_then(|point| super::meander::track_at(s, world(s, point))).filter(|id| plain(*id)),
+        _ => None,
+    }
+}
+
+pub fn breakable(s: &State) -> bool {
+    break_target(s).is_some()
 }
 
 pub fn break_track(s: &mut State) {
@@ -134,8 +143,7 @@ pub fn break_track(s: &mut State) {
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
         return;
     }
-    let ids: Vec<Kiid> = s.selected.iter().copied().collect();
-    let [id] = ids[..] else { return };
+    let Some(id) = break_target(s) else { return };
     s.tools.select.cancel();
     s.tools.active = Some(Active::Route(Route::default()));
     moved(s, point, Mods::default());
@@ -613,6 +621,37 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn break_track_splits_the_track_under_the_pointer_in_one_undo_step() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        let count = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, b)| b.tracks.len()).unwrap();
+        let middle = s
+            .engine
+            .as_ref()
+            .and_then(|e| e.design().board.as_ref())
+            .and_then(|(_, board)| {
+                board.tracks.iter().find_map(|t| match t {
+                    BoardTrack::Track(t) if t.mid.is_none() && V2::new(t.end.x - t.start.x, 0).squared_euclidean_norm() > 8_000_000i64 * 8_000_000 && t.start.y == t.end.y => Some(V2::new((t.start.x + t.end.x) / 2, t.start.y)),
+                    _ => None,
+                })
+            })
+            .expect("the board has a long horizontal track");
+        s.selected.clear();
+        s.ui.pointer = Some(screen(&s, middle));
+        assert!(breakable(&s), "a track under the pointer needs no selection");
+        let before = count(&s);
+        break_track(&mut s);
+        assert_eq!(count(&s), before + 1);
+        s.history_apply(false).unwrap();
+        assert_eq!(count(&s), before, "one undo step");
+    }
 
     #[test]
     fn the_router_settings_dialog_shows_the_engine_options_and_applies_them_without_a_board_change() {

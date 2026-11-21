@@ -77,7 +77,7 @@ fn args(values: &Values, _: &Form) -> Values {
 
 pub fn fill(form: &mut Form, current: &Value) {
     for name in OPTIONS {
-        match &current[*name] {
+        match &current[name] {
             Value::Bool(on) => form.toggle(name, *on),
             Value::String(value) => form.choose(name, value),
             _ => {}

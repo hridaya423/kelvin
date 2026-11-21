@@ -9,7 +9,7 @@ use regex::Regex;
 use crate::font::strings::{ExpandFlags, expand_text_vars, restore_escaped_markers};
 use crate::geom::V2;
 use crate::sch::connectivity::design::Design;
-use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS, is_generated_field};
+use crate::sch::field::{Field, FieldId, field_names_are_duplicates, is_generated_field};
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::netlist::Netlist;
 use crate::sch::std_sort;
@@ -211,16 +211,6 @@ fn shorthand(list: &[&Reference], ref_delimiter: &str, ref_range_delimiter: &str
         i += range;
     }
     result
-}
-
-pub fn field_names_are_duplicates(lhs: &str, rhs: &str) -> bool {
-    if lhs == rhs {
-        return true;
-    }
-    if cmp_no_case(lhs, rhs) != Ordering::Equal {
-        return false;
-    }
-    MANDATORY_FIELDS.iter().any(|id| cmp_no_case(lhs, &id.canonical_name()) == Ordering::Equal)
 }
 
 pub fn is_attribute(name: &str) -> bool {

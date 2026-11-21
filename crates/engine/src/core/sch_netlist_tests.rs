@@ -23,3 +23,18 @@ fn a_symbol_inside_a_rule_area_that_is_excluded_from_simulation_leaves_the_spice
     let after = spice(&file);
     assert!(after.contains("R1 ") && !after.contains("R2 "), "the resistor in the area is left out:\n{after}");
 }
+
+#[test]
+fn the_operating_point_text_variable_of_a_pin_gives_dashes_for_a_model_pin_and_a_question_mark_for_another() {
+    let (dir, mut engine) = project("op-pin");
+    engine.apply_batch(&[call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000] }))]).unwrap();
+    engine
+        .apply_batch(&[call(
+            "symbol.set_fields",
+            json!({ "edits": [{ "reference": "R1", "field": "Note", "value": "${OP}|${OP:1}|${OP:2}|${OP:3}|${OP:power}|${OP.2V}" }] }),
+        )])
+        .unwrap();
+    engine.save().unwrap();
+    let xml = export_file(&dir.join("p.kicad_sch"), SchNetlistFormat::KicadXml, &[]).unwrap();
+    assert!(xml.contains("<field name=\"Note\">--|--|--|?|--|--</field>"), "{xml}");
+}

@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use kelvin_engine::project::backup::sha256_hex;
 use kelvin_engine::project::pcm::repository_id;
@@ -104,13 +104,6 @@ pub(super) fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> Str
     });
     std::fs::write(repo.join("repository.json"), serde_json::to_string_pretty(&repository).expect("the repository serializes")).expect("the repository folder is writable");
     url("repository.json")
-}
-
-pub(super) fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-pcm-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
-    dir
 }
 
 pub(super) fn setup_at(root: &Path, repository_url: &str) -> Setup {

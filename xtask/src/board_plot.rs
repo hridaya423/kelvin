@@ -29,6 +29,8 @@ const CASES: &[Case] = &[
     Case { command: "ps", name: "multi", args: &["--mode-multi", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
     Case { command: "dxf", name: "multi", args: &["--mode-multi", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
     Case { command: "dxf", name: "contours", args: &["--mode-multi", "--use-contours", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
+    Case { command: "svg", name: "crossout", args: &["--mode-multi", "--crossout-DNP-footprints-on-fab-layers", "--layers", "F.SilkS,B.SilkS,F.Mask,F.Fab,B.Fab,F.CrtYd"], reuse: None, boards: Some(&["fixture-crossout"]), single_file: false },
+    Case { command: "dxf", name: "crossout", args: &["--mode-multi", "--crossout-DNP-footprints-on-fab-layers", "--layers", "F.Fab,B.Fab"], reuse: None, boards: Some(&["fixture-crossout"]), single_file: false },
     Case { command: "pdf", name: "separate", args: &["--mode-separate", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: false },
     Case { command: "pdf", name: "multipage", args: &["--mode-multipage", "--include-border-title", "--layers", SOME_LAYERS], reuse: None, boards: None, single_file: true },
 ];

@@ -1955,6 +1955,40 @@ fn the_position_relative_dialog_counts_the_offset_from_the_reference_and_reset_l
 }
 
 #[test]
+fn the_fab_forms_write_gerber_layers_drill_files_and_placement_files_and_name_errors_before_the_write() {
+    use super::keymap::Action;
+    let Some((directory, mut s)) = project_copy("fab") else { return };
+    s.set_view(View::Board);
+    let out = directory.join("fab-out");
+    let set = |s: &mut State| {
+        s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
+        form::check(s);
+    };
+    s.plot_board();
+    set(&mut s);
+    s.palette.form.as_mut().unwrap().tick_all("layers", false);
+    form::check(&mut s);
+    assert!(footer(&s).starts_with("missing"), "no layer chosen is named before the write: {}", footer(&s));
+    s.palette.form.as_mut().unwrap().tick_all("layers", true);
+    form::check(&mut s);
+    assert!(footer(&s).contains("and 18 more files"), "the preview counts every layer file and the job file: {}", footer(&s));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "a plot that wrote closes the form");
+    let names: Vec<String> = std::fs::read_dir(&out).unwrap().filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert!(names.iter().any(|n| n.ends_with("-job.gbrjob")) && names.len() > 3, "{names:?}");
+    s.fab_board(Action::GenerateDrill);
+    set(&mut s);
+    form::apply(&mut s);
+    assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "drl")), "the Excellon drill files are written");
+    s.fab_board(Action::GeneratePosition);
+    set(&mut s);
+    choose(&mut s, "format", "csv");
+    form::apply(&mut s);
+    assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "csv")), "the CSV placement files are written");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
     let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue22536.kicad_pcb");
     if !path.is_file() {
@@ -1982,6 +2016,32 @@ fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_t
         assert!(!s.ui.toasts.is_empty(), "button {button} calls the engine");
         assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
     }
+}
+
+#[test]
+fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
+    use crate::project_manager::{Pane, jobset};
+    use kelvin_engine::jobs::jobset::Jobset;
+    let directory = std::env::temp_dir().join(format!("kelvin-jobset-panel-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("release.kicad_jobset");
+    std::fs::write(&path, Jobset::new(Vec::new(), Vec::new()).to_text()).unwrap();
+    let mut s = State::blank();
+    jobset::open(&mut s, &path);
+    assert!(s.manager.editor.is_some() && s.manager.pane == Pane::Jobset);
+    jobset::add(&mut s, "pcb_export_gerbers");
+    jobset::add(&mut s, "pcb_export_drill");
+    jobset::add(&mut s, "pcb_drc");
+    jobset::shift(&mut s, 2, -1);
+    jobset::remove(&mut s, 0);
+    assert!(s.manager.editor.as_ref().unwrap().dirty());
+    assert!(jobset::save(&mut s));
+    let saved = Jobset::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let types: Vec<&str> = saved.jobs.iter().map(|entry| entry.job_type.as_str()).collect();
+    assert_eq!(types, ["pcb_drc", "pcb_export_drill"]);
+    assert!(!s.manager.editor.as_ref().unwrap().dirty());
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]

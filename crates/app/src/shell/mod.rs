@@ -2214,6 +2214,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         crate::setup::scene_field_names_space(s);
     }),
     ("manager", |s| crate::project_manager::scene(s, "manager")),
+    ("manager-jobset-unsaved", |s| crate::project_manager::scene(s, "jobset-unsaved")),
     ("manager-files", |s| crate::project_manager::scene(s, "files")),
     ("manager-tree-menu", |s| crate::project_manager::scene(s, "tree-menu")),
     ("manager-tree-rename", |s| crate::project_manager::scene(s, "tree-rename")),

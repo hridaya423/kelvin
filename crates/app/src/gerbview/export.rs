@@ -1,12 +1,15 @@
 // Port of KiCad 10.0.8 gerbview/tools/gerbview_control.cpp (ExportToPcbnew), gerbview/dialogs/dialog_map_gerber_layers_to_pcb.cpp and gerbview/dialogs/dialog_select_one_pcb_layer.cpp.
 
+use super::GERBER_DRAWLAYERS_COUNT;
 use kelvin_engine::gerber::{self, ExportLayer, UNDEFINED_LAYER, UNSELECTED_LAYER};
 use kelvin_engine::pcb::layer::{B_CU, F_CU, F_FAB, F_MASK, PcbLayerId, copper_stack};
+use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
 use rune::{Color, Cursor, El, ScrollSpec, col, row, spacer, text};
 use rune_kit::glyphs;
 
 use super::super::chrome::{face, icon_button, surface};
 use super::super::{State, icons};
+use crate::dialogs::{app_settings, save_app_settings};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const NAMELESS_PROJECT: &str = "noname";
@@ -46,12 +49,32 @@ fn copper_ordinal(layer: i32) -> i32 {
     }
 }
 
+impl super::Gerbview {
+    pub(super) fn store_layer_map(&mut self) -> bool {
+        let Some(export) = self.export.as_ref() else { return false };
+        let mut layers = vec![UNSELECTED_LAYER; GERBER_DRAWLAYERS_COUNT];
+        layers[..export.mapping.len()].copy_from_slice(&export.mapping);
+        self.stored_map = Some((self.export_copper, layers));
+        true
+    }
+
+    pub(super) fn get_layer_map(&mut self) -> bool {
+        let (Some(export), Some((copper, layers))) = (self.export.as_mut(), self.stored_map.as_ref()) else { return false };
+        self.export_copper = normalized(*copper);
+        for (slot, layer) in export.mapping.iter_mut().zip(layers) {
+            *slot = *layer;
+        }
+        export.picking = None;
+        true
+    }
+}
+
 impl State {
     fn active_count(&self) -> usize {
         self.gerbview.slots.iter().take_while(|f| f.is_some()).count()
     }
 
-    pub(super) fn open_export(&mut self) {
+    pub fn open_export(&mut self) {
         if self.gerbview.loaded() == 0 {
             self.toast("Export to PCB Editor", "None of the Gerber layers contain any data", false);
             return;
@@ -61,7 +84,25 @@ impl State {
         let named: Vec<(&str, &gerber::GerberImage)> = g.slots[..count].iter().flatten().map(|&f| (g.files[f].name.as_str(), &g.files[f].image)).collect();
         let (mapping, known) = gerber::find_known_gerbers_loaded(&named);
         self.gerbview.export_copper = normalized(self.gerbview.export_copper);
+        if self.gerbview.stored_map.is_none() {
+            let settings = app_settings(new_gerbview_settings);
+            if !settings.gerber_to_pcb_layers.is_empty() {
+                self.gerbview.stored_map = Some((settings.gerber_to_pcb_copperlayers_count, settings.gerber_to_pcb_layers));
+            }
+        }
         self.gerbview.export = Some(Export { mapping: vec![UNSELECTED_LAYER; count], picking: None, known: (known > 0).then_some((mapping, known)) });
+    }
+
+    pub(super) fn store_choice(&mut self) {
+        if !self.gerbview.store_layer_map() {
+            return;
+        }
+        if let Some((copper, layers)) = self.gerbview.stored_map.clone() {
+            let mut settings: GerbviewSettings = app_settings(new_gerbview_settings);
+            settings.gerber_to_pcb_layers = layers;
+            settings.gerber_to_pcb_copperlayers_count = copper;
+            save_app_settings(new_gerbview_settings, &settings);
+        }
     }
 
     pub(super) fn assign_known(&mut self) {
@@ -101,7 +142,7 @@ impl State {
     }
 }
 
-fn button(c: &Colors, key: &str, label: &str, primary: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+pub(super) fn button(c: &Colors, key: &str, label: &str, primary: bool, on_press: impl Fn(&mut State) + 'static) -> El {
     let (fill, ink) = if primary { (c.accent, c.accent_ink) } else { (c.ink.alpha(0.06), c.ink) };
     row().key(key.to_owned())
         .h(space::ROW_H)
@@ -184,13 +225,21 @@ pub fn panel(s: &State, room: f32) -> Option<El> {
         Some(index) => choices(s.gerbview.export_copper).into_iter().map(|layer| choice_row(s, index, layer, export.mapping[index] == layer)).collect(),
         None => export.mapping.iter().enumerate().map(|(i, &layer)| layer_row(s, i, layer)).collect(),
     };
-    let fixed = space::CONTROL * 2.0 + space::ROW_H * 4.0;
+    let fixed = space::CONTROL * 2.0 + space::ROW_H * 5.0;
     let list = col().px(4.0).children(rows).max_h((room - fixed).max(space::ROW_H * 3.0)).scroll(ScrollSpec { stick_bottom: false });
     let question = export.known.as_ref().map(|(_, known)| {
         col().mx(8.0).px(8.0).py(8.0).gap(8.0).radius(radius::ROW).fill(c.accent_wash).child(text(format!("Gerbers with known layers: {known}")).font(ty::LABEL_STRONG).color(c.ink)).child(
             row().gap(8.0).items_center().child(text("Assign to matching PCB layers?").font(ty::LABEL).color(c.ink_muted)).child(spacer()).child(button(c, "gerber-export-assign", "Assign", true, |s: &mut State| s.assign_known())),
         )
     });
+    let stored_row = row().px(8.0).pt(4.0).gap(8.0).items_center()
+        .child(button(c, "gerber-export-store", "Store choice", false, |s: &mut State| s.store_choice()).help("Keep this layer choice for the next export"))
+        .children(s.gerbview.stored_map.is_some().then(|| {
+            button(c, "gerber-export-get", "Get stored choice", false, |s: &mut State| {
+                s.gerbview.get_layer_map();
+            })
+            .help("Use the layer choice that was stored")
+        }));
     let file = s.output_path();
     let replace = file.exists();
     let file_name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -210,6 +259,49 @@ pub fn panel(s: &State, room: f32) -> Option<El> {
             .w(super::inspect::WIDTH)
             .clip_rounded(radius::PANEL)
             .motion(motion::MODERATE)
-            .child(face(col(), "gerber-export-face").gap(4.0).child(title).children(question).child(copper_row(s)).child(list).child(footer)),
+            .child(face(col(), "gerber-export-face").gap(4.0).child(title).children(question).child(copper_row(s)).child(list).child(stored_row).child(footer)),
     )
+}
+
+pub fn stored_choice_scene(s: &mut State) {
+    s.open_export();
+    s.assign_known();
+    s.store_choice();
+    if let Some(export) = s.gerbview.export.as_mut() {
+        export.mapping.iter_mut().for_each(|layer| *layer = UNSELECTED_LAYER);
+    }
+    s.gerbview.get_layer_map();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Gerbview;
+    use super::*;
+
+    fn open(mapping: Vec<i32>) -> Gerbview {
+        let mut gerbview = Gerbview::default();
+        gerbview.export = Some(Export { mapping, picking: Some(1), known: None });
+        gerbview
+    }
+
+    #[test]
+    fn a_stored_choice_comes_back_with_its_copper_count_and_the_layers_that_are_open_now() {
+        let mut gerbview = open(vec![F_CU.0, UNDEFINED_LAYER, B_CU.0]);
+        assert!(!gerbview.get_layer_map(), "nothing is stored yet");
+        gerbview.export_copper = 6;
+        assert!(gerbview.store_layer_map());
+        let (copper, layers) = gerbview.stored_map.clone().unwrap();
+        assert_eq!((copper, layers.len(), layers[..4].to_vec()), (6, GERBER_DRAWLAYERS_COUNT, vec![F_CU.0, UNDEFINED_LAYER, B_CU.0, UNSELECTED_LAYER]));
+        gerbview.export_copper = 2;
+        gerbview.export = Some(Export { mapping: vec![UNSELECTED_LAYER; 2], picking: Some(1), known: None });
+        assert!(gerbview.get_layer_map());
+        assert_eq!(gerbview.export_copper, 6);
+        let export = gerbview.export.as_ref().unwrap();
+        assert_eq!((export.mapping.clone(), export.picking), (vec![F_CU.0, UNDEFINED_LAYER], None), "only the layers that are loaded take a stored value");
+        gerbview.stored_map = Some((3, vec![F_CU.0]));
+        gerbview.export = Some(Export { mapping: vec![UNSELECTED_LAYER; 3], picking: None, known: None });
+        gerbview.get_layer_map();
+        assert_eq!(gerbview.export_copper, 4, "an odd stored copper count rounds up");
+        assert_eq!(gerbview.export.as_ref().unwrap().mapping, vec![F_CU.0, UNSELECTED_LAYER, UNSELECTED_LAYER], "a layer past the stored list keeps its choice");
+    }
 }

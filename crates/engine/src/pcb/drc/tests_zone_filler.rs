@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 qa/tests/pcbnew/test_zone_filler.cpp (NotchedZones, RegressionZoneFillTests, RegressionSliverZoneFillTests, RegressionTeardropFill, RegressionZoneClearanceWithIterativeRefill, RegressionZonePriorityIsolatedIslands, RegressionViaFlashingUnreachableZone, RegressionViaZoneNetShort, HatchZoneThermalConnectivity, RegressionShallowArcZoneFill, RegressionIterativeRefillRespectsKeepouts, RegressionTHPadInnerLayerFlashing, RegressionThermalReliefAnnularRing45, RegressionRoundRectTeardropGeometry, RegressionTeardropSpike, RegressionTeardropCustomPadAnchor, RegressionTeardropArcAnchor, OvalPadTeardropGeometry, LargeCircleTeardropGeometry, ZoneViaNetClearance, RegressionZoneFillMinWidthAfterKnockout, RegressionSameNetOverlappingZones, RegressionDiffNetOverlappingZones (iterative half), RegressionThermalReliefsToNowhere).
+// Port of KiCad 10.0.8 qa/tests/pcbnew/test_zone_filler.cpp (NotchedZones, RegressionZoneFillTests, RegressionSliverZoneFillTests, RegressionTeardropFill, RegressionZoneClearanceWithIterativeRefill, RegressionZonePriorityIsolatedIslands, RegressionViaFlashingUnreachableZone, RegressionViaZoneNetShort, HatchZoneThermalConnectivity, RegressionShallowArcZoneFill, RegressionIterativeRefillRespectsKeepouts, RegressionTHPadInnerLayerFlashing, RegressionThermalReliefAnnularRing45, RegressionRoundRectTeardropGeometry, RegressionTeardropSpike, RegressionTeardropCustomPadAnchor, RegressionTeardropArcAnchor, OvalPadTeardropGeometry, LargeCircleTeardropGeometry, ZoneViaNetClearance, RegressionZoneFillMinWidthAfterKnockout, RegressionSameNetOverlappingZones, RegressionDiffNetOverlappingZones (iterative half), RegressionThermalReliefsToNowhere, OffCenterTeardropSymmetry, ElongatedPadTeardropContainment, TwoSegmentAngledTeardropNoSelfIntersection, OffCenterTwoSegmentTeardropNoSpike, MultiTrackSharedInsideJunctionNoSelfIntersection, CloseViaShortRadialTrackTeardrop, RegressionKeepoutBoundaryMissingFill (iterative half), RegressionNonCopperZoneKeepoutIslands).
 
 use crate::geom::shape_poly_set::ShapePolySet;
 
@@ -240,7 +240,12 @@ fn regression_th_pad_inner_layer_flashing() {
 }
 
 fn with_teardrops(name: &str) -> DrcBoard {
+    with_edited_teardrops(name, |_| {})
+}
+
+fn with_edited_teardrops(name: &str, edit: impl FnOnce(&mut super::super::board::Board)) -> DrcBoard {
     let mut drc = qa_board(name);
+    edit(&mut drc.board);
     let path = std::path::absolute(&drc.path).expect("a test board path is absolute");
     with_board_rules(&mut drc.board, &path, |board, rules| {
         update_teardrops(board, rules);
@@ -534,4 +539,184 @@ fn regression_thermal_reliefs_to_nowhere() {
     let point = |x: f64, y: f64| crate::geom::V2::new(mm_to_iu(x), mm_to_iu(y));
     assert!(!fill.contains(point(7.4, 5.0), -1, 0, false), "a thermal relief spoke leads to nowhere (issue 23535)");
     assert!(fill.contains(point(5.6, 5.0), -1, 0, false), "the valid spoke was removed");
+}
+
+fn first_via_curved(curved: bool) -> impl FnOnce(&mut super::super::board::Board) {
+    move |board| {
+        if let Some(BoardTrack::Via(via)) = board.tracks.iter_mut().find(|track| matches!(track, BoardTrack::Via(_))) {
+            via.teardrop.curved_edges = curved;
+        }
+    }
+}
+
+fn polygon_self_intersects(drc: &DrcBoard, index: usize) -> bool {
+    let outline = zone_outline_poly_set(&drc.board.zones[index]);
+    if outline.outline_count() == 0 {
+        return false;
+    }
+    let chain = outline.coutline(0);
+    let n = chain.point_count();
+    for i in 0..n {
+        let a = Seg::new(chain.cpoint(i), chain.cpoint((i + 1) % n));
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            if a.intersect(&Seg::new(chain.cpoint(j), chain.cpoint((j + 1) % n)), false, false).is_some() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[test]
+fn off_center_teardrop_symmetry() {
+    let drc = with_teardrops("off_center_teardrop");
+    let zones = teardrop_zones(&drc);
+    assert!(!zones.is_empty(), "Expected at least one teardrop zone for off-center track");
+    let track_y = mm_to_iu(99.0);
+    for index in zones {
+        let outline = zone_outline_poly_set(&drc.board.zones[index]);
+        if outline.outline_count() == 0 {
+            continue;
+        }
+        let (mut above, mut below) = (0, 0);
+        for &point in outline.coutline(0).cpoints() {
+            let dy = point.y - track_y;
+            if dy < 0 {
+                above = above.max(-dy);
+            } else {
+                below = below.max(dy);
+            }
+        }
+        assert!(above > 0 && below > 0, "Teardrop should extend on both sides of the track axis");
+        let ratio = above.min(below) as f64 / above.max(below) as f64;
+        assert!(ratio > 0.7, "Teardrop asymmetry ratio {ratio:.2} is too low (above={above}, below={below})");
+    }
+}
+
+#[test]
+fn elongated_pad_teardrop_containment() {
+    let drc = with_teardrops("teardrop_elongated_pad");
+    let pad = drc.board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|pad| pad.number == "7").expect("Could not find pad 7 in test board");
+    let max_error = drc.design.max_error;
+    let tolerance = max_error.max(mm_to_iu(0.001));
+    let mut pad_poly = ShapePolySet::new();
+    pad.transform_shape_to_polygon(&mut pad_poly, crate::pcb::layer::B_CU, tolerance, max_error, ErrorLoc::Outside, max_error);
+    let track_anchor = crate::geom::V2::new(mm_to_iu(136.45), mm_to_iu(99.16));
+    let zones = teardrop_zones(&drc);
+    assert!(!zones.is_empty(), "Expected at least one teardrop zone for elongated pad");
+    for index in zones {
+        let outline = zone_outline_poly_set(&drc.board.zones[index]);
+        assert!(outline.outline_count() > 0, "Teardrop zone has no outline");
+        for &point in outline.coutline(0).cpoints() {
+            if point.distance(pad.pos) < point.distance(track_anchor) {
+                assert!(pad_poly.contains(point, -1, 0, false), "Teardrop vertex {point:?} is outside the pad outline with {tolerance} nm tolerance");
+            }
+        }
+    }
+}
+
+#[test]
+fn two_segment_angled_teardrop_no_self_intersection() {
+    for curved in [true, false] {
+        let drc = with_edited_teardrops("two_segment_teardrop", first_via_curved(curved));
+        let zones = teardrop_zones(&drc);
+        assert!(!zones.is_empty(), "Expected at least one teardrop zone (curved={curved})");
+        assert!(!zones.iter().any(|&index| polygon_self_intersects(&drc, index)), "Teardrop polygon has self-intersecting edges (curved={curved})");
+    }
+}
+
+#[test]
+fn off_center_two_segment_teardrop_no_spike() {
+    for curved in [true, false] {
+        let drc = with_edited_teardrops("teardrop_offcenter_two_segment", first_via_curved(curved));
+        let (via_pos, via_radius) = drc
+            .board
+            .tracks
+            .iter()
+            .find_map(|track| match track {
+                BoardTrack::Via(via) => Some((via.pos, via.width(PcbLayerId(-1)) / 2)),
+                BoardTrack::Track(_) => None,
+            })
+            .expect("the board has a via");
+        assert!(via_radius > 0);
+        let zones = teardrop_zones(&drc);
+        assert_eq!(zones.len(), 0, "Expected no teardrop on grazing-entry track (curved={curved})");
+        for index in zones {
+            for &point in zone_outline_poly_set(&drc.board.zones[index]).coutline(0).cpoints() {
+                if point.x - via_pos.x < 0 {
+                    assert!(point.distance(via_pos) <= via_radius as f64 * 1.2);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn multi_track_shared_inside_junction_no_self_intersection() {
+    for curved in [true, false] {
+        let drc = with_edited_teardrops("teardrop_multi_inside_via", first_via_curved(curved));
+        let zones = teardrop_zones(&drc);
+        assert!(!zones.is_empty(), "Expected at least one teardrop zone (curved={curved})");
+        let crossing = zones.iter().filter(|&&index| polygon_self_intersects(&drc, index)).count();
+        assert_eq!(crossing, 0, "{crossing} of {} teardrop polygons self-intersect (curved={curved})", zones.len());
+    }
+}
+
+#[test]
+fn close_via_short_radial_track_teardrop() {
+    for fixture in ["teardrop_close_via", "teardrop_close_via_rotated_pad"] {
+        for curved in [true, false] {
+            let drc = with_edited_teardrops(fixture, |board| {
+                for track in &mut board.tracks {
+                    if let BoardTrack::Via(via) = track {
+                        via.teardrop.curved_edges = curved;
+                    }
+                }
+                for pad in board.footprints.iter_mut().flat_map(|footprint| footprint.pads.iter_mut()) {
+                    pad.teardrop.curved_edges = curved;
+                }
+            });
+            let pad_pos = drc.board.footprints[0].pads[0].pos;
+            let has_pad_teardrop = teardrop_zones(&drc).into_iter().any(|index| zone_outline_poly_set(&drc.board.zones[index]).contains(pad_pos, -1, 0, false));
+            assert!(has_pad_teardrop, "Expected the pad-anchored teardrop on the short track in {fixture} (curved={curved})");
+        }
+    }
+}
+
+#[test]
+fn regression_keepout_boundary_missing_fill() {
+    let mut drc = qa_board("issue23515/issue23515");
+    let total_area = |drc: &DrcBoard| -> f64 {
+        drc.board
+            .zones
+            .iter()
+            .filter(|zone| !zone.is_rule_area)
+            .flat_map(|zone| zone.layers.seq().into_iter().filter(|layer| zone.fills.contains_key(layer)).map(|layer| zone.fill_poly_set(layer).area().abs()).collect::<Vec<_>>())
+            .sum()
+    };
+    let stored = total_area(&drc);
+    assert!(stored > 0.0, "Stored v9 fill has zero area");
+    fill_zones(&mut drc);
+    let ratio = total_area(&drc) / stored;
+    assert!(ratio > 0.99999, "Iterative refill lost {:.4}% versus the stored v9 fill", (1.0 - ratio) * 100.0);
+}
+
+#[test]
+fn regression_non_copper_zone_keepout_islands() {
+    let mut drc = qa_board("issue24089/issue24089");
+    let count_islands = |drc: &DrcBoard| -> i32 {
+        drc.board
+            .zones
+            .iter()
+            .filter(|zone| !zone.is_rule_area)
+            .flat_map(|zone| zone.layers.seq().into_iter().filter(|layer| zone.fills.contains_key(layer)).map(|layer| zone.fill_poly_set(layer).outline_count()).collect::<Vec<_>>())
+            .sum()
+    };
+    let stored = count_islands(&drc);
+    assert!(stored >= 3, "Stored v9 fill should have at least 3 silk islands; found {stored}");
+    fill_zones(&mut drc);
+    assert_eq!(count_islands(&drc), stored, "Refill lost silk islands");
 }

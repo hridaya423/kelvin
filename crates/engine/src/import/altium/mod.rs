@@ -27,6 +27,7 @@ pub mod sch_helpers;
 pub mod sch_lib;
 pub mod sch_loader;
 pub mod sch_post;
+pub mod sch_project;
 pub mod sch_ports;
 pub mod sch_records;
 pub mod sch_shapes;

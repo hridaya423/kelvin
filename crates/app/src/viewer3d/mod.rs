@@ -11,6 +11,7 @@ pub mod export_dialog;
 mod gpu;
 mod raytrace;
 mod stage;
+mod viewports;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -85,6 +86,9 @@ pub struct Viewer3d {
     settings_loaded: bool,
     pub preset_name: rune::TextEdit,
     pub presets_open: bool,
+    pub viewport_name: rune::TextEdit,
+    pub viewports_open: bool,
+    viewport_mru: Vec<String>,
     pub tracing: raytrace::Tracing,
     pub hover: rune::LiveText,
     hovered: Option<BoardItemRef>,
@@ -117,6 +121,9 @@ impl Default for Viewer3d {
             settings_loaded: false,
             preset_name: rune::TextEdit::new(""),
             presets_open: false,
+            viewport_name: rune::TextEdit::new(""),
+            viewports_open: false,
+            viewport_mru: Vec::new(),
             tracing: raytrace::Tracing::default(),
             hover: rune::LiveText::new(""),
             hovered: None,

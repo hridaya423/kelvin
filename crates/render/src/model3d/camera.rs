@@ -344,6 +344,27 @@ impl TrackBall {
         self.rotation_matrix[..3].copy_from_slice(&matrix[..3]);
     }
 
+    pub fn set_view_matrix(&mut self, mut view_matrix: Mat4) {
+        self.set_rotation_matrix(&view_matrix);
+        let look_at = glm::mul_vec4(&view_matrix, [self.lookat_pos[0], self.lookat_pos[1], self.lookat_pos[2], 1.0]);
+        self.zoom = look_at[2] / self.camera_pos_init[2];
+        if self.zoom > self.max_zoom {
+            self.zoom = self.max_zoom;
+            view_matrix[3][2] += -look_at[2] + self.max_zoom * self.camera_pos_init[2];
+        } else if self.zoom < self.min_zoom {
+            self.zoom = self.min_zoom;
+            view_matrix[3][2] += -look_at[2] + self.min_zoom * self.camera_pos_init[2];
+        }
+        self.view_matrix = view_matrix;
+        let placed = glm::inverse(&glm::mul(
+            &glm::mul(&self.rotation_matrix, &self.rotation_matrix_aux),
+            &glm::translation([-self.lookat_pos[0], -self.lookat_pos[1], -self.lookat_pos[2]]),
+        ));
+        let position = glm::mul_vec4(&self.view_matrix, placed[3]);
+        self.camera_pos = [position[0], position[1], position[2]];
+        self.update_frustum();
+    }
+
     fn rebuild_projection(&mut self) {
         if self.window_size[0] == 0 || self.window_size[1] == 0 {
             return;

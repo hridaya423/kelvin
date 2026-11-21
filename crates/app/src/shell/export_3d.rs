@@ -82,8 +82,8 @@ const JOB: JobSpec = JobSpec {
     verb: "Export",
     placeholder: "Path of the file to write",
     suffix,
-    preview: no_preview,
     asks_before_replacing: Some("overwrite"),
+    preview: no_preview,
 };
 
 const SPEC: ExportSpec = ExportSpec {

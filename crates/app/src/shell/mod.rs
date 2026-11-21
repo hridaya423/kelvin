@@ -1398,7 +1398,7 @@ fn right(s: &State, room: f32) -> El {
     let room = room - toasts::LANE;
     let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
     let mut compact_checks = false;
-    if let Some(sel) = s.doc.selection.as_ref().filter(|_| s.ui.view != View::Footprint) {
+    if let Some(sel) = s.doc.selection.as_ref() {
         column = column.child(if s.ui.inspector_open {
             const GAP: f32 = 8.0;
             let below = match (checks_shown, s.ui.checks_open) {
@@ -2421,6 +2421,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-search", crate::preferences::scenes::search),
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
+    ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
+    ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-plugins", crate::preferences::scenes::plugins),
     ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
     ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),
@@ -2432,6 +2434,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-libraries-error", crate::library_tables::scenes::error),
     ("symbol-libraries-bad-row", crate::library_tables::scenes::bad_row),
     ("symbol-libraries-migrate", crate::library_tables::scenes::migrate),
+    ("footprint-library-options", crate::library_tables::scenes::options),
     ("symbol-libraries-filter", crate::library_tables::scenes::filter),
     ("footprint-libraries", crate::library_tables::scenes::footprints),
     ("configure-paths", crate::configure_paths::scenes::open),
@@ -2608,6 +2611,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         tools::pad_scene(s, "anchor");
     }),
     ("footprint-edit-library", |s| footprint_editor::scene(s, "edit-library")),
+    ("footprint-pad-inspector", |s| footprint_editor::scene(s, "pad-selected")),
+    ("footprint-pad-form", |s| {
+        footprint_editor::scene(s, "pad-selected");
+        s.item_action(model::ItemAction::PadProperties);
+    }),
 ];
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

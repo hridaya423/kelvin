@@ -58,6 +58,14 @@ pub fn plugins(s: &mut State) {
     page(s, 12);
 }
 
+pub fn gerbview_excellon(s: &mut State) {
+    page(s, 13);
+}
+
+pub fn gerbview_display(s: &mut State) {
+    page(s, 14);
+}
+
 pub fn viewer3d_general(s: &mut State) {
     page(s, 9);
 }

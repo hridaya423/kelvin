@@ -909,6 +909,44 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 }
 
 #[test]
+fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = 13;
+    let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
+    let before = values(&s);
+    assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
+    assert_eq!((before.excellon_defaults_mm_integer_len, before.excellon_defaults_mm_mantissa_len, before.excellon_defaults_inch_integer_len, before.excellon_defaults_inch_mantissa_len), (3, 3, 2, 4));
+    s.preferences_page(page);
+    s.preferences_pick(page, 1, 1);
+    s.preferences_pick(page, 2, 0);
+    s.preferences_pick(page, 4, 5);
+    s.preferences_pick(page, 7, 6);
+    let after = values(&s);
+    assert!(after.excellon_defaults_unit_mm && !after.excellon_defaults_lz_format);
+    assert_eq!((after.excellon_defaults_mm_integer_len, after.excellon_defaults_mm_mantissa_len, after.excellon_defaults_inch_integer_len, after.excellon_defaults_inch_mantissa_len), (5, 3, 2, 6));
+    assert!(s.preferences.as_ref().unwrap().touched[5], "the page marks the Gerber viewer file as changed");
+}
+
+#[test]
+fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_the_view_on_ok() {
+    let mut s = State::blank();
+    assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
+    s.open_preferences();
+    s.preferences_page(14);
+    s.preferences_toggle(14, 1);
+    s.preferences_toggle(14, 2);
+    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("1.5");
+    s.preferences_edited(14, 3);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[14][3].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("0.35");
+    s.preferences_edited(14, 3);
+    s.preferences_ok();
+    assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
+    assert_eq!(s.gerbview.opacity, 0.35);
+}
+
+#[test]
 fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
@@ -1403,6 +1441,79 @@ fn migrate_libraries_asks_then_writes_the_current_format_and_replaces_the_row() 
     s.library_tables_answer(true);
     let overwrite = s.library_tables.as_ref().unwrap().migration.as_ref().map(|migration| migration.question.clone());
     assert!(overwrite.is_some_and(|question| question.contains("already exists")), "an existing file is asked about");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_options_editor_lists_the_choices_of_the_format_and_ok_writes_the_row_options() {
+    use crate::library_tables::options::option_edit;
+    use crate::library_tables::{OPTIONS, edit_of};
+    use kelvin_engine::library::LibraryKind;
+    let mut s = State::blank();
+    s.open_library_tables(LibraryKind::Footprint);
+    s.library_tables_select(0);
+    edit_of(&mut s, 0, OPTIONS).clone_from(&rune::TextEdit::new("debug_level=2"));
+    s.library_tables_edit_options();
+    let options = s.library_tables.as_ref().unwrap().options.as_ref().expect("the editor is open");
+    let names: Vec<&str> = options.choices.iter().map(|choice| choice.0).collect();
+    assert_eq!(names, ["debug_level", "enable_transaction_logging", "password", "python_footprint_plugin", "read_filter_regex", "username"]);
+    assert_eq!(options.rows.iter().map(|cells| (cells[0].text.as_str(), cells[1].text.as_str())).collect::<Vec<_>>(), [("debug_level", "2")], "the grid holds the options of the row");
+    s.options_choose(4);
+    s.options_append();
+    assert_eq!(s.library_tables.as_ref().unwrap().options.as_ref().unwrap().rows.len(), 2, "the chosen option takes a new row");
+    option_edit(&mut s, 1, 1).clone_from(&rune::TextEdit::new(" ^R_ "));
+    s.options_add_row();
+    s.options_ok();
+    assert!(s.library_tables.as_ref().unwrap().options.is_none());
+    let written = s.library_tables.as_ref().unwrap().side().unwrap().entries[0].cells[OPTIONS].text.clone();
+    assert_eq!(written, "debug_level=2|read_filter_regex=^R_", "the options are sorted, trimmed and a row without a name is dropped");
+    s.library_tables_edit_options();
+    s.options_select(0);
+    s.options_delete();
+    s.options_cancel();
+    assert_eq!(s.library_tables.as_ref().unwrap().side().unwrap().entries[0].cells[OPTIONS].text, written, "Cancel keeps the options");
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_select(0);
+    s.library_tables_edit_options();
+    assert!(s.library_tables.as_ref().unwrap().options.as_ref().unwrap().choices.is_empty(), "a KiCad symbol library has no option choices");
+}
+
+#[test]
+fn a_nested_table_row_opens_as_a_tab_and_ok_writes_the_nested_table() {
+    use crate::library_tables::{FORMAT, NICKNAME, URI, edit_of};
+    use kelvin_engine::library::LibraryKind;
+    use kelvin_engine::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
+    let Some((directory, mut s)) = project_copy("library-nested") else { return };
+    let inner = LibraryTableRow { nickname: "inner".into(), library_type: "KiCad".into(), uri: "${KIPRJMOD}/inner.kicad_sym".into(), ..LibraryTableRow::default() };
+    let table = LibraryTable { table_type: LibraryTableType::Symbol, version: Some(7), rows: vec![inner] };
+    std::fs::write(directory.join("nested-sym-table"), table.write()).unwrap();
+    s.open_library_tables(LibraryKind::Symbol);
+    s.library_tables_tab(1);
+    s.library_tables_add();
+    let row = s.library_tables.as_ref().unwrap().selected.unwrap();
+    for (column, text) in [(NICKNAME, "nest"), (URI, "${KIPRJMOD}/nested-sym-table"), (FORMAT, "Table")] {
+        edit_of(&mut s, row, column).clone_from(&rune::TextEdit::new(text));
+    }
+    s.library_tables_select(row);
+    s.library_tables_edit_options();
+    assert!(s.library_tables.as_ref().unwrap().options.is_none(), "a nested table has no options");
+    s.library_tables_open_table();
+    let tables = s.library_tables.as_ref().unwrap();
+    assert_eq!((tables.tab, tables.sides.len(), tables.nested.clone()), (2, 3, vec!["nest".to_owned()]));
+    assert_eq!(tables.side().unwrap().entries.len(), 1, "the tab lists the rows of the nested table");
+    s.library_tables_tab(1);
+    s.library_tables_select(row);
+    s.library_tables_open_table();
+    assert_eq!(s.library_tables.as_ref().unwrap().sides.len(), 3, "the same table opens one tab");
+    s.library_tables_add();
+    let added = s.library_tables.as_ref().unwrap().selected.unwrap();
+    for (column, text) in [(NICKNAME, "second"), (URI, "${KIPRJMOD}/second.kicad_sym")] {
+        edit_of(&mut s, added, column).clone_from(&rune::TextEdit::new(text));
+    }
+    s.library_tables_ok();
+    assert!(s.library_tables.is_none());
+    let written = LibraryTable::read(&directory.join("nested-sym-table"), LibraryTableType::Symbol).expect("OK writes the nested table");
+    assert_eq!(written.rows.iter().map(|row| row.nickname.as_str()).collect::<Vec<_>>(), ["inner", "second"]);
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -2204,4 +2315,37 @@ fn the_schematic_text_dialog_sets_the_size_of_the_fields_of_the_matching_symbols
         }
     }
     assert!(resistor_fields > 0 && other_fields > 0, "{resistor_fields} {other_fields}");
+}
+
+#[test]
+fn the_footprint_editor_inspector_offers_the_pad_form_and_it_edits_the_library_pad() {
+    use super::model::ItemAction;
+    let Some(mut s) = board() else { return };
+    super::footprint_editor::scene(&mut s, "pad-selected");
+    let selection = s.doc.selection.clone().expect("the pad of the open footprint is described");
+    assert!(selection.groups.iter().flat_map(|g| &g.props).any(|p| p.name == "Pad Type"));
+    assert_eq!(selection.actions, [ItemAction::PadProperties]);
+    s.item_action(ItemAction::PadProperties);
+    let form = s.palette.form.as_ref().expect("the pad form is open");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Pad Properties of a Library Footprint"));
+    choose(&mut s, "shape", "oval");
+    s.engine_call(kelvin_engine::core::Call { command: "footprint.set_pad_properties".into(), args: args(&s) });
+    let id = s.shown_selection()[0].to_string();
+    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Pad Number", "value": "9" }) });
+    let number = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].pads[0].number.clone());
+    assert_eq!(number.as_deref(), Some("9"), "an inspector row edits the library pad");
+    let shape = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].pads[0].padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.shape);
+    assert_eq!(shape, Some(kelvin_engine::pcb::padstack::PadShape::Oval));
+}
+
+#[test]
+fn an_edit_in_the_footprint_editor_marks_the_document_edited() {
+    let Some(mut s) = board() else { return };
+    super::footprint_editor::scene(&mut s, "edited");
+    assert!(s.doc.dirty, "the status bar shows Edited after a footprint edit");
+    let Some(mut s) = board() else { return };
+    super::footprint_editor::scene(&mut s, "open");
+    let document = s.footprint_editor.open.clone().unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [1_000_000, 1_000_000] }) });
+    assert!(s.doc.dirty, "the status bar shows Edited after the anchor edit");
 }

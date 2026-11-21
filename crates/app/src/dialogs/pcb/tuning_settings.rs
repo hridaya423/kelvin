@@ -8,7 +8,7 @@ use super::LENGTH;
 use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
 use crate::shell::palette::form::Form;
 
-const KEEP: &str = "Empty: the board's default.";
+const KEEP: &str = "The value in force; the project's tuning defaults until you change it.";
 
 static CONTROLS: [Control; 8] = [
     Control::new(ArgDef::new("override_custom_rules", ArgKind::Bool, "").default("false"), "Override custom rules", "Target"),

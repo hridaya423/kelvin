@@ -817,19 +817,19 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     let custom = cursors(&s);
     s.preferences_toggle(0, 14);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
-    s.preferences_page(4);
-    s.preferences_toggle(4, 4);
-    s.preferences_pick(4, 1, 2);
-    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("200");
-    s.preferences_edited(4, 15);
-    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("wide");
-    s.preferences_edited(4, 15);
+    s.preferences_page(5);
+    s.preferences_toggle(5, 4);
+    s.preferences_pick(5, 1, 2);
+    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("200");
+    s.preferences_edited(5, 15);
+    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("wide");
+    s.preferences_edited(5, 15);
     let note = s.preferences.as_ref().unwrap().invalid_message();
     assert!(note.contains("Schematic Editor: Editing Options"), "the note names the page: {note}");
     s.preferences_ok();
     assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
-    s.preferences.as_mut().unwrap().edits[4][15] = rune::TextEdit::new("200");
-    s.preferences_edited(4, 15);
+    s.preferences.as_mut().unwrap().edits[5][15] = rune::TextEdit::new("200");
+    s.preferences_edited(5, 15);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
@@ -841,12 +841,12 @@ fn symbol_editor_preferences_reach_the_session_on_ok() {
     let mut s = State::blank();
     let (hidden, types, length) = (s.ui.symbol_editor.show_hidden_lib_pins, s.ui.symbol_editor.show_pin_electrical_type, s.ui.symbol_editor.defaults_pin_length);
     s.open_preferences();
-    s.preferences_page(5);
-    s.preferences_toggle(5, 1);
-    s.preferences_toggle(5, 3);
-    s.preferences_page(6);
-    s.preferences.as_mut().unwrap().edits[6][3] = rune::TextEdit::new("150");
-    s.preferences_edited(6, 3);
+    s.preferences_page(2);
+    s.preferences_toggle(2, 1);
+    s.preferences_toggle(2, 3);
+    s.preferences_page(3);
+    s.preferences.as_mut().unwrap().edits[3][3] = rune::TextEdit::new("150");
+    s.preferences_edited(3, 3);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     let settings = &s.ui.symbol_editor;
@@ -1461,6 +1461,31 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
 }
 
 #[test]
+fn group_properties_list_the_members_and_set_the_name_link_and_lock() {
+    let Some(mut s) = board() else { return };
+    let mut ids = Vec::new();
+    for y in [90_000_000, 95_000_000] {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [100_000_000, y], "end": [105_000_000, y], "width": 250_000 }) });
+        ids.extend(std::mem::take(&mut s.last_added));
+    }
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: json!({ "ids": ids }) });
+    let member = s.engine.as_ref().unwrap().design().pcb().groups[0].members[0];
+    s.set_selection(std::iter::once(member).collect());
+    s.run(Action::GroupProperties);
+    let form = s.palette.form.as_mut().expect("the dialog opens on the selected group");
+    assert_eq!(form.dialog.map(|d| d.title), Some("Group Properties"));
+    assert_eq!(form.messages.len(), 2, "the two members are listed");
+    form.fill("name", "Power");
+    form.fill("library_link", "Blocks:Regulator");
+    toggle(&mut s, "locked", true);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let edited = s.engine.as_ref().unwrap().design().pcb().groups[0].clone();
+    assert_eq!((edited.name.as_str(), edited.lib_id.as_deref(), edited.locked, edited.members.len()), ("Power", Some("Blocks:Regulator"), true, 2));
+}
+
+#[test]
 fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_and_update_applies_them_in_one_step() {
     let Some(mut s) = board() else { return };
     let track = json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 });
@@ -1710,41 +1735,47 @@ fn the_footprint_checker_dialog_lists_the_markers_of_the_open_footprint_and_chan
     assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "the checker changes nothing");
 }
 
-fn find_status(s: &State) -> String {
-    s.palette.form.as_ref().and_then(|form| form.details.as_ref()).map(|details| details.title.clone()).unwrap_or_default()
+fn find_words(s: &State) -> String {
+    s.find_bar.as_ref().map(|bar| match bar.status {
+        super::find_bar::Status::Found { index, total } => format!("{index} of {total}"),
+        super::find_bar::Status::NotFound => "not found".to_owned(),
+        super::find_bar::Status::End => "no more".to_owned(),
+        super::find_bar::Status::Idle => String::new(),
+    }).unwrap_or_default()
 }
 
 fn press_find(s: &mut State, index: usize) {
-    let press = s.palette.form.as_ref().and_then(|form| form.dialog).expect("the Find dialog is open").buttons[index].press;
+    let press = s.palette.form.as_ref().and_then(|form| form.dialog).expect("a dialog is open").buttons[index].press;
     press(s);
 }
 
 #[test]
-fn the_board_find_dialog_walks_the_hits_forward_and_back_wraps_and_changes_nothing() {
+fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing() {
     let Some(mut s) = board() else { return };
     s.run(Action::Find);
-    assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog).map(|dialog| dialog.title), Some("Find"), "Ctrl+F opens the Find dialog on a board");
-    assert_eq!(find_status(&s), "Enter the text to find.");
-    fill(&mut s, "find", "R1");
+    assert!(s.find_bar.is_some() && s.palette.form.is_none(), "Ctrl+F opens the Find bar on a board, not a form over the canvas");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
     let revision = s.engine.as_ref().unwrap().revision();
-    press_find(&mut s, 2);
+    super::find_bar::search(&mut s, true);
     let first = s.selected.clone();
-    let total: usize = find_status(&s).rsplit(" / ").next().unwrap().parse().unwrap();
-    assert!(find_status(&s).starts_with("Hit(s): 1 / ") && total > 1 && !first.is_empty(), "{} {first:?}", find_status(&s));
-    press_find(&mut s, 2);
-    assert!(find_status(&s).starts_with("Hit(s): 2 / "), "{}", find_status(&s));
+    let total: usize = find_words(&s).rsplit(" of ").next().unwrap().parse().unwrap();
+    assert!(find_words(&s).starts_with("1 of ") && total > 1 && !first.is_empty(), "{} {first:?}", find_words(&s));
+    super::find_bar::search(&mut s, true);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
     assert_ne!(s.selected, first, "Find Next selects the next hit");
-    press_find(&mut s, 1);
+    super::find_bar::search(&mut s, false);
     assert_eq!(s.selected, first, "Find Previous goes back");
-    press_find(&mut s, 1);
-    assert!(find_status(&s).starts_with(&format!("Hit(s): {total} / ")), "going back from the first hit wraps: {}", find_status(&s));
-    toggle(&mut s, "wrap", false);
-    press_find(&mut s, 2);
-    assert_eq!(find_status(&s), "No more items to show", "without Wrap the end stops the search");
-    fill(&mut s, "find", "no such text on the board");
-    press_find(&mut s, 2);
-    assert_eq!(find_status(&s), "'no such text on the board' not found");
+    super::find_bar::search(&mut s, false);
+    assert_eq!(find_words(&s), format!("{total} of {total}"), "going back from the first hit wraps");
+    s.find_bar.as_mut().unwrap().options.wrap = false;
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), "no more", "without Wrap the end stops the search");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("no such text on the board");
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), "not found");
     assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "a search changes nothing");
+    super::find_bar::close(&mut s);
+    assert!(s.find_bar.is_none());
 }
 
 #[test]
@@ -1785,4 +1816,26 @@ fn a_press_on_a_footprint_checker_marker_selects_its_items_and_brings_its_place_
     assert!(items.iter().filter_map(|id| Kiid::parse(id)).all(|id| s.selected.contains(&id)), "the items of the marker are selected");
     let center = s.canvases[super::FOOTPRINT].center;
     assert!((center[0] - at[0] as f64).abs() < 40_000_000.0 && (center[1] - at[1] as f64).abs() < 40_000_000.0, "the view moved toward the marker: {center:?} for {at:?}");
+}
+
+#[test]
+fn import_netlist_dialog_reports_a_dry_run_changes_nothing_and_update_pcb_follows_the_netlist() {
+    let Some((directory, mut s)) = project_copy("import-netlist") else { return };
+    s.set_view(View::Board);
+    let netlist = directory.join("only-r1.net");
+    std::fs::write(&netlist, r#"(export (version "E") (components (comp (ref "R1") (value "4k7") (footprint "") (libsource (lib "Device") (part "R")) (sheetpath (names "/") (tstamps "/")) (tstamps "00000000-0000-0000-0000-000000000000"))))"#).unwrap();
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::IMPORT_NETLIST);
+    let form = s.palette.form.as_mut().expect("the dialog opens");
+    assert_eq!(form.name, "board.import_netlist");
+    form.fill("netlist", &netlist.to_string_lossy());
+    form.choose("match", "reference");
+    (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(&mut s);
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(form.messages.iter().any(|(_, text)| text.starts_with("Reading netlist file '")), "the report names the file");
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "Load and Test Netlist changes nothing");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "the dialog stays open to show the report");
+    let value = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == "R1").map(|footprint| footprint.value().to_owned());
+    assert_eq!(value(&s).as_deref(), Some("4k7"), "Update PCB follows the netlist");
+    let _ = std::fs::remove_dir_all(&directory);
 }

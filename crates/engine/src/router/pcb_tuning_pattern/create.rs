@@ -64,6 +64,18 @@ fn meander_defaults(project: Option<&ProjectFile>, mode: TuningMode) -> MeanderS
     }
 }
 
+pub fn defaults_json(project: Option<&ProjectFile>, mode: TuningMode) -> Value {
+    let settings = meander_defaults(project, mode);
+    serde_json::json!({
+        "min_amplitude": settings.min_amplitude,
+        "max_amplitude": settings.max_amplitude,
+        "spacing": settings.spacing,
+        "corner_style": if settings.corner_style == MeanderStyle::Chamfer { "chamfer" } else { "round" },
+        "corner_radius_percentage": settings.corner_radius_percentage,
+        "single_sided": settings.single_sided,
+    })
+}
+
 fn init_base_line(router: &Router<'_>, pns_layer: i32, board: &Board, start: &mut V2, end: &mut V2, net: i32) -> Option<ShapeLineChain> {
     *start = snap_to_nearest_track(*start, board, Some(net)).0;
     *end = snap_to_nearest_track(*end, board, Some(net)).0;

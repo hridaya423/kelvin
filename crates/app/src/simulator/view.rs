@@ -39,7 +39,7 @@ fn bottom_lines(s: &State) -> &[String] {
     match simulator.bottom {
         Bottom::Console => &run.log,
         Bottom::Netlist => &run.netlist,
-        Bottom::Cursors => &[],
+        Bottom::Cursors | Bottom::Measurements | Bottom::UserSignals => &[],
     }
 }
 
@@ -160,7 +160,7 @@ fn analysis_tabs(s: &State, c: &Colors) -> El {
 
 fn tabs(s: &State, c: &Colors) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
-    let shown: Vec<Bottom> = [Bottom::Console, Bottom::Netlist, Bottom::Cursors]
+    let shown: Vec<Bottom> = [Bottom::Console, Bottom::Netlist, Bottom::Measurements, Bottom::UserSignals, Bottom::Cursors]
         .into_iter()
         .filter(|b| match b {
             Bottom::Cursors => simulator.cursors.iter().any(Option::is_some),
@@ -217,8 +217,77 @@ fn cursor_rows(run: &Run, cursors: [Option<f64>; 2]) -> Vec<(String, String)> {
     rows
 }
 
+const FUNCTIONS: [&str; 8] = ["MAX", "MIN", "PP", "AVG", "RMS", "MAX_AT", "MIN_AT", "INTEG"];
+
+fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
+    let Some(simulator) = s.simulator.as_ref() else { return el() };
+    let k = &simulator.kit;
+    let measuring = simulator.bottom == Bottom::Measurements;
+    let (edit, label, placeholder) = if measuring {
+        (&simulator.measure_input, "Measurement", "A measurement, such as RMS V(/out)")
+    } else {
+        (&simulator.signal_input, "User-defined signal", "An expression, such as V(/out) / V(/in)")
+    };
+    let input = TextInput::new(edit)
+        .width(None)
+        .label(label)
+        .placeholder(placeholder)
+        .on_edit(move |s: &mut State| if measuring { &mut sim(s).measure_input } else { &mut sim(s).signal_input })
+        .on_key(move |s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let enter = ev.key == Key::Enter;
+            if enter {
+                if measuring { s.simulator_add_measurement() } else { s.simulator_add_user_signal() }
+            }
+            enter
+        })
+        .build(k)
+        .key(if measuring { "sim-measure-input" } else { "sim-signal-input" })
+        .grow(1.0)
+        .min_w(0.0);
+    let add = Button::new("Add")
+        .variant(ButtonVariant::Submit)
+        .control_size(ControlSize::Small)
+        .on_press(move |s: &mut State| if measuring { s.simulator_add_measurement() } else { s.simulator_add_user_signal() })
+        .build(k)
+        .key(if measuring { "sim-measure-add" } else { "sim-signal-add" });
+    let chips = measuring.then(|| row().px(12.0).gap(2.0).children(FUNCTIONS.map(|function| pill(c, &format!("function-{function}"), function, false, move |s: &mut State| s.simulator_suggest_measurement(function)))));
+    let mut lines: Vec<El> = Vec::new();
+    if measuring {
+        for (at, expression) in simulator.measurements.iter().enumerate() {
+            let result = simulator.run.as_ref().and_then(|run| run.measured.iter().find(|(expr, _)| expr == expression)).map_or("not run yet", |(_, text)| text.as_str());
+            lines.push(expression_row(c, &format!("measure-{at}"), expression, result, move |s: &mut State| s.simulator_remove_measurement(at)));
+        }
+    } else {
+        for (at, expression) in simulator.user_signals.iter().enumerate() {
+            lines.push(expression_row(c, &format!("signal-{at}"), expression, "", move |s: &mut State| s.simulator_remove_user_signal(at)));
+        }
+    }
+    let empty = lines.is_empty().then(|| row().h(ROW_H).px(12.0).items_center().child(text(if measuring { "A measurement shows its value here after each run." } else { "A user-defined signal is plotted with the other signals." }).font(ty::LABEL).color(c.ink_muted)));
+    let used = 36.0 + if measuring { 26.0 } else { 0.0 };
+    col().grow(1.0)
+        .min_h(0.0)
+        .gap(4.0)
+        .child(row().h(32.0).px(12.0).pt(4.0).gap(8.0).items_center().child(input).child(add))
+        .children(chips)
+        .child(col().h((h - used).max(ROW_H)).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(empty).children(lines))
+}
+
+fn expression_row(c: &Colors, key: &str, expression: &str, result: &str, remove: impl Fn(&mut State) + 'static) -> El {
+    row().key(format!("sim-{key}"))
+        .h(ROW_H)
+        .px(12.0)
+        .gap(12.0)
+        .items_center()
+        .child(text(expression.to_owned()).font(ty::FIGURE).color(c.ink).truncate().min_w(0.0).grow(1.0))
+        .child(text(result.to_owned()).font(ty::FIGURE).color(c.ink_muted))
+        .child(pill(c, &format!("{key}-remove"), "\u{d7}", false, remove).w(24.0).px(0.0).justify_center())
+}
+
 fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
+    if matches!(simulator.bottom, Bottom::Measurements | Bottom::UserSignals) {
+        return expression_panel(s, c, h);
+    }
     if simulator.bottom == Bottom::Cursors {
         let rows = simulator.run.as_ref().map(|run| cursor_rows(run, simulator.cursors)).unwrap_or_default();
         return col().grow(1.0).min_h(0.0).child(point_rows(c, &rows, h));

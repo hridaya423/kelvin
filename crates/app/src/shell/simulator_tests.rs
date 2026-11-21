@@ -240,3 +240,47 @@ fn the_plot_goes_to_a_png_the_clipboard_text_and_the_schematic_as_an_image_item(
     assert_eq!(images(&s), before + 1, "To schematic pastes one image item");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_measurement_shows_its_value_and_a_user_signal_plots_and_both_survive_the_workbook() {
+    let Some((directory, mut s)) = demo_copy("measure") else { return };
+    s.open_simulator();
+    sim(&mut s).command = rune::TextEdit::new(".tran 10u 2m");
+    s.simulator_run();
+    let signal = s.simulator.as_ref().unwrap().chosen[0].clone();
+    s.simulator_bottom(crate::simulator::Bottom::Measurements);
+    s.simulator_suggest_measurement("MAX");
+    assert_eq!(sim(&mut s).measure_input.text, format!("MAX {signal}"));
+    s.simulator_add_measurement();
+    let run = s.simulator.as_ref().unwrap().run.as_ref().unwrap();
+    let (expression, text) = &run.measured[0];
+    assert_eq!(expression, &format!("MAX {signal}"));
+    assert!(text.ends_with('V') && text != "?", "{text}");
+    let peak = run.traces[0].y.iter().cloned().fold(f64::MIN, f64::max);
+    let body = text.trim_end_matches('V');
+    let (digits, scale) = match body.chars().last() {
+        Some('m') => (&body[..body.len() - 1], 1e-3),
+        Some('u') => (&body[..body.len() - 1], 1e-6),
+        Some('k') => (&body[..body.len() - 1], 1e3),
+        _ => (body, 1.0),
+    };
+    let shown: f64 = digits.trim().parse::<f64>().unwrap() * scale;
+    assert!((shown - peak).abs() < peak.abs() * 0.05 + 1e-3, "{text} against {peak}");
+    sim(&mut s).signal_input = rune::TextEdit::new(&format!("{signal} * 2"));
+    s.simulator_add_user_signal();
+    let run = s.simulator.as_ref().unwrap().run.as_ref().unwrap();
+    let doubled = run.traces.iter().find(|trace| trace.signal == format!("{signal} * 2")).expect("the user signal is plotted");
+    assert!((doubled.y[10] - 2.0 * run.traces[0].y[10]).abs() < 1e-6 + doubled.y[10].abs() * 1e-3, "{} against {}", doubled.y[10], run.traces[0].y[10]);
+    s.simulator_save_workbook();
+    s.simulator_new_tab();
+    s.simulator_open_workbook();
+    let simulator = s.simulator.as_ref().unwrap();
+    assert_eq!(simulator.measurements, vec![format!("MAX {signal}")]);
+    assert_eq!(simulator.user_signals, vec![format!("{signal} * 2")]);
+    s.simulator_remove_measurement(0);
+    s.simulator_remove_user_signal(0);
+    let simulator = s.simulator.as_ref().unwrap();
+    assert!(simulator.measurements.is_empty() && simulator.user_signals.is_empty());
+    assert!(simulator.run.as_ref().unwrap().measured.is_empty() && simulator.run.as_ref().unwrap().traces.iter().all(|trace| !trace.signal.ends_with("* 2")));
+    let _ = std::fs::remove_dir_all(&directory);
+}

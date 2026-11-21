@@ -345,11 +345,16 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
     let jobs = editor.jobset.jobs.iter().enumerate().flat_map(|(i, entry)| {
         let selected = editor.selected == Some(i);
         let render = selected.then(|| match entry.job_type.as_str() {
-            "pcb_render" => Some(("Render options...", true)),
-            "special_copyfiles" | "special_execute" => Some(("Job settings...", false)),
+            "pcb_render" => Some("Render options..."),
+            "special_copyfiles" | "special_execute" | "pcb_drc" | "sch_erc" | "pcb_export_stats" => Some("Job settings..."),
             _ => None,
         });
-        let render = render.flatten().map(|(label, render)| row().h(space::CONTROL + 4.0).items_center().child(button("jobset-job-dialog", label, false, c).on_press(move |s: &mut State| if render { s.render_job_open(i) } else { s.job_settings_open(i) })));
+        let job_type = entry.job_type.clone();
+        let render = render.flatten().map(|label| row().h(space::CONTROL + 4.0).items_center().child(button("jobset-job-dialog", label, false, c).on_press(move |s: &mut State| match job_type.as_str() {
+            "pcb_render" => s.render_job_open(i),
+            "special_copyfiles" | "special_execute" => s.job_settings_open(i),
+            _ => s.check_job_open(i),
+        })));
         let options = selected.then(|| col().key("jobset-options").pl(40.0).pr(8.0).pb(8.0).gap(2.0).children(render).children(editor.options.iter().enumerate().map(|(k, field)| option_row(k, field, c))));
         std::iter::once(job_row(i, entry, i + 1 == count, selected, c)).chain(options)
     });

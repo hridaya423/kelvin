@@ -123,6 +123,13 @@ Decisions: downloads read `file://` URLs and paths only; `http(s)` reports an er
 - Snapshots judged: `job-copy-files-1x.png`, `job-execute-1x.png`. A fault found and fixed: the table listed COMMENT1 to COMMENT9 first.
 - Open: the command has no syntax colouring or completion; a row inserts at the end of the field.
 
+### DRC, ERC and board statistics job settings (lane output, 2026-11-21)
+
+- Task: the user sets what a check or statistics job writes (file, format) and what it counts (errors, warnings, holes, footprints) without reading option names.
+- `crates/app/src/check_job/` (ports of `dialog_rc_job.cpp`, `dialog_drc_job_config.cpp`, `dialog_erc_job_config.cpp`, `dialog_board_stats_job.cpp`): "Job settings..." on a selected `pcb_drc`, `sch_erc` or `pcb_export_stats` job. A format change rewrites the extension of the output file (rpt, json) as KiCad does.
+- Tests: `cargo test -p kelvin-app check_job` 4. Snapshots judged: `check-job-drc-1x.png`, `check-job-erc-1x.png`, `check-job-stats-1x.png`, `check-job-nothing-1x.png`. Fault found and fixed: the statistics scene showed the Report format beside a `.json` path.
+- Open: the export and upgrade job types still use the generic option fields.
+
 ## Gates
 
 Slice 1 on the merged head `74fcc64` (dev-next merged at `74fcc64`):

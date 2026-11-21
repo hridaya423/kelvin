@@ -213,6 +213,46 @@ fn private_layers_take_user_layers_only_and_custom_layers_take_user_defined_laye
 }
 
 #[test]
+fn the_field_table_lists_the_fields_and_edit_fields_adds_changes_and_removes_them_in_one_step() {
+    let (mut engine, _) = project("field_table");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let table = engine.query("footprint.field_table", &json!({ "document": "Test:R" })).unwrap();
+    let rows = table["fields"].as_array().unwrap().clone();
+    let names: Vec<&str> = rows.iter().map(|row| row["name"].as_str().unwrap()).collect();
+    assert_eq!(&names[..4], ["Reference", "Value", "Datasheet", "Description"]);
+    assert!(rows[..4].iter().all(|row| row["mandatory"] == json!(true)));
+
+    let mut edited = rows.clone();
+    edited[1]["text"] = json!("10k");
+    edited.push(json!({ "name": "Maker", "text": "Acme", "shown": false, "width": 1_000_000, "height": 1_000_000, "thickness": 150_000, "italic": true, "layer": "F.Fab", "orientation": 90.0, "upright": false, "x": 2_000_000, "y": -1_000_000, "knockout": false, "mirrored": false }));
+    apply(&mut engine, "footprint.edit_fields", json!({ "document": "Test:R", "rows": edited }));
+    let held = footprint(&engine, "Test:R");
+    assert_eq!(held.value(), "10k");
+    let added = held.fields.last().unwrap();
+    assert_eq!((added.name(), added.text.base.text.as_str(), added.text.base.visible), ("Maker".to_string(), "Acme", false));
+    assert_eq!((added.text.base.pos, added.text.base.angle.0, added.text.layer), (V2::new(2_000_000, -1_000_000), 90.0, crate::pcb::layer::F_FAB));
+
+    let table = engine.query("footprint.field_table", &json!({ "document": "Test:R" })).unwrap();
+    let mut rows = table["fields"].as_array().unwrap().clone();
+    assert_eq!(rows.last().unwrap()["name"], json!("Maker"));
+    rows.pop();
+    apply(&mut engine, "footprint.edit_fields", json!({ "document": "Test:R", "rows": rows.clone() }));
+    assert_eq!(footprint(&engine, "Test:R").fields.len(), 4, "a field without a row is removed");
+    engine.undo().unwrap();
+    assert_eq!(footprint(&engine, "Test:R").fields.len(), 5);
+
+    let mut missing = rows.clone();
+    missing.remove(0);
+    assert!(refused(&mut engine, "footprint.edit_fields", json!({ "document": "Test:R", "rows": missing })).contains("The first 4 fields are mandatory."));
+    let mut unnamed = rows.clone();
+    unnamed.push(json!({ "name": " ", "text": "", "shown": true, "width": 1_000_000, "height": 1_000_000, "thickness": 150_000, "italic": false, "layer": "F.Fab", "orientation": 0.0, "upright": false, "x": 0, "y": 0, "knockout": false, "mirrored": false }));
+    assert!(refused(&mut engine, "footprint.edit_fields", json!({ "document": "Test:R", "rows": unnamed })).contains("Fields must have a name."));
+    let mut thick = rows;
+    thick[0]["thickness"] = json!(900_000);
+    assert!(refused(&mut engine, "footprint.edit_fields", json!({ "document": "Test:R", "rows": thick })).contains("The text thickness is too large"));
+}
+
+#[test]
 fn checker_reports_shorting_pads_and_type_mismatch() {
     let (mut engine, _) = project("check");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
@@ -455,6 +495,24 @@ fn export_file_returns_the_library_text_of_the_edited_footprint_under_its_name()
     assert!(text.contains("(pad \"A\" smd rect"), "the edit that is not saved is in the file");
     assert_eq!(read(&library.join("R.kicad_mod")).pads[0].number, "1", "nothing is written");
     let _ = std::fs::remove_dir_all(library.parent().unwrap());
+}
+
+#[test]
+fn a_save_to_a_read_only_footprint_file_is_an_error_and_not_a_silent_skip() {
+    let (mut engine, library) = project("read-only");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint.place_pad", json!({ "document": "Test:R", "at": [0, 3_000_000] }));
+    let file = library.join("R.kicad_mod");
+    let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&file, permissions.clone()).unwrap();
+    let saved = engine.save();
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&file, permissions).unwrap();
+    assert!(saved.is_err(), "the editor must not report success when the file stays as it was");
+    assert_eq!(read(&file).pads.len(), 2, "the file kept its two pads");
+    assert_eq!(engine.save().unwrap(), [file.clone()], "the edit is still waiting and a save to the writable file writes it");
+    assert_eq!(read(&file).pads.len(), 3);
 }
 
 #[test]

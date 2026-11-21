@@ -480,6 +480,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::footprint_edit::PUSH_PAD_SETTINGS,
     super::footprint_edit::SET_PAD_PROPERTIES,
     super::footprint_edit::EDIT_PADS,
+    super::footprint_edit::EDIT_FIELDS,
     super::footprint_edit::SAVE_TO_BOARD,
     symbol_edit::SYMBOL_LIBRARY_CREATE,
     symbol_edit::LIB_SYMBOL_CREATE,

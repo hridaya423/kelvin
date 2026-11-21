@@ -298,7 +298,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         for sheet in self.sheet_list() {
             for s in self.n.sheet_symbols(sheet) {
                 let Some(lib) = self.n.find_next_symbol(&mut references_found, s, sheet) else { continue };
-                if s.2.excluded_from_sim {
+                if self.n.resolve_excluded_from_sim(s.0, s.2, sheet) {
                     continue;
                 }
                 if let Err(error) = self.read_item(s, lib, sheet, &mut ref_names, &mut nc_counter) {

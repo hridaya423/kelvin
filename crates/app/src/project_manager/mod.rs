@@ -21,6 +21,7 @@ use kelvin_engine::project::backup::{self, AutoBackup};
 use kelvin_engine::project::history::ManagerSettings;
 use kelvin_engine::project::lockfile::Lockfile;
 use kelvin_engine::project::platform::{LocalTime, default_user_projects_path};
+use kelvin_engine::vcs::{HistoryConfig, LocalHistory};
 use kelvin_engine::project::template::{ProjectTemplate, TemplateFolders};
 use rune::{FileDialogOptions, TextEdit, Tx};
 use serde_json::json;
@@ -243,6 +244,9 @@ fn close_current(s: &mut State) {
         && project.extension().is_some_and(|e| e == "kicad_pro")
     {
         let _ = backup::trigger_backup_if_needed(&project, &AutoBackup::load(), LocalTime::now());
+        if let Some(directory) = project.parent() {
+            LocalHistory::with_config(directory, HistoryConfig::load()).close_project(AutoBackup::load().limit_total_size);
+        }
     }
     s.manager.locks.clear();
     s.manager.files = None;

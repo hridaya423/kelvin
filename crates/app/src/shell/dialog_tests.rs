@@ -1433,6 +1433,31 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
 }
 
 #[test]
+fn group_properties_list_the_members_and_set_the_name_link_and_lock() {
+    let Some(mut s) = board() else { return };
+    let mut ids = Vec::new();
+    for y in [90_000_000, 95_000_000] {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [100_000_000, y], "end": [105_000_000, y], "width": 250_000 }) });
+        ids.extend(std::mem::take(&mut s.last_added));
+    }
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: json!({ "ids": ids }) });
+    let member = s.engine.as_ref().unwrap().design().pcb().groups[0].members[0];
+    s.set_selection(std::iter::once(member).collect());
+    s.run(Action::GroupProperties);
+    let form = s.palette.form.as_mut().expect("the dialog opens on the selected group");
+    assert_eq!(form.dialog.map(|d| d.title), Some("Group Properties"));
+    assert_eq!(form.messages.len(), 2, "the two members are listed");
+    form.fill("name", "Power");
+    form.fill("library_link", "Blocks:Regulator");
+    toggle(&mut s, "locked", true);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let edited = s.engine.as_ref().unwrap().design().pcb().groups[0].clone();
+    assert_eq!((edited.name.as_str(), edited.lib_id.as_deref(), edited.locked, edited.members.len()), ("Power", Some("Blocks:Regulator"), true, 2));
+}
+
+#[test]
 fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_and_update_applies_them_in_one_step() {
     let Some(mut s) = board() else { return };
     let track = json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 });

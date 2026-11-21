@@ -1644,3 +1644,28 @@ fn cleanup_graphics_removes_null_and_duplicate_shapes_merges_rectangles_and_join
     assert_eq!(engine.design().render(DocId::Board), before, "one undo step");
     assert!(engine.apply_batch(&[call("board.cleanup_graphics", json!({ "tolerance": -1 }))]).is_err());
 }
+
+#[test]
+fn group_properties_set_name_lock_link_and_members_and_refuse_a_cycle() {
+    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0), line(3, 0.0, 2.0, 8.0)].concat();
+    let mut engine = board("group-properties", &lines);
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    let inner = engine.design().pcb().groups[0].uuid.to_string();
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [inner, line_id(3)] }))]).unwrap();
+    let outer = engine.design().pcb().groups.iter().find(|group| group.members.len() == 2 && group.uuid.to_string() != inner).unwrap().uuid.to_string();
+    let refused = engine.apply_batch(&[call("board_group.set", json!({ "id": inner, "members": [outer] }))]);
+    assert!(refused.unwrap_err().error.to_string().contains("already contains the current group"));
+    let refused = engine.apply_batch(&[call("board_group.set", json!({ "id": inner, "members": [inner] }))]);
+    assert!(refused.unwrap_err().error.to_string().contains("cannot contain itself"));
+    engine.apply_batch(&[call("board_group.set", json!({ "id": inner, "name": "Block", "locked": true, "library_link": "Blocks:Power<1>", "members": [line_id(1)] }))]).unwrap();
+    let pcb = engine.design().pcb();
+    let group = pcb.groups.iter().find(|group| group.uuid.to_string() == inner).unwrap();
+    assert_eq!((group.name.as_str(), group.locked, group.lib_id.as_deref(), group.members.len()), ("Block", true, Some("Blocks:Power_1_"), 1));
+    let locked: Vec<bool> = pcb.drawings.iter().map(|drawing| matches!(drawing, Drawing::Shape(shape) if shape.locked)).collect();
+    assert_eq!(locked, vec![true, true, false], "the old members take the lock, the line left out keeps it");
+    engine.apply_batch(&[call("board_group.set", json!({ "id": inner, "library_link": "" }))]).unwrap();
+    assert_eq!(engine.design().pcb().groups.iter().find(|group| group.uuid.to_string() == inner).unwrap().lib_id, None);
+    engine.apply_batch(&[call("board_group.set", json!({ "id": outer, "members": [line_id(3), line_id(2)] }))]).unwrap();
+    let outer_group = engine.design().pcb().groups.iter().find(|group| group.uuid.to_string() == outer).unwrap();
+    assert_eq!(outer_group.members.len(), 2);
+}

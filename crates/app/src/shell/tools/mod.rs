@@ -601,3 +601,17 @@ pub fn table_properties_scene(s: &mut State, filled: bool) {
     }
     crate::shell::palette::form::check(s);
 }
+
+pub fn group_properties_scene(s: &mut State) {
+    let mut ids = Vec::new();
+    for (y, width) in [(90_000_000_i64, 250_000_i64), (93_000_000, 400_000)] {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: serde_json::json!({ "layer": "F.Cu", "start": [150_000_000, y], "end": [160_000_000, y], "width": width }) });
+        ids.extend(std::mem::take(&mut s.last_added));
+    }
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: serde_json::json!({ "ids": ids }) });
+    s.engine_call(kelvin_engine::core::Call { command: "board_group.set".into(), args: serde_json::json!({ "id": s.engine.as_ref().map(|engine| engine.design().pcb().groups[0].uuid.to_string()), "name": "Power stage", "library_link": "Blocks:Buck" }) });
+    let member = s.engine.as_ref().and_then(|engine| engine.design().pcb().groups[0].members.first().copied());
+    s.set_selection(member.into_iter().collect());
+    s.run(crate::shell::keymap::Action::GroupProperties);
+}

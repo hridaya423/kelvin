@@ -110,11 +110,20 @@ fn step_by(s: &mut State, key: &str, by: i64) {
     refresh(s);
 }
 
+fn settings_in_force(s: &mut State) -> Value {
+    let mode = state_of(s).map_or(Mode::Single, |m| m.mode);
+    let mut now = s.engine.as_ref().map_or_else(|| json!({}), |engine| engine.tuning_defaults(mode.arg()));
+    if let (Some(now), Some(set)) = (now.as_object_mut(), options(s).as_object()) {
+        now.extend(set.iter().map(|(key, value)| (key.clone(), value.clone())));
+    }
+    now
+}
+
 fn open_settings(s: &mut State) {
     if s.ui.view != super::super::View::Board || s.engine.is_none() {
         return;
     }
-    let current = options(s);
+    let current = settings_in_force(s);
     let creating = Creating { command: "board.place_tuning_pattern", base: json!({}), layer: PcbLayerId(0), net: 0, flat: true };
     crate::dialogs::open_new(s, &crate::dialogs::pcb::TUNING_SETTINGS, creating);
     if let Some(form) = s.palette.form.as_mut() {
@@ -139,8 +148,14 @@ pub fn settings_settled(s: &mut State, settings: Value) {
     refresh(s);
 }
 
-pub fn settings_scene(s: &mut State) {
+pub fn settings_scene(s: &mut State, target: bool) {
     s.ui.view = super::super::View::Board;
+    if target {
+        let mut now = options(s);
+        now["override_custom_rules"] = json!(true);
+        now["target_length"] = json!(50_000_000);
+        s.tools.tuning = Some(Box::new(now));
+    }
     open_settings(s);
 }
 
@@ -541,7 +556,13 @@ mod tests {
         assert_eq!(s.tools.tuning.as_deref().and_then(|now| now["amplitude_steps"].as_i64()), Some(2));
         assert_ne!(strokes(&mut s), plain, "the amplitude steps change the preview");
         assert!(action(&mut s, Action::TuneSettings));
-        let form = s.palette.form.as_mut().expect("Ctrl+L opens the dialog");
+        let shown = s.palette.form.as_ref().expect("Ctrl+L opens the dialog").values();
+        let defaults = s.engine.as_ref().unwrap().tuning_defaults("single");
+        for key in ["min_amplitude", "max_amplitude", "spacing", "corner_radius_percentage"] {
+            assert!(defaults[key].as_i64().is_some_and(|value| shown.get(key).and_then(Value::as_i64) == Some(value)), "{key} shows the value in force");
+        }
+        assert_eq!(shown.get("corner_style"), Some(&defaults["corner_style"]));
+        let form = s.palette.form.as_mut().unwrap();
         form.fill_length("spacing", 900_000);
         form.toggle("single_sided", true);
         crate::shell::palette::form::apply(&mut s);

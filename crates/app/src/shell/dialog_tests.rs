@@ -1817,3 +1817,25 @@ fn a_press_on_a_footprint_checker_marker_selects_its_items_and_brings_its_place_
     let center = s.canvases[super::FOOTPRINT].center;
     assert!((center[0] - at[0] as f64).abs() < 40_000_000.0 && (center[1] - at[1] as f64).abs() < 40_000_000.0, "the view moved toward the marker: {center:?} for {at:?}");
 }
+
+#[test]
+fn import_netlist_dialog_reports_a_dry_run_changes_nothing_and_update_pcb_follows_the_netlist() {
+    let Some((directory, mut s)) = project_copy("import-netlist") else { return };
+    s.set_view(View::Board);
+    let netlist = directory.join("only-r1.net");
+    std::fs::write(&netlist, r#"(export (version "E") (components (comp (ref "R1") (value "4k7") (footprint "") (libsource (lib "Device") (part "R")) (sheetpath (names "/") (tstamps "/")) (tstamps "00000000-0000-0000-0000-000000000000"))))"#).unwrap();
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::IMPORT_NETLIST);
+    let form = s.palette.form.as_mut().expect("the dialog opens");
+    assert_eq!(form.name, "board.import_netlist");
+    form.fill("netlist", &netlist.to_string_lossy());
+    form.choose("match", "reference");
+    (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(&mut s);
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(form.messages.iter().any(|(_, text)| text.starts_with("Reading netlist file '")), "the report names the file");
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "Load and Test Netlist changes nothing");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "the dialog stays open to show the report");
+    let value = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == "R1").map(|footprint| footprint.value().to_owned());
+    assert_eq!(value(&s).as_deref(), Some("4k7"), "Update PCB follows the netlist");
+    let _ = std::fs::remove_dir_all(&directory);
+}

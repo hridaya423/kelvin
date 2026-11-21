@@ -88,6 +88,10 @@ pub(super) const PLACE: CommandDef = CommandDef {
         ArgDef::new("single_sided", ArgKind::Bool, "Length Tuning Settings: put the meanders on one side only."),
         ArgDef::new("override_custom_rules", ArgKind::Bool, "Length Tuning Settings: take target_length instead of the length rule of the net."),
         ArgDef::new("target_length", ArgKind::Integer, "Length Tuning Settings: the target length in nanometres; it needs override_custom_rules."),
+        ArgDef::new("time_domain", ArgKind::Bool, "Length Tuning Settings: tune the delay instead of the length."),
+        ArgDef::new("target_delay", ArgKind::Integer, "Length Tuning Settings: the target delay in picoseconds, up to 2,147; it needs override_custom_rules."),
+        ArgDef::new("target_skew", ArgKind::Integer, "Length Tuning Settings: the target skew in nanometres; it needs override_custom_rules."),
+        ArgDef::new("target_skew_delay", ArgKind::Integer, "Length Tuning Settings: the target skew in picoseconds, up to 2,147; it needs override_custom_rules."),
     ],
     kicad_actions: &[
         "pcbnew.LengthTuner.TuneSingleTrack",
@@ -220,6 +224,13 @@ fn place_options(args: &Args) -> Result<PlaceOptions, CommandError> {
             .map(|value| i32::try_from(value).ok().filter(|&v| v >= 0).ok_or_else(|| CommandError::argument(name, format!("{value} is not a length"))))
             .transpose()
     };
+    let delay = |name: &str| -> Result<Option<i32>, CommandError> {
+        args.opt_int(name)
+            .map(|value| {
+                value.checked_mul(1_000_000).and_then(|femtoseconds| i32::try_from(femtoseconds).ok()).filter(|&v| v >= 0).ok_or_else(|| CommandError::argument(name, format!("{value} ps is not a delay from 0 to 2,147")))
+            })
+            .transpose()
+    };
     let options = PlaceOptions {
         spacing_steps: args.int("spacing_steps").clamp(-1000, 1000) as i32,
         amplitude_steps: args.int("amplitude_steps").clamp(-1000, 1000) as i32,
@@ -231,9 +242,20 @@ fn place_options(args: &Args) -> Result<PlaceOptions, CommandError> {
         single_sided: args.opt_bool("single_sided"),
         override_custom_rules: args.opt_bool("override_custom_rules"),
         target_length: args.opt_int("target_length"),
+        time_domain: args.opt_bool("time_domain"),
+        target_delay: delay("target_delay")?.map(i64::from),
+        target_skew: length("target_skew")?,
+        target_skew_delay: delay("target_skew_delay")?,
     };
-    if options.target_length.is_some() && options.override_custom_rules != Some(true) {
-        return Err(CommandError::argument("target_length", "A target length needs override_custom_rules.".to_string()));
+    for (name, given) in [
+        ("target_length", options.target_length.is_some()),
+        ("target_delay", options.target_delay.is_some()),
+        ("target_skew", options.target_skew.is_some()),
+        ("target_skew_delay", options.target_skew_delay.is_some()),
+    ] {
+        if given && options.override_custom_rules != Some(true) {
+            return Err(CommandError::argument(name, format!("A {} needs override_custom_rules.", name.replace('_', " "))));
+        }
     }
     if options.min_amplitude.zip(options.max_amplitude).is_some_and(|(least, greatest)| least > greatest) {
         return Err(CommandError::argument("min_amplitude", "The least amplitude is more than the greatest.".to_string()));

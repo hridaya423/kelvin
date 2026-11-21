@@ -221,7 +221,7 @@ fn job_export_fp_upgrade(job: &FpUpgrade, plugin: &LibraryPlugin, reporter: &mut
     OK
 }
 
-fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path: &Path, reporter: &mut Reporter) -> bool {
+pub(crate) fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path: &Path, reporter: &mut Reporter) -> bool {
     if fs::create_dir(new_path).is_err() && !new_path.is_dir() {
         return false;
     }

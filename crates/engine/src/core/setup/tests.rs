@@ -659,6 +659,32 @@ fn bom_presets_write_kicads_preset_form_and_keep_an_absent_list() {
 }
 
 #[test]
+fn viewports_3d_write_kicads_matrix_keys_sorted_by_name_and_keep_the_first_of_a_name() {
+    use crate::project::viewports_3d::{IDENTITY, Viewport3d, viewports_3d};
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "viewports-3d") else { return };
+    assert!(viewports_3d(&engine.project.as_ref().unwrap().file).is_empty());
+    let mut top = IDENTITY;
+    top[3][2] = -80.5;
+    let side = Viewport3d { name: "Side".into(), matrix: [[0.0, 0.0, -1.0, 0.0], [0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, -90.0, 1.0]] };
+    let list = json!([side.to_json(), Viewport3d { name: "Above".into(), matrix: top }.to_json(), { "name": "Side", "xx": 7.0 }]);
+    apply(&mut engine, "viewports_3d.set", json!({ "viewports": list }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    let written = file["board"]["3dviewports"].as_array().unwrap();
+    assert_eq!(written.iter().map(|v| v["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Above", "Side"]);
+    assert_eq!(written[1]["xz"], -1.0);
+    assert_eq!(written[0]["wz"], -80.5);
+    assert_eq!(written[0].as_object().unwrap().len(), 17);
+    let read = viewports_3d(&engine.project.as_ref().unwrap().file);
+    assert_eq!(read, vec![Viewport3d { name: "Above".into(), matrix: top }, side]);
+    apply(&mut engine, "viewports_3d.set", json!({ "viewports": [{ "name": "Bare" }] }));
+    assert_eq!(viewports_3d(&engine.project.as_ref().unwrap().file), vec![Viewport3d { name: "Bare".into(), matrix: IDENTITY }]);
+    let error = engine.apply_batch(&[Call { command: "viewports_3d.set".into(), args: json!({ "viewports": [{ "xx": 1.0 }] }) }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `viewports`: is a list of objects with a name and the elements of a view matrix");
+    engine.undo().unwrap();
+    assert_eq!(viewports_3d(&engine.project.as_ref().unwrap().file).len(), 2);
+}
+
+#[test]
 fn the_assign_netclass_query_proposes_the_pattern_of_the_selected_nets_and_lists_the_matches() {
     use crate::core::design::DocId;
     use crate::sch::screen::SchItem;

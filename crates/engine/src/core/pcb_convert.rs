@@ -9,9 +9,9 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::PcbLayerId;
-use crate::pcb::polyline::LineChain;
+use crate::geom::shape_arc::ShapeArc;
+use crate::pcb::polyline::{LineChain, PolySegment};
 use crate::pcb::shape::{Shape, ShapeType};
-use crate::pcb::shape_geom::geom_chain;
 use crate::pcb::track::{BoardTrack, Track};
 use crate::pcb::trigo::calc_arc_center;
 use crate::pcb::zone::Zone;
@@ -32,7 +32,7 @@ pub(super) const CONVERT_TO_LINES: CommandDef = CommandDef {
                   Lines from Selection in the board editor: one line per polygon edge, holes included, each with the \
                   line width of its item (the default width when the item has none). A graphic segment or arc among \
                   the ids is made into a track or an arc track on the layer, as KiCad's tool does. Other items among \
-                  the ids are left out. A polygon with arcs is refused.",
+                  the ids are left out.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The graphic segments, arcs, rectangles, polygons and zones of the board.").required(),
         ArgDef::new("layer", ArgKind::Text, "The layer of the new items.").default("\"F.Cu\""),
@@ -48,7 +48,7 @@ pub(super) const CONVERT_TO_TRACKS: CommandDef = CommandDef {
     description: "Converts graphic segments, arcs, rectangles, polygons and zones into tracks and arc tracks on a copper \
                   layer, as KiCad's Create Tracks from Selection in the board editor: one track per polygon edge, \
                   holes included, with the net of the item and the line width of the item (0.2 mm when it has none). \
-                  The selected items are deleted. A polygon with arcs is refused.",
+                  The selected items are deleted.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The graphic segments, arcs, rectangles, polygons and zones of the board.").required(),
         ArgDef::new("layer", ArgKind::Text, "The copper layer of the new tracks.").default("\"F.Cu\""),
@@ -268,13 +268,16 @@ impl Converter {
     }
 }
 
-fn closed_chain(chain: &LineChain) -> Result<ShapeLineChain, CommandError> {
-    if !chain.arcs.is_empty() {
-        return Err(CommandError::Refused("a polygon with arcs is not converted".to_string()));
+fn closed_chain(chain: &LineChain) -> ShapeLineChain {
+    let mut out = ShapeLineChain::new();
+    for segment in chain.segments() {
+        match segment {
+            PolySegment::Point(point) => out.append(point, false),
+            PolySegment::Arc(arc) => out.append_arc(&ShapeArc::new(arc.start, arc.mid, arc.end, 0)),
+        }
     }
-    let mut chain = geom_chain(chain);
-    chain.set_closed(true);
-    Ok(chain)
+    out.set_closed(true);
+    out
 }
 
 fn convert_lines(commit: &mut Commit, args: &Args, to_tracks: bool) -> Result<(), CommandError> {
@@ -294,7 +297,7 @@ fn convert_lines(commit: &mut Commit, args: &Args, to_tracks: bool) -> Result<()
             Selected::Shape(shape) => shape,
             Selected::Zone(zone) => {
                 for chain in &zone.outline {
-                    converter.process_chain(&closed_chain(chain)?, None, net);
+                    converter.process_chain(&closed_chain(chain), None, net);
                 }
                 continue;
             }
@@ -316,7 +319,7 @@ fn convert_lines(commit: &mut Commit, args: &Args, to_tracks: bool) -> Result<()
             }
             _ => {
                 for chain in shape.base.poly.iter().flatten() {
-                    converter.process_chain(&closed_chain(chain)?, width, net);
+                    converter.process_chain(&closed_chain(chain), width, net);
                 }
             }
         }

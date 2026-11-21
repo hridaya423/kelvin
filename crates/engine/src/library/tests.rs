@@ -156,3 +156,25 @@ fn search_ranks_by_name_then_score_and_filters_footprints_by_symbol() {
     let kept = search(&manager, LibraryKind::Footprint, "", 10, Some(&filter));
     assert_eq!(kept.hits.iter().map(|hit| hit.name.as_str()).collect::<Vec<_>>(), ["R_0603"]);
 }
+
+const LEGACY_FOOTPRINTS: &str = "PCBNEW-LibModule-V1  2024-01-01\n# encoding utf-8\nUnits mm\n$INDEX\nA\n$EndINDEX\n$MODULE A\nPo 0 0 0 15 00000000 00000000 ~~\nLi A\nCd test\nSc 00000000\nAR\nOp 0 0 0\nT0 0 -1 1 1 0 0.1 N V 21 N \"REF**\"\nT1 0 1 1 1 0 0.1 N V 21 N \"A\"\n$PAD\nSh \"1\" R 1 1 0 0 0\nDr 0.5 0 0\nAt STD N 00E0FFFF\nNe 0 \"\"\nPo 0 0\n$EndPAD\n$EndMODULE A\n$EndLIBRARY\n";
+
+const LEGACY_SYMBOLS: &str = "EESchema-LIBRARY Version 2.4\n#encoding utf-8\n#\n# R\n#\nDEF R R 0 0 N Y 1 F N\nF0 \"R\" 0 0 50 H V C CNN\nF1 \"R\" 0 0 50 H V C CNN\nDRAW\nS -50 -50 50 50 0 1 0 N\nENDDRAW\nENDDEF\n#\n#End Library\n";
+
+#[test]
+fn migrating_a_legacy_library_writes_the_current_format_next_to_it() {
+    use super::migrate::{migrate_footprint_library, migrate_symbol_library};
+    let dir = std::env::temp_dir().join(format!("kelvin-library-migrate-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("old.mod"), LEGACY_FOOTPRINTS).unwrap();
+    std::fs::write(dir.join("old.lib"), LEGACY_SYMBOLS).unwrap();
+    let footprints = migrate_footprint_library(&dir.join("old.mod"), &dir.join("old.pretty"));
+    assert!(footprints.done, "{:?}", footprints.messages);
+    assert!(std::fs::read_to_string(dir.join("old.pretty/A.kicad_mod")).unwrap().starts_with("(footprint \"A\""));
+    let symbols = migrate_symbol_library(&dir.join("old.lib"), &dir.join("old.kicad_sym"));
+    assert!(symbols.done, "{:?}", symbols.messages);
+    assert!(std::fs::read_to_string(dir.join("old.kicad_sym")).unwrap().contains("(symbol \"R\""));
+    let missing = migrate_footprint_library(&dir.join("none.mod"), &dir.join("none.pretty"));
+    assert!(!missing.done && !missing.messages.is_empty(), "a library that no plugin reads is refused with a message");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

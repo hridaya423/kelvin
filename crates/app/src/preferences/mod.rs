@@ -355,6 +355,10 @@ impl State {
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = Box::new(preferences.eeschema.values.clone());
         }
+        if preferences.touched[File::Pcbnew as usize] {
+            self.ui.pcbnew = Box::new(preferences.pcbnew.values.clone());
+            self.apply_board_display();
+        }
         if preferences.touched[File::SymbolEditor as usize] {
             *self.ui.symbol_editor = preferences.symbol_editor.values.clone();
             self.symbol_editor.hide_electrical_types = !self.ui.symbol_editor.show_pin_electrical_type;

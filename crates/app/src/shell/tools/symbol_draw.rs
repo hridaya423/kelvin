@@ -205,7 +205,10 @@ pub(super) fn commit(s: &mut State, kind: Kind, mut points: Vec<V2>) {
             let (unit, body_style) = (s.symbol_editor.unit, s.symbol_editor.body_style);
             let number = s.symbol_editor.next_pin.clone();
             let orientation = facing(s, points[0]);
-            s.symbol_call("lib_pin.add", json!({ "id": id.to_string(), "at": nm[0], "number": number, "orientation": orientation, "unit": unit, "body_style": body_style }))
+            let defaults = &s.ui.symbol_editor;
+            let mils = |value: i32| i64::from(value) * 25_400;
+            let (length, name_size, number_size) = (mils(defaults.defaults_pin_length), mils(defaults.defaults_pin_name_size), mils(defaults.defaults_pin_num_size));
+            s.symbol_call("lib_pin.add", json!({ "id": id.to_string(), "at": nm[0], "number": number, "orientation": orientation, "unit": unit, "body_style": body_style, "length": length, "name_size": name_size, "number_size": number_size }))
         }
         Kind::Text => false,
         shape => {

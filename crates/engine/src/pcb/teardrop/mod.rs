@@ -184,7 +184,9 @@ impl<'r> TeardropManager<'r> {
         'r: 'b,
     {
         let caches = self.caches.take().expect("the caches are back from the previous view");
-        ExprBoard::with_state(board, self.rules.design, self.rules.net_settings, self.connectivity, caches)
+        let mut expr = ExprBoard::with_state(board, self.rules.design, self.rules.net_settings, self.connectivity, caches);
+        expr.untriangulated_teardrops = true;
+        expr
     }
 
     fn put_back(&mut self, expr: ExprBoard) {

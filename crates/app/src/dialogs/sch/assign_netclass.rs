@@ -10,18 +10,18 @@ use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
 use super::text;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key};
+use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key};
 use crate::shell::{State, View};
-use crate::shell::palette::form::{self, Form, Pick};
+use crate::shell::palette::form::{self, Form};
 
 static CONTROLS: [Control; 2] = [
     Control::new(ArgDef::new("pattern", ArgKind::Text, "").required(), "Pattern", "")
         .help("Note: complete netclass assignments can be edited in Schematic Setup > Project."),
-    Control::new(ArgDef::new("netclass", ArgKind::Text, "").required(), "Net class", "").picker(Picker::NetClass("")),
+    Control::new(ArgDef::new("netclass", ArgKind::Text, "").required(), "Net class", ""),
 ];
 
 pub static ASSIGN_NETCLASS: Dialog = Dialog {
-    report: "Currently matching nets:",
+    report: "Currently matching nets",
     idle: "No net matches the pattern.",
     title: "Assign Netclass",
     command: "netclass.assign",
@@ -78,9 +78,8 @@ fn load(s: &State, form: &mut Form) {
     let names = |key: &str| -> Vec<String> { answer[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() };
     let classes = names("netclasses");
     if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == "netclass") {
-        field.picks = classes.iter().map(|class| Pick { value: class.clone(), label: class.clone(), color: None }).collect();
+        field.set_choices(&classes, (!classes.is_empty()).then(|| classes.len().min(2) - 1));
     }
-    form.fill("netclass", classes.get(1).or(classes.first()).map_or("", String::as_str));
     form.fill("pattern", answer["pattern"].as_str().unwrap_or_default());
     form.pool = names("candidates");
     changed(form, "pattern");

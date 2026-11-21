@@ -14,6 +14,7 @@ use super::commands::{CommandDef, set_item_property};
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
+use super::pcb_track_via_net;
 use super::CommandError;
 
 const KEEP: &str = "Absent: leave unchanged.";
@@ -39,12 +40,14 @@ pub(super) const SET_TRACK_VIA_PROPERTIES: CommandDef = CommandDef {
                   An absent argument leaves the property unchanged. The track arguments apply to the tracks of the selection, the via \
                   arguments to the vias. The via arguments are applied in the order of the dialog: position, automatic net update, \
                   diameter, backdrill, post-machining, type, start and end layer, annular rings, hole, teardrops, lock, protection. The net is \
-                  set on the selected items only. With padstack_mode, the padstack of every via becomes a copy of the padstack of the first \
+                  set on the selected items and on the tracks that connect to them, with the checks of the dialog. With padstack_mode, the padstack of every via becomes a copy of the padstack of the first \
                   via, with that mode and the layer_diameters, as the dialog does when the mode or a layer diameter changed; the diameter \
-                  then applies to edit_layer. Not ported: the net change of the tracks that touch the selection.",
+                  then applies to edit_layer.",
     args: &[
         ArgDef::new("selection", ArgKind::Ids, "The tracks and vias to edit.").required(),
-        ArgDef::new("net", ArgKind::Text, "The net name of the items. An empty name leaves them unconnected."),
+        ArgDef::new("net", ArgKind::Text, "The net name of the items and of the tracks that touch them. An empty name leaves them unconnected."),
+        ArgDef::new("shorting_nets", ArgKind::Text, "What to do when the net change shorts the tracks with another net: ask refuses and names the net, apply applies anyway.").values(&["ask", "apply"]),
+        ArgDef::new("connected_pads", ArgKind::Text, "What to do with the pads that touch the changed tracks on their old net: ask refuses and names them, change gives them the net, leave leaves every net unchanged.").values(&["ask", "change", "leave"]),
         ArgDef::new("locked", ArgKind::Bool, KEEP),
         ArgDef::new("start_x", ArgKind::Integer, "Track start X in nanometres."),
         ArgDef::new("start_y", ArgKind::Integer, "Track start Y in nanometres."),
@@ -256,6 +259,7 @@ fn set_track_via_properties(commit: &mut Commit, args: &Args) -> Result<(), Comm
                 .ok_or_else(|| CommandError::argument("selection", format!("{id} is not a track or a via of the board")))
         })
         .collect::<Result<_, _>>()?;
+    let connected = args.opt_text("net").map(|_| pcb_track_via_net::connected_tracks(commit, &selection));
     let first_via = kinds.iter().find(|(_, is_via)| *is_via).and_then(|(first, _)| {
         commit.design().pcb().tracks.iter().find_map(|track| match track {
             BoardTrack::Via(via) if via.uuid == *first => Some(via.padstack.clone()),
@@ -268,12 +272,12 @@ fn set_track_via_properties(commit: &mut Commit, args: &Args) -> Result<(), Comm
         } else {
             set_track(commit, id, args)?;
         }
-        if let Some(net) = args.opt_text("net") {
-            set_item_property(commit, id, None, "Net", &json!(net))?;
-        }
         if let Some(lock) = args.opt_bool("locked") {
             set_item_property(commit, id, None, "Locked", &json!(lock))?;
         }
+    }
+    if let (Some(connected), Some(net)) = (connected, args.opt_text("net")) {
+        pcb_track_via_net::apply(commit, args, &connected, net)?;
     }
     Ok(())
 }

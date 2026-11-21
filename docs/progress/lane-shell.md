@@ -13,6 +13,13 @@ Newest first (rule 17).
 - Open-item lists written into the three XL rows (Board painter, Tool framework, Rendering abstraction) of `docs/parity/13-core.md`.
 - Board painter: three listed items closed with evidence. KiCad has no selection shadow (locked item shadow is drawn); the opacity setter exists (`step_layer_alpha`); `ShowTriangulation` now draws the triangle edges (`paint/zone.rs`; `pcb_snap --zones triangulation` judged on pic_programmer: 34,941 primitives with fracture borders, 62,472 with the edges). Gates: `cargo test -p kelvin-render` 46 passed, `cargo xtask comments` 0 forbidden.
 
+### 2026-11-21 Track & Via Properties: net change of the touching tracks (list closed)
+
+- The net now goes to the selected tracks and to every track that connects to them (connectivity without zones), after the other edits, as `TransferDataFromWindow` does. The command refuses a change that shorts another net (text of `confirmShortingNets`) or that also changes pads (text of `confirmPadChange`) until `shorting_nets` and `connected_pads` say what to do. The dialog shows the refusal live above OK and has two choices for them.
+- Found in the engine: `ConnectivityData::build` propagates nets on the board it builds on, so the shorting test reads the nets from the board before the build (a first version read them after and found no short). The engine also propagates a net into a track that a widened track now touches (the N3 track in the test took N4 after the short was applied); KiCad does that only in a later connectivity rebuild. Not changed here.
+- Gates: `cargo te` 1,934 passed, 2 ignored; `cargo ti` all ok; `cargo to` 337 app tests ok; `cargo xtask comments` 0 forbidden. New tests: `track_net_change_follows_the_touching_tracks_and_asks_about_pads_and_shorts`, `a_net_change_names_what_it_shorts_and_the_two_choices_let_it_through`. Scene `track-net-change` judged (`D:/kelvin/snaps/padstack/track-net-change.png`): the refusal "Changing the net will also update 12 connected pads to GND" reads above OK.
+- Track & Via Properties: the open-item list is empty. The row is `partial` + READY FOR CONFIRMATION (rule 14, size L); the orchestrator sets `done`.
+
 ### 2026-11-21 Track & Via Properties: padstack mode and Edit layer
 
 - The dialog has Padstack mode (Normal, Front/Inner/Back, Custom) and Edit layer. The engine command takes `padstack_mode`, `layer_diameters` and `edit_layer`: with a mode, every via gets a copy of the padstack of the first via with that mode and those diameters (KiCad: `m_viaStack`), then the diameter applies to the edit layer, compared with the original padstack of each via.

@@ -2132,6 +2132,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 0, 1)),
     ("track-via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 2, 2)),
     ("via-padstack", crate::dialogs::pcb::track_via_properties::scene_padstack),
+    ("track-net-change", crate::dialogs::pcb::track_via_properties::scene_net_change),
     ("inspect-zone", |s| inspector::scene(s, "zone", false)),
     ("inspect-zone-edit", |s| inspector::scene(s, "zone", true)),
     ("inspect-dimension", |s| inspector::scene(s, "dimension", false)),

@@ -51,7 +51,7 @@ const PADSTACK_MODES: [&str; 3] = ["normal", "front_inner_back", "custom"];
 
 const INNER_LABEL: &str = "Inner Layers";
 
-static CONTROLS: [Control; 49] = [
+static CONTROLS: [Control; 51] = [
     Control::new(ArgDef::new("kinds", ArgKind::Text, "").values(&["tracks", "vias", "both"]), "Selected kinds", "Common"),
     Control::new(ArgDef::new("mixed", ArgKind::Text, ""), "Fields that the items do not share", "Common"),
     Control::new(ArgDef::new("stack", ArgKind::Text, ""), "Diameters of the padstack", "Vias"),
@@ -59,6 +59,8 @@ static CONTROLS: [Control; 49] = [
     Control::new(ArgDef::new("copper", ArgKind::Text, ""), "Copper layers of the board", "Vias"),
     Control::new(ArgDef::new("dirty", ArgKind::Text, ""), "The padstack changed", "Vias"),
     Control::new(ArgDef::new("net", ArgKind::Text, ""), "Net", "Common").help(CLEARS).picker(Picker::Net("No net")),
+    choice("shorting_nets", &["ask", "apply"], &["Ask", "Apply anyway"], "If the net shorts other nets", "Common").help("Empty: the dialog refuses a net change that shorts the touching tracks with another net and names the net."),
+    choice("connected_pads", &["ask", "change", "leave"], &["Ask", "Change nets", "Leave nets"], "Pads on the old net", "Common").help("Empty: the dialog refuses a net change that also changes the net of a pad and names the pad. Leave: every net stays as it is."),
     toggle("locked", "Locked", "Common"),
     length("start_x", "Start X", "Tracks"),
     length("start_y", "Start Y", "Tracks"),
@@ -137,7 +139,7 @@ fn shown(values: &Values, name: &str) -> bool {
         "kinds" | "mixed" | "stack" | "editing" | "copper" | "dirty" => false,
         "edit_layer" => kinds != "tracks" && text(values, "padstack_mode") != "normal",
         _ if TRACK.contains(&name) => kinds != "vias",
-        "net" | "locked" => true,
+        "net" | "shorting_nets" | "connected_pads" | "locked" => true,
         "top_backdrill_size" | "top_backdrill_layer" => kinds != "tracks" && !matches!(backdrill, "none" | "bottom"),
         "bottom_backdrill_size" | "bottom_backdrill_layer" => kinds != "tracks" && !matches!(backdrill, "none" | "top"),
         "top_post_machining_size" | "bottom_post_machining_size" => kinds != "tracks" && machined(side_of(name)) != "none",
@@ -459,5 +461,15 @@ pub fn scene_padstack(s: &mut State) {
         changed(form, "padstack_mode");
         form.choose("edit_layer", "Inner Layers");
         changed(form, "edit_layer");
+    }
+}
+
+pub fn scene_net_change(s: &mut State) {
+    scene(s, 1, 0);
+    let current = s.palette.form.as_ref().map(|form| text(&form.values(), "net").to_owned()).unwrap_or_default();
+    let other = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.nets.iter().find(|net| !net.is_empty() && **net != current).cloned());
+    if let (Some(other), Some(form)) = (other, s.palette.form.as_mut()) {
+        form.fill("net", &other);
+        crate::shell::palette::form::check(s);
     }
 }

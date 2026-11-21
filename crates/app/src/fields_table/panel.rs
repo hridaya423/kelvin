@@ -151,6 +151,7 @@ fn add_field(t: &FieldsTable, c: &Colors) -> El {
 }
 
 fn include(t: &FieldsTable, c: &Colors) -> El {
+    let mode = t.probe;
     let k = &t.kit;
     let dnp = Checkbox::new(t.includes_dnp()).on_toggle(|s: &mut State| s.fields_table_include(true)).build(k).key("fields-include-dnp").label("Include symbols marked Do not populate");
     let bom = Checkbox::new(t.includes_excluded_from_bom())
@@ -159,7 +160,17 @@ fn include(t: &FieldsTable, c: &Colors) -> El {
         .key("fields-include-bom")
         .label("Include symbols excluded from the BOM");
     let line = |check: El, name: &str| row().h(ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(check).child(text(name.to_owned()).font(ty::LABEL).color(c.ink).truncate().grow(1.0).min_w(0.0));
-    col().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(group_label(c, "Include in the table")).child(line(dnp, "Do not populate (DNP)")).child(line(bom, "Excluded from the BOM"))
+    let probe = |key: &'static str, label: &'static str, on: bool, value: i32| {
+        Checkbox::new(on).on_toggle(move |s: &mut State| s.fields_table_cross_probe(value)).build(k).key(key).label(label)
+    };
+    col()
+        .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
+        .child(group_label(c, "Include in the table"))
+        .child(line(dnp, "Do not populate (DNP)"))
+        .child(line(bom, "Excluded from the BOM"))
+        .child(group_label(c, "Cross-probe"))
+        .child(line(probe("fields-probe-highlight", "Highlight on cross-probe", mode == 0, 0), "Highlight on canvas"))
+        .child(line(probe("fields-probe-select", "Select on cross-probe", mode == 1, 1), "Select on canvas"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

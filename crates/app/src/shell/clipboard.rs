@@ -2,6 +2,7 @@ use rune::Tx;
 use serde_json::json;
 
 use kelvin_engine::core::Call;
+use kelvin_engine::pcb::layer::PcbLayerId;
 
 use super::palette::form::current_document;
 use super::{State, View, tools};
@@ -15,7 +16,7 @@ pub enum Clip {
 
 impl State {
     pub fn request_clipboard(&mut self, clip: Clip) {
-        if matches!(self.ui.view, View::Board | View::Schematic) {
+        if matches!(self.ui.view, View::Board | View::Schematic | View::Footprint) {
             self.clipboard = Some(clip);
         }
     }
@@ -60,8 +61,14 @@ impl State {
         if text.is_empty() {
             return;
         }
-        let Some(document) = current_document(self) else { return };
+        let footprint = self.ui.view == View::Footprint;
+        let Some(document) = (if footprint { self.footprint_editor.open.clone() } else { current_document(self) }) else { return };
         let mut args = json!({ "document": document, "text": text });
+        if matches!(self.ui.view, View::Board | View::Footprint)
+            && let Some(row) = self.doc.layer(self.doc.active_layer)
+        {
+            args["layer"] = json!(if footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() });
+        }
         if let Some(at) = tools::pointer_snapped(self) {
             let nm_per_iu = if self.ui.view == View::Schematic { 100 } else { 1 };
             args["at"] = json!([i64::from(at.x) * nm_per_iu, i64::from(at.y) * nm_per_iu]);

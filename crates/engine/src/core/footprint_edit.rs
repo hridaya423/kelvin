@@ -4,6 +4,7 @@
 
 mod anchor;
 mod check;
+pub(super) mod clipboard;
 mod export;
 mod export_file;
 #[cfg(test)]
@@ -12,6 +13,7 @@ mod from_board;
 mod items;
 mod library;
 mod pad_edit;
+mod field_table;
 mod pad_table;
 mod pads;
 mod properties;
@@ -45,6 +47,7 @@ pub(super) use from_board::LOAD_FROM_BOARD;
 pub(super) use items::{ITEM_ADD, ITEM_DELETE, ITEM_DUPLICATE, ITEM_FLIP, ITEM_MIRROR, ITEM_MOVE, ITEM_REPLACE, ITEM_ROTATE};
 pub(super) use library::{CLOSE, COPY, DELETE, DUPLICATE, EDIT, IMPORT, NEW, PASTE, RENAME, REVERT, SAVE_AS};
 pub(super) use pad_edit::{EXPLODE_PAD, RECOMBINE_PAD};
+pub(super) use field_table::{EDIT_FIELDS, FIELD_TABLE};
 pub(super) use pad_table::{EDIT_PADS, PAD_TABLE};
 pub(super) use pads::{APPLY_PAD_SETTINGS, COPY_PAD_SETTINGS, PLACE_PAD, PUSH_PAD_SETTINGS, RENUMBER_PADS, SET_PAD_PROPERTIES};
 pub(super) use properties::SET_PROPERTIES;
@@ -151,7 +154,7 @@ pub(super) fn footprint_document(design: &Design, name: &str) -> Result<DocId, C
     }
 }
 
-fn child_document(design: &Design, id: Kiid) -> Result<DocId, CommandError> {
+pub(super) fn child_document(design: &Design, id: Kiid) -> Result<DocId, CommandError> {
     let mut found = design.documents().into_iter().filter(|doc| {
         matches!(doc, DocId::Footprint(_)) && super::pcb_item::ids(BoardRef::Footprint(design.footprint(*doc))).contains(&id)
     });

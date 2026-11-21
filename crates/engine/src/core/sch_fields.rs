@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 eeschema/fields_data_model.cpp (updateDataStoreSymbolField, SetValue, AddColumn,
-// RemoveColumn, RenameColumn, and ApplyData without a variant) over the list and the columns that
+// RemoveColumn, RenameColumn, ApplyData, getAttributeValue, setAttributeValue, and storageIsSharedAcrossPaths with a variant) over the list and the columns that
 // eeschema/dialogs/dialog_symbol_fields_table.cpp fills (LoadFieldNames, OnAddField, OnRemoveField, OnRenameField,
 // with SCH_SHEET_LIST::GetSymbols( SYMBOL_FILTER_NON_POWER )) and FieldNamesAreDuplicates
 // (common/template_fieldnames.cpp).
@@ -10,9 +10,11 @@ use serde_json::{Map, Value, json};
 
 use crate::kiid::Kiid;
 use crate::sch::annotate::{Reference, SymbolFilter, sheet_symbols};
-use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS, is_generated_field};
+use crate::sch::common::KiidPath;
+use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS, field_names_are_duplicates, is_generated_field};
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
+use crate::sch::variants::Attribute;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -33,12 +35,14 @@ pub(super) const SYMBOL_SET_FIELDS: CommandDef = CommandDef {
                   ${DNP}, ${EXCLUDE_FROM_BOARD}, ${EXCLUDE_FROM_BOM}, ${EXCLUDE_FROM_POS_FILES}, and \
                   ${EXCLUDE_FROM_SIM} set the attribute with \"1\" and clear it with any other value. The reference \
                   and other generated names cannot be set. Power symbols are not in the table.",
-    args: &[ArgDef::new(
-        "edits",
-        ArgKind::FieldEdits,
-        "The edits in order: each the reference of the symbols, the field name, and the new value.",
-    )
-    .required()],
+    args: &[
+        ArgDef::new("edits", ArgKind::FieldEdits, "The edits in order: each the reference of the symbols, the field name, and the new value.").required(),
+        ArgDef::new(
+            "variant",
+            ArgKind::Text,
+            "A design variant: the edits then change that variant of each symbol on its own sheet path (text, and the attributes dnp, exclude_from_bom, exclude_from_sim, exclude_from_pos_files), not the symbol itself. exclude_from_board always changes the symbol.",
+        ),
+    ],
     kicad_actions: &["eeschema.EditorControl.editSymbolFields"],
     run: symbol_set_fields,
 };
@@ -97,8 +101,8 @@ pub(super) const SYMBOL_FIELDS: QueryDef = QueryDef {
                   in page order, without power symbols. A row holds the reference, the unit, the symbol id, the sheet \
                   path, the text of each field that is not private (a reference to another symbol shows as the file \
                   stores it), and the attributes dnp, exclude_from_board, exclude_from_bom, exclude_from_pos_files, \
-                  and exclude_from_sim.",
-    args: &[],
+                  and exclude_from_sim. With a variant, the field texts and the attributes are those of that variant on the row's sheet path.",
+    args: &[ArgDef::new("variant", ArgKind::Text, "A design variant of the schematic; without it, the symbols as they are.")],
     run: symbol_fields,
 };
 
@@ -113,9 +117,24 @@ fn symbol_list(design: &Design) -> Vec<Reference> {
     list
 }
 
+fn schematic_variant(design: &Design, args: &Args) -> Result<String, CommandError> {
+    let requested = args.opt_text("variant").unwrap_or_default();
+    if requested.is_empty() || requested.eq_ignore_ascii_case(crate::sch::variants::DEFAULT_VARIANT_NAME) {
+        return Ok(String::new());
+    }
+    if design.schematic().variants.names.contains(requested) {
+        Ok(requested.to_string())
+    } else {
+        Err(CommandError::argument("variant", format!("the schematic has no variant {requested:?}")))
+    }
+}
+
+type StoreKey = (usize, Kiid, Option<KiidPath>);
+
 fn symbol_set_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let variant = schematic_variant(commit.design(), args)?;
     let list = symbol_list(commit.design());
-    let mut store: Vec<((usize, Kiid), BTreeMap<String, String>)> = Vec::new();
+    let mut store: Vec<(StoreKey, BTreeMap<String, String>)> = Vec::new();
     for edit in args.field_edits("edits") {
         if edit.field == FieldId::Reference.canonical_name() {
             return Err(CommandError::argument("edits", "the reference is not edited in the fields table; use field.set".to_string()));
@@ -128,7 +147,7 @@ fn symbol_set_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
             return Err(CommandError::argument("edits", format!("no symbol in the fields table has the reference {}", edit.reference)));
         }
         for row in rows {
-            let key = (row.screen, row.symbol);
+            let key = (row.screen, row.symbol, (!variant.is_empty()).then(|| row.sheet_path.clone()));
             let index = match store.iter().position(|(existing, _)| *existing == key) {
                 Some(index) => index,
                 None => {
@@ -139,7 +158,7 @@ fn symbol_set_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
             store[index].1.insert(edit.field.clone(), edit.value.clone());
         }
     }
-    for ((screen, id), fields) in store {
+    for ((screen, id, path), fields) in store {
         let doc = DocId::Screen(screen);
         let design = commit.design();
         let Some(SchItem::Symbol(current)) = design.screen(doc).items.iter().find(|item| item.uuid() == id) else {
@@ -147,7 +166,7 @@ fn symbol_set_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         };
         let mut symbol = current.clone();
         for (name, value) in &fields {
-            apply_data(design, &mut symbol, name, value, false);
+            apply_data(design, &mut symbol, name, value, false, path.as_ref(), &variant);
         }
         if symbol != *current {
             commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
@@ -156,32 +175,45 @@ fn symbol_set_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     Ok(())
 }
 
-fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str, user_added: bool) {
-    let enable = value == "1";
+fn attribute_of(name: &str) -> Option<Attribute> {
     match name {
-        "${DNP}" => symbol.dnp = enable,
-        "${EXCLUDE_FROM_BOARD}" => symbol.excluded_from_board = enable,
-        "${EXCLUDE_FROM_BOM}" => symbol.excluded_from_bom = enable,
-        "${EXCLUDE_FROM_POS_FILES}" => symbol.excluded_from_pos_files = enable,
-        "${EXCLUDE_FROM_SIM}" => symbol.excluded_from_sim = enable,
-        _ if is_generated_field(name) => {}
-        _ => {
-            let mut index = symbol.fields.iter().position(|field| field.display_name() == name);
-            if let Some(found) = index
-                && symbol.fields[found].private
-            {
-                if value.is_empty() {
-                    return;
-                }
-                symbol.fields[found].private = false;
-            }
-            if index.is_none() && (!value.is_empty() || user_added) {
-                symbol.fields.push(new_field(design, symbol, name));
-                index = Some(symbol.fields.len() - 1);
-            }
-            let Some(index) = index else { return };
-            symbol.fields[index].set_text(&convert_refs_to_kiids(design, value));
+        "${DNP}" => Some(Attribute::Dnp),
+        "${EXCLUDE_FROM_BOARD}" => Some(Attribute::ExcludedFromBoard),
+        "${EXCLUDE_FROM_BOM}" => Some(Attribute::ExcludedFromBom),
+        "${EXCLUDE_FROM_POS_FILES}" => Some(Attribute::ExcludedFromPosFiles),
+        "${EXCLUDE_FROM_SIM}" => Some(Attribute::ExcludedFromSim),
+        _ => None,
+    }
+}
+
+fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str, user_added: bool, path: Option<&KiidPath>, variant: &str) {
+    if let Some(attribute) = attribute_of(name) {
+        let variant = if attribute == Attribute::ExcludedFromBoard { "" } else { variant };
+        symbol.set_attribute(attribute, value == "1", path, variant);
+        return;
+    }
+    if is_generated_field(name) {
+        return;
+    }
+    let mut index = symbol.fields.iter().position(|field| field.display_name() == name);
+    if let Some(found) = index
+        && symbol.fields[found].private
+    {
+        if value.is_empty() {
+            return;
         }
+        symbol.fields[found].private = false;
+    }
+    if index.is_none() && (!value.is_empty() || user_added) {
+        symbol.fields.push(new_field(design, symbol, name));
+        index = Some(symbol.fields.len() - 1);
+    }
+    let Some(index) = index else { return };
+    let text = convert_refs_to_kiids(design, value);
+    if variant.is_empty() {
+        symbol.fields[index].set_text(&text);
+    } else {
+        symbol.set_field_text(&symbol.fields[index].display_name(), &text, path, variant);
     }
 }
 
@@ -194,11 +226,6 @@ fn new_field(design: &Design, symbol: &Symbol, name: &str) -> Field {
     field.text.visible = design.drawing.template_field_names.iter().find(|(template, _)| template == name).is_some_and(|&(_, visible)| visible);
     field.text.pos = symbol.position;
     field
-}
-
-fn field_names_are_duplicates(lhs: &str, rhs: &str) -> bool {
-    lhs == rhs
-        || (lhs.to_lowercase() == rhs.to_lowercase() && MANDATORY_FIELDS.iter().any(|id| id.canonical_name().to_lowercase() == lhs.to_lowercase()))
 }
 
 fn is_mandatory_name(name: &str) -> bool {
@@ -282,7 +309,7 @@ fn symbol_add_field(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     new_column(commit.design(), "name", name)?;
     apply_columns(commit, |design, symbol| {
         let value = store_value(symbol, name);
-        apply_data(design, symbol, name, &value, true);
+        apply_data(design, symbol, name, &value, true, None, "");
     })
 }
 
@@ -296,7 +323,7 @@ fn symbol_rename_field(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     apply_columns(commit, |design, symbol| {
         let value = store_value(symbol, from);
         let had_it = symbol.fields.iter().any(|field| field.display_name() == from);
-        apply_data(design, symbol, to, &value, args.bool("keep_empty") && had_it);
+        apply_data(design, symbol, to, &value, args.bool("keep_empty") && had_it, None, "");
         symbol.fields.retain(|field| field.id.is_mandatory() || field.private || field.name != from);
     })
 }
@@ -307,8 +334,9 @@ fn symbol_remove_field(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     apply_columns(commit, |_, symbol| symbol.fields.retain(|field| field.id.is_mandatory() || field.private || field.name != name))
 }
 
-fn symbol_fields(engine: &Engine, _args: &Args) -> Result<Value, CommandError> {
+fn symbol_fields(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
+    let variant = schematic_variant(design, args)?;
     let rows: Vec<Value> = symbol_list(design)
         .iter()
         .map(|row| {
@@ -316,19 +344,28 @@ fn symbol_fields(engine: &Engine, _args: &Args) -> Result<Value, CommandError> {
             else {
                 unreachable!("the fields table lists symbols of the design")
             };
-            let fields: Map<String, Value> =
-                symbol.fields.iter().filter(|field| !field.private).map(|field| (field.display_name(), json!(field.text.text))).collect();
+            let path = Some(&row.sheet_path);
+            let fields: Map<String, Value> = symbol
+                .fields
+                .iter()
+                .filter(|field| !field.private)
+                .map(|field| {
+                    let name = field.display_name();
+                    let text = symbol.get_field_text(&name, path, &variant).unwrap_or_else(|| field.text.text.clone());
+                    (name, json!(text))
+                })
+                .collect();
             json!({
                 "reference": row.reference,
                 "unit": row.unit,
                 "id": row.symbol.to_string(),
                 "sheet": row.sheet_path.as_string(),
                 "fields": fields,
-                "dnp": symbol.dnp,
+                "dnp": symbol.get_attribute(Attribute::Dnp, path, &variant),
                 "exclude_from_board": symbol.excluded_from_board,
-                "exclude_from_bom": symbol.excluded_from_bom,
-                "exclude_from_pos_files": symbol.excluded_from_pos_files,
-                "exclude_from_sim": symbol.excluded_from_sim,
+                "exclude_from_bom": symbol.get_attribute(Attribute::ExcludedFromBom, path, &variant),
+                "exclude_from_pos_files": symbol.get_attribute(Attribute::ExcludedFromPosFiles, path, &variant),
+                "exclude_from_sim": symbol.get_attribute(Attribute::ExcludedFromSim, path, &variant),
             })
         })
         .collect();

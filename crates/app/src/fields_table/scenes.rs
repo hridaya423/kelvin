@@ -1,6 +1,9 @@
+use kelvin_engine::core::Call;
+use kelvin_engine::sch::screen::SchItem;
 use rune::{TextEdit, Tx};
+use serde_json::json;
 
-use super::{Step, table};
+use super::{Column, Step, table};
 use crate::shell::{State, View};
 
 fn open_on_sheet(s: &mut State) {
@@ -10,6 +13,53 @@ fn open_on_sheet(s: &mut State) {
 
 pub fn open(s: &mut State) {
     open_on_sheet(s);
+}
+
+pub fn inherited(s: &mut State) {
+    s.set_view(View::Schematic);
+    let sheet = match (&s.engine, &s.sheets) {
+        (Some(engine), Some(sheets)) => engine
+            .design()
+            .schematic
+            .as_ref()
+            .and_then(|schematic| sheets.screen(schematic).items.iter().find(|item| matches!(item, SchItem::Sheet(_))).map(SchItem::uuid)),
+        _ => None,
+    };
+    if let Some(id) = sheet {
+        let _ = s.engine_apply(Call { command: "item.set".into(), args: json!({ "id": id.to_string(), "property": "Do not Populate", "value": true }) });
+    }
+    s.open_fields_table();
+    if s.fields_table.is_some() {
+        table(s).columns.push(Column { name: "${DNP}".into(), label: "DNP".into(), show: true, group_by: false });
+        s.fields_table_load();
+    }
+}
+
+pub fn probe(s: &mut State) {
+    s.set_view(View::Schematic);
+    s.open_fields_table();
+    if s.fields_table.is_none() {
+        return;
+    }
+    let current = s.sheets.as_ref().map(|sheets| sheets.entries[sheets.current].path.clone()).unwrap_or_default();
+    let t = table(s);
+    t.probe = 1;
+    let row = t.rows.iter().position(|row| row.members.first().is_some_and(|member| member.sheet != current)).unwrap_or(0);
+    let column = t.active.1;
+    s.fields_table_activate(row, column, &mut rune::Tx::default());
+}
+
+pub fn variants(s: &mut State) {
+    s.set_view(View::Schematic);
+    s.open_fields_table();
+    if s.fields_table.is_none() {
+        return;
+    }
+    for name in ["Without sockets", "Assembly B"] {
+        s.fields_table_variant_begin(super::VariantAction::Add);
+        table(s).variants.entry.as_mut().expect("a variant is being named").input = rune::TextEdit::new(name);
+        s.fields_table_variant_commit();
+    }
 }
 
 pub fn grouped(s: &mut State) {

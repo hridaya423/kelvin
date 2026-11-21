@@ -162,3 +162,36 @@ fn attribute_toggles_change_the_current_variant() {
     apply(&mut engine, "item.set_attribute", json!({ "ids": [r1], "attribute": "dnp" }));
     assert_eq!((dnp(&engine, ""), dnp(&engine, "Variant A")), (!base, !in_a));
 }
+
+#[test]
+fn the_symbol_fields_table_edits_a_variant_of_each_symbol_and_leaves_the_symbol_alone() {
+    let (mut engine, _) = open("fields-table");
+    let row = |engine: &Engine, variant: &str| {
+        let args = if variant.is_empty() { json!({}) } else { json!({ "variant": variant }) };
+        let table = engine.query("symbol.fields", &args).unwrap();
+        table["rows"].as_array().unwrap().iter().find(|row| row["reference"] == "R1").cloned().unwrap()
+    };
+    let before = row(&engine, "");
+    let value = before["fields"]["Value"].as_str().unwrap().to_string();
+    assert_ne!(value, "47k");
+    apply(
+        &mut engine,
+        "symbol.set_fields",
+        json!({ "variant": "Variant A", "edits": [
+            { "reference": "R1", "field": "Value", "value": "47k" },
+            { "reference": "R1", "field": "${EXCLUDE_FROM_BOM}", "value": "1" },
+            { "reference": "R1", "field": "${EXCLUDE_FROM_BOARD}", "value": "1" },
+        ] }),
+    );
+    let base = row(&engine, "");
+    assert_eq!(base["fields"]["Value"], value.as_str(), "the symbol keeps its own value");
+    assert_eq!(base["exclude_from_bom"], before["exclude_from_bom"]);
+    assert_eq!(base["exclude_from_board"], true, "the board exclusion has no variant form and lands on the symbol");
+    let in_a = row(&engine, "Variant A");
+    assert_eq!(in_a["fields"]["Value"], "47k");
+    assert_eq!(in_a["exclude_from_bom"], true);
+    let refused = engine.apply_batch(&[call("symbol.set_fields", json!({ "variant": "Nope", "edits": [{ "reference": "R1", "field": "Value", "value": "1" }] }))]);
+    assert!(refused.is_err());
+    engine.undo().unwrap();
+    assert_eq!(row(&engine, "Variant A")["fields"]["Value"], value.as_str());
+}

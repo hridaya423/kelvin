@@ -40,6 +40,10 @@ mod manager_tests;
 #[cfg(test)]
 mod track_via_tests;
 #[cfg(test)]
+mod zone_properties_tests;
+#[cfg(test)]
+mod editing_options_tests;
+#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -59,13 +63,28 @@ mod clipboard_tests;
 #[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
+mod fp_fields_tests;
+#[cfg(test)]
+mod footprint_clipboard_tests;
+#[cfg(test)]
 mod footprint_draw_tests;
 #[cfg(test)]
 mod models_panel_tests;
 #[cfg(test)]
+mod fields_table_tests;
+mod symbol_properties_tests;
+#[cfg(test)]
 mod footprint_to_board_tests;
 #[cfg(test)]
 mod plot_tests;
+#[cfg(test)]
+mod footprint_properties_tests;
+#[cfg(test)]
+mod route_drag_tests;
+#[cfg(test)]
+mod footprint_chooser_tests;
+#[cfg(test)]
+mod route_autoroute_tests;
 mod design_blocks;
 mod board_strip;
 mod sheet_pin;
@@ -90,6 +109,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
+use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
 use kelvin_render::Scene;
 use kelvin_render::pcb::{ViewOptions, Visibility};
@@ -201,6 +221,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: Box<EeschemaSettings>,
+    pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub annotate_auto: bool,
 }
@@ -247,6 +268,7 @@ pub struct State {
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
+    pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
     pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
@@ -302,6 +324,7 @@ pub fn init() -> State {
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
+    s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
@@ -379,6 +402,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: Box::default(),
+                pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 annotate_auto: true,
             },
@@ -420,6 +444,7 @@ impl State {
             fields_table: None,
             pin_table: None,
             pad_table: None,
+            fp_fields: None,
             lib_links: None,
             lib_fields: None,
             simulator: None,
@@ -1331,7 +1356,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1552,6 +1577,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pin_table.as_ref().map(|t| crate::pin_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pad_table.as_ref().map(|t| crate::pad_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.fp_fields.as_ref().map(|t| crate::fp_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1936,6 +1962,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.open_library_footprint("footprints:TO-92".into(), true);
         s.run(Action::FootprintProperties);
     }),
+    ("footprint-properties-layers", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.run(Action::FootprintProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.toggle("custom_stackup", true);
+            form.choose("copper_layers", "4");
+            form.fill("user_layers", "User.1, User.2");
+            form.fill("private_layers", "Dwgs.User");
+        }
+        palette::form::check(s);
+    }),
     ("footprint-checker", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
@@ -2000,6 +2038,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),
+    ("route-autoroute-failed", |s| tools::route_scene(s, "autoroute")),
     ("route-shove", |s| tools::route_scene(s, "shove")),
     ("route-pair", |s| tools::route_scene(s, "pair")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
@@ -2010,6 +2049,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("layer-pair-inner", |s| tools::pair_scene(s, "inner")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
+    ("route-drag-footprint", |s| tools::route_scene(s, "drag-footprint")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
     ("draw-line", |s| tools::draw_scene(s, "line", "started")),
     ("draw-line-commit", |s| tools::draw_scene(s, "line", "commit")),
@@ -2072,6 +2112,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
     ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
+    ("place-footprint-chooser-browse", |s| tools::footprint_place_scene(s, "browse")),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
     ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
@@ -2158,6 +2199,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("track-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 1, 0)),
     ("via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 0, 1)),
     ("track-via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 2, 2)),
+    ("via-padstack", crate::dialogs::pcb::track_via_properties::scene_padstack),
+    ("track-net-change", crate::dialogs::pcb::track_via_properties::scene_net_change),
     ("inspect-zone", |s| inspector::scene(s, "zone", false)),
     ("inspect-zone-edit", |s| inspector::scene(s, "zone", true)),
     ("inspect-dimension", |s| inspector::scene(s, "dimension", false)),
@@ -2633,6 +2676,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
+    ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),
+    ("symbol-fields-table-probe", crate::fields_table::scenes::probe),
+    ("symbol-fields-table-variants", crate::fields_table::scenes::variants),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
     ("symbol-fields-table-export", crate::fields_table::scenes::export),
     ("symbol-fields-table-export-tsv", crate::fields_table::scenes::export_tsv),
@@ -2731,6 +2777,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-table", crate::pad_table::scenes::open),
     ("footprint-pad-table-edited", crate::pad_table::scenes::edited),
     ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
+    ("footprint-fields", crate::fp_fields::scenes::open),
+    ("footprint-fields-edited", crate::fp_fields::scenes::edited),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),

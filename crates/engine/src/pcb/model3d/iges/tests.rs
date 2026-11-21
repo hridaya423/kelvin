@@ -1,0 +1,86 @@
+use super::*;
+use crate::pcb::model3d::s3d_model::S3dModel;
+
+const BOX: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/box.igs");
+const PLATE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/plate.igs");
+const BREP: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/brep.igs");
+
+fn model(text: &str) -> S3dModel {
+    load_text(text).expect("the model loads").get_model().expect("the model has meshes")
+}
+
+fn triangles(model: &S3dModel) -> usize {
+    model.meshes.iter().map(|mesh| mesh.face_idx.len() / 3).sum()
+}
+
+fn extent(model: &S3dModel, axis: usize) -> (f32, f32) {
+    let values = model.meshes.iter().flat_map(|mesh| &mesh.positions).map(|p| p[axis]);
+    (values.clone().fold(f32::MAX, f32::min), values.fold(f32::MIN, f32::max))
+}
+
+fn colours(model: &S3dModel) -> Vec<[f32; 3]> {
+    let mut all: Vec<[f32; 3]> = model.meshes.iter().map(|mesh| model.materials[mesh.material_idx as usize].diffuse).collect();
+    all.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    all
+}
+
+#[test]
+fn a_box_of_six_trimmed_patches_is_drawn_on_both_sides_with_the_colours_of_its_faces() {
+    let model = model(BOX);
+    assert_eq!(triangles(&model), 6 * 2 * 2);
+    assert_eq!(extent(&model, 0), (-5.0, 5.0));
+    assert_eq!(extent(&model, 2), (0.0, 4.0));
+    let colours = colours(&model);
+    assert!(colours.contains(&[1.0, 0.0, 0.0]) && colours.contains(&[0.0, 1.0, 0.0]) && colours.contains(&[1.0, 0.5, 0.0]), "{colours:?}");
+}
+
+#[test]
+fn a_plate_with_a_round_hole_has_the_hole_and_the_wall_of_a_rational_cylinder() {
+    let model = model(PLATE);
+    let (low, high) = extent(&model, 0);
+    assert!((low + 5.0).abs() < 1e-3 && (high - 5.0).abs() < 1e-3, "{low} {high}");
+    let wall = model.meshes.iter().find(|mesh| model.materials[mesh.material_idx as usize].diffuse == [0.0, 1.0, 0.0]).expect("the green wall");
+    for position in &wall.positions {
+        let radius = (position[0] - 1.0).hypot(position[1] - 0.5);
+        assert!((radius - 2.0).abs() < 0.01, "{radius}");
+    }
+    let top_area: f32 = model.meshes.iter().filter(|mesh| model.materials[mesh.material_idx as usize].diffuse == [0.6; 3]).map(|mesh| mesh_area_facing_up(mesh)).sum();
+    let expected = 10.0 * 8.0 - std::f32::consts::PI * 4.0;
+    assert!((top_area - 4.0 * expected).abs() < 0.05 * expected, "{top_area}");
+}
+
+fn mesh_area_facing_up(mesh: &crate::pcb::model3d::s3d_model::SMesh) -> f32 {
+    let mut area = 0.0;
+    for triangle in mesh.face_idx.chunks(3) {
+        let [a, b, c] = [triangle[0], triangle[1], triangle[2]].map(|i| mesh.positions[i as usize]);
+        if (a[2] - b[2]).abs() < 1e-6 && (b[2] - c[2]).abs() < 1e-6 {
+            area += ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0;
+        }
+    }
+    area
+}
+
+#[test]
+fn a_solid_of_edge_loop_faces_gives_its_triangles_once_per_side() {
+    let model = model(BREP);
+    assert_eq!(triangles(&model), 6 * 2 * 2);
+}
+
+#[test]
+fn the_unit_flag_of_the_global_section_gives_millimetres_per_unit() {
+    let fields = |flag: &str, name: &str| {
+        let mut fields = vec![String::new(); 13];
+        fields.extend([flag.to_string(), name.to_string()]);
+        records::unit_millimetres(&fields)
+    };
+    assert_eq!(fields("2", "MM"), 1.0);
+    assert_eq!(fields("1", "INCH"), 25.4);
+    assert_eq!(fields("3", "CM"), 10.0);
+    assert_eq!(fields("8", ""), 0.0254);
+    assert_eq!(records::parse(BOX).map(|iges| iges.millimetres_per_unit), Ok(1.0));
+}
+
+#[test]
+fn a_file_that_is_not_iges_gives_a_syntax_error() {
+    assert_eq!(load_text("not an iges file\n").err(), Some(StepError::Syntax));
+}

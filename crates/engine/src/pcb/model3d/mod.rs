@@ -4,6 +4,7 @@
 pub mod cache;
 mod idf;
 pub mod idf_outlines;
+mod iges;
 pub mod placement;
 pub mod resolver;
 pub mod s3d_model;
@@ -45,6 +46,7 @@ impl PluginManager {
             "wrl" | "wrz" => vrml::load_vrml(path),
             "idf" if ext == "idf" || ext == "IDF" => idf::load_idf_outline(path, &mut self.idf_color),
             "stp" | "step" => step::load_step(path).ok(),
+            "igs" | "iges" => iges::load_iges(path).ok(),
             _ => None,
         }
     }

@@ -966,6 +966,27 @@ fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defau
 }
 
 #[test]
+fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad() {
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(15);
+    let actions = |s: &State| {
+        let e = &s.ui.eeschema;
+        (e.simulator_mouse_wheel_actions_vertical_unmodified, e.simulator_mouse_wheel_actions_vertical_with_ctrl, e.simulator_mouse_wheel_actions_vertical_with_shift, e.simulator_mouse_wheel_actions_vertical_with_alt, e.simulator_mouse_wheel_actions_horizontal)
+    };
+    assert_eq!(actions(&s), (4, 1, 3, 0, 0));
+    s.preferences_preset(15, 8);
+    s.preferences_pick(15, 4, 6);
+    s.preferences_ok();
+    assert_eq!(actions(&s), (3, 4, 1, 6, 1), "the trackpad defaults, then Alt set to Zoom vertically");
+    s.open_preferences();
+    s.preferences_page(15);
+    s.preferences_preset(15, 7);
+    s.preferences_ok();
+    assert_eq!(actions(&s), (4, 1, 3, 0, 0));
+}
+
+#[test]
 fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();

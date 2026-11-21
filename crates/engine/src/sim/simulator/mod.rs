@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sim/sim_types.h and eeschema/sim/spice_simulator.cpp.
 
 pub mod circuit_model;
+pub mod command_dialog;
 pub mod frame;
 pub mod measure;
 pub mod multi_run;

@@ -135,3 +135,25 @@ fn the_variant_strip_adds_renames_copies_describes_and_deletes_the_variants_of_t
     s.fields_table_choose_variant(crate::fields_table::DEFAULT_VARIANT);
     assert!(table(&mut s).variants.is_default());
 }
+
+#[test]
+fn the_output_file_name_of_the_export_tab_expands_text_variables_and_the_project_folder() {
+    let Some(source) = Path::new(PIC).parent().filter(|directory| directory.is_dir()) else { return };
+    let directory = std::env::temp_dir().join(format!("kelvin-fields-table-export-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    s.open_fields_table();
+    table(&mut s).export.output = rune::TextEdit::new("${KIPRJMOD}/bom-${PROJECTNAME}/${PROJECTNAME}-${CURRENT_DATE}.csv");
+    s.fields_table_export();
+    let written: Vec<_> = std::fs::read_dir(directory.join("bom-pic_programmer")).expect("the folder of the pattern is made").filter_map(Result::ok).collect();
+    assert_eq!(written.len(), 1);
+    let name = written[0].file_name().to_string_lossy().into_owned();
+    assert!(name.starts_with("pic_programmer-") && name.ends_with(".csv") && !name.contains('$'), "{name}");
+    let _ = std::fs::remove_dir_all(&directory);
+}

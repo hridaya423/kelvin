@@ -273,7 +273,7 @@ impl State {
         let design = engine.design();
         let original = design.library_footprint(doc).on_disk.as_ref().map(|(_, saved)| saved);
         let board = holder_board(design.footprint(doc), original, &design.footprint_editor.settings);
-        let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), ..ViewOptions::default() };
+        let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), display: self.footprint_display_options(), ..ViewOptions::default() };
         let canvas = &mut self.canvases[FOOTPRINT];
         let (pcb, scene) = Pcb::new(&board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;

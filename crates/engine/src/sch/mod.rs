@@ -6,6 +6,7 @@ use crate::sexpr;
 
 pub mod annotate;
 pub mod autoplace_fields;
+pub mod bom_plugins;
 pub mod bounding_box;
 pub mod common;
 pub mod connectivity;

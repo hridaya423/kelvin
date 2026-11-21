@@ -25,3 +25,7 @@ Since 2026-11-20 03:00 the 3D model export formats of scope 3d-model (`pcb expor
 4. **gerbview-ui**. Brief `ui.md`, section `gerbview-ui`.
 5. **drawing-sheet-editor**. Brief `ui.md`, section `drawing-sheet-editor`. Its commands passed their tests before the stop; the WIP commit holds the editor view.
 6. **calculator-ui**. Brief `ui.md`, section `calculator-ui`.
+
+## Scope move of 2026-11-21 08:30
+
+The orchestrator moved the scopes `dialogs-sch` and `ui-layers` from lane `shell` to this lane. They are your scopes 7 and 8. Brief `ui.md`, sections `dialogs-sch` and `ui-layers`; progress files `docs/progress/dialogs-sch.md` and `docs/progress/ui-layers.md` (read them first; keep them current). Their open rows are the rows of those streams in `docs/parity` that are not done and that the lane table does not give to lane output (Bill of Materials, Export Netlist and Plot Schematic are with lane output and lane schematic). The heavy ones: Symbol Properties, Symbol Fields Table, Edit Text and Graphic Properties of the schematic. Start after you merged the `dev` that holds the last tag of lane shell for these scopes; run the `git grep` of rule 24 before each row, and build on the code that is in `dev`. The shell parts that the scopes use (form system, palette, inspector) stay with lane shell: write a need in your report.

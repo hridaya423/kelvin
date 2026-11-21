@@ -66,6 +66,7 @@ pub mod pcb_import_graphics;
 mod pcb_global_delete;
 mod pcb_global_edit;
 mod pcb_global_tracks;
+mod pcb_track_via_properties;
 mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
 mod pcb_footprint_properties;
@@ -105,6 +106,7 @@ pub mod sch_annotate;
 pub mod sch_bus;
 pub mod sch_change_symbols;
 pub mod sch_clipboard;
+pub mod sch_bom;
 pub mod sch_connection;
 pub mod sch_netclass_assign;
 pub mod sch_copy_text;
@@ -113,10 +115,13 @@ pub mod sch_cvpcb;
 pub mod sch_delete;
 pub mod sch_drag;
 pub mod sch_draw;
+mod sch_import_graphics;
 pub mod sch_place;
 pub mod sch_edit;
 pub mod sch_fields;
 pub mod sch_fields_table;
+#[cfg(test)]
+mod sch_bom_tests;
 #[cfg(test)]
 mod sch_fields_table_tests;
 pub mod sch_find;
@@ -201,6 +206,8 @@ mod sch_page_tests;
 mod sch_import_tests;
 #[cfg(test)]
 mod sch_global_edit_tests;
+#[cfg(test)]
+mod sch_import_graphics_tests;
 #[cfg(test)]
 mod sch_text_tests;
 #[cfg(test)]

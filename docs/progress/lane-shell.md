@@ -6,6 +6,24 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-21 round 61 verdict
+
+- Merged `dev` cbdaed5d. Git again joined appended tests in `dialog_tests.rs` and wrote conflict markers into `docs/parity.md`; I took dev's `dialog_tests.rs`, added my Track & Via test to its end, and regenerated `docs/parity.md` with `cargo xtask parity 2026-11-21`. Dev's `Fp lib table` row said `partial` again (the merge of my older tag); I kept `done` (round 60 confirmation).
+- `manager-tree-menu` and `manager-vcs-menu` open the menu at (820, 300), right of the name, as `manager-tree-select` does. Judged both on `C:/kelvin-build/tmp-shell/pp2`: the row `notes.txt` and its mark stand clear. `cargo test -p kelvin-app` 320 passed; `cargo xtask comments` 0 forbidden.
+
+### 2026-11-21 round 60 verdict
+
+- Merged `dev` 916017b6. Git merged two tests that both ended `dialog_tests.rs` into one broken function without a conflict marker (the build caught it, `cargo test -p kelvin-app` 303 passed after the repair); the ledger conflict in the Fp lib table row took dev's `done` text.
+- `manager-jobset`: the canvas tool bars (board, sheet, symbol strips) no longer show while the project manager is in front (`shell/mod.rs`, one `strips` flag). Judged `manager-jobset` on `C:/kelvin-build/tmp-shell/pp2`: the file name `release.kicad_jobset` and its path stand clear.
+- Ledger rule: `cargo xtask parity <date>` ran before the tag and passes. My last row edit had lost a `|` between two cells (found by that run).
+
+### 2026-11-21 Track & Via Properties
+
+- Row Track & Via Properties (L, was not started) is `partial` + READY FOR CONFIRMATION (rule 14). Engine command `board_item.set_track_via_properties` applies the dialog fields through the existing item.set setters (properties of KiCad's property system), so the side effects are KiCad's; absent argument = unchanged. Dialog `dialogs/pcb/track_via_properties.rs`; opened by the inspector button for tracks and vias.
+- Gates: `cargo te` 1,870 passed, 3 ignored (the new test `track_and_via_properties_set_the_dialog_fields_of_the_selection_and_leave_absent_ones` is in them); `cargo xtask comments` 0 forbidden; `cargo test -p kelvin-app` (with test `track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_selection`).
+- Scenes `track-properties`, `via-properties`, `track-via-properties` judged on `C:/kelvin-build/tmp-shell/pp2`. The remainder list is in the note cell of the row.
+- Surprise recorded: the property system (properties/) already carries backdrill, post-machining, tenting and teardrop setters for vias; the global Set Track and Via Properties command says that it does not port the via protection features, and neither does this part.
+
 ### 2026-11-21 About dialog
 
 - Row About (M) done: palette-sheet dialog `shell/palette/about.rs`, action `common.SuiteControl.about`, scenes `about`, `about-version`, `about-license`, test `about_shows_the_version_in_three_tabs_and_closes_with_ok`. Gates: `cargo xtask comments` 0 forbidden; `cargo test -p kelvin-app` 296 passed.

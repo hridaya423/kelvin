@@ -147,6 +147,7 @@ pub struct Commit<'a> {
     teardrop_anchors: Option<std::collections::BTreeMap<Kiid, crate::pcb::teardrop::ZoneAnchors>>,
     track_links: std::collections::BTreeMap<Kiid, std::collections::BTreeSet<Kiid>>,
     skip_teardrops: bool,
+    autoplace_hooks: super::ar_autoplacer::AutoplaceHooks,
 }
 
 pub(super) struct Finished {
@@ -158,7 +159,16 @@ pub(super) struct Finished {
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false, autoplace_hooks: Default::default() }
+    }
+
+    pub(super) fn with_autoplace_hooks(mut self, hooks: super::ar_autoplacer::AutoplaceHooks) -> Commit<'a> {
+        self.autoplace_hooks = hooks;
+        self
+    }
+
+    pub(super) fn autoplace_hooks(&self) -> &super::ar_autoplacer::AutoplaceHooks {
+        &self.autoplace_hooks
     }
 
     pub(super) fn with_typed(mut self, typed: super::typed_items::Typed) -> Commit<'a> {

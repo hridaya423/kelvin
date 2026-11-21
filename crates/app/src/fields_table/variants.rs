@@ -236,7 +236,3 @@ impl State {
         }
     }
 }
-
-pub fn editing_refusal(t: &FieldsTable) -> Option<&'static str> {
-    (!t.variants.is_default()).then_some("Edits of a variant are not supported yet. Choose < Default > to edit the table.")
-}

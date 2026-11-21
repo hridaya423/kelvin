@@ -15,7 +15,7 @@ use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
+use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
 use rune::Waker;
 
@@ -232,6 +232,19 @@ impl Pcb {
         });
         self.style_view_layers(scene);
         self.draw_markers(scene);
+    }
+
+    pub fn display(&mut self, scene: &mut Scene, board: &Board, display: DisplayOptions) {
+        let view = ViewOptions { display, ..self.builder.view().clone() };
+        let dim = scene.dim_normal;
+        self.with(scene, |b, inputs| b.set_view(board, inputs, view));
+        scene.dim_normal = dim;
+        (self.ratsnest, self.marker_layers) = add_view_layers(&self.builder, scene);
+        self.marker_shapes.clear();
+        self.ratsnest_shapes.clear();
+        self.draw_ratsnest(scene);
+        self.draw_markers(scene);
+        scene.build_hit_index();
     }
 
     pub fn flip(&mut self, scene: &mut Scene, board: &Board, flipped: bool) {

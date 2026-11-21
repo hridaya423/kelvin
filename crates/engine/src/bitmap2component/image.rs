@@ -1,0 +1,184 @@
+// Port of KiCad 10.0.8 bitmap2component/bitmap2cmp_frame.cpp (IMAGE_SIZE) and bitmap2component/bitmap2cmp_panel.cpp (OpenProjectFiles, binarize, negateGreyscaleImage, ExportToBuffer).
+
+use super::potrace::Bitmap;
+use super::{OutputFormat, convert_bitmap};
+use crate::geom::util::ki_round;
+use crate::plot::png;
+
+pub const DEFAULT_DPI: i32 = 300;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SizeUnit {
+    Mm,
+    Inch,
+    Unscaled,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ImageSize {
+    unit: SizeUnit,
+    output_size: f64,
+    original_dpi: i32,
+    original_size_pixels: i32,
+}
+
+impl ImageSize {
+    pub fn new() -> ImageSize {
+        ImageSize { unit: SizeUnit::Mm, output_size: 0.0, original_dpi: DEFAULT_DPI, original_size_pixels: 0 }
+    }
+
+    pub fn set_original_dpi(&mut self, dpi: i32) {
+        self.original_dpi = dpi;
+    }
+
+    pub fn set_original_size_pixels(&mut self, pixels: i32) {
+        self.original_size_pixels = pixels;
+    }
+
+    pub fn original_size_pixels(&self) -> i32 {
+        self.original_size_pixels
+    }
+
+    pub fn output_size(&self) -> f64 {
+        self.output_size
+    }
+
+    pub fn unit(&self) -> SizeUnit {
+        self.unit
+    }
+
+    pub fn set_output_size(&mut self, size: f64, unit: SizeUnit) {
+        self.output_size = size;
+        self.unit = unit;
+    }
+
+    pub fn set_output_size_from_initial_image_size(&mut self) {
+        self.original_dpi = self.original_dpi.max(1);
+        self.output_size = match self.unit {
+            SizeUnit::Mm => self.original_size_pixels as f64 / self.original_dpi as f64 * 25.4,
+            SizeUnit::Inch => self.original_size_pixels as f64 / self.original_dpi as f64,
+            SizeUnit::Unscaled => self.original_dpi as f64,
+        };
+    }
+
+    pub fn output_dpi(&self) -> i32 {
+        let dpi = match self.unit {
+            SizeUnit::Mm => (self.original_size_pixels as f64 / (self.output_size / 25.4)) as i32,
+            SizeUnit::Inch => (self.original_size_pixels as f64 / self.output_size) as i32,
+            SizeUnit::Unscaled => ki_round(self.output_size),
+        };
+        dpi.max(1)
+    }
+
+    pub fn set_unit(&mut self, unit: SizeUnit) {
+        if unit == self.unit {
+            return;
+        }
+        let size_mm = match self.unit {
+            SizeUnit::Mm => self.output_size,
+            SizeUnit::Inch => self.output_size * 25.4,
+            SizeUnit::Unscaled => {
+                if self.output_size != 0.0 {
+                    self.original_size_pixels as f64 / self.output_size * 25.4
+                } else {
+                    0.0
+                }
+            }
+        };
+        self.output_size = match unit {
+            SizeUnit::Mm => size_mm,
+            SizeUnit::Inch => size_mm / 25.4,
+            SizeUnit::Unscaled => {
+                if size_mm != 0.0 {
+                    self.original_size_pixels as f64 / size_mm * 25.4
+                } else {
+                    0.0
+                }
+            }
+        };
+        self.unit = unit;
+    }
+}
+
+impl Default for ImageSize {
+    fn default() -> ImageSize {
+        ImageSize::new()
+    }
+}
+
+pub fn format_output_size(size: f64, unit: SizeUnit) -> String {
+    match unit {
+        SizeUnit::Mm => format!("{size:.1}"),
+        SizeUnit::Inch => format!("{size:.2}"),
+        SizeUnit::Unscaled => ki_round(size).to_string(),
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SourceImage {
+    pub width: i32,
+    pub height: i32,
+    pub dpi_x: i32,
+    pub dpi_y: i32,
+    rgba: Vec<u8>,
+    has_alpha: bool,
+}
+
+impl SourceImage {
+    pub fn from_png(data: &[u8]) -> Result<SourceImage, String> {
+        let image = png::decode(data).map_err(|error| format!("{error:?}"))?;
+        let (mut dpi_x, mut dpi_y) = (DEFAULT_DPI, DEFAULT_DPI);
+        if let Some(resolution) = image.resolution {
+            if resolution.x > 1 && resolution.y > 1 {
+                if resolution.per_cm {
+                    dpi_x = ki_round(resolution.x as f64 * 2.54);
+                    dpi_y = ki_round(resolution.y as f64 * 2.54);
+                } else {
+                    dpi_x = resolution.x as i32;
+                    dpi_y = resolution.y as i32;
+                }
+            }
+        }
+        Ok(SourceImage { width: image.width, height: image.height, dpi_x, dpi_y, rgba: image.rgba, has_alpha: image.has_alpha })
+    }
+
+    pub fn pixel_rgba(&self, x: i32, y: i32) -> [u8; 4] {
+        let at = (y as usize * self.width as usize + x as usize) * 4;
+        [self.rgba[at], self.rgba[at + 1], self.rgba[at + 2], self.rgba[at + 3]]
+    }
+
+    pub fn greyscale_at(&self, x: i32, y: i32, negative: bool) -> u8 {
+        let [r, g, b, _] = self.pixel_rgba(x, y);
+        let grey = (0.299 * r as f64 + 0.587 * g as f64 + 0.114 * b as f64 + 0.5) as u8;
+        if negative { !grey } else { grey }
+    }
+
+    pub fn black_and_white(&self, threshold_percent: i32, negative: bool) -> Bitmap {
+        let threshold = (threshold_percent as f64 / 100.0 * 255.0) as u8;
+        let alpha_thresh = (0.7 * threshold as f64) as u8;
+        let mut bitmap = Bitmap::new(self.width, self.height);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let pixel = self.greyscale_at(x, y, negative);
+                let alpha = if self.has_alpha { self.pixel_rgba(x, y)[3] } else { 255 };
+                bitmap.set(x, y, pixel < threshold && alpha > alpha_thresh);
+            }
+        }
+        bitmap
+    }
+}
+
+pub fn export_to_buffer(bitmap: &Bitmap, format: OutputFormat, size_x: &ImageSize, size_y: &ImageSize, layer: &str) -> super::Conversion {
+    convert_bitmap(bitmap, format, size_x.output_dpi(), size_y.output_dpi(), layer)
+}
+
+pub const FOOTPRINT_LAYERS: [(&str, &str); 8] = [
+    ("F.Cu", "F.Cu"),
+    ("F.Silkscreen", "F.SilkS"),
+    ("F.Mask", "F.Mask"),
+    ("User.Drawings", "Dwgs.User"),
+    ("User.Comments", "Cmts.User"),
+    ("User.Eco1", "Eco1.User"),
+    ("User.Eco2", "Eco2.User"),
+    ("F.Fab", "F.Fab"),
+];

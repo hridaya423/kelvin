@@ -1,4 +1,5 @@
 pub mod action;
+pub mod bitmap2component;
 pub mod calc;
 pub mod core;
 pub mod database;

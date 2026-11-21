@@ -857,7 +857,7 @@ pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Un
             }
             _ => {
                 open_picker(s, index);
-                crate::dialogs::sch::find::on_key(s, ev, tx)
+                false
             }
         });
     let edge = if field.error.is_some() { c.error } else { c.edge };
@@ -1209,7 +1209,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
                 close(s);
                 true
             }
-            _ => crate::dialogs::sch::find::on_key(s, ev, tx),
+            _ => false,
         });
     if form.dialog.is_some_and(|d| !d.report.is_empty()) { card.max_h(room) } else { card }
 }

@@ -12,10 +12,6 @@ path = "src/main.rs"
 name = "canvas_spike"
 path = "src/bin/canvas_spike.rs"
 
-[[bin]]
-name = "web_spike"
-path = "src/bin/web_spike.rs"
-
 [dependencies]
 kelvin-engine.workspace = true
 kelvin-render.workspace = true
@@ -27,7 +23,3 @@ bytemuck.workspace = true
 serde_json.workspace = true
 png = "0.18"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
-
-[target.'cfg(windows)'.dependencies]
-wry = "=0.57.2"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

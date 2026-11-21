@@ -264,11 +264,34 @@ fn parse_bitmap(list: &List<'_>) -> Result<DsItem> {
                 let encoded: String = entry.args().iter().filter_map(Node::as_atom).map(|atom| atom.raw).collect();
                 bitmap.image = base64::decode(&encoded).ok_or(DrawingSheetError { offset: entry.span.start, message: "invalid image data".into() })?;
             }
+            "pngdata" => bitmap.image = parse_pngdata(entry)?,
             _ => return unexpected(entry),
         }
     }
     item.kind = DsItemKind::Bitmap(bitmap);
     Ok(item)
+}
+
+fn parse_pngdata(list: &List<'_>) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    for entry in members(list, 0)? {
+        if entry.name() != "data" {
+            return unexpected(entry);
+        }
+        let Some(line) = entry.args().first().and_then(Node::as_atom) else { return error(entry.span.start, "expecting a symbol or a number") };
+        let line = line.raw.as_bytes();
+        let mut at = 0;
+        while at < line.len() {
+            let digits: Vec<u8> = line[at..].iter().copied().skip_while(u8::is_ascii_whitespace).take_while(u8::is_ascii_hexdigit).collect();
+            if digits.is_empty() {
+                break;
+            }
+            let value = digits.iter().fold(0u32, |value, digit| value.wrapping_mul(16).wrapping_add((*digit as char).to_digit(16).unwrap_or(0)));
+            bytes.push(value as u8);
+            at += 3;
+        }
+    }
+    Ok(bytes)
 }
 
 fn parse_text(list: &List<'_>, version: i64) -> Result<DsItem> {

@@ -5,6 +5,7 @@ pub mod enums;
 pub mod net_classes;
 pub mod nng;
 pub mod pcb;
+pub mod plugin;
 pub mod sch;
 pub mod server;
 pub mod text;

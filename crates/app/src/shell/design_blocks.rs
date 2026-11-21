@@ -1,13 +1,14 @@
 // Port of KiCad 10.0.8 common/widgets/panel_design_block_chooser.cpp over the engine's design block queries: the
 // library tree with its search and the actions of the design block panel.
 
+use kelvin_engine::kiid::Kiid;
 use rune::{Color, Cursor, El, ScrollSpec, TextEdit, col, edit_access, row, spacer, text, text_input};
 use serde_json::{Value, json};
 
 use super::chrome::{face, group_label, icon_button, surface};
 use super::keymap::Action;
 use super::palette;
-use super::{State, icons, tools};
+use super::{State, View, icons, tools};
 use crate::theme::{motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = super::hierarchy::WIDTH;
@@ -108,7 +109,28 @@ fn library_for_save(s: &State) -> Option<String> {
 fn place(s: &mut State, sheet: bool) {
     let Some(id) = s.design_blocks.as_ref().and_then(|panel| panel.block()).map(|block| block.id.clone()) else { return };
     tools::selection_tool(s);
-    tools::start_block(s, id, sheet);
+    if s.ui.view == View::Board {
+        tools::start_board_block(s, id, false);
+    } else {
+        tools::start_block(s, id, sheet);
+    }
+}
+
+fn linked_group(s: &State) -> Option<Kiid> {
+    let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
+    let [only] = s.shown_selection()[..] else { return None };
+    board.groups.iter().find(|group| group.uuid == only && group.lib_id.is_some()).map(|group| group.uuid)
+}
+
+fn place_linked(s: &mut State) {
+    let Some(group) = linked_group(s) else { return };
+    tools::selection_tool(s);
+    tools::start_board_block(s, group.to_string(), true);
+}
+
+fn save_to_linked(s: &mut State) {
+    let Some(group) = linked_group(s) else { return };
+    open_command(s, "design_block.save_to_linked", &[("group", group.to_string())]);
 }
 
 fn save(s: &mut State, command: &str) {
@@ -230,23 +252,32 @@ fn sized_button(s: &State, key: &str, label: &str, enabled: bool, width: f32, pr
 
 fn actions(s: &State, panel: &Panel) -> El {
     let chosen = panel.block().is_some();
-    let placeable = panel.block().is_some_and(|block| block.has_schematic);
+    let on_board = s.ui.view == View::Board;
+    let placeable = panel.block().is_some_and(|block| if on_board { block.has_board } else { block.has_schematic });
+    let linked = linked_group(s).is_some();
+    let selected = !s.shown_selection().is_empty();
     let pair = |left: El, right: El| row().gap(4.0).child(left).child(right);
     col()
         .key("design-block-actions")
         .padding(8.0)
         .gap(4.0)
         .border_sides([0.5, 0.0, 0.0, 0.0], s.theme.c.rule)
-        .child(pair(
-            button(s, "place", "Place", placeable, |s| place(s, false)),
-            button(s, "place-sheet", "Place as sheet", placeable, |s| place(s, true)),
-        ))
-        .child(pair(
-            button(s, "save-sheet", "Save sheet", true, |s| save(s, "design_block.save_sheet")),
-            button(s, "save-selection", "Save selection", !s.shown_selection().is_empty(), |s| save(s, "design_block.save_selection")),
-        ))
-        .child(sized_button(s, "update-sheet", "Update from current sheet", chosen, WIDE_W, |s| update(s, "design_block.update_from_sheet")))
-        .child(sized_button(s, "update-selection", "Update from selection", chosen && !s.shown_selection().is_empty(), WIDE_W, |s| update(s, "design_block.update_from_selection")))
+        .children(if on_board {
+            vec![
+                pair(button(s, "place", "Place", placeable, |s| place(s, false)), button(s, "place-linked", "Place linked", linked, place_linked)),
+                pair(button(s, "save-board", "Save board", true, |s| save(s, "design_block.save_board")), button(s, "save-selection", "Save selection", selected, |s| save(s, "design_block.save_selection"))),
+                sized_button(s, "update-board", "Update from board", chosen, WIDE_W, |s| update(s, "design_block.update_from_board")),
+                sized_button(s, "update-selection", "Update from selection", chosen && selected, WIDE_W, |s| update(s, "design_block.update_from_selection")),
+                sized_button(s, "save-linked", "Save group to its linked block", linked, WIDE_W, save_to_linked),
+            ]
+        } else {
+            vec![
+                pair(button(s, "place", "Place", placeable, |s| place(s, false)), button(s, "place-sheet", "Place as sheet", placeable, |s| place(s, true))),
+                pair(button(s, "save-sheet", "Save sheet", true, |s| save(s, "design_block.save_sheet")), button(s, "save-selection", "Save selection", selected, |s| save(s, "design_block.save_selection"))),
+                sized_button(s, "update-sheet", "Update from current sheet", chosen, WIDE_W, |s| update(s, "design_block.update_from_sheet")),
+                sized_button(s, "update-selection", "Update from selection", chosen && selected, WIDE_W, |s| update(s, "design_block.update_from_selection")),
+            ]
+        })
         .child(pair(
             button(s, "properties", "Properties", chosen, |s| act_on_block(s, "design_block.set_properties")),
             button(s, "delete", "Delete", chosen, |s| act_on_block(s, "design_block.delete")),
@@ -295,6 +326,19 @@ pub fn scene(s: &mut State) {
     if let Some(id) = first {
         select(s, &id);
     }
+}
+
+pub fn board_scene(s: &mut State) {
+    super::chooser::make_blocks(s);
+    s.set_view(View::Board);
+    for (command, args) in [
+        ("design_block.save_board", json!({ "library": "Blocks", "name": "Programmer", "description": "The whole programmer board", "keywords": "pic programmer", "overwrite": true })),
+        ("design_block.save_board", json!({ "library": "Blocks", "name": "Sockets", "description": "The sockets of the programmer", "keywords": "socket connector", "overwrite": true })),
+    ] {
+        s.engine_call(kelvin_engine::core::Call { command: command.into(), args });
+    }
+    toggle(s);
+    select(s, "Blocks:Programmer");
 }
 
 #[cfg(test)]
@@ -357,6 +401,28 @@ mod tests {
         assert!(s.design_blocks.as_ref().unwrap().selected.is_none());
         s.run(Action::ToggleDesignBlocks);
         assert!(s.design_blocks.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_board_panel_saves_the_board_places_a_copy_with_one_click_and_links_the_group() {
+        let (dir, mut s) = project("the_board_panel");
+        s.set_view(View::Board);
+        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
+        call(&mut s, "board.add_text", json!({ "layer": "F.SilkS", "at": [10_000_000, 10_000_000], "text": "BLOCK" }));
+        call(&mut s, "design_block.save_board", json!({ "library": "Blocks", "name": "Corner" }));
+        s.run(Action::ToggleDesignBlocks);
+        let panel = s.design_blocks.as_ref().expect("the panel opens on the board");
+        assert_eq!(names(panel), ["Corner"]);
+        assert!(panel.blocks[0].has_board);
+        select(&mut s, "Blocks:Corner");
+        place(&mut s, false);
+        assert!(s.tools.active.is_some(), "Place starts the board tool");
+        let texts = |s: &State| s.engine.as_ref().unwrap().design().pcb().drawings.len();
+        let before = texts(&s);
+        tools::place_board_block(&mut s, kelvin_engine::geom::V2::new(50_000_000, 40_000_000));
+        assert!(s.tools.active.is_none(), "one click ends the tool");
+        assert_eq!(texts(&s), before + 1, "the copy has the block's text");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

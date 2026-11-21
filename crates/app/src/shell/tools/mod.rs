@@ -3,6 +3,7 @@
 // the tool loops of common/tool/selection_tool.cpp and pcbnew/tools/pcb_viewer_tools.cpp do them, and the tool name
 // in the status bar (`EDA_DRAW_FRAME::PushTool`).
 
+mod block;
 mod board;
 mod clarify;
 mod draw;
@@ -93,6 +94,7 @@ pub enum Active {
     PlaceFootprint(footprint_place::PlaceFootprint),
     Draw(draw::Draw),
     Pick(Box<pick::Pick>),
+    Block(block::Block),
     Probe,
     Tune,
 }
@@ -148,6 +150,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::SymbolDraw(_)) => symbol_draw::primary(s, d, tx),
         Some(Active::SheetDraw(_)) => sheet_draw::primary(s, d, tx),
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
+        Some(Active::Block(_)) => block::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
         Some(Active::Meander(_)) => meander::primary(s, d, tx.mods()),
@@ -188,7 +191,7 @@ pub fn moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
-        Some(Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => false,
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -276,6 +279,15 @@ pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, t
     pick::start(s, item, x, y, then);
 }
 
+#[cfg(test)]
+pub fn place_board_block(s: &mut State, at: V2) {
+    block::place_at(s, at);
+}
+
+pub fn start_board_block(s: &mut State, id: String, linked: bool) {
+    block::start(s, id, linked);
+}
+
 pub fn start_probe(s: &mut State) {
     probe::start(s, Active::Probe);
 }
@@ -303,6 +315,7 @@ pub fn start_symbol_draw(s: &mut State, kind: SymbolDrawKind) {
     symbol_draw::start(s, kind);
 }
 
+#[cfg(test)]
 pub fn finish_symbol_draw(s: &mut State, tx: &mut Tx) {
     symbol_draw::finish(s, tx);
 }
@@ -615,7 +628,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
-        Some(Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -681,6 +694,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Draw(_) | Active::Meander(_) | Active::Pad(_)) => return None,
         Some(Active::PlaceFootprint(_)) => return Some(footprint_place::status(s)),
         Some(Active::Pick(p)) => return Some(pick::hint(p).to_owned()),
+        Some(Active::Block(b)) => return Some(format!("{} · {} · Esc ends", s.keymap.binding(Action::PlaceDesignBlock).name.trim_end_matches("..."), b.label())),
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),

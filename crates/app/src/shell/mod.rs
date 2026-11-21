@@ -1353,7 +1353,11 @@ fn left(s: &State, room: f32) -> Option<El> {
         return None;
     }
     match (s.ui.view, &s.sheets) {
-        (View::Board, _) if !s.doc.layers.is_empty() => Some(if s.ui.layers_open { layers_panel::view(s, room) } else { layers_panel::collapsed(s) }),
+        (View::Board, _) if !s.doc.layers.is_empty() => Some(match design_blocks::view(s) {
+            Some(blocks) => col().gap(8.0).child(layers_panel::collapsed(s)).child(blocks),
+            None if s.ui.layers_open => layers_panel::view(s, room),
+            None => layers_panel::collapsed(s),
+        }),
         (View::Schematic, Some(sheets)) => {
             let sheets = if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) };
             Some(col().gap(8.0).child(sheets).children(design_blocks::view(s)))
@@ -2104,6 +2108,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
     ("sheet-chooser-blocks", chooser::blocks_scene),
     ("sheet-design-blocks", design_blocks::scene),
+    ("board-design-blocks", design_blocks::board_scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),

@@ -18,6 +18,15 @@ struct Group {
 }
 
 impl Details {
+    #[cfg(test)]
+    pub fn members(&self) -> (String, usize) {
+        self.groups.first().map(|group| (group.name.clone(), group.rows.len())).unwrap_or_default()
+    }
+
+    pub fn list(title: &str, name: String, lines: Vec<String>) -> Box<Details> {
+        Box::new(Details { title: title.to_owned(), groups: vec![Group { name, rows: lines.into_iter().map(|line| [String::new(), line, String::new()]).collect(), missing: None }] })
+    }
+
     pub fn of(value: &serde_json::Value) -> Option<Box<Details>> {
         let text = |value: &serde_json::Value, key: &str| value[key].as_str().unwrap_or_default().to_owned();
         let groups = value["groups"]
@@ -39,7 +48,7 @@ fn details_panel(details: &Details, c: &Colors) -> El {
     let group = |group: &Group| {
         let rows = group.rows.iter().map(|[label, value, note]| {
             let lines = col().gap(2.0).grow(1.0).min_w(0.0).child(text(value.clone()).font(ty::BODY).color(c.ink).wrap().w_full()).children((!note.is_empty()).then(|| text(note.clone()).font(ty::LABEL).color(c.ink_muted).wrap().w_full()));
-            row().gap(12.0).w_full().child(text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(DETAIL_LABEL_W)).child(lines)
+            row().gap(12.0).w_full().children((!label.is_empty()).then(|| text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(DETAIL_LABEL_W))).child(lines)
         });
         let missing = group.missing.iter().map(|words| text(words.clone()).font(ty::LABEL).color(c.warning).wrap().w_full());
         col().key(format!("details-{}", group.name)).gap(8.0).w_full().child(text(group.name.clone()).font(ty::LABEL_STRONG).color(c.ink)).children(rows).children(missing)

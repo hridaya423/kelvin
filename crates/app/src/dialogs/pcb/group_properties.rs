@@ -10,6 +10,7 @@ use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unc
 use crate::shell::State;
 use crate::shell::model::Units;
 use crate::shell::palette::form::Form;
+use crate::shell::palette::form_report::Details;
 
 static CONTROLS: [Control; 3] = [
     Control::new(ArgDef::new("name", ArgKind::Text, ""), "Name", ""),
@@ -65,7 +66,9 @@ fn load(s: &State, form: &mut Form) {
         Units::Mil => EdaUnits::Mils,
     };
     let items = item_map(board);
-    form.messages = group.members.iter().filter_map(|member| items.get(member)).map(|item| ("info".to_owned(), item_description(board, *item, units))).collect();
+    let members: Vec<String> = group.members.iter().filter_map(|member| items.get(member)).map(|item| item_description(board, *item, units)).collect();
+    let count = members.len();
+    form.details = Some(Details::list("Group members", format!("{count} {}", if count == 1 { "member" } else { "members" }), members));
 }
 
 fn args(values: &Values, form: &Form) -> Values {

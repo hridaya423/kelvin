@@ -142,6 +142,14 @@ impl SourceImage {
         Ok(SourceImage { width: image.width, height: image.height, dpi_x, dpi_y, rgba: image.rgba, has_alpha: image.has_alpha })
     }
 
+    pub fn from_rgba(width: i32, height: i32, dpi_x: i32, dpi_y: i32, rgba: Vec<u8>, has_alpha: bool) -> SourceImage {
+        SourceImage { width, height, dpi_x, dpi_y, rgba, has_alpha }
+    }
+
+    pub fn has_alpha(&self) -> bool {
+        self.has_alpha
+    }
+
     pub fn pixel_rgba(&self, x: i32, y: i32) -> [u8; 4] {
         let at = (y as usize * self.width as usize + x as usize) * 4;
         [self.rgba[at], self.rgba[at + 1], self.rgba[at + 2], self.rgba[at + 3]]

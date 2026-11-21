@@ -110,10 +110,6 @@ pub(super) fn eeschema_defaults(settings_dir: Option<&Path>) -> (EeschemaDrawing
 }
 
 pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError> {
-    open_session_with(job, load_top_level_sheets)
-}
-
-pub fn open_session_with(job: &ExportSchPlot, read: impl FnOnce(&[(PathBuf, Kiid)], &str) -> Result<Schematic, LoadError>) -> Result<SchPlotSession, SchPlotError> {
     let plot = &job.plot;
     let root_file = std::path::absolute(&plot.filename).unwrap_or_else(|_| PathBuf::from(&plot.filename));
     let project_file = root_file.with_extension("kicad_pro");
@@ -124,7 +120,7 @@ pub fn open_session_with(job: &ExportSchPlot, read: impl FnOnce(&[(PathBuf, Kiid
     };
     let mut parsed = None;
     let loaded = load_schematic_with(&root_file, |files, project_name| {
-        let schematic = read(files, project_name)?;
+        let schematic = load_top_level_sheets(files, project_name)?;
         parsed = Some(schematic.clone());
         Ok(schematic)
     })
@@ -641,15 +637,7 @@ pub fn run_export(job: &ExportSchPlot) -> Result<(Vec<String>, Vec<String>), Sch
 }
 
 pub fn run_export_in(job: &ExportSchPlot, dxf_units: DxfUnits) -> Result<(Vec<String>, Vec<String>), SchPlotError> {
-    run_export_with(job, dxf_units, load_top_level_sheets)
-}
-
-pub fn run_export_with(
-    job: &ExportSchPlot,
-    dxf_units: DxfUnits,
-    read: impl FnOnce(&[(PathBuf, Kiid)], &str) -> Result<Schematic, LoadError>,
-) -> Result<(Vec<String>, Vec<String>), SchPlotError> {
-    let mut session = open_session_with(job, read)?;
+    let mut session = open_session(job)?;
     session.opts.dxf_units = dxf_units;
     if job.plot.plot_format == SchPlotFormat::Pdf {
         let mut base = job.base.clone();

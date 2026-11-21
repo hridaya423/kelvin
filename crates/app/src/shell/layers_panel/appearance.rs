@@ -9,7 +9,7 @@ use kelvin_engine::pcb::layer::{Lset, parse_hex_bits};
 use kelvin_engine::project::local_settings::{LocalSettings, Opacity, visible_items_names, visible_user_layers};
 use kelvin_engine::settings::layer_ids::*;
 use kelvin_engine::settings::layer_settings_utils::VISIBILITY_LAYERS;
-use kelvin_render::pcb::{HighContrastMode, Opacities};
+use kelvin_render::pcb::{HighContrastMode, Opacities, ZoneDisplayMode};
 
 use super::super::model::LayerRow;
 
@@ -30,6 +30,7 @@ pub struct Appearance {
     pub opacity: Opacity,
     pub high_contrast: HighContrastMode,
     pub flipped: bool,
+    pub zone_display: ZoneDisplayMode,
 }
 
 impl Default for Appearance {
@@ -43,6 +44,7 @@ impl Default for Appearance {
             opacity: Opacity::default(),
             high_contrast: HighContrastMode::Normal,
             flipped: false,
+            zone_display: ZoneDisplayMode::default(),
         }
     }
 }

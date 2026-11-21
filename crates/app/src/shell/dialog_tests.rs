@@ -707,32 +707,6 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn the_plot_form_plots_the_unsaved_changes_of_the_sheet() {
-    let Some(mut s) = schematic() else { return };
-    let directory = std::env::temp_dir().join(format!("kelvin-plot-unsaved-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    let text_of = |s: &mut State, label: Option<&str>| {
-        if let Some(label) = label {
-            let call = kelvin_engine::core::Call { command: "label.add".into(), args: json!({ "document": "pic_programmer.kicad_sch", "text": label, "at": [100_000_000, 100_000_000] }) };
-            s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
-        }
-        s.plot();
-        s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(directory.to_string_lossy().as_ref());
-        form::check(s);
-        choose(s, "format", "svg");
-        s.palette.form.as_mut().unwrap().toggle("plot_all", false);
-        form::apply(s);
-        let file = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "svg")).expect("the plot wrote an SVG file");
-        let text = std::fs::read_to_string(&file).unwrap();
-        std::fs::remove_file(&file).unwrap();
-        text
-    };
-    assert!(!text_of(&mut s, None).contains("UNSAVEDLABEL"));
-    assert!(text_of(&mut s, Some("UNSAVEDLABEL")).contains("UNSAVEDLABEL"), "the plot holds the label that no file has");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
 fn project_copy(tag: &str) -> Option<(PathBuf, State)> {
     let source = Path::new(PIC).parent()?;
     if !source.is_dir() {

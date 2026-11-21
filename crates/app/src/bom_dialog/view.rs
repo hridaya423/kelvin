@@ -3,7 +3,8 @@
 use rune::{Cursor, El, FileDialogOptions, ScrollSpec, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
-use super::{BomDialog, Entry, TITLE};
+use super::help::{self, BLOCKS, Block};
+use super::{BomDialog, DUPLICATE_SHEETS, Entry, TITLE};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, radius, space, text as ty};
@@ -99,6 +100,45 @@ fn details(d: &BomDialog, c: &Colors) -> El {
         .child(col().grow(1.0).min_h(0.0).gap(4.0).child(row().h(FIELD_LABEL_H).items_end().child(text("Messages").font(ty::MICRO).color(c.ink_muted))).child(messages))
 }
 
+fn block(c: &Colors, block: &Block) -> El {
+    match block {
+        Block::Heading(words) => text(*words).font(ty::BODY_STRONG).color(c.ink).wrap(),
+        Block::Subheading(words) => text(*words).font(ty::LABEL_STRONG).color(c.ink).wrap(),
+        Block::Paragraph(words) => text(*words).font(ty::LABEL).color(c.ink).wrap(),
+        Block::Bullet(words) => row().gap(8.0).child(text("\u{2022}").font(ty::LABEL).color(c.ink_muted)).child(text(*words).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0)),
+        Block::Code(words) => row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).px(8.0).py(6.0).child(text(*words).font(ty::FIGURE).color(c.ink).wrap().grow(1.0).min_w(0.0)),
+    }
+}
+
+fn help_panel(c: &Colors) -> El {
+    col()
+        .key("bom-help")
+        .grow(1.0)
+        .min_w(0.0)
+        .px(16.0)
+        .py(16.0)
+        .gap(8.0)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .child(text(help::TITLE).font(ty::BODY_STRONG).color(c.ink_muted))
+        .children(BLOCKS.iter().map(|item| block(c, item)))
+}
+
+fn asking(d: &BomDialog, c: &Colors) -> Option<El> {
+    d.asking.then(|| {
+        row()
+            .key("bom-duplicate-sheets")
+            .h(48.0)
+            .px(16.0)
+            .gap(12.0)
+            .items_center()
+            .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
+            .child(text(DUPLICATE_SHEETS).font(ty::LABEL).color(c.ink))
+            .child(spacer())
+            .child(Button::new("Cancel").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.bom_dialog_continue(false)).build(&d.kit).key("bom-duplicate-cancel"))
+            .child(Button::new("Continue").variant(ButtonVariant::Submit).control_size(ControlSize::Small).on_press(|s: &mut State| s.bom_dialog_continue(true)).build(&d.kit).key("bom-duplicate-continue"))
+    })
+}
+
 fn adding(d: &BomDialog, c: &Colors) -> Option<El> {
     let adding = d.adding.as_ref()?;
     let input = TextInput::new(&adding.name).width(Some(260.0)).label("Generator nickname").text_style(ty::LABEL).height(28.0).on_edit(|s: &mut State| &mut s.bom_dialog.as_mut().expect("open").adding.as_mut().expect("adding").name).build(&d.kit).key("bom-add-name");
@@ -127,7 +167,9 @@ fn footer(d: &BomDialog, c: &Colors) -> El {
         .items_center()
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(Button::new("Reset to Defaults").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.bom_dialog_reset()).build(&d.kit).key("bom-reset"))
+        .child(Button::new(if d.help { "Hide help" } else { "Help" }).variant(ButtonVariant::Outline).on_press(|s: &mut State| s.bom_dialog_toggle_help()).build(&d.kit).key("bom-help-toggle"))
         .child(text(d.error.clone().unwrap_or_default()).font(ty::LABEL).color(c.error).truncate().min_w(0.0).shrink())
+        .children(d.needs_annotation.then(|| Button::new("Annotate...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.bom_dialog_annotate()).build(&d.kit).key("bom-annotate")))
         .child(spacer())
         .child(Button::new("Close").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.close_bom_dialog()).build(&d.kit).key("bom-close"))
         .child(Button::new("Generate").variant(ButtonVariant::Submit).disabled(!ready).on_press(|s: &mut State| s.bom_dialog_generate()).build(&d.kit).key("bom-generate"))
@@ -150,7 +192,8 @@ pub fn view(s: &State, d: &BomDialog, window: [f32; 2]) -> El {
         .role("dialog")
         .label(TITLE)
         .child(title)
-        .child(row().grow(1.0).min_h(0.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(list(d, c)).child(details(d, c)))
+        .child(row().grow(1.0).min_h(0.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(list(d, c)).child(if d.help { help_panel(c) } else { details(d, c) }))
+        .children(asking(d, c))
         .children(adding(d, c))
         .child(footer(d, c));
     el().key("bom-dialog-scrim")

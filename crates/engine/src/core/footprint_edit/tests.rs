@@ -253,6 +253,28 @@ fn the_field_table_lists_the_fields_and_edit_fields_adds_changes_and_removes_the
 }
 
 #[test]
+fn an_edited_reference_value_or_datasheet_cell_is_checked_as_field_validator_does_and_an_untouched_one_is_not() {
+    let (mut engine, _) = project("field_validator");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let table = engine.query("footprint.field_table", &json!({ "document": "Test:R" })).unwrap();
+    let rows = table["fields"].as_array().unwrap().clone();
+    let with = |index: usize, text: &str| {
+        let mut edited = rows.clone();
+        edited[index]["text"] = json!(text);
+        json!({ "document": "Test:R", "rows": edited })
+    };
+    assert!(refused(&mut engine, "footprint.edit_fields", with(0, "")).contains("The value of the field cannot be empty."));
+    assert!(refused(&mut engine, "footprint.edit_fields", with(0, "R 1")).contains("The reference designator cannot contain space character(s)."));
+    assert!(refused(&mut engine, "footprint.edit_fields", with(0, "R\t 1")).contains("The reference designator cannot contain tab or space character(s)."));
+    assert!(refused(&mut engine, "footprint.edit_fields", with(0, "${X}1")).contains("The reference designator cannot contain text variable references"));
+    assert!(refused(&mut engine, "footprint.edit_fields", with(0, "12")).contains("References must start with a letter."));
+    assert!(refused(&mut engine, "footprint.edit_fields", with(1, "1\n2")).contains("The value field cannot contain line feed character(s)."));
+    assert!(refused(&mut engine, "footprint.edit_fields", with(2, "a\tb")).contains("The field cannot contain tab character(s)."));
+    apply(&mut engine, "footprint.edit_fields", with(0, "R1"));
+    assert_eq!(footprint(&engine, "Test:R").reference(), "R1");
+}
+
+#[test]
 fn checker_reports_shorting_pads_and_type_mismatch() {
     let (mut engine, _) = project("check");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));

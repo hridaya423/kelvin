@@ -26,7 +26,18 @@ use crate::theme::kit;
 
 pub const TITLE: &str = "Symbol Fields Table";
 const INDETERMINATE: &str = "-- mixed values --";
-const ATTRIBUTES: [&str; 5] = ["${DNP}", "${EXCLUDE_FROM_BOARD}", "${EXCLUDE_FROM_BOM}", "${EXCLUDE_FROM_POS_FILES}", "${EXCLUDE_FROM_SIM}"];
+const ATTRIBUTE_NAMES: [(&str, &str); 5] = [
+    ("${DNP}", "dnp"),
+    ("${EXCLUDE_FROM_BOARD}", "exclude_from_board"),
+    ("${EXCLUDE_FROM_BOM}", "exclude_from_bom"),
+    ("${EXCLUDE_FROM_POS_FILES}", "exclude_from_pos_files"),
+    ("${EXCLUDE_FROM_SIM}", "exclude_from_sim"),
+];
+
+fn attribute_name(column: &str) -> Option<&'static str> {
+    ATTRIBUTE_NAMES.iter().find(|(name, _)| *name == column).map(|(_, attribute)| *attribute)
+}
+
 const MANDATORY: [&str; 5] = ["Reference", "Value", "Footprint", "Datasheet", "Description"];
 const PAGE: isize = 10;
 
@@ -71,7 +82,7 @@ impl Column {
     }
 
     pub fn attribute(&self) -> bool {
-        ATTRIBUTES.contains(&self.name.as_str())
+        attribute_name(&self.name).is_some()
     }
 
     pub fn mandatory(&self) -> bool {
@@ -486,12 +497,6 @@ impl State {
         let (Some(c), Some(r)) = (t.columns.get(column).cloned(), t.rows.get(row)) else { return };
         let shown = r.cells.get(column).cloned().unwrap_or_default();
         t.active = (row, column);
-        if !c.derived() {
-            if let Some(reason) = variants::editing_refusal(t) {
-                t.status = Some(Status { text: reason.into(), error: false, undo: false });
-                return;
-            }
-        }
         if c.derived() {
             let reason = match c.name.as_str() {
                 "Reference" => "The reference comes from the symbols. Change it in the inspector or with Annotate.",
@@ -581,8 +586,23 @@ impl State {
             [one] => (*one).to_owned(),
             many => format!("{} symbols", many.len()),
         };
-        let edits: Vec<Value> = references.iter().map(|reference| json!({ "reference": reference, "field": c.name, "value": value })).collect();
-        let result = self.engine_apply(Call { command: "symbol.set_fields".into(), args: json!({ "edits": edits }) });
+        let calls = if t.variants.is_default() {
+            let edits: Vec<Value> = references.iter().map(|reference| json!({ "reference": reference, "field": c.name, "value": value })).collect();
+            vec![Call { command: "symbol.set_fields".into(), args: json!({ "edits": edits }) }]
+        } else {
+            let variant = &t.variants.current;
+            r.members
+                .iter()
+                .map(|m| match attribute_name(&c.name) {
+                    Some(attribute) => Call {
+                        command: "variant.set_attribute".into(),
+                        args: json!({ "id": m.id, "variant": variant, "sheet_path": m.sheet, "attribute": attribute, "value": value == "1" }),
+                    },
+                    None => Call { command: "variant.set_field".into(), args: json!({ "id": m.id, "variant": variant, "sheet_path": m.sheet, "field": c.name, "text": value }) },
+                })
+                .collect()
+        };
+        let result = self.engine_apply_all(&calls);
         let t = table(self);
         match result {
             Ok(Some(_)) => t.say(format!("{label} of {target} changed."), true),

@@ -298,7 +298,11 @@ fn the_size_limit_keeps_the_newest_commits_and_the_tagged_ones() {
     assert_eq!(history_git(&dir, &["log", "-1", "--format=%B", "Save_pcb_1"]), tagged_message);
     assert_eq!(history_git(&dir, &["log", "-1", "--format=%B", "HEAD"]).lines().next().unwrap(), "snap 5: 1 files changed");
     history_git(&dir, &["fsck", "--strict"]);
-    assert!(!hist.with_file_name(".history_trim").exists() && !hist.with_file_name(".history_old").exists());
+    for leftover in [".history_trim", ".history_old"] {
+        let path = hist.with_file_name(leftover);
+        let entries: Vec<_> = std::fs::read_dir(&path).map(|entries| entries.flatten().map(|entry| entry.file_name()).collect()).unwrap_or_default();
+        assert!(!path.exists(), "{leftover} is still there with {entries:?}; removing it now gives {:?}", std::fs::remove_dir_all(&path));
+    }
     assert_eq!(history.snapshots().len(), 2);
 }
 

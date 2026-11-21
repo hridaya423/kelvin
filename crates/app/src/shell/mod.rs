@@ -2115,6 +2115,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::RunErc);
     }),
     ("gerber-empty", |s| s.ui.view = View::Gerber),
+    ("collect-3d-models", |s| s.run(Action::CollectModels)),
     ("sheet-markers", |s| {
         s.set_view(View::Schematic);
         s.run(Action::RunErc);

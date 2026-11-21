@@ -265,7 +265,7 @@ pub fn overlay(s: &State, tool: &PadTool) -> Vec<El> {
                 }
                 if let Some(label) = numbered {
                     let at = to_screen(pad.pos);
-                    labels.push(row().key(format!("pad-label-{}", pad.uuid)).px(5.0).h(16.0).items_center().radius(4.0).fill(c.accent).pin(Some(at[0] - 10.0), Some(at[1] - 8.0), None, None).child(text(label.clone()).font(ty::LABEL_STRONG).color(c.accent_ink)));
+                    labels.push(row().key(format!("pad-label-{}", pad.uuid)).px(5.0).h(16.0).items_center().radius(4.0).fill(c.accent).pin(Some(at[0] - 10.0), Some(at[1] - 30.0), None, None).child(text(label.clone()).font(ty::LABEL_STRONG).color(c.accent_ink)));
                 }
             }
         }
@@ -278,14 +278,14 @@ pub fn overlay(s: &State, tool: &PadTool) -> Vec<El> {
 pub fn status(s: &State, tool: &PadTool) -> String {
     match &tool.mode {
         Mode::Place { .. } => {
-            let name = s.keymap.binding(Action::PlacePad).name.clone();
+            let name = s.keymap.binding(Action::PlacePad).name.trim_end_matches("...").to_owned();
             match &tool.ghost {
                 Some(ghost) if !ghost.number.is_empty() => format!("{name} · pad {} · click to place · Esc ends", ghost.number),
                 _ => format!("{name} · click to place · Esc ends"),
             }
         }
         Mode::Renumber(numbering) => {
-            let name = s.keymap.binding(Action::EnumeratePads).name.clone();
+            let name = s.keymap.binding(Action::EnumeratePads).name.trim_end_matches("...").to_owned();
             format!("{name} · click pad {} · double-click finishes · Esc cancels all", sequence(numbering, &tool.clicks).next)
         }
     }
@@ -309,5 +309,67 @@ pub fn scene(s: &mut State, state: &str) {
             let point = screen(s, at);
             moved(s, point, Mods::default());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn footprint_editor_state() -> Option<State> {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return None;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        crate::footprint_editor::scene(&mut s, "open");
+        s.footprint_editor.open.as_ref()?;
+        Some(s)
+    }
+
+    fn pads(s: &State) -> Vec<(String, Kiid)> {
+        footprint_pads(s).iter().map(|pad| (pad.number.clone(), pad.uuid)).collect()
+    }
+
+    #[test]
+    fn a_click_places_the_pad_that_follows_the_cursor_in_one_undo_step_and_escape_ends_the_tool() {
+        let Some(mut s) = footprint_editor_state() else { return };
+        let before = pads(&s).len();
+        start_place(&mut s);
+        let point = screen(&mut s, V2::ZERO);
+        moved(&mut s, point, Mods::default());
+        let ghost = state_of(&mut s).unwrap().ghost.as_ref().map(|ghost| ghost.number.clone());
+        assert_eq!(ghost.as_deref(), Some("9"), "the ghost takes the first free number");
+        let (document, cursor) = (s.footprint_editor.open.clone().unwrap(), state_of(&mut s).unwrap().cursor);
+        s.engine_call(place_call(&document, cursor, "1"));
+        assert_eq!(pads(&s).len(), before + 1);
+        s.history_apply(false).unwrap();
+        assert_eq!(pads(&s).len(), before, "the placement is one undo step");
+        cancel(&mut s);
+        assert!(s.tools.active.is_none());
+    }
+
+    #[test]
+    fn the_numbering_follows_the_clicks_and_a_second_click_gives_the_number_back() {
+        let numbering = Numbering { prefix: "A".into(), start: 5, step: 2 };
+        let ids: Vec<Kiid> = (1..=3).map(|n| Kiid::parse(&format!("00000000-0000-4000-8000-00000000000{n}")).unwrap()).collect();
+        let done = sequence(&numbering, &[ids[0], ids[1], ids[2], ids[1]]);
+        assert_eq!((done.labels.get(&ids[0]).map(String::as_str), done.labels.get(&ids[1]), done.labels.get(&ids[2]).map(String::as_str), done.next.as_str()), (Some("A5"), None, Some("A9"), "A7"));
+    }
+
+    #[test]
+    fn finishing_the_numbering_sets_the_numbers_in_one_undo_step() {
+        let Some(mut s) = footprint_editor_state() else { return };
+        let first = pads(&s);
+        settled(&mut s, json!({ "prefix": "", "start": 11, "step": 1 }));
+        let tool = state_of(&mut s).unwrap();
+        tool.clicks = vec![first[3].1, first[0].1];
+        finish(&mut s);
+        let after = pads(&s);
+        assert_eq!((after[3].0.as_str(), after[0].0.as_str()), ("11", "12"));
+        assert!(s.tools.active.is_none());
+        s.history_apply(false).unwrap();
+        assert_eq!((pads(&s)[3].0.as_str(), pads(&s)[0].0.as_str()), (first[3].0.as_str(), first[0].0.as_str()));
     }
 }

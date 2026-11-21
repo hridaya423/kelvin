@@ -352,12 +352,155 @@ drawings = list(board.GetDrawings())
 items_of([item for item in drawings if item.GetClass() == "PCB_SHAPE"], "PCB_SHAPE", SHAPE_GETTERS)
 items_of([item for item in drawings if item.GetClass() == "PCB_TEXT"], "PCB_TEXT", TEXT_GETTERS)
 
-nets = sorted(board.GetNetsByName().items())
+nets = sorted(board.GetNetsByName().items(), key=lambda pair: str(pair[0]))
 for name, net in nets[:SAMPLE]:
     call(f"NETINFO_ITEM[{name}].GetNetCode", lambda: net.GetNetCode())
     call(f"NETINFO_ITEM[{name}].GetNetname", lambda: net.GetNetname())
     call(f"NETINFO_ITEM[{name}].GetShortNetname", lambda: net.GetShortNetname())
     call(f"NETINFO_ITEM[{name}].GetNetClassName", lambda: net.GetNetClassName())
-    call(f"board.FindNet({name})", lambda: board.FindNet(name))
+    call(f"board.FindNet({name})", lambda: board.FindNet(str(name)))
+
+
+EDIT_PATH = os.path.join(os.path.dirname(BOARD_PATH), "edited.kicad_pcb")
+
+
+def pick(items):
+    return sorted(items, key=uuid_of)[0] if items else None
+
+
+def pad_state(footprint):
+    return sorted((pad.GetNumber(), pad.GetPosition(), pad.GetOrientationDegrees()) for pad in footprint.Pads())
+
+
+footprint = pick(board.GetFootprints())
+if footprint is not None:
+    origin = footprint.GetPosition()
+    start = pcbnew.VECTOR2I(origin.x, origin.y)
+    call("edit.fp.before.pads", lambda: pad_state(footprint))
+    call("edit.fp.SetPosition", lambda: footprint.SetPosition(pcbnew.VECTOR2I(start.x + 1000000, start.y - 2000000)))
+    call("edit.fp.after_move.GetPosition", lambda: footprint.GetPosition())
+    call("edit.fp.after_move.pads", lambda: pad_state(footprint))
+    call("edit.fp.after_move.GetBoundingBox", lambda: footprint.GetBoundingBox(False))
+    call("edit.fp.SetOrientationDegrees", lambda: footprint.SetOrientationDegrees(90))
+    call("edit.fp.after_turn.GetOrientationDegrees", lambda: footprint.GetOrientationDegrees())
+    call("edit.fp.after_turn.pads", lambda: pad_state(footprint))
+    call("edit.fp.SetReference", lambda: footprint.SetReference("ZZ99"))
+    call("edit.fp.SetValue", lambda: footprint.SetValue("123k"))
+    call("edit.fp.GetReference", lambda: footprint.GetReference())
+    call("edit.fp.GetValue", lambda: footprint.GetValue())
+    call("edit.fp.Reference.GetText", lambda: footprint.Reference().GetText())
+    call("edit.fp.FindFootprintByReference", lambda: board.FindFootprintByReference("ZZ99") is not None and uuid_of(board.FindFootprintByReference("ZZ99")) == uuid_of(footprint))
+    pad = pick(footprint.Pads())
+    if pad is not None:
+        call("edit.pad.SetSize", lambda: pad.SetSize(pcbnew.VECTOR2I(1234000, 2345000)))
+        call("edit.pad.GetSize", lambda: pad.GetSize())
+        call("edit.pad.SetShape", lambda: pad.SetShape(pcbnew.PAD_SHAPE_OVAL))
+        call("edit.pad.GetShape", lambda: pad.GetShape())
+        call("edit.pad.SetNumber", lambda: pad.SetNumber("77"))
+        call("edit.pad.GetNumber", lambda: pad.GetNumber())
+        call("edit.pad.SetDrillSize", lambda: pad.SetDrillSize(pcbnew.VECTOR2I(500000, 500000)))
+        call("edit.pad.GetDrillSize", lambda: pad.GetDrillSize())
+
+track = pick([item for item in board.GetTracks() if item.Type() == pcbnew.PCB_TRACE_T])
+if track is not None:
+    first = track.GetStart()
+    start = pcbnew.VECTOR2I(first.x, first.y)
+    call("edit.track.SetWidth", lambda: track.SetWidth(333000))
+    call("edit.track.SetStart", lambda: track.SetStart(pcbnew.VECTOR2I(start.x + 100000, start.y + 200000)))
+    call("edit.track.SetEnd", lambda: track.SetEnd(pcbnew.VECTOR2I(start.x + 5000000, start.y + 200000)))
+    call("edit.track.SetLayer", lambda: track.SetLayer(pcbnew.B_Cu))
+    for getter in ("GetWidth", "GetStart", "GetEnd", "GetLayer", "GetLength", "GetBoundingBox", "GetNetname"):
+        call(f"edit.track.{getter}", lambda: getattr(track, getter)())
+
+via = pick([item for item in board.GetTracks() if item.Type() == pcbnew.PCB_VIA_T])
+if via is not None:
+    position = via.GetPosition()
+    call("edit.via.SetPosition", lambda: via.SetPosition(pcbnew.VECTOR2I(position.x + 300000, position.y + 400000)))
+    call("edit.via.SetDrill", lambda: via.SetDrill(310000))
+    call("edit.via.GetPosition", lambda: via.GetPosition())
+    call("edit.via.GetDrill", lambda: via.GetDrill())
+    call("edit.via.GetBoundingBox", lambda: via.GetBoundingBox())
+
+text = pick([item for item in board.GetDrawings() if item.GetClass() == "PCB_TEXT"])
+if text is not None:
+    call("edit.text.SetText", lambda: text.SetText("edited text"))
+    call("edit.text.GetText", lambda: text.GetText())
+    call("edit.text.GetShownText", lambda: text.GetShownText(False))
+
+added = None
+
+
+def add_track():
+    global added
+    added = pcbnew.PCB_TRACK(board)
+    added.SetStart(pcbnew.VECTOR2I(10000000, 10000000))
+    added.SetEnd(pcbnew.VECTOR2I(20000000, 10000000))
+    added.SetWidth(250000)
+    added.SetLayer(pcbnew.F_Cu)
+    board.Add(added)
+
+
+call("edit.new_track.default_width", lambda: pcbnew.PCB_TRACK(board).GetWidth())
+call("edit.new_track.default_layer", lambda: pcbnew.PCB_TRACK(board).GetLayer())
+before = board.Tracks().size()
+call("edit.new_track.Add", add_track)
+call("edit.new_track.count", lambda: board.Tracks().size() - before)
+call("edit.new_track.found", lambda: sorted((item.GetStart(), item.GetEnd(), item.GetWidth(), item.GetLayer()) for item in board.GetTracks() if item.GetStart() == pcbnew.VECTOR2I(10000000, 10000000)))
+call("edit.new_track.has_uuid", lambda: len(added.m_Uuid.AsString()) == 36)
+call("edit.new_track.Remove", lambda: board.Remove(added))
+call("edit.new_track.count_after_remove", lambda: board.Tracks().size() - before)
+
+title_block = board.GetTitleBlock()
+call("edit.title.SetTitle", lambda: title_block.SetTitle("Edited title"))
+call("edit.title.SetComment", lambda: title_block.SetComment(0, "edited comment"))
+call("edit.title.SetRevision", lambda: title_block.SetRevision("Z9"))
+call("edit.title.GetTitle", lambda: board.GetTitleBlock().GetTitle())
+call("edit.title.GetComment", lambda: board.GetTitleBlock().GetComment(0))
+
+call("edit.SaveBoard", lambda: pcbnew.SaveBoard(EDIT_PATH, board))
+reloaded = None
+
+
+def load_reloaded():
+    global reloaded
+    reloaded = pcbnew.LoadBoard(EDIT_PATH)
+
+
+def reloaded_items(getter):
+    try:
+        return list(getattr(reloaded, getter)())
+    except Exception:
+        return []
+
+
+call("edit.LoadBoard", load_reloaded)
+call("edit.reloaded.footprints", lambda: len(reloaded.GetFootprints()))
+call("edit.reloaded.tracks", lambda: reloaded.Tracks().size())
+call("edit.reloaded.title", lambda: reloaded.GetTitleBlock().GetTitle())
+call("edit.reloaded.comment", lambda: reloaded.GetTitleBlock().GetComment(0))
+call("edit.reloaded.revision", lambda: reloaded.GetTitleBlock().GetRevision())
+if footprint is not None:
+    uuid = uuid_of(footprint)
+    moved = [item for item in reloaded_items("GetFootprints") if uuid_of(item) == uuid]
+    call("edit.reloaded.fp.found", lambda: len(moved))
+    if moved:
+        call("edit.reloaded.fp.GetPosition", lambda: moved[0].GetPosition())
+        call("edit.reloaded.fp.GetOrientationDegrees", lambda: moved[0].GetOrientationDegrees())
+        call("edit.reloaded.fp.GetReference", lambda: moved[0].GetReference())
+        call("edit.reloaded.fp.GetValue", lambda: moved[0].GetValue())
+        call("edit.reloaded.fp.pads", lambda: pad_state(moved[0]))
+if track is not None:
+    uuid = uuid_of(track)
+    found = [item for item in reloaded_items("GetTracks") if uuid_of(item) == uuid]
+    call("edit.reloaded.track.found", lambda: len(found))
+    if found:
+        for getter in ("GetWidth", "GetStart", "GetEnd", "GetLayer", "GetLength"):
+            call(f"edit.reloaded.track.{getter}", lambda: getattr(found[0], getter)())
+if text is not None:
+    uuid = uuid_of(text)
+    found = [item for item in reloaded_items("GetDrawings") if uuid_of(item) == uuid]
+    call("edit.reloaded.text.found", lambda: len(found))
+    if found:
+        call("edit.reloaded.text.GetText", lambda: found[0].GetText())
 
 print("DONE", len(results), flush=True)

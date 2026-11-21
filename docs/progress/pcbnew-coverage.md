@@ -181,3 +181,6 @@
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
 coverage: classes 41 of 180, class members 366 of 4077, functions 33 of 193, integers 870 of 870
+
+Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
+- `PCB_VIA.GetWidth()`: called without a layer, `pcb_track.cpp:387` asserts `PCB_VIA::GetWidth called without a layer argument`; the call list uses `GetWidth(F_Cu)`

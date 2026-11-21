@@ -39,53 +39,122 @@ def run_calls(command, environment, log_path):
         process = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=log, text=True, encoding="utf-8")
         try:
             output, _ = process.communicate(timeout=RUN_LIMIT)
-            return output, None
+            return {"output": output, "code": process.returncode, "problem": None}
         except subprocess.TimeoutExpired:
             stop_tree(process)
             output, _ = process.communicate()
-            return output or "", f"timeout after {RUN_LIMIT} s"
-
-
-last_begin = [None]
+            return {"output": output or "", "code": None, "problem": f"timeout after {RUN_LIMIT} s"}
 
 
 def parse(output):
     calls = {}
     order = []
+    last_begin = None
+    done = None
     for line in output.splitlines():
+        if line.startswith("DONE "):
+            done = int(line.split()[1])
+            continue
         if not line.startswith("{"):
             continue
         record = json.loads(line)
         if "begin" in record:
-            last_begin[0] = record["begin"]
+            last_begin = record["begin"]
             continue
         calls[record["call"]] = record
         order.append(record["call"])
-    return calls, order
+    return {"calls": calls, "order": order, "done": done, "last_begin": last_begin}
+
+
+def side_problem(side, parsed, run):
+    if run["problem"]:
+        return f"{side} did not finish: {run['problem']}; the last call that started: {parsed['last_begin']}"
+    if run["code"] != 0:
+        return f"{side} exited with code {run['code']} after {len(parsed['order'])} calls; the last call that started: {parsed['last_begin']}"
+    if parsed["done"] is None:
+        return f"{side} printed no DONE line after {len(parsed['order'])} calls"
+    if parsed["done"] != len(parsed["order"]):
+        return f"{side} printed DONE {parsed['done']} but {len(parsed['order'])} calls"
+    return None
 
 
 def classify(oracle, kelvin):
     if kelvin is None:
         return "missing", "the call did not run"
     if oracle["ok"] and kelvin["ok"]:
-        return ("equal", "") if oracle["value"] == kelvin["value"] else ("different", f"oracle {json.dumps(oracle['value'])[:300]} | kelvin {json.dumps(kelvin['value'])[:300]}")
+        if oracle["value"] == kelvin["value"]:
+            return "equal", ""
+        return "different", f"oracle {json.dumps(oracle['value'])[:300]} | kelvin {json.dumps(kelvin['value'])[:300]}"
     if oracle["ok"] and not kelvin["ok"]:
         if kelvin["error"] in MISSING_ERRORS:
             return "missing", kelvin["error"]
         return "different", f"oracle {json.dumps(oracle['value'])[:300]} | kelvin raised {kelvin['error']}"
     if not oracle["ok"] and not kelvin["ok"]:
-        return ("equal", "") if oracle["error"] == kelvin["error"] else ("different", f"oracle raised {oracle['error']} | kelvin raised {kelvin['error']}")
+        if oracle["error"] == kelvin["error"]:
+            return "equal", ""
+        return "different", f"oracle raised {oracle['error']} | kelvin raised {kelvin['error']}"
     return "different", f"oracle raised {oracle['error']} | kelvin {json.dumps(kelvin['value'])[:300]}"
 
 
+def analyse(stem, oracle_run, kelvin_run):
+    oracle, kelvin = parse(oracle_run["output"]), parse(kelvin_run["output"])
+    totals = {"calls": 0, "equal": 0, "different": 0, "missing": 0}
+    lines = []
+    for side, parsed, run in (("oracle", oracle, oracle_run), ("kelvin", kelvin, kelvin_run)):
+        problem = side_problem(side, parsed, run)
+        if problem:
+            lines.append(f"different: {stem}: {problem}")
+            totals["calls"] += 1
+            totals["different"] += 1
+    if oracle["done"] is not None and kelvin["done"] is not None and oracle["done"] != kelvin["done"]:
+        lines.append(f"different: {stem}: the DONE counts differ: oracle {oracle['done']}, kelvin {kelvin['done']}")
+        totals["calls"] += 1
+        totals["different"] += 1
+    for name in oracle["order"]:
+        state, detail = classify(oracle["calls"][name], kelvin["calls"].get(name))
+        totals["calls"] += 1
+        totals[state] += 1
+        if state != "equal":
+            lines.append(f"{state}: {stem}: {name}: {detail}")
+    for name in kelvin["order"]:
+        if name not in oracle["calls"]:
+            totals["calls"] += 1
+            totals["different"] += 1
+            lines.append(f"different: {stem}: {name}: only kelvin")
+    return totals, lines
+
+
+def fake_run(calls, done, code=0):
+    output = "".join(json.dumps({"call": name, "ok": True, "value": value}) + "\n" for name, value in calls)
+    if done is not None:
+        output += f"DONE {done}\n"
+    return {"output": output, "code": code, "problem": None}
+
+
+def self_check():
+    both = [("a", 1), ("b", 2)]
+    totals, _ = analyse("check", fake_run(both, 2), fake_run(both, 2))
+    assert totals == {"calls": 2, "equal": 2, "different": 0, "missing": 0}, totals
+    totals, lines = analyse("check", fake_run(both, 2, code=1), fake_run(both, 2))
+    assert totals["different"] == 1 and "exited with code 1" in lines[0], (totals, lines)
+    totals, lines = analyse("check", fake_run(both, None), fake_run(both, 2))
+    assert totals["different"] == 1 and "no DONE line" in lines[0], (totals, lines)
+    totals, lines = analyse("check", fake_run(both, 2), fake_run(both + [("c", 3)], 3))
+    assert totals["different"] == 2, (totals, lines)
+    assert any("only kelvin" in line for line in lines) and any("DONE counts differ" in line for line in lines), lines
+
+
 def main():
+    self_check()
+    if len(sys.argv) == 2 and sys.argv[1] == "--self-check":
+        print("pcbnew-compare self-check: ok")
+        return 0
     if len(sys.argv) < 4:
         print("usage: compare.py <kelvin program> <KiCad python wrapper> <board.kicad_pcb>...")
         return 2
     kelvin, wrapper, boards = sys.argv[1], sys.argv[2], sys.argv[3:]
     work = tempfile.mkdtemp(prefix="pcbnew-compare-", dir=os.environ.get("TMP"))
     totals = {"calls": 0, "equal": 0, "different": 0, "missing": 0}
-    only_kelvin = os.environ.get("KELVIN_PCBNEW_ONLY_KELVIN") == "1"
     for board in boards:
         stem = os.path.splitext(os.path.basename(board))[0]
         oracle_board = copy_project(board, os.path.join(work, "oracle", stem))
@@ -93,32 +162,19 @@ def main():
         oracle_cache = os.environ.get("KELVIN_PCBNEW_ORACLE_CACHE")
         cache_file = os.path.join(oracle_cache, f"{stem}-{CALLS_HASH}.jsonl") if oracle_cache else None
         if cache_file and os.path.isfile(cache_file):
-            oracle_output, oracle_problem = open(cache_file, encoding="utf-8").read(), None
+            oracle_run = {"output": open(cache_file, encoding="utf-8").read(), "code": 0, "problem": None}
         else:
-            oracle_output, oracle_problem = run_calls([wrapper, "-I", CALLS, oracle_board], dict(os.environ), os.path.join(work, f"{stem}-oracle.log"))
-            if cache_file and oracle_problem is None:
+            oracle_run = run_calls([wrapper, "-I", CALLS, oracle_board], dict(os.environ), os.path.join(work, f"{stem}-oracle.log"))
+            if cache_file and oracle_run["code"] == 0 and parse(oracle_run["output"])["done"] is not None:
                 os.makedirs(oracle_cache, exist_ok=True)
-                open(cache_file, "w", encoding="utf-8").write(oracle_output)
+                open(cache_file, "w", encoding="utf-8").write(oracle_run["output"])
         environment = dict(os.environ, KELVIN_BINARY=kelvin, KELVIN_PCBNEW_PATH=PACKAGE_PATH)
-        kelvin_output, kelvin_problem = run_calls([sys.executable, "-I", CALLS, kelvin_board], environment, os.path.join(work, f"{stem}-kelvin.log"))
-        oracle_calls, oracle_order = parse(oracle_output)
-        oracle_last = last_begin[0]
-        kelvin_calls, _ = parse(kelvin_output)
-        if oracle_problem:
-            print(f"{stem}: oracle: {oracle_problem}; the last call that started: {oracle_last}")
-        if kelvin_problem:
-            print(f"{stem}: kelvin: {kelvin_problem}")
-        if not oracle_calls:
-            print(f"{stem}: the oracle gave no calls; see {os.path.join(work, stem + '-oracle.log')}")
-            totals["calls"] += 1
-            totals["missing"] += 1
-            continue
-        for name in oracle_order:
-            state, detail = classify(oracle_calls[name], kelvin_calls.get(name))
-            totals["calls"] += 1
-            totals[state] += 1
-            if state != "equal":
-                print(f"{state}: {stem}: {name}: {detail}")
+        kelvin_run = run_calls([sys.executable, "-I", CALLS, kelvin_board], environment, os.path.join(work, f"{stem}-kelvin.log"))
+        board_totals, lines = analyse(stem, oracle_run, kelvin_run)
+        for line in lines:
+            print(line)
+        for key in totals:
+            totals[key] += board_totals[key]
     print(f"pcbnew-compare: {totals['calls']} calls, {totals['equal']} equal, {totals['different']} different, {totals['missing']} missing")
     shutil.rmtree(work, ignore_errors=True)
     return 0 if totals["different"] == 0 and totals["missing"] == 0 else 1

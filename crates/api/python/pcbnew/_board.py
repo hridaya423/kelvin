@@ -1,3 +1,4 @@
+import uuid
 import os
 
 from kipy.proto.board import board_commands_pb2 as board_commands
@@ -128,7 +129,9 @@ class BOARD(items.BOARD_ITEM):
         return items.KIID("")
 
     def _mark_changed(self, item):
-        if id(item) not in self._changed:
+        if item in self._added:
+            return
+        if item.m_Uuid.AsString() and id(item) not in self._changed:
             self._changed[id(item)] = item
 
     def _title_block_changed(self, title_block):
@@ -192,6 +195,7 @@ class BOARD(items.BOARD_ITEM):
         return self._cache["net_classes"].get(net_name, "Default")
 
     def _bounding_box(self, item, mode):
+        self._flush()
         key = ("boxes", mode)
         if key not in self._cache:
             self._cache[key] = {}
@@ -393,15 +397,31 @@ class BOARD(items.BOARD_ITEM):
                 return pad
         return None
 
+    def _pool_for(self, item):
+        if isinstance(item, items.FOOTPRINT):
+            return self._footprints()
+        if isinstance(item, items.PCB_TRACK):
+            return self._tracks()
+        if isinstance(item, items.ZONE):
+            return self._zones()
+        return self._drawings()
+
     def Add(self, item, *_mode):
         item._board = self
-        if isinstance(item, items.FOOTPRINT):
-            self._cache.setdefault("footprints", [])
-            self._detached_footprints.append(item)
+        if hasattr(item._proto, "id") and not item._proto.id.value:
+            item._proto.id.value = str(uuid.uuid4())
+        self._pool_for(item).append(item)
         self._added.append(item)
 
     def Remove(self, item, *_mode):
-        self._removed.append(item)
+        pool = self._pool_for(item)
+        if item in pool:
+            pool.remove(item)
+        if item in self._added:
+            self._added.remove(item)
+        elif item.m_Uuid.AsString():
+            self._removed.append(item)
+        self._changed.pop(id(item), None)
 
     Delete = Remove
 
@@ -409,25 +429,71 @@ class BOARD(items.BOARD_ITEM):
         self._flush()
 
     def _flush(self):
-        if self._session is None:
+        session = self._session
+        if session is None:
             return
-        created = [item for item in self._added]
-        changed = [item for item in self._changed.values() if item not in created and item not in self._removed]
+        created = list(self._added)
+        removed = list(self._removed)
+        changed = list(self._changed.values())
+        title_block = self._title_block if getattr(self, "_title_block_dirty", False) else None
+        if not (created or removed or changed or title_block):
+            return
+        self._added, self._removed, self._changed, self._title_block_dirty = [], [], {}, False
+        if title_block is not None:
+            session.set_title_block(title_block)
         if changed:
-            self._session.update_items([item._proto for item in changed])
+            session.update_items([item._proto for item in changed])
         if created:
-            self._session.create_items([item._proto for item in created])
-        if self._removed:
+            response = session.create_items([item._proto for item in created])
+            for item, result in zip(created, response.created_items):
+                message = Session.unpack(result.item)
+                if message is not None and message.id.value:
+                    item._proto.CopyFrom(message)
+        if removed:
             from kipy.proto.common.types import base_types_pb2
 
             ids = []
-            for item in self._removed:
+            for item in removed:
                 kiid = base_types_pb2.KIID()
                 kiid.value = item.m_Uuid.AsString()
                 ids.append(kiid)
-            self._session.delete_items(ids)
-        if changed or created or self._removed:
-            self._added, self._removed, self._changed, self._cache = [], [], {}, {}
+            session.delete_items(ids)
+        self._refresh()
+
+    def _sync_pool(self, name, kinds, mapper=None):
+        if name not in self._cache:
+            return
+        current = {item.m_Uuid.AsString(): item for item in self._cache[name]}
+        fresh = []
+        for message in self._session.get_items(kinds):
+            known = current.get(message.id.value)
+            if known is None:
+                known = items.wrap(message, self)
+            else:
+                known._proto.CopyFrom(message)
+                if isinstance(known, items.FOOTPRINT):
+                    known._load_children()
+            fresh.append(known)
+        self._cache[name] = fresh
+
+    def _refresh(self):
+        self._sync_pool("footprints", FOOTPRINT_KINDS)
+        if "footprints" in self._cache:
+            self._sync_pool("pads", [KOT.KOT_PCB_PAD])
+            by_id = {footprint.m_Uuid.AsString(): footprint for footprint in self._cache["footprints"]}
+            for footprint in self._cache["footprints"]:
+                footprint._pads = []
+            for pad in self._cache["pads"]:
+                owner = by_id.get(pad._proto.parent.value)
+                if owner is not None:
+                    pad._parent = owner
+                    owner._pads.append(pad)
+        self._sync_pool("tracks", TRACK_KINDS)
+        self._sync_pool("drawings", DRAWING_KINDS)
+        self._sync_pool("zones", [KOT.KOT_PCB_ZONE])
+        self._sync_pool("groups", [KOT.KOT_PCB_GROUP])
+        for key in [key for key in self._cache if isinstance(key, tuple) or key == "net_classes"]:
+            del self._cache[key]
 
 
 class NETNAMES_MAP(dict):
@@ -493,7 +559,7 @@ def SaveBoard(filename, board, *_arguments):
     board._flush()
     if board._session is None:
         raise NotImplementedError("SaveBoard of a board that is not loaded from a file")
-    board._session.save_as(os.path.abspath(filename)) if os.path.abspath(filename) != board._session.filename else board._session.save()
+    board._session.save_as(os.path.abspath(filename))
     return True
 
 

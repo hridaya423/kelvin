@@ -1,6 +1,8 @@
 import atexit
 import os
+import shutil
 import subprocess
+import tempfile
 
 from kipy import KiCad
 from kipy.proto.board import board_types_pb2
@@ -25,12 +27,15 @@ ITEM_MESSAGES = {
 MESSAGE_TYPE_URL = {message: name for name, message in ITEM_MESSAGES.items()}
 
 _servers = []
+_folders = []
 
 
 def _stop_servers():
     for process in _servers:
         if process.poll() is None:
             process.terminate()
+    for folder in _folders:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 atexit.register(_stop_servers)
@@ -55,8 +60,10 @@ class Session:
         binary = os.environ.get("KELVIN_BINARY")
         if not binary:
             raise RuntimeError("LoadBoard needs the Kelvin program: set KELVIN_BINARY, or run inside a plugin with KICAD_API_SOCKET")
+        socket_folder = tempfile.mkdtemp(prefix="pcbnew-")
+        _folders.append(socket_folder)
         process = subprocess.Popen(
-            [binary, "api", "serve", filename],
+            [binary, "api", "serve", filename, "--socket", os.path.join(socket_folder, "api.sock")],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
@@ -151,6 +158,20 @@ class Session:
         end.action = editor_commands_pb2.CommitAction.CMA_COMMIT
         self.client.send(end, editor_commands_pb2.EndCommitResponse)
         return response
+
+    def set_title_block(self, title_block):
+        command = editor_commands_pb2.SetTitleBlockInfo()
+        command.document.CopyFrom(self.document)
+        info = command.title_block
+        info.title = title_block.GetTitle()
+        info.date = title_block.GetDate()
+        info.revision = title_block.GetRevision()
+        info.company = title_block.GetCompany()
+        for index in range(9):
+            setattr(info, f"comment{index + 1}", title_block.GetComment(index))
+        from google.protobuf.empty_pb2 import Empty
+
+        self.client.send(command, Empty)
 
     def save(self):
         self.board.save()

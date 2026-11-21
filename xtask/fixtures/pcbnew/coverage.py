@@ -21,6 +21,10 @@ def inherited(name, classes):
     return names
 
 
+ASSERT_CALLS = [
+    ("PCB_VIA.GetWidth()", "called without a layer, `pcb_track.cpp:387` asserts `PCB_VIA::GetWidth called without a layer argument`; the call list uses `GetWidth(F_Cu)`"),
+]
+
 rows = []
 total_present = total_members = 0
 classes_present = 0
@@ -51,3 +55,8 @@ for name, present, total, missing in rows:
     else:
         print(f"| {name} | {present} | {total} | {missing if detail else str(total - present) + ' methods'} |")
 print(f"coverage: classes {classes_present} of {len(surface['classes'])}, class members {total_present - functions_present} of {total_members - len(surface['functions'])}, functions {functions_present} of {len(surface['functions'])}, integers {integers_present} of {len(surface['integers'])}")
+
+print()
+print("Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):")
+for call, reason in ASSERT_CALLS:
+    print(f"- `{call}`: {reason}")

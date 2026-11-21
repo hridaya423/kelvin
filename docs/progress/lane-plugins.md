@@ -17,7 +17,20 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Reports
 
-### Report 1 (2026-11-21 23:50): the read calls of `pcbnew`
+### Report 2 (2026-11-21 23:55 by `date`): cure of the gate, edit calls
+
+- Cure of the two faults of the verdict. `calls.py` sorts the nets by `str(key)` on both sides, so the oracle ends with exit code 0. `compare.py` reads the exit code and the `DONE` line of each side. A side that ends without `DONE`, with a nonzero exit code, or after a timeout is printed and counts as `different`. A call that only Kelvin's side ran is `different` (`only kelvin`). The two `DONE` counts must be equal. `compare.py --self-check` (it also runs at the start of every run) feeds fake outputs to these three cases and fails if one passes.
+- Line on the tested head, `interf_u` and `pic_programmer` in one run, both sides complete: `pcbnew-compare: 3492 calls, 3492 equal, 0 different, 0 missing`.
+- New calls in the list: the footprint move and turn (pads and bounding box), the setters of pad, track, via, text and footprint, a new track (`Add`, `Remove`), the title block, `SaveBoard`, and a reload of the saved board with `LoadBoard` (footprint, track, text and title block compared on the reloaded board).
+- New in the package: `_transform.py` (KiCad's `RotatePoint` and the move and rotate of the footprint children, because KiCad's API replaces a footprint with the sent message); a uuid for a new item at `Add`; pad and child edits copied into the footprint message; one socket per `LoadBoard` server (a second `LoadBoard` failed on the shared default socket).
+- Known difference, not in the call list: `GetStart()` and `GetEnd()` return live references in KiCad (a later `SetStart` changes a variable that holds an earlier result). The package returns copies. `calls.py` copies the values.
+- Calls that open an assert dialog in KiCad: `PCB_VIA.GetWidth()` without a layer (`pcb_track.cpp:387`). `calls.py` holds none; the coverage table names it with the reason.
+- Coverage by class: `docs/progress/pcbnew-coverage.md`: classes 41 of 180, class members 366 of 4,077, functions 33 of 193, integers 870 of 870.
+- Next: the action plugin classes (`ActionPlugin`, `FootprintWizardPlugin`, the loader), then the plot and export classes, then the five plugins.
+
+### Report 1 (2026-11-21 23:44, time of the orchestrator's `date`): the read calls of `pcbnew`
+
+The two compare lines of this report came from the first version of `compare.py`. That version did not check the exit code and the `DONE` line of each side. Report 2 replaces them.
 
 - Hook test (step 0): both calls refused with `Refused by the Kelvin hook` (result A). Model: `claude-sonnet-5-5`. Started from head `56d716d6`.
 - First `pcbnew-compare` line (head `83ec0c3d`, board `interf_u`): `pcbnew-compare: 1479 calls, 1302 equal, 161 different, 16 missing`.

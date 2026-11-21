@@ -9,6 +9,7 @@ from ._session import Session
 from . import _constants as C
 from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
+from ._transform import move_message, normalize_degrees, normalize_degrees_180, rotate_message
 
 PAD_SHAPES = {
     proto.PadStackShape.PSS_CIRCLE: C.PAD_SHAPE_CIRCLE,
@@ -119,6 +120,9 @@ class EDA_ITEM:
     def _touch(self):
         if self._board is not None:
             self._board._mark_changed(self)
+            if isinstance(self._parent, FOOTPRINT):
+                self._parent._sync_child(self)
+                self._board._mark_changed(self._parent)
 
     @property
     def m_Uuid(self):
@@ -354,7 +358,10 @@ class PCB_TRACK(BOARD_CONNECTED_ITEM):
 
     @classmethod
     def _new_message(cls):
-        return proto.Track()
+        message = proto.Track()
+        message.layer = layer_to_proto(C.F_Cu)
+        message.width.value_nm = 200000
+        return message
 
     def GetStart(self):
         return vector(self._proto.start)
@@ -428,7 +435,10 @@ class PCB_ARC(PCB_TRACK):
 
     @classmethod
     def _new_message(cls):
-        return proto.Arc()
+        message = proto.Arc()
+        message.layer = layer_to_proto(C.F_Cu)
+        message.width.value_nm = 200000
+        return message
 
     def GetMid(self):
         return vector(self._proto.mid)
@@ -705,6 +715,10 @@ class FOOTPRINT(BOARD_ITEM):
             board, message = message, None
         super().__init__(message, board)
         self._pads = []
+        self._load_children()
+
+    def _load_children(self):
+        board = self._board
         self._graphics = []
         self._zones = []
         for packed in self._proto.definition.items:
@@ -798,13 +812,54 @@ class FOOTPRINT(BOARD_ITEM):
     def GetOrientationDegrees(self):
         return self._proto.orientation.value_degrees
 
+    def _sync_child(self, child):
+        for packed in self._proto.definition.items:
+            message = Session.unpack(packed)
+            if message is not None and message.id.value == child._proto.id.value:
+                packed.Pack(child._proto)
+                return
+
+    def _transform_children(self, transform):
+        for packed in self._proto.definition.items:
+            message = Session.unpack(packed)
+            if message is not None:
+                transform(message)
+                packed.Pack(message)
+        for field in (
+            self._proto.reference_field,
+            self._proto.value_field,
+            self._proto.datasheet_field,
+            self._proto.description_field,
+        ):
+            transform(field)
+
     def SetOrientation(self, angle):
-        self._proto.orientation.value_degrees = angle.AsDegrees()
-        self._touch()
+        self.SetOrientationDegrees(angle.AsDegrees())
 
     def SetOrientationDegrees(self, degrees):
-        self._proto.orientation.value_degrees = float(degrees)
+        old = self._proto.orientation.value_degrees
+        requested = float(degrees)
+        new = normalize_degrees_180(requested)
+        change = requested - old
+        x, y = self._proto.position.x_nm, self._proto.position.y_nm
+        self._transform_children(lambda message: rotate_message(message, x, y, change))
+        self._proto.orientation.value_degrees = new
         self._touch()
+        self._apply()
+
+    def SetPosition(self, position):
+        dx = position.x - self._proto.position.x_nm
+        dy = position.y - self._proto.position.y_nm
+        self._transform_children(lambda message: move_message(message, dx, dy))
+        set_vector(self._proto.position, position)
+        self._touch()
+        self._apply()
+
+    SetPos = SetPosition
+
+    def _apply(self):
+        if self._board is not None:
+            self._board._flush()
 
     def IsFlipped(self):
         return self.GetLayer() == C.B_Cu
@@ -1061,7 +1116,8 @@ class PCB_TEXT(BOARD_ITEM):
     def GetText(self):
         return self._proto.text.text
 
-    GetShownText = GetText
+    def GetShownText(self, *_arguments):
+        return self.GetText()
 
     def SetText(self, text):
         self._proto.text.text = text

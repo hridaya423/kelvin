@@ -251,6 +251,7 @@ pub enum Pick {
     Run(Target),
     Grid(usize),
     Tree(crate::project_manager::files::TreePick),
+    Simulator(crate::simulator::menu::SimPick),
     Check(crate::shell::checks::CheckPick),
     CancelTool,
     Layer(crate::shell::layers_panel::layer_menu::LayerPick),
@@ -398,6 +399,7 @@ fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
             s.ui.grid[view] = *i;
         }
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
+        Pick::Simulator(choice) => s.simulator_pick(choice, tx),
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),
         Pick::CancelTool => tools::cancel(s),
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),

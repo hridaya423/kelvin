@@ -64,6 +64,13 @@ pub struct LibraryFootprint {
     pub target: LibraryTarget,
     pub footprint: Option<Footprint>,
     pub on_disk: Option<(PathBuf, Footprint)>,
+    pub board_origin: Option<BoardOrigin>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BoardOrigin {
+    pub footprint: Kiid,
+    pub uuids: Vec<(Kiid, Kiid)>,
 }
 
 impl LibraryFootprint {

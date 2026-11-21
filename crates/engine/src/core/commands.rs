@@ -438,6 +438,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sync::IMPORT_NETLIST,
     sync::EXCHANGE_FOOTPRINTS,
     super::footprint_edit::CHECKER,
+    super::footprint_edit::LOAD_FROM_BOARD,
     super::pcb_find::BOARD_FIND,
     super::pcb_find::FIND_FOOTPRINT,
     super::footprint_edit::EXPORT_FOOTPRINTS,

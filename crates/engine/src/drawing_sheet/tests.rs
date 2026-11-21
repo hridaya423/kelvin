@@ -90,3 +90,18 @@ fn board_scale_is_one_nanometre() {
     let DrawItem::Rect(rect) = &items[0] else { panic!("one rectangle") };
     assert_eq!((rect.start, rect.end), (V2::new(10_000_000, 10_000_000), V2::new(287_002_200, 200_007_200)));
 }
+
+#[test]
+fn a_legacy_pngdata_bitmap_reads_its_hex_bytes_and_writes_them_as_base64_data() {
+    let png: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    let hex: Vec<String> = png.iter().map(|byte| format!("{byte:02X}")).collect();
+    let items = format!("(bitmap (name \"logo\") (pos 5 5 ltcorner) (scale 2) (pngdata (data \"{} \") (data \"{} \")))", hex[..4].join(" "), hex[4..].join(" "));
+    let sheet = sheet_with(&items);
+    let crate::project::drawing_sheet::DsItemKind::Bitmap(bitmap) = &sheet.items.last().expect("the bitmap is in the sheet").kind else { panic!("the item is a bitmap") };
+    assert_eq!((bitmap.image.as_slice(), bitmap.scale), (png.as_slice(), 2.0));
+    let written = sheet.write();
+    assert!(written.contains("(data ") && !written.contains("pngdata"), "the writer uses the data form: {written}");
+    let again = DrawingSheet::parse(&written).expect("the written sheet parses");
+    let crate::project::drawing_sheet::DsItemKind::Bitmap(again) = &again.items.last().unwrap().kind else { panic!("the item is a bitmap") };
+    assert_eq!(again.image.as_slice(), png.as_slice());
+}

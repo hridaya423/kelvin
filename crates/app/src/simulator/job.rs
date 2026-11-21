@@ -78,7 +78,9 @@ impl State {
             timeout: TIMEOUT,
             signals: simulator.chosen.clone(),
             tuners: simulator.tuners.iter().map(|tuner| (tuner.reference.clone(), tuner.value)).collect(),
-            measurements: simulator.measurements.clone(),
+            measurements: simulator.measurements.iter().map(|measurement| measurement.expr.clone()).collect(),
+            measurement_formats: simulator.measurements.iter().map(|measurement| measurement.format.clone()).collect(),
+            fourier: simulator.fourier.clone(),
             user_signals: simulator.user_signals.clone(),
             ngspice: Some(simulator.path.clone()),
             cancel: CancelFlag(Some(cancel.clone())),
@@ -134,6 +136,11 @@ impl State {
         match received {
             Ok((reply, chosen)) => {
                 let run = Run::from_json(&reply);
+                for measurement in &mut simulator.measurements {
+                    if let Some((_, _, format)) = run.measured.iter().find(|(expr, _, _)| *expr == measurement.expr) {
+                        measurement.format = format.clone();
+                    }
+                }
                 simulator.chosen = chosen;
                 simulator.run = Some(run);
                 simulator.error = None;

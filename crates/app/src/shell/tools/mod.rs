@@ -413,6 +413,10 @@ pub fn drag_scene(s: &mut State) {
     sheet_draw::scene_drag(s);
 }
 
+pub fn drop_scene(s: &mut State) {
+    edit::drop_scene(s);
+}
+
 pub fn next_unit_scene(s: &mut State) {
     sheet_draw::scene_next_unit(s);
 }

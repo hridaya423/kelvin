@@ -10,14 +10,14 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::geom::point_types::PT_END;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::Handle;
-use rune::{Drag, El, Mods, Phase};
+use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::json;
 
 use super::super::palette::form::sheet_of;
 use super::super::{State, View};
 use super::grid::{self, Anchor, Snapper};
 use super::select::{self, Modifiers};
-use super::{Active, editor, per_point, world};
+use super::{Active, editor, per_point, screen, world};
 
 const GRIP_MARGIN: f64 = 20.0;
 
@@ -34,6 +34,7 @@ pub struct Move {
     cursor: Option<(V2, Option<Anchor>)>,
     keep_connections: bool,
     placing: Option<String>,
+    drop: Option<(Kiid, [V2; 2])>,
     pub(super) shades: Vec<Vec<V2>>,
 }
 
@@ -100,6 +101,7 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
         cursor: None,
         keep_connections: false,
         placing: None,
+        drop: None,
         shades: Vec::new(),
     }));
 }
@@ -130,6 +132,7 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         cursor: None,
         keep_connections: false,
         placing: Some(lib_id),
+        drop: None,
         shades: Vec::new(),
     }));
     true
@@ -210,7 +213,23 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     if by != V2::ZERO {
         refresh_shades(s);
     }
+    let drop = drop_target(s, mods.cmd);
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.drop = drop;
+    }
     true
+}
+
+fn drop_target(s: &State, ctrl: bool) -> Option<(Kiid, [V2; 2])> {
+    let Some(Active::Move(m)) = &s.tools.active else { return None };
+    let (View::Schematic, false, Some((cursor, _)), Some(engine)) = (s.ui.view, m.keep_connections, m.cursor, s.engine.as_ref()) else { return None };
+    let (dx, dy) = offset(s, m);
+    let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
+    let args = json!({ "ids": ids, "dx": dx, "dy": dy, "x": i64::from(cursor.x) * 100, "y": i64::from(cursor.y) * 100, "ctrl": ctrl });
+    let reply = engine.query("sheet.drop_target", &args).ok()?;
+    let sheet = Kiid::parse(reply["sheet"].as_str()?)?;
+    let [left, top, right, bottom] = [0, 1, 2, 3].map(|k| reply["body"][k].as_i64().unwrap_or(0) as i32);
+    Some((sheet, [V2::new(left, top), V2::new(right, bottom)]))
 }
 
 fn refresh_shades(s: &mut State) {
@@ -299,7 +318,13 @@ pub(super) fn commit(s: &mut State) {
                 (View::Schematic, true) => "item.drag",
                 _ => "item.move",
             };
-            s.engine_call(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
+            match m.drop {
+                Some((sheet, _)) => {
+                    s.engine_call(Call { command: "item.move_to_sheet".into(), args: json!({ "ids": ids, "sheet": sheet.to_string(), "dx": dx, "dy": dy }) });
+                    s.set_selection(HashSet::new());
+                }
+                None => s.engine_call(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) }),
+            }
         }
     }
     if m.hover {
@@ -312,5 +337,100 @@ pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     if let Some((_, Some(anchor))) = m.cursor {
         out.push(grid::marker(s, anchor));
     }
+    if let Some((_, [lo, hi])) = m.drop {
+        let [a, b] = [lo, hi].map(|corner| screen(s, corner));
+        let ring = vec![a, [b[0], a[1]], b, [a[0], b[1]]];
+        let color = s.theme.c.accent;
+        out.push(canvas(Shape::new().stroke_with(ring, true, 3.0, LineCap::Butt, color)).key("drop-sheet").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    }
     out
+}
+
+pub fn drop_scene(s: &mut State) {
+    use kelvin_engine::sch::items::LineLayer;
+    use kelvin_engine::sch::screen::SchItem;
+    s.set_view(View::Schematic);
+    let Some(document) = sheet_of(s).0 else { return };
+    let Some(engine) = s.engine.as_ref() else { return };
+    let design = engine.design();
+    let Ok(doc) = design.document(&document) else { return };
+    let items = &design.screen(doc).items;
+    let Some(body) = items.iter().find_map(|item| match item {
+        SchItem::Sheet(sheet) => Some([sheet.position, sheet.position + sheet.size]),
+        _ => None,
+    }) else { return };
+    let Some(wire) = items.iter().filter_map(|item| match item {
+        SchItem::Line(line) if line.layer == LineLayer::Wire => Some(line),
+        _ => None,
+    }).min_by_key(|line| (line.end.x - line.start.x).abs() + (line.end.y - line.start.y).abs()) else { return };
+    let (id, start) = (wire.uuid, wire.start);
+    s.set_selection([id].into_iter().collect());
+    s.ui.pointer = Some(screen(s, start));
+    s.run(crate::shell::keymap::Action::Move);
+    moved(s, screen(s, V2::new((body[0].x + body[1].x) / 2, (body[0].y + body[1].y) / 2)), Mods::default());
+}
+
+#[cfg(test)]
+mod tests {
+    use kelvin_engine::sch::items::LineLayer;
+    use kelvin_engine::sch::screen::SchItem;
+
+    use super::*;
+    use crate::shell::keymap::Action;
+
+    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+    fn items(s: &State) -> Vec<SchItem> {
+        let design = s.engine.as_ref().unwrap().design();
+        let document = sheet_of(s).0.unwrap();
+        design.screen(design.document(&document).unwrap()).items.clone()
+    }
+
+    #[test]
+    fn a_move_that_ends_over_a_sheet_drops_the_items_into_it_and_undo_brings_them_back() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        let (sheet, body) = items(&s)
+            .into_iter()
+            .find_map(|item| match item {
+                SchItem::Sheet(sheet) => Some((sheet.uuid, [sheet.position, sheet.position + sheet.size])),
+                _ => None,
+            })
+            .expect("the root sheet of the project holds a sheet");
+        let wire = items(&s)
+            .into_iter()
+            .filter_map(|item| match item {
+                SchItem::Line(line) if line.layer == LineLayer::Wire => Some(line),
+                _ => None,
+            })
+            .min_by_key(|line| (line.end.x - line.start.x).abs() + (line.end.y - line.start.y).abs())
+            .unwrap();
+        let on_root = |s: &State, id: Kiid| items(s).iter().any(|item| item.uuid() == id);
+        s.set_selection([wire.uuid].into_iter().collect());
+        s.ui.pointer = Some(screen(&s, wire.start));
+        s.run(Action::Move);
+        assert!(matches!(&s.tools.active, Some(Active::Move(_))));
+        let outside = screen(&s, V2::new(body[1].x + 200_000, body[1].y + 200_000));
+        moved(&mut s, outside, Mods::default());
+        let Some(Active::Move(m)) = &s.tools.active else { unreachable!() };
+        assert!(m.drop.is_none(), "no sheet under the cursor");
+        let plain = overlay(&s, m).len();
+        let centre = screen(&s, V2::new((body[0].x + body[1].x) / 2, (body[0].y + body[1].y) / 2));
+        moved(&mut s, centre, Mods::default());
+        assert!(matches!(&s.tools.active, Some(Active::Move(m)) if m.drop.map(|(id, _)| id) == Some(sheet)), "the sheet under the cursor is the target");
+        let Some(Active::Move(m)) = &s.tools.active else { unreachable!() };
+        assert_eq!(overlay(&s, m).len(), plain + 1, "the sheet is outlined");
+        commit(&mut s);
+        assert!(!on_root(&s, wire.uuid), "the wire left the root sheet");
+        let found = s.engine.as_ref().unwrap().design().find(wire.uuid);
+        assert_eq!(found.len(), 1, "the wire is on the schematic of the sheet");
+        assert!(s.shown_selection().is_empty());
+        s.history_apply(false).unwrap();
+        assert!(on_root(&s, wire.uuid));
+    }
 }

@@ -176,7 +176,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: EeschemaSettings,
-    pub symbol_editor: SymbolEditorSettings,
+    pub symbol_editor: Box<SymbolEditorSettings>,
     pub annotate_auto: bool,
 }
 
@@ -262,7 +262,7 @@ pub fn init() -> State {
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
-    s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
+    *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
@@ -334,7 +334,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: EeschemaSettings::default(),
-                symbol_editor: SymbolEditorSettings::default(),
+                symbol_editor: Box::default(),
                 annotate_auto: true,
             },
             doc: Document::default(),

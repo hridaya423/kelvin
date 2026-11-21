@@ -317,7 +317,7 @@ impl State {
             self.ui.eeschema = preferences.eeschema.values.clone();
         }
         if preferences.touched[File::SymbolEditor as usize] {
-            self.ui.symbol_editor = preferences.symbol_editor.values.clone();
+            *self.ui.symbol_editor = preferences.symbol_editor.values.clone();
             self.symbol_editor.hide_electrical_types = !self.ui.symbol_editor.show_pin_electrical_type;
             if self.symbol_editor.open.is_some() {
                 self.rebuild_symbol(false);

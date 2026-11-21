@@ -323,7 +323,12 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
     let count = editor.jobset.jobs.len();
     let jobs = editor.jobset.jobs.iter().enumerate().flat_map(|(i, entry)| {
         let selected = editor.selected == Some(i);
-        let render = (selected && entry.job_type == "pcb_render").then(|| row().h(space::CONTROL + 4.0).items_center().child(button("jobset-render-options", "Render options...", false, c).on_press(move |s: &mut State| s.render_job_open(i))));
+        let render = selected.then(|| match entry.job_type.as_str() {
+            "pcb_render" => Some(("Render options...", true)),
+            "special_copyfiles" | "special_execute" => Some(("Job settings...", false)),
+            _ => None,
+        });
+        let render = render.flatten().map(|(label, render)| row().h(space::CONTROL + 4.0).items_center().child(button("jobset-job-dialog", label, false, c).on_press(move |s: &mut State| if render { s.render_job_open(i) } else { s.job_settings_open(i) })));
         let options = selected.then(|| col().key("jobset-options").pl(40.0).pr(8.0).pb(8.0).gap(2.0).children(render).children(editor.options.iter().enumerate().map(|(k, field)| option_row(k, field, c))));
         std::iter::once(job_row(i, entry, i + 1 == count, selected, c)).chain(options)
     });
@@ -352,7 +357,8 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
 
 pub fn scene(s: &mut State) {
     use kelvin_engine::jobs::jobset::{DestinationType, JobsetDestination};
-    let directory = std::env::temp_dir().join("kelvin-jobset-scene");
+    static SCENES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let directory = std::env::temp_dir().join(format!("kelvin-jobset-scene-{}-{}", std::process::id(), SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let _ = std::fs::create_dir_all(&directory);
     let path = directory.join("release.kicad_jobset");
     let jobs: Vec<JobsetJob> = ["pcb_drc", "pcb_export_gerbers", "pcb_export_drill", "pcb_export_pos", "sch_export_bom"]

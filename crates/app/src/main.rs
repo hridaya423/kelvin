@@ -2,6 +2,7 @@ mod board_statistics;
 mod bom_dialog;
 mod image_converter;
 mod pcm_dialog;
+mod job_settings;
 mod remote_symbols;
 mod render_job;
 mod sim_model_dialog;

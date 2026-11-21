@@ -134,7 +134,7 @@ fn project_side(s: &State, kind: LibraryKind) -> Option<Side> {
     Some(Side { path: Some(path), entries: rows.iter().map(entry_of).collect(), before: rows })
 }
 
-fn environment(s: &State) -> Environment {
+pub(crate) fn environment(s: &State) -> Environment {
     let mut environment = Environment::from_process();
     add_common_settings(&mut environment, user_settings_dir().as_deref().filter(|_| !session_only()));
     if let Some(dir) = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.path.parent()) {
@@ -143,7 +143,7 @@ fn environment(s: &State) -> Environment {
     environment
 }
 
-fn variables_of(text: &str, names: &mut BTreeSet<String>) {
+pub(crate) fn variables_of(text: &str, names: &mut BTreeSet<String>) {
     let mut rest = text;
     while let Some(open) = rest.find('$') {
         let tail = &rest[open + 1..];

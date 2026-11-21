@@ -108,6 +108,13 @@ Decisions: downloads read `file://` URLs and paths only; `http(s)` reports an er
 - Snapshots judged: `render-job-1x.png`, `render-job-invalid-1x.png`. Faults found and fixed: the side control clipped at the dialog edge (now a list), the units of pivot and pan clipped, the background labels truncated.
 - Open: an unset size starts at 1920 by 1080 (KiCad: display size); the option dialogs of the other job types (copy files, execute command, and the rest) are generic text fields.
 
+### Copy Files and Execute Command job settings (lane output, 2026-11-21)
+
+- `crates/app/src/job_settings/` (ports of `dialog_copyfiles_job_settings.cpp` and `dialog_executecommand_job_settings.cpp`): "Job settings..." on a selected `special_copyfiles` or `special_execute` job of the jobset editor opens the dialog; OK writes the typed job and rebuilds the option list. The variable table takes the project text variables from `text_variables` of the `.kicad_pro` file (the helper `project_path_variables` also lists title block names that KiCad's table does not show).
+- Tests: `cargo test -p kelvin-app job_settings` 3. App total 355 pass in two runs. A race between app tests was fixed: `jobset::scene` wrote one shared temp file; it uses a folder per call now.
+- Snapshots judged: `job-copy-files-1x.png`, `job-execute-1x.png`. A fault found and fixed: the table listed COMMENT1 to COMMENT9 first.
+- Open: the command has no syntax colouring or completion; a row inserts at the end of the field.
+
 ## Gates
 
 Slice 1 on the merged head `74fcc64` (dev-next merged at `74fcc64`):

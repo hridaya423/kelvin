@@ -96,6 +96,15 @@ pub(super) const FILL_SELECTED: CommandDef = CommandDef {
     run: fill_selected,
 };
 
+pub(super) const FILL_DIRTY: CommandDef = CommandDef {
+    name: "zone.fill_dirty",
+    title: "Fill the zones that need it",
+    description: "Fills the zones that have no fill and the given dirty zones, as KiCad's zone fill dirty event does after                   an edit: the other zones keep their fills and teardrops are not updated. The dirty zones are the ones                   that an earlier command listed under needs_refill. The output lists the zones that were filled.",
+    args: &[ArgDef::new("zones", ArgKind::Ids, "The dirty zones, in addition to every zone without a fill.")],
+    kicad_actions: &["pcbnew.ZoneFiller.zoneFillDirty"],
+    run: fill_dirty,
+};
+
 fn zone_of(board: &Board, id: Kiid) -> Option<usize> {
     board.zones.iter().position(|zone| zone.uuid == id)
 }
@@ -402,6 +411,22 @@ fn fill_selected(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     merge_filled(commit, &filled)
 }
 
+fn fill_dirty(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let Some((path, board)) = &commit.design().board else {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    };
+    let dirty = args.opt_ids("zones").unwrap_or_default();
+    let indices: Vec<u32> = (0..board.zones.len() as u32).filter(|&at| !board.zones[at as usize].is_filled || dirty.contains(&board.zones[at as usize].uuid)).collect();
+    let listed: Vec<String> = indices.iter().map(|&at| board.zones[at as usize].uuid.to_string()).collect();
+    if !indices.is_empty() {
+        let mut filled = board.clone();
+        crate::pcb::zone_fill::with_board_rules(&mut filled, path, |board, rules| crate::pcb::zone_fill::fill(board, rules, &indices));
+        merge_filled(commit, &filled)?;
+    }
+    commit.output(json!({ "filled": listed }));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -494,6 +519,19 @@ mod tests {
         assert_eq!(other.outline[0].points, zones[0].outline[0].points);
         assert_eq!(other.layers, crate::pcb::layer::Lset::of(&[crate::pcb::layer::B_CU]));
         assert!(!other.is_filled);
+    }
+
+    #[test]
+    fn fill_dirty_fills_the_unfilled_zones_and_the_listed_ones() {
+        let text = [square(ZONE_A, "N1", F_CU, 0, 10, 0), square(ZONE_B, "N2", F_CU, 30, 10, 0), square(ZONE_C, "N3", F_CU, 60, 10, 0)].join("
+");
+        let mut engine = board("zone-fill-dirty", &text);
+        engine.apply_batch(&[call("zone.fill_selected", json!({ "zones": [ZONE_A] }))]).unwrap();
+        let applied = engine.apply_batch(&[call("zone.fill_dirty", json!({}))]).unwrap();
+        assert_eq!(applied.output[0]["filled"], json!([ZONE_B, ZONE_C]));
+        assert!(zone(&engine, ZONE_B).is_filled && zone(&engine, ZONE_C).is_filled);
+        let applied = engine.apply_batch(&[call("zone.fill_dirty", json!({ "zones": [ZONE_A] }))]).unwrap();
+        assert_eq!(applied.output[0]["filled"], json!([ZONE_A]));
     }
 
     #[test]

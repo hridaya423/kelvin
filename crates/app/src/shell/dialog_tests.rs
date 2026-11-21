@@ -1710,41 +1710,47 @@ fn the_footprint_checker_dialog_lists_the_markers_of_the_open_footprint_and_chan
     assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "the checker changes nothing");
 }
 
-fn find_status(s: &State) -> String {
-    s.palette.form.as_ref().and_then(|form| form.details.as_ref()).map(|details| details.title.clone()).unwrap_or_default()
+fn find_words(s: &State) -> String {
+    s.find_bar.as_ref().map(|bar| match bar.status {
+        super::find_bar::Status::Found { index, total } => format!("{index} of {total}"),
+        super::find_bar::Status::NotFound => "not found".to_owned(),
+        super::find_bar::Status::End => "no more".to_owned(),
+        super::find_bar::Status::Idle => String::new(),
+    }).unwrap_or_default()
 }
 
 fn press_find(s: &mut State, index: usize) {
-    let press = s.palette.form.as_ref().and_then(|form| form.dialog).expect("the Find dialog is open").buttons[index].press;
+    let press = s.palette.form.as_ref().and_then(|form| form.dialog).expect("a dialog is open").buttons[index].press;
     press(s);
 }
 
 #[test]
-fn the_board_find_dialog_walks_the_hits_forward_and_back_wraps_and_changes_nothing() {
+fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing() {
     let Some(mut s) = board() else { return };
     s.run(Action::Find);
-    assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog).map(|dialog| dialog.title), Some("Find"), "Ctrl+F opens the Find dialog on a board");
-    assert_eq!(find_status(&s), "Enter the text to find.");
-    fill(&mut s, "find", "R1");
+    assert!(s.find_bar.is_some() && s.palette.form.is_none(), "Ctrl+F opens the Find bar on a board, not a form over the canvas");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
     let revision = s.engine.as_ref().unwrap().revision();
-    press_find(&mut s, 2);
+    super::find_bar::search(&mut s, true);
     let first = s.selected.clone();
-    let total: usize = find_status(&s).rsplit(" / ").next().unwrap().parse().unwrap();
-    assert!(find_status(&s).starts_with("Hit(s): 1 / ") && total > 1 && !first.is_empty(), "{} {first:?}", find_status(&s));
-    press_find(&mut s, 2);
-    assert!(find_status(&s).starts_with("Hit(s): 2 / "), "{}", find_status(&s));
+    let total: usize = find_words(&s).rsplit(" of ").next().unwrap().parse().unwrap();
+    assert!(find_words(&s).starts_with("1 of ") && total > 1 && !first.is_empty(), "{} {first:?}", find_words(&s));
+    super::find_bar::search(&mut s, true);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
     assert_ne!(s.selected, first, "Find Next selects the next hit");
-    press_find(&mut s, 1);
+    super::find_bar::search(&mut s, false);
     assert_eq!(s.selected, first, "Find Previous goes back");
-    press_find(&mut s, 1);
-    assert!(find_status(&s).starts_with(&format!("Hit(s): {total} / ")), "going back from the first hit wraps: {}", find_status(&s));
-    toggle(&mut s, "wrap", false);
-    press_find(&mut s, 2);
-    assert_eq!(find_status(&s), "No more items to show", "without Wrap the end stops the search");
-    fill(&mut s, "find", "no such text on the board");
-    press_find(&mut s, 2);
-    assert_eq!(find_status(&s), "'no such text on the board' not found");
+    super::find_bar::search(&mut s, false);
+    assert_eq!(find_words(&s), format!("{total} of {total}"), "going back from the first hit wraps");
+    s.find_bar.as_mut().unwrap().options.wrap = false;
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), "no more", "without Wrap the end stops the search");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("no such text on the board");
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), "not found");
     assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "a search changes nothing");
+    super::find_bar::close(&mut s);
+    assert!(s.find_bar.is_none());
 }
 
 #[test]

@@ -88,6 +88,7 @@ pub struct ExprBoard<'a> {
     from_to: RefCell<Option<FromToCache>>,
     track_mask_margins: RefCell<HashMap<ItemId, i32>>,
     transient_tracks_from: usize,
+    pub untriangulated_teardrops: bool,
 }
 
 pub struct ExprState {
@@ -138,6 +139,7 @@ impl<'a> ExprBoard<'a> {
             courtyard_index: OnceCell::new(),
             items_by_uuid: OnceCell::new(),
             transient_tracks_from: usize::MAX,
+            untriangulated_teardrops: false,
             from_to: RefCell::default(),
             track_mask_margins: RefCell::default(),
         }
@@ -196,6 +198,7 @@ impl<'a> ExprBoard<'a> {
             courtyard_index: state.courtyard_index,
             items_by_uuid: state.items_by_uuid,
             transient_tracks_from: state.transient_tracks_from,
+            untriangulated_teardrops: false,
             from_to: state.from_to,
             track_mask_margins: state.track_mask_margins,
         }

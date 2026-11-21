@@ -163,6 +163,19 @@ impl State {
         }
     }
 
+    pub fn go_to_marker(&mut self, at: [i64; 2], items: &[String]) {
+        let ids: std::collections::HashSet<_> = items.iter().filter_map(|id| kelvin_engine::kiid::Kiid::parse(id)).collect();
+        let selected = !ids.is_empty();
+        self.set_selection(ids);
+        if selected && self.selection_bounds().is_some() {
+            self.focus_on_selection();
+            return;
+        }
+        let canvas = &mut self.canvases[index_of(self.ui.view)];
+        let scale = canvas.points_per_nm;
+        canvas.jump_to(([at[0] as f64, at[1] as f64], scale));
+    }
+
     pub fn focus_on_selection(&mut self) {
         let Some((lo, hi)) = self.selection_bounds() else { return };
         let [left, top, right, bottom] = self.panel_insets(self.ui.view);
@@ -229,7 +242,7 @@ impl State {
             View::Footprint => (self.engine.is_some(), footprint_editor::WIDTH),
             View::Symbol => (self.engine.is_some(), symbol_editor::WIDTH),
         };
-        let right_open = !matches!(view, View::Gerber | View::Board3d) && ((self.ui.checks_open && !matches!(view, View::Footprint | View::Symbol)) || (self.ui.inspector_open && self.doc.selection.is_some()) || (view == View::Symbol && self.symbol_editor.open.is_some()));
+        let right_open = !matches!(view, View::Gerber | View::Board3d) && ((self.ui.checks_open && !matches!(view, View::Footprint | View::Symbol)) || (self.ui.inspector_open && self.doc.selection.is_some() && view != View::Footprint) || (view == View::Symbol && self.symbol_editor.open.is_some()));
         let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }

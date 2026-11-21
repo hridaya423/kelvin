@@ -51,7 +51,7 @@ fn markers(design: &Design, doc: DocId) -> Vec<Value> {
 pub(in super::super) const CHECKER: CommandDef = CommandDef {
     name: "footprint.checker",
     title: "Footprint checker",
-    description: "Runs the footprint editor's checker on a library footprint as the Footprint Checker window does. The output                   report has one row for each marker with its severity and its title, detail and position in millimetres,                   and the library footprint does not change.",
+    description: "Runs the footprint editor's checker on a library footprint as the Footprint Checker window does. The output                   report has one row for each marker with its severity, its message (title, detail and position in millimetres), its position in nanometres (at) and the ids of its items,                   and the library footprint does not change.",
     args: &[ArgDef::new("document", ArgKind::Text, "The footprint document, as Nickname:Name.").required()],
     kicad_actions: &["pcbnew.ModuleEditor.checkFootprint"],
     run: checker,
@@ -72,7 +72,7 @@ fn checker(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             };
             let detail = text("detail");
             let message = format!("{}{} at {:.4}, {:.4} mm", text("title"), if detail.is_empty() { String::new() } else { format!(" ({detail})") }, x as f64 / 1e6, y as f64 / 1e6);
-            json!({ "severity": severity, "message": message })
+            json!({ "severity": severity, "message": message, "at": [x, y], "items": marker["items"] })
         })
         .collect();
     commit.output(json!({ "report": rows }));

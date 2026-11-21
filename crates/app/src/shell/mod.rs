@@ -64,6 +64,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
+use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
 use kelvin_render::Scene;
 use kelvin_render::pcb::{ViewOptions, Visibility};
 use rune::{Color, Cursor, Cx, El, HelpLook, Icon, KeyEvent, LiveText, Shadow, TextEdit, Tx, Waker, col, color, el, icon, row, text};
@@ -174,6 +175,7 @@ pub struct Ui {
     pub grid: [usize; 2],
     pub inspect: inspector::Draft,
     pub eeschema: EeschemaSettings,
+    pub symbol_editor: SymbolEditorSettings,
     pub annotate_auto: bool,
 }
 
@@ -258,6 +260,8 @@ pub fn init() -> State {
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.eeschema = crate::dialogs::app_settings(new_eeschema_settings);
+    s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
+    s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
             canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
@@ -328,6 +332,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID],
                 inspect: inspector::Draft::default(),
                 eeschema: EeschemaSettings::default(),
+                symbol_editor: SymbolEditorSettings::default(),
                 annotate_auto: true,
             },
             doc: Document::default(),
@@ -737,6 +742,10 @@ impl State {
         }
     }
 
+    pub(crate) fn start_move_at_origin(&mut self) {
+        tools::start_move_at_origin(self);
+    }
+
     pub(crate) fn engine_call(&mut self, call: Call) {
         let blocks = call.command.starts_with("design_block.");
         let applied = self.engine_apply(call);
@@ -846,6 +855,8 @@ impl State {
             Action::SymbolNextUnit => self.step_symbol_unit(1),
             Action::SymbolShowElectricalTypes => {
                 self.symbol_editor.hide_electrical_types = !self.symbol_editor.hide_electrical_types;
+                self.ui.symbol_editor.show_pin_electrical_type = !self.symbol_editor.hide_electrical_types;
+                crate::dialogs::save_app_settings(new_symbol_editor_settings, &self.ui.symbol_editor);
                 self.rebuild_symbol(false);
             }
             Action::SymbolShowPinNumbers => self.symbol_editor.pin_numbers_forced = !self.symbol_editor.pin_numbers_forced,
@@ -1115,12 +1126,14 @@ impl State {
             Action::PushPadSettings => self.push_pad_settings(),
             Action::FootprintProperties => self.footprint_properties(),
             Action::FootprintChecker => self.footprint_checker(),
+            Action::GetAndMoveFootprint => crate::dialogs::open(self, &crate::dialogs::pcb::GET_FOOTPRINT),
             Action::Annotate => crate::dialogs::open(self, &crate::dialogs::sch::ANNOTATE),
             Action::UpdateSymbols => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_SYMBOLS),
             Action::ChangeSymbols => crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS),
             Action::IncrementAnnotations => crate::dialogs::open(self, &crate::dialogs::sch::INCREMENT),
             Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::SymbolPinTable => self.open_pin_table(),
+            Action::SymbolExportView => self.export_symbol_view(),
             Action::FindAndReplace => crate::dialogs::open(self, &crate::dialogs::sch::FIND_REPLACE),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
@@ -1215,7 +1228,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, tx);
-    let built = s.take_3d_build(now) | s.take_3d_export(tx);
+    let built = s.take_3d_build(now) | s.take_3d_export(tx) | s.take_3d_scene_aim();
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
     let before = s.ui.toasts.len();
@@ -1325,7 +1338,7 @@ fn right(s: &State, room: f32) -> El {
     let room = room - toasts::LANE;
     let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
     let mut compact_checks = false;
-    if let Some(sel) = s.doc.selection.as_ref() {
+    if let Some(sel) = s.doc.selection.as_ref().filter(|_| s.ui.view != View::Footprint) {
         column = column.child(if s.ui.inspector_open {
             const GAP: f32 = 8.0;
             let below = match (checks_shown, s.ui.checks_open) {
@@ -1638,6 +1651,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             press(s);
         }
     }),
+    ("get-footprint", |s| {
+        s.set_view(View::Board);
+        s.run(Action::GetAndMoveFootprint);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("reference", "R1");
+            form.picker = Some(0);
+        }
+        palette::form::check(s);
+    }),
     ("generators-empty", |s| {
         s.set_view(View::Board);
         s.run(Action::GeneratorsManager);
@@ -1799,6 +1821,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-hover", |s| tools::tune_scene(s, "hover")),
     ("tune-preview", |s| tools::tune_scene(s, "preview")),
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
+    ("tune-settings", tools::tuning_settings_scene),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
     ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
@@ -2085,6 +2108,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
+    ("3d-hover-model", |s| {
+        turned_3d(s, &[]);
+        s.viewer3d.scene_aim = Some(false);
+    }),
+    ("3d-selected-model", |s| {
+        turned_3d(s, &[]);
+        s.viewer3d.scene_aim = Some(true);
+    }),
     ("3d-raytraced-top", |s| {
         s.run(Action::View3d);
         s.run(Action::V3dToggleRaytracing);
@@ -2220,6 +2251,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
+    ("preferences-symbol-display", crate::preferences::scenes::symbol_display),
+    ("preferences-symbol-editing", crate::preferences::scenes::symbol_editing),
     ("preferences-invalid", crate::preferences::scenes::invalid),
     ("preferences-search", crate::preferences::scenes::search),
     ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
@@ -2332,6 +2365,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-menu-file", |s| footprint_editor::scene(s, "menu-file")),
     ("symbol-empty", |s| symbol_editor::scene(s, "empty")),
     ("symbol-open", |s| symbol_editor::scene(s, "open")),
+    ("symbol-export-view", |s| symbol_editor::scene(s, "export-view")),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),
@@ -2369,6 +2403,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("route-settings", |s| tools::route_settings_scene(s, "walkaround")),
     ("route-settings-shove", |s| tools::route_settings_scene(s, "shove")),
+    ("route-pair-dimensions", tools::pair_dimensions_scene),
     ("footprint-pad-edit", |s| {
         footprint_editor::scene(s, "open");
         tools::pad_scene(s, "edit");

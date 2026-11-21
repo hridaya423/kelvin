@@ -303,3 +303,9 @@ Checked on the `draw-*` snapshots and the live sheet. The surface is a dense des
 - Free-angle drag: scene `route-drag-free` judged by eye; ledger row set to `done`.
 - Faults left: Route Selected, Autoroute and the Differential Pair Dimensions dialog (no `RouterTool` entry point for the first two); a toolbar button for the pair route; Length Tuning Settings dialog.
 
+## Tuning keys and Length Tuning Settings (2026-11-21)
+
+- User task: "make the meanders taller", "keep the spacing I set for the next ones". In the tuning tool the keys 1 and 2 add or take away spacing steps and 3 and 4 amplitude steps; the preview follows at once. Ctrl+L opens Tuning Pattern Properties (`dialogs/pcb/tuning_settings.rs`): override custom rules and target length, minimum and maximum amplitude, spacing, corner style, radius, single-sided. Empty fields keep the board's defaults. Steps and settings are one JSON value in `Tools::tuning` (boxed, 8 bytes in `State`) and go into every `board.place_tuning_pattern` call of the tool, preview and placement. The creation form skips the preview for this command.
+- Scene `tune-settings`; test `the_amplitude_keys_and_the_settings_dialog_change_the_pattern_that_the_tool_places`.
+- Faults left: target delay and time domain (engine rows), no marker of the step counts in the status line, the dialog does not open on a placed pattern (patterns are not selectable in the app).
+

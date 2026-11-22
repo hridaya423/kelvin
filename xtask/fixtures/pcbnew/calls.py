@@ -748,6 +748,48 @@ def reloaded_items(getter):
         return []
 
 
+def duplicate_state(item):
+    copy = item.Duplicate(False)
+    state = [type(copy).__name__, copy.m_Uuid.AsString() != item.m_Uuid.AsString(), copy.GetLayer(), normalize(copy.GetPosition())]
+    if hasattr(item, "Pads"):
+        pads, copy_pads = list(item.Pads()), list(copy.Pads())
+        state += [len(copy_pads), all(pad.m_Uuid.AsString() != other.m_Uuid.AsString() for pad, other in zip(copy_pads, pads)), copy.GetReference()]
+    return state
+
+
+def clone_state(item):
+    copy = item.Clone()
+    return [type(copy).__name__, copy.m_Uuid.AsString() == item.m_Uuid.AsString(), normalize(copy.GetPosition())]
+
+
+for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("footprint", list(board.GetFootprints()))):
+    picked = pick(pool)
+    if picked is not None:
+        call(f"edit.{label}.Duplicate", lambda: duplicate_state(picked))
+        call(f"edit.{label}.Clone", lambda: clone_state(picked))
+
+for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("pad", list(board.GetPads())), ("footprint", list(board.GetFootprints()))):
+    for item in sample(pool, uuid_of):
+        for method in ("GetMaxError", "BoardLayerCount", "BoardCopperLayerCount", "BoardLayerSet", "GetFPRelativePosition", "GetParentAsString"):
+            call(f"{label}[{uuid_of(item)}].{method}", lambda: getattr(item, method)())
+
+ZONE_FILL_SOURCE = os.path.join(os.path.dirname(BOARD_PATH), "zone_fill.kicad_pcb")
+ZONE_FILL_PATH = os.path.join(os.path.dirname(BOARD_PATH), "zone_filled.kicad_pcb")
+zone_count = len(board.Zones())
+if 1 <= zone_count <= 6:
+    zone_fill = {}
+
+    def fill_zones():
+        import shutil as _shutil
+
+        _shutil.copyfile(BOARD_PATH, ZONE_FILL_SOURCE)
+        zone_fill["board"] = pcbnew.LoadBoard(ZONE_FILL_SOURCE)
+        return pcbnew.ZONE_FILLER(zone_fill["board"]).Fill(zone_fill["board"].Zones())
+
+    call("edit.zone_fill.Fill", fill_zones)
+    call("edit.zone_fill.save", lambda: pcbnew.SaveBoard(ZONE_FILL_PATH, zone_fill["board"]))
+    call("edit.zone_fill.digest", lambda: text_digest(ZONE_FILL_PATH))
+
 call("edit.LoadBoard", load_reloaded)
 call("edit.reloaded.footprints", lambda: len(reloaded.GetFootprints()))
 call("edit.reloaded.tracks", lambda: reloaded.Tracks().size())

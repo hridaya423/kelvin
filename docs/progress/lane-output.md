@@ -417,6 +417,16 @@ SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line
 
 ## For the orchestrator
 
+2026-11-22 20:06 blocked: every open row of the scopes waits on another lane, on the user, or on a decision of the polish phase.
+blocked row: Print... (`common.Control.print`; key Ct :: the board print needs an item-class filter in the PDF plotter for `Print according to objects tab of appearance manager` (no oracle, polish phase); the system printer needs the desktop session (rule 31)
+blocked row: Project file `.kicad_pro`: defaults for  :: needs a source port of 156 param registrations (`board_design_settings.cpp` 91, `project_file.cpp` 30, schematic settings 36, with about 20 lambdas that build nested values: severities, zones, pads, meanders, BOM presets, ERC pin map) and no oracle checks it; the demo corpus mixes KiCad 9 and 10 files (28 files, 131 params in 90% of them), so no table can be read from it; polish phase
+blocked row: Jobsets: Job registry and dispatcher :: the 4 different cases are the report order of the DRC and ERC jobs: lane checks
+blocked row: Job type `pcb_drc` :: DRC violations, report header and missing-board message differ: lane checks
+blocked row: Job type `sch_erc` :: ERC report order and the JSON wire length with --units differ: lane checks
+blocked row: Remote symbol panel (`panel_remote_symbo :: the user runs `interactive_the_web_view_follows_its_region_exchanges_provider_messages_and_follows_the_theme` from `C:/kelvin-build/run-interactive-tests.cmd`; the other remainders need the desktop session or the polish phase
+
+2026-11-22 20:20: Added since 19:30: one atomic writer for every save (before: three copies, two left a temp file after a failed rename) with tests of `test_atomic_save.cpp`, `test_lockfile.cpp` and `test_project_archiver.cpp` (rows `Atomic save and file lock`, `Project archiver` done); Data collection, Update Available, Update manager and the General group of Packages and updates are `done` as KiCad's builds without `KICAD_USE_SENTRY` and `KICAD_UPDATE_CHECK` (Kelvin is that build); the wizard privacy page shows `Check for KiCad updates on startup`; `pcb_import` done; the board print dialog has `Use a different color theme for printing`. Merged `dev` at 20:01; `cargo check --workspace --all-targets` green.
+
 Hook test: 15:41 on 2026-11-21, result A. The call `C:/kelvin-build/tmp-output/no-such-folder/kicad-cli.exe --version` was refused with `PreToolUse:Bash hook error: [python C:/kelvin-build/kicad-cli-hook.py]: Refused by the Kelvin hook: this command starts kicad-cli by its program path.` The running session loads the hook.
 
 

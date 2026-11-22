@@ -34,8 +34,8 @@ pub fn view(s: &State) -> El {
     let buttons = Kind::ALL.map(|kind| {
         let action = kind.action();
         icon_button(c, format!("ds-tool-{}", s.keymap.binding(action).name), glyph(kind), BUTTON, running == Some(kind))
-            .label(s.keymap.binding(action).name.clone())
-            .help(s.keymap.binding(action).name.clone())
+            .label(s.action_name(action))
+            .help(s.action_name(action))
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     });

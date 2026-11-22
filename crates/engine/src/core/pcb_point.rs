@@ -10,7 +10,8 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::pcb_draw::{checked_point, drawing_layer};
+use super::footprint_edit::{footprint_document, modify_footprint};
+use super::pcb_draw::{DOCUMENT, checked_point, drawing_layer};
 use super::pcb_item::BoardItem;
 use super::CommandError;
 
@@ -22,6 +23,7 @@ pub(super) const ADD_POINT: CommandDef = CommandDef {
     args: &[
         ArgDef::new("layer", ArgKind::Text, "The layer of the point: a layer name of the board, such as F.Cu.").required(),
         ArgDef::new("at", ArgKind::Point, "The position, [x, y] in nanometres.").required(),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.placePoint"],
     run: add_point,
@@ -31,5 +33,10 @@ fn add_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let layer = drawing_layer(commit, args)?;
     let pos: V2 = checked_point("at", args.point("at"))?;
     let point = Point { pos, size: mm_to_iu(1.0), layer, locked: false, uuid: Kiid::random() };
-    commit.add(DocId::Board, Item::Board(BoardItem::Point(point)))
+    let Some(name) = args.opt_text("document") else { return commit.add(DocId::Board, Item::Board(BoardItem::Point(point))) };
+    let doc = footprint_document(commit.design(), name)?;
+    modify_footprint(commit, doc, |footprint| {
+        footprint.points.push(point);
+        Ok(())
+    })
 }

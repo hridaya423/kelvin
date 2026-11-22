@@ -63,7 +63,7 @@ fn header(s: &State, k: &Kit, c: &Colors) -> El {
         .key("checks-checker");
     let step = |key: &str, glyph: &'static Icon, action: Action| {
         icon_button(c, key.into(), glyph, space::ROW_H, false)
-            .help(s.keymap.binding(action).name.clone())
+            .help(s.action_name(action))
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     };
@@ -123,7 +123,7 @@ fn filter(s: &State, k: &Kit, c: &Colors) -> El {
     let run = Button::new(format!("Run {}", s.checks.shown.short()))
         .control_size(ControlSize::Small)
         .disabled(!available || s.checks.running.is_some())
-        .help(s.keymap.binding(action).name.clone())
+        .help(s.action_name(action))
         .on_press(move |s: &mut State| s.run(action))
         .build(k)
         .key("checks-run");
@@ -161,7 +161,7 @@ fn progress(s: &State, k: &Kit, c: &Colors) -> Option<El> {
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
         .disabled(running.progress.is_cancelled())
-        .help(s.keymap.binding(Action::CancelCheck).name.clone())
+        .help(s.action_name(Action::CancelCheck))
         .on_press(|s: &mut State| s.run(Action::CancelCheck))
         .build(k)
         .key("checks-cancel");

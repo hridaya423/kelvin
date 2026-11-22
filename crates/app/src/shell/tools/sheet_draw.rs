@@ -1777,6 +1777,38 @@ mod tests {
     }
 
     #[test]
+    fn an_arrow_key_in_a_move_locks_the_axis_until_the_opposite_arrow_key_frees_it() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        }) else { return };
+        let place = |s: &State| items(s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.position),
+            _ => None,
+        }).unwrap();
+        let before = place(&s);
+        let shown = |s: &State| crate::shell::tools::edit::shown(s);
+        s.set_selection([id].into_iter().collect());
+        s.ui.pointer = Some([100.0, 100.0]);
+        s.run(Action::Move);
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        s.run(Action::CursorStep(1, 0, false));
+        let locked = shown(&s);
+        assert_ne!(locked.x, 0, "the arrow key moves along x");
+        let [x, y] = s.ui.pointer.unwrap();
+        crate::shell::tools::edit::moved(&mut s, [x + 40.0, y + 200.0], rune::Mods::default());
+        assert_eq!(shown(&s).y, locked.y, "the horizontal lock keeps y");
+        s.run(Action::CursorStep(-1, 0, false));
+        let [x, y] = s.ui.pointer.unwrap();
+        crate::shell::tools::edit::moved(&mut s, [x, y + 200.0], rune::Mods::default());
+        assert_ne!(shown(&s).y, locked.y, "the opposite arrow key frees the axis");
+        crate::shell::tools::edit::cancel(&mut s);
+        assert_eq!(place(&s), before);
+    }
+
+    #[test]
     fn move_carries_the_selected_symbol_alone_and_undo_puts_it_back() {
         use kelvin_engine::sch::screen::SchItem;
         let Some(mut s) = schematic() else { return };

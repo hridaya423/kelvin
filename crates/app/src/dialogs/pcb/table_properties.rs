@@ -83,11 +83,12 @@ fn load(s: &State, form: &mut Form) {
     let Some(board) = board else { return };
     let id = form.ids.first().and_then(|id| Kiid::parse(id));
     let Some(table) = board.drawings.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.drawings.iter())).find_map(|drawing| match drawing {
-        Drawing::Table(table) if Some(table.uuid) == id => Some(table),
+        Drawing::Table(table) if id.is_some_and(|id| table.uuid == id || table.cells.iter().any(|cell| cell.textbox.uuid == id)) => Some(table),
         _ => None,
     }) else {
         return;
     };
+    form.ids = vec![table.uuid.to_string()];
     if let Some(row) = s.doc.layers.iter().find(|row| i32::from(row.id.0) == table.layer.0) {
         form.fill("layer", &row.name);
     }

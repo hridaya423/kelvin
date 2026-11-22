@@ -1038,19 +1038,19 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     let custom = cursors(&s);
     s.preferences_toggle(0, 14);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
-    s.preferences_page(6);
-    s.preferences_toggle(6, 4);
-    s.preferences_pick(6, 1, 2);
-    s.preferences.as_mut().unwrap().edits[6][17] = rune::TextEdit::new("200");
-    s.preferences_edited(6, 17);
-    s.preferences.as_mut().unwrap().edits[6][17] = rune::TextEdit::new("wide");
-    s.preferences_edited(6, 17);
+    s.preferences_page(7);
+    s.preferences_toggle(7, 4);
+    s.preferences_pick(7, 1, 2);
+    s.preferences.as_mut().unwrap().edits[7][17] = rune::TextEdit::new("200");
+    s.preferences_edited(7, 17);
+    s.preferences.as_mut().unwrap().edits[7][17] = rune::TextEdit::new("wide");
+    s.preferences_edited(7, 17);
     let note = s.preferences.as_ref().unwrap().invalid_message();
     assert!(note.contains("Schematic Editor: Editing Options"), "the note names the page: {note}");
     s.preferences_ok();
     assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
-    s.preferences.as_mut().unwrap().edits[6][17] = rune::TextEdit::new("200");
-    s.preferences_edited(6, 17);
+    s.preferences.as_mut().unwrap().edits[7][17] = rune::TextEdit::new("200");
+    s.preferences_edited(7, 17);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
@@ -1061,7 +1061,7 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
     let mut s = State::blank();
     s.open_preferences();
-    let page = 15;
+    let page = 18;
     let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
     let before = values(&s);
     assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
@@ -1083,19 +1083,19 @@ fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_t
     assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
     s.run(Action::GerbSketchFlashed);
     s.open_preferences();
-    s.preferences_page(16);
+    s.preferences_page(19);
     assert_eq!(s.preferences.as_ref().unwrap().sketch, [false, true, true], "the page starts from the drawing modes of the view");
-    s.preferences_toggle(16, 3);
-    s.preferences_toggle(16, 1);
-    s.preferences_toggle(16, 2);
-    s.preferences.as_mut().unwrap().edits[16][6] = rune::TextEdit::new("1.5");
-    s.preferences_edited(16, 6);
-    assert_eq!(s.preferences.as_ref().unwrap().edits[16][6].text, "1", "the opacity stays between 0 and 1");
-    s.preferences.as_mut().unwrap().edits[16][6] = rune::TextEdit::new("0.35");
-    s.preferences_edited(16, 6);
+    s.preferences_toggle(19, 3);
+    s.preferences_toggle(19, 1);
+    s.preferences_toggle(19, 2);
+    s.preferences.as_mut().unwrap().edits[19][6] = rune::TextEdit::new("1.5");
+    s.preferences_edited(19, 6);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[19][6].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[19][6] = rune::TextEdit::new("0.35");
+    s.preferences_edited(19, 6);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
-    s.preferences_name(16, 7, "A3");
-    s.preferences_toggle(16, 4);
+    s.preferences_name(19, 7, "A3");
+    s.preferences_toggle(19, 4);
     s.preferences_ok();
     assert!(!s.gerbview.display.lines_fill && s.gerbview.display.flashed_items_fill && s.gerbview.display.polygons_fill, "the row Sketch lines sketches the lines and leaves the two other drawing modes");
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
@@ -1218,19 +1218,19 @@ The list of the shop.
 fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(7);
+    s.preferences_page(8);
     let actions = |s: &State| {
         let e = &s.ui.eeschema;
         (e.simulator_mouse_wheel_actions_vertical_unmodified, e.simulator_mouse_wheel_actions_vertical_with_ctrl, e.simulator_mouse_wheel_actions_vertical_with_shift, e.simulator_mouse_wheel_actions_vertical_with_alt, e.simulator_mouse_wheel_actions_horizontal)
     };
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
-    s.preferences_preset(7, 8);
-    s.preferences_pick(7, 4, 6);
+    s.preferences_preset(8, 8);
+    s.preferences_pick(8, 4, 6);
     s.preferences_ok();
     assert_eq!(actions(&s), (3, 4, 1, 6, 1), "the trackpad defaults, then Alt set to Zoom vertically");
     s.open_preferences();
-    s.preferences_page(7);
-    s.preferences_preset(7, 7);
+    s.preferences_page(8);
+    s.preferences_preset(8, 7);
     s.preferences_ok();
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
 }
@@ -1239,19 +1239,19 @@ fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_
 fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(9);
-    s.preferences_pick(9, 4, 4);
-    s.preferences_toggle(9, 2);
-    s.preferences_pick(9, 19, 1);
-    s.preferences_toggle(9, 11);
-    s.preferences_page(10);
-    s.preferences_pick(10, 1, 2);
-    s.preferences_toggle(10, 3);
-    s.preferences_page(14);
+    s.preferences_page(11);
+    s.preferences_pick(11, 4, 4);
+    s.preferences_toggle(11, 2);
+    s.preferences_pick(11, 19, 1);
+    s.preferences_toggle(11, 11);
+    s.preferences_page(12);
+    s.preferences_pick(12, 1, 2);
+    s.preferences_toggle(12, 3);
+    s.preferences_page(17);
     assert!(s.preferences.as_ref().unwrap().reveal, "a page chosen from the list is scrolled into view");
-    s.preferences_toggle(14, 1);
-    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("C:/Python/python.exe");
-    s.preferences_edited(14, 3);
+    s.preferences_toggle(17, 1);
+    s.preferences.as_mut().unwrap().edits[17][3] = rune::TextEdit::new("C:/Python/python.exe");
+    s.preferences_edited(17, 3);
     let preferences = s.preferences.as_ref().unwrap();
     let pcbnew = &preferences.pcbnew.values;
     assert_eq!((pcbnew.pcb_display_track_clearance_mode, pcbnew.pcb_display_pad_numbers), (4, false));
@@ -1284,17 +1284,17 @@ fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
     let mut s = State::blank();
     s.open_preferences();
     let zones = s.viewer3d.cfg.render_show_zones;
-    s.preferences_page(11);
-    s.preferences_toggle(11, 3);
-    s.preferences.as_mut().unwrap().edits[11][9] = rune::TextEdit::new("9");
-    s.preferences_edited(11, 9);
-    s.preferences_page(13);
-    s.preferences.as_mut().unwrap().edits[13][8] = rune::TextEdit::new("12.5");
-    s.preferences_edited(13, 8);
-    s.preferences.as_mut().unwrap().edits[13][22] = rune::TextEdit::new("-45");
-    s.preferences_edited(13, 22);
-    s.preferences_page(12);
-    s.press_preference_swatch(12, 5);
+    s.preferences_page(14);
+    s.preferences_toggle(14, 3);
+    s.preferences.as_mut().unwrap().edits[14][9] = rune::TextEdit::new("9");
+    s.preferences_edited(14, 9);
+    s.preferences_page(16);
+    s.preferences.as_mut().unwrap().edits[16][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(16, 8);
+    s.preferences.as_mut().unwrap().edits[16][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(16, 22);
+    s.preferences_page(15);
+    s.press_preference_swatch(15, 5);
     assert!(s.ui.layer_picker.is_some());
     s.apply_preference_color();
     s.preferences_ok();
@@ -2220,6 +2220,20 @@ fn ctrl_enter_in_a_table_cell_types_the_line_break_that_the_table_keeps_as_a_new
 }
 
 #[test]
+fn edit_table_with_cells_selected_opens_the_properties_of_their_table() {
+    let Some(mut s) = board() else { return };
+    super::tools::table_cells_scene(&mut s);
+    assert_eq!(s.selected.len(), 4);
+    assert!(super::kicad_action::disabled(&s, "pcbnew.TableEditor.editTable").is_none());
+    s.run(Action::Command("pcbnew.TableEditor.editTable"));
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Table Properties"));
+    let table = s.engine.as_ref().unwrap().design().pcb().drawings.iter().rev().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.uuid.to_string()) } else { None }).unwrap();
+    assert_eq!(form.ids, vec![table], "the dialog edits the table of the cells");
+    assert!(form.table.is_some(), "the cell grid is loaded");
+}
+
+#[test]
 fn the_syntax_help_button_of_the_table_properties_opens_the_pcb_text_help_and_keeps_the_dialog() {
     let Some(mut s) = board() else { return };
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
@@ -2700,6 +2714,19 @@ fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing(
 }
 
 #[test]
+fn the_board_find_bar_starts_with_the_value_of_a_single_selected_footprint() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    let value = s.selected_footprint().expect("U1 is selected").value().to_owned();
+    s.run(Action::Find);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, value, "Find preloads the value of the footprint");
+    select_footprints(&mut s, &["U1", "R1"]);
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("kept");
+    s.run(Action::Find);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "kept", "two selected items preload nothing");
+}
+
+#[test]
 fn get_and_move_footprint_selects_the_footprint_by_its_reference_in_any_case_and_carries_it() {
     let Some(mut s) = board() else { return };
     s.ui.pointer = Some([700.0, 400.0]);
@@ -2758,6 +2785,9 @@ fn import_netlist_dialog_reports_a_dry_run_changes_nothing_and_update_pcb_follow
     assert!(s.palette.form.is_some(), "the dialog stays open to show the report");
     let value = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == "R1").map(|footprint| footprint.value().to_owned());
     assert_eq!(value(&s).as_deref(), Some("4k7"), "Update PCB follows the netlist");
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(form.import.as_ref().is_some_and(|draft| draft.field == "netlist" && draft.lists(&netlist)), "the netlist field has the file browser");
+    assert_eq!(form.values().get("recent").and_then(Value::as_str), Some(netlist.to_string_lossy().as_ref()), "Update PCB remembers the file");
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -3043,6 +3073,37 @@ fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint
     assert_eq!((s.ui.view, s.footprint_editor.open.as_deref()), (View::Footprint, Some(name.as_str())), "the button runs the action of the footprint editor, which shows the footprint of the board");
     let again = s.engine.as_ref().unwrap().design().pcb().footprints.iter().any(|footprint| footprint.uuid.to_string() == id);
     assert!(again, "the footprint stays on the board until the editor saves it back");
+}
+
+#[test]
+fn the_single_footprint_update_and_change_actions_open_the_exchange_dialogs_on_the_selection() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    for (action, title) in [("pcbnew.GlobalEdit.updateFootprint", "Update Footprints from Library"), ("pcbnew.GlobalEdit.changeFootprint", "Change Footprints")] {
+        s.run(Action::Command(action));
+        let form = s.palette.form.as_ref().expect("the dialog opens");
+        assert_eq!(form.dialog.map(|dialog| dialog.title), Some(title));
+        assert_eq!(args(&s)["match"].as_str(), Some("selected"));
+        s.palette.form = None;
+    }
+}
+
+#[test]
+fn the_update_and_change_buttons_of_the_footprint_dialog_open_those_dialogs_on_its_footprint() {
+    let Some(mut s) = board() else { return };
+    for (label, title) in [("Update Footprint from Library...", "Update Footprints from Library"), ("Change Footprint...", "Change Footprints")] {
+        select_footprints(&mut s, &["U1"]);
+        let id = s.selected_footprint().expect("U1 is selected").uuid.to_string();
+        crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+        s.set_selection(Default::default());
+        let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == label).expect("the button exists");
+        (button.press)(&mut s);
+        let form = s.palette.form.as_ref().expect("the exchange dialog opens");
+        assert_eq!(form.dialog.map(|dialog| dialog.title), Some(title));
+        assert_eq!(args(&s)["match"].as_str(), Some("selected"));
+        assert_eq!(args(&s)["selection"].as_array().map(|ids| ids.iter().filter_map(|i| i.as_str()).collect::<Vec<_>>()), Some(vec![id.as_str()]));
+        s.palette.form = None;
+    }
 }
 
 #[test]

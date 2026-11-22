@@ -1,3 +1,4 @@
+mod autosave;
 mod board_statistics;
 mod syntax_help;
 mod bom_dialog;

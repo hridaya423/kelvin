@@ -33,11 +33,13 @@ static CONTROLS: [Control; 16] = [
     Control::new(ArgDef::new("zone_connection", ArgKind::Text, "").values(&["inherited", "full", "thermal", "none"]), "Pad connection to zones", "Pad Connections").choices(&["Use zone setting", "Solid", "Thermal relief", "None"]),
 ];
 
-static BUTTONS: [Button; 4] = [
+static BUTTONS: [Button; 6] = [
     Button { label: "Fields", press: edit_fields },
     Button { label: "Edit Footprint", press: edit_footprint },
     Button { label: "Edit Library Footprint", press: edit_library_footprint },
     Button { label: "3D Models", press: edit_3d_models },
+    Button { label: "Update Footprint from Library...", press: update_footprint },
+    Button { label: "Change Footprint...", press: change_footprint },
 ];
 
 pub static BOARD_FOOTPRINT_PROPERTIES: Dialog = Dialog {
@@ -75,6 +77,22 @@ fn edit_library_footprint(s: &mut State) {
     s.palette.form = None;
     s.ui.palette_open = false;
     s.run(Action::EditLibFpInFpEditor);
+}
+
+fn exchange(s: &mut State, action: Action) {
+    let ids: std::collections::HashSet<_> = s.palette.form.as_ref().map(|form| form.ids.iter().filter_map(|id| kelvin_engine::kiid::Kiid::parse(id)).collect()).unwrap_or_default();
+    s.palette.form = None;
+    s.ui.palette_open = false;
+    s.set_selection(ids);
+    s.run(action);
+}
+
+fn update_footprint(s: &mut State) {
+    exchange(s, Action::UpdateFootprints);
+}
+
+fn change_footprint(s: &mut State) {
+    exchange(s, Action::ChangeFootprints);
 }
 
 fn edit_fields(s: &mut State) {

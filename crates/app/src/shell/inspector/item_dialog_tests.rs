@@ -555,6 +555,11 @@ fn text_properties_border_width_style_and_colour_of_a_text_box() {
     assert_eq!(enumerated(&mut s, "Line Style"), 1);
     pick_colour(&mut s, "Line Color", "#cc3300");
     assert!(near(colour(&mut s, "Line Color").r, 0.8));
+    assert_eq!(enumerated(&mut s, "Fill"), 0, "a text box starts without a fill");
+    pick_label(&mut s, "Fill", "Solid");
+    assert_eq!(enumerated(&mut s, "Fill"), 1);
+    pick_colour(&mut s, "Fill Color", "#ffff96");
+    assert!(near(colour(&mut s, "Fill Color").g, 1.0));
 }
 
 #[test]

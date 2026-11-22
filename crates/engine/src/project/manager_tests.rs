@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::archiver::{archive, files_to_archive, unarchive};
+use super::archiver::{Report, archive, files_to_archive, unarchive};
 use super::backup::{AutoBackup, BackupFormat, BackupLocation, BackupOutcome, trigger_backup_if_needed};
 use super::create::{create_from_template, create_new_project, new_project_file, stub_board};
 use super::env_vars::{Environment, stock_data_dir};
@@ -281,4 +281,81 @@ fn the_tree_lists_kicads_kinds_in_kicads_order() {
     assert!(all.iter().any(|i| i.name == "sub.kicad_sch"));
     let gerbers: Vec<FileKind> = list_dir(&dir.join("gerbers"), &project, false).iter().map(|i| i.kind).collect();
     assert_eq!(gerbers, [FileKind::Gerber, FileKind::Drill]);
+}
+
+#[test]
+fn an_empty_or_corrupt_lock_file_is_reclaimable() {
+    let root = scratch("stale-lock");
+    for (name, content) in [("empty", ""), ("corrupt", "{\"username\":\"partia")] {
+        let file = root.join(format!("{name}.kicad_pro"));
+        let path = lock_path(&file);
+        std::fs::write(&path, content).unwrap();
+        {
+            let mut lock = Lockfile::new(&file);
+            assert!(!lock.valid());
+            assert!(lock.is_locked_by_me());
+            assert!(lock.username.is_empty() && lock.hostname.is_empty());
+            assert!(lock.override_lock(true));
+            assert!(lock.valid());
+        }
+        assert!(!path.exists());
+    }
+}
+
+fn sibling_temporaries(target: &Path) -> usize {
+    let prefix = target.file_name().unwrap().to_string_lossy().into_owned();
+    std::fs::read_dir(target.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix) && entry.path() != target)
+        .count()
+}
+
+#[test]
+fn an_atomic_write_replaces_the_file_and_leaves_no_temporary() {
+    use crate::settings::json_settings::atomic_write;
+    let root = scratch("atomic-happy");
+    let target = root.join("target");
+    atomic_write(&target, b"{\"setting\":42}\n").unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), b"{\"setting\":42}\n");
+    atomic_write(&target, b"second\n").unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), b"second\n");
+    assert_eq!(sibling_temporaries(&target), 0);
+}
+
+#[test]
+fn a_failed_atomic_write_keeps_the_original_and_leaves_no_temporary() {
+    use crate::settings::json_settings::atomic_write;
+    let root = scratch("atomic-fail");
+    let target = root.join("target");
+    std::fs::write(&target, "unchanged\n").unwrap();
+    assert!(atomic_write(&target.join("subdir").join("cannot-create"), b"x").is_err());
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "unchanged\n");
+
+    let directory = root.join("directory");
+    std::fs::create_dir(&directory).unwrap();
+    assert!(atomic_write(&directory, b"doomed save\n").is_err());
+    assert!(directory.is_dir());
+    assert_eq!(sibling_temporaries(&directory), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn archiving_keeps_the_partial_archive_when_a_file_cannot_be_read() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = scratch("archive-partial");
+    let project = root.join("project");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("board.kicad_pcb"), "(kicad_pcb)\n").unwrap();
+    let sheet = project.join("sheet.kicad_sch");
+    std::fs::write(&sheet, "(kicad_sch)\n").unwrap();
+    let _held = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&sheet).unwrap();
+    let zip_path = root.join("project.zip");
+
+    let quiet = archive(&project, &zip_path, false, true).unwrap();
+    assert!(quiet.iter().any(|report| matches!(report, Report::Error(text) if text.contains("'sheet.kicad_sch': "))));
+    assert!(quiet.iter().all(|report| matches!(report, Report::Error(_))));
+
+    let names: BTreeSet<String> = zip::entries(&std::fs::read(&zip_path).unwrap()).unwrap().into_iter().map(|entry| entry.name).collect();
+    assert_eq!(names, set(&["board.kicad_pcb"]));
 }

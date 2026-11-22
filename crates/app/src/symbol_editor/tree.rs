@@ -81,9 +81,14 @@ fn tree_row(s: &State, i: usize) -> El {
             let pinned = editor.pinned.contains(nickname);
             let toggled = nickname.clone();
             let chevron = icon(&glyphs::CHEVRON_DOWN, 14.0).color(c.ink_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(motion::FAST);
+            let menu_of = nickname.clone();
             base.pl(6.0)
                 .help(if failed { "Try to load the library again" } else if open { "Collapse library" } else { "Expand library" })
                 .on_press(move |s: &mut State| s.toggle_symbol_library(toggled.clone()))
+                .on_secondary_press(move |s: &mut State, at, _| {
+                    let file = s.symbol_library_file(&menu_of);
+                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file)
+                })
                 .child(el().size(16.0, 16.0).center().child(chevron))
                 .child(el().grow(1.0).min_w(0.0).child(text(nickname.clone()).font(ty::LABEL).color(c.ink).truncate()))
                 .children(pinned.then(|| text("Pinned").font(ty::MICRO).color(c.ink_muted)))
@@ -93,10 +98,15 @@ fn tree_row(s: &State, i: usize) -> El {
         TreeRow::Symbol { nickname, name } => {
             let lib_id = format!("{nickname}:{name}");
             let active = editor.open.as_deref() == Some(lib_id.as_str());
+            let menu_of = nickname.clone();
             base.pl(28.0)
                 .fill(if active { c.accent_wash } else { Color::TRANSPARENT })
                 .help(lib_id.clone())
                 .on_press(move |s: &mut State| s.open_library_symbol(lib_id.clone(), false))
+                .on_secondary_press(move |s: &mut State, at, _| {
+                    let file = s.symbol_library_file(&menu_of);
+                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file)
+                })
                 .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate()))
         }
     }
@@ -184,6 +194,7 @@ pub fn panel(s: &State, room: f32) -> El {
         .px(12.0)
         .items_center()
         .gap(8.0)
+        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], None))
         .child(text("Symbol libraries").font(ty::LABEL_STRONG).color(c.ink))
         .child(spacer())
         .child(text(libraries.to_string()).font(ty::FIGURE).color(c.ink_muted));
@@ -201,6 +212,5 @@ pub fn panel(s: &State, room: f32) -> El {
         .w(WIDTH)
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y]))
         .child(face(col(), "sym-tree-face").gap(4.0).child(header).child(filter_field(s)).children(failure).child(body))
 }

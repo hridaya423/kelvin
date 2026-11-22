@@ -800,6 +800,10 @@ fn tool_action(s: &mut State, a: Action) -> bool {
     match a {
         Action::RouteViaSizeNext | Action::RouteViaSizePrev if d.kind == Kind::Via => step_via_size(s, a == Action::RouteViaSizeNext),
         Action::RouteViaSizeNext | Action::RouteViaSizePrev => return false,
+        Action::RouteCustomSize if d.kind == Kind::Via => {
+            super::size_card::open(s);
+            return true;
+        }
         Action::DrawDeleteLastPoint | Action::RouteUndoSegment => delete_last_point(s),
         Action::DrawCloseOutline if d.can_close_outline() => {
             if started {

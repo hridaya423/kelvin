@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/tool/grid_helper.cpp (Align, computeNearest), pcbnew/tools/pcb_grid_helper.cpp
-// (BestSnapAnchor, computeAnchors with the magnetic settings KiCad ships: graphics on, pads and tracks only in the
-// track tool) and common/preview_items/snap_indicator.cpp with common/origin_viewitem.cpp (the snap marker).
+// (BestSnapAnchor with the snap lines of the angle snap mode, computeAnchors with the magnetic settings KiCad ships:
+// graphics on, pads and tracks only in the track tool) and common/preview_items/snap_indicator.cpp with
+// common/origin_viewitem.cpp (the snap marker).
 
 use std::collections::BTreeSet;
 
@@ -43,9 +44,27 @@ pub fn align(p: V2, grid: f64, origin: V2) -> V2 {
     GridHelper { manual_grid: V2D::new(grid, grid), manual_origin: origin, ..GridHelper::default() }.align(p)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SnapLines {
+    pub origin: V2,
+    pub mode: i32,
+    pub end: Option<V2>,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Snapper {
     pub item: Option<Anchor>,
+    pub lines: Option<SnapLines>,
+}
+
+fn snap_line_directions(mode: i32) -> &'static [V2] {
+    const DEG45: [V2; 4] = [V2::new(1, 0), V2::new(0, 1), V2::new(1, 1), V2::new(1, -1)];
+    const DEG90: [V2; 2] = [V2::new(1, 0), V2::new(0, 1)];
+    match mode {
+        1 => &DEG45,
+        2 => &DEG90,
+        _ => &[],
+    }
 }
 
 pub fn grid_size(s: &State, kind: GridHelperGrids) -> i64 {
@@ -115,6 +134,21 @@ pub fn best_snap_on(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
         snapper.item = None;
     }
     let nearest = anchors.into_iter().min_by(|a, c| a.distance(at).total_cmp(&c.distance(at)));
+    if let Some(lines) = snapper.lines.filter(|lines| !snap_line_directions(lines.mode).is_empty()) {
+        let grid_size = grid_size(s, kind) as f64 / editor.nm_per_iu();
+        let grid_vector = V2D::new(grid_size, grid_size);
+        let mut helper = GridHelper { manual_grid: grid_vector, manual_origin: editor.grid_origin(s), manual_grid_snapping: use_grid, ..GridHelper::default() };
+        helper.snap_line_manager.set_directions(snap_line_directions(lines.mode));
+        helper.snap_line_manager.set_snap_line_origin(lines.origin);
+        helper.snap_line_manager.set_snap_line_end(lines.end);
+        let nearest_distance = nearest.map(|anchor| anchor.distance(at));
+        let on_line = helper.snap_line_manager.get_nearest_snap_line_point(at, nearest_grid, nearest_distance.map(|distance| distance as i32), snap_range as i32, grid_vector, helper.get_origin()).or_else(|| helper.snap_to_construction_lines(at, nearest_grid, grid_vector, snap_range));
+        if let Some(point) = on_line.filter(|_| !nearest_distance.is_some_and(|distance| distance <= snap_in)) {
+            snapper.lines = Some(SnapLines { end: Some(point), ..lines });
+            return (point, None);
+        }
+        snapper.lines = Some(SnapLines { end: None, ..lines });
+    }
     match nearest {
         Some(anchor) if anchor.distance(at) <= snap_in => {
             snapper.item = Some(anchor);

@@ -38,6 +38,8 @@ enum Kind {
     CancelTool,
     CornerModes,
     SizeCard,
+    DiffPairCard,
+    ViaSizeCard,
     Submenu(&'static str, fn() -> Vec<Entry>),
 }
 
@@ -102,69 +104,19 @@ fn not_routing(s: &State) -> bool {
     !tools::routing_now(s)
 }
 
-fn draw_can_close(s: &State) -> bool {
-    tools::draw_tool(s).is_some_and(|d| d.can_close_outline())
-}
-
-fn draw_can_undo_point(s: &State) -> bool {
-    tools::draw_tool(s).is_some_and(|d| d.can_undo_point())
-}
-
-fn draw_arc(s: &State) -> bool {
-    tools::draw_tool(s).is_some_and(|d| d.is_arc())
-}
-
-fn draw_dimension(s: &State) -> bool {
-    tools::draw_tool(s).is_some_and(|d| d.is_dimension())
-}
-
 fn draw_menu() -> Vec<Entry> {
-    use Kind::*;
     let mut e = Vec::new();
-    add(&mut e, CancelTool, always, 1);
-    add(&mut e, Separator, always, 1);
-    add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 2);
-    add(&mut e, Separator, have_highlight, 2);
-    add(&mut e, Action("pcbnew.InteractiveDrawing.closeOutline"), draw_can_close, 200);
-    add(&mut e, Action("pcbnew.InteractiveDrawing.deleteLastPoint"), draw_can_undo_point, 200);
-    add(&mut e, Action("pcbnew.InteractiveDrawing.arcPosture"), draw_arc, 200);
-    add(&mut e, Action("pcbnew.InteractiveDrawing.changeDimensionArrows"), draw_dimension, 200);
-    add(&mut e, Separator, always, 500);
-    add(&mut e, Grid, always, 1000);
+    for entry in board_tools::drawing_entries() {
+        add_entry(&mut e, entry);
+    }
     e
 }
 
 fn router_menu() -> Vec<Entry> {
-    use Kind::*;
     let mut e = Vec::new();
-    add(&mut e, CancelTool, always, -1);
-    add(&mut e, Separator, always, -1);
-    add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, -1);
-    add(&mut e, Separator, have_highlight, -1);
-    for (name, condition) in [
-        ("pcbnew.InteractiveRouter.SingleTrack", not_routing as Condition),
-        ("common.Interactive.finish", always),
-        ("pcbnew.InteractiveRouter.UndoLastSegment", always),
-        ("pcbnew.InteractiveRouter.ContinueFromEnd", has_other_end),
-        ("pcbnew.InteractiveRouter.AttemptFinish", has_other_end),
-        ("pcbnew.InteractiveRouter.BreakTrack", not_routing),
-        ("pcbnew.InteractiveRouter.Drag45Degree", not_routing),
-        ("pcbnew.InteractiveRouter.DragFreeAngle", not_routing),
-        ("pcbnew.InteractiveRouter.PlaceVia", always),
-        ("pcbnew.InteractiveRouter.PlaceBlindVia", always),
-        ("pcbnew.InteractiveRouter.PlaceMicroVia", always),
-        ("pcbnew.InteractiveRouter.SelLayerAndPlaceVia", always),
-        ("pcbnew.InteractiveRouter.SelLayerAndPlaceBlindVia", always),
-        ("pcbnew.InteractiveRouter.SelLayerAndPlaceMicroVia", always),
-        ("pcbnew.InteractiveRouter.SwitchPosture", always),
-    ] {
-        add(&mut e, Action(name), condition, -1);
+    for entry in board_tools::router_entries() {
+        add_entry(&mut e, entry);
     }
-    add(&mut e, CornerModes, always, -1);
-    add(&mut e, Separator, always, -1);
-    add(&mut e, SizeCard, always, -1);
-    add(&mut e, Separator, always, -1);
-    add(&mut e, Grid, always, -1);
     e
 }
 
@@ -380,7 +332,9 @@ pub enum Pick {
     CancelTool,
     Layer(crate::shell::layers_panel::layer_menu::LayerPick),
     ZoomPreset(usize),
+    ZonePriority(&'static str),
     SelectSheetOnBoard(String),
+    LibraryFile(crate::shell::library_open::Open, std::path::PathBuf),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -439,7 +393,25 @@ fn grid_rows(s: &State) -> Vec<Row> {
         .collect()
 }
 
+fn zone_priority_item(s: &State, name: &str, direction: &'static str) -> Option<Row> {
+    let label = s.tr(find_action(name)?.get_menu_label()).to_owned();
+    let room = tools::selected_zone(s).zip(s.engine.as_ref().and_then(|engine| engine.design().board.as_ref())).map(|(id, (_, board))| kelvin_engine::core::zone_priority_room(board, id));
+    let (can_raise, can_lower) = room.unwrap_or_default();
+    let (allowed, reason) = if matches!(direction, "top" | "raise") { (can_raise, "No overlapping zone has a higher priority.") } else { (can_lower, "No overlapping zone has a lower priority.") };
+    Some(Row::Item { label, keys: Vec::new(), pick: Pick::ZonePriority(direction), disabled: (!allowed).then_some(reason), checked: None })
+}
+
 fn action_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
+    let direction = match name {
+        "pcbnew.EditorControl.zonePriorityMoveToTop" => Some("top"),
+        "pcbnew.EditorControl.zonePriorityRaise" => Some("raise"),
+        "pcbnew.EditorControl.zonePriorityLower" => Some("lower"),
+        "pcbnew.EditorControl.zonePriorityMoveToBottom" => Some("bottom"),
+        _ => None,
+    };
+    if let Some(direction) = direction {
+        return zone_priority_item(s, name, direction);
+    }
     let (target, action) = (target_of(s, name)?, find_action(name)?);
     let keys = match target {
         Target::Command(a) => s.keymap.caps(a),
@@ -532,6 +504,16 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                     sub.extend(action_item(s, name, Some(current.as_deref() == Some(mode))));
                 }
                 rows.push(Row::Submenu { title: "Track Corner Mode", rows: sub });
+                count += 1;
+            }
+            Kind::DiffPairCard => {
+                let keys = s.keymap.caps(Action::RoutePairDimensions);
+                rows.push(Row::Item { label: "Differential Pair Dimensions...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RoutePairDimensions)), disabled: None, checked: None });
+                count += 1;
+            }
+            Kind::ViaSizeCard => {
+                let keys = s.keymap.caps(Action::RouteCustomSize);
+                rows.push(Row::Item { label: "Select Via Size...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RouteCustomSize)), disabled: None, checked: None });
                 count += 1;
             }
             Kind::SizeCard => {
@@ -681,9 +663,23 @@ fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
         .collect()
 }
 
-pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2]) {
-    let item = |label: &str, action: Action| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(action)), disabled: None, checked: None };
-    let rows = vec![item("Expand All", Action::ExpandAll), item("Collapse All", Action::CollapseAll)];
+pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path::PathBuf>) {
+    use crate::shell::library_open::Open;
+    let item = |label: &str, pick: Pick| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick, disabled: None, checked: None };
+    let mut rows = Vec::new();
+    if let Some(file) = file {
+        if s.ui.advanced.enable_lib_with_text {
+            rows.push(item("Edit in a Text Editor...", Pick::LibraryFile(Open::TextEditor, file.clone())));
+        }
+        if s.ui.advanced.enable_lib_dir {
+            rows.push(item("Open in file explorer...", Pick::LibraryFile(Open::Directory, file)));
+        }
+        if !rows.is_empty() {
+            rows.push(Row::Separator);
+        }
+    }
+    rows.push(item("Expand All", Pick::Run(Target::Command(Action::ExpandAll))));
+    rows.push(item("Collapse All", Pick::Run(Target::Command(Action::CollapseAll))));
     s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
 }
 
@@ -723,6 +719,7 @@ pub fn rows(s: &State) -> Vec<Row> {
         View::Symbol => symbol_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
         View::Board | View::Footprint if tools::drawing_tool(s) => draw_menu(),
+        View::Board if tools::tuning_tool(s) => draw_menu(),
         View::Footprint => footprint::menu(),
         _ => board_menu(),
     };
@@ -777,7 +774,13 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::CancelTool => tools::cancel(s),
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
         Pick::ZoomPreset(index) => s.zoom_gerber_preset(*index),
+        Pick::ZonePriority(direction) => {
+            if let Some(zone) = tools::selected_zone(s) {
+                s.engine_call(kelvin_engine::core::Call { command: "zone.move_priority".into(), args: serde_json::json!({ "zone": zone.to_string(), "direction": direction }) });
+            }
+        }
         Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
+        Pick::LibraryFile(open, file) => crate::shell::library_open::run(s, *open, file),
     }
 }
 
@@ -954,7 +957,10 @@ mod tests {
                 Kind::Submenu(title, _) => format!("menu:{title}@{}", entry.order),
                 Kind::CancelTool => format!("common.Interactive.cancel@{}", entry.order),
                 Kind::Grid => format!("menu:Grid@{}", entry.order),
-                _ => panic!("an entry of the board menu is an action, a separator or a submenu"),
+                Kind::CornerModes => format!("menu:Track Corner Mode@{}", entry.order),
+                Kind::SizeCard => format!("menu:Track and Via Sizes@{}", entry.order),
+                Kind::DiffPairCard => format!("menu:Differential Pair Dimensions@{}", entry.order),
+                Kind::ViaSizeCard => format!("menu:Select Via Size@{}", entry.order),
             })
             .collect()
     }
@@ -1026,6 +1032,18 @@ mod tests {
         assert_eq!(tokens(&board_tools::convert_entries()), convert, "convert");
         let generator = conditional_menu("pcbnew/tools/generator_tool.cpp", "CONDITIONAL_MENU& menu = toolMenu.GetMenu();", "ROUTER_TOOL* routerTool", "menu.", &[]);
         assert_eq!(tokens(&board_tools::generator_entries()), generator, "generator");
+
+        let router = conditional_menu("pcbnew/router/router_tool.cpp", "menu.AddItem( ACTIONS::cancelInteractive,", "return true;", "menu.", &[("submenuCornerMode", "Track Corner Mode"), ("m_trackViaMenu", "Track and Via Sizes"), ("m_diffPairMenu", "Differential Pair Dimensions")]);
+        let mut kicad_router = router;
+        kicad_router.extend(conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]));
+        assert!(kicad_router.contains(&"pcbnew.InteractiveRouter.Autoroute@-1".to_owned()) && kicad_router.contains(&"pcbnew.InteractiveRouter.CancelCurrentItem@1".to_owned()), "the router menu was read from the source");
+        assert_eq!(tokens(&board_tools::router_entries()), kicad_router, "router");
+
+        let draw = conditional_menu("pcbnew/tools/drawing_tool.cpp", "ctxMenu.AddItem( ACTIONS::cancelInteractive,", "return true;", "ctxMenu.", &[("viaSizeMenu", "Select Via Size")]);
+        let mut kicad_draw = draw;
+        kicad_draw.extend(conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]));
+        assert!(kicad_draw.contains(&"pcbnew.lengthTuner.AmplIncrease@200".to_owned()), "the drawing tool menu was read from the source");
+        assert_eq!(tokens(&board_tools::drawing_entries()), kicad_draw, "drawing tool");
 
         let all = board_menu();
         let titles = [("ZONE_PRIORITY_CONTEXT_MENU", "Zone Priority")];
@@ -1176,6 +1194,60 @@ mod tests {
         assert_eq!(placement(&menu(narrow), [320.0, 900.0], 240.0, 300.0), [4.0, 600.0 - 6.0 - 300.0]);
         let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, open_sub: None, clear: None, anchor: None };
         assert_eq!(placement(&plain, [1440.0, 900.0], 240.0, 300.0), [10.0, 20.0]);
+    }
+
+    #[test]
+    fn the_menu_of_the_drawing_tool_shows_the_tuner_entries_only_while_tuning_and_the_via_sizes_only_for_the_via_tool() {
+        let path = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+        if !std::path::Path::new(path).is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let labels = |s: &State| -> Vec<String> { rows(s).into_iter().filter_map(|row| match row { Row::Item { label, .. } => Some(label), _ => None }).collect() };
+        tools::tune_scene(&mut s, "hover");
+        let tuning = labels(&s);
+        for name in ["pcbnew.lengthTuner.SpacingIncrease", "pcbnew.lengthTuner.SpacingDecrease", "pcbnew.lengthTuner.AmplIncrease", "pcbnew.lengthTuner.AmplDecrease", "pcbnew.LengthTuner.Settings"] {
+            assert!(tuning.contains(&find_action(name).unwrap().get_menu_label().to_owned()), "{name} while tuning");
+        }
+        assert!(!tuning.contains(&"Select Via Size...".to_owned()), "the via sizes belong to the via tool");
+        tools::draw_scene(&mut s, "via", "started");
+        let via = labels(&s);
+        assert!(via.contains(&"Select Via Size...".to_owned()));
+        assert!(!via.contains(&find_action("pcbnew.lengthTuner.AmplIncrease").unwrap().get_menu_label().to_owned()), "no tuner entry for the via tool");
+        tools::draw_scene(&mut s, "polygon", "started");
+        assert!(!labels(&s).contains(&"Select Via Size...".to_owned()));
+    }
+
+    #[test]
+    fn the_zone_priority_entries_are_enabled_by_the_priorities_of_the_overlapping_zones_and_run_without_a_form() {
+        let path = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+        if !std::path::Path::new(path).is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let original = s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|zone| !zone.is_rule_area && zone.teardrop_type == kelvin_engine::pcb::zone::TeardropType::None).expect("pic_programmer has a copper zone").uuid;
+        let zone_menu = |s: &State| -> Vec<(String, bool)> {
+            let Some(Row::Submenu { rows, .. }) = rows(s).into_iter().find(|row| matches!(row, Row::Submenu { title: "Zones", .. })) else { panic!("a selected zone shows the Zones menu") };
+            let Some(Row::Submenu { rows, .. }) = rows.into_iter().find(|row| matches!(row, Row::Submenu { title: "Zone Priority", .. })) else { panic!("the Zones menu has the Zone Priority menu") };
+            rows.into_iter().filter_map(|row| match row { Row::Item { label, disabled, .. } => Some((label, disabled.is_none())), _ => None }).collect()
+        };
+        s.set_selection([original].into_iter().collect());
+        assert_eq!(zone_menu(&s).iter().map(|(_, on)| *on).collect::<Vec<_>>(), [false; 4], "a zone that overlaps no zone cannot move");
+        s.engine_call(kelvin_engine::core::Call { command: "zone.duplicate".into(), args: serde_json::json!({ "zone": original.to_string() }) });
+        let copy = s.engine.as_ref().unwrap().design().pcb().zones.last().unwrap().uuid;
+        assert_ne!(copy, original);
+        let priority_of = |s: &State, id| s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|zone| zone.uuid == id).unwrap().priority;
+        s.engine_call(kelvin_engine::core::Call { command: "zone.set_priorities".into(), args: serde_json::json!({ "priorities": { original.to_string(): 1, copy.to_string(): 2 } }) });
+        s.set_selection([original].into_iter().collect());
+        assert_eq!(zone_menu(&s).iter().map(|(_, on)| *on).collect::<Vec<_>>(), [true, true, false, false], "under a higher zone: move to top and raise");
+        s.set_selection([copy].into_iter().collect());
+        assert_eq!(zone_menu(&s).iter().map(|(_, on)| *on).collect::<Vec<_>>(), [false, false, true, true], "over a lower zone: lower and move to bottom");
+        pick(&mut s, &Pick::ZonePriority("bottom"), &mut rune::Tx::default());
+        assert_eq!((priority_of(&s, original), priority_of(&s, copy)), (1, 0), "the zone moves below the other without a form");
     }
 
     #[test]

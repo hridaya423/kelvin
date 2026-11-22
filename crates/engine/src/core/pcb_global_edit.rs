@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::libeval::units::wild_compare_string;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
+use crate::pcb::item_bbox::footprint_bbox;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::text::FieldId;
 use crate::pcb::units::mm_to_iu;
@@ -31,7 +32,7 @@ pub(super) const EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
                   each argument that is set is applied to every visited item that has the property: layer, line width, text width, \
                   text height, thickness (or auto thickness), bold, italic, font, keep upright (footprint text) and visible (fields). \
                   With action defaults, each item takes the text size, thickness, italic, keep upright and line width that the \
-                  board setup gives for its layer class. Not ported: center on footprint, text boxes' text size, table cells, \
+                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Not ported: text boxes' text size, table cells, \
                   barcodes, and the dimension defaults of the board setup.",
     args: &[
         ArgDef::new("references", ArgKind::Bool, SCOPE).default("true"),
@@ -59,6 +60,7 @@ pub(super) const EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
         ArgDef::new("keep_upright", ArgKind::Bool, "Keep footprint text upright."),
         ArgDef::new("visible", ArgKind::Bool, "Show or hide footprint fields."),
         ArgDef::new("font", ArgKind::Text, "The font name."),
+        ArgDef::new("center_on_footprint", ArgKind::Bool, "With action specified, move the text of footprints to the centre of the footprint.").default("false"),
     ],
     kicad_actions: &["pcbnew.GlobalEdit.editTextAndGraphics"],
     run: edit_text_and_graphics,
@@ -208,6 +210,11 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
         })
         .collect();
     let specified = args.text("action") == "specified";
+    let centres: std::collections::HashMap<Kiid, _> = if specified && args.bool("center_on_footprint") {
+        board.footprints.iter().filter_map(|footprint| footprint_bbox(board, footprint, false).map(|bbox| (footprint.uuid, bbox.center()))).collect()
+    } else {
+        std::collections::HashMap::new()
+    };
     for visit in &visits {
         let text = matches!(visit.kind, Kind::Field | Kind::Text | Kind::Dimension);
         let in_footprint = visit.footprint.is_some();
@@ -238,6 +245,10 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
                 }
                 if let (true, Some(on)) = (in_footprint, args.opt_bool("keep_upright")) {
                     set(commit, visit.id, "Keep Upright", json!(on))?;
+                }
+                if let Some(centre) = visit.footprint.and_then(|id| centres.get(&id)) {
+                    set(commit, visit.id, "Position X", json!(centre.x))?;
+                    set(commit, visit.id, "Position Y", json!(centre.y))?;
                 }
             }
             if let (Kind::Field, Some(on)) = (visit.kind, args.opt_bool("visible")) {

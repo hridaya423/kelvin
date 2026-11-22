@@ -144,8 +144,8 @@ fn ok_in_the_preferences_applies_the_pcb_display_options_to_the_open_board() {
     let Some(mut s) = board() else { return };
     let base = primitives(&s);
     s.open_preferences();
-    s.preferences_page(9);
-    s.preferences_toggle(9, 2);
+    s.preferences_page(11);
+    s.preferences_toggle(11, 2);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert!(!s.ui.pcbnew.pcb_display_pad_numbers);
@@ -291,4 +291,41 @@ fn the_hotkey_feedback_setting_decides_whether_the_cycling_hotkeys_show_their_in
     s.ui.common.input_hotkey_feedback = false;
     s.run(Action::GridNext);
     assert_eq!(toast(&s, "Grid"), None);
+}
+
+#[test]
+fn open_theme_folder_names_the_colors_folder_of_the_settings_and_says_when_the_settings_are_unknown() {
+    use super::layers_panel::colors::theme_folder;
+    assert_eq!(theme_folder(Some("C:/settings/10.0".into())), Some("C:/settings/10.0/colors".into()));
+    assert_eq!(theme_folder(None), None);
+    let mut s = State::blank();
+    s.open_theme_folder();
+    let said = s.ui.toasts.iter().any(|toast| toast.title == "Open Theme Folder");
+    assert_eq!(said, kelvin_engine::project::user_settings_dir().is_none());
+}
+
+#[test]
+fn the_grids_pages_pick_the_fast_grids_and_the_override_grids_of_the_list_of_the_editor() {
+    use crate::preferences::pages::{PAGES, Row};
+    let mut s = State::blank();
+    s.open_preferences();
+    let page_of = |group: &str| PAGES.iter().position(|page| page.group == group && page.title == "Grids").unwrap_or_else(|| panic!("{group} has a Grids page"));
+    let row_of = |page: usize, path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Grid(_, p) | Row::Check(_, p) if *p == path)).unwrap_or_else(|| panic!("no row for {path}"));
+    let pcb = page_of("PCB Editor");
+    let names = s.preferences.as_ref().unwrap().grid_names(crate::preferences::pages::File::Pcbnew);
+    assert_eq!(names.len(), s.ui.pcbnew.base.window.inner.grid.grids.len(), "every grid of the list is a choice");
+    assert!(names.iter().any(|name| name.contains("mm")), "{names:?}");
+    s.preferences_page(pcb);
+    s.preferences_pick(pcb, row_of(pcb, "window.grid.fast_grid_1"), 2);
+    s.preferences_pick(pcb, row_of(pcb, "window.grid.fast_grid_2"), 4);
+    let wires = s.ui.pcbnew.base.window.inner.grid.override_wires;
+    s.preferences_toggle(pcb, row_of(pcb, "window.grid.override_wires"));
+    s.preferences_pick(pcb, row_of(pcb, "window.grid.override_wires_idx"), 3);
+    s.preferences_ok();
+    let grid = &s.ui.pcbnew.base.window.inner.grid;
+    assert_eq!((grid.fast_grid_1, grid.fast_grid_2, grid.override_wires, grid.override_wires_idx), (2, 4, !wires, 3));
+    let gerber = &PAGES[page_of("Gerber Viewer")];
+    assert!(gerber.rows.iter().all(|row| !matches!(row, Row::Check(..))), "the gerber viewer has no grid overrides");
+    let symbol = &PAGES[page_of("Symbol Editor")];
+    assert!(symbol.rows.iter().all(|row| !matches!(row, Row::Grid(_, "window.grid.override_vias_idx"))), "the symbol editor has no vias");
 }

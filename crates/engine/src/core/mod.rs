@@ -15,6 +15,7 @@ mod item_effects;
 mod item_properties;
 pub mod library;
 pub mod listing;
+mod board_save_as;
 mod pcb_align;
 mod pcb_commit;
 mod pcb_edit;
@@ -110,6 +111,9 @@ mod pcb_table_create;
 mod pcb_table_cells;
 mod pcb_table_paste;
 mod pcb_table_edit;
+mod project_ipc2581;
+#[cfg(test)]
+mod project_ipc2581_tests;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_cleanup_graphics;
@@ -126,6 +130,7 @@ mod pcb_zone_manager;
 mod pcb_zone_priorities;
 mod pcb_zone_damage;
 mod pcb_zone_tools;
+pub use pcb_zone_tools::zone_priority_room;
 mod pcb_autoroute;
 pub mod pcb_item;
 mod pcb_generators;
@@ -333,6 +338,7 @@ use crate::sch::{self, LoadError};
 pub use args::{ArgDef, ArgKind, Args};
 pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
+pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};
 pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
@@ -963,6 +969,10 @@ impl Engine {
             self.clear_route_ratsnest();
             return Vec::new();
         };
+        self.dynamic_ratsnest(&moved, offset)
+    }
+
+    pub fn dynamic_ratsnest(&mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<RnDynamicLine> {
         let Some((board, connectivity)) = self.design.board_and_connectivity_mut() else { return Vec::new() };
         let pads: Vec<ItemRef> = board
             .footprints
@@ -981,6 +991,10 @@ impl Engine {
         connectivity.compute_local_ratsnest(board, &pads, &dynamic, offset);
         self.route.ratsnest_blocked = true;
         connectivity.local_ratsnest().to_vec()
+    }
+
+    pub fn clear_dynamic_ratsnest(&mut self) {
+        self.clear_route_ratsnest();
     }
 
     fn clear_route_ratsnest(&mut self) {
@@ -1148,9 +1162,5 @@ pub fn describe(calls: &[Call]) -> String {
 }
 
 fn write_replacing(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".kelvin-save");
-    let temporary = PathBuf::from(temporary);
-    std::fs::write(&temporary, text)?;
-    std::fs::rename(&temporary, path)
+    crate::settings::json_settings::atomic_write(path, text.as_bytes())
 }

@@ -198,7 +198,10 @@ fn revert_asks_for_a_second_press_then_reloads_the_saved_project_and_any_other_c
 #[test]
 fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_reports_a_missing_one() {
     use super::datasheet::Document;
+    use kelvin_engine::core::Call;
+    use kelvin_engine::sch::field::FieldId;
     use kelvin_engine::sch::screen::SchItem;
+    use serde_json::json;
     let Some(mut s) = board_state() else { return };
     s.set_view(View::Schematic);
     let symbol = {
@@ -211,6 +214,20 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
     assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined." || reason.starts_with("Document not found")), "a symbol with no datasheet reports it");
     s.run(Action::ShowDatasheet);
     assert!(s.ui.toasts.iter().any(|t| t.title == "Show Datasheet"), "the report shows as a toast");
+    let reference = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen
+            .items
+            .iter()
+            .find_map(|item| match item {
+                SchItem::Symbol(sym) if sym.uuid == symbol => sym.fields.iter().find(|field| field.id == FieldId::Reference).map(|field| field.text.text.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": reference, "field": "Datasheet", "value": "https://example.com/${REFERENCE}.pdf" }] }) });
+    assert!(matches!(s.datasheet(), Some(Ok(Document::Url(url))) if url == format!("https://example.com/{reference}.pdf")), "a text variable of the field resolves with the symbol of the field");
 
     s.set_view(View::Symbol);
     s.symbol_editor.fields = vec![super::symbol_editor::FieldRow { name: "Datasheet".into(), text: "https://example.com/r.pdf".into(), visible: false }];

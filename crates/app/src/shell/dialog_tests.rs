@@ -1434,6 +1434,22 @@ fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_
 }
 
 #[test]
+fn update_symbols_reports_in_its_panel_and_stays_open_as_kicads_dialog_does() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
+    assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    choose(&mut s, "scope", "reference");
+    fill(&mut s, "reference", "NOSUCH*");
+    form::apply(&mut s);
+    let form = s.palette.form.as_ref().expect("the dialog stays open after Update");
+    assert_eq!(form.messages, vec![("error".to_owned(), "*** No symbols matching criteria found ***".to_owned())]);
+    fill(&mut s, "reference", "R1");
+    form::apply(&mut s);
+    let messages = &s.palette.form.as_ref().unwrap().messages;
+    assert!(messages.len() == 1 && messages[0].1.starts_with("Update symbol R1 from") && messages[0].1.ends_with(": OK"), "one message names the symbol: {messages:?}");
+}
+
+#[test]
 fn library_tables_filter_the_rows_add_an_existing_library_and_name_the_row_in_error() {
     use kelvin_engine::library::LibraryKind;
     let Some((directory, mut s)) = project_copy("library-tables-add") else { return };

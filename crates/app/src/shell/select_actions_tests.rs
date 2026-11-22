@@ -194,3 +194,29 @@ fn revert_asks_for_a_second_press_then_reloads_the_saved_project_and_any_other_c
     assert!(!s.engine.as_ref().is_some_and(super::plot::unsaved), "nothing is unsaved after the reload");
     assert_eq!(s.ui.toasts.last().map(|t| t.title.as_str()), Some("Reverted"));
 }
+
+#[test]
+fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_reports_a_missing_one() {
+    use super::datasheet::Document;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    let symbol = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().find(|item| matches!(item, SchItem::Symbol(sym) if !sym.prefix.starts_with('#'))).map(SchItem::uuid).unwrap()
+    };
+    assert!(s.datasheet().is_none(), "no selection, nothing to show");
+    s.set_selection([symbol].into_iter().collect());
+    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined." || reason.starts_with("Document not found")), "a symbol with no datasheet reports it");
+    s.run(Action::ShowDatasheet);
+    assert!(s.ui.toasts.iter().any(|t| t.title == "Show Datasheet"), "the report shows as a toast");
+
+    s.set_view(View::Symbol);
+    s.symbol_editor.fields = vec![super::symbol_editor::FieldRow { name: "Datasheet".into(), text: "https://example.com/r.pdf".into(), visible: false }];
+    assert!(matches!(s.datasheet(), Some(Ok(Document::Url(url))) if url == "https://example.com/r.pdf"));
+    s.symbol_editor.fields[0].text = "~".into();
+    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined."));
+    s.symbol_editor.fields[0].text = "missing/none.pdf".into();
+    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason.starts_with("Document not found")));
+}

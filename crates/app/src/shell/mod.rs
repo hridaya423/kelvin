@@ -130,6 +130,7 @@ mod sheet_zoom_tests;
 mod view_action_tests;
 #[cfg(test)]
 mod select_actions_tests;
+mod datasheet;
 mod web_help;
 #[cfg(test)]
 mod board_display_tests;
@@ -1367,6 +1368,7 @@ impl State {
                 }
                 self.doc.cursor.units = unit;
             }
+            Action::ShowDatasheet => self.show_datasheet(),
             Action::CursorSmallCrosshairs => tools::set_cursor_mode(self, 0),
             Action::CursorFullCrosshairs => tools::set_cursor_mode(self, 1),
             Action::Cursor45Crosshairs => tools::set_cursor_mode(self, 2),

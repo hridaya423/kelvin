@@ -32,7 +32,7 @@ pub(in super::super) const CLEANUP_GRAPHICS: CommandDef = CommandDef {
         ArgDef::new("merge_pads", ArgKind::Bool, "Merge overlapping graphics into pads.").default("false"),
         ArgDef::new("dry_run", ArgKind::Bool, "Report the changes and make none.").default("false"),
     ],
-    kicad_actions: &[],
+    kicad_actions: &["pcbnew.GlobalEdit.cleanupGraphics"],
     run: cleanup_graphics,
 };
 

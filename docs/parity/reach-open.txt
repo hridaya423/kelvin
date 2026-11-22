@@ -2,12 +2,14 @@
 3d|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 3d|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 3d|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+3d|hotkey|common.Interactive.findNextMarker	common/tool/actions.cpp:661
 3d|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 3d|hotkey|common.Interactive.measureTool	common/tool/actions.cpp:1238
 3d|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
 board|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 board|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 board|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+board|hotkey|common.Interactive.findNextMarker	common/tool/actions.cpp:661
 board|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
 board|hotkey|pcbnew.Control.changeTrackLayerNext	pcbnew/tools/pcb_actions.cpp:752
 board|hotkey|pcbnew.Control.changeTrackLayerPrev	pcbnew/tools/pcb_actions.cpp:759
@@ -37,6 +39,7 @@ board|menu bar|pcbnew.PcbDesignBlockControl.showDesignBlockPanel	pcbnew/menubar_
 footprint|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 footprint|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 footprint|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+footprint|hotkey|common.Interactive.findNextMarker	common/tool/actions.cpp:661
 footprint|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
 footprint|hotkey|pcbnew.Control.changeTrackLayerNext	pcbnew/tools/pcb_actions.cpp:752
 footprint|hotkey|pcbnew.Control.changeTrackLayerPrev	pcbnew/tools/pcb_actions.cpp:759
@@ -64,11 +67,13 @@ gerber|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 gerber|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 gerber|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 gerber|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+gerber|hotkey|common.Interactive.findNextMarker	common/tool/actions.cpp:661
 gerber|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 gerber|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
 schematic|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 schematic|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 schematic|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
+schematic|hotkey|common.Interactive.findNextMarker	common/tool/actions.cpp:661
 schematic|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 schematic|hotkey|common.Interactive.measureTool	common/tool/actions.cpp:1238
 schematic|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
@@ -91,6 +96,7 @@ schematic|menu bar|eeschema.InteractiveDrawing.drawTable	eeschema/menubar.cpp:26
 symbol|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 symbol|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 symbol|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
+symbol|hotkey|common.Interactive.findNextMarker	common/tool/actions.cpp:661
 symbol|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 symbol|hotkey|common.Interactive.measureTool	common/tool/actions.cpp:1238
 symbol|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353

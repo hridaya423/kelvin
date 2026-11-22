@@ -1132,7 +1132,6 @@ mod gerber_menu_tests {
         assert_eq!(
             inert,
             [
-                "common.Control.print",
                 "common.Control.toggleGrid",
                 "common.Control.togglePolarCoords",
                 "common.Control.imperialUnits",

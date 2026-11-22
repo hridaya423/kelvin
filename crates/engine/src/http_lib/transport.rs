@@ -91,10 +91,11 @@ fn open(url: &Url) -> Result<Box<dyn Connected>, String> {
                 stream.set_read_timeout(Some(IO_TIMEOUT)).map_err(|error| error.to_string())?;
                 stream.set_write_timeout(Some(IO_TIMEOUT)).map_err(|error| error.to_string())?;
                 if url.https {
-                    let mut builder = native_tls::TlsConnector::builder();
                     #[cfg(test)]
-                    builder.danger_accept_invalid_certs(true);
-                    let connector = builder.build().map_err(|error| format!("TLS failure: {error}"))?;
+                    let built = native_tls::TlsConnector::builder().danger_accept_invalid_certs(true).build();
+                    #[cfg(not(test))]
+                    let built = native_tls::TlsConnector::builder().build();
+                    let connector = built.map_err(|error| format!("TLS failure: {error}"))?;
                     let tls = connector.connect(&url.host, stream).map_err(|error| format!("SSL connect error: {error}"))?;
                     return Ok(Box::new(tls));
                 }

@@ -201,6 +201,8 @@ mod project_import_altium_tests;
 #[cfg(test)]
 mod project_import_settings_tests;
 #[cfg(test)]
+mod project_import_layers_tests;
+#[cfg(test)]
 mod pcb_connectivity_tests;
 #[cfg(test)]
 mod pcb_vrml_tests;

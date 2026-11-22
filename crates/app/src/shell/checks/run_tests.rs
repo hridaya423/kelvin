@@ -113,6 +113,21 @@ fn history_len(s: &State) -> usize {
 }
 
 #[test]
+fn the_selected_drc_marker_shows_its_path_and_an_unselected_one_does_not() {
+    let mut s = State::blank();
+    s.install(open::open(Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue24355/issue24355.kicad_pro"), s.look(), None).unwrap());
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    let with_path = s.checks.drc.as_ref().unwrap().markers.markers.iter().position(|m| m.drawn() && m.path.is_some()).expect("the board has a marker with a path");
+    assert!(!s.pcb.as_ref().unwrap().path_shown());
+    s.travel_to_violation(with_path as u32 + 1);
+    assert!(s.pcb.as_ref().unwrap().path_shown());
+    s.ui.selected_violation = None;
+    s.sync_marker_path();
+    assert!(!s.pcb.as_ref().unwrap().path_shown());
+}
+
+#[test]
 fn refill_zones_before_performing_drc_decides_whether_the_run_fills_the_zones() {
     let mut s = opened();
     s.checks.refill_zones = false;

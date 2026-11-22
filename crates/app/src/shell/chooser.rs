@@ -133,19 +133,27 @@ pub fn open_unfold(s: &mut State) {
         lib_id: entry["name"].as_str().unwrap_or_default().to_owned(),
         library: group.to_owned(),
         name: entry["ui"].as_str().unwrap_or_default().to_owned(),
-        description: String::new(),
+        description: group.to_owned(),
         keywords: String::new(),
         score: 0,
         exact: false,
         pins: 0,
     };
-    let mut members = Vec::new();
-    for entry in reply.iter().flat_map(|reply| reply["members"].as_array().into_iter().flatten()) {
-        let nested = entry["members"].as_array().filter(|nested| !nested.is_empty());
-        match nested {
-            Some(nested) => members.extend(nested.iter().map(|sub| member(sub, entry["ui"].as_str().unwrap_or_default()))),
-            None => members.push(member(entry, "")),
+    fn flatten(entries: &[serde_json::Value], path: &str, into: &mut Vec<SearchHit>, member: &dyn Fn(&serde_json::Value, &str) -> SearchHit) {
+        for entry in entries {
+            let inner = entry["members"].as_array().filter(|_| entry["submenu"] == true);
+            match inner {
+                Some(inner) => {
+                    let here = if path.is_empty() { entry["ui"].as_str().unwrap_or_default().to_owned() } else { format!("{path} > {}", entry["ui"].as_str().unwrap_or_default()) };
+                    flatten(inner, &here, into, member);
+                }
+                None => into.push(member(entry, path)),
+            }
         }
+    }
+    let mut members = Vec::new();
+    for entries in reply.iter().filter_map(|reply| reply["members"].as_array()) {
+        flatten(entries, "", &mut members, &member);
     }
     if members.is_empty() {
         s.toast("Bus has no members", "Label the bus with a vector such as D[0..7], or a group, first.", false);

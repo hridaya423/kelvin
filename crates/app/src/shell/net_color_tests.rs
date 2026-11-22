@@ -42,3 +42,29 @@ fn the_net_colour_mode_is_kept_in_the_local_settings_of_the_project() {
     assert_eq!(super::layers_panel::Appearance::from_engine(s.engine.as_ref().unwrap()).net_color_mode, NetColorMode::Off);
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn in_the_mode_all_the_copper_of_a_net_with_a_colour_is_drawn_in_it_and_the_other_modes_draw_the_layer_colour() {
+    let Some((directory, mut s)) = project_copy("net-color-all-copper") else { return };
+    s.set_view(super::View::Board);
+    let name = {
+        let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+        let code = board.tracks.iter().find_map(|track| match track {
+            kelvin_engine::pcb::track::BoardTrack::Track(t) if t.net > 0 => Some(t.net),
+            _ => None,
+        });
+        let code = code.expect("the demo has a routed net");
+        s.doc.nets.iter().find(|net| net.code == code).expect("the net is listed").name.clone()
+    };
+    s.engine.as_mut().unwrap().project.as_mut().unwrap().file.set("net_settings.net_colors", json!({ name: "rgb(255, 0, 0)" }));
+    s.appearance.net_color_mode = NetColorMode::Ratsnest;
+    s.refresh_net_colors();
+    assert!(s.pcb.as_ref().unwrap().net_painted().is_empty(), "the mode ratsnest draws copper in the colour of its layer");
+    s.appearance.net_color_mode = NetColorMode::All;
+    s.refresh_net_colors();
+    assert_eq!(s.pcb.as_ref().unwrap().net_painted(), [(1, [1.0, 0.0, 0.0])], "the copper of that net, and no other, takes the colour");
+    s.appearance.net_color_mode = NetColorMode::Off;
+    s.refresh_net_colors();
+    assert!(s.pcb.as_ref().unwrap().net_painted().iter().all(|(_, color)| *color != [1.0, 0.0, 0.0]), "off: the layer colour again");
+    let _ = std::fs::remove_dir_all(directory);
+}

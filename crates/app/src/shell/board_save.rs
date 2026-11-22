@@ -1,0 +1,55 @@
+// Port of KiCad 10.0.8 pcbnew/files.cpp (PCB_EDIT_FRAME::SaveBoard with aSaveAs and aSaveCopy, AskSaveBoardFileName): Save As... and Save a Copy... ask for the board file name, write the board and, in a project, the project files that go with it.
+
+use std::path::{Path, PathBuf};
+
+use rune::{FileDialogOptions, Tx};
+
+use super::{State, View};
+
+impl State {
+    pub(super) fn request_save_board(&mut self, copy: bool) {
+        if self.ui.view == View::Board && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some()) {
+            self.save_board_requested = Some(copy);
+        } else {
+            self.toast("Save", "Open a board first.", false);
+        }
+    }
+
+    pub fn take_save_board(&mut self, tx: &mut Tx) -> bool {
+        let Some(copy) = self.save_board_requested.take() else { return false };
+        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(path, _)| path.clone())) else { return false };
+        let options = FileDialogOptions {
+            title: "Save Board File As".into(),
+            directory: board.parent().map(Path::to_path_buf),
+            file_name: board.file_name().map(|name| name.to_string_lossy().into_owned()),
+            ..FileDialogOptions::default()
+        }
+        .filter("KiCad board files", &["kicad_pcb"]);
+        tx.save_file(options, move |s: &mut State, result: rune::FileDialogResult, _: &mut Tx| {
+            if let Ok(Some(path)) = result {
+                s.save_board_to(&path, copy);
+            }
+        });
+        true
+    }
+
+    pub fn save_board_to(&mut self, path: &Path, copy: bool) {
+        let Some(engine) = self.engine.as_ref() else { return };
+        let written = match engine.save_board_copy(path, engine.project.is_some()) {
+            Ok(written) => written,
+            Err(error) => return self.toast("Not saved", error.to_string(), false),
+        };
+        let Some(board) = written.first() else { return };
+        if copy {
+            return self.toast("Saved a copy", board.display().to_string(), false);
+        }
+        let board = board.clone();
+        let project: Option<PathBuf> = written.iter().find(|file| file.extension().is_some_and(|extension| extension == "kicad_pro")).cloned();
+        self.keep_view = Some(View::Board);
+        match project {
+            Some(project) => crate::project_manager::open(self, &project, false),
+            None => self.switch_project(Some(board.clone())),
+        }
+        self.toast("Saved", board.display().to_string(), false);
+    }
+}

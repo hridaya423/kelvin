@@ -2815,6 +2815,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.canvases[BOARD].fit(V2::ZERO, corner, insets);
     }),
     ("move-courtyard-conflict", tools::courtyard_scene),
+    ("move-ratsnest", |s| {
+        s.ui.view = View::Board;
+        s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });
+        while s.connecting.is_some() {
+            s.take_connected();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        tools::courtyard_scene(s);
+    }),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),

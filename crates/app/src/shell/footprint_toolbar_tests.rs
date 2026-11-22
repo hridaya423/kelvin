@@ -70,9 +70,8 @@ const KICAD_TOOLBAR: [&str; 51] = [
     "pcbnew.ModuleEditor.saveFootprintToBoard",
 ];
 
-const NOT_DRAWN_YET: [&str; 4] = [
+const NOT_DRAWN_YET: [&str; 3] = [
     "pcbnew.InteractiveDrawing.ruleArea",
-    "common.Control.gridSetOrigin",
     "common.Interactive.group",
     "common.Interactive.ungroup",
 ];

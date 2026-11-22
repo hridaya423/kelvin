@@ -74,7 +74,6 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::RouteSettings | Action::RoutePairDimensions if s.ui.view != View::Board => Some("The board editor sets up the router."),
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint | Action::DrawCloseOutline | Action::DrawDimensionArrows if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
         Action::DrawRuleArea if s.ui.view == View::Footprint => Some("The footprint editor does not draw this yet."),
-        Action::GridSetOrigin if s.ui.view == View::Footprint => Some("The footprint editor does not set its own grid origin yet."),
         Action::DrawTextBox | Action::DrawTable if !matches!(s.ui.view, View::Schematic | View::Board | View::Footprint) => Some("The schematic, board and footprint editors draw this."),
         Action::DrawReferenceImage if !matches!(s.ui.view, View::Board | View::Footprint) => Some("The board and footprint editors place this."),
         Action::DrawPoint if !matches!(s.ui.view, View::Board | View::Footprint) => Some("The board and footprint editors draw this."),

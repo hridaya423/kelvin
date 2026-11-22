@@ -56,6 +56,7 @@ pub struct FindBar {
     pub status: Status,
     pub replace: TextEdit,
     pub replacing: bool,
+    pub recall: [Option<usize>; 2],
 }
 
 impl FindBar {
@@ -117,7 +118,7 @@ pub fn open(s: &mut State) {
     } else {
         preload(s).filter(|text| !text.is_empty()).unwrap_or_else(|| s.find.pcb.text.clone())
     };
-    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false }));
+    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false, recall: [None; 2] }));
 }
 
 pub fn open_replacing(s: &mut State) {
@@ -279,8 +280,39 @@ fn chip(key: &'static str, label: &'static str, on: bool, c: &Colors, flip: fn(&
         })
 }
 
+pub(super) fn recall(s: &mut State, replace_row: bool, older: bool) -> bool {
+    if !schematic(s) {
+        return false;
+    }
+    let params = &s.ui.eeschema.base.params;
+    let history = if replace_row { &params.find_replace_replace_history } else { &params.find_replace_find_history };
+    let Some(bar) = s.find_bar.as_mut() else { return false };
+    let slot = usize::from(replace_row);
+    let next = match (bar.recall[slot], older) {
+        (None, true) => (!history.is_empty()).then_some(0),
+        (Some(at), true) => Some((at + 1).min(history.len().saturating_sub(1))),
+        (Some(at), false) => at.checked_sub(1),
+        (None, false) => return true,
+    };
+    bar.recall[slot] = next;
+    if let Some(entry) = next.and_then(|at| history.get(at)) {
+        let edit = TextEdit::new(entry);
+        if replace_row {
+            bar.replace = edit;
+        } else {
+            bar.edit = edit;
+            bar.status = Status::Idle;
+        }
+    }
+    true
+}
+
 fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     match ev.key {
+        Key::Up | Key::Down => {
+            tx.instant();
+            recall(s, false, ev.key == Key::Up)
+        }
         Key::Enter => {
             tx.instant();
             search(s, !ev.mods.shift);
@@ -422,7 +454,9 @@ pub fn view(s: &State) -> Option<El> {
                     .child(caps(c, &["Enter".into()]))
                     .child(text("next").font(ty::LABEL).color(c.ink_muted))
                     .child(caps(c, &["Shift".into(), "Enter".into()]))
-                    .child(text("previous").font(ty::LABEL).color(c.ink_muted)),
+                    .child(text("previous").font(ty::LABEL).color(c.ink_muted))
+                    .children(sheet.then(|| caps(c, &["Up".into(), "Down".into()])))
+                    .children(sheet.then(|| text("history").font(ty::LABEL).color(c.ink_muted))),
             )
     });
     let replacing = (sheet && bar.replacing).then(|| {
@@ -439,6 +473,10 @@ pub fn view(s: &State) -> Option<El> {
                 None => &mut s.palette.spare,
             }))
             .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx| match ev.key {
+                Key::Up | Key::Down => {
+                    tx.instant();
+                    recall(s, true, ev.key == Key::Up)
+                }
                 Key::Enter => {
                     tx.instant();
                     replace(s, false);

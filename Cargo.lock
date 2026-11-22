@@ -2363,6 +2363,7 @@ dependencies = [
  "flate2",
  "fontdb",
  "getrandom 0.3.4",
+ "libloading",
  "miniz_oxide 0.8.9",
  "native-tls",
  "regex",

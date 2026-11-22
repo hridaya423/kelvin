@@ -2336,6 +2336,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
     ("assign-netclass", crate::dialogs::sch::assign_netclass::scene),
+    ("assign-netclass-wide", crate::dialogs::sch::assign_netclass::scene_wide),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),

@@ -17,7 +17,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::sch::{
     Connectivity, ItemHandles, NetHighlight, OperatingOverlay, PartHandles, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
-    build_sheet_scene, cross_probe_connection, net_highlights, operating_point_overlay, sheet_nets,
+    build_sheet_scene, cross_probe_connection, net_highlights, nets_highlights, operating_point_overlay, sheet_nets,
 };
 use kelvin_render::{Emphasis, Handle, Scene};
 
@@ -181,6 +181,14 @@ impl Sheets {
     pub fn highlight(&mut self, schematic: &Schematic, project: Option<&Project>, connection: String) {
         self.highlights = if connection.is_empty() { Vec::new() } else { net_highlights(schematic, project.map(|p| &p.file), &self.settings, &connection, self.bus_members) };
         self.highlighted = connection;
+    }
+
+    pub fn highlighted_items(&self) -> usize {
+        self.highlights.get(self.current).map_or(0, |highlight| highlight.items.len())
+    }
+
+    pub fn highlight_matches(&mut self, schematic: &Schematic, project: Option<&Project>, names: &[String]) {
+        self.highlights = nets_highlights(schematic, project.map(|p| &p.file), &self.settings, names);
     }
 
     pub fn bounds_of(&self, scene: &Scene, item: usize) -> Option<(V2, V2)> {

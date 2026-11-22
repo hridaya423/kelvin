@@ -3,6 +3,7 @@ from ._constants import *
 from ._geometry import *
 from ._items import *
 from ._lset import LSEQ, LSET
+from ._plot import COLOR4D, PCB_PLOT_PARAMS
 from ._board import *
 from .plugins import *
 

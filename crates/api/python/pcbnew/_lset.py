@@ -2,35 +2,49 @@ from . import _constants as C
 from ._layers import canonical_layer_name, copper_layers_in_order, is_copper_layer, layer_id_from_canonical_name
 
 
+LAYER_SET_BITS = 128
+
+
 class LSEQ(list):
     def size(self):
         return len(self)
 
 
 class LSET:
-    def __init__(self, layers=()):
-        if isinstance(layers, LSET):
-            layers = layers._layers
-        elif isinstance(layers, int):
+    def __init__(self, source=None):
+        if source is None:
+            self._layers = set()
+        elif isinstance(source, LSET):
+            self._layers = set(source._layers)
+        elif isinstance(source, LSEQ):
+            self._layers = set(source)
+        else:
+            raise TypeError("in method 'new_LSET', argument 1 of type 'LSEQ const &'")
+
+    @classmethod
+    def _from(cls, layers):
+        result = cls()
+        if isinstance(layers, int):
             layers = [layers]
-        self._layers = set(layers)
+        result._layers = set(layers)
+        return result
 
     @staticmethod
     def AllCuMask(count=None):
         count = 32 if count is None else count
-        return LSET(copper_layers_in_order(count))
+        return LSET._from(copper_layers_in_order(count))
 
     @staticmethod
     def ExternalCuMask():
-        return LSET([C.F_Cu, C.B_Cu])
+        return LSET._from([C.F_Cu, C.B_Cu])
 
     @staticmethod
     def InternalCuMask():
-        return LSET(layer for layer in range(C.In1_Cu, C.In30_Cu + 1, 2))
+        return LSET._from(layer for layer in range(C.In1_Cu, C.In30_Cu + 1, 2))
 
     @staticmethod
     def AllLayersMask():
-        return LSET(range(0, 64))
+        return LSET._from(range(0, LAYER_SET_BITS))
 
     @staticmethod
     def Name(layer):
@@ -74,12 +88,16 @@ class LSET:
         return len(self._layers)
 
     def FmtHex(self):
-        value = 0
-        for layer in self._layers:
-            value |= 1 << layer
-        digits = f"{value:x}".rjust(32, "0")
-        groups = [digits[index : index + 8] for index in range(0, len(digits), 8)]
-        return "0x" + "_".join(groups).lstrip("0_") if value else "0x0"
+        nibbles = []
+        for nibble in range(LAYER_SET_BITS // 4):
+            index = 0
+            for bit in range(4):
+                if nibble * 4 + bit in self._layers:
+                    index |= 1 << bit
+            if nibble and not nibble % 8:
+                nibbles.append("_")
+            nibbles.append("0123456789abcdef"[index])
+        return "".join(reversed(nibbles))
 
     def count(self):
         return len(self._layers)
@@ -88,7 +106,7 @@ class LSET:
         return isinstance(other, LSET) and self._layers == other._layers
 
     def __and__(self, other):
-        return LSET(self._layers & other._layers)
+        return LSET._from(self._layers & other._layers)
 
     def __or__(self, other):
-        return LSET(self._layers | other._layers)
+        return LSET._from(self._layers | other._layers)

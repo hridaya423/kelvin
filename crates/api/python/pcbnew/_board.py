@@ -10,6 +10,7 @@ from . import _items as items
 from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
 from ._lset import LSET
+from ._plot import PCB_PLOT_PARAMS
 from ._session import Session
 
 __all__ = [
@@ -268,6 +269,15 @@ class BOARD(items.BOARD_ITEM):
     def GetNetInfo(self):
         return NETINFO_LIST(self)
 
+    def GetPlotOptions(self):
+        if getattr(self, "_plot_params", None) is None:
+            filename = getattr(self._session, "filename", None) if self._session is not None else None
+            self._plot_params = PCB_PLOT_PARAMS.from_board_file(filename) if filename else PCB_PLOT_PARAMS()
+        return self._plot_params
+
+    def SetPlotOptions(self, options):
+        self._plot_params = options
+
     def GetNetsByName(self):
         return NETNAMES_MAP(self._nets())
 
@@ -327,10 +337,10 @@ class BOARD(items.BOARD_ITEM):
         return self._enabled().copper_layer_count
 
     def GetEnabledLayers(self):
-        return LSET(layer_from_proto(layer) for layer in self._enabled().layers)
+        return LSET._from(layer_from_proto(layer) for layer in self._enabled().layers)
 
     def GetVisibleLayers(self):
-        return LSET(range(0, 128))
+        return LSET._from(range(0, 128))
 
     def GetLayerName(self, layer):
         if self._session is None:

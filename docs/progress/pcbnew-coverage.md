@@ -3,7 +3,7 @@
 | ARC_MID | 0 | 4 | 4 methods |
 | ActionPlugin | 8 | 8 | none |
 | BASE_SET | 0 | 0 | none |
-| BOARD | 32 | 214 | 182 methods |
+| BOARD | 34 | 214 | 180 methods |
 | BOARD_CONNECTED_ITEM | 7 | 37 | 30 methods |
 | BOARD_DESIGN_SETTINGS | 0 | 131 | 131 methods |
 | BOARD_ITEM | 16 | 62 | 46 methods |
@@ -102,7 +102,7 @@
 | PCB_IO_KICAD_SEXPR | 0 | 20 | 20 methods |
 | PCB_IO_MGR | 0 | 28 | 28 methods |
 | PCB_MARKER | 0 | 11 | 11 methods |
-| PCB_PLOT_PARAMS | 0 | 104 | 104 methods |
+| PCB_PLOT_PARAMS | 95 | 104 | 9 methods |
 | PCB_POINTS | 0 | 22 | 22 methods |
 | PCB_REFERENCE_IMAGE | 1 | 8 | 7 methods |
 | PCB_SHAPE | 1 | 20 | 19 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 49 of 180, class members 420 of 4077, functions 41 of 193, integers 870 of 870
+coverage: classes 51 of 180, class members 517 of 4077, functions 41 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

@@ -201,7 +201,7 @@ class BOARD_ITEM(EDA_ITEM):
     def GetLayerSet(self):
         from ._lset import LSET
 
-        return LSET([self.GetLayer()])
+        return LSET._from([self.GetLayer()])
 
     def IsOnLayer(self, layer):
         return self.GetLayer() == layer
@@ -539,13 +539,13 @@ class PCB_VIA(PCB_TRACK):
         from ._lset import LSET
 
         if self.GetViaType() == C.VIATYPE_THROUGH:
-            return LSET(copper_layers_in_order(self._board.GetCopperLayerCount() if self._board is not None else 2))
+            return LSET._from(copper_layers_in_order(self._board.GetCopperLayerCount() if self._board is not None else 2))
         count = self._board.GetCopperLayerCount() if self._board is not None else 2
         stack = copper_layers_in_order(count)
         top, bottom = self.TopLayer(), self.BottomLayer()
         if top not in stack or bottom not in stack:
             return LSET()
-        return LSET(stack[stack.index(top) : stack.index(bottom) + 1])
+        return LSET._from(stack[stack.index(top) : stack.index(bottom) + 1])
 
     def GetViaType(self):
         return VIA_TYPES.get(self._proto.type, C.VIATYPE_NOT_DEFINED)
@@ -698,7 +698,7 @@ class PAD(BOARD_CONNECTED_ITEM):
     def GetLayerSet(self):
         from ._lset import LSET
 
-        return LSET([layer_from_proto(layer) for layer in self._proto.pad_stack.layers])
+        return LSET._from([layer_from_proto(layer) for layer in self._proto.pad_stack.layers])
 
     def GetLayer(self):
         layers = sorted(layer_from_proto(layer) for layer in self._proto.pad_stack.layers)
@@ -1021,7 +1021,7 @@ class ZONE(BOARD_CONNECTED_ITEM):
     def GetLayerSet(self):
         from ._lset import LSET
 
-        return LSET(layer_from_proto(layer) for layer in self._proto.layers)
+        return LSET._from(layer_from_proto(layer) for layer in self._proto.layers)
 
     def GetMinThickness(self):
         return self._proto.copper_settings.min_thickness.value_nm

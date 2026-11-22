@@ -685,4 +685,102 @@ call("plugin.LoadPlugins.second_run", lambda: (pcbnew.LoadPlugins(PLUGIN_ROOT.re
 call("plugin.SETTINGS_MANAGER.GetUserSettingsPath.type", lambda: type(pcbnew.SETTINGS_MANAGER.GetUserSettingsPath()).__name__)
 shutil.rmtree(PLUGIN_ROOT, ignore_errors=True)
 
+PLOT_GETTERS = (
+    "GetA4Output",
+    "GetAutoScale",
+    "GetBlackAndWhite",
+    "GetCreateGerberJobFile",
+    "GetCrossoutDNPFPsOnFabLayers",
+    "GetDXFMultiLayeredExportOption",
+    "GetDXFPlotMode",
+    "GetDXFPlotPolygonMode",
+    "GetDXFPlotUnits",
+    "GetDashedLineDashRatio",
+    "GetDashedLineGapRatio",
+    "GetDisableGerberMacros",
+    "GetDrillMarksType",
+    "GetFineScaleAdjustX",
+    "GetFineScaleAdjustY",
+    "GetFormat",
+    "GetGerberPrecision",
+    "GetHideDNPFPsOnFabLayers",
+    "GetIncludeGerberNetlistInfo",
+    "GetLayer",
+    "GetLayerSelection",
+    "GetMirror",
+    "GetNegative",
+    "GetOutputDirectory",
+    "GetPlotFPText",
+    "GetPlotFrameRef",
+    "GetPlotOnAllLayersSequence",
+    "GetPlotPadNumbers",
+    "GetPlotReference",
+    "GetPlotValue",
+    "GetScale",
+    "GetScaleSelection",
+    "GetSketchDNPFPsOnFabLayers",
+    "GetSketchPadLineWidth",
+    "GetSketchPadsOnFabLayers",
+    "GetSkipPlotNPTH_Pads",
+    "GetSubtractMaskFromSilk",
+    "GetSvgFitPagetoBoard",
+    "GetSvgPrecision",
+    "GetTextMode",
+    "GetUseAuxOrigin",
+    "GetUseGerberProtelExtensions",
+    "GetUseGerberX2format",
+    "GetWidthAdjust",
+)
+plot_options = board.GetPlotOptions()
+for getter in PLOT_GETTERS:
+    call(f"plot.board.{getter}", lambda: getattr(plot_options, getter)())
+fresh_options = pcbnew.PCB_PLOT_PARAMS()
+for getter in PLOT_GETTERS:
+    call(f"plot.fresh.{getter}", lambda: getattr(fresh_options, getter)())
+call("plot.fresh.IsSameAs.fresh", lambda: fresh_options.IsSameAs(pcbnew.PCB_PLOT_PARAMS()))
+call("plot.fresh.IsSameAs.board", lambda: fresh_options.IsSameAs(plot_options))
+call("plot.board.IsSameAs.self", lambda: plot_options.IsSameAs(plot_options))
+PLOT_SETTERS = (
+    ("SetA4Output", "GetA4Output", (True, False, 1, 0)),
+    ("SetAutoScale", "GetAutoScale", (True,)),
+    ("SetBlackAndWhite", "GetBlackAndWhite", (False,)),
+    ("SetCreateGerberJobFile", "GetCreateGerberJobFile", (False,)),
+    ("SetDXFPlotMode", "GetDXFPlotMode", (0, 1)),
+    ("SetDXFPlotUnits", "GetDXFPlotUnits", (0, 1)),
+    ("SetDashedLineDashRatio", "GetDashedLineDashRatio", (5, 7.5)),
+    ("SetDrillMarksType", "GetDrillMarksType", (0, 2)),
+    ("SetFineScaleAdjustX", "GetFineScaleAdjustX", (2, 0.5)),
+    ("SetFormat", "GetFormat", (0, 3, 5)),
+    ("SetGerberPrecision", "GetGerberPrecision", (5, 4, 6, 7, 0)),
+    ("SetMirror", "GetMirror", (True,)),
+    ("SetOutputDirectory", "GetOutputDirectory", ("plots/", "")),
+    ("SetPlotFrameRef", "GetPlotFrameRef", (True,)),
+    ("SetScale", "GetScale", (2, 0.25)),
+    ("SetScaleSelection", "GetScaleSelection", (0, 4, 9)),
+    ("SetSketchPadLineWidth", "GetSketchPadLineWidth", (50000,)),
+    ("SetSvgFitPageToBoard", "GetSvgFitPagetoBoard", (1, 0)),
+    ("SetSvgPrecision", "GetSvgPrecision", (1, 3, 5, 6, 9)),
+    ("SetTextMode", "GetTextMode", (0, 1, 2)),
+    ("SetUseGerberAttributes", "GetUseGerberX2format", (False, True)),
+    ("SetUseGerberProtelExtensions", "GetUseGerberProtelExtensions", (False,)),
+    ("SetWidthAdjust", "GetWidthAdjust", (500, -3)),
+)
+for setter, getter, values in PLOT_SETTERS:
+    for value in values:
+        call(f"plot.set.{setter}.{value!r}", lambda: (getattr(fresh_options, setter)(value), getattr(fresh_options, getter)())[1])
+call("plot.fresh.IsSameAs.after_sets", lambda: fresh_options.IsSameAs(pcbnew.PCB_PLOT_PARAMS()))
+selection = pcbnew.LSET()
+selection.AddLayer(pcbnew.F_Cu)
+selection.AddLayer(pcbnew.Edge_Cuts)
+call("plot.LSET.list_constructor", lambda: pcbnew.LSET([pcbnew.F_Cu, pcbnew.Edge_Cuts]))
+call("plot.LSET.int_constructor", lambda: pcbnew.LSET(pcbnew.F_Cu))
+call("plot.LSET.FmtHex", lambda: selection.FmtHex())
+call("plot.LSET.FmtHex.copper", lambda: pcbnew.LSET.AllCuMask().FmtHex())
+call("plot.LSET.FmtHex.all", lambda: pcbnew.LSET.AllLayersMask().FmtHex())
+call("plot.LSET.FmtHex.empty", lambda: pcbnew.LSET().FmtHex())
+call("plot.set.SetLayerSelection", lambda: (fresh_options.SetLayerSelection(selection), fresh_options.GetLayerSelection())[1])
+call("plot.set.SetPlotOnAllLayersSequence", lambda: (fresh_options.SetPlotOnAllLayersSequence(pcbnew.LSEQ()), list(fresh_options.GetPlotOnAllLayersSequence()))[1])
+call("plot.board.SetPlotOptions", lambda: (board.SetPlotOptions(fresh_options), board.GetPlotOptions().GetFormat())[1])
+call("plot.board.GetPlotOptions.same", lambda: board.GetPlotOptions().IsSameAs(fresh_options))
+
 print("DONE", len(results), flush=True)

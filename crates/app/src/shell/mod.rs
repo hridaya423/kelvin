@@ -1508,9 +1508,8 @@ impl State {
             Action::OpenNonKicadBoard => self.open_non_kicad_board(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
-                    (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
                     (View::Symbol, _) => self.symbol_editor.parts.iter().map(|p| p.id).collect(),
-                    (View::Board | View::Footprint, _) => {
+                    (View::Board | View::Footprint | View::Schematic, _) => {
                         let everything = tools::Area::Rect { lo: V2::new(i32::MIN, i32::MIN), hi: V2::new(i32::MAX, i32::MAX), touching: false };
                         tools::editor(self).area(self, &everything).into_iter().collect()
                     }
@@ -2309,6 +2308,12 @@ fn zone_scene(s: &mut State, hatched: bool) {
     }
 }
 
+fn sch_selection_filter_scene(s: &mut State) {
+    s.set_view(View::Schematic);
+    s.tools.select.filter_open = true;
+    tools::turn_filter_off(s, &[tools::Row::Symbols, tools::Row::Text]);
+}
+
 fn filter_selection_scene(s: &mut State) {
     let ids: std::collections::HashSet<_> = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| {
         let track = board.tracks.iter().find_map(|item| match item {
@@ -2540,6 +2545,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("zone-properties-hatched", |s| zone_scene(s, true)),
     ("convert-to-zone", convert_zone_scene),
     ("filter-selection", filter_selection_scene),
+    ("schematic-selection-filter", sch_selection_filter_scene),
     ("rule-area-properties", |s| rule_area_scene(s, false)),
     ("rule-area-properties-placement", |s| rule_area_scene(s, true)),
     ("board-footprint-properties", |s| {

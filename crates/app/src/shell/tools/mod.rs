@@ -987,6 +987,14 @@ pub fn set_lasso_mode(s: &mut State, lasso: bool) {
     s.tools.select.mode = if lasso { select::Mode::Lasso } else { select::Mode::Rect };
 }
 
+pub fn filter_rows_of_view(s: &State) -> &'static [filter::Row] {
+    editor(s).filter_rows()
+}
+
+pub fn turn_filter_off(s: &mut State, rows: &[filter::Row]) {
+    filter::turn_off(s, rows);
+}
+
 pub fn toggle_filter(s: &mut State) {
     s.tools.select.filter_open = !s.tools.select.filter_open;
 }

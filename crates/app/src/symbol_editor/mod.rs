@@ -490,13 +490,41 @@ impl State {
         self.symbol_library_target().is_some_and(|(library, _)| self.symbol_editor.pinned.contains(&library))
     }
 
+    pub fn library_target(&self) -> Option<String> {
+        if self.ui.view == View::Footprint { self.footprint_library_target() } else { self.symbol_library_target().map(|(library, _)| library) }
+    }
+
+    pub fn library_target_pinned(&self) -> bool {
+        if self.ui.view == View::Footprint {
+            self.footprint_library_target().is_some_and(|library| self.library_pinned(LibraryKind::Footprint, &library))
+        } else {
+            self.symbol_target_pinned()
+        }
+    }
+
     pub fn symbol_pin_library(&mut self, pinned: bool) {
         let Some((library, _)) = self.symbol_library_target() else { return };
-        if let Err(message) = self.apply_symbol_call("library.set_pinned", json!({ "kind": "symbol", "nickname": library, "pinned": pinned })) {
+        self.set_library_pinned(LibraryKind::Symbol, &library, pinned);
+    }
+
+    pub fn set_library_pinned(&mut self, kind: LibraryKind, nickname: &str, pinned: bool) {
+        let kind_name = if kind == LibraryKind::Symbol { "symbol" } else { "footprint" };
+        if let Err(message) = self.apply_symbol_call("library.set_pinned", json!({ "kind": kind_name, "nickname": nickname, "pinned": pinned })) {
             self.toast("Pin library", message, false);
             return;
         }
-        self.symbol_rows();
+        if kind == LibraryKind::Symbol {
+            self.symbol_rows();
+        } else {
+            self.footprint_rows();
+        }
+    }
+
+    pub fn library_pinned(&self, kind: LibraryKind, nickname: &str) -> bool {
+        match kind {
+            LibraryKind::Symbol => self.symbol_editor.pinned.iter().any(|pinned| pinned == nickname),
+            LibraryKind::Footprint => self.footprint_editor.pinned.iter().any(|pinned| pinned == nickname),
+        }
     }
 
     pub fn apply_symbol_batch(&mut self, calls: Vec<Call>) -> Result<(), String> {
@@ -518,14 +546,27 @@ impl State {
 
     pub fn library_file_chosen(&mut self, create: bool, path: std::path::PathBuf, tx: &mut Tx) {
         if create {
-            let path = if path.extension().is_none() { path.with_extension("kicad_sym") } else { path };
-            self.engine_call(Call { command: "symbol_library.create".into(), args: json!({ "path": path.to_string_lossy() }) });
+            let global = self.engine.as_ref().is_some_and(|engine| engine.design().library_manager.global_table_file(LibraryKind::Symbol).is_some());
+            if global {
+                super::confirm::select_single_option(self, "New Symbol Library", "Which library table gets the library?", &["Project table", "Global table"], move |s, choice| {
+                    if let Some(choice) = choice {
+                        s.new_symbol_library_in(&path, if choice == 0 { "project" } else { "global" });
+                    }
+                });
+            } else {
+                self.new_symbol_library_in(&path, "project");
+            }
         } else {
             self.open_symbol_form("symbol_library.add", tx);
             if let Some(form) = self.palette.form.as_mut() {
                 form.fill("path", &path.to_string_lossy());
             }
         }
+    }
+
+    pub fn new_symbol_library_in(&mut self, path: &std::path::Path, table: &str) {
+        let path = if path.extension().is_none() { path.with_extension("kicad_sym") } else { path.to_path_buf() };
+        self.engine_call(Call { command: "symbol_library.create".into(), args: json!({ "path": path.to_string_lossy(), "table": table }) });
     }
 
     pub fn choose_library_file(&mut self, create: bool, tx: &mut Tx) {

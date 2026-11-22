@@ -70,7 +70,7 @@ impl State {
             Units::Mil => EdaUnits::Mils,
             Units::Inch => EdaUnits::Inch,
         };
-        Doc { schematic: self.ui.view == View::Schematic, units }
+        Doc { schematic: self.ui.view == View::Schematic, units, origin: Some(self.display_origin_transforms()) }
     }
 
     fn picked(&self, ids: &[Kiid]) -> Vec<Picked<'_>> {

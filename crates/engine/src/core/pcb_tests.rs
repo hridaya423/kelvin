@@ -1636,6 +1636,64 @@ fn set_pad_properties_applies_the_dialog_values_with_its_checks_in_one_undo_step
 }
 
 #[test]
+fn set_pad_properties_edits_a_pad_of_a_back_footprint_as_seen_from_the_front() {
+    use crate::pcb::layer::{B_CU, B_MASK, F_CU, F_MASK, Lset};
+    const BACK: &str = "cccccccc-0000-4000-8000-000000000091";
+    let pad = format!("(pad \"1\" smd rect (at 0 0) (size 1 2) (layers \"B.Cu\" \"B.Mask\") (uuid \"{BACK}\"))");
+    let text = footprint(&pad).replacen("(layer \"F.Cu\")", "(layer \"B.Cu\")", 1);
+    let mut engine = board("pad-properties-back", &text);
+    let stored = |engine: &Engine| engine.design().pcb().footprints[0].pads[0].clone();
+    let before = stored(&engine);
+    engine.apply_batch(&[call("board.set_pad_properties", json!({ "selection": [BACK], "number": "5" }))]).unwrap();
+    let renumbered = stored(&engine);
+    assert_eq!((renumbered.number.as_str(), renumbered.padstack.layer_set, renumbered.padstack.orientation), ("5", before.padstack.layer_set, before.padstack.orientation), "an edit that leaves the side alone keeps the stored pad");
+    assert!(renumbered.padstack.layer_set.contains(B_CU) && renumbered.padstack.layer_set.contains(B_MASK));
+    engine.apply_batch(&[call("board.set_pad_properties", json!({ "selection": [BACK], "orientation": 30, "copper_layers": "back", "technical_layers": ["F.Mask"], "offset_y": 100_000 }))]).unwrap();
+    let edited = stored(&engine);
+    assert_eq!(edited.padstack.layer_set.and(Lset::all_cu()), Lset::of(&[F_CU]), "the dialog's back side is the front for a pad of a back footprint");
+    assert!(edited.padstack.layer_set.contains(B_MASK) && !edited.padstack.layer_set.contains(F_MASK));
+    assert_eq!(edited.padstack.orientation.degrees(), 330.0);
+    assert_eq!(edited.padstack.copper_layer(F_CU).shape.offset.y, -100_000);
+}
+
+#[test]
+fn set_pad_properties_edits_the_layers_of_a_front_inner_back_padstack_and_leaves_the_others_as_they_are() {
+    use crate::pcb::layer::{B_CU, F_CU};
+    use crate::pcb::padstack::{INNER_LAYERS, PadShape, PadstackMode};
+    const THROUGH: &str = "cccccccc-0000-4000-8000-000000000095";
+    let pad = format!("(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (uuid \"{THROUGH}\"))");
+    let mut engine = board("pad-properties-padstack", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    let edit = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([THROUGH]);
+        engine.apply_batch(&[call("board.set_pad_properties", args)])
+    };
+    let size = |engine: &Engine, layer| {
+        let pad = &engine.design().pcb().footprints[0].pads[0];
+        (pad.padstack.mode, pad.padstack.copper_layer(layer).shape.shape, pad.padstack.copper_layer(layer).shape.size)
+    };
+    edit(&mut engine, json!({ "padstack_mode": "front_inner_back", "edit_layer": "B.Cu", "size_x": 2_400_000 })).unwrap();
+    assert_eq!(size(&engine, B_CU), (PadstackMode::FrontInnerBack, PadShape::Circle, V2::new(2_400_000, 2_400_000)));
+    assert_eq!(size(&engine, F_CU).2, V2::new(1_600_000, 1_600_000), "the front layer keeps its size");
+    assert_eq!(size(&engine, INNER_LAYERS).2, V2::new(1_600_000, 1_600_000), "a new layer starts as a copy of the front layer");
+    edit(&mut engine, json!({ "edit_layer": "In3.Cu", "shape": "oval", "size_x": 2_000_000, "size_y": 1_200_000 })).unwrap();
+    assert_eq!(size(&engine, INNER_LAYERS), (PadstackMode::FrontInnerBack, PadShape::Oval, V2::new(2_000_000, 1_200_000)), "an inner layer edits the inner layers");
+    assert_eq!(size(&engine, F_CU).1, PadShape::Circle);
+    assert_eq!(size(&engine, B_CU).2, V2::new(2_400_000, 2_400_000));
+    edit(&mut engine, json!({ "edit_layer": "F.Cu", "size_x": 1_500_000, "layers": { "B.Cu": { "size_x": 3_000_000 }, "In1.Cu": { "shape": "rectangle", "size_x": 1_000_000, "size_y": 900_000 } } })).unwrap();
+    assert_eq!((size(&engine, F_CU).2.x, size(&engine, B_CU).2.x, size(&engine, INNER_LAYERS).1), (1_500_000, 3_000_000, PadShape::Rectangle), "one call sets the shape of several layers");
+    edit(&mut engine, json!({ "padstack_mode": "normal", "size_x": 1_700_000 })).unwrap();
+    assert_eq!(size(&engine, B_CU), (PadstackMode::Normal, PadShape::Circle, V2::new(1_700_000, 1_700_000)), "the normal mode has one size");
+    assert!(edit(&mut engine, json!({ "padstack_mode": "stacked" })).is_err());
+    assert!(edit(&mut engine, json!({ "edit_layer": "F.Mask" })).is_err());
+    for _ in 0..4 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_unique() {
     use crate::pcb::layer::{B_CU, F_CU, Lset};
     use crate::pcb::zone::PlacementSource;
@@ -1975,6 +2033,21 @@ fn track_net_change_follows_the_touching_tracks_and_asks_about_pads_and_shorts()
     let equal = engine.preview_batch_output(&[call("board_item.set_track_via_properties", json!({ "selection": [TRACK], "net": "N4" }))]).unwrap().0;
     let ids: Vec<&str> = equal.modified.iter().map(|change| change.id.as_str()).collect();
     assert!(ids.iter().all(|id| *id == TRACK), "{ids:?}: the net that the track has already changes nothing beyond the selection");
+}
+
+#[test]
+fn item_move_moves_a_pad_alone_and_a_selected_footprint_moves_its_pads_once() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
+    let mut engine = board("move-free-pad", &footprint(&pad));
+    let before = (the_footprint(&engine).pos, the_footprint(&engine).pads[0].pos);
+    engine.apply_batch(&[call("item.move", json!({ "ids": [PAD], "dx": 500_000, "dy": 250_000 }))]).unwrap();
+    assert_eq!(the_footprint(&engine).pos, before.0);
+    assert_eq!(the_footprint(&engine).pads[0].pos, before.1 + V2::new(500_000, 250_000));
+    engine.undo().unwrap();
+    assert_eq!(the_footprint(&engine).pads[0].pos, before.1);
+    engine.apply_batch(&[call("item.move", json!({ "ids": [PAD, FOOTPRINT], "dx": 500_000, "dy": 0 }))]).unwrap();
+    assert_eq!(the_footprint(&engine).pos, before.0 + V2::new(500_000, 0));
+    assert_eq!(the_footprint(&engine).pads[0].pos, before.1 + V2::new(500_000, 0));
 }
 
 #[test]

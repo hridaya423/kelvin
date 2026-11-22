@@ -1846,13 +1846,47 @@ mod tests {
         std::mem::take(&mut s.tools.sheet_file_requested).is_some()
     }
 
+    const DOT_PNG: [u8; 70] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1F, 0x15, 0xC4, 0x89, 0, 0, 0, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0, 5, 0, 1, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
+
+    fn staged_command(s: &mut State) -> Option<String> {
+        draw(s).and_then(|d| d.staged.as_ref().map(|call| call.command.clone()))
+    }
+
+    #[test]
+    fn a_dropped_image_or_schematic_stages_its_import_and_a_file_of_another_kind_is_ignored() {
+        let Some(mut s) = schematic() else { return };
+        let dir = std::env::temp_dir().join(format!("kelvin-sheet-drop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("dot.png");
+        std::fs::write(&png, DOT_PNG).unwrap();
+        let sheet = dir.join("part.kicad_sch");
+        std::fs::write(&sheet, "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n").unwrap();
+
+        s.dropped_file(&png);
+        assert_eq!(staged_command(&mut s).as_deref(), Some("image.add"), "ddAddImage: the image follows the pointer");
+        cancel(&mut s);
+        s.dropped_file(&sheet);
+        assert_eq!(staged_command(&mut s).as_deref(), Some("sheet.import"), "ddAppendFile: the sheet import follows the pointer");
+        cancel(&mut s);
+
+        s.dropped_file(&dir.join("dot.PNG"));
+        s.dropped_file(&dir.join("notes.txt"));
+        assert_eq!(staged_command(&mut s), None, "an extension that the editor does not accept does nothing");
+        s.set_view(View::Board);
+        s.dropped_file(&png);
+        s.dropped_file(&sheet);
+        assert_eq!(staged_command(&mut s), None, "the board editor accepts neither");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_chosen_image_follows_the_pointer_one_click_places_it_and_escape_drops_it() {
         let Some(mut s) = schematic() else { return };
         let dir = std::env::temp_dir().join(format!("kelvin-sheet-image-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let png = dir.join("dot.png");
-        std::fs::write(&png, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1F, 0x15, 0xC4, 0x89, 0, 0, 0, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0, 5, 0, 1, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]).unwrap();
+        std::fs::write(&png, DOT_PNG).unwrap();
         let images = |s: &State| {
             let design = s.engine.as_ref().unwrap().design();
             design.screen(design.documents()[0]).items.iter().filter(|item| matches!(item, kelvin_engine::sch::screen::SchItem::Bitmap(_))).count()

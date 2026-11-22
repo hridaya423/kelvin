@@ -415,6 +415,12 @@ pub(super) fn flip_pad(pad: &mut Pad, centre: V2, direction: FlipDirection, cont
     }
 }
 
+pub fn reverse_pad_of_back_footprint(board: &Board, footprint: &Footprint, pad: &mut Pad) {
+    if footprint.is_flipped() {
+        flip_pad(pad, pad.pos, FlipDirection::TopBottom, &FlipContext::new(board));
+    }
+}
+
 fn flip_padstack_layers(padstack: &mut Padstack, opposites: &Opposites) {
     match padstack.mode {
         PadstackMode::FrontInnerBack => {

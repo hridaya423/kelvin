@@ -88,7 +88,7 @@ fn cases(engine: &Engine) -> Vec<Case> {
 }
 
 fn through_inspector(engine: &mut Engine, case: &Case) {
-    let doc = Doc { schematic: case.schematic, units: EdaUnits::Mm };
+    let doc = Doc { schematic: case.schematic, units: EdaUnits::Mm, origin: None };
     let ids = [case.item];
     let tx = {
         let design = engine.design();
@@ -151,7 +151,7 @@ fn a_row_whose_choices_differ_between_the_selected_types_is_hidden() {
         .unwrap();
     let sheet = schematic.hierarchy.iter().find(|h| h.screen == screen).unwrap();
     let shows_shape = |ids: &[Kiid]| {
-        props::groups(&props::screen_items(&schematic.screens[screen].screen, ids, &sheet.path), None).iter().flat_map(|g| &g.props).any(|p| p.name == "Shape")
+        props::groups(&props::screen_items(&schematic.screens[screen].screen, ids, &sheet.path), None, None).iter().flat_map(|g| &g.props).any(|p| p.name == "Shape")
     };
     assert!(shows_shape(&[hierarchical]));
     assert!(shows_shape(&[directive]));
@@ -168,7 +168,7 @@ fn footprint_fields_show_as_rows_after_the_reference() {
     let footprint = super::scenes::lone_footprint(board, engine.design().schematic.as_ref()).unwrap();
     let other = board.footprints.iter().find(|f| f.uuid != footprint && f.value() != board.footprints.iter().find(|g| g.uuid == footprint).unwrap().value()).unwrap().uuid;
     let fields = |ids: &[Kiid]| {
-        let groups = props::groups(&props::board_items(board, &ids.iter().copied().collect()), Some(board));
+        let groups = props::groups(&props::board_items(board, &ids.iter().copied().collect()), Some(board), None);
         groups.into_iter().find(|g| g.title == "Fields").unwrap().props
     };
     let one = fields(&[footprint]);
@@ -198,7 +198,7 @@ fn a_mixed_edit_is_one_undo_step() {
         vec![first.0, other.0]
     };
     let before = widths(&engine, &ids);
-    let doc = Doc { schematic: false, units: EdaUnits::Mm };
+    let doc = Doc { schematic: false, units: EdaUnits::Mm, origin: None };
     let tx = {
         let (_, board) = engine.design().board.as_ref().unwrap();
         let picked = props::board_items(board, &ids.iter().copied().collect::<HashSet<_>>());

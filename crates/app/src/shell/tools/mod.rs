@@ -532,6 +532,22 @@ pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
 }
 
+pub fn cycle_arc_edit_mode(s: &mut State) {
+    point_edit::cycle_arc_edit_mode(s);
+}
+
+pub fn sheet_point_edit_scene(s: &mut State) {
+    point_edit::sheet_scene(s);
+}
+
+pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
+    point_edit::hierarchical_sheet_scene(s);
+}
+
+pub fn symbol_point_edit_scene(s: &mut State) {
+    point_edit::symbol_scene(s);
+}
+
 pub fn point_edit_scene(s: &mut State) {
     point_edit::scene(s);
 }
@@ -827,6 +843,15 @@ pub fn symbol_text_follows_scene(s: &mut State) {
 
 pub fn request_sheet_file(s: &mut State, as_sheet: bool) {
     s.tools.sheet_file_requested = Some(as_sheet);
+}
+
+pub fn drop_sheet_file(s: &mut State, file: &std::path::Path) {
+    sheet_draw::sheet_file_chosen(s, file);
+}
+
+pub fn drop_image_file(s: &mut State, file: &std::path::Path) {
+    sheet_draw::start(s, sheet_draw::Kind::Image);
+    sheet_draw::image_chosen(s, file, pointer_snapped(s).unwrap_or(V2::ZERO));
 }
 
 pub fn take_sheet_file(s: &mut State, tx: &mut Tx) -> bool {

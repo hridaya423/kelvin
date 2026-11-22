@@ -521,6 +521,13 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
 }
 
 impl Draw {
+    pub fn action(&self) -> Action {
+        match &self.staged {
+            Some(call) if call.command == "sheet.import" => Action::ImportSheet,
+            _ => self.kind.action(),
+        }
+    }
+
     pub fn stages(&self) -> bool {
         matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel | Kind::Import | Kind::Image)
     }
@@ -532,6 +539,22 @@ pub fn stage(s: &mut State, call: Call) {
         d.staged = Some(call);
     }
     ghost(s);
+}
+
+pub(super) fn ask_sheet_file(s: &mut State, tx: &mut Tx) {
+    let directory = s.engine.as_ref().map(|engine| engine.design().dir.clone());
+    let options = rune::FileDialogOptions { title: "Import Sheet".into(), directory, ..Default::default() }.filter("KiCad schematic files", &["kicad_sch"]);
+    tx.open_file(options, |s: &mut State, result, _| match result {
+        Ok(Some(path)) => sheet_file_chosen(s, &path),
+        Ok(None) => {}
+        Err(error) => s.toast("No file dialog", error.to_string(), false),
+    });
+}
+
+pub(super) fn sheet_file_chosen(s: &mut State, file: &std::path::Path) {
+    let Some(document) = sheet_of(s).0 else { return };
+    let at = super::pointer_snapped(s).unwrap_or(V2::ZERO);
+    stage_import(s, Call { command: "sheet.import".into(), args: json!({ "document": document, "file": file.to_string_lossy(), "at": nm(at) }) }, at);
 }
 
 pub(super) fn image_chosen(s: &mut State, file: &std::path::Path, at: V2) {
@@ -1012,6 +1035,14 @@ pub fn scene_drag(s: &mut State) {
     s.run(Action::DragKeep);
     super::edit::moved(s, [700.0, 450.0], rune::Mods::default());
     super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
+}
+
+pub fn scene_sheet_import_staged(s: &mut State) {
+    s.set_view(View::Schematic);
+    let Some(file) = s.engine.as_ref().and_then(|engine| std::fs::read_dir(&engine.design().dir).ok()?.flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|ext| ext == "kicad_sch"))) else { return };
+    s.ui.pointer = Some([420.0, 300.0]);
+    sheet_file_chosen(s, &file);
+    put_cursor(s, V2::new(500_000, 500_000));
 }
 
 pub fn scene_image_staged(s: &mut State) {
@@ -1725,6 +1756,32 @@ mod tests {
             }
             assert!(s.palette.form.is_some(), "{kind:?} opens its form");
         }
+    }
+
+    #[test]
+    fn a_chosen_schematic_file_follows_the_pointer_and_one_click_imports_its_items() {
+        let Some(mut s) = schematic() else { return };
+        let dir = std::env::temp_dir().join(format!("kelvin-sheet-import-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("part.kicad_sch");
+        std::fs::write(&file, "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000aa\") (paper \"A4\") (lib_symbols) (wire (pts (xy 20 20) (xy 40 20)) (stroke (width 0) (type default)) (uuid \"dddddddd-0000-4000-8000-0000000000ab\")) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))
+").unwrap();
+        let lines = |s: &State| items(s).iter().filter(|item| matches!(item, kelvin_engine::sch::screen::SchItem::Line(_))).count();
+        let before = lines(&s);
+        s.run(Action::ImportSheet);
+        assert!(take_sheet_file_requested(&mut s), "the action asks for a file");
+        sheet_file_chosen(&mut s, &file);
+        assert_eq!(lines(&s), before, "the items are a preview until the click");
+        assert!(draw(&mut s).is_some_and(|d| d.staged.is_some()), "the chosen file follows the pointer");
+        place(&mut s, Kind::Import, V2::new(500_000, 400_000), &mut rune::Tx::default());
+        assert_eq!(lines(&s), before + 1, "the click imports the wire once");
+        s.engine.as_mut().unwrap().undo().unwrap();
+        assert_eq!(lines(&s), before, "one undo takes the import back");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn take_sheet_file_requested(s: &mut State) -> bool {
+        std::mem::take(&mut s.tools.sheet_file_requested)
     }
 
     #[test]

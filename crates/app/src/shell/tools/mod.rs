@@ -152,6 +152,7 @@ pub struct Tools {
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
+    sheet_file_requested: bool,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -791,6 +792,22 @@ pub fn symbol_text_follows_scene(s: &mut State) {
     symbol_draw::scene_text_follows(s);
 }
 
+pub fn request_sheet_file(s: &mut State) {
+    s.tools.sheet_file_requested = true;
+}
+
+pub fn take_sheet_file(s: &mut State, tx: &mut Tx) -> bool {
+    if !std::mem::take(&mut s.tools.sheet_file_requested) {
+        return false;
+    }
+    sheet_draw::ask_sheet_file(s, tx);
+    true
+}
+
+pub fn sheet_import_staged_scene(s: &mut State) {
+    sheet_draw::scene_sheet_import_staged(s);
+}
+
 pub fn image_staged_scene(s: &mut State) {
     sheet_draw::scene_image_staged(s);
 }
@@ -1157,7 +1174,7 @@ pub fn status(s: &State) -> Option<String> {
     }
     let action = match &s.tools.active {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
-        Some(Active::SheetDraw(d)) => d.kind().action(),
+        Some(Active::SheetDraw(d)) => d.action(),
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::MicrowaveLine(line)) => return Some(microwave_line::status(line).to_owned()),
         Some(Active::Move(m)) if m.pasting() => return Some("Paste · click to place · Esc cancels the paste".to_owned()),

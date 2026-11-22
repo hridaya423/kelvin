@@ -30,6 +30,9 @@ fn test_footprint_courtyard_definitions(run: &mut DrcRun) {
     }
     let board = run.board;
     for (index, fp) in board.board.footprints.iter().enumerate() {
+        if !run.report_progress_every(index, board.board.footprints.len(), 500) {
+            return;
+        }
         let courtyard = &board.courtyards[index];
         if courtyard.is_malformed() {
             if run.is_error_limit_exceeded(DrcCode::MalformedCourtyard) {
@@ -62,6 +65,9 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
     let back_bboxes: Vec<Box2I> = (0..pcb.footprints.len()).map(|index| board.courtyard(index, B_CRTYD).bbox(0)).collect();
     let no_hole_tests = |run: &DrcRun| run.is_error_limit_exceeded(DrcCode::PthInCourtyard) && run.is_error_limit_exceeded(DrcCode::NpthInCourtyard);
     for (position, &a) in footprints.iter().enumerate() {
+        if !run.report_progress_every(position, footprints.len(), 100) {
+            return;
+        }
         if run.is_error_limit_exceeded(DrcCode::OverlappingFootprints) && no_hole_tests(run) {
             return;
         }
@@ -168,6 +174,9 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
 pub fn run(run: &mut DrcRun) -> bool {
     let largest = run.engine.query_worst_constraint(DrcConstraintType::CourtyardClearance, false).map_or(0, |worst| worst.value.min());
     test_footprint_courtyard_definitions(run);
+    if run.cancelled {
+        return false;
+    }
     test_courtyard_clearances(run, largest);
-    true
+    !run.cancelled
 }

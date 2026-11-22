@@ -463,3 +463,31 @@ fn a_condition_is_geometry_dependent_only_when_it_calls_a_geometry_function() {
         assert!(geometry_dependent(condition), "{condition}");
     }
 }
+
+#[test]
+fn the_track_width_via_diameter_and_courtyard_providers_stop_at_a_cancel_at_their_first_item() {
+    use super::provider::{DrcRun, RunOptions};
+    use crate::progress_reporter::ProgressReporter;
+    let mut drc = qa_board("multinetclasses_drc");
+    fill_zones(&mut drc);
+    ignore(&mut drc, &ROUTINE_IGNORES);
+    drc.design.set_severity(DrcCode::TrackWidth, Severity::Error);
+    drc.design.set_severity(DrcCode::ViaDiameter, Severity::Error);
+    let board = drc.expr_board();
+    let engine = drc.engine(&board);
+    let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
+    let counts = |reporter: Option<&ProgressReporter>| {
+        let caches = DrcCaches::generate(&engine, &board);
+        let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: reporter, cancelled: false };
+        super::track_width::run(&mut run);
+        super::via_diameter::run(&mut run);
+        let kept_going = super::courtyard_clearance::run(&mut run);
+        (run.violations.len(), kept_going)
+    };
+    let free = ProgressReporter::new(1);
+    let cancelled = ProgressReporter::new(1);
+    cancelled.cancel();
+    assert!(counts(Some(&free)).0 > 0, "the board has track width violations");
+    assert_eq!(counts(Some(&free)), counts(None), "a reporter that is not cancelled changes nothing");
+    assert_eq!(counts(Some(&cancelled)), (0, false), "a cancelled run reports no item of the three providers and the courtyard provider ends the run");
+}

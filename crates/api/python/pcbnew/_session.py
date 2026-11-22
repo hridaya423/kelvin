@@ -6,7 +6,7 @@ import tempfile
 
 from kipy import KiCad
 from kipy.proto.board import board_types_pb2
-from kipy.proto.common.commands import editor_commands_pb2
+from kipy.proto.common.commands import base_commands_pb2, editor_commands_pb2
 from kipy.proto.common.types import KiCadObjectType as KOT
 from kipy.proto.common.types import base_types_pb2
 
@@ -127,6 +127,12 @@ class Session:
         command.mode = mode
         response = self.send(command, editor_commands_pb2.GetBoundingBoxResponse)
         return {kiid.value: box for kiid, box in zip(response.items, response.boxes)}
+
+    def text_shapes(self, text):
+        command = base_commands_pb2.GetTextAsShapes()
+        command.text.add().text.CopyFrom(text)
+        response = self.client.send(command, base_commands_pb2.GetTextAsShapesResponse)
+        return response.text_with_shapes[0].shapes
 
     def net_classes(self, net_names):
         from kipy.proto.board import board_commands_pb2 as board_commands

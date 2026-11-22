@@ -93,7 +93,7 @@ class SHAPE_POLY_SET(SHAPE):
         self._outlines = []
 
 
-class SH_SEGMENT(SHAPE):
+class SHAPE_SEGMENT(SHAPE):
     _kind = C.SH_SEGMENT
 
     def __init__(self, a, b, width=0):
@@ -107,7 +107,7 @@ class SH_SEGMENT(SHAPE):
         return self._width
 
 
-class SH_CIRCLE(SHAPE):
+class SHAPE_CIRCLE(SHAPE):
     _kind = C.SH_CIRCLE
 
     def __init__(self, center, radius):

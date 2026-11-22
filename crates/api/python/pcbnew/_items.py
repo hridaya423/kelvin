@@ -1401,15 +1401,26 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
             return euclidean_norm(point.x - center.x, point.y - center.y, True)
         return 0
 
+    def _calc_arc_angles(self):
+        center = self.GetCenter()
+        start = self.GetStart()
+        end = self.GetEnd()
+        start_angle = vector_angle_degrees(start.x - center.x, start.y - center.y)
+        end_angle = vector_angle_degrees(end.x - center.x, end.y - center.y)
+        if end_angle == start_angle:
+            end_angle = start_angle + 360.0
+        while end_angle < start_angle:
+            end_angle += 360.0
+        return start_angle, end_angle
+
     def GetArcAngle(self):
-        return EDA_ANGLE(arc_angle_degrees(*self._arc_points()))
+        start_angle, end_angle = self._calc_arc_angles()
+        return EDA_ANGLE(end_angle - start_angle)
 
     GetAngle = GetArcAngle
 
     def GetArcAngleStart(self):
-        center = self.GetCenter()
-        start = self.GetStart()
-        return EDA_ANGLE(normalize_degrees(vector_angle_degrees(start.x - center.x, start.y - center.y)))
+        return EDA_ANGLE(self._calc_arc_angles()[0])
 
     def GetBezierC1(self):
         return vector(self._proto.shape.bezier.control1)
@@ -1504,8 +1515,43 @@ class PCB_TEXT(BOARD_ITEM):
     def GetText(self):
         return self._proto.text.text
 
-    def GetShownText(self, *_arguments):
-        return self.GetText()
+    def GetShownText(self, allow_extra_text=True, depth=0):
+        from ._textvars import shown_text
+
+        return shown_text(self._board, self.GetParentFootprint(), self, depth)
+
+    def GetDrawRotation(self):
+        rotation = self._proto.text.attributes.angle.value_degrees
+        if self.GetParentFootprint() is not None and self.IsKeepUpright():
+            while rotation > 90:
+                rotation -= 180
+            while rotation <= -90:
+                rotation += 180
+        else:
+            rotation = normalize_degrees(rotation)
+        return EDA_ANGLE(rotation)
+
+    def GetEffectiveTextShape(self, trim_trailing=True, bounding_box=None, include_line_spacing=False):
+        from ._shape import SHAPE_COMPOUND, SHAPE_SEGMENT
+
+        session = getattr(self._board, "_session", None)
+        if session is None:
+            raise RuntimeError("GetEffectiveTextShape needs a board session")
+        text = self._proto.text.__class__()
+        text.CopyFrom(self._proto.text)
+        text.attributes.angle.value_degrees = self.GetDrawRotation().AsDegrees()
+        text.text = self.GetShownText(True)
+        shapes = []
+        for shape in session.text_shapes(text).shapes:
+            segment = shape.segment
+            shapes.append(
+                SHAPE_SEGMENT(
+                    VECTOR2I(segment.start.x_nm, segment.start.y_nm),
+                    VECTOR2I(segment.end.x_nm, segment.end.y_nm),
+                    shape.attributes.stroke.width.value_nm,
+                )
+            )
+        return SHAPE_COMPOUND(shapes)
 
     def SetText(self, text):
         self._proto.text.text = text

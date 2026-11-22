@@ -93,7 +93,7 @@ const RING: f32 = 14.0;
 const GAP: f32 = 5.0;
 const ARM: f32 = 26.0;
 
-fn snapped(s: &State, at: V2, mods: Mods) -> V2 {
+pub(super) fn snapped(s: &State, at: V2, mods: Mods) -> V2 {
     grid::best_snap(s, at, mods, &mut Snapper::default(), &|_| true).0
 }
 

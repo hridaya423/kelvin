@@ -176,3 +176,164 @@ fn an_unknown_parameter_and_an_unknown_op_are_reported() {
     let args = json!({ "id": R1, "session": opened["session"], "edit": { "op": "spin" } });
     assert!(engine.query("sim.model_editor", &args).is_err());
 }
+
+fn ibis_engine(name: &str, diff_pin: bool) -> (Engine, String) {
+    let reference = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory"));
+    let source = reference.join("kicad/demos/simulation/ibis");
+    let dir = std::env::temp_dir().join(format!("kelvin-sim-model-ibis-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in ["ibis.kicad_pro", "ibis.kicad_sch"] {
+        std::fs::copy(source.join(file), dir.join(file)).unwrap();
+    }
+    let library = std::fs::read_to_string(source.join("ibis_v1_1.ibs")).unwrap();
+    let library = if diff_pin { library.replace("[Model]         Input", "[Diff Pin]  inv_pin  vdiff  tdelay_typ  tdelay_min  tdelay_max\n  3  4  -1.0V  NA  NA  NA\n\n[Model]         Input") } else { library };
+    std::fs::write(dir.join("ibis_v1_1.ibs"), library).unwrap();
+    let engine = Engine::open(&dir.join("ibis.kicad_sch")).unwrap();
+    let design = engine.design();
+    let id = design
+        .screen(design.documents()[0])
+        .items
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.fields.iter().any(|field| field.name == "Sim.Ibis.Pin") => Some(symbol.uuid.to_string()),
+            _ => None,
+        })
+        .expect("the demo places a symbol with an IBIS model");
+    (engine, id)
+}
+
+#[test]
+fn the_editor_shows_the_ibis_component_pin_model_and_waveform_of_a_symbol() {
+    let (engine, id) = ibis_engine("view", false);
+    let opened = open(&engine, &id);
+    let ibis = &opened["view"]["ibis"];
+    assert_eq!(ibis["component"], "Virtual");
+    let labels: Vec<&str> = ibis["pins"].as_array().unwrap().iter().map(|pin| pin["label"].as_str().unwrap()).collect();
+    assert_eq!(labels, ["1 - VCC", "2 - GND", "3 - X", "4 - Y"]);
+    assert_eq!(ibis["pins"][3]["selected"], true);
+    assert_eq!(ibis["models"], json!(["Output"]));
+    assert_eq!(ibis["model"], "Output");
+    assert_eq!(ibis["can_diff"], false);
+    let waveforms: Vec<(&str, bool)> = ibis["waveforms"].as_array().unwrap().iter().map(|waveform| (waveform["description"].as_str().unwrap(), waveform["selected"].as_bool().unwrap())).collect();
+    assert_eq!(waveforms.iter().filter(|(_, selected)| *selected).count(), 1, "{waveforms:?}");
+    assert_eq!(waveforms.len(), 4);
+    assert_eq!(opened["view"]["source"], "library");
+    assert_eq!(group_param(&opened["view"], "ton")["value"], "100n");
+}
+
+#[test]
+fn an_ibis_pin_lists_its_models_a_waveform_keeps_the_values_and_ok_writes_the_ibis_fields() {
+    let (mut engine, id) = ibis_engine("edit", false);
+    let opened = open(&engine, &id);
+    let pin = edit(&engine, &id, &opened["session"], json!({ "op": "set_ibis_pin", "pin": "3" }));
+    assert_eq!(pin["view"]["ibis"]["models"], json!(["Input"]));
+    assert_eq!(pin["view"]["ibis"]["model"], "Input", "a pin with one model takes it");
+    assert_eq!(field(&pin["session"], "Sim.Ibis.Pin").as_deref(), Some("3"));
+    let two = edit(&engine, &id, &pin["session"], json!({ "op": "set_ibis_pin", "pin": "1" }));
+    assert_eq!(two["view"]["ibis"]["models"], json!([]), "the file defines no model POWER");
+    assert_eq!(two["view"]["ibis"]["model"], "");
+    assert!(engine.query("sim.model_editor", &json!({ "id": id, "session": pin["session"], "edit": { "op": "set_ibis_model", "name": "Output" } })).is_err(), "pin 3 has no model Output");
+    let dc_index = pin["view"]["ibis"]["waveforms"].as_array().unwrap().iter().find(|waveform| waveform["description"].as_str().unwrap().to_lowercase().contains("dc")).map(|waveform| waveform["index"].clone()).expect("a DC driver waveform");
+    let dc = edit(&engine, &id, &pin["session"], json!({ "op": "choose_waveform", "type": dc_index }));
+    assert_eq!(group_param(&dc["view"], "dc")["value"], "hi-Z");
+    assert_eq!(group_param(&dc["view"], "ton"), Value::Null);
+    assert_eq!(field(&dc["session"], "Sim.Ibis.Pin").as_deref(), Some("3"), "the IBIS fields stay when the waveform changes");
+    engine.apply_batch(&[Call { command: "sim.set_model".to_string(), args: json!({ "id": id, "session": dc["session"] }) }]).unwrap();
+    let fields = symbol_fields(&engine, &id);
+    let text = |name: &str| fields.iter().find(|(field, _, _)| field == name).map(|(_, text, _)| text.clone());
+    assert_eq!(text("Sim.Ibis.Pin").as_deref(), Some("3"));
+    assert_eq!(text("Sim.Ibis.Model").as_deref(), Some("Input"));
+    assert_eq!(text("Sim.Type").as_deref(), Some("DCDRIVER"));
+}
+
+#[test]
+fn a_differential_pin_offers_the_differential_choice_and_it_adds_the_third_model_pin() {
+    let (engine, id) = ibis_engine("diff", true);
+    let opened = open(&engine, &id);
+    let plain = edit(&engine, &id, &opened["session"], json!({ "op": "set_ibis_pin", "pin": "4" }));
+    assert_eq!(plain["view"]["ibis"]["can_diff"], true);
+    assert_eq!(plain["view"]["ibis"]["diff"], false);
+    assert_eq!(plain["view"]["model_pins"].as_array().unwrap().len(), 2);
+    let diff = edit(&engine, &id, &plain["session"], json!({ "op": "set_ibis_diff", "on": true }));
+    assert_eq!(diff["view"]["ibis"]["diff"], true);
+    assert_eq!(field(&diff["session"], "Sim.Ibis.Diff").as_deref(), Some("1"));
+    assert_eq!(diff["view"]["model_pins"].as_array().unwrap().len(), 3);
+    let single = edit(&engine, &id, &diff["session"], json!({ "op": "set_ibis_pin", "pin": "1" }));
+    assert_eq!(single["view"]["ibis"]["can_diff"], false);
+    assert_eq!(field(&single["session"], "Sim.Ibis.Diff").as_deref(), Some(""));
+}
+
+#[test]
+fn an_embedded_library_is_read_from_the_session_and_ok_stores_it_in_the_schematic_and_it_resolves_afterwards() {
+    let (mut engine, dir) = engine("embed");
+    let library = dir.join("diodes.lib");
+    std::fs::write(&library, ".model DMOD D(Is=1e-14 Rs=2)\n.model DFAST D(Is=2e-14)\n").unwrap();
+    let path = library.to_string_lossy().replace('\\', "/");
+    let opened = open(&engine, R1);
+    let source = edit(&engine, R1, &opened["session"], json!({ "op": "set_source", "source": "library" }));
+    let embedded = edit(&engine, R1, &source["session"], json!({ "op": "set_library", "path": path, "embed": true }));
+    assert_eq!(embedded["view"]["library"]["path"], "kicad-embed://diodes.lib");
+    assert_eq!(embedded["view"]["library"]["models"], json!(["DMOD", "DFAST"]));
+    std::fs::remove_file(&library).unwrap();
+    let chosen = edit(&engine, R1, &embedded["session"], json!({ "op": "choose_model", "name": "DFAST" }));
+    assert_eq!(field(&chosen["session"], "Sim.Library").as_deref(), Some("kicad-embed://diodes.lib"));
+    assert_eq!(chosen["session"]["embedded"].as_array().unwrap().len(), 1);
+    engine.apply_batch(&[Call { command: "sim.set_model".to_string(), args: json!({ "id": R1, "session": chosen["session"] }) }]).unwrap();
+    assert!(engine.design().schematic().embedded_files.0.contains_key("diodes.lib"), "OK embeds the file in the schematic");
+    let reopened = open(&engine, R1);
+    assert_eq!(reopened["view"]["library"]["models"], json!(["DMOD", "DFAST"]), "the embedded copy resolves without the file");
+    assert_eq!(reopened["view"]["library"]["model"], "DFAST");
+    engine.undo().unwrap();
+    assert!(engine.design().schematic().embedded_files.0.is_empty());
+}
+
+#[test]
+fn a_type_keeps_its_parameters_while_another_type_is_chosen_and_a_device_returns_to_its_last_type() {
+    let (engine, _) = engine("memory");
+    let opened = open(&engine, Q1);
+    let device = edit(&engine, Q1, &opened["session"], json!({ "op": "choose_device", "device": "NPN" }));
+    let index_of = |view: &Value, description: &str| view["types"].as_array().unwrap().iter().find(|model| model["description"] == description).unwrap()["index"].clone();
+    let gummel = index_of(&device["view"], "Gummel-Poon");
+    let vbic = index_of(&device["view"], "VBIC");
+    let first = edit(&engine, Q1, &device["session"], json!({ "op": "choose_type", "type": gummel }));
+    let names: Vec<String> = first["view"]["groups"].as_array().unwrap().iter().flat_map(|group| group["params"].as_array().unwrap().iter()).map(|param| param["name"].as_str().unwrap().to_string()).collect();
+    assert!(names.iter().any(|name| name == "bf"), "{names:?}");
+    let changed = edit(&engine, Q1, &first["session"], json!({ "op": "set_param", "name": "bf", "value": "150" }));
+    assert_eq!(group_param(&changed["view"], "bf")["value"], "150");
+    let other = edit(&engine, Q1, &changed["session"], json!({ "op": "choose_type", "type": vbic }));
+    assert_eq!(field(&other["session"], "Sim.Type").as_deref(), Some("VBIC"));
+    let back = edit(&engine, Q1, &other["session"], json!({ "op": "choose_type", "type": gummel }));
+    assert_eq!(group_param(&back["view"], "bf")["value"], "150");
+    let away = edit(&engine, Q1, &back["session"], json!({ "op": "choose_device", "device": "R" }));
+    let again = edit(&engine, Q1, &away["session"], json!({ "op": "choose_device", "device": "NPN" }));
+    assert_eq!(field(&again["session"], "Sim.Type").as_deref(), Some("GUMMELPOON"));
+    assert_eq!(group_param(&again["view"], "bf")["value"], "150");
+}
+
+#[test]
+fn evaluating_the_parameters_replaces_an_expression_by_its_value_and_keeps_a_typed_value() {
+    let (engine, _) = engine("evaluate");
+    let opened = open(&engine, Q1);
+    let device = edit(&engine, Q1, &opened["session"], json!({ "op": "choose_device", "device": "NPN" }));
+    let vbic = device["view"]["types"].as_array().unwrap().iter().find(|model| model["description"] == "Gummel-Poon").unwrap()["index"].clone();
+    let picked = edit(&engine, Q1, &device["session"], json!({ "op": "choose_type", "type": vbic }));
+    let expression = edit(&engine, Q1, &picked["session"], json!({ "op": "set_param", "name": "bf", "value": "100+50" }));
+    let typed = edit(&engine, Q1, &expression["session"], json!({ "op": "set_param", "name": "vaf", "value": "75.0" }));
+    assert_eq!(group_param(&typed["view"], "bf")["value"], "100+50");
+    let evaluated = edit(&engine, Q1, &typed["session"], json!({ "op": "evaluate_params" }));
+    assert_eq!(group_param(&evaluated["view"], "bf")["value"], "150");
+    assert_eq!(group_param(&evaluated["view"], "vaf")["value"], "75.0");
+}
+
+#[test]
+fn an_expression_typed_in_the_value_of_a_passive_keeps_its_type_until_it_is_evaluated() {
+    let (engine, _) = engine("expression");
+    let opened = open(&engine, R1);
+    let typed = edit(&engine, R1, &opened["session"], json!({ "op": "set_param", "name": "r", "value": "2200+500" }));
+    let selected: Vec<&str> = typed["view"]["types"].as_array().unwrap().iter().filter(|model| model["selected"] == true).map(|model| model["description"].as_str().unwrap()).collect();
+    assert_eq!(selected, ["Ideal"]);
+    let evaluated = edit(&engine, R1, &typed["session"], json!({ "op": "evaluate_params" }));
+    assert_eq!(field(&evaluated["session"], "Value").as_deref(), Some("2.7k"));
+    assert_eq!(group_param(&evaluated["view"], "r")["value"], "2.7k");
+}

@@ -4,7 +4,9 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use crate::import::common::embedded_files::{compress_and_encode, decompress_and_decode};
 use crate::project::env_vars::Environment;
+use crate::sch::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use crate::sch::common::{KiidPath, unescape_string};
 use crate::sch::eeschema_helpers::load_schematic_with;
 use crate::sch::erc::describe::current_sheet;
@@ -20,17 +22,21 @@ use crate::sch::screen::SchItem;
 use crate::sch::std_sort;
 use crate::sch::symbol::Symbol;
 use crate::sim::generator::{SpiceGenerator, SpiceItem};
-use crate::sim::lib_mgr::{SimLibMgr, sim_environment};
+use crate::sim::lib_mgr::{EMBED_PREFIX, SimLibMgr, sim_environment};
 use crate::sim::library::{LIBRARY_FIELD, NAME_FIELD};
-use crate::sim::model::{Category, Dir, Kind, SIM_VALUE_FIELD, SimField, SimModel};
+use crate::sim::model::{Category, Dir, Kind, SIM_VALUE_FIELD, SimField, SimModel, read_type_from_fields};
 use crate::sim::types::{ALL_DEVICE_TYPES, ALL_TYPES, DeviceType, Type, device_info, type_info};
-use crate::sim::value::{Notation, ValueType};
+use crate::libeval::numeric::NumericEvaluator;
+use crate::libeval::units::EdaUnits;
+use crate::sim::value::{Notation, ValueType, equal, normalize, to_double};
 use crate::sim::{Reporter, Severity};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, Item};
+mod ibis;
+
 use super::{CommandError, Engine, variants};
 
 pub(super) const SIM_MODEL_EDITOR_ARGS: [ArgDef; 5] = [
@@ -41,7 +47,7 @@ pub(super) const SIM_MODEL_EDITOR_ARGS: [ArgDef; 5] = [
         "edit",
         ArgKind::Json,
         "One edit of the working state, as an object with an op: set_source (source: library or builtin), choose_device (device: the Sim.Device value), \
-         choose_type (type: an index into the types list), set_param (name, value), set_pin (pin: a symbol pin number; model_pin: the index of a model \
+         choose_type (type: an index into the types list), set_param (name, value), evaluate_params (evaluates the expressions of the numeric parameters), set_pin (pin: a symbol pin number; model_pin: the index of a model \
          pin, or null for not connected), set_stored_in_value (on), set_library (path), choose_model (name). Absent: no edit.",
     ),
     ArgDef::new("library_models", ArgKind::Bool, "Whether to list the models of the library in the view. True by default."),
@@ -92,6 +98,7 @@ struct Setup<'a> {
     pins: Vec<(String, String)>,
     project_dir: Option<PathBuf>,
     environment: Environment,
+    embedded: EmbeddedFiles,
     resolve: &'a dyn Fn(&str, i32) -> String,
 }
 
@@ -101,25 +108,53 @@ struct Session {
     stored: bool,
     library: bool,
     pins: Option<Vec<String>>,
+    embedded: Vec<EmbeddedFile>,
+    memory: Vec<Remembered>,
+}
+
+#[derive(Clone)]
+struct Remembered {
+    type_index: usize,
+    fields: Vec<SimField>,
+}
+
+fn read_fields(list: &[Value]) -> Option<Vec<SimField>> {
+    list.iter().map(|field| Some(SimField::new(field["name"].as_str()?, field["text"].as_str()?))).collect()
+}
+
+fn fields_json(fields: &[SimField]) -> Vec<Value> {
+    fields.iter().map(|field| json!({ "name": field.name, "text": field.text })).collect()
 }
 
 fn read_session(value: &Value) -> Result<Session, CommandError> {
     let bad = || CommandError::argument("session", "is not a state of sim.model_editor".to_string());
-    let list = value["fields"].as_array().ok_or_else(bad)?;
-    let fields = list
-        .iter()
-        .map(|field| Some(SimField::new(field["name"].as_str()?, field["text"].as_str()?)))
+    let fields = read_fields(value["fields"].as_array().ok_or_else(bad)?).ok_or_else(bad)?;
+    let memory = value["memory"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| Some(Remembered { type_index: entry["type"].as_u64()? as usize, fields: read_fields(entry["fields"].as_array()?)? }))
         .collect::<Option<Vec<_>>>()
         .ok_or_else(bad)?;
     let pins = match value["pins"].as_array() {
         Some(list) => Some(list.iter().map(|pin| pin.as_str().map(str::to_string)).collect::<Option<Vec<_>>>().ok_or_else(bad)?),
         None => None,
     };
-    Ok(Session { fields, stored: value["stored"].as_bool().ok_or_else(bad)?, library: value["library"].as_bool().ok_or_else(bad)?, pins })
+    let embedded = value["embedded"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|file| {
+            let (name, data, hash) = (file["name"].as_str()?, file["data"].as_str()?, file["hash"].as_str()?);
+            Some(EmbeddedFile { name: name.to_string(), kind: EmbeddedFileType::Other, compressed_encoded_data: data.to_string(), data_hash: hash.to_string() })
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(bad)?;
+    Ok(Session { fields, stored: value["stored"].as_bool().ok_or_else(bad)?, library: value["library"].as_bool().ok_or_else(bad)?, pins, embedded, memory })
 }
 
 fn session_json(session: &Session) -> Value {
-    json!({ "fields": session.fields.iter().map(|field| json!({ "name": field.name, "text": field.text })).collect::<Vec<_>>(), "stored": session.stored, "library": session.library, "pins": session.pins })
+    json!({ "fields": fields_json(&session.fields), "memory": session.memory.iter().map(|entry| json!({ "type": entry.type_index, "fields": fields_json(&entry.fields) })).collect::<Vec<_>>(), "stored": session.stored, "library": session.library, "pins": session.pins, "embedded": session.embedded.iter().map(|file| json!({ "name": file.name, "data": file.compressed_encoded_data, "hash": file.data_hash })).collect::<Vec<_>>() })
 }
 
 fn symbol_of(design: &Design, id: crate::kiid::Kiid) -> Result<(super::design::DocId, Symbol), CommandError> {
@@ -169,7 +204,8 @@ fn with_setup<R>(design: &Design, path: &KiidPath, symbol: &Symbol, run: impl Fn
     let environment = sim_environment(&text_variables, project_dir.as_deref());
     let resolve = |text: &str, depth: i32| d.symbol_text(screen, loaded_symbol, &unescape_string(text), current, depth);
     let reference = d.symbol_ref(screen, loaded_symbol, sheet, false);
-    let setup = Setup { reference, prefix: loaded_symbol.prefix.clone(), symbol_fields: input.fields, pins, project_dir, environment, resolve: &resolve };
+    let embedded = loaded.schematic.embedded_files.clone();
+    let setup = Setup { reference, prefix: loaded_symbol.prefix.clone(), symbol_fields: input.fields, pins, project_dir, environment, embedded, resolve: &resolve };
     run(&setup)
 }
 
@@ -197,7 +233,7 @@ fn with_library_setup<R>(design: &Design, library: &str, name: &str, run: impl F
     let project_dir = Some(design.dir.clone());
     let environment = sim_environment(&design.text_vars, project_dir.as_deref());
     let resolve = |text: &str, depth: i32| lib_symbol_text(&flat, &unescape_string(text), depth);
-    run(&Setup { reference, prefix, symbol_fields: fields, pins, project_dir, environment, resolve: &resolve })
+    run(&Setup { reference, prefix, symbol_fields: fields, pins, project_dir, environment, embedded: flat.embedded_files.clone(), resolve: &resolve })
 }
 
 impl Setup<'_> {
@@ -206,7 +242,7 @@ impl Setup<'_> {
     }
 
     fn manager(&self) -> SimLibMgr {
-        SimLibMgr::new(self.project_dir.clone(), self.environment.clone())
+        SimLibMgr::new(self.project_dir.clone(), self.environment.clone()).with_embedded_files(&self.embedded)
     }
 
     fn open(&self, mgr: &mut SimLibMgr) -> Result<Session, CommandError> {
@@ -221,13 +257,29 @@ impl Setup<'_> {
         let mut fields = self.symbol_fields.clone();
         model.model.write_fields(&mut fields);
         let library = !field_text(&fields, LIBRARY_FIELD).is_empty();
-        Ok(Session { fields, stored, library, pins: None })
+        Ok(Session { fields, stored, library, pins: None, embedded: Vec::new(), memory: Vec::new() })
+    }
+
+    fn typed_value_model(&self, session: &Session, pins: &[String]) -> Option<SimModel> {
+        if !session.stored || session.library {
+            return None;
+        }
+        let model_type = read_type_from_fields(&session.fields, Some(self.resolve), 0, &mut Reporter::default());
+        let mut model = SimModel::create_with_pins(model_type, pins);
+        let index = model.find_param_index(&model.get_tuner_param()?.info.name)?;
+        model.set_param_value(index, field_text(&session.fields, SIM_VALUE_FIELD), Notation::Si);
+        model.set_is_stored_in_value(true);
+        Some(model)
     }
 
     fn model(&self, mgr: &mut SimLibMgr, session: &Session, reporter: &mut Reporter) -> (String, SimModel) {
         let pins = self.pin_numbers();
         let made = mgr.create_model_from_fields(&session.fields, Some(self.resolve), 0, &pins, reporter);
         let (name, mut model) = match made {
+            Ok(made) if matches!(made.model.kind, Kind::RawSpice) => match self.typed_value_model(session, &pins) {
+                Some(model) => (made.name, model),
+                None => (made.name, made.model),
+            },
             Ok(made) => (made.name, made.model),
             Err(error) => {
                 reporter.report(&error.0, Severity::Error);
@@ -264,7 +316,8 @@ fn drop_model_fields(fields: &mut Vec<SimField>, keep: &[&str]) {
 }
 
 fn store(session: &mut Session, model: &SimModel) {
-    drop_model_fields(&mut session.fields, &[LIBRARY_FIELD, NAME_FIELD]);
+    let keep = [LIBRARY_FIELD, NAME_FIELD, ibis::FIELDS[0], ibis::FIELDS[1], ibis::FIELDS[2]];
+    drop_model_fields(&mut session.fields, &keep);
     model.write_fields(&mut session.fields);
     session.stored = model.is_stored_in_value();
     session.pins = Some((0..model.get_pin_count()).map(|index| model.get_pin(index).symbol_pin_number.clone()).collect());
@@ -281,12 +334,58 @@ fn project_relative(setup: &Setup, path: &str) -> String {
     }
 }
 
+fn embed_file(mgr: &mut SimLibMgr, session: &mut Session, path: &str) -> Result<String, CommandError> {
+    let bytes = std::fs::read(path).map_err(|error| CommandError::argument("edit", format!("cannot read '{path}': {error}")))?;
+    let name = std::path::Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned()).ok_or_else(|| CommandError::argument("edit", format!("'{path}' names no file")))?;
+    let (compressed_encoded_data, data_hash) = compress_and_encode(&bytes);
+    session.embedded.retain(|file| file.name != name);
+    session.embedded.push(EmbeddedFile { name: name.clone(), kind: EmbeddedFileType::Other, compressed_encoded_data, data_hash });
+    mgr.add_embedded_file(&name, bytes);
+    Ok(format!("{EMBED_PREFIX}{name}"))
+}
+
 fn type_of_index(index: usize) -> Option<Type> {
     ALL_TYPES.get(index).copied()
 }
 
 fn default_type_of_device(device: DeviceType) -> Option<Type> {
     ALL_TYPES.iter().copied().find(|model_type| type_info(*model_type).device_type == device)
+}
+
+fn remember(setup: &Setup, mgr: &mut SimLibMgr, session: &mut Session) {
+    if session.library {
+        return;
+    }
+    let (_, model) = setup.model(mgr, session, &mut Reporter::default());
+    let Some(type_index) = ALL_TYPES.iter().position(|model_type| *model_type == model.get_type()) else { return };
+    if model.get_type() == Type::None || matches!(model.kind, Kind::Ibis(_) | Kind::SpiceFallback) {
+        return;
+    }
+    let mut fields = Vec::new();
+    model.write_fields(&mut fields);
+    session.memory.retain(|entry| entry.type_index != type_index);
+    session.memory.push(Remembered { type_index, fields });
+}
+
+fn switch_builtin(setup: &Setup, mgr: &mut SimLibMgr, session: &mut Session, model_type: Type) {
+    let pins = setup.pin_numbers();
+    let kept = ALL_TYPES.iter().position(|candidate| *candidate == model_type).and_then(|index| session.memory.iter().find(|entry| entry.type_index == index)).cloned();
+    drop_model_fields(&mut session.fields, &[]);
+    session.library = false;
+    let model = match kept {
+        Some(entry) => {
+            session.fields.extend(entry.fields);
+            session.pins = None;
+            session.stored = false;
+            setup.model(mgr, session, &mut Reporter::default()).1
+        }
+        None => SimModel::create_with_pins(model_type, &pins),
+    };
+    store(session, &model);
+}
+
+fn remembered_type_of_device(session: &Session, device: DeviceType) -> Option<Type> {
+    session.memory.iter().rev().filter_map(|entry| type_of_index(entry.type_index)).find(|model_type| type_info(*model_type).device_type == device)
 }
 
 fn apply_edit(setup: &Setup, mgr: &mut SimLibMgr, session: &mut Session, edit: &Value, notes: &mut Vec<String>) -> Result<(), CommandError> {
@@ -296,36 +395,32 @@ fn apply_edit(setup: &Setup, mgr: &mut SimLibMgr, session: &mut Session, edit: &
     match edit["op"].as_str().unwrap_or_default() {
         "set_source" => match edit["source"].as_str() {
             Some("library") => {
+                remember(setup, mgr, session);
                 drop_model_fields(&mut session.fields, &[LIBRARY_FIELD]);
                 session.stored = false;
                 session.pins = None;
                 session.library = true;
             }
             Some("builtin") => {
+                remember(setup, mgr, session);
                 session.library = false;
                 let (_, previous) = setup.model(mgr, session, &mut ignore);
-                drop_model_fields(&mut session.fields, &[]);
                 let model_type = if matches!(previous.kind, Kind::Ibis(_) | Kind::SpiceFallback) { Type::None } else { previous.get_type() };
-                let model = SimModel::create_with_pins(model_type, &pins);
-                store(session, &model);
+                switch_builtin(setup, mgr, session, model_type);
             }
             _ => return Err(CommandError::argument("edit", "set_source takes the source library or builtin".to_string())),
         },
         "choose_device" => {
             let device = ALL_DEVICE_TYPES.iter().copied().find(|device| device_info(*device).field_value == text("device")).ok_or_else(|| CommandError::argument("edit", format!("unknown device '{}'", text("device"))))?;
-            let model_type = default_type_of_device(device).unwrap_or(Type::None);
-            drop_model_fields(&mut session.fields, &[]);
-            session.library = false;
-            let model = SimModel::create_with_pins(model_type, &pins);
-            store(session, &model);
+            remember(setup, mgr, session);
+            let model_type = remembered_type_of_device(session, device).or_else(|| default_type_of_device(device)).unwrap_or(Type::None);
+            switch_builtin(setup, mgr, session, model_type);
         }
         "choose_type" => {
             let index = edit["type"].as_u64().ok_or_else(|| CommandError::argument("edit", "choose_type takes the index of a type".to_string()))?;
             let model_type = type_of_index(index as usize).ok_or_else(|| CommandError::argument("edit", format!("no type {index}")))?;
-            drop_model_fields(&mut session.fields, &[]);
-            session.library = false;
-            let model = SimModel::create_with_pins(model_type, &pins);
-            store(session, &model);
+            remember(setup, mgr, session);
+            switch_builtin(setup, mgr, session, model_type);
         }
         "set_param" => {
             let (_, mut model) = setup.model(mgr, session, &mut ignore);
@@ -333,6 +428,22 @@ fn apply_edit(setup: &Setup, mgr: &mut SimLibMgr, session: &mut Session, edit: &
                 Ok(()) => store(session, &model),
                 Err(error) => notes.push(error.0),
             }
+        }
+        "evaluate_params" => {
+            let (_, mut model) = setup.model(mgr, session, &mut ignore);
+            let mut evaluator = NumericEvaluator::new(EdaUnits::Unscaled);
+            for index in 0..model.get_param_count() {
+                let param = model.get_param(index);
+                let typed = param.value.clone();
+                if !matches!(param.info.value_type, ValueType::Int | ValueType::Float) || typed.is_empty() || !evaluator.process(&typed) {
+                    continue;
+                }
+                let value = to_double(evaluator.result(), f64::NAN);
+                if !value.is_nan() && !equal(value, &typed) {
+                    model.set_param_value(index, &normalize(value), Notation::Si);
+                }
+            }
+            store(session, &model);
         }
         "set_pin" => {
             let (_, mut model) = setup.model(mgr, session, &mut ignore);
@@ -357,7 +468,7 @@ fn apply_edit(setup: &Setup, mgr: &mut SimLibMgr, session: &mut Session, edit: &
             }
         }
         "set_library" => {
-            let path = project_relative(setup, &text("path"));
+            let path = if edit["embed"].as_bool().unwrap_or(false) { embed_file(mgr, session, &text("path"))? } else { project_relative(setup, &text("path")) };
             let kept_name = field_text(&session.fields, NAME_FIELD).to_string();
             drop_model_fields(&mut session.fields, &[]);
             session.stored = false;
@@ -389,6 +500,7 @@ fn apply_edit(setup: &Setup, mgr: &mut SimLibMgr, session: &mut Session, edit: &
                 Err(error) => notes.push(error.0),
             }
         }
+        "set_ibis_pin" | "set_ibis_model" | "set_ibis_diff" | "choose_waveform" => ibis::apply_edit(setup, mgr, session, edit)?,
         other => return Err(CommandError::argument("edit", format!("unknown op '{other}'"))),
     }
     Ok(())
@@ -486,7 +598,7 @@ fn view(setup: &Setup, mgr: &mut SimLibMgr, session: &Session, notes: Vec<String
         .enumerate()
         .filter(|(_, candidate)| {
             let info = type_info(**candidate);
-            info.device_type == device && !matches!(**candidate, Type::KibisDevice | Type::KibisDriverDc | Type::KibisDriverRect | Type::KibisDriverPrbs)
+            info.device_type == device && !ibis::is_waveform(**candidate)
         })
         .map(|(index, candidate)| json!({ "index": index, "description": type_info(*candidate).description, "selected": *candidate == model_type }))
         .collect();
@@ -529,7 +641,7 @@ fn view(setup: &Setup, mgr: &mut SimLibMgr, session: &Session, notes: Vec<String
         "store_label": primary.1,
         "store_enabled": primary.0,
         "library": { "path": library_path, "resolved": resolved, "models": library_names, "model": selected_name },
-        "ibis": matches!(model.kind, Kind::Ibis(_)),
+        "ibis": ibis::view(mgr, session, &model),
         "raw_spice": matches!(model.kind, Kind::RawSpice),
         "message": messages.join("\n"),
     })
@@ -548,6 +660,11 @@ fn model_editor_reply(setup: &Setup, args: &Args) -> Result<Value, CommandError>
         Some(value) => read_session(value)?,
         None => setup.open(&mut mgr)?,
     };
+    for file in &session.embedded {
+        if let Some((data, _)) = decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true) {
+            mgr.add_embedded_file(&file.name, data);
+        }
+    }
     let mut notes = Vec::new();
     if let Some(edit) = args.opt_json("edit").filter(|value| !value.is_null()) {
         apply_edit(setup, &mut mgr, &mut session, edit, &mut notes)?;
@@ -599,8 +716,16 @@ fn set_library_model(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
             }
         }
     }
+    for file in used_embedded_files(&session) {
+        symbol.embedded_files.0.insert(file.name.clone(), file);
+    }
     commit.set_library_symbol(doc, name, Some(symbol));
     Ok(())
+}
+
+fn used_embedded_files(session: &Session) -> Vec<EmbeddedFile> {
+    let library = field_text(&session.fields, LIBRARY_FIELD);
+    session.embedded.iter().filter(|file| library == format!("{EMBED_PREFIX}{}", file.name)).cloned().collect()
 }
 
 fn set_model(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -629,5 +754,13 @@ fn set_model(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         set_text(&mut fields, SIM_VALUE_FIELD, &value.text);
     }
     super::sim_tuner::write_fields(&mut symbol, fields, text_size);
+    let used = used_embedded_files(&session);
+    if !used.is_empty() {
+        commit.edit_schematic_embedded_files(|files| {
+            for file in used {
+                files.0.insert(file.name.clone(), file);
+            }
+        });
+    }
     commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))
 }

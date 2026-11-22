@@ -1,0 +1,221 @@
+use std::path::{Path, PathBuf};
+
+use rune::TextEdit;
+
+use super::keymap::{Action, Scope};
+use super::palette::form;
+use super::plot_board_tests::board_copy;
+use super::State;
+
+fn row_of(s: &State, action: Action) -> (&'static str, Scope) {
+    let binding = s.keymap.binding(action);
+    (binding.id, binding.scope)
+}
+
+fn point_at(s: &mut State, file: &Path) {
+    s.palette.form.as_mut().expect("the dialog is open").export.as_mut().expect("it is an export dialog").path = TextEdit::new(file.to_string_lossy().as_ref());
+    form::check(s);
+}
+
+fn write(s: &mut State, file: &Path) {
+    point_at(s, file);
+    form::apply(s);
+}
+
+fn names(directory: &Path) -> Vec<String> {
+    std::fs::read_dir(directory).map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
+}
+
+fn out(directory: &Path, name: &str) -> PathBuf {
+    directory.join("out").join(name)
+}
+
+#[test]
+fn pcbnew_editorcontrol_generategerbers_opens_the_plot_dialog_on_the_gerber_format_and_writes_the_layers() {
+    let Some((directory, mut s)) = board_copy("act-gerbers") else { return };
+    assert_eq!(row_of(&s, Action::GenerateGerbers), ("pcbnew.EditorControl.generateGerbers", Scope::Board));
+    s.run(Action::GenerateGerbers);
+    let form = s.palette.form.as_ref().expect("the plot dialog opens");
+    assert_eq!(form.values().get("format").and_then(|value| value.as_str()), Some("gerber"));
+    let folder = directory.join("out");
+    point_at(&mut s, &folder);
+    form::apply(&mut s);
+    let written = names(&folder);
+    assert!(written.iter().any(|name| name.ends_with("-job.gbrjob")) && written.iter().any(|name| name.ends_with(".gbr") || name.ends_with(".gtl")), "{written:?}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn pcbnew_editorcontrol_generatedrillfiles_and_generateposfile_open_their_dialogs_and_write_the_files() {
+    let Some((directory, mut s)) = board_copy("act-drill") else { return };
+    assert_eq!(row_of(&s, Action::GenerateDrill), ("pcbnew.EditorControl.generateDrillFiles", Scope::Board));
+    assert_eq!(row_of(&s, Action::GeneratePosition), ("pcbnew.EditorControl.generatePosFile", Scope::Board));
+    let folder = directory.join("out");
+    s.run(Action::GenerateDrill);
+    point_at(&mut s, &folder);
+    form::apply(&mut s);
+    assert!(names(&folder).iter().any(|name| name.ends_with(".drl")), "{:?}", names(&folder));
+    s.run(Action::GeneratePosition);
+    point_at(&mut s, &folder);
+    form::apply(&mut s);
+    assert!(names(&folder).iter().any(|name| name.ends_with(".pos")), "{:?}", names(&folder));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn pcbnew_editorcontrol_generateipc2581file_and_generateodbppfile_write_one_file_each() {
+    let Some((directory, mut s)) = board_copy("act-ipc") else { return };
+    assert_eq!(row_of(&s, Action::ExportIpc2581), ("pcbnew.EditorControl.generateIPC2581File", Scope::Board));
+    assert_eq!(row_of(&s, Action::ExportOdb), ("pcbnew.EditorControl.generateODBPPFile", Scope::Board));
+    let ipc = out(&directory, "board.xml");
+    s.run(Action::ExportIpc2581);
+    write(&mut s, &ipc);
+    assert!(std::fs::read_to_string(&ipc).is_ok_and(|text| text.contains("IPC-2581")), "the IPC-2581 file is written");
+    let odb = out(&directory, "board-odb.zip");
+    s.run(Action::ExportOdb);
+    write(&mut s, &odb);
+    assert!(std::fs::metadata(&odb).is_ok_and(|meta| meta.len() > 0), "the ODB++ archive is written");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn pcbnew_editorcontrol_generated356file_writes_the_netlist_and_the_option_drops_the_unconnected_pads() {
+    let Some((directory, mut s)) = board_copy("act-d356") else { return };
+    assert_eq!(row_of(&s, Action::GenerateD356), ("pcbnew.EditorControl.generateD356File", Scope::Board));
+    let all = out(&directory, "all.d356");
+    s.run(Action::GenerateD356);
+    write(&mut s, &all);
+    let text = std::fs::read_to_string(&all).expect("the netlist file is written");
+    assert!(text.lines().any(|line| line.starts_with("317") || line.starts_with("327")), "the file holds test point records: {}", &text[..text.len().min(200)]);
+    let connected = out(&directory, "connected.d356");
+    s.run(Action::GenerateD356);
+    s.palette.form.as_mut().unwrap().toggle("do_not_export_unconnected_pads", true);
+    write(&mut s, &connected);
+    let kept = std::fs::read_to_string(&connected).expect("the second file is written");
+    assert!(kept.lines().count() <= text.lines().count() && !kept.contains("N/C"), "no unconnected pad stays");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn pcbnew_editorcontrol_exportgencad_writes_a_gencad_file_with_the_chosen_options() {
+    let Some((directory, mut s)) = board_copy("act-gencad") else { return };
+    assert_eq!(row_of(&s, Action::ExportGencad), ("pcbnew.EditorControl.exportGenCAD", Scope::Board));
+    let plain = out(&directory, "plain.cad");
+    s.run(Action::ExportGencad);
+    write(&mut s, &plain);
+    let text = std::fs::read_to_string(&plain).expect("the GenCAD file is written");
+    assert!(text.starts_with("$HEADER"), "{}", &text[..text.len().min(60)]);
+    let shapes = out(&directory, "shapes.cad");
+    s.run(Action::ExportGencad);
+    s.palette.form.as_mut().unwrap().toggle("use_individual_shapes", true);
+    write(&mut s, &shapes);
+    let individual = std::fs::read_to_string(&shapes).expect("the second file is written");
+    assert!(individual.len() > text.len(), "a shape for each footprint instance makes the file longer");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn pcbnew_editorcontrol_generatereportfile_writes_the_footprint_report_in_the_chosen_folder() {
+    let Some((directory, mut s)) = board_copy("act-report") else { return };
+    assert_eq!(row_of(&s, Action::GenerateReport), ("pcbnew.EditorControl.generateReportFile", Scope::Board));
+    s.run(Action::GenerateReport);
+    let folder = directory.join("out");
+    point_at(&mut s, &folder);
+    form::apply(&mut s);
+    let report = std::fs::read_to_string(folder.join("pic_programmer.rpt")).expect("the report is written next to the name of the board");
+    assert!(report.starts_with("## Footprint report - date") && report.contains("$BeginDESCRIPTION") && report.contains("$EndDESCRIPTION"), "{}", &report[..report.len().min(120)]);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn pcbnew_editorcontrol_exportfootprintassociations_writes_the_cmp_file() {
+    let Some((directory, mut s)) = board_copy("act-cmp") else { return };
+    assert_eq!(row_of(&s, Action::ExportCmp), ("pcbnew.EditorControl.exportFootprintAssociations", Scope::Board));
+    let cmp = out(&directory, "board.cmp");
+    s.run(Action::ExportCmp);
+    write(&mut s, &cmp);
+    let text = std::fs::read_to_string(&cmp).expect("the association file is written");
+    assert!(text.starts_with("Cmp-Mod V01 Created by PcbNew") && text.contains("BeginCmp") && text.trim_end().ends_with("EndListe"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn pcbnew_editorcontrol_generatebom_writes_one_line_for_each_value_and_footprint() {
+    let Some((directory, mut s)) = board_copy("act-pcbbom") else { return };
+    assert_eq!(row_of(&s, Action::GeneratePcbBom), ("pcbnew.EditorControl.generateBOM", Scope::Board));
+    let bom = out(&directory, "board.csv");
+    s.run(Action::GeneratePcbBom);
+    write(&mut s, &bom);
+    let text = std::fs::read_to_string(&bom).expect("the bill of materials is written");
+    assert!(text.starts_with("\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";"));
+    assert!(text.lines().count() > 2, "the footprints of the board are listed");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn pcbnew_inspectiontool_showboardstatistics_opens_the_report_and_writes_it_to_the_file() {
+    let Some((directory, mut s)) = board_copy("act-stats") else { return };
+    assert_eq!(row_of(&s, Action::BoardStatistics), ("pcbnew.InspectionTool.ShowBoardStatistics", Scope::Board));
+    s.run(Action::BoardStatistics);
+    let panel = s.board_statistics.as_ref().expect("the statistics panel opens");
+    assert!(panel.report.starts_with("PCB statistics report") && panel.report.contains("- Width:"), "{}", &panel.report[..panel.report.len().min(200)]);
+    let file = out(&directory, "stats.txt");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    s.board_statistics.as_mut().unwrap().output = TextEdit::new(file.to_string_lossy().as_ref());
+    s.board_statistics_write();
+    assert!(std::fs::read_to_string(&file).is_ok_and(|text| !text.is_empty()), "the report is written");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn common_control_plot_opens_the_plot_dialog_of_the_board_and_of_the_schematic() {
+    let Some((directory, mut s)) = board_copy("act-plot") else { return };
+    assert_eq!(row_of(&s, Action::Plot), ("common.Control.plot", Scope::Everywhere));
+    s.run(Action::Plot);
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.values().get("format").is_some() && form.values().get("layers").is_some()), "the board plot dialog has a format and layers");
+    s.palette.form = None;
+    s.set_view(super::View::Schematic);
+    s.run(Action::Plot);
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.export.is_some()), "the schematic plot dialog opens");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn eeschema_editorcontrol_generatebom_writes_the_bill_of_materials_of_the_schematic() {
+    let Some((directory, mut s)) = board_copy("act-schbom") else { return };
+    assert_eq!(row_of(&s, Action::GenerateBom), ("eeschema.EditorControl.generateBOM", Scope::Schematic));
+    s.set_view(super::View::Schematic);
+    s.run(Action::GenerateBom);
+    assert!(s.palette.form.is_some(), "the BOM form opens in the schematic editor");
+    let file = out(&directory, "bom.csv");
+    write(&mut s, &file);
+    let text = std::fs::read_to_string(&file).expect("the BOM is written");
+    assert!(text.lines().count() > 2 && text.contains("Reference"), "{}", &text[..text.len().min(120)]);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn eeschema_editorcontrol_generatebomlegacy_opens_the_generator_dialog() {
+    let Some((directory, mut s)) = board_copy("act-legacybom") else { return };
+    assert_eq!(row_of(&s, Action::GenerateBomLegacy), ("eeschema.EditorControl.generateBOMLegacy", Scope::Schematic));
+    s.set_view(super::View::Schematic);
+    s.run(Action::GenerateBomLegacy);
+    assert!(s.bom_dialog.is_some(), "the legacy generator dialog opens");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn pcbnew_editorcontrol_rescueautosave_stays_an_inert_entry_of_the_file_menu_as_in_kicad() {
+    let mut s = State::blank();
+    s.set_view(super::View::Board);
+    let hits: Vec<_> = super::palette::menubar::groups(&s, "Rescue").into_iter().flat_map(|group| group.hits).collect();
+    assert!(hits.iter().any(|hit| matches!(hit.target, super::palette::Target::Menu("pcbnew.EditorControl.rescueAutosave"))), "the File menu lists Rescue and no command runs it: {hits:?}");
+    assert!(s.keymap.binds.iter().all(|bind| bind.id != "pcbnew.EditorControl.rescueAutosave"));
+}
+
+#[test]
+fn eeschema_editorcontrol_generatebomexternal_has_no_entry_because_kicad_binds_it_to_nothing() {
+    assert!(kelvin_engine::action::find_action("eeschema.EditorControl.generateBOMExternal").is_some());
+    let s = State::blank();
+    assert!(s.keymap.binds.iter().all(|bind| bind.id != "eeschema.EditorControl.generateBOMExternal"));
+}

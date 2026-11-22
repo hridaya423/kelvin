@@ -296,6 +296,26 @@ fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_s
 }
 
 #[test]
+fn the_schematic_find_bar_searches_with_a_regular_expression_and_keeps_the_mode_in_the_settings() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::Find);
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("BAT[0-9]+");
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), "not found", "without the regular expression mode the text is plain");
+    {
+        let options = &mut s.find_bar.as_mut().unwrap().options;
+        options.regex = true;
+    }
+    super::find_bar::search(&mut s, true);
+    let total = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT[0-9]+", "mode": "regex" })).unwrap()["matches"].as_array().unwrap().len();
+    assert!(total > 0 && find_words(&s) == format!("1 of {total}"), "{} of {total}", find_words(&s));
+    assert_eq!(s.ui.eeschema.base.params.find_replace_match_mode, 3, "the mode is kept as KiCad's REGEX in the settings");
+    super::find_bar::close(&mut s);
+    s.run(Action::Find);
+    assert!(s.find_bar.as_ref().unwrap().options.regex, "the bar comes back in the mode it had");
+}
+
+#[test]
 fn find_and_replace_opens_the_bar_with_the_replace_row_and_no_dialog() {
     let Some(mut s) = schematic() else { return };
     s.run(Action::FindAndReplace);
@@ -645,6 +665,34 @@ fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_f
 }
 
 #[test]
+fn the_vrml_export_form_opens_with_the_values_of_kicads_dialog_and_writes_a_wrl_file_that_follows_the_units() {
+    use super::keymap::Action;
+    let Some(mut s) = board() else { return };
+    s.export_board(Action::ExportVrml);
+    let form = s.palette.form.as_ref().expect("the export opens its form");
+    let path = form.export.as_ref().expect("the form is an export form").path.text.clone();
+    assert!(path.ends_with(".wrl"), "the file goes beside the board with the extension of VRML: {path}");
+    assert!(matches!(form.outcome, Outcome::Ready(_)), "the first values of KiCad's dialog are ready to write: {}", footer(&s));
+    let directory = std::env::temp_dir().join(format!("kelvin-export-vrml-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut written = Vec::new();
+    for (units, name) in [("m", "meter.wrl"), ("mm", "millimeter.wrl")] {
+        s.export_board(Action::ExportVrml);
+        let form = s.palette.form.as_mut().unwrap();
+        form.choose("units", units);
+        form.export.as_mut().unwrap().path = rune::TextEdit::new(directory.join(name).to_string_lossy().as_ref());
+        form::check(&mut s);
+        form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "a written export closes the form: {}", footer(&s));
+        written.push(std::fs::read_to_string(directory.join(name)).expect("the file is written"));
+    }
+    assert!(written.iter().all(|text| text.starts_with("#VRML V2.0 utf8")), "a VRML 2 file");
+    assert_ne!(written[0], written[1], "the units change the numbers of the file");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_3d_export_form_follows_the_format_in_the_file_name_writes_the_file_and_keeps_its_log() {
     let Some(mut s) = board() else { return };
     s.export_3d_model();
@@ -723,7 +771,7 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-fn project_copy(tag: &str) -> Option<(PathBuf, State)> {
+pub(super) fn project_copy(tag: &str) -> Option<(PathBuf, State)> {
     let source = Path::new(PIC).parent()?;
     if !source.is_dir() {
         return None;

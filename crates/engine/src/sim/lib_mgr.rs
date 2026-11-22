@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::import::common::embedded_files::decompress_and_decode;
 use crate::project::env_vars::{Environment, versioned_env_var_name};
+use crate::sch::embedded::EmbeddedFiles;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::std_sort;
 
@@ -33,7 +35,10 @@ pub struct SimLibMgr {
     project_dir: Option<PathBuf>,
     environment: Environment,
     pub libraries: BTreeMap<String, SimLibrary>,
+    embedded: Vec<(String, Vec<u8>)>,
 }
+
+pub const EMBED_PREFIX: &str = "kicad-embed://";
 
 pub fn sim_environment(text_variables: &BTreeMap<String, String>, project_dir: Option<&Path>) -> Environment {
     let mut environment = Environment::from_process();
@@ -52,7 +57,34 @@ fn full_path(path: &Path) -> String {
 
 impl SimLibMgr {
     pub fn new(project_dir: Option<PathBuf>, environment: Environment) -> SimLibMgr {
-        SimLibMgr { project_dir, environment, libraries: BTreeMap::new() }
+        SimLibMgr { project_dir, environment, libraries: BTreeMap::new(), embedded: Vec::new() }
+    }
+
+    pub fn with_embedded_files(mut self, files: &EmbeddedFiles) -> SimLibMgr {
+        self.embedded = files
+            .0
+            .iter()
+            .filter_map(|(name, file)| decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true).map(|(data, _)| (name.clone(), data)))
+            .collect();
+        self
+    }
+
+    pub fn add_embedded_file(&mut self, name: &str, data: Vec<u8>) {
+        self.embedded.retain(|(existing, _)| existing != name);
+        self.embedded.push((name.to_string(), data));
+    }
+
+    fn embedded_library_path(&self, link: &str) -> Option<String> {
+        let name = link.strip_prefix(EMBED_PREFIX)?;
+        let (_, data) = self.embedded.iter().find(|(file, _)| file == name)?;
+        let directory = std::env::temp_dir().join("kelvin-embed");
+        std::fs::create_dir_all(&directory).ok()?;
+        let digest = data.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3));
+        let file = directory.join(format!("{digest:016x}_{name}"));
+        if !file.is_file() {
+            std::fs::write(&file, data).ok()?;
+        }
+        Some(full_path(&file))
     }
 
     pub fn expand(&self, path: &str) -> String {
@@ -125,6 +157,9 @@ impl SimLibMgr {
     }
 
     pub fn resolve_library_path(&self, library_path: &str, reporter: &mut Reporter) -> String {
+        if let Some(path) = self.embedded_library_path(library_path) {
+            return path;
+        }
         let resolved = self.resolve_path(library_path);
         if !resolved.is_empty() && Path::new(&resolved).is_absolute() {
             return resolved;

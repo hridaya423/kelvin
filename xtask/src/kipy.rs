@@ -74,7 +74,7 @@ impl Drop for Server {
     }
 }
 
-fn work_root() -> PathBuf {
+pub(crate) fn work_root() -> PathBuf {
     PathBuf::from(env::var("TMP").unwrap_or_else(|_| env::temp_dir().to_string_lossy().into_owned()))
 }
 
@@ -117,7 +117,7 @@ fn pinned_packages() -> Vec<&'static str> {
     REQUIREMENTS.lines().filter_map(|line| line.split_whitespace().next()).collect()
 }
 
-fn kipy_python(work: &Path) -> Result<PathBuf, String> {
+pub(crate) fn kipy_python(work: &Path) -> Result<PathBuf, String> {
     let venv = env::var_os("KELVIN_KIPY_VENV").map_or_else(|| work_root().join("kipy-venv"), PathBuf::from);
     let interpreter = interpreter_of(&venv);
     let log = work.join("python.log");

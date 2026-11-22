@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/tools/pcb_group_tool.cpp (Group, canGroupItem), common/tool/group_tool.cpp (Ungroup),
+// Port of KiCad 10.0.8 pcbnew/tools/pcb_group_tool.cpp (Group, canGroupItem), common/tool/group_tool.cpp (Ungroup, AddToGroup, RemoveFromGroup),
 // pcbnew/board_item.cpp (IsGroupableType) and common/dialogs/dialog_group_properties.cpp (TransferDataFromWindow, DoAddMember).
 
 use crate::kiid::Kiid;
@@ -36,7 +36,7 @@ pub(super) const UNGROUP: CommandDef = CommandDef {
     run: ungroup,
 };
 
-fn top_level(commit: &Commit, id: Kiid) -> Result<Option<BoardItem>, CommandError> {
+pub(super) fn top_level(commit: &Commit, id: Kiid) -> Result<Option<BoardItem>, CommandError> {
     let design = commit.design();
     if let Some(slot) = design.locate(DocId::Board, id) {
         return match design.get(DocId::Board, slot) {
@@ -50,14 +50,19 @@ fn top_level(commit: &Commit, id: Kiid) -> Result<Option<BoardItem>, CommandErro
     Err(CommandError::UnknownItem(id))
 }
 
+fn groupable(commit: &Commit, id: Kiid) -> Result<bool, CommandError> {
+    Ok(match top_level(commit, id)? {
+        Some(BoardItem::Drawing(Drawing::Target(_))) | None => false,
+        Some(BoardItem::Zone(zone)) => zone.teardrop_type == TeardropType::None || commit.design().pcb().legacy_teardrops,
+        Some(_) => true,
+    })
+}
+
 fn group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut members = Vec::new();
     for &id in args.ids("ids") {
-        match top_level(commit, id)? {
-            Some(BoardItem::Drawing(Drawing::Target(_))) | None => {}
-            Some(BoardItem::Zone(zone)) if zone.teardrop_type != TeardropType::None && !commit.design().pcb().legacy_teardrops => {}
-            Some(_) if !members.contains(&id) => members.push(id),
-            Some(_) => {}
+        if groupable(commit, id)? && !members.contains(&id) {
+            members.push(id);
         }
     }
     if members.len() < 2 {
@@ -84,6 +89,96 @@ fn ungroup(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for &id in args.ids("ids") {
         if matches!(top_level(commit, id)?, Some(BoardItem::Group(_) | BoardItem::Generator(_))) {
             commit.remove(DocId::Board, id)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) const ADD_TO_GROUP: CommandDef = CommandDef {
+    name: "board_item.add_to_group",
+    title: "Add items to a group",
+    description: "Adds the items to the one group among the ids, as KiCad's Add Items to a group does: an item that is in another \
+                  group leaves it, and items that cannot be grouped (targets, teardrop zones, footprint children) are left out. \
+                  Refused when the ids hold no group or more than one, or no item that can be added.",
+    args: &[ArgDef::new("ids", ArgKind::Ids, "One group and the board items to add to it.").required()],
+    kicad_actions: &["common.Interactive.addToGroup"],
+    run: add_to_group,
+};
+
+pub(super) const REMOVE_FROM_GROUP: CommandDef = CommandDef {
+    name: "board_item.remove_from_group",
+    title: "Remove items from their groups",
+    description: "Takes each item out of the group that holds it, as KiCad's Remove Items does. A group that is left with fewer \
+                  than two members is removed, and its last member stays on the board outside any group. Items that are in no \
+                  group are left alone.",
+    args: &[ArgDef::new("ids", ArgKind::Ids, "The board items to take out of their groups.").required()],
+    kicad_actions: &["common.Interactive.removeFromGroup"],
+    run: remove_from_group,
+};
+
+fn add_to_group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let mut group: Option<Kiid> = None;
+    let mut to_add = Vec::new();
+    for &id in args.ids("ids") {
+        if matches!(top_level(commit, id)?, Some(BoardItem::Group(_))) {
+            if group.is_some() {
+                return Err(CommandError::argument("ids", "Select only one group to add the items to.".to_string()));
+            }
+            group = Some(id);
+        } else if groupable(commit, id)? && !to_add.contains(&id) {
+            to_add.push(id);
+        }
+    }
+    let Some(group) = group else { return Err(CommandError::argument("ids", "Select one group and the items to add to it.".to_string())) };
+    if to_add.is_empty() {
+        return Err(CommandError::argument("ids", "No selected item can be added to a group.".to_string()));
+    }
+    for id in to_add {
+        match commit.design().parent_group(DocId::Board, id) {
+            Some(existing) if existing == group => {}
+            existing => {
+                if let Some(existing) = existing {
+                    commit.modify(DocId::Board, existing, |item| {
+                        if let Some(old) = item.members_mut() {
+                            old.retain(|member| *member != id);
+                        }
+                    })?;
+                }
+                commit.modify(DocId::Board, group, |item| {
+                    if let Some(members) = item.members_mut() {
+                        members.push(id);
+                    }
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn member_count(design: &super::design::Design, group: Kiid) -> usize {
+    let board = design.pcb();
+    let groups = board.groups.iter().map(|group| (group.uuid, group.members.len()));
+    groups.chain(board.generators.iter().map(|generator| (generator.uuid, generator.members.len()))).find(|(uuid, _)| *uuid == group).map_or(0, |(_, count)| count)
+}
+
+fn remove_from_group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let mut affected = Vec::new();
+    for &id in args.ids("ids") {
+        top_level(commit, id)?;
+        if let Some(group) = commit.design().parent_group(DocId::Board, id) {
+            commit.modify(DocId::Board, group, |item| {
+                if let Some(members) = item.members_mut() {
+                    members.retain(|member| *member != id);
+                }
+            })?;
+            if !affected.contains(&group) {
+                affected.push(group);
+            }
+        }
+    }
+    for group in affected {
+        if member_count(commit.design(), group) < 2 {
+            commit.remove(DocId::Board, group)?;
         }
     }
     Ok(())

@@ -248,9 +248,14 @@ pub fn select_point(s: &mut State, point: [f32; 2], mods: Modifiers) {
 }
 
 pub fn select_point_where(s: &mut State, point: [f32; 2], mods: Modifiers, keep: impl Fn(&State, &Candidate) -> bool) {
+    select_point_trimmed(s, point, mods, keep, |_, _, _| {});
+}
+
+pub fn select_point_trimmed(s: &mut State, point: [f32; 2], mods: Modifiers, keep: impl Fn(&State, &Candidate) -> bool, trim: impl Fn(&State, V2, &mut Vec<Candidate>)) {
     let at = world(s, point);
     let mut picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), mods);
     picked.kept.retain(|c| keep(s, c));
+    trim(s, at, &mut picked.kept);
     if picked.kept.is_empty() && !picked.rejected.is_empty() {
         let (canvas, now) = (editor(s).canvas(), s.ui.now);
         s.tools.select.filter.flash(canvas, picked.rejected, now);

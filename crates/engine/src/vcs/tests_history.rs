@@ -95,6 +95,28 @@ fn a_fresh_lock_blocks_a_snapshot() {
 }
 
 #[test]
+fn closing_a_project_snapshots_what_is_newer_than_the_last_save_tags_it_and_leaves_a_tagged_head_alone() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let history = LocalHistory::new(&dir);
+    history.close_project(0);
+    assert!(!history.history_exists(), "a project with no history gets none from a close");
+    assert!(snapshot_of(&dir, "Autosave"));
+    let before = history.head_hash();
+    assert!(history.head_newer_than_last_save());
+    write(&dir, "board.kicad_sch", "(kicad_sch edited after the autosave)
+");
+    history.close_project(0);
+    assert_ne!(history.head_hash(), before, "the Close snapshot commits what changed since the autosave");
+    assert!(history_git(&dir, &["log", "-1", "--format=%s"]).starts_with("Close"));
+    assert_eq!(history_git(&dir, &["rev-parse", "Last_Save_project"]).trim(), history.head_hash());
+    assert!(!history.head_newer_than_last_save());
+    let tagged = history.head_hash();
+    history.close_project(0);
+    assert_eq!(history.head_hash(), tagged, "a second close changes nothing");
+}
+
+#[test]
 fn saves_are_tagged_and_a_duplicate_of_the_last_save_takes_its_tree() {
     let temp = Temp::new();
     let dir = project(&temp);

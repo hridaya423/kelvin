@@ -1,11 +1,11 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_remote_symbol_config.cpp (the provider list, Add / Update, Remove, Refresh Metadata, Sign Out, destination, prefix, library table choice, Reset to Defaults, OK) and the sign-in and Sign Out of eeschema/widgets/panel_remote_symbol.cpp.
-// Forced by Rune: the toggle `eeschema.RemoteSymbols.showPanel` opens this form until the web view of the provider page exists (ledger row `Remote symbol panel`).
+// Forced by Rune: the Configure button of the panel in `remote_panel` opens this form.
 
 mod view;
 
 pub mod scenes;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -71,7 +71,7 @@ pub fn settings_of(values: &EeschemaSettings) -> RemoteProviderSettings {
     }
 }
 
-fn store(values: &mut EeschemaSettings, settings: &RemoteProviderSettings) {
+pub(crate) fn store(values: &mut EeschemaSettings, settings: &RemoteProviderSettings) {
     values.remote_symbols_providers = settings.providers.iter().map(|entry| entry.to_json()).collect();
     values.remote_symbols_last_used_provider_id = settings.last_used_provider_id.clone();
     values.remote_symbols_destination_dir = settings.destination_dir.clone();
@@ -83,7 +83,7 @@ fn panel(s: &mut State) -> &mut RemoteSymbols {
     s.remote_symbols.as_mut().expect("the remote symbol settings are open")
 }
 
-fn host_of(url: &str) -> String {
+pub(crate) fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     rest.split(['/', '?', '#']).next().unwrap_or(rest).to_owned()
 }
@@ -112,11 +112,11 @@ pub fn status_of(entry: &RemoteProviderEntry) -> String {
     }
 }
 
-fn open_in_browser(url: &str) -> bool {
+pub(crate) fn open_in_browser(url: &str) -> bool {
     !rune::is_headless() && open_in_system(url.as_ref())
 }
 
-fn work(run: impl FnOnce() + Send + 'static) {
+pub(crate) fn work(run: impl FnOnce() + Send + 'static) {
     if session_only() {
         run();
     } else {
@@ -158,14 +158,6 @@ impl RemoteSymbols {
 }
 
 impl State {
-    pub fn toggle_remote_symbols(&mut self) {
-        if self.remote_symbols.is_some() {
-            self.close_remote_symbols();
-        } else {
-            self.open_remote_symbols();
-        }
-    }
-
     pub fn open_remote_symbols(&mut self) {
         let tokens = if session_only() { SecureTokenStore::new(Box::new(MemorySecretBackend::default())) } else { SecureTokenStore::platform() };
         self.open_remote_symbols_with(tokens);
@@ -381,6 +373,7 @@ impl State {
         store(&mut self.ui.eeschema, &settings);
         save_app_settings(new_eeschema_settings, &self.ui.eeschema);
         self.remote_symbols = None;
+        self.remote_panel_providers_changed();
     }
 
     pub fn remote_symbols_drain(&mut self) -> bool {

@@ -2,6 +2,8 @@
 mod drawing_sheet_editor;
 mod export;
 mod board_files;
+mod board_outputs;
+pub mod scene_dir;
 mod netlist;
 mod fab_board;
 mod export_3d;
@@ -73,6 +75,12 @@ mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;
 #[cfg(test)]
+mod drill_origin_tests;
+#[cfg(test)]
+mod unconnected_tests;
+#[cfg(test)]
+mod inline_drag_tests;
+#[cfg(test)]
 mod placed_item_tests;
 #[cfg(test)]
 mod footprint_clipboard_tests;
@@ -90,7 +98,13 @@ mod sch_edit_text_tests;
 mod layer_switch_tests;
 #[cfg(test)]
 mod layer_presets_tests;
+#[cfg(test)]
 mod net_highlight_tests;
+#[cfg(test)]
+mod layer_view_tests;
+#[cfg(test)]
+mod net_color_tests;
+#[cfg(test)]
 mod net_inspector_tests;
 #[cfg(test)]
 mod net_navigator_tests;
@@ -111,6 +125,8 @@ mod plot_tests;
 #[cfg(test)]
 mod plot_board_tests;
 #[cfg(test)]
+mod output_actions_tests;
+#[cfg(test)]
 mod netlist_tests;
 #[cfg(test)]
 mod footprint_properties_tests;
@@ -126,11 +142,14 @@ mod design_blocks;
 mod board_strip;
 mod board_display;
 mod sheet_pin;
+mod sheet_sync;
+#[cfg(test)]
+mod sheet_sync_tests;
 mod sheet_strip;
 mod sheets;
 mod stage;
 mod toasts;
-mod tools;
+pub(crate) mod tools;
 #[path = "../viewer3d/mod.rs"]
 mod viewer3d;
 
@@ -241,6 +260,7 @@ pub struct Ui {
     pub layers_open: bool,
     pub inspector_open: bool,
     pub inspector_rows: usize,
+    pub library_tree_open: bool,
     pub focus_properties: bool,
     pub checks_open: bool,
     pub hierarchy_open: bool,
@@ -309,6 +329,7 @@ pub struct State {
     pub chooser: Option<chooser::Chooser>,
     pub design_blocks: Option<Box<design_blocks::Panel>>,
     pub sheet_pin: Option<sheet_pin::Prompt>,
+    pub sheet_sync: Option<sheet_sync::Dialog>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: Box<viewer3d::Viewer3d>,
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
@@ -329,6 +350,8 @@ pub struct State {
     pub image_converter_history: Vec<String>,
     pub pcm: Option<Box<crate::pcm_dialog::Pcm>>,
     pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
+    pub remote_panel: Option<Box<crate::remote_panel::RemotePanel>>,
+    pub start_wizard: Option<Box<crate::start_wizard::StartWizard>>,
     pub check_job: Option<Box<crate::check_job::CheckJob>>,
     pub render_job: Option<Box<crate::render_job::RenderJob>>,
     pub job_settings: Option<Box<crate::job_settings::JobSettings>>,
@@ -377,6 +400,7 @@ pub fn init() -> State {
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
+    s.check_start_wizard();
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     *s.ui.footprint_editor = crate::dialogs::app_settings(new_footprint_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
@@ -435,6 +459,7 @@ impl State {
                 layers_open: true,
                 inspector_open: true,
                 inspector_rows: usize::MAX,
+                library_tree_open: true,
                 focus_properties: false,
                 checks_open: true,
                 hierarchy_open: true,
@@ -498,6 +523,7 @@ impl State {
             chooser: None,
             design_blocks: None,
             sheet_pin: None,
+            sheet_sync: None,
             ds: None,
             viewer3d: Box::default(),
             rule_editor: None,
@@ -518,6 +544,8 @@ impl State {
             image_converter_history: Vec::new(),
             pcm: None,
             remote_symbols: None,
+            remote_panel: None,
+            start_wizard: None,
             check_job: None,
             render_job: None,
             job_settings: None,
@@ -654,11 +682,20 @@ impl State {
         if self.ui.view != View::Schematic || self.ghost() {
             return false;
         }
-        let Some(sheets) = self.sheets.as_ref() else { return false };
+        let now = self.ui.now;
         let zoom = self.canvases[SHEET].points_per_nm;
-        let stale = sheets.zoom <= 0.0 || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
+        let Some(sheets) = self.sheets.as_mut() else { return false };
+        if (zoom / sheets.zoom_seen).ln().abs() > 1e-9 {
+            sheets.zoom_seen = zoom;
+            sheets.zoom_moved_at = now;
+        }
+        let first = sheets.zoom <= 0.0;
+        let stale = first || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
         if !stale || !self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).is_some_and(|schematic| sheets.zoom_dependent(schematic)) {
             return false;
+        }
+        if !first && now - sheets.zoom_moved_at < sheets::ZOOM_SETTLE {
+            return true;
         }
         self.rebuild_sheet();
         true
@@ -697,6 +734,7 @@ impl State {
         let rules = ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved };
         pcb.set_ratsnest_rules(&mut self.canvases[BOARD].scene, rules);
         pcb.connect(&mut self.canvases[BOARD].scene, board, connected);
+        self.refresh_net_colors();
         true
     }
 
@@ -1059,6 +1097,7 @@ impl State {
             Action::ShowRatsnest => self.toggle_ratsnest(),
             Action::RatsnestMode => self.cycle_ratsnest_mode(),
             Action::RatsnestCurved => self.toggle_curved_ratsnest(),
+            Action::NetColorMode => self.cycle_net_color_mode(),
             Action::LocalRatsnest => tools::start_local_ratsnest(self),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
@@ -1098,12 +1137,21 @@ impl State {
             Action::SymbolPreviousSymbol => self.step_symbol(-1),
             Action::SymbolNextSymbol => self.step_symbol(1),
             Action::SymbolSyncedPins => self.symbol_editor.synced_pins = Some(!self.synced_pins_on()),
+            Action::LibraryTreeToggle | Action::LibraryTreeHide => self.ui.library_tree_open = !self.ui.library_tree_open,
+            Action::LibraryTreeSearch => {
+                self.ui.library_tree_open = true;
+                self.symbol_editor.focus = true;
+            }
+            Action::LibraryPin => self.symbol_pin_library(true),
+            Action::LibraryUnpin => self.symbol_pin_library(false),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
             Action::ExportFootprint if self.ui.view == View::Footprint => self.footprint_editor.export_requested = true,
             Action::InsertFootprint if self.ui.view == View::Footprint => self.save_footprint_to_board(true),
             Action::ImportSheetGraphics => self.open_sheet_import(),
+            Action::SyncSheetPins => sheet_sync::open_selected(self),
+            Action::SyncAllSheetsPins => sheet_sync::open_all(self),
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
             Action::EditLibSymbol => self.edit_library_symbol(),
@@ -1115,6 +1163,9 @@ impl State {
             Action::SelectRect => tools::set_lasso_mode(self, false),
             Action::SelectLasso => tools::set_lasso_mode(self, true),
             Action::SelectNet => tools::select_net(self),
+            Action::DeselectNet => tools::deselect_net(self),
+            Action::SelectUnconnected => tools::select_unconnected(self),
+            Action::GrabUnconnected => tools::grab_unconnected(self),
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
             Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
@@ -1157,6 +1208,9 @@ impl State {
             Action::SheetUndoSegment => self.run(Action::Delete),
             Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
             Action::AnnotateAuto => self.ui.annotate_auto = !self.ui.annotate_auto,
+            Action::DrillOrigin => tools::start_drill_origin(self),
+            Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
+            Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
                     Action::LineModeFree => 0,
@@ -1193,7 +1247,9 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::GenerateGerbers => self.generate_gerbers(),
             Action::GenerateDrill | Action::GeneratePosition => self.fab_board(a),
+            Action::GenerateD356 | Action::GenerateReport | Action::GeneratePcbBom | Action::ExportGencad | Action::ExportCmp => self.board_outputs(a),
             Action::ExportIpc2581 | Action::ExportOdb => self.board_files(a),
             Action::ExportStep => self.export_3d_model(),
             Action::CollectModels => self.collect_3d_models(),
@@ -1332,6 +1388,11 @@ impl State {
             | Action::ArchiveProject
             | Action::UnarchiveProject
             | Action::BrowseProject
+            | Action::NewJobset
+            | Action::OpenJobset
+            | Action::ManagerSymbolEditor
+            | Action::ManagerFootprintEditor
+            | Action::OpenTextEditor
             | Action::EditSchematic
             | Action::EditPcb
             | Action::ManagerCalculator => crate::project_manager::run(self, a),
@@ -1342,6 +1403,12 @@ impl State {
             Action::SimTune => tools::start_tune(self),
             Action::SimNewTab => self.simulator_analysis_open(true),
             Action::SimEditAnalysis => self.simulator_analysis_open(false),
+            Action::SimSaveWorkbook => self.simulator_save_workbook(),
+            Action::SimSaveWorkbookAs => {
+                if let Some(simulator) = self.simulator.as_mut() {
+                    simulator.save_as_requested = true;
+                }
+            }
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -1355,7 +1422,7 @@ impl State {
             Action::BoardStatistics => self.open_board_statistics(),
             Action::ConvertImage => self.open_image_converter(),
             Action::PluginContentManager => self.open_pcm(),
-            Action::ToggleRemoteSymbols => self.toggle_remote_symbols(),
+            Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
@@ -1433,6 +1500,7 @@ impl State {
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
+            Action::FindNextMarker => crate::dialogs::sch::find::next_marker(self),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
             Action::ShowCalculator => {
@@ -1503,7 +1571,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1527,10 +1595,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
-    let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s);
+    let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
     let called = s.agent_events();
@@ -1604,10 +1672,10 @@ fn left(s: &State, room: f32) -> Option<El> {
         return (s.gerbview.loaded() > 0).then(|| if s.ui.layers_open { gerbview::panel(s, room) } else { gerbview::collapsed(s) });
     }
     if s.ui.view == View::Footprint {
-        return s.engine.is_some().then(|| footprint_editor::panel(s, room));
+        return (s.engine.is_some() && s.ui.library_tree_open).then(|| footprint_editor::panel(s, room));
     }
     if s.ui.view == View::Symbol {
-        return s.engine.is_some().then(|| symbol_editor::panel(s, room));
+        return (s.engine.is_some() && s.ui.library_tree_open).then(|| symbol_editor::panel(s, room));
     }
     if !matches!(s.opening, Opening::Ready) {
         return None;
@@ -1621,7 +1689,7 @@ fn left(s: &State, room: f32) -> Option<El> {
         }),
         (View::Schematic, Some(sheets)) => {
             let sheets = if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) };
-            Some(col().gap(8.0).child(sheets).children(net_navigator::view(s)).children(design_blocks::view(s)))
+            Some(col().gap(8.0).child(sheets).children(net_navigator::view(s)).children(design_blocks::view(s)).children(s.remote_panel.as_ref().and_then(|p| crate::remote_panel::view(s, p))))
         }
         (View::Board3d, _) if s.viewer3d.built.is_some() => if s.viewer3d.panel_shown() { viewer3d::appearance::view(s, room) } else { Some(viewer3d::appearance::collapsed(s)) },
         _ => None,
@@ -1715,6 +1783,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(chooser::view(s, window_h))
         .children(sheet_pin::view(s, window_h))
+        .children(sheet_sync::view(s, window_h))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| !simulator_over))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
@@ -1748,6 +1817,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.bom_dialog.as_ref().map(|d| crate::bom_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -2002,7 +2072,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.item_action(model::ItemAction::FootprintProperties);
     }),
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
+    ("net-colors", |s| s.net_colors_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
+    ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
@@ -2076,6 +2148,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             bar.replace = TextEdit::new("BAT54");
             bar.replacing = true;
             bar.more = true;
+        }
+        find_bar::search(s, true);
+    }),
+    ("find-regex", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("BAT[0-9]+");
+            bar.options.regex = true;
         }
         find_bar::search(s, true);
     }),
@@ -2451,6 +2532,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
     ("manager-template", |s| crate::project_manager::scene(s, "template")),
+    ("manager-template-recent", |s| crate::project_manager::scene(s, "template-recent")),
+    ("manager-template-search", |s| crate::project_manager::scene(s, "template-search")),
     ("manager-calculator", |s| crate::project_manager::scene(s, "calculator")),
     ("manager-vcs-menu", |s| crate::project_manager::scene(s, "vcs-menu")),
     ("manager-clone", |s| crate::project_manager::scene(s, "clone")),
@@ -2526,6 +2609,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-drag", tools::drag_scene),
     ("sheet-tool-drop", tools::drop_scene),
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
+    ("sheet-sync", sheet_sync::scene),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),
@@ -2821,6 +2905,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sim-model-editor", crate::sim_model_dialog::scenes::open),
     ("sim-model-editor-bjt", crate::sim_model_dialog::scenes::transistor),
     ("sim-model-editor-library", crate::sim_model_dialog::scenes::library),
+    ("sim-model-editor-ibis", crate::sim_model_dialog::scenes::ibis),
+    ("sim-model-editor-embedded", crate::sim_model_dialog::scenes::embedded),
     ("configure-paths-error", crate::configure_paths::scenes::error),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
@@ -2845,6 +2931,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("check-job-nothing", crate::check_job::scenes::nothing),
     ("render-job", crate::render_job::scenes::open),
     ("render-job-invalid", crate::render_job::scenes::invalid),
+    ("remote-panel", crate::remote_panel::scenes::empty),
+    ("remote-panel-providers", crate::remote_panel::scenes::providers),
+    ("remote-panel-showing", crate::remote_panel::scenes::showing),
+    ("remote-panel-preparing", crate::remote_panel::scenes::preparing),
+    ("remote-panel-failed", crate::remote_panel::scenes::failed),
+    ("start-wizard", crate::start_wizard::scenes::welcome),
+    ("start-wizard-settings", crate::start_wizard::scenes::settings),
+    ("start-wizard-settings-invalid", crate::start_wizard::scenes::settings_invalid),
+    ("start-wizard-libraries", crate::start_wizard::scenes::libraries),
+    ("start-wizard-libraries-import", crate::start_wizard::scenes::libraries_import),
+    ("start-wizard-privacy", crate::start_wizard::scenes::privacy),
+    ("start-wizard-cancel", crate::start_wizard::scenes::asking),
     ("remote-symbols", crate::remote_symbols::scenes::open),
     ("remote-symbols-empty", crate::remote_symbols::scenes::empty),
     ("remote-symbols-invalid", crate::remote_symbols::scenes::invalid),

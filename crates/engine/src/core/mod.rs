@@ -27,6 +27,8 @@ mod pcb_property;
 mod pcb_filter_selection;
 mod pcb_select;
 mod pcb_select_point;
+mod pcb_select_unconnected;
+mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
 mod pcb_origin;
@@ -59,6 +61,9 @@ mod pcb_swap_nets;
 mod pcb_expand;
 mod pcb_find;
 mod pcb_net_query;
+mod pcb_net_colors;
+#[cfg(test)]
+mod pcb_net_colors_tests;
 mod pcb_net_inspector;
 #[cfg(test)]
 mod pcb_net_inspector_tests;
@@ -87,6 +92,7 @@ pub(crate) mod pcb_text;
 mod pcb_track;
 mod pcb_point;
 mod pcb_table_create;
+mod pcb_table_cells;
 mod pcb_table_edit;
 mod pcb_zone_create;
 mod pcb_zone_derived;
@@ -110,6 +116,7 @@ mod project_import;
 mod project_import_board;
 mod project_import_geda;
 mod project_import_libs;
+mod project_import_settings;
 mod project_import_sch;
 mod project_pcm;
 pub mod queries;
@@ -172,6 +179,8 @@ mod vcs;
 #[cfg(test)]
 mod project_import_altium_tests;
 #[cfg(test)]
+mod project_import_settings_tests;
+#[cfg(test)]
 mod pcb_connectivity_tests;
 #[cfg(test)]
 mod pcb_vrml_tests;
@@ -194,6 +203,8 @@ mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
 mod pcb_clipboard_tests;
 #[cfg(test)]
+mod pcb_convert_footprint_tests;
+#[cfg(test)]
 mod pcb_convert_tests;
 #[cfg(test)]
 mod pcb_position_relative_tests;
@@ -203,6 +214,8 @@ mod pcb_find_tests;
 mod pcb_reannotate_tests;
 #[cfg(test)]
 mod pcb_select_point_tests;
+#[cfg(test)]
+mod pcb_select_unconnected_tests;
 #[cfg(test)]
 mod pcb_corner_tests;
 #[cfg(test)]
@@ -217,6 +230,12 @@ mod pcb_footprint_models_tests;
 mod pcb_image_tests;
 #[cfg(test)]
 mod pcb_import_graphics_tests;
+#[cfg(test)]
+mod pcb_table_cells_tests;
+#[cfg(test)]
+mod pcb_unroute_tests;
+#[cfg(test)]
+mod pcb_group_members_tests;
 #[cfg(test)]
 mod pcb_table_edit_tests;
 #[cfg(test)]

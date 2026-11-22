@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use super::sha256::hash256_hex_string;
+use crate::project::user_settings_dir;
+use crate::settings::common_settings::new_common_settings;
 use crate::settings::settings_manager::{Platform, calculate_user_settings_path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +30,13 @@ impl Default for HistoryConfig {
 }
 
 impl HistoryConfig {
+    pub fn load() -> HistoryConfig {
+        let mut common = new_common_settings();
+        let _ = common.load_from_file(user_settings_dir().as_deref());
+        let values = &common.values;
+        HistoryConfig::from_settings(values.auto_backup_enabled, values.auto_backup_format, values.auto_backup_location, HistoryConfig::default().user_settings)
+    }
+
     pub fn from_settings(backup_enabled: bool, format: i32, location: i32, user_settings: PathBuf) -> HistoryConfig {
         HistoryConfig {
             enabled: backup_enabled && format == 0,

@@ -92,19 +92,19 @@ pub(in crate::core) const LIB_SYMBOL_IMPORT: CommandDef = CommandDef {
     run: lib_symbol_import,
 };
 
-fn given_path(commit: &Commit, args: &Args) -> PathBuf {
+pub(super) fn given_path(commit: &Commit, args: &Args) -> PathBuf {
     let given = Path::new(args.text("path"));
     if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) }
 }
 
-fn kicad_sym(path: &Path) -> Result<(), CommandError> {
+pub(super) fn kicad_sym(path: &Path) -> Result<(), CommandError> {
     if path.extension().and_then(|extension| extension.to_str()) != Some("kicad_sym") {
         return Err(CommandError::argument("path", "a symbol library file ends in .kicad_sym".to_string()));
     }
     Ok(())
 }
 
-fn read_file(path: &Path) -> Result<String, CommandError> {
+pub(super) fn read_file(path: &Path) -> Result<String, CommandError> {
     std::fs::read_to_string(path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))
 }
 
@@ -134,7 +134,7 @@ fn backup(path: &Path) -> Result<Option<FileOp>, CommandError> {
     Ok(Some(FileOp::Write { path: path.with_extension("bak"), text: read_file(path)? }))
 }
 
-fn added_table_entry(commit: &Commit, file: &Path, global: bool) -> Result<FileOp, CommandError> {
+pub(super) fn added_table_entry(commit: &Commit, file: &Path, global: bool) -> Result<FileOp, CommandError> {
     let design = commit.design();
     let (table_path, table_dir) = if global {
         let path = design

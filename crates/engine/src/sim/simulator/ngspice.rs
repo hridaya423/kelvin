@@ -1,17 +1,17 @@
-// Port of KiCad 10.0.8 eeschema/sim/ngspice.cpp. KiCad loads ngspice as a shared library; Kelvin runs the
-// console program in batch mode, sends KiCad's commands in a control script, and reads every plot back from a
-// binary raw file.
+// Port of KiCad 10.0.8 eeschema/sim/ngspice.cpp. KiCad loads ngspice as a shared library, starts a circuit with
+// `ngSpice_Circ`, runs it in the background thread of the library with `bg_run`, and reads the plots with
+// `ngSpice_AllPlots`, `ngSpice_AllVecs` and `ngGet_Vec_Info`. Kelvin does the same.
 
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::sim::SimError;
 
 use super::SimType;
-use super::raw::{Data, RawPlot, read_raw};
+use super::raw::{Data, RawPlot, Vector};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompatibilityMode {
@@ -44,7 +44,7 @@ impl CompatibilityMode {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ngspice {
-    pub executable: PathBuf,
+    pub library: PathBuf,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -70,15 +70,10 @@ pub struct SimResults {
     pub current_plot: String,
 }
 
-const CURPLOT_MARK: &str = "KELVIN_CURPLOT ";
-const PLOT_MARK: &str = "KELVIN_PLOT ";
-
-static RUN_COUNTER: AtomicUsize = AtomicUsize::new(0);
-
 pub const CANCELLED: &str = "The simulation was stopped.";
 
 #[derive(Debug, Clone, Default)]
-pub struct CancelFlag(pub Option<Arc<AtomicBool>>);
+pub struct CancelFlag(pub Option<std::sync::Arc<AtomicBool>>);
 
 impl PartialEq for CancelFlag {
     fn eq(&self, _: &CancelFlag) -> bool {
@@ -86,11 +81,260 @@ impl PartialEq for CancelFlag {
     }
 }
 
-pub const NOT_FOUND: &str = "The simulator program, ngspice, was not found.";
+pub const NOT_FOUND: &str = "The simulator library, ngspice, was not found.";
+
+const LOAD_FAILED: &str = "Unable to load ngspice shared library. Please check your install.";
+
+#[cfg(windows)]
+const LIBRARY_NAMES: &[&str] = &["ngspice.dll"];
+#[cfg(target_os = "macos")]
+const LIBRARY_NAMES: &[&str] = &["libngspice.dylib", "libngspice.0.dylib"];
+#[cfg(all(unix, not(target_os = "macos")))]
+const LIBRARY_NAMES: &[&str] = &["libngspice.so", "libngspice.so.0"];
+
+const CODE_MODEL_FOLDERS: &[&str] = &["../eeschema/ngspice", "../lib/ngspice", "../../lib/ngspice", "lib/ngspice", "ngspice"];
+const SPICEINIT_FOLDERS: &[&str] = &[".", "../share/kicad", "../share", "../../share/kicad", "../../share"];
+
+type SendChar = extern "C" fn(*mut c_char, c_int, *mut c_void) -> c_int;
+type ControlledExit = extern "C" fn(c_int, bool, bool, c_int, *mut c_void) -> c_int;
+type BgThreadRunning = extern "C" fn(bool, c_int, *mut c_void) -> c_int;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct NgComplex {
+    real: f64,
+    imag: f64,
+}
+
+#[repr(C)]
+struct VectorInfo {
+    name: *mut c_char,
+    kind: c_int,
+    flags: i16,
+    real: *mut f64,
+    complex: *mut NgComplex,
+    length: c_int,
+}
+
+struct Loaded {
+    _library: libloading::Library,
+    command: unsafe extern "C" fn(*mut c_char) -> c_int,
+    circ: unsafe extern "C" fn(*mut *mut c_char) -> c_int,
+    vec_info: unsafe extern "C" fn(*mut c_char) -> *mut VectorInfo,
+    input_path: Option<unsafe extern "C" fn(*const c_char) -> c_int>,
+    cur_plot: unsafe extern "C" fn() -> *mut c_char,
+    all_plots: unsafe extern "C" fn() -> *mut *mut c_char,
+    all_vecs: unsafe extern "C" fn(*mut c_char) -> *mut *mut c_char,
+    running: unsafe extern "C" fn() -> bool,
+}
+
+static INSTANCE: Mutex<Option<Loaded>> = Mutex::new(None);
+static OUTPUT: Mutex<String> = Mutex::new(String::new());
+static STARTED: AtomicBool = AtomicBool::new(false);
+static FINISHED: AtomicBool = AtomicBool::new(false);
+static EXITED: AtomicBool = AtomicBool::new(false);
+
+fn output() -> MutexGuard<'static, String> {
+    OUTPUT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+extern "C" fn send_char(what: *mut c_char, _id: c_int, _user: *mut c_void) -> c_int {
+    if what.is_null() {
+        return 0;
+    }
+    let text = unsafe { CStr::from_ptr(what) }.to_string_lossy();
+    let line = ["stdout ", "stderr "].iter().find(|prefix| text.len() >= prefix.len() && text[..prefix.len()].eq_ignore_ascii_case(prefix)).map_or(&*text, |prefix| &text[prefix.len()..]);
+    let mut log = output();
+    log.push_str(line);
+    log.push('\n');
+    0
+}
+
+extern "C" fn send_stat(_what: *mut c_char, _id: c_int, _user: *mut c_void) -> c_int {
+    0
+}
+
+extern "C" fn controlled_exit(_status: c_int, _immediate: bool, _exit_on_quit: bool, _id: c_int, _user: *mut c_void) -> c_int {
+    EXITED.store(true, Ordering::SeqCst);
+    0
+}
+
+extern "C" fn background_thread_running(finished: bool, _id: c_int, _user: *mut c_void) -> c_int {
+    if finished {
+        FINISHED.store(true, Ordering::SeqCst);
+    } else {
+        STARTED.store(true, Ordering::SeqCst);
+    }
+    0
+}
+
+fn library_folders(named: Option<&Path>) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = Vec::new();
+    folders.extend(named.and_then(Path::parent).map(Path::to_path_buf));
+    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+        folders.extend([dir.join("ngspice").join("bin"), dir.join("ngspice"), dir]);
+    }
+    folders.extend(crate::project::env_vars::install_bin_dir());
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    folders.extend(std::env::split_paths(&path));
+    folders
+}
+
+fn open_library(path: &Path) -> Result<libloading::Library, SimError> {
+    #[cfg(windows)]
+    let library = unsafe { libloading::os::windows::Library::load_with_flags(path, 0x0000_0008).map(libloading::Library::from) };
+    #[cfg(not(windows))]
+    let library = unsafe { libloading::Library::new(path) };
+    library.map_err(|_| SimError(LOAD_FAILED.to_string()))
+}
+
+fn run_text(loaded: &Loaded, command: &str) -> bool {
+    let Ok(command) = CString::new(command) else { return false };
+    unsafe { (loaded.command)(command.as_ptr().cast_mut()) == 0 }
+}
+
+fn text_array(array: *mut *mut c_char) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut at = array;
+    while !at.is_null() && unsafe { !(*at).is_null() } {
+        names.push(unsafe { CStr::from_ptr(*at) }.to_string_lossy().into_owned());
+        at = unsafe { at.add(1) };
+    }
+    names
+}
+
+fn first_folder_with(base: &Path, folders: &[&str], file: &str) -> Option<PathBuf> {
+    folders.iter().map(|folder| base.join(folder)).find(|folder| folder.join(file).is_file())
+}
+
+fn forward(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+fn load(path: &Path) -> Result<Loaded, SimError> {
+    let library = open_library(path)?;
+    macro_rules! symbol {
+        ($name:literal) => {
+            *unsafe { library.get(concat!($name, "\0").as_bytes()) }.map_err(|_| SimError(LOAD_FAILED.to_string()))?
+        };
+    }
+    let init: unsafe extern "C" fn(Option<SendChar>, Option<SendChar>, Option<ControlledExit>, *mut c_void, *mut c_void, Option<BgThreadRunning>, *mut c_void) -> c_int = symbol!("ngSpice_Init");
+    let loaded = Loaded {
+        command: symbol!("ngSpice_Command"),
+        circ: symbol!("ngSpice_Circ"),
+        vec_info: symbol!("ngGet_Vec_Info"),
+        input_path: unsafe { library.get(b"ngCM_Input_Path\0") }.ok().map(|symbol| *symbol),
+        cur_plot: symbol!("ngSpice_CurPlot"),
+        all_plots: symbol!("ngSpice_AllPlots"),
+        all_vecs: symbol!("ngSpice_AllVecs"),
+        running: symbol!("ngSpice_running"),
+        _library: library,
+    };
+    unsafe { init(Some(send_char), Some(send_stat), Some(controlled_exit), std::ptr::null_mut(), std::ptr::null_mut(), Some(background_thread_running), std::ptr::null_mut()) };
+    let base = path.parent().unwrap_or(Path::new("."));
+    let code_models = first_folder_with(base, CODE_MODEL_FOLDERS, "spice2poly.cm");
+    if let Some(folder) = &code_models {
+        run_text(&loaded, &format!("set __CMPATH=\"{}\"", forward(folder)));
+    }
+    let spiceinit = SPICEINIT_FOLDERS.iter().map(|folder| base.join(folder).join("spiceinit")).find_map(|file| std::fs::read_to_string(file).ok());
+    match (&spiceinit, &code_models) {
+        (Some(text), _) => text.lines().for_each(|line| {
+            run_text(&loaded, line);
+        }),
+        (None, Some(folder)) => {
+            let mut files: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|file| file.is_file()).collect();
+            files.sort();
+            for file in files {
+                run_text(&loaded, &format!("codemodel '{}'", forward(&file)));
+            }
+        }
+        (None, None) => {}
+    }
+    run_text(&loaded, "set noaskquit");
+    run_text(&loaded, "set nomoremode");
+    let mut empty: Vec<CString> = vec![CString::new("*").expect("no nul"), CString::new(".end").expect("no nul")];
+    let mut lines: Vec<*mut c_char> = empty.iter_mut().map(|line| line.as_ptr().cast_mut()).chain([std::ptr::null_mut()]).collect();
+    unsafe { (loaded.circ)(lines.as_mut_ptr()) };
+    Ok(loaded)
+}
+
+impl Loaded {
+    fn ask(&self, command: &str) -> String {
+        let before = output().len();
+        run_text(self, command);
+        let mut log = output();
+        let asked = log[before.min(log.len())..].trim().to_string();
+        log.truncate(before);
+        asked
+    }
+
+    fn vector(&self, plot: &str, name: &str) -> Option<Vector> {
+        let wanted = CString::new(format!("{plot}.{name}")).ok()?;
+        let info = unsafe { (self.vec_info)(wanted.as_ptr().cast_mut()).as_ref() }?;
+        let length = usize::try_from(info.length).unwrap_or(0);
+        let data = if !info.real.is_null() {
+            Data::Real(unsafe { std::slice::from_raw_parts(info.real, length) }.to_vec())
+        } else if !info.complex.is_null() {
+            Data::Complex(unsafe { std::slice::from_raw_parts(info.complex, length) }.iter().map(|value| (value.real, value.imag)).collect())
+        } else {
+            Data::Real(Vec::new())
+        };
+        let kind = match info.kind {
+            1 => "time",
+            2 => "frequency",
+            3 => "voltage",
+            4 => "current",
+            _ => "notype",
+        };
+        Some(Vector { name: name.to_string(), kind: kind.to_string(), data })
+    }
+
+    fn collect(&self, log: String) -> SimResults {
+        let current = unsafe { (self.cur_plot)().as_ref().map(|first| CStr::from_ptr(first).to_string_lossy().into_owned()) }.unwrap_or_default();
+        let mut plots = Vec::new();
+        for name in text_array(unsafe { (self.all_plots)() }) {
+            let Ok(plot) = CString::new(name.clone()) else { continue };
+            let vectors = text_array(unsafe { (self.all_vecs)(plot.as_ptr().cast_mut()) }).iter().filter_map(|vector| self.vector(&name, vector)).collect();
+            run_text(self, &format!("setplot {name}"));
+            let title = self.ask("echo $curplottitle");
+            let plot_name = self.ask("echo $curplotname");
+            plots.push(Plot { name, raw: RawPlot { title, plot_name, vectors } });
+        }
+        run_text(self, &format!("setplot {current}"));
+        SimResults { log, plots, current_plot: current }
+    }
+
+    fn wait(&self, cancel: Option<&AtomicBool>, timeout: Option<Duration>) -> Result<(), SimError> {
+        let started = Instant::now();
+        let stop = |message: String| {
+            run_text(self, "bg_halt");
+            while unsafe { (self.running)() } && started.elapsed() < Duration::from_secs(30) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(SimError(message))
+        };
+        loop {
+            let ended = FINISHED.load(Ordering::SeqCst) || (!unsafe { (self.running)() } && (STARTED.load(Ordering::SeqCst) || started.elapsed() > Duration::from_millis(200)));
+            if ended {
+                while unsafe { (self.running)() } && started.elapsed() < Duration::from_secs(30) {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                return Ok(());
+            }
+            if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                return stop(CANCELLED.to_string());
+            }
+            if let Some(limit) = timeout.filter(|limit| started.elapsed() > *limit) {
+                return stop(format!("ngspice did not finish within {limit:?}"));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
 
 impl Ngspice {
-    pub fn executable(&self) -> &Path {
-        &self.executable
+    pub fn library(&self) -> &Path {
+        &self.library
     }
 
     pub fn locate() -> Result<Ngspice, SimError> {
@@ -99,25 +343,18 @@ impl Ngspice {
 
     pub fn locate_with(named: Option<&str>) -> Result<Ngspice, SimError> {
         if let Some(path) = named.filter(|path| !path.trim().is_empty()) {
-            let executable = PathBuf::from(path.trim());
-            return if executable.is_file() { Ok(Ngspice { executable }) } else { Err(SimError(format!("'{}' is not a file.", executable.display()))) };
+            let library = PathBuf::from(path.trim());
+            return if library.is_file() { Ok(Ngspice { library }) } else { Err(SimError(format!("'{}' is not a file.", library.display()))) };
         }
-        if let Some(path) = std::env::var_os("KELVIN_NGSPICE") {
-            let executable = PathBuf::from(path);
-            if executable.is_file() {
-                return Ok(Ngspice { executable });
-            }
-            return Err(SimError(format!("KELVIN_NGSPICE names '{}', which is not a file", executable.display())));
+        let from_env = std::env::var_os("KELVIN_NGSPICE").map(PathBuf::from).filter(|path| path.extension().is_some_and(|ext| !ext.eq_ignore_ascii_case("exe")));
+        if let Some(library) = from_env {
+            return if library.is_file() { Ok(Ngspice { library }) } else { Err(SimError(format!("KELVIN_NGSPICE names '{}', which is not a file", library.display()))) };
         }
-        let names: &[&str] = if cfg!(windows) { &["ngspice_con.exe", "ngspice.exe"] } else { &["ngspice"] };
-        let beside: Vec<PathBuf> = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).into_iter().flat_map(|dir| [dir.join("ngspice").join("bin"), dir.join("ngspice"), dir]).collect();
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        beside
+        library_folders(None)
             .into_iter()
-            .chain(std::env::split_paths(&path))
-            .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+            .flat_map(|dir| LIBRARY_NAMES.iter().map(move |name| dir.join(name)))
             .find(|candidate| candidate.is_file())
-            .map(|executable| Ngspice { executable })
+            .map(|library| Ngspice { library })
             .ok_or_else(|| SimError(NOT_FOUND.to_string()))
     }
 
@@ -126,120 +363,55 @@ impl Ngspice {
     }
 
     pub fn run_with(&self, session: &Session, cancel: Option<&AtomicBool>) -> Result<SimResults, SimError> {
-        let run = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("kelvin-sim-{}-{run}", std::process::id()));
-        if dir.to_string_lossy().contains(char::is_whitespace) {
-            return Err(SimError(format!("ngspice cannot read a file under '{}': the path holds white space", dir.display())));
+        let mut guard = INSTANCE.lock().unwrap_or_else(PoisonError::into_inner);
+        if EXITED.swap(false, Ordering::SeqCst) {
+            *guard = None;
         }
-        std::fs::create_dir_all(&dir).map_err(|e| SimError(format!("cannot create '{}': {e}", dir.display())))?;
-        let result = self.run_in(&dir, session, cancel);
-        let _ = std::fs::remove_dir_all(&dir);
-        result
-    }
-
-    fn run_in(&self, dir: &Path, session: &Session, cancel: Option<&AtomicBool>) -> Result<SimResults, SimError> {
-        let io = |e: std::io::Error| SimError(format!("ngspice run in '{}': {e}", dir.display()));
-        let circuit = dir.join("circuit.cir");
-        let raw = dir.join("plots.raw");
-        let log = dir.join("log.txt");
-        std::fs::write(&circuit, normalise_lines(&session.netlist)).map_err(io)?;
-        std::fs::write(dir.join("control.cir"), control_script(session, &circuit, &raw)).map_err(io)?;
-        let mut child = Command::new(&self.executable)
-            .arg("-b")
-            .arg("-o")
-            .arg(&log)
-            .arg(dir.join("control.cir"))
-            .current_dir(session.input_dir.as_deref().unwrap_or(dir))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| SimError(format!("cannot start '{}': {e}", self.executable.display())))?;
-        let started = Instant::now();
-        loop {
-            if child.try_wait().map_err(io)?.is_some() {
-                break;
-            }
-            if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(SimError(CANCELLED.to_string()));
-            }
-            if session.timeout.is_some_and(|limit| started.elapsed() > limit) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(SimError(format!("ngspice did not finish within {:?}", session.timeout.unwrap_or_default())));
-            }
-            std::thread::sleep(Duration::from_millis(10));
+        if guard.is_none() {
+            *guard = Some(load(&self.library)?);
         }
-        let text = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
-        let raw_plots = if raw.is_file() { read_raw(&std::fs::read(&raw).map_err(io)?)? } else { Vec::new() };
-        Ok(collect_results(&text, raw_plots))
-    }
-}
-
-fn normalise_lines(netlist: &str) -> String {
-    let mut text = String::new();
-    for line in netlist.lines() {
-        text.push_str(line);
-        text.push('\n');
-    }
-    text
-}
-
-fn command_word(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
-}
-
-fn control_script(session: &Session, circuit: &Path, raw: &Path) -> String {
-    let mut lines = vec!["* kelvin".to_string(), ".control".to_string()];
-    lines.extend(["set noaskquit", "set nomoremode", "set filetype=binary"].map(str::to_string));
-    lines.extend(session.before.iter().cloned());
-    lines.push(format!("source {}", command_word(circuit)));
-    lines.extend(session.after_load.iter().cloned());
-    lines.push("run".to_string());
-    lines.extend(session.after_run.iter().cloned());
-    lines.push(format!("echo {CURPLOT_MARK}$curplot"));
-    lines.push("set appendwrite".to_string());
-    lines.push("foreach kelvin_plot $plots".to_string());
-    lines.push(format!("echo {PLOT_MARK}$kelvin_plot"));
-    lines.push("setplot $kelvin_plot".to_string());
-    lines.push(format!("write {}", command_word(raw)));
-    lines.push("end".to_string());
-    lines.push("quit".to_string());
-    lines.push(".endc".to_string());
-    lines.push(".end".to_string());
-    lines.join("\n") + "\n"
-}
-
-fn collect_results(text: &str, raw_plots: Vec<RawPlot>) -> SimResults {
-    let mut log = String::new();
-    let mut current_plot = String::new();
-    let mut names: Vec<(String, bool)> = Vec::new();
-    let mut in_log = true;
-    for line in text.lines() {
-        if let Some(name) = line.strip_prefix(CURPLOT_MARK) {
-            current_plot = name.trim().to_string();
-            in_log = false;
-        } else if let Some(name) = line.strip_prefix(PLOT_MARK) {
-            names.push((name.trim().to_string(), false));
-        } else if in_log {
-            log.push_str(line);
-            log.push('\n');
-        } else if line.contains("raw file \"") {
-            if let Some(last) = names.last_mut() {
-                last.1 = true;
+        let loaded = guard.as_ref().expect("loaded above");
+        output().clear();
+        STARTED.store(false, Ordering::SeqCst);
+        FINISHED.store(false, Ordering::SeqCst);
+        run_text(loaded, "destroy all");
+        run_text(loaded, "remcirc");
+        if let (Some(set), Some(dir)) = (loaded.input_path, session.input_dir.as_deref()) {
+            if let Ok(dir) = CString::new(dir.to_string_lossy().as_bytes()) {
+                unsafe { set(dir.as_ptr()) };
             }
         }
+        let stopped = || EXITED.load(Ordering::SeqCst);
+        let ended = |log: String| SimResults { log, plots: Vec::new(), current_plot: String::new() };
+        for command in &session.before {
+            run_text(loaded, command);
+        }
+        if stopped() {
+            return Ok(ended(std::mem::take(&mut *output())));
+        }
+        let mut owned: Vec<CString> = session.netlist.lines().map(|line| CString::new(line.replace('\0', "")).expect("no nul")).collect();
+        let mut lines: Vec<*mut c_char> = owned.iter_mut().map(|line| line.as_ptr().cast_mut()).chain([std::ptr::null_mut()]).collect();
+        unsafe { (loaded.circ)(lines.as_mut_ptr()) };
+        if stopped() {
+            return Ok(ended(std::mem::take(&mut *output())));
+        }
+        for command in &session.after_load {
+            run_text(loaded, command);
+        }
+        if stopped() {
+            return Ok(ended(std::mem::take(&mut *output())));
+        }
+        run_text(loaded, "bg_run");
+        loaded.wait(cancel, session.timeout)?;
+        for command in &session.after_run {
+            run_text(loaded, command);
+        }
+        if stopped() {
+            return Ok(ended(std::mem::take(&mut *output())));
+        }
+        let log = std::mem::take(&mut *output());
+        Ok(loaded.collect(log))
     }
-    let plots = names
-        .into_iter()
-        .filter(|(_, written)| *written)
-        .map(|(name, _)| name)
-        .zip(raw_plots)
-        .map(|(name, raw)| Plot { name, raw })
-        .collect();
-    SimResults { log, plots, current_plot }
 }
 
 fn find_vector<'p>(plot: &'p RawPlot, name: &str) -> Option<&'p Data> {

@@ -222,7 +222,7 @@ pub static QUERIES: &[QueryDef] = &[
     QueryDef {
         name: "sim.ngspice",
         title: "Find ngspice",
-        description: "Says whether the simulator program, ngspice, is found, and where: the path given, the KELVIN_NGSPICE variable, the folders beside the application, then the PATH.",
+        description: "Says whether the simulator library, ngspice, is found, and where: the path given, the KELVIN_NGSPICE variable, the folders beside the application, the folder of KiCad, then the PATH.",
         args: &sim::NGSPICE_ARGS,
         run: sim::sim_ngspice,
     },

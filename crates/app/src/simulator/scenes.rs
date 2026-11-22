@@ -1,7 +1,7 @@
 use super::{Panel, sim};
 use crate::shell::{State, View};
 
-const KNOWN_NGSPICE: &str = "D:/kelvin/tools/ngspice/bin/ngspice_con.exe";
+const KNOWN_NGSPICE: &str = "D:/KiCad/bin/ngspice.dll";
 
 fn opened(s: &mut State) {
     s.set_view(View::Schematic);
@@ -59,8 +59,8 @@ pub fn failed(s: &mut State) {
 pub fn missing(s: &mut State) {
     opened(s);
     if s.simulator.is_some() {
-        sim(s).path = "C:/Spice64/bin/ngspice_con.exe".to_owned();
-        sim(s).path_input = rune::TextEdit::new("C:/Spice64/bin/ngspice_con.exe");
+        sim(s).path = "C:/Spice64/bin/ngspice.dll".to_owned();
+        sim(s).path_input = rune::TextEdit::new("C:/Spice64/bin/ngspice.dll");
         s.simulator_check_ngspice();
     }
 }

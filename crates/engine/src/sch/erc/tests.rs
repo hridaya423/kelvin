@@ -441,7 +441,7 @@ fn the_dialog_run_marks_the_first_unannotated_symbol_and_each_pair_of_equal_refe
         .expect("issue25086_unannotated_pins loads")
     };
     let (cli_unannotated, cli_duplicates, cli_markers) = annotation(super::run);
-    let (dialog_unannotated, dialog_duplicates, dialog_markers) = annotation(|netlist, settings| super::run_dialog(netlist, settings, None));
+    let (dialog_unannotated, dialog_duplicates, dialog_markers) = annotation(|netlist, settings| super::run_dialog(netlist, settings, None, false));
     assert_eq!((cli_unannotated, cli_duplicates), (0, 0));
     assert_eq!((dialog_unannotated, dialog_duplicates), (1, 3));
     assert_eq!(dialog_markers, cli_markers + 4);
@@ -538,4 +538,24 @@ fn a_text_inside_a_library_symbol_with_an_unknown_variable_is_unresolved() {
     assert_eq!(unresolved_variable_markers("plain text"), 0);
     assert_eq!(unresolved_variable_markers("${VALUE}"), 0);
     assert_eq!(unresolved_variable_markers("${NO_SUCH_FIELD}"), 1);
+}
+
+#[test]
+fn erc_show_all_errors_marks_every_power_input_pin_of_an_undriven_power_net() {
+    let configure = |s: &mut ErcSettings| {
+        s.set_severity(ErcCode::Unannotated, RPT_SEVERITY_IGNORE);
+        s.set_severity(ErcCode::PowerpinNotDriven, RPT_SEVERITY_ERROR);
+    };
+    let marked = |all: bool| {
+        erc("issue24328/issue24328", configure, |t| {
+            t.show_all_errors = all;
+            t.run_graph_erc();
+            t.test_pin_to_pin();
+        }, |netlist, settings, markers| {
+            report::provider(netlist, settings, markers, SHOWN).0.into_iter().map(|m| &markers[m]).filter(|m| m.item.code == ErcCode::PowerpinNotDriven).map(|m| m.position).collect::<Vec<_>>()
+        })
+    };
+    let (first_only, every) = (marked(false), marked(true));
+    assert_eq!((first_only.len(), every.len()), (1, 4));
+    assert!(every.contains(&first_only[0]), "the marker of the default run is one of the markers of the run that shows all");
 }

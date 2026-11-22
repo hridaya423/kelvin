@@ -7,7 +7,7 @@ use kelvin_engine::pcb::drc::rule_editor::enums::ConstraintName;
 use kelvin_engine::pcb::drc::rule_editor::rule_tree::{Target, TreeNode, is_read_only};
 use kelvin_engine::pcb::drc::rule_editor::validators::{NumericCtrlState, validate_numeric_text, wx_to_double};
 use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, IconButton, IconButtonVariant, Select, SelectAppearance, TextArea, TextInput};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, Select, SelectAppearance, TextArea, TextInput};
 
 use super::{Draft, Fields, Matches, Prompt, RowDraft, RuleEditor, TITLE, draft_mut, edited, editor, switch_time_domain};
 use crate::shell::chrome::{caps, glide, hovered};
@@ -395,7 +395,15 @@ fn rule_panel(s: &State, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>) -> El {
         .child(section(c, "Name", name))
         .child(section(c, "Comment", comment))
         .child(section(c, if d.read_only { "Rule text" } else { "Constraint" }, constraint_fields(c, e, d, layer)))
-        .children((!custom).then(|| section(c, "Conditions", conditions(c, e, d, layer))))
+        .children((!custom).then(|| {
+            let help = Button::new("Syntax help")
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .on_press(|s: &mut State| s.open_syntax_help(crate::syntax_help::Document::DrcRules))
+                .build(&e.kit)
+                .key("rule-syntax-help");
+            col().gap(8.0).child(row().items_center().child(text("Conditions").font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).child(help)).child(conditions(c, e, d, layer))
+        }))
         .children(layers)
 }
 

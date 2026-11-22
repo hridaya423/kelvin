@@ -435,3 +435,16 @@ fn sim_run_with_a_multi_run_tuner_gives_one_sweep_for_each_step_with_its_label()
     let refused = engine.query("sim.run", &args(json!(["R1=1k:4k"])));
     assert!(refused.is_err());
 }
+
+#[test]
+fn the_csv_export_writes_nan_for_a_trace_with_fewer_rows_than_the_first() {
+    use super::plot_tab::{PlotTrace, export_csv};
+    let trace = |name: &str, x: Vec<f64>, y: Vec<f64>| PlotTrace { name: name.to_string(), trace_type: 0, x, y, sweep_count: 1, sweep_size: 0, multi_run_labels: Vec::new() };
+    let mut traces = std::collections::BTreeMap::new();
+    traces.insert("a".to_string(), trace("a", vec![0.0, 1.0], vec![1.0, 2.0]));
+    traces.insert("b".to_string(), trace("b", vec![0.0, 1.0], vec![5.0]));
+    let text = export_csv("time", &traces).unwrap();
+    let lines: Vec<&str> = text.split("\r\n").collect();
+    assert_eq!(lines[1], "0;1;5;");
+    assert_eq!(lines[2], "1;2;nan;", "{text}");
+}

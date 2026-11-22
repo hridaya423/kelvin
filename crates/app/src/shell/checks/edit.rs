@@ -417,10 +417,10 @@ impl State {
         let outcome: Result<String, String> = match (checker, self.engine.as_ref()) {
             (_, None) => Err("No project is open.".into()),
             (Checker::Design, Some(engine)) => DrcInput::new(engine).map_err(|e| e.to_string()).map(|input| {
-                let options = RunOptions { units: units.0, report_all_track_errors: self.checks.report_all_track_errors, test_footprints: self.checks.test_footprints };
+                let options = RunOptions { units: units.0, report_all_track_errors: self.ui.pcbnew.drc_report_all_track_errors, test_footprints: self.checks.test_footprints };
                 input.report(options, severities, json, None)
             }),
-            (Checker::Electrical, Some(engine)) => erc_input(engine).and_then(|loaded| erc_report_file(&loaded, severities, units.1, json, None)).map_err(|e| e.to_string()),
+            (Checker::Electrical, Some(engine)) => erc_input(engine).and_then(|loaded| erc_report_file(&loaded, severities, units.1, json, self.ui.eeschema.erc_show_all_errors, None)).map_err(|e| e.to_string()),
         };
         match outcome.and_then(|text| std::fs::write(&path, text).map_err(|e| format!("Cannot write {}: {e}", path.display()))) {
             Ok(()) => self.toast("Report saved", path.display().to_string(), false),

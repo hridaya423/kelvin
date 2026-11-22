@@ -9,6 +9,8 @@ pub mod appearance;
 mod export;
 pub mod export_dialog;
 pub mod models_panel;
+#[cfg(test)]
+mod navlib;
 mod gpu;
 pub mod preview;
 mod raytrace;

@@ -46,7 +46,7 @@ pub fn run_checks(footprint: &Footprint, original: Option<&Footprint>, settings:
     let engine = drc.engine(&board);
     let caches = DrcCaches::generate(&engine, &board);
     let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
-    let run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new() };
+    let run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: None, cancelled: false };
     let fp = &drc.board.footprints[0];
     let mut markers = Vec::new();
     let mut mark = |code: DrcCode, detail: String, items: &[ItemId], position: V2| {

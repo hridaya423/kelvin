@@ -342,7 +342,7 @@ fn run_oracle(args: &[&str], oracle: Oracle) -> ExitCode {
                     lines.len(),
                     lines.iter().take(4).cloned().collect::<Vec<_>>().join(" | ")
                 )),
-                Some(Err(e)) => tally.kicad_failed.push(format!("{name}: {e}")),
+                Some(Err(e)) => tally.kicad_failed.push(format!("{name}: {e}; {sequence:?}")),
                 None => {}
             }
             match upgraded {
@@ -354,7 +354,7 @@ fn run_oracle(args: &[&str], oracle: Oracle) -> ExitCode {
                     let cause = culprit(&mut engine, &board, &sequence, oracle);
                     tally.different.push(format!("{name}: {cause}"));
                 }
-                Err(e) => tally.kicad_failed.push(format!("{name}: {e}")),
+                Err(e) => tally.kicad_failed.push(format!("{name}: {e}; {sequence:?}")),
             }
             while engine.undo().is_some() {}
             if engine.design().render(DocId::Board) != original {

@@ -3217,6 +3217,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         inspector::scene(s, "pad", false);
         s.item_action(model::ItemAction::PadProperties);
     }),
+    ("pad-padstack", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            let changed = form.dialog.map(|dialog| dialog.changed);
+            form.choose("padstack_mode", "front_inner_back");
+            changed.map(|changed| changed(form, "padstack_mode"));
+            form.choose("edit_layer", "Inner Layers");
+            changed.map(|changed| changed(form, "edit_layer"));
+        }
+    }),
     ("track-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 1, 0)),
     ("via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 0, 1)),
     ("track-via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 2, 2)),

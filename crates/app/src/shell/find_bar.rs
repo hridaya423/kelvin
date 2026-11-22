@@ -415,10 +415,15 @@ pub fn view(s: &State) -> Option<El> {
                     })
             }))
             .child(el().grow(1.0))
-            .child(caps(c, &["\u{21b5}".into()]))
-            .child(text("next").font(ty::LABEL).color(c.ink_muted))
-            .child(caps(c, &["Shift".into(), "\u{21b5}".into()]))
-            .child(text("previous").font(ty::LABEL).color(c.ink_muted))
+            .child(
+                row().key("find-key-hint")
+                    .gap(6.0)
+                    .items_center()
+                    .child(caps(c, &["Enter".into()]))
+                    .child(text("next").font(ty::LABEL).color(c.ink_muted))
+                    .child(caps(c, &["Shift".into(), "Enter".into()]))
+                    .child(text("previous").font(ty::LABEL).color(c.ink_muted)),
+            )
     });
     let replacing = (sheet && bar.replacing).then(|| {
         let input = text_input(&bar.replace, ty::BODY)

@@ -2932,6 +2932,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
+    ("simulator-user-signal-help", crate::simulator::scenes::user_signal_help),
+    ("simulator-user-signal-edit", crate::simulator::scenes::user_signal_edit),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),

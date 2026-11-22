@@ -801,3 +801,29 @@ fn save_workbook_as_asks_for_a_file_and_save_workbook_then_writes_that_file() {
     assert!(!directory.join("sallen_key.wbk").exists());
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_user_signal_is_edited_in_place_and_the_syntax_help_lists_the_functions_of_spice() {
+    let Some((directory, mut s)) = schematic_copy("usersignal") else { return };
+    s.open_simulator();
+    let signals = |s: &mut State| sim(s).user_signals.clone();
+    sim(&mut s).signal_input = rune::TextEdit::new("V(/out) * 2");
+    s.simulator_add_user_signal();
+    assert_eq!(signals(&mut s), ["V(/out) * 2"]);
+    s.simulator_edit_user_signal(0);
+    assert_eq!((sim(&mut s).signal_input.text.clone(), sim(&mut s).editing_signal), ("V(/out) * 2".to_owned(), Some(0)));
+    sim(&mut s).signal_input = rune::TextEdit::new("V(/out) * 3");
+    s.simulator_add_user_signal();
+    assert_eq!((signals(&mut s), sim(&mut s).editing_signal), (vec!["V(/out) * 3".to_owned()], None), "the row is replaced, not added");
+    assert!(sim(&mut s).chosen.contains(&"V(/out) * 3".to_owned()) && !sim(&mut s).chosen.contains(&"V(/out) * 2".to_owned()));
+    s.simulator_edit_user_signal(0);
+    sim(&mut s).signal_input = rune::TextEdit::new("  ");
+    s.simulator_add_user_signal();
+    assert!(signals(&mut s).is_empty(), "an empty text takes the signal away, as the grid of KiCad drops an empty row");
+    assert!(!sim(&mut s).syntax_help);
+    s.simulator_toggle_syntax_help();
+    assert!(sim(&mut s).syntax_help);
+    let functions = crate::simulator::view::SPICE_FUNCTIONS;
+    assert_eq!((functions.len(), functions[0], functions[32]), (33, "sqrt(x)", "limit(nom, avar)"));
+    let _ = std::fs::remove_dir_all(&directory);
+}

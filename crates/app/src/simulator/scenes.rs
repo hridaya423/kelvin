@@ -182,6 +182,16 @@ pub fn user_signal(s: &mut State) {
     add_user_signal(s);
 }
 
+pub fn user_signal_help(s: &mut State) {
+    user_signal(s);
+    s.simulator_toggle_syntax_help();
+}
+
+pub fn user_signal_edit(s: &mut State) {
+    user_signal(s);
+    s.simulator_edit_user_signal(0);
+}
+
 pub fn add_user_signal(s: &mut State) {
     if s.simulator.is_some() {
         s.simulator_bottom(super::Bottom::UserSignals);

@@ -133,7 +133,9 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
         Phase::Move if s.ui.marquee.is_some() => s.ui.marquee = Some([d.start_x, d.start_y, d.x, d.y]),
         Phase::Move if d.dx.hypot(d.dy) > DRAG_SLOP && s.tools.select.press.take().is_some() => {
             let start = [d.start_x, d.start_y];
-            if begin_cells(s, start, mods) {
+            if !mods.any() && super::point_edit::begin(s, start) {
+                super::moved(s, [d.x, d.y], tx);
+            } else if begin_cells(s, start, mods) {
                 update_cells(s, world(s, [d.x, d.y]));
             } else if !mods.any() && (edit::hovers(s, start) || !s.shown_selection().is_empty() && edit::grips(s, start)) {
                 edit::start(s, start, true);
@@ -616,7 +618,11 @@ fn cells_overlay(s: &State) -> Vec<El> {
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
-    let Some(lasso) = &s.tools.select.lasso else { return cells_overlay(s) };
+    let Some(lasso) = &s.tools.select.lasso else {
+        let mut out = cells_overlay(s);
+        out.extend(super::point_edit::overlay(s));
+        return out;
+    };
     let c = &s.theme.c;
     let mut points: Vec<V2> = lasso.points.clone();
     points.extend(lasso.pointer);

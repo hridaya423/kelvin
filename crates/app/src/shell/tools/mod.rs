@@ -15,6 +15,7 @@ pub use courtyard::conflicting_pair;
 mod draw;
 mod drill_origin;
 mod zoom_area;
+mod point_edit;
 mod cursor_view;
 mod grid_view;
 mod inline_drag;
@@ -133,6 +134,7 @@ pub enum Active {
     InspectPick(inspect_pick::InspectPick),
     Origin(&'static str),
     ZoomArea,
+    PointEdit(point_edit::PointEdit),
 }
 
 #[derive(Default)]
@@ -258,6 +260,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
         Some(Active::Origin(kind)) => drill_origin::primary(s, d, tx.mods(), kind),
         Some(Active::ZoomArea) => zoom_area::primary(s, d),
+        Some(Active::PointEdit(_)) => point_edit::primary(s, d, tx.mods()),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
         Some(Active::InspectPick(_)) => inspect_pick::primary(s, d),
         None => select::primary(s, d, tx),
@@ -306,6 +309,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::InspectPick(_)) => inspect_pick::moved(s, point),
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
         Some(Active::Probe) => probe::moved(s, point),
+        Some(Active::PointEdit(_)) => point_edit::moved(s, point, tx.mods()),
         Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
@@ -336,6 +340,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
         Some(Active::InspectPick(_)) => inspect_pick::cancel(s),
         Some(Active::ZoomArea) => zoom_area::cancel(s),
+        Some(Active::PointEdit(_)) => point_edit::cancel(s),
         Some(Active::Probe) => probe::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
@@ -523,6 +528,10 @@ pub fn brightened(s: &State) -> Option<Kiid> {
 
 pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
+}
+
+pub fn point_edit_scene(s: &mut State) {
+    point_edit::scene(s);
 }
 
 pub fn start_zoom_area(s: &mut State) {
@@ -1106,6 +1115,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Block(b)) => block::overlay(s, b),
         Some(Active::Reference(r)) => reference::overlay(s, r),
         Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::PointEdit(_)) => point_edit::overlay(s),
         None => select::overlay(s),
     }
 }
@@ -1194,6 +1204,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
         Some(Active::InspectPick(p)) => return Some(inspect_pick::hint(p).to_owned()),
+        Some(Active::PointEdit(_)) => return Some("Point editor · drag to the new place · Esc puts the point back".to_owned()),
         Some(Active::ZoomArea) => return Some(format!("{} · drag a rectangle to zoom to it · Esc ends", s.keymap.binding(Action::ZoomTool).name)),
         Some(Active::Origin("grid")) => return Some(format!("{} · click to place the grid origin · Esc ends", s.keymap.binding(Action::GridSetOrigin).name)),
         Some(Active::Origin(_)) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),

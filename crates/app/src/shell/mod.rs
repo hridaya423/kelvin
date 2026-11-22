@@ -959,6 +959,9 @@ impl State {
         if probe {
             self.cross_probe(false);
         }
+        if view == View::Schematic {
+            self.restore_remote_panel();
+        }
     }
 
     fn go_to_selected_sheet(&mut self) {

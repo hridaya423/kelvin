@@ -267,3 +267,20 @@ fn eeschema_remotesymbols_showpanel_shows_the_panel_in_the_schematic_editor_and_
     s.run(Action::ToggleRemoteSymbols);
     assert!(s.remote_panel.is_none());
 }
+
+#[test]
+fn eeschema_remotesymbols_showpanel_keeps_aui_remote_symbol_show_and_opens_the_panel_with_the_schematic_editor() {
+    use crate::shell::keymap::Action;
+    let mut s = State::blank();
+    assert!(!s.ui.eeschema.aui_remote_symbol_show);
+    s.set_view(View::Schematic);
+    assert!(s.remote_panel.is_none(), "the panel starts hidden, as the default of the setting says");
+    s.run(Action::ToggleRemoteSymbols);
+    assert!(s.ui.eeschema.aui_remote_symbol_show, "showing the panel sets the setting");
+    let mut next = State::blank();
+    next.ui.eeschema.aui_remote_symbol_show = true;
+    next.set_view(View::Schematic);
+    assert!(next.remote_panel.is_some(), "the next run opens the panel with the schematic editor");
+    next.run(Action::ToggleRemoteSymbols);
+    assert!(!next.ui.eeschema.aui_remote_symbol_show && next.remote_panel.is_none(), "hiding the panel clears the setting");
+}

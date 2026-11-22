@@ -2994,6 +2994,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-junction", |s| sheet_tool(s, tools::SheetDrawKind::Junction, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-no-connect", |s| sheet_tool(s, tools::SheetDrawKind::NoConnect, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-label", |s| sheet_tool(s, tools::SheetDrawKind::Label, &[], (1_905_000, 1_397_000), false)),
+    ("class-label-form", tools::class_label_form_scene),
     ("sheet-unfold-menu", |s| tools::unfold_scene(s, false, "D[0..7]")),
     ("sheet-unfold-group", |s| tools::unfold_scene(s, false, "USB{DP[0..1] DM CLK}")),
     ("sheet-tool-unfold", |s| tools::unfold_scene(s, true, "D[0..7]")),

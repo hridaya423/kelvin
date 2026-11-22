@@ -961,6 +961,16 @@ pub fn scene_label_staged(s: &mut State) {
     put_cursor(s, V2::new(1_270_000, 1_143_000));
 }
 
+pub fn scene_class_label_form(s: &mut State) {
+    s.set_view(View::Schematic);
+    start(s, Kind::ClassLabel);
+    place(s, Kind::ClassLabel, V2::new(1_016_000, 1_016_000), &mut Tx::default());
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("text", "Power");
+        form.fill("component_class", "Analog");
+    }
+}
+
 pub fn scene_sheet_form(s: &mut State, browse: bool) {
     s.set_view(View::Schematic);
     start(s, Kind::Sheet);

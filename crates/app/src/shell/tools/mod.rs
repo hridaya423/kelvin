@@ -759,6 +759,10 @@ pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
 }
 
+pub fn class_label_form_scene(s: &mut State) {
+    sheet_draw::scene_class_label_form(s);
+}
+
 pub fn label_staged_scene(s: &mut State) {
     sheet_draw::scene_label_staged(s);
 }

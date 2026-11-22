@@ -1,0 +1,112 @@
+use std::collections::HashSet;
+use std::path::Path;
+
+use super::*;
+
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+fn board() -> Option<State> {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return None;
+    }
+    let mut s = State::blank();
+    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+    s.ui.view = crate::shell::View::Board;
+    Some(s)
+}
+
+fn routing_from_an_unrouted_pad() -> Option<State> {
+    let mut s = board()?;
+    let (id, _) = unrouted_pad(&mut s);
+    s.set_selection(HashSet::from([id]));
+    s.run(Action::RouteSelected);
+    assert!(route(&mut s).is_some_and(|r| r.routing), "Route Selected starts a route at the unrouted pad");
+    Some(s)
+}
+
+#[test]
+fn the_layer_pair_action_opens_the_card_for_the_pair_and_a_set_pair_step_keeps_the_default_pair_unnamed() {
+    let Some(mut s) = board() else { return };
+    assert!(!s.tools.pair_card);
+    s.run(Action::RouteLayerPair);
+    assert!(s.tools.pair_card, "the action opens the layer pair card");
+    assert!(s.tools.via_card.is_none() && s.tools.sizes.is_none(), "one card at a time");
+    session_step(&mut s, "route.set_layer_pair", json!({ "top": "F.Cu", "bottom": "B.Cu" }), "Layer pair").unwrap();
+    assert_eq!(super::super::pair_card::suffix(&s), "", "the default pair adds nothing to the route title");
+    assert!(session_step(&mut s, "route.set_layer_pair", json!({ "top": "In1.Cu", "bottom": "B.Cu" }), "Layer pair").is_err(), "a layer that the board does not have is refused");
+    super::super::pair_card::close(&mut s);
+    assert!(!s.tools.pair_card);
+}
+
+#[test]
+fn the_custom_size_action_opens_the_size_card_with_the_current_custom_sizes() {
+    let Some(mut s) = board() else { return };
+    assert!(s.tools.sizes.is_none());
+    s.run(Action::RouteCustomSize);
+    assert!(s.tools.sizes.is_some(), "the action opens the track and via size card");
+    session_step(&mut s, "route.set_sizes", json!({ "choice": "custom", "width": 400_000, "via_diameter": 900_000, "via_drill": 500_000 }), "Sizes").unwrap();
+    let sizes = s.engine.as_ref().unwrap().route_sizes();
+    assert_eq!((sizes.custom_track_width, sizes.custom_via_size.diameter, sizes.custom_via_size.drill), (400_000, 900_000, 500_000));
+    s.run(Action::RouteCustomSize);
+    assert!(s.tools.sizes.is_some(), "the card opens again with the new values");
+    super::super::size_card::close(&mut s);
+    assert!(s.tools.sizes.is_none());
+}
+
+#[test]
+fn the_via_actions_open_the_layer_card_of_their_via_type_only_while_a_route_runs() {
+    let Some(mut idle) = board() else { return };
+    idle.run(Action::RouteSelectLayerVia);
+    assert!(idle.tools.via_card.is_none(), "no route, no card");
+    let Some(mut s) = routing_from_an_unrouted_pad() else { return };
+    for (action, via_type) in [(Action::RouteSelectLayerVia, "through"), (Action::RouteSelectLayerBlindVia, "blind"), (Action::RouteSelectLayerMicroVia, "micro")] {
+        s.run(action);
+        assert_eq!(s.tools.via_card, Some(via_type), "{via_type}");
+        assert!(!s.tools.pair_card && s.tools.sizes.is_none());
+    }
+    super::super::via_card::close(&mut s);
+    place_via_on(&mut s, "through", "B.Cu");
+    let preview = &route(&mut s).expect("the route goes on").preview;
+    assert!(preview.items.iter().any(|item| matches!(item.shape, PreviewShape::Via { .. })), "the head carries the via that the card placed");
+}
+
+#[test]
+fn the_break_track_action_splits_the_track_under_the_pointer_in_one_undo_step() {
+    let Some(mut s) = board() else { return };
+    let count = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, b)| b.tracks.len()).unwrap();
+    let middle = s
+        .engine
+        .as_ref()
+        .and_then(|e| e.design().board.as_ref())
+        .and_then(|(_, board)| {
+            board.tracks.iter().find_map(|t| match t {
+                BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 8_000_000 => Some(V2::new((t.start.x + t.end.x) / 2, t.start.y)),
+                _ => None,
+            })
+        })
+        .expect("the board has a long horizontal track");
+    s.selected.clear();
+    s.ui.pointer = Some(screen(&s, middle));
+    let before = count(&s);
+    s.run(Action::BreakTrack);
+    assert_eq!(count(&s), before + 1, "the action splits the track at the pointer");
+    s.history_apply(false).unwrap();
+    assert_eq!(count(&s), before, "one undo step");
+}
+
+#[test]
+fn route_selected_and_from_end_start_a_looping_route_and_skip_goes_on_to_the_next_anchor() {
+    let Some(mut s) = board() else { return };
+    let (id, _) = unrouted_pad(&mut s);
+    for (action, from_end) in [(Action::RouteSelected, false), (Action::RouteSelectedFromEnd, true)] {
+        s.set_selection(HashSet::from([id]));
+        s.run(action);
+        assert!(route(&mut s).is_some_and(|r| r.routing && r.looping && r.from_end() == from_end), "{action:?}");
+        let queued = route(&mut s).map_or(0, |r| r.queue.len());
+        s.run(Action::RouteCancelItem);
+        assert!(queued == 0 || route(&mut s).is_some(), "skipping an item goes on while the queue holds another");
+        cancel(&mut s);
+        assert!(s.tools.active.is_none(), "Escape ends the loop");
+    }
+}

@@ -1,0 +1,575 @@
+import math
+
+from ._constants import DEGREES_T, RADIANS_T, TENTHS_OF_A_DEGREE_T
+
+IU_PER_MM = 1000000
+IU_PER_MILS = 25400
+
+
+def KiROUND(value):
+    magnitude = abs(float(value))
+    whole = math.floor(magnitude)
+    rounded = whole + 1 if magnitude - whole >= 0.5 else whole
+    return int(rounded) if value >= 0 else -int(rounded)
+
+
+def euclidean_norm(x, y, integral):
+    if abs(x) == abs(y):
+        value = abs(x) * 1.4142135623730951
+    elif x == 0:
+        value = abs(y)
+    elif y == 0:
+        value = abs(x)
+    else:
+        value = math.hypot(x, y)
+    return KiROUND(value) if integral else float(value)
+
+
+def FromMM(value):
+    if isinstance(value, (VECTOR2I, wxPoint, wxSize)):
+        return type(value)(FromMM(value.x), FromMM(value.y))
+    if isinstance(value, (tuple, list)):
+        return tuple(FromMM(item) for item in value)
+    return int(value * IU_PER_MM)
+
+
+def ToMM(value):
+    if isinstance(value, (VECTOR2I, wxPoint, wxSize)):
+        return (ToMM(value.x), ToMM(value.y))
+    if isinstance(value, (tuple, list)):
+        return tuple(ToMM(item) for item in value)
+    return value / IU_PER_MM
+
+
+def FromMils(value):
+    return int(value * IU_PER_MILS)
+
+
+def ToMils(value):
+    if isinstance(value, (VECTOR2I, wxPoint, wxSize)):
+        return (ToMils(value.x), ToMils(value.y))
+    return value / IU_PER_MILS
+
+
+def Mm2mils(value):
+    return value * 1000.0 / 25.4
+
+
+def Mils2mm(value):
+    return value * 25.4 / 1000.0
+
+
+def Mils2IU(_scale, value):
+    return KiROUND(value * IU_PER_MILS)
+
+
+class VECTOR2I:
+    def __init__(self, x=0, y=0):
+        if isinstance(x, (VECTOR2I, wxPoint, wxSize)):
+            x, y = x.x, x.y
+        elif isinstance(x, (tuple, list)):
+            x, y = x
+        self.x = int(x)
+        self.y = int(y)
+
+    def _make(self, x, y):
+        return type(self)(x, y)
+
+    def __eq__(self, other):
+        return isinstance(other, (VECTOR2I, wxPoint, wxSize)) and (self.x, self.y) == (other.x, other.y)
+
+    def __ne__(self, other):
+        return not self == other
+
+    __hash__ = None
+
+    def __len__(self):
+        return 2
+
+    def __str__(self):
+        return f"({self.x}, {self.y})"
+
+    def __add__(self, other):
+        return self._make(self.x + other.x, self.y + other.y)
+
+    def __sub__(self, other):
+        return self._make(self.x - other.x, self.y - other.y)
+
+    def __neg__(self):
+        return self._make(-self.x, -self.y)
+
+    def __truediv__(self, divisor):
+        return self._make(KiROUND(self.x / divisor), KiROUND(self.y / divisor))
+
+    __floordiv__ = __truediv__
+
+    def __iadd__(self, other):
+        self.x += other.x
+        self.y += other.y
+        return self
+
+    def __isub__(self, other):
+        self.x -= other.x
+        self.y -= other.y
+        return self
+
+    def __repr__(self):
+        return f"VECTOR2I({self.x}, {self.y})"
+
+    def Get(self):
+        return (self.x, self.y)
+
+    def Set(self, x, y):
+        self.x, self.y = int(x), int(y)
+
+    def Cross(self, other):
+        return self.x * other.y - self.y * other.x
+
+    def Dot(self, other):
+        return self.x * other.x + self.y * other.y
+
+    def SquaredEuclideanNorm(self):
+        return self.x * self.x + self.y * self.y
+
+    def EuclideanNorm(self):
+        return euclidean_norm(self.x, self.y, True)
+
+    def Distance(self, other):
+        if type(other) is not VECTOR2L:
+            raise TypeError("in method 'VECTOR2I_Distance', argument 2 of type 'VECTOR2< VECTOR2< int >::extended_type > const &'")
+        return euclidean_norm(float(other.x - self.x), float(other.y - self.y), False)
+
+    def SquaredDistance(self, other):
+        return (self.x - other.x) ** 2 + (self.y - other.y) ** 2
+
+    def Perpendicular(self):
+        return self._make(-self.y, self.x)
+
+    def Resize(self, length):
+        norm = math.hypot(self.x, self.y)
+        if norm == 0:
+            return self._make(0, 0)
+        scaled = length / norm
+        return self._make(KiROUND(self.x * scaled), KiROUND(self.y * scaled))
+
+    def Format(self):
+        return f"VECTOR2<int>({self.x}, {self.y})"
+
+    def GetX(self):
+        return self.x
+
+    def GetY(self):
+        return self.y
+
+    def SetX(self, value):
+        self.x = int(value)
+
+    def SetY(self, value):
+        self.y = int(value)
+
+
+class VECTOR2L(VECTOR2I):
+    pass
+
+
+class wxPoint(VECTOR2I):
+    def __repr__(self):
+        return f"wxPoint({self.x}, {self.y})"
+
+
+class wxSize(VECTOR2I):
+    def GetWidth(self):
+        return self.x
+
+    def GetHeight(self):
+        return self.y
+
+    def SetWidth(self, value):
+        self.x = int(value)
+
+    def SetHeight(self, value):
+        self.y = int(value)
+
+    def __repr__(self):
+        return f"wxSize({self.x}, {self.y})"
+
+
+def VECTOR2I_MM(x, y):
+    return VECTOR2I(FromMM(x), FromMM(y))
+
+
+def VECTOR2I_Mils(x, y):
+    return VECTOR2I(FromMils(x), FromMils(y))
+
+
+def wxPointMM(x, y):
+    return wxPoint(FromMM(x), FromMM(y))
+
+
+def wxPointMils(x, y):
+    return wxPoint(FromMils(x), FromMils(y))
+
+
+def wxSizeMM(x, y):
+    return wxSize(FromMM(x), FromMM(y))
+
+
+def wxSizeMils(x, y):
+    return wxSize(FromMils(x), FromMils(y))
+
+
+class BOX2I:
+    def __init__(self, origin=None, size=None):
+        self._origin = VECTOR2I(origin) if origin is not None else VECTOR2I(0, 0)
+        self._size = VECTOR2I(size) if size is not None else VECTOR2I(0, 0)
+        self._valid = origin is not None
+
+    @staticmethod
+    def ByCorners(corner_a, corner_b):
+        box = BOX2I(corner_a, VECTOR2I(corner_b.x - corner_a.x, corner_b.y - corner_a.y))
+        box.Normalize()
+        return box
+
+    @staticmethod
+    def ByCenter(center, size):
+        box = BOX2I(VECTOR2I(center.x - size.x // 2, center.y - size.y // 2), size)
+        box.Normalize()
+        return box
+
+    def Normalize(self):
+        if self._size.x < 0:
+            self._origin.x += self._size.x
+            self._size.x = -self._size.x
+        if self._size.y < 0:
+            self._origin.y += self._size.y
+            self._size.y = -self._size.y
+        return self
+
+    def IsValid(self):
+        return self._valid
+
+    def GetOrigin(self):
+        return VECTOR2I(self._origin)
+
+    GetPosition = GetOrigin
+
+    def GetSize(self):
+        return VECTOR2I(self._size)
+
+    def GetX(self):
+        return self._origin.x
+
+    def GetY(self):
+        return self._origin.y
+
+    def GetWidth(self):
+        return self._size.x
+
+    def GetHeight(self):
+        return self._size.y
+
+    def GetEnd(self):
+        return VECTOR2I(self._origin.x + self._size.x, self._origin.y + self._size.y)
+
+    def GetLeft(self):
+        return self._origin.x
+
+    def GetTop(self):
+        return self._origin.y
+
+    def GetRight(self):
+        return self._origin.x + self._size.x
+
+    def GetBottom(self):
+        return self._origin.y + self._size.y
+
+    def GetCenter(self):
+        return VECTOR2I(self._origin.x + int(self._size.x / 2), self._origin.y + int(self._size.y / 2))
+
+    Centre = GetCenter
+
+    def GetArea(self):
+        return self._size.x * self._size.y
+
+    def GetSizeMax(self):
+        return max(self._size.x, self._size.y)
+
+    def SetOrigin(self, *args):
+        self._origin = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
+        self._valid = True
+
+    def SetSize(self, *args):
+        self._size = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
+
+    def SetX(self, value):
+        self._origin.x = int(value)
+
+    def SetY(self, value):
+        self._origin.y = int(value)
+
+    def SetWidth(self, value):
+        self._size.x = int(value)
+
+    def SetHeight(self, value):
+        self._size.y = int(value)
+
+    def SetEnd(self, *args):
+        end = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
+        self._size = VECTOR2I(end.x - self._origin.x, end.y - self._origin.y)
+
+    def Move(self, offset):
+        self._origin = self._origin + offset
+
+    def Offset(self, *args):
+        offset = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
+        self._origin = self._origin + offset
+
+    def Contains(self, *args):
+        if isinstance(args[0], BOX2I):
+            other = args[0]
+            return self.Contains(other.GetOrigin()) and self.Contains(other.GetEnd())
+        point = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
+        start, end = self.GetOrigin(), self.GetEnd()
+        return min(start.x, end.x) <= point.x <= max(start.x, end.x) and min(start.y, end.y) <= point.y <= max(start.y, end.y)
+
+    def Intersects(self, other, *_rest):
+        if not self._valid or not other._valid:
+            return False
+        a_start, a_end = self.GetOrigin(), self.GetEnd()
+        b_start, b_end = other.GetOrigin(), other.GetEnd()
+        return (
+            max(min(a_start.x, a_end.x), min(b_start.x, b_end.x)) <= min(max(a_start.x, a_end.x), max(b_start.x, b_end.x))
+            and max(min(a_start.y, a_end.y), min(b_start.y, b_end.y)) <= min(max(a_start.y, a_end.y), max(b_start.y, b_end.y))
+        )
+
+    def Inflate(self, dx, dy=None):
+        dy = dx if dy is None else dy
+        self.Normalize()
+        if self._size.x < -2 * dx:
+            self._origin.x += self._size.x // 2
+            self._size.x = 0
+        else:
+            self._origin.x -= dx
+            self._size.x += 2 * dx
+        if self._size.y < -2 * dy:
+            self._origin.y += self._size.y // 2
+            self._size.y = 0
+        else:
+            self._origin.y -= dy
+            self._size.y += 2 * dy
+        return self
+
+    def GetInflated(self, dx, dy=None):
+        box = BOX2I(self._origin, self._size)
+        box._valid = self._valid
+        return box.Inflate(dx, dy)
+
+    def Merge(self, other):
+        if isinstance(other, BOX2I):
+            if not other._valid:
+                return self
+            if not self._valid:
+                self._origin, self._size, self._valid = VECTOR2I(other._origin), VECTOR2I(other._size), True
+                return self
+            self.Normalize()
+            other = BOX2I(other._origin, other._size).Normalize()
+            start_x, start_y = min(self._origin.x, other._origin.x), min(self._origin.y, other._origin.y)
+            end_x, end_y = max(self.GetRight(), other.GetRight()), max(self.GetBottom(), other.GetBottom())
+        else:
+            if not self._valid:
+                self._origin, self._size, self._valid = VECTOR2I(other), VECTOR2I(0, 0), True
+                return self
+            self.Normalize()
+            start_x, start_y = min(self._origin.x, other.x), min(self._origin.y, other.y)
+            end_x, end_y = max(self.GetRight(), other.x), max(self.GetBottom(), other.y)
+        self._origin = VECTOR2I(start_x, start_y)
+        self._size = VECTOR2I(end_x - start_x, end_y - start_y)
+        return self
+
+    def Format(self):
+        return f"origin: ({self._origin.x}, {self._origin.y}) size: ({self._size.x}, {self._size.y})"
+
+    def __eq__(self, other):
+        return isinstance(other, BOX2I) and (self._origin, self._size) == (other._origin, other._size)
+
+    def __repr__(self):
+        return f"BOX2I({self._origin.x}, {self._origin.y}, {self._size.x}, {self._size.y})"
+
+
+class wxRect:
+    def __init__(self, x=0, y=0, width=0, height=0):
+        self.x, self.y, self.width, self.height = x, y, width, height
+
+    def GetX(self):
+        return self.x
+
+    def GetY(self):
+        return self.y
+
+    def GetWidth(self):
+        return self.width
+
+    def GetHeight(self):
+        return self.height
+
+    def GetLeft(self):
+        return self.x
+
+    def GetTop(self):
+        return self.y
+
+    def GetRight(self):
+        return self.x + self.width - 1
+
+    def GetBottom(self):
+        return self.y + self.height - 1
+
+
+def wxRectMM(x, y, width, height):
+    return wxRect(FromMM(x), FromMM(y), FromMM(width), FromMM(height))
+
+
+def wxRectMils(x, y, width, height):
+    return wxRect(FromMils(x), FromMils(y), FromMils(width), FromMils(height))
+
+
+class EDA_ANGLE:
+    DEGREES_TO_RADIANS = math.pi / 180.0
+
+    def __init__(self, value=0, unit=DEGREES_T):
+        if isinstance(value, EDA_ANGLE):
+            self._degrees = value._degrees
+            return
+        if isinstance(value, VECTOR2I):
+            self._degrees = math.degrees(math.atan2(value.y, value.x))
+            return
+        value = float(value)
+        if unit == RADIANS_T:
+            self._degrees = math.degrees(value)
+        elif unit == TENTHS_OF_A_DEGREE_T:
+            self._degrees = value / 10.0
+        else:
+            self._degrees = value
+
+    def AsDegrees(self):
+        return self._degrees
+
+    def AsRadians(self):
+        return math.radians(self._degrees)
+
+    def AsTenthsOfADegree(self):
+        return KiROUND(self._degrees * 10.0)
+
+    def IsZero(self):
+        return self._degrees == 0.0
+
+    def IsCardinal(self):
+        return self._degrees % 90.0 == 0.0
+
+    def IsCardinal90(self):
+        return self._degrees % 180.0 == 90.0
+
+    def IsHorizontal(self):
+        return self._degrees % 180.0 == 0.0
+
+    def IsVertical(self):
+        return self._degrees % 180.0 == 90.0
+
+    def IsParallelTo(self, other):
+        return (self._degrees - other._degrees) % 180.0 == 0.0
+
+    def Sin(self):
+        return math.sin(self.AsRadians())
+
+    def Cos(self):
+        return math.cos(self.AsRadians())
+
+    def Tan(self):
+        return math.tan(self.AsRadians())
+
+    def Invert(self):
+        self._degrees = -self._degrees
+        return self
+
+    def Normalize(self):
+        while self._degrees < 0.0:
+            self._degrees += 360.0
+        while self._degrees >= 360.0:
+            self._degrees -= 360.0
+        return self
+
+    def Normalized(self):
+        return EDA_ANGLE(self._degrees).Normalize()
+
+    def NormalizeNegative(self):
+        while self._degrees <= -360.0:
+            self._degrees += 360.0
+        while self._degrees > 0.0:
+            self._degrees -= 360.0
+        return self
+
+    def Normalize90(self):
+        while self._degrees < -90.0:
+            self._degrees += 180.0
+        while self._degrees > 90.0:
+            self._degrees -= 180.0
+        return self
+
+    def Normalize180(self):
+        while self._degrees <= -180.0:
+            self._degrees += 360.0
+        while self._degrees > 180.0:
+            self._degrees -= 360.0
+        return self
+
+    def Normalize720(self):
+        while self._degrees < -360.0:
+            self._degrees += 360.0
+        while self._degrees >= 360.0:
+            self._degrees -= 360.0
+        return self
+
+    def Round(self, digits):
+        scale = 10.0 ** digits
+        self._degrees = KiROUND(self._degrees * scale) / scale
+        return self
+
+    def KeepUpright(self):
+        return self.Normalize().__class__(self._degrees if self._degrees <= 90.0 or self._degrees > 270.0 else self._degrees - 180.0)
+
+    def __eq__(self, other):
+        return isinstance(other, EDA_ANGLE) and self._degrees == other._degrees
+
+    def __add__(self, other):
+        return EDA_ANGLE(self._degrees + other._degrees)
+
+    def __sub__(self, other):
+        return EDA_ANGLE(self._degrees - other._degrees)
+
+    def __neg__(self):
+        return EDA_ANGLE(-self._degrees)
+
+    def __mul__(self, factor):
+        return EDA_ANGLE(self._degrees * factor)
+
+    def __lt__(self, other):
+        return self._degrees < other._degrees
+
+    def __le__(self, other):
+        return self._degrees <= other._degrees
+
+    def __gt__(self, other):
+        return self._degrees > other._degrees
+
+    def __ge__(self, other):
+        return self._degrees >= other._degrees
+
+    def __repr__(self):
+        return f"EDA_ANGLE({self._degrees})"
+
+
+ANGLE_0 = EDA_ANGLE(0)
+ANGLE_90 = EDA_ANGLE(90)
+ANGLE_180 = EDA_ANGLE(180)
+ANGLE_270 = EDA_ANGLE(270)
+ANGLE_360 = EDA_ANGLE(360)

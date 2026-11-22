@@ -271,7 +271,6 @@ pub struct Ui {
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub footprint_editor: Box<FootprintEditorSettings>,
-    pub annotate_auto: bool,
 }
 
 pub struct State {
@@ -469,7 +468,6 @@ impl State {
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 footprint_editor: Box::default(),
-                annotate_auto: true,
             },
             doc: Document::default(),
             engine: None,
@@ -1188,7 +1186,7 @@ impl State {
             Action::PlaceHierLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::HierLabel),
             Action::SheetUndoSegment => self.run(Action::Delete),
             Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
-            Action::AnnotateAuto => self.ui.annotate_auto = !self.ui.annotate_auto,
+            Action::AnnotateAuto => self.ui.eeschema.annotation_automatic = !self.ui.eeschema.annotation_automatic,
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
                     Action::LineModeFree => 0,

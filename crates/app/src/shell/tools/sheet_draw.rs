@@ -647,7 +647,7 @@ const ENTRIES: [&str; 4] = ["down_right", "up_right", "up_left", "down_left"];
 
 fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
-    let annotate = s.ui.annotate_auto;
+    let annotate = s.ui.eeschema.annotation_automatic;
     let placing = draw(s)?.placing.as_ref()?;
     if placing.block {
         return Some(Call { command: "design_block.place".into(), args: json!({ "block": placing.lib_id, "document": document, "at": nm(at) }) });
@@ -1542,6 +1542,7 @@ mod tests {
         assert_eq!(s.checked(Action::AnnotateAuto), Some(true));
         s.run(Action::AnnotateAuto);
         assert_eq!(s.checked(Action::AnnotateAuto), Some(false));
+        assert!(!s.ui.eeschema.annotation_automatic, "the toggle is the setting `annotation.automatic` of the schematic editor");
         s.run(Action::AnnotateAuto);
         assert_eq!(s.checked(Action::AnnotateAuto), Some(true));
     }

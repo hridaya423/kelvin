@@ -6,6 +6,13 @@ Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build
 
 Newest first (rule 17).
 
+### 2026-11-22 02:40 Inert menu entries of my streams (relay of 01:31)
+
+- Rule 2 (entry without a command is shown disabled): `Target::Menu` entries were already `disabled` in the model (`enable.rs`), but the snapshot of the menu search showed "Get Involved" like a live row: the matched letters used the live ink and the reason was blanked for `Target::Menu`. Cure: the row has opacity 0.55 when disabled, the matched letters take the muted ink, and the reason ("Kelvin does not have this command yet.") shows at the right edge. Snapshots judged: `D:/kelvin/shell/measure-zoom/resize/menu-get.png` (before: the inert row looks live) and `menu-get2.png` (after: dimmed row with the reason next to the live "Getting Started with KiCad"). Test: `view_action_tests::a_menu_entry_without_a_command_is_listed_disabled_with_its_reason`.
+- Rule 1, done with a test: `zoomFitObjects` (new `Action::ZoomFitObjects`, key Ctrl+Home), `help` and `gettingStarted` (new `shell/web_help.rs`, pages of go.kicad.org/docs/10.0/en/), `gridResetOrigin` (board; remainder: footprint editor, Gerber), `unselectAll` (earlier). Decided and written in the rows: `donate`, `getInvolved`, `reportBug` stay disabled (they would send Kelvin donations and bugs to the KiCad project); one address each when the user names Kelvin's project page.
+- Open, with sizes (nothing has a command yet; each stays disabled): `saveCopy` and `saveAll` (a Save Copy As path through a file dialog and the engine: M), `search` (the Search panel of the appearance sidebar: M), `showSymbolBrowser` and `showFootprintBrowser` (the library viewers: M each), `zoomTool` (zoom to a dragged rectangle: M), `editGridOrigin` (a dialog with X and Y: S), `showBusSyntaxHelp` (a help dialog with the text of `SCH_TEXT::ShowSyntaxHelp`: S), `showDatasheet` (opens the datasheet field of the selected symbol or footprint: S), `showDesignBLockLibTable` (the design block library table dialog: S).
+- Item 3 (Gerber menu): see the report of 00:55; the cause is the arm `View::Board | View::Gerber => BOARD` in `menubar::bar`.
+
 ### 2026-11-22 00:55 Window resize frame time, click frame, first audit batch
 
 Done: the resize frame is at 4.7 ms p50 (before 12 to 14 ms). Click frame: three more cures, not yet under the target. Two ledger rows are `done` by tests (grid next and previous).

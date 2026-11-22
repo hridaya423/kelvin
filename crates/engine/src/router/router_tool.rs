@@ -501,6 +501,8 @@ impl RouterTool {
             let routing_track = router.get_state() == RouterState::RouteTrack;
             if via {
                 iface.size_choice().step_via_size(forward);
+            } else if router.mode() == RouterMode::RouteDiffPair {
+                iface.size_choice().step_diff_pair(forward);
             } else {
                 iface.size_choice().step_track_width(forward, routing_track);
             }

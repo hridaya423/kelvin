@@ -531,6 +531,12 @@ pub fn open_pair_dimensions(s: &mut State) {
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {
+    if a == Action::RouteAutoWidth {
+        if let Err(error) = session_step(s, "route.set_sizes", json!({ "choice": "auto_toggle" }), "Track and via sizes") {
+            s.toast("Track and via sizes", error.to_string(), false);
+        }
+        return true;
+    }
     if matches!(a, Action::RouteWidthNext | Action::RouteWidthPrev | Action::RouteViaSizeNext | Action::RouteViaSizePrev) && s.tools.active.is_none() {
         step_selection(s, a);
         return true;

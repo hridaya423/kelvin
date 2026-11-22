@@ -366,6 +366,27 @@ impl SizeChoice {
         self.temp_override_track_width = false;
     }
 
+    pub fn toggle_auto_width(&mut self) {
+        if self.use_custom_track_via {
+            self.use_custom_track_via = false;
+            self.use_connected_track_width = true;
+        } else {
+            self.use_connected_track_width = !self.use_connected_track_width;
+        }
+    }
+
+    pub fn step_diff_pair(&mut self, forward: bool) {
+        let len = self.diff_pair_dimensions.len() as i64;
+        let mut index = self.diff_pair_index as i64 + if forward { 1 } else { -1 };
+        if index >= len {
+            index = 0;
+        }
+        if index < 0 {
+            index = len - 1;
+        }
+        self.choose_diff_pair(index.max(0) as usize);
+    }
+
     pub fn use_net_class_values(&mut self) {
         self.use_custom_track_via = false;
         self.use_connected_track_width = false;
@@ -551,6 +572,33 @@ mod tests {
         choice.track_widths = vec![0, 250_000, 400_000];
         choice.via_dimensions = vec![ViaSize { diameter: 0, drill: 0 }, ViaSize { diameter: 800_000, drill: 400_000 }];
         choice
+    }
+
+    #[test]
+    fn the_auto_width_action_toggles_the_connected_width_and_replaces_a_custom_size_by_it() {
+        let mut c = choice(false);
+        c.toggle_auto_width();
+        assert!(c.use_connected_track_width);
+        c.toggle_auto_width();
+        assert!(!c.use_connected_track_width);
+        c.use_custom_sizes(Some(300_000), None, None);
+        assert!(c.use_custom_track_via);
+        c.toggle_auto_width();
+        assert_eq!((c.use_custom_track_via, c.use_connected_track_width), (false, true), "a custom size ends and the connected width starts");
+    }
+
+    #[test]
+    fn the_width_keys_step_the_differential_pair_list_and_wrap_in_both_directions() {
+        let mut c = choice(false);
+        c.diff_pair_dimensions = vec![DiffPairSize { width: 0, gap: 0, via_gap: 0 }, DiffPairSize { width: 150_000, gap: 200_000, via_gap: 200_000 }, DiffPairSize { width: 200_000, gap: 250_000, via_gap: 250_000 }];
+        c.use_custom_diff_pair = true;
+        c.step_diff_pair(true);
+        assert_eq!((c.diff_pair_index, c.use_custom_diff_pair), (1, false));
+        c.step_diff_pair(true);
+        c.step_diff_pair(true);
+        assert_eq!(c.diff_pair_index, 0, "past the last entry the list starts again");
+        c.step_diff_pair(false);
+        assert_eq!(c.diff_pair_index, 2, "before the first entry the list starts at the last");
     }
 
     #[test]

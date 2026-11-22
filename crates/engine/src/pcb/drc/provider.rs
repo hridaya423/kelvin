@@ -61,6 +61,8 @@ pub struct DrcRun<'a> {
     pub state: &'a BoardState,
     pub options: RunOptions,
     pub violations: Vec<Violation>,
+    pub progress: Option<&'a crate::progress_reporter::ProgressReporter>,
+    pub cancelled: bool,
 }
 
 pub type Provider = fn(&mut DrcRun) -> bool;
@@ -106,6 +108,17 @@ pub fn item_of(item: CnItemRef) -> ItemId {
 }
 
 impl<'a> DrcRun<'a> {
+    pub fn report_progress(&mut self, done: usize, count: usize) -> bool {
+        let Some(progress) = self.progress else { return true };
+        if count > 0 {
+            progress.set_current_progress(done as f64 / count as f64);
+        }
+        if !progress.keep_refreshing() {
+            self.cancelled = true;
+        }
+        !self.cancelled
+    }
+
     pub fn report_violation(&mut self, violation: Violation) {
         if self.engine.take_error_slot(violation.code) {
             self.violations.push(violation);

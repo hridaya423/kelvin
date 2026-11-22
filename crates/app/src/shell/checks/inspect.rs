@@ -124,10 +124,15 @@ pub fn pages(reply: &Value) -> Vec<InspectPage> {
 
 const COMPARE_FOOTPRINT: &str = "Compare Footprint with Library";
 const COMPARE_SYMBOL: &str = "Compare Symbol with Library";
+const BUS_SYNTAX_HELP: &str = "Show Bus Syntax Help";
 
 pub fn kind_of(shown: Checker, code: &str) -> Option<&'static str> {
     if shown == Checker::Electrical {
-        return (code == "lib_symbol_mismatch").then_some(COMPARE_SYMBOL);
+        return match code {
+            "lib_symbol_mismatch" => Some(COMPARE_SYMBOL),
+            "bus_to_net_conflict" => Some(BUS_SYNTAX_HELP),
+            _ => None,
+        };
     }
     let code = DrcCode::from_settings_key(code).filter(|code| *code != DrcCode::StarvedThermal)?;
     match Inspector::inspect_menu_kind(code)? {
@@ -164,6 +169,10 @@ impl State {
     pub fn inspect_violation(&mut self, id: u32) {
         let Some(subject) = self.checks.subject(id) else { return };
         let Some(kind) = kind_of(self.checks.shown, subject.code) else { return };
+        if kind == BUS_SYNTAX_HELP {
+            self.show_bus_syntax_help();
+            return;
+        }
         let Some(violation) = self.doc.violations.iter().find(|v| v.id == id) else { return };
         let Some(first) = violation.ids.first().copied() else { return };
         match kind {
@@ -181,12 +190,17 @@ impl State {
         if self.ui.view != View::Board {
             return;
         }
-        let ids: Vec<String> = self.selected.iter().map(|id| id.to_string()).collect();
-        if ids.len() != 2 {
-            self.toast("Clearance resolution", "Select two items, then run Clearance Resolution.", false);
-            return;
+        let ids: Vec<Kiid> = self.selected.iter().copied().collect();
+        match ids[..] {
+            [a, b] => self.inspect_clearance_of(a, b),
+            [] => super::super::tools::start_inspect_pick(self, true, None),
+            [first] => super::super::tools::start_inspect_pick(self, true, Some(first)),
+            _ => super::super::tools::start_inspect_pick(self, true, None),
         }
-        let args = self.frame_args(json!({ "a": ids[0], "b": ids[1] }), true);
+    }
+
+    pub fn inspect_clearance_of(&mut self, a: Kiid, b: Kiid) {
+        let args = self.frame_args(json!({ "a": a.to_string(), "b": b.to_string() }), true);
         self.show_inspection(Checker::Design, "Clearance Resolution", "board.inspect_clearance", args, None);
     }
 
@@ -194,12 +208,16 @@ impl State {
         if self.ui.view != View::Board {
             return;
         }
-        let ids: Vec<String> = self.selected.iter().map(|id| id.to_string()).collect();
-        if ids.len() != 1 {
-            self.toast("Constraints resolution", "Select a single item, then run Constraints Resolution.", false);
-            return;
+        let ids: Vec<Kiid> = self.selected.iter().copied().collect();
+        match ids[..] {
+            [item] => self.inspect_constraints_of(item),
+            [] => super::super::tools::start_inspect_pick(self, false, None),
+            _ => self.toast("Constraints resolution", "Select a single item for a constraints resolution report.", false),
         }
-        let args = self.frame_args(json!({ "item": ids[0] }), false);
+    }
+
+    pub fn inspect_constraints_of(&mut self, item: Kiid) {
+        let args = self.frame_args(json!({ "item": item.to_string() }), false);
         self.show_inspection(Checker::Design, "Constraints Resolution", "board.inspect_constraints", args, None);
     }
 

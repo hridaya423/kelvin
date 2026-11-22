@@ -24,6 +24,8 @@ const REGEX: i32 = 3;
 pub struct Tool {
     after: Option<Value>,
     last: String,
+    pub selected_only: bool,
+    after_marker: Option<(u32, String)>,
     pub pcb: Box<PcbFind>,
 }
 
@@ -80,6 +82,7 @@ pub struct Bar {
     pub hidden: bool,
     pub pins: bool,
     pub sheet_only: bool,
+    pub selected_only: bool,
     pub references: bool,
 }
 
@@ -94,6 +97,7 @@ pub fn bar_settings(s: &State) -> Bar {
         hidden: cfg.find_replace_search_all_fields,
         pins: cfg.find_replace_search_all_pins,
         sheet_only: cfg.find_replace_search_current_sheet_only,
+        selected_only: s.find.selected_only,
         references: cfg.find_replace_replace_references,
     }
 }
@@ -114,6 +118,7 @@ pub fn bar_store(s: &mut State, bar: &Bar) {
     cfg.find_replace_search_all_fields = bar.hidden;
     cfg.find_replace_search_all_pins = bar.pins;
     cfg.find_replace_search_current_sheet_only = bar.sheet_only;
+    s.find.selected_only = bar.selected_only;
     cfg.find_replace_replace_references = bar.references;
 }
 
@@ -210,6 +215,10 @@ pub fn next(s: &mut State, reversed: bool) {
             return;
         }
     };
+    if s.find.selected_only {
+        let selected: HashSet<String> = s.selected.iter().map(|id| id.to_string()).collect();
+        matches.retain(|m| m["item"].as_str().is_some_and(|item| selected.contains(item)));
+    }
     if reversed {
         matches.reverse();
     }
@@ -217,7 +226,7 @@ pub fn next(s: &mut State, reversed: bool) {
     let rank: HashMap<&str, usize> = sheets.page_order().into_iter().enumerate().map(|(rank, k)| (sheets.entries[k].path.as_str(), rank)).collect();
     let here = rank.get(current.as_str()).copied().unwrap_or(0);
     let later = |m: &Value| rank.get(sheet_of(m)).is_some_and(|&r| if reversed { r < here } else { r > here });
-    let all_sheets = !s.ui.eeschema.find_replace_search_current_sheet_only;
+    let all_sheets = !s.ui.eeschema.find_replace_search_current_sheet_only && !s.find.selected_only;
     let mut after = s.find.after.clone();
     let mut wrapped = false;
     let mut hit = None;
@@ -262,29 +271,33 @@ pub fn next(s: &mut State, reversed: bool) {
 
 pub fn next_marker(s: &mut State) {
     let Some(sheets) = s.sheets.as_ref() else { return };
+    let selected_only = s.find.selected_only;
     let current = sheets.entries[sheets.current].path.as_str();
-    let all_sheets = !s.ui.eeschema.find_replace_search_current_sheet_only;
+    let all_sheets = !s.ui.eeschema.find_replace_search_current_sheet_only && !s.find.selected_only;
     let rank: HashMap<&str, usize> = sheets.page_order().into_iter().enumerate().map(|(rank, k)| (sheets.entries[k].path.as_str(), rank)).collect();
     let mut markers: Vec<(usize, i32, i32, u32)> = s
         .doc
         .violations
         .iter()
         .filter_map(|v| match &v.place {
-            Place::Sheet(path) if all_sheets || path == current => rank.get(path.as_str()).map(|&r| (r, v.at.x, v.at.y, v.id)),
+            Place::Sheet(path) if (all_sheets || path == current) && (!selected_only || s.ui.selected_violation == Some(v.id)) => rank.get(path.as_str()).map(|&r| (r, v.at.x, v.at.y, v.id)),
             _ => None,
         })
         .collect();
     markers.sort_unstable();
-    let after = s.ui.selected_violation.and_then(|id| markers.iter().position(|m| m.3 == id));
+    let after_id = s.find.after_marker.as_ref().filter(|(_, sheet)| sheet == current).map(|(id, _)| *id);
+    let after = after_id.and_then(|id| markers.iter().position(|m| m.3 == id));
     let (index, wrapped) = match after {
         Some(i) if i + 1 < markers.len() => (i + 1, false),
         Some(_) => (0, true),
-        None => (0, false),
+        None => (markers.iter().position(|m| rank.get(current).is_some_and(|&here| m.0 == here)).unwrap_or(0), false),
     };
     let Some(&(.., id)) = markers.get(index) else {
         s.toast("Find", "No matches found.", false);
         return;
     };
+    let sheet = s.doc.violations.iter().find(|v| v.id == id).and_then(|v| if let Place::Sheet(path) = &v.place { Some(path.clone()) } else { None }).unwrap_or_default();
+    s.find.after_marker = Some((id, sheet));
     s.travel_to_violation(id);
     if wrapped {
         s.toast("Find", if all_sheets { "Reached end of schematic." } else { "Reached end of sheet." }, false);

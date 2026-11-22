@@ -2652,6 +2652,25 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
 }
 
 #[test]
+fn search_the_current_selection_only_limits_find_next_to_the_selected_items_and_the_bar_keeps_the_option() {
+    let Some(mut s) = schematic() else { return };
+    s.ui.eeschema.base.params.find_replace_find_string = "BAT".into();
+    let total = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT" })).unwrap()["matches"].as_array().unwrap().len();
+    assert!(total > 2);
+    crate::dialogs::sch::find::next(&mut s, false);
+    let first = s.find_after_item().expect("Find Next finds a match");
+    s.find.selected_only = true;
+    s.set_selection(std::collections::HashSet::new());
+    crate::dialogs::sch::find::next(&mut s, false);
+    assert_eq!(s.find_after_item(), None, "nothing is selected: no match");
+    s.set_selection(std::collections::HashSet::from([kelvin_engine::kiid::Kiid::parse(&first).unwrap()]));
+    crate::dialogs::sch::find::next(&mut s, false);
+    assert_eq!(s.find_after_item().as_deref(), Some(first.as_str()), "the selected item is the only match");
+    s.run(Action::Find);
+    assert!(s.find_bar.as_ref().unwrap().options.selected_only, "the bar comes back with the option");
+}
+
+#[test]
 fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hits_afterwards() {
     let Some(mut s) = board() else { return };
     s.run(Action::FindNext);

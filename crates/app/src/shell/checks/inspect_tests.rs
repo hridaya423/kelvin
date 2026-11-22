@@ -123,3 +123,40 @@ fn the_clearance_action_reports_the_rule_between_two_tracks_and_the_constraints_
     assert!(!report.pages.is_empty());
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn eeschema_inspectiontool_showbussyntaxhelp_opens_the_syntax_help_window_from_the_inspect_menu() {
+    let (mut s, dir) = opened("bus-help", "pic_programmer");
+    s.set_view(View::Schematic);
+    let hits: Vec<_> = super::super::super::palette::menubar::groups(&s, "Bus Syntax").into_iter().flat_map(|group| group.hits).collect();
+    let entry = hits.iter().find(|hit| hit.label.contains("Bus Syntax Help")).expect("the Inspect menu lists Show Bus Syntax Help");
+    let super::super::super::palette::Target::Command(action) = entry.target else { panic!("the entry resolves to no command") };
+    assert_eq!(action, Action::ShowBusSyntaxHelp);
+    assert_eq!(s.keymap.binding(action).id, "eeschema.InspectionTool.showBusSyntaxHelp");
+    assert!(s.syntax_help.is_none());
+    s.run(action);
+    let window = s.syntax_help.as_ref().expect("the window opens");
+    assert_eq!(window.document.title(), "Syntax Help");
+    assert!(window.document.lines().iter().any(|line| matches!(line, crate::syntax_help::Line::Row("D[0..7]", _))), "the table lists the bus definitions");
+    s.close_syntax_help();
+    assert!(s.syntax_help.is_none());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_bus_to_net_conflict_marker_offers_the_bus_syntax_help_and_the_entry_opens_the_window() {
+    assert_eq!(kind_of(Checker::Electrical, "bus_to_net_conflict"), Some("Show Bus Syntax Help"));
+    let dir = std::env::temp_dir().join(format!("kelvin-checks-bus-conflict-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("erc_test_dynamic_power_symbol_subsheet.kicad_sch");
+    fs::copy("D:/kelvin/ref/kicad/qa/data/eeschema/erc_test_dynamic_power_symbol_subsheet.kicad_sch", &file).unwrap();
+    let mut s = State::blank();
+    s.install(open::open(&file, s.look(), None).unwrap());
+    s.run(Action::RunErc);
+    s.wait_for_check();
+    let marker = s.doc.violations.iter().map(|v| v.id).find(|&id| s.checks.subject(id).is_some_and(|subject| subject.code == "bus_to_net_conflict")).expect("the schematic has a bus to net conflict");
+    super::super::edit::pick_now(&mut s, super::super::edit::CheckPick::Inspect(marker));
+    assert!(s.syntax_help.is_some(), "the entry of the marker menu opens the Syntax Help window");
+    let _ = fs::remove_dir_all(dir);
+}

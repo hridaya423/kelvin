@@ -354,6 +354,11 @@ for layer in LAYER_SAMPLE + [4, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29,
 call("board.GetCopperLayerStackMaxId()", lambda: board.GetCopperLayerStackMaxId())
 for net_name in sorted(board.GetNetsByName().keys())[:6]:
     call(f"board.GetNetcodeFromNetname({net_name})", lambda: board.GetNetcodeFromNetname(net_name))
+for value in [0, 1, 12345678, -12345678, 1250000, 3500000.5]:
+    for grid in [0.02, 0.1, 0.5, 1]:
+        call(f"PutOnGridMM({value},{grid})", lambda: pcbnew.PutOnGridMM(value, grid))
+    for grid in [1, 5, 25, 50]:
+        call(f"PutOnGridMils({value},{grid})", lambda: pcbnew.PutOnGridMils(value, grid))
 call("board.GetAllNetClasses()", lambda: board.GetAllNetClasses())
 call("board.GetDesignSettings().m_NetSettings.GetDefaultNetclass()", lambda: board.GetDesignSettings().m_NetSettings.GetDefaultNetclass())
 call("board.GetDesignSettings().m_NetSettings.GetNetclasses()", lambda: board.GetDesignSettings().m_NetSettings.GetNetclasses())

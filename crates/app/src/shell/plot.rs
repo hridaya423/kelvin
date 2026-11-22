@@ -81,20 +81,20 @@ pub(super) const SPEC: ExportSpec = ExportSpec {
     choices: &[("format", &["PDF", "SVG", "DXF", "PostScript"]), ("page_size", &["Each sheet's size", "A4", "A"]), ("dxf_units", &["Inches", "Millimeters"])],
 };
 
-pub(super) fn options(engine: &Engine) -> Vec<JobOption> {
+pub(super) fn theme_option(current: &str) -> JobOption {
     let directory = user_settings_dir();
-    let mut editor = new_eeschema_settings();
-    let _ = editor.load_from_file(directory.as_deref());
-    let current = editor.values.base.params.appearance_color_theme.clone();
     let mut manager = SettingsManager::new(directory.unwrap_or_default());
     manager.stock_colors_path = stock_data_dir().map(|dir| dir.join("colors"));
     manager.load_all_color_settings();
     let themes = manager.get_color_settings_list();
     let chosen = themes.iter().position(|theme| theme.filename == current);
-    vec![
-        JobOption { arg: "color_theme", values: themes.iter().map(|theme| theme.values.name().to_owned()).collect(), chosen, follows: Vec::new(), ticked: None },
-        variants(engine, "variant_name"),
-    ]
+    JobOption { arg: "color_theme", values: themes.iter().map(|theme| theme.values.name().to_owned()).collect(), chosen, follows: Vec::new(), ticked: None }
+}
+
+pub(super) fn options(engine: &Engine) -> Vec<JobOption> {
+    let mut editor = new_eeschema_settings();
+    let _ = editor.load_from_file(user_settings_dir().as_deref());
+    vec![theme_option(&editor.values.base.params.appearance_color_theme), variants(engine, "variant_name")]
 }
 
 pub(super) fn variants(engine: &Engine, arg: &'static str) -> JobOption {

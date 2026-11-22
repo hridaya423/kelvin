@@ -1187,6 +1187,20 @@ fn edit_text_and_graphics_sets_values_by_scope_and_filter_and_falls_back_to_the_
 }
 
 #[test]
+fn edit_text_and_graphics_centers_the_text_of_a_footprint_on_the_footprint() {
+    let pad = format!("(pad \"1\" smd rect (at -2 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let mut engine = board("global-edit-center", &footprint(&pad));
+    let position = |engine: &Engine| the_footprint(engine).fields.iter().find(|field| field.id == crate::pcb::text::FieldId::Reference).map(|field| field.text.base.pos).unwrap();
+    let before = position(&engine);
+    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "values": false, "other_fields": false, "center_on_footprint": true }))]).unwrap();
+    let centre = crate::pcb::item_bbox::footprint_bbox(engine.design().pcb(), the_footprint(&engine), false).unwrap().center();
+    assert_eq!(position(&engine), centre, "the reference is on the centre of the footprint");
+    assert_ne!(position(&engine), before);
+    engine.undo().unwrap();
+    assert_eq!(position(&engine), before);
+}
+
+#[test]
 fn delete_items_removes_by_kind_state_and_layer() {
     let line = |layer: &str, locked: &str, uuid: &str| format!("(gr_line (start 0 0) (end 5 0) (stroke (width 0.1) (type solid)) (layer \"{layer}\") {locked} (uuid \"cccccccc-0000-4000-8000-0000000000{uuid}\"))");
     let text = "(gr_text \"A\" (at 0 0) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-000000000041\") (effects (font (size 1 1) (thickness 0.15))))";

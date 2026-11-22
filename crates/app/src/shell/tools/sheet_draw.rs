@@ -522,7 +522,7 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
 
 impl Draw {
     pub fn stages(&self) -> bool {
-        matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel | Kind::Import)
+        matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel | Kind::Import | Kind::Image)
     }
 }
 
@@ -532,6 +532,14 @@ pub fn stage(s: &mut State, call: Call) {
         d.staged = Some(call);
     }
     ghost(s);
+}
+
+pub(super) fn image_chosen(s: &mut State, file: &std::path::Path, at: V2) {
+    let Some(document) = sheet_of(s).0 else { return };
+    if let Some(d) = draw(s) {
+        d.cursor = Some((at, false));
+    }
+    stage(s, Call { command: "image.add".into(), args: json!({ "document": document, "file": file.to_string_lossy(), "at": nm(at) }) });
 }
 
 pub fn stage_import(s: &mut State, call: Call, at: V2) {
@@ -650,10 +658,13 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         return;
     }
     if kind == Kind::Image {
-        s.open_symbol_form("image.add", tx);
-        if let Some(form) = s.palette.form.as_mut() {
-            form.preset_point("at", nm(at));
-        }
+        let directory = s.engine.as_ref().map(|engine| engine.design().dir.clone());
+        let options = rune::FileDialogOptions { title: "Choose Image".into(), directory, ..Default::default() }.filter("PNG files", &["png"]);
+        tx.open_file(options, move |s: &mut State, result, _| match result {
+            Ok(Some(path)) => image_chosen(s, &path, at),
+            Ok(None) => {}
+            Err(error) => s.toast("No file dialog", error.to_string(), false),
+        });
         return;
     }
     if kind == Kind::BusEntry {
@@ -1001,6 +1012,23 @@ pub fn scene_drag(s: &mut State) {
     s.run(Action::DragKeep);
     super::edit::moved(s, [700.0, 450.0], rune::Mods::default());
     super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
+}
+
+pub fn scene_image_staged(s: &mut State) {
+    s.set_view(View::Schematic);
+    let Some(dir) = s.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+    let side = 96u32;
+    let pixels: Vec<u8> = (0..side * side).flat_map(|i| {
+        let (x, y) = (i % side, i / side);
+        let ring = ((x as f32 - 48.0).hypot(y as f32 - 48.0) as u32 / 8) % 2 == 0;
+        if ring { [30, 120, 200, 255] } else { [235, 235, 235, 255] }
+    }).collect();
+    let file = dir.join("scene-image.png");
+    if image::save_buffer(&file, &pixels, side, side, image::ColorType::Rgba8).is_err() {
+        return;
+    }
+    start(s, Kind::Image);
+    image_chosen(s, &file, V2::new(1_270_000, 1_143_000));
 }
 
 pub fn scene_label_staged(s: &mut State) {
@@ -1658,7 +1686,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_area_a_bezier_and_a_table_are_one_item_each_and_the_image_and_flag_tools_open_their_forms() {
+    fn a_rule_area_a_bezier_and_a_table_are_one_item_each_and_the_text_box_and_flag_tools_open_their_forms() {
         use kelvin_engine::sch::screen::SchItem;
         let Some(mut s) = schematic() else { return };
         let document = sheet_of(&s).0.unwrap();
@@ -1686,7 +1714,7 @@ mod tests {
         finish_corners(&mut s, &mut rune::Tx::default());
         let after = kinds(&s);
         assert_eq!((after.0 - before.0, after.1 - before.1, after.2 - before.2), (1, 1, 1));
-        for kind in [Kind::Image, Kind::TextBox, Kind::ClassLabel] {
+        for kind in [Kind::TextBox, Kind::ClassLabel] {
             s.palette.form = None;
             s.run(kind.action());
             if kind == Kind::TextBox {
@@ -1697,6 +1725,30 @@ mod tests {
             }
             assert!(s.palette.form.is_some(), "{kind:?} opens its form");
         }
+    }
+
+    #[test]
+    fn a_chosen_image_follows_the_pointer_one_click_places_it_and_escape_drops_it() {
+        let Some(mut s) = schematic() else { return };
+        let dir = std::env::temp_dir().join(format!("kelvin-sheet-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("dot.png");
+        std::fs::write(&png, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1F, 0x15, 0xC4, 0x89, 0, 0, 0, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0, 5, 0, 1, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]).unwrap();
+        let images = |s: &State| {
+            let design = s.engine.as_ref().unwrap().design();
+            design.screen(design.documents()[0]).items.iter().filter(|item| matches!(item, kelvin_engine::sch::screen::SchItem::Bitmap(_))).count()
+        };
+        let before = images(&s);
+        s.run(Action::PlaceImage);
+        image_chosen(&mut s, &png, V2::new(300_000, 300_000));
+        assert_eq!(images(&s), before, "the image is a preview until the click");
+        assert!(draw(&mut s).is_some_and(|d| d.staged.is_some()), "the chosen image follows the pointer");
+        place(&mut s, Kind::Image, V2::new(500_000, 400_000), &mut rune::Tx::default());
+        assert_eq!(images(&s), before + 1, "the click places the image once");
+        image_chosen(&mut s, &png, V2::new(300_000, 300_000));
+        cancel(&mut s);
+        assert_eq!(images(&s), before + 1, "Esc drops the staged image");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

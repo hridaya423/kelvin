@@ -440,3 +440,45 @@ fn the_library_browsers_show_the_library_trees_and_stay_where_they_are_when_open
     s.run(Action::ShowFootprintBrowser);
     assert_eq!(s.ui.view, View::Footprint);
 }
+
+#[test]
+fn a_press_on_a_sheet_row_of_the_hierarchy_shows_that_sheet_and_back_returns() {
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    let (count, first) = {
+        let sheets = s.sheets.as_ref().unwrap();
+        (sheets.entries.len(), sheets.current)
+    };
+    assert!(count >= 2, "pic_programmer has a sub-sheet");
+    let other = (0..count).find(|&index| index != first).unwrap();
+    let items_before = s.sheets.as_ref().unwrap().items.len();
+    s.go_to_sheet(other);
+    let sheets = s.sheets.as_ref().unwrap();
+    assert_eq!(sheets.current, other, "the sheet of the pressed row is shown");
+    assert_ne!(sheets.items.len(), items_before, "the drawing is the one of the other sheet");
+    s.run(Action::SheetBack);
+    assert_eq!(s.sheets.as_ref().unwrap().current, first, "Back returns to the sheet before");
+}
+
+#[test]
+fn the_schematic_selection_filter_keeps_the_turned_off_kinds_out_of_the_selection() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    let rows = crate::shell::tools::filter_rows_of_view(&s);
+    let labels: Vec<&str> = rows.iter().map(|row| row.label()).collect();
+    assert_eq!(labels, ["Locked items", "Symbols", "Pins", "Wires", "Labels", "Graphics", "Images", "Text", "Rule Areas", "Other items"]);
+    let symbols_of = |s: &State| {
+        let design = s.engine.as_ref().unwrap().design();
+        let ids: Vec<_> = design.documents().into_iter().filter(|doc| matches!(doc, kelvin_engine::core::DocId::Screen(_))).flat_map(|doc| design.screen(doc).items.iter().filter_map(|item| matches!(item, SchItem::Symbol(_)).then(|| item.uuid())).collect::<Vec<_>>()).collect();
+        ids
+    };
+    let symbols = symbols_of(&s);
+    assert!(!symbols.is_empty());
+    s.run(Action::SelectAll);
+    assert!(symbols.iter().any(|id| s.selected.contains(id)), "without a filter Select All takes symbols");
+    s.set_selection(std::collections::HashSet::new());
+    crate::shell::tools::turn_filter_off(&mut s, &[crate::shell::tools::Row::Symbols]);
+    s.run(Action::SelectAll);
+    assert!(!s.selected.is_empty() && !symbols.iter().any(|id| s.selected.contains(id)), "with Symbols off Select All takes other items and no symbol");
+}

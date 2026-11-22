@@ -1508,9 +1508,8 @@ impl State {
             Action::OpenNonKicadBoard => self.open_non_kicad_board(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
-                    (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
                     (View::Symbol, _) => self.symbol_editor.parts.iter().map(|p| p.id).collect(),
-                    (View::Board | View::Footprint, _) => {
+                    (View::Board | View::Footprint | View::Schematic, _) => {
                         let everything = tools::Area::Rect { lo: V2::new(i32::MIN, i32::MIN), hi: V2::new(i32::MAX, i32::MAX), touching: false };
                         tools::editor(self).area(self, &everything).into_iter().collect()
                     }
@@ -2309,6 +2308,12 @@ fn zone_scene(s: &mut State, hatched: bool) {
     }
 }
 
+fn sch_selection_filter_scene(s: &mut State) {
+    s.set_view(View::Schematic);
+    s.tools.select.filter_open = true;
+    tools::turn_filter_off(s, &[tools::Row::Symbols, tools::Row::Text]);
+}
+
 fn filter_selection_scene(s: &mut State) {
     let ids: std::collections::HashSet<_> = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| {
         let track = board.tracks.iter().find_map(|item| match item {
@@ -2540,6 +2545,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("zone-properties-hatched", |s| zone_scene(s, true)),
     ("convert-to-zone", convert_zone_scene),
     ("filter-selection", filter_selection_scene),
+    ("schematic-selection-filter", sch_selection_filter_scene),
     ("rule-area-properties", |s| rule_area_scene(s, false)),
     ("rule-area-properties-placement", |s| rule_area_scene(s, true)),
     ("board-footprint-properties", |s| {
@@ -2784,6 +2790,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-import-graphics", |s| import_sheet::scene(s, "form")),
     ("sheet-import-graphics-placed", |s| import_sheet::scene(s, "placed")),
     ("sheet-import-graphics-follow", |s| import_sheet::scene(s, "follow")),
+    ("symbol-import-graphics", |s| import_sheet::symbol_scene(s, false)),
+    ("symbol-import-graphics-follow", |s| import_sheet::symbol_scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
     ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),
@@ -3280,6 +3288,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-form", |s| tools::sheet_form_scene(s, false)),
     ("label-staged", tools::label_staged_scene),
+    ("image-staged", tools::image_staged_scene),
     ("symbol-text-follows", tools::symbol_text_follows_scene),
     ("sheet-form-browse", |s| tools::sheet_form_scene(s, true)),
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
@@ -3612,6 +3621,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-search", crate::preferences::scenes::search),
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
+    ("preferences-pcb-grids", crate::preferences::scenes::pcb_grids),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-plugins", crate::preferences::scenes::plugins),

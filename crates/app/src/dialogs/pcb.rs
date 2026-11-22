@@ -17,6 +17,7 @@ mod grid_origin;
 pub mod group_properties;
 mod import_graphics;
 mod import_netlist;
+pub mod paste_special;
 mod move_exact;
 pub(crate) mod outset;
 mod pad_properties;

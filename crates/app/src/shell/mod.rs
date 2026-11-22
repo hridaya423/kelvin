@@ -22,6 +22,7 @@ pub(crate) mod chrome;
 mod gerbview;
 mod groups;
 mod find_bar;
+mod repeat;
 #[path = "../footprint_editor/mod.rs"]
 mod footprint_editor;
 #[path = "../symbol_editor/mod.rs"]
@@ -421,6 +422,7 @@ pub struct State {
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
+    pub repeat_items: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
     pub find_bar: Option<Box<find_bar::FindBar>>,
     pub local_origins: [V2; 5],
@@ -622,6 +624,7 @@ impl State {
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
+            repeat_items: Vec::new(),
             vcs: Box::default(),
             find_bar: None,
             local_origins: [V2::ZERO; 5],
@@ -1045,6 +1048,7 @@ impl State {
             Ok(applied) => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
                 self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
+                repeat::remember(self, calls, &applied.diff);
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 let board = self.touches_board(&applied.diff);
                 self.refresh(board);
@@ -1288,6 +1292,7 @@ impl State {
             Action::SelectNet => tools::select_net(self),
             Action::SelectConnection => tools::select_connection(self),
             Action::SelectNode => tools::select_node(self),
+            Action::RepeatItem => repeat::repeat(self),
             Action::SelectSameSheet => tools::select_same_sheet(self),
             Action::DeselectNet => tools::deselect_net(self),
             Action::SelectUnconnected => tools::select_unconnected(self),

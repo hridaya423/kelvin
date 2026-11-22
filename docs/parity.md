@@ -13,17 +13,17 @@ State of the row files on 2026-11-22, computed by `cargo xtask parity 2026-11-22
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1516 | 3250 | 88.3 % | 92.6 % | 89.1 % |
-| app | 873 | 2143 | 64.1 % | 77.6 % | 65.5 % |
-| **both** | 2389 | 5393 | 78.7 % | 86.6 % | 80.5 % |
+| engine | 1516 | 3250 | 89.0 % | 93.0 % | 89.2 % |
+| app | 874 | 2146 | 64.3 % | 77.6 % | 66.0 % |
+| **both** | 2390 | 5396 | 79.2 % | 86.9 % | 80.7 % |
 
 A `done` row is without a KiCad oracle when its oracle column starts with `none` or its note starts with `No KiCad oracle: `; `cargo xtask parity-without-oracle` prints those rows.
 
 | Surface | Weighted done | Done with a KiCad oracle | Done without a KiCad oracle | `done` rows without | Their weight |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 88.3 % | 67.4 % | 20.8 % | 354 | 677 |
-| app | 64.1 % | 14.0 % | 50.1 % | 415 | 1074 |
-| **both** | 78.7 % | 46.2 % | 32.5 % | 769 | 1751 |
+| engine | 89.0 % | 68.1 % | 20.9 % | 355 | 680 |
+| app | 64.3 % | 14.0 % | 50.3 % | 420 | 1079 |
+| **both** | 79.2 % | 46.6 % | 32.6 % | 775 | 1759 |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |

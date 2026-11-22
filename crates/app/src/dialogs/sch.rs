@@ -9,6 +9,7 @@ pub mod find;
 mod import_graphics;
 mod table_properties;
 mod increment;
+mod update_from_pcb;
 
 use serde_json::{Value, json};
 
@@ -25,6 +26,7 @@ pub use pin_alternates::PIN_ALTERNATES;
 pub use import_graphics::{IMPORT_GRAPHICS, LIB_IMPORT_GRAPHICS};
 pub use increment::INCREMENT;
 pub use table_properties::TABLE_PROPERTIES;
+pub use update_from_pcb::UPDATE_FROM_PCB;
 
 pub static DIALOGS: &[&Dialog] = &[
     &IMPORT_GRAPHICS,
@@ -39,6 +41,7 @@ pub static DIALOGS: &[&Dialog] = &[
     &MIGRATE_BUSES,
     &TABLE_PROPERTIES,
     &PIN_ALTERNATES,
+    &UPDATE_FROM_PCB,
 ];
 
 fn text<'a>(values: &'a Values, name: &str) -> &'a str {

@@ -35,7 +35,29 @@ Each lane edits only its own section, so that merges stay clean.
 
 ## Lane board
 
-No entry yet.
+### `pcb upgrade` of a board that does not load
+
+- Lane: board (streams pcb-io and pcb-edit; the job handler is `crates/engine/src/jobs/upgrade.rs`)
+- Reason class: crashes
+- KiCad source: `pcbnew/pcbnew_jobs_handler.cpp`, `JobUpgrade` lines 2684 and 2685 (`BOARD* brd = getBoard( job->m_filename ); if( brd->GetFileFormatVersionAtLoad() < ... )`); `getBoard` lines 419 to 463 (it reports `Failed to load board` and returns `nullptr`)
+- KiCad does: `JobUpgrade` calls a member of the null board and the process ends with the exit code 0xC0000005 (-1073741819). The check of `job == nullptr` on line 2676 is for the job, not for the board. Measured with `kicad-cli` 10.0.8 on the three boards of the corpus that Kelvin's parser refuses (`pcb-roundtrip`, `rejected by both 3`).
+- Kelvin does: `pcb_upgrade` (`crates/engine/src/jobs/upgrade.rs`) takes the `None` of `get_board`, which has reported `Failed to load board: <reason>`, and returns `ERR_INVALID_INPUT_FILE` (3), the code that every other job of KiCad returns for the same report. The file is not touched.
+- Why: a crash of the program loses the report and leaves a caller with no exit code that it can read.
+- Test: `upgrading_a_board_that_does_not_load_reports_the_failure_and_ends_with_the_invalid_input_code` (`crates/engine/src/jobs/upgrade.rs`). The gate side is `crashes_like_kicad_on_a_board_that_does_not_load` (`xtask/src/pcb.rs`): `pcb-roundtrip` counts a board as refused by both only when KiCad ends with 0xC0000005 and Kelvin's parser refuses it, and names every other end as a failure.
+- Outputs: a board that loads is upgraded as in KiCad, byte for byte. No file that Kelvin writes differs. Only the exit code and the report of a board that does not load differ.
+- Decided: 2026-11-22 06:15, the orchestrator.
+
+### `kicad-cli pcb drc` ends with 0xC0000005 on `issue24853` after some edits
+
+- Lane: board (stream pcb-edit; the gate is `cargo xtask pcb-edit-oracle`, the list is `KNOWN_DRC_CRASHES` in `xtask/src/pcb_edit.rs`)
+- Reason class: crashes
+- KiCad source: cause not found; `kicad-cli pcb drc` ends with 0xC0000005 in 3 of 3 runs after the edits of sequence 272 of seed 1
+- KiCad does: after those edits, `kicad-cli pcb drc` on the saved board of `qa/data/pcbnew/issue24853` crashes. The unedited board does not crash. The crash is not tied to one command and repeats at each run.
+- Kelvin does: the DRC of the engine runs on the same board and ends with a report. The gate does not compare it with KiCad's, because KiCad gives none. `known_crash` (`xtask/src/pcb_edit.rs`) names the case only when the board is `issue24853`, the failing command is `kicad-cli pcb drc`, and the exit code is 0xC0000005; every other failure of KiCad fails the gate.
+- Why: a crash of the program loses the report. A port that copied the crash would give the user no DRC result for a board that has one.
+- Test: `a_known_case_needs_its_board_and_its_edit_and_a_crash_needs_the_exit_code_of_the_crash` (`xtask/src/pcb_edit.rs`).
+- Outputs: every board that KiCad checks gives the same DRC report as in KiCad. No file that Kelvin writes differs. Only the case of this board after those edits has no KiCad report to equal.
+- Decided: 2026-11-22 06:15, the orchestrator (cause not searched for, by order).
 
 ## Lane schematic
 

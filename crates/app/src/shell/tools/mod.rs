@@ -42,6 +42,8 @@ mod footprint_place;
 mod microwave_tests;
 #[cfg(test)]
 mod paste_tests;
+#[cfg(test)]
+mod symbol_text_tests;
 pub mod pad_tool;
 mod pair_fixture;
 mod pick;
@@ -539,6 +541,10 @@ pub fn carry_pasted(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
     edit::carry_pasted(s, call, at);
 }
 
+pub fn carry_text(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
+    edit::carry_text(s, call, at);
+}
+
 pub fn start_grid_origin(s: &mut State) {
     drill_origin::start(s, "grid");
 }
@@ -775,6 +781,10 @@ pub fn sheet_pin_template_scene(s: &mut State) {
 
 pub fn class_label_form_scene(s: &mut State) {
     sheet_draw::scene_class_label_form(s);
+}
+
+pub fn symbol_text_follows_scene(s: &mut State) {
+    symbol_draw::scene_text_follows(s);
 }
 
 pub fn label_staged_scene(s: &mut State) {

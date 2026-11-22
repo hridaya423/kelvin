@@ -878,6 +878,13 @@ pub fn apply(s: &mut State) {
         crate::shell::tools::stage_label(s, call);
         return;
     }
+    if call.command == "lib_text.add" && matches!(&s.tools.active, Some(crate::shell::tools::Active::SymbolDraw(_))) {
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        s.symbol_text_placed(call);
+        return;
+    }
     if call.command == "board.import_layers" {
         crate::dialogs::remember(s);
         crate::shell::import_board::layers_settled(s, &call.args);

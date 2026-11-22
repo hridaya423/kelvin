@@ -17,6 +17,8 @@ use kelvin_engine::pcb::drc::marker_list::{DrcMarkers, DrcPage};
 use kelvin_engine::pcb::drc::provider::RunOptions;
 use kelvin_engine::pcb::drc::run::phase_count;
 use kelvin_engine::progress_reporter::ProgressReporter;
+use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
+use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
 use kelvin_engine::rc_tree::{MarkerNode, TREE_LIMIT, next_marker, prev_marker};
 use kelvin_engine::sch::erc::describe::Units as ErcUnits;
 use kelvin_engine::sch::erc::marker_list::ErcMarkers;
@@ -28,6 +30,7 @@ use super::super::model::{Place, Severity, Units, Violation};
 use super::super::{BOARD, MARKER_REACH_NM, SCH_IU_NM, State, View};
 use super::edit::CommentEdit;
 use super::row_key;
+use crate::dialogs::save_app_settings;
 
 const HEADLESS_WAIT: f64 = 0.25;
 const PROGRESS_REPAINT: Duration = Duration::from_millis(100);
@@ -189,7 +192,6 @@ pub struct Checks {
     pages: [Section; 2],
     pub refill_zones: bool,
     pub test_footprints: bool,
-    pub report_all_track_errors: bool,
     pub rows: Vec<Row>,
     pub row_text: Vec<String>,
     scroll_to: Option<u32>,
@@ -210,7 +212,6 @@ impl Default for Checks {
             pages: [Section::Violations; 2],
             refill_zones: true,
             test_footprints: false,
-            report_all_track_errors: false,
             rows: Vec::new(),
             row_text: Vec::new(),
             scroll_to: None,
@@ -389,11 +390,12 @@ impl State {
             return;
         };
         let units = self.report_units().1;
+        let show_all_errors = self.ui.eeschema.erc_show_all_errors;
         let progress = Arc::new(ProgressReporter::new(0));
         let reporter = progress.clone();
         let result = spawn("kelvin-erc", self.waker.clone(), move || {
             let started = Instant::now();
-            let (markers, shown) = run_erc(&loaded, Some(&reporter), |netlist, settings, markers| {
+            let (markers, shown) = run_erc(&loaded, Some(&reporter), show_all_errors, |netlist, settings, markers| {
                 (ErcMarkers::new(netlist, settings, markers, units), markers.iter().map(|marker| ScreenMarker::new(marker, settings)).collect())
             })
             .map_err(|error| error.to_string())?;
@@ -416,7 +418,7 @@ impl State {
         };
         let options = RunOptions {
             units: self.report_units().0,
-            report_all_track_errors: self.checks.report_all_track_errors,
+            report_all_track_errors: self.ui.pcbnew.drc_report_all_track_errors,
             test_footprints: self.checks.test_footprints,
         };
         let progress = Arc::new(ProgressReporter::new(phase_count()));
@@ -428,6 +430,16 @@ impl State {
             Ok(Outcome::Design(Finished { markers, seconds, cancelled: reporter.is_cancelled() }))
         });
         self.start_check(Checker::Design, progress, result);
+    }
+
+    pub(in crate::shell) fn toggle_show_all_errors(&mut self) {
+        self.ui.eeschema.erc_show_all_errors ^= true;
+        save_app_settings(new_eeschema_settings, &self.ui.eeschema);
+    }
+
+    pub(in crate::shell) fn toggle_report_all_track_errors(&mut self) {
+        self.ui.pcbnew.drc_report_all_track_errors ^= true;
+        save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
     }
 
     pub(in crate::shell) fn cancel_check(&mut self) {

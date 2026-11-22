@@ -43,6 +43,7 @@ pub struct Erc<'n, 'a> {
     pub settings: &'n ErcSettings,
     pub dangling: Dangling,
     pub screens: Screens,
+    pub show_all_errors: bool,
     ref_map: BTreeMap<String, Vec<units::Reference>>,
 }
 
@@ -74,9 +75,10 @@ pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
     run_tests_and_exclusions(Erc::new(netlist, settings), None)
 }
 
-pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings, progress: Option<&ProgressReporter>) -> Vec<Marker> {
+pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings, progress: Option<&ProgressReporter>, show_all_errors: bool) -> Vec<Marker> {
     let markers = annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist));
     let mut erc = Erc::new(netlist, settings);
+    erc.show_all_errors = show_all_errors;
     for marker in markers {
         erc.screens.add(marker);
     }
@@ -114,7 +116,7 @@ impl<'n, 'a> Erc<'n, 'a> {
         }
         let item_counts = netlist.loaded.schematic.screens.iter().map(|s| s.screen.items.len()).collect();
         let screens = Screens::new(netlist.load_trees(), item_counts);
-        let mut erc = Erc { netlist, settings, dangling, screens, ref_map: BTreeMap::new() };
+        let mut erc = Erc { netlist, settings, dangling, screens, show_all_errors: false, ref_map: BTreeMap::new() };
         erc.ref_map = erc.multi_unit_symbols();
         erc
     }

@@ -40,7 +40,7 @@ impl ImportDraft {
     pub fn for_command(s: &State, command: &str) -> Option<Box<ImportDraft>> {
         let extensions: &'static [&'static str] = match command {
             "board.add_microwave_polygon" => &[],
-            "board.add_reference_image" => &["png"],
+            "board.add_reference_image" => &["png", "jpg", "jpeg", "gif", "bmp"],
             _ => return None,
         };
         let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();

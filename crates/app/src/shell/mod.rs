@@ -3170,6 +3170,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("board-setup-constraints", |s| setup_page(s, Action::BoardSetup, "Constraints")),
     ("board-setup-sizes", |s| setup_page(s, Action::BoardSetup, "Pre-defined Sizes")),
     ("board-setup-netclasses", |s| setup_page(s, Action::BoardSetup, "Net Classes")),
+    ("board-setup-netclass-picker", |s| {
+        setup_page(s, Action::BoardSetup, "Net Classes");
+        s.press_netclass_color(0, false);
+    }),
     ("board-setup-severities", |s| setup_page(s, Action::BoardSetup, "Violation Severity")),
     ("board-setup-error", crate::setup::scene_error),
     ("board-setup-import", crate::setup::scene_import),

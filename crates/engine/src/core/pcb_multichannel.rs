@@ -135,6 +135,20 @@ struct Outcome {
     copied: usize,
 }
 
+pub(super) fn prune_groups(board: &Board, affected: &BTreeSet<Kiid>, plan: &mut Plan) {
+    for group in &board.groups {
+        let pruned: Vec<Kiid> = group.members.iter().copied().filter(|member| affected.contains(member)).collect();
+        if pruned.is_empty() {
+            continue;
+        }
+        if group.members.len() - pruned.len() < 2 {
+            plan.dropped_groups.push(group.uuid);
+        } else {
+            plan.leaving_groups.extend(pruned.into_iter().map(|member| (group.uuid, member)));
+        }
+    }
+}
+
 fn group_step(board: &Board, areas: &[RuleArea], copies: &[(usize, Copied)], plan: &mut Plan) {
     for (target, copied) in copies {
         if copied.groupable.len() < 2 {
@@ -146,17 +160,7 @@ fn group_step(board: &Board, areas: &[RuleArea], copies: &[(usize, Copied)], pla
             plan.joining_groups.extend(copied.groupable.iter().map(|&member| (group_id, member)));
             continue;
         }
-        for group in &board.groups {
-            let pruned: Vec<Kiid> = group.members.iter().copied().filter(|member| copied.affected.contains(member)).collect();
-            if pruned.is_empty() {
-                continue;
-            }
-            if group.members.len() - pruned.len() < 2 {
-                plan.dropped_groups.push(group.uuid);
-            } else {
-                plan.leaving_groups.extend(pruned.into_iter().map(|member| (group.uuid, member)));
-            }
-        }
+        prune_groups(board, &copied.affected, plan);
         let fresh = crate::pcb::group::Group { name: String::new(), uuid: Kiid::random(), locked: false, lib_id: None, members: copied.groupable.clone() };
         for member in &copied.groupable {
             if let Some(old) = board.groups.iter().find(|group| group.members.contains(member)) {
@@ -210,9 +214,15 @@ fn repeat_layout(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let file = commit.project().map(|project| &project.file);
     let board = commit.design().pcb();
     let Outcome { plan, rows, copied } = with_expr(board, file, |expr| plan_repeat(expr, args))?;
+    apply_plan(commit, plan)?;
+    commit.output(json!({ "copied": copied, "targets": rows }));
+    Ok(())
+}
+
+pub(super) fn apply_plan(commit: &mut Commit, mut plan: Plan) -> Result<(), CommandError> {
+    let board = commit.design().pcb();
     let footprint_ids: Vec<(usize, Kiid)> = plan.footprints.keys().map(|&at| (at, board.footprints[at].uuid)).collect();
     let zone_ids: Vec<(usize, Kiid)> = plan.zones.keys().map(|&at| (at, board.zones[at].uuid)).collect();
-    let mut plan = plan;
     for id in &plan.removed {
         commit.remove(DocId::Board, *id)?;
     }
@@ -253,6 +263,5 @@ fn repeat_layout(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for group in &dropped {
         commit.remove(DocId::Board, *group)?;
     }
-    commit.output(json!({ "copied": copied, "targets": rows }));
     Ok(())
 }

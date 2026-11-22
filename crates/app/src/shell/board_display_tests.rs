@@ -144,8 +144,8 @@ fn ok_in_the_preferences_applies_the_pcb_display_options_to_the_open_board() {
     let Some(mut s) = board() else { return };
     let base = primitives(&s);
     s.open_preferences();
-    s.preferences_page(8);
-    s.preferences_toggle(8, 2);
+    s.preferences_page(9);
+    s.preferences_toggle(9, 2);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert!(!s.ui.pcbnew.pcb_display_pad_numbers);
@@ -201,6 +201,10 @@ fn the_wheel_gestures_of_the_canvas_follow_the_mouse_page_of_the_preferences() {
     s.ui.common.input_zoom_speed_auto = false;
     s.ui.common.input_zoom_acceleration = false;
     s.ui.common.input_zoom_speed = 4;
+    assert_eq!(super::stage::scroll(&s).middle_drag, kelvin_app::canvas::DragAction::Pan, "the middle button pans by default");
+    s.ui.common.input_mouse_middle = 1;
+    assert_eq!(super::stage::scroll(&s).middle_drag, kelvin_app::canvas::DragAction::Zoom, "the mouse page sets the middle button to zoom");
+    s.ui.common.input_mouse_middle = 2;
     assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Constant(0.004), "the zoom speed of the page picks the step of the wheel");
     s.ui.common.input_zoom_acceleration = true;
     assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Accelerating(4.0));
@@ -230,4 +234,35 @@ fn the_board_draws_the_drawing_sheet_that_the_project_names_with_the_file_name_v
     assert_eq!(variable, literal, "${{FILENAME}} is the file name of the board");
     assert!(variable + 100 < primitives(&default), "the sheet of the project replaces the default sheet: {variable} against {}", primitives(&default));
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn the_pcb_editing_page_has_the_row_always_show_selected_ratsnest_and_its_ok_reaches_the_footprint_drag() {
+    use crate::preferences::pages::{PAGES, Row};
+    let mut s = State::blank();
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_footprint, "KiCad shows the module ratsnest by default");
+    let page = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Editing Options").expect("the page exists");
+    let row = PAGES[page].rows.iter().position(|row| matches!(row, Row::Check("Always show selected ratsnest", "pcb_display.ratsnest_footprint"))).expect("the row exists");
+    s.open_preferences();
+    s.preferences_page(page);
+    s.preferences_toggle(page, row);
+    s.preferences_ok();
+    assert!(!s.ui.pcbnew.pcb_display_ratsnest_footprint);
+}
+
+#[test]
+fn the_ratsnest_thickness_of_the_preferences_is_the_line_width_in_pixels_at_every_zoom() {
+    let Some(mut s) = board() else { return };
+    s.ui.pcbnew.pcb_display_ratsnest_thickness = 4.0;
+    s.apply_board_display();
+    let pcb = s.pcb.as_mut().unwrap();
+    let narrow = pcb.ratsnest_width();
+    assert!(narrow > 0);
+    let scene = &mut s.canvases[BOARD].scene;
+    let zoom = pcb.builder_zoom();
+    pcb.set_zoom(scene, zoom * 2.0);
+    assert!((pcb.ratsnest_width() * 2 - narrow).abs() <= 1, "twice the zoom halves the width in board units: {} against {narrow}", pcb.ratsnest_width());
+    s.ui.pcbnew.pcb_display_ratsnest_thickness = 8.0;
+    s.apply_board_display();
+    assert!((s.pcb.as_ref().unwrap().ratsnest_width() - narrow).abs() <= 1, "twice the thickness at twice the zoom is the first width again");
 }

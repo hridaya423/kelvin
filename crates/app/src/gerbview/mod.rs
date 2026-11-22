@@ -63,6 +63,7 @@ enum Dialog {
 }
 
 pub struct Gerbview {
+    pub settings: GerbviewSettings,
     pub files: Vec<load::Loaded>,
     pub slots: Vec<Option<usize>>,
     pub active: usize,
@@ -104,6 +105,7 @@ impl Default for Gerbview {
         let settings = app_settings(new_gerbview_settings);
         Gerbview {
             files: Vec::new(),
+            settings: settings.clone(),
             slots: vec![None; GERBER_DRAWLAYERS_COUNT],
             active: 0,
             drawn: None,
@@ -675,6 +677,7 @@ impl State {
 
     pub fn apply_gerbview_display(&mut self, settings: &GerbviewSettings) {
         let g = &mut self.gerbview;
+        g.settings = settings.clone();
         g.show_dcodes = settings.appearance_show_dcodes;
         g.page_limits = settings.appearance_show_page_limit;
         g.opacity = settings.appearance_mode_opacity_value as f32;

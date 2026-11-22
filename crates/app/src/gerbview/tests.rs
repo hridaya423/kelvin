@@ -539,3 +539,26 @@ fn interactive_show_source_starts_the_editor_on_the_file_of_the_active_layer() {
     s.launch_source("notepad", &plot);
     assert!(s.ui.toasts.iter().all(|toast| toast.title != "Show Source"), "the editor started without a message");
 }
+
+#[test]
+fn the_viewer_draws_its_grid_and_crosshairs_from_the_window_settings_and_snaps_the_cursor_to_the_grid() {
+    let Some(plot) = corpus("clear_polarity_plane.gbr") else { return };
+    let mut s = viewer();
+    s.open_gerber_list(vec![plot], Kind::Gerber);
+    finish_loading(&mut s);
+    s.canvases[super::super::GERBER].set_viewport([1000.0, 700.0]);
+    s.ui.pointer = Some([403.0, 297.0]);
+    assert_eq!(super::super::tools::grid(&s).is_some(), s.gerbview.settings.base.window.inner.grid.show);
+    s.run(Action::ToggleGrid);
+    let shown = s.gerbview.settings.base.window.inner.grid.show;
+    assert_eq!(super::super::tools::grid(&s).is_some(), shown, "the action flips the grid of the viewer, not of an editor");
+    assert!(s.gerbview.settings.base.window.inner.cursor.always_show_cursor, "KiCad shows crosshairs by default");
+    assert!(super::super::tools::cursor(&s).is_some());
+    s.run(Action::ToggleCursor);
+    assert!(super::super::tools::cursor(&s).is_none(), "no crosshairs until Always Show Crosshairs or a tool asks");
+    s.run(Action::ToggleCursor);
+    assert!(super::super::tools::cursor(&s).is_some());
+    let snapped = super::super::tools::pointer_snapped(&s).unwrap();
+    let step = (s.grid() / 10) as i32;
+    assert_eq!((snapped.x % step, snapped.y % step), (0, 0), "the cursor sits on a grid point");
+}

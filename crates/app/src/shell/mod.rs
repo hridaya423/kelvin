@@ -89,6 +89,8 @@ mod import_board_tests;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
+mod footprint_text_table_tests;
+#[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;
@@ -2770,6 +2772,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
     ("table-cells-selected", tools::table_cells_scene),
+    ("footprint-text-table", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_text".into(), args: serde_json::json!({ "document": document, "layer": "F.SilkS", "at": [0, 2_500_000], "text": "TO-92" }) });
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-4_000_000, 4_000_000], "end": [4_000_000, 7_000_000] }) });
+        let table = s.engine.as_ref().and_then(|engine| {
+            let doc = engine.design().document(&document).ok()?;
+            engine.design().footprint(doc).drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.uuid) } else { None })
+        });
+        s.set_selection(table.into_iter().collect());
+    }),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;
         s.ui.palette_open = true;
@@ -3250,6 +3264,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">view");
     }),
     ("gerber-ghost", |s| s.run(Action::GerbNegative)),
+    ("gerber-grid-cursor", |s| {
+        s.ui.pointer = Some([640.0, 360.0]);
+        s.run(Action::CursorFullCrosshairs);
+    }),
     ("gerber-select", gerbview::select_middle_item),
     ("gerber-highlight", gerbview::highlight_middle_net),
     ("gerber-context-menu", gerbview::context_menu_scene),
@@ -3394,6 +3412,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-dimming", crate::preferences::scenes::dimming),
     ("preferences-mouse", crate::preferences::scenes::mouse),
     ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
+    ("preferences-spacemouse", crate::preferences::scenes::spacemouse),
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),

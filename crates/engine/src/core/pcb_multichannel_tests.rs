@@ -54,3 +54,30 @@ fn repeating_the_layout_copies_the_vias_and_the_placement_and_leaves_the_referen
     engine.undo().expect("one step to undo");
     assert_eq!(engine.design().pcb().tracks.len(), before.tracks.len(), "one undo step takes the whole repeat back");
 }
+
+#[test]
+fn the_sources_query_lists_the_sheets_of_the_footprints_and_flags_those_that_have_a_rule_area() {
+    let engine = corpus_board(ISSUE_21184);
+    let listed = engine.query("board.rule_area_sources", &json!({})).unwrap();
+    let sources = listed["sources"].as_array().unwrap();
+    let sheet = |path: &str| sources.iter().find(|source| source["kind"] == "sheet" && source["key"] == path).unwrap_or_else(|| panic!("{path} in {sources:?}"));
+    assert_eq!(sheet("/Test1/")["exists"], true);
+    assert_eq!(sheet("/Test1/")["components"].as_array().unwrap().len(), 1);
+    assert_eq!(sheet("/Test2/")["exists"], true);
+}
+
+#[test]
+fn generating_a_rule_area_for_a_sheet_that_has_one_needs_replace_existing_and_then_replaces_it_with_a_rectilinear_outline() {
+    let mut engine = corpus_board(ISSUE_21184);
+    let before = engine.design().pcb().clone();
+    let areas = |board: &Board| board.zones.iter().filter(|zone| zone.is_rule_area && zone.placement_enabled).count();
+    engine.apply_batch(&[call("board.generate_rule_areas", json!({ "sheets": ["/Test1/"] }))]).unwrap();
+    assert_eq!(engine.design().pcb().zones.len(), before.zones.len(), "an existing area stays without replace_existing");
+    engine.apply_batch(&[call("board.generate_rule_areas", json!({ "sheets": ["/Test1/"], "replace_existing": true }))]).unwrap();
+    let after = engine.design().pcb();
+    assert_eq!(areas(after), areas(&before));
+    let made = after.zones.iter().find(|zone| zone.name == "auto-placement-area-/Test1/").expect("the generated area");
+    assert_eq!(made.placement_source, "/Test1/");
+    assert!(made.outline[0].points.windows(2).all(|pair| pair[0].x == pair[1].x || pair[0].y == pair[1].y), "the outline has only horizontal and vertical sides: {:?}", made.outline[0].points);
+    assert!(!after.zones.iter().any(|zone| zone.name == "Test1"), "the old area is gone");
+}

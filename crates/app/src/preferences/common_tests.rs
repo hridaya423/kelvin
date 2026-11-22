@@ -187,3 +187,16 @@ fn the_dimming_factor_of_the_common_settings_sets_how_much_the_other_layers_fade
     s.preferences_ok();
     assert!((factor(&s) - 0.35).abs() < 1e-9, "65 % leaves 0.35 of the colour: {}", factor(&s));
 }
+
+#[test]
+fn the_spacemouse_page_reads_and_writes_the_spacemouse_settings_of_the_common_file() {
+    let page = PAGES.iter().position(|page| page.group == "Common" && page.title == "Spacemouse").expect("the page exists");
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(page);
+    let reverse = PAGES[page].rows.iter().position(|row| matches!(row, Row::Check("Reverse zoom direction", "spacemouse.reverse_zoom"))).expect("the row exists");
+    s.preferences_toggle(page, reverse);
+    s.preferences_ok();
+    assert!(s.ui.common.spacemouse_reverse_zoom);
+    assert!(PAGES[page].rows.iter().any(|row| matches!(row, Row::Number { path: "spacemouse.pan_speed", range: Some((1.0, 10.0)), .. })));
+}

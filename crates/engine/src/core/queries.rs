@@ -482,6 +482,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_inspect::SPECCTRA_DSN,
     super::pcb_inspect::MEASURE,
     super::pcb_expand::EXPAND_CONNECTION,
+    super::pcb_sync_selection::SYNC_SELECTION,
     super::pcb_net_query::NETS,
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,

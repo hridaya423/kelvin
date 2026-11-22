@@ -73,6 +73,9 @@ pub(crate) mod palette;
 mod pcb;
 mod ratsnest;
 mod probe;
+mod sync_selection;
+#[cfg(test)]
+mod sync_selection_tests;
 mod props;
 mod chooser;
 mod append_board;

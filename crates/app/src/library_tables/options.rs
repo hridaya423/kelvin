@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use kelvin_engine::library::{LibraryKind, TABLE_ROW_TYPE};
+use kelvin_engine::library::TABLE_ROW_TYPE;
 use kelvin_engine::project::library_table::{format_options, parse_options};
 use rune::{Cursor, El, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
-use super::{FORMAT, LibraryTables, NICKNAME, OPTIONS, panel};
+use super::{FORMAT, LibraryTables, NICKNAME, OPTIONS, TableKind, panel};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, motion, radius, text as ty};
@@ -42,11 +42,11 @@ pub struct Options {
     pub choice: Option<usize>,
 }
 
-fn choices_of(kind: LibraryKind, format: &str) -> &'static [Choice] {
+fn choices_of(kind: TableKind, format: &str) -> &'static [Choice] {
     match kind {
-        LibraryKind::Footprint => &FOOTPRINT_CHOICES,
-        LibraryKind::Symbol if format == "CADSTAR Schematic Archive" => &CADSTAR_CHOICES,
-        LibraryKind::Symbol => &[],
+        TableKind::Footprint => &FOOTPRINT_CHOICES,
+        TableKind::Symbol if format == "CADSTAR Schematic Archive" => &CADSTAR_CHOICES,
+        TableKind::Symbol | TableKind::DesignBlock => &[],
     }
 }
 

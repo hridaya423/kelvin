@@ -195,16 +195,19 @@ impl State {
             kit: kit(&self.theme.c),
         }));
         self.ui.palette_open = false;
+        self.emphasize();
     }
 
     pub fn close_pad_table(&mut self) {
         self.pad_table = None;
+        self.emphasize();
     }
 
     pub fn pad_table_activate(&mut self, row: usize, column: usize, tx: &mut Tx) {
         let t = table(self);
         t.active = (row, column);
         tx.focus_when_shown(cell_key(row, column), false);
+        self.emphasize();
     }
 
     pub fn pad_table_step(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
@@ -218,6 +221,7 @@ impl State {
         t.active = (row, column);
         tx.scroll_into_view(row_key(row));
         tx.focus_when_shown(cell_key(row, column), true);
+        self.emphasize();
     }
 
     pub fn pad_table_begin(&mut self, row: usize, column: usize, typed: Option<&str>, tx: &mut Tx) {
@@ -226,6 +230,8 @@ impl State {
             return;
         }
         t.active = (row, column);
+        self.emphasize();
+        let t = table(self);
         if matches!(column, DRILL_X | DRILL_Y) && !t.drill_editable(row) {
             return;
         }

@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::import::common::embedded_files::compress_and_encode;
+use crate::import::common::layer_mapping::{valid_remapping_layers, InputLayerDesc};
 use crate::kiid::Kiid;
 use crate::pcb::embedded::{EmbeddedFile, EmbeddedFileType};
 use crate::pcb::export::Severity;
@@ -306,7 +307,8 @@ impl AltiumPcb<'_> {
         if stackup.is_empty() {
             return;
         }
-        let mut input_layers: Vec<(String, PcbLayerId)> = Vec::new();
+        let valid_remapping_layers = valid_remapping_layers(enabled_layers);
+        let mut input_layers: Vec<InputLayerDesc> = Vec::new();
         let mut altium_layer_name_map: BTreeMap<String, u32> = BTreeMap::new();
         let mut front_courtyard_mapped = false;
         let mut back_courtyard_mapped = false;
@@ -357,7 +359,12 @@ impl AltiumPcb<'_> {
             } else {
                 self.get_kicad_layer(layer_num)
             };
-            input_layers.push((cur_layer.name.clone(), auto_map));
+            input_layers.push(InputLayerDesc {
+                name: cur_layer.name.clone(),
+                permitted_layers: valid_remapping_layers,
+                auto_map_layer: auto_map,
+                required: (layer::TOP_LAYER..=layer::BOTTOM_LAYER).contains(&layer_num),
+            });
             altium_layer_name_map.entry(cur_layer.name.clone()).or_insert(layer_num);
             self.layer_names.entry(layer_num).or_insert(cur_layer.name.clone());
         }
@@ -366,10 +373,7 @@ impl AltiumPcb<'_> {
         if input_layers.is_empty() {
             return;
         }
-        let mut remapped: BTreeMap<String, PcbLayerId> = BTreeMap::new();
-        for (name, auto_map) in input_layers {
-            remapped.entry(name).or_insert(auto_map);
-        }
+        let remapped = self.layer_mapping.handle(&input_layers);
         for (name, kicad_layer) in &remapped {
             if *kicad_layer == UNDEFINED_LAYER {
                 self.report(format!("Layer '{name}' could not be mapped and will be skipped."), Severity::Warning);

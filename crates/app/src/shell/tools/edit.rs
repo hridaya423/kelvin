@@ -226,6 +226,13 @@ impl Move {
         self.placing.is_some()
     }
 
+    pub fn placed_command(&self) -> Option<&str> {
+        match &self.placing {
+            Some(Placing::Command(call)) => Some(&call.command),
+            _ => None,
+        }
+    }
+
     pub fn pasting(&self) -> bool {
         matches!(self.placing, Some(Placing::Paste(_)))
     }

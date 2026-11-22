@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
 
+use crate::import::common::layer_mapping::LayerMapping;
+
 use super::designer::{can_read_board_with, load_board_for_job_with};
 use super::pcb::AltiumPcbDir;
 
@@ -39,9 +41,9 @@ pub fn can_read_board(path: &Path) -> bool {
 }
 
 pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
-    load_board_for_job_with(path, log, &mapping(), false, &[])
+    load_board_for_job_with(path, log, &mapping(), false, &[], &mut LayerMapping::default())
 }
 
-pub fn load_board_in_project(path: &Path, schematics: &[PathBuf], log: &mut WxLog) -> Result<Board, String> {
-    load_board_for_job_with(path, log, &mapping(), false, schematics)
+pub fn load_board_in_project(path: &Path, schematics: &[PathBuf], log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<Board, String> {
+    load_board_for_job_with(path, log, &mapping(), false, schematics, layer_mapping)
 }

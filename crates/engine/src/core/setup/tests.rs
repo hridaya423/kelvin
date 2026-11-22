@@ -750,6 +750,39 @@ fn the_assign_netclass_query_proposes_the_pattern_of_the_selected_nets_and_lists
 }
 
 #[test]
+fn the_board_assign_netclass_query_proposes_the_pattern_of_the_selected_nets_and_refuses_unlabeled_ones() {
+    use crate::pcb::track::BoardTrack;
+    let Some((mut engine, _, _)) = open_copy("pic_programmer", "assignboard") else { return };
+    apply(&mut engine, "net_classes.set", json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }));
+    let (named, auto) = {
+        let board = engine.design().pcb();
+        let track_on = |wanted: &dyn Fn(&str) -> bool| {
+            board.tracks.iter().find_map(|track| match track {
+                BoardTrack::Track(track) => usize::try_from(track.net).ok().filter(|&code| wanted(&board.nets[code])).map(|code| (track.uuid, board.nets[code].clone())),
+                BoardTrack::Via(_) => None,
+            })
+        };
+        (track_on(&|name| !name.is_empty() && !name.contains("Net-(")), track_on(&|name| name.starts_with("Net-(")))
+    };
+    let (track, name) = named.expect("the board has a track on a named net");
+    let answer = engine.query("board.netclass_assignment", &json!({ "ids": [track.to_string()] })).unwrap();
+    assert_eq!(answer["patterns"], json!([name]));
+    assert_eq!(answer["pattern"], json!(name));
+    assert_eq!(answer["netclasses"], json!(["Default", "Power"]));
+    assert!(answer["matching"].as_array().unwrap().iter().any(|net| net == &json!(name)));
+    assert!(answer["candidates"].as_array().unwrap().len() > 3);
+    let wildcard = engine.query("board.netclass_assignment", &json!({ "pattern": "*" })).unwrap();
+    assert!(wildcard["matching"].as_array().unwrap().len() > 3);
+    if let Some((track, _)) = auto {
+        let refused = engine.query("board.netclass_assignment", &json!({ "ids": [track.to_string()] }));
+        assert!(refused.unwrap_err().to_string().contains("no items with labeled nets"));
+    }
+    apply(&mut engine, "netclass.assign", json!({ "patterns": [answer["pattern"]], "netclass": "Power" }));
+    let patterns = engine.project.as_ref().unwrap().file.net_settings().netclass_patterns;
+    assert!(patterns.iter().any(|known| known.pattern == name && known.netclass == "Power"), "{} patterns", patterns.len());
+}
+
+#[test]
 fn board_stackup_report_lists_the_items_and_the_finish_as_export_to_clipboard_does() {
     let Some((mut engine, _, _)) = open_copy("pic_programmer", "report") else { return };
     apply(&mut engine, "board_finish.set", json!({ "finish": "ENIG", "edge_connector": "bevelled", "edge_plating": true }));

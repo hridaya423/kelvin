@@ -2,6 +2,7 @@ pub mod board;
 pub mod chain;
 pub mod eeschema_jobs_handler;
 pub mod embedded_files;
+pub mod layer_mapping;
 pub mod pcbnew_jobs_handler;
 pub mod render_cache;
 pub mod sch_screen;

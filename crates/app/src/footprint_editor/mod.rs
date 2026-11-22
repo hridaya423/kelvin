@@ -197,7 +197,18 @@ impl State {
         if !last.is_empty() {
             return Some(std::path::PathBuf::from(last));
         }
+        let mru = &self.ui.footprint_editor.base.window.inner.mru_path;
+        if !mru.is_empty() {
+            return Some(std::path::PathBuf::from(mru));
+        }
         self.engine.as_ref()?.project.as_ref().and_then(|project| project.path.parent().map(std::path::PathBuf::from))
+    }
+
+    pub(crate) fn remember_footprint_import_directory(&mut self, file: &std::path::Path) {
+        if let Some(directory) = file.parent() {
+            self.ui.footprint_editor.base.window.inner.mru_path = directory.to_string_lossy().into_owned();
+            crate::dialogs::save_app_settings(kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings, &self.ui.footprint_editor);
+        }
     }
 
     pub(crate) fn remember_footprint_export_directory(&mut self, file: &std::path::Path) {

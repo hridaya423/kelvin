@@ -29,6 +29,8 @@ mod pcb_select;
 mod pcb_select_point;
 mod pcb_select_unconnected;
 mod pcb_append;
+mod pcb_repair;
+mod pcb_microwave;
 mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
@@ -86,6 +88,9 @@ mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
 mod pcb_footprint_properties;
 mod pcb_collect_models;
+mod pcb_migrate_3d;
+mod sch_back_annotate;
+mod sch_back_annotate_nets;
 mod pcb_footprint_models;
 mod pcb_zone_edit;
 mod pcb_swap_layers;
@@ -158,6 +163,7 @@ pub mod sch_item;
 pub mod sch_bus_migration;
 pub mod sch_field_text;
 mod sch_symbol_field_rows;
+mod sch_pin_alt;
 pub mod sch_global_edit;
 pub mod sch_justify;
 pub mod sch_label;
@@ -232,6 +238,10 @@ mod pcb_barcode_tests;
 #[cfg(test)]
 mod pcb_collect_models_tests;
 #[cfg(test)]
+mod pcb_migrate_3d_tests;
+#[cfg(test)]
+mod sch_back_annotate_tests;
+#[cfg(test)]
 mod pcb_footprint_models_tests;
 #[cfg(test)]
 mod pcb_image_tests;
@@ -243,6 +253,10 @@ mod pcb_table_cells_tests;
 mod pcb_unroute_tests;
 #[cfg(test)]
 mod pcb_append_tests;
+#[cfg(test)]
+mod pcb_repair_tests;
+#[cfg(test)]
+mod pcb_microwave_tests;
 #[cfg(test)]
 mod pcb_group_members_tests;
 #[cfg(test)]
@@ -297,7 +311,7 @@ pub use args::{ArgDef, ArgKind, Args};
 pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
-pub use pcb_teardrops::free_teardrop_ids;
+pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
 pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query};

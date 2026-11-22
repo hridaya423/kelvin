@@ -129,3 +129,23 @@ fn the_field_dialog_adds_a_user_field_to_the_symbol_and_deletes_it_and_keeps_the
     assert_eq!(field_names(&s, symbol), before, "a mandatory field stays");
     assert!(s.ui.toasts.last().is_some_and(|t| t.detail.contains("The first 5 fields are mandatory.")));
 }
+
+#[test]
+fn the_field_dialog_lists_the_template_fields_that_the_symbol_lacks_and_ok_adds_the_one_that_is_set() {
+    let Some((mut s, symbol)) = schematic() else { return };
+    s.engine_call(kelvin_engine::core::Call { command: "field_name_templates.set".into(), args: json!({ "templates": [{ "name": "MPN", "visible": true, "url": false }] }) });
+    s.item_action(ItemAction::FieldProperties);
+    let form = s.palette.form.as_mut().unwrap();
+    assert_eq!(form.pool.len(), field_names(&s, symbol).len() + 1, "the template field is a row of the form");
+    let form = s.palette.form.as_mut().unwrap();
+    form.choose("field", "MPN");
+    let dialog = form.dialog.unwrap();
+    (dialog.changed)(form, "field");
+    assert_eq!(text(&s, "text"), "");
+    assert!(!field_names(&s, symbol).contains(&"MPN".to_string()), "the symbol has no such field before OK");
+    let form = s.palette.form.as_mut().unwrap();
+    form.fill("text", "RC0603");
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(field_names(&s, symbol).contains(&"MPN".to_string()), "{:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
+}

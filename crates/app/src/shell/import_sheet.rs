@@ -12,7 +12,11 @@ impl State {
         }
     }
 
-    pub fn import_dropped_graphics(&mut self, file: &std::path::Path) {
+    pub fn dropped_file(&mut self, file: &std::path::Path) {
+        if self.ui.view == View::Board && file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb")) {
+            self.append_board_file(file);
+            return;
+        }
         match self.ui.view {
             View::Board | View::Footprint => self.run(crate::shell::keymap::Action::ImportGraphics),
             View::Schematic | View::Symbol => self.run(crate::shell::keymap::Action::ImportSheetGraphics),

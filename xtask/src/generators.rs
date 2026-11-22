@@ -209,8 +209,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let (mut reproduced, mut not_reproduced, mut differing_not_reproduced) = (0, 0, 0);
     let mut fields: BTreeMap<&'static str, usize> = BTreeMap::new();
 
-    for path in &found {
+    for (index, path) in found.iter().enumerate() {
         let shown = path.strip_prefix(&root).unwrap_or(path).display().to_string().replace('\\', "/");
+        eprintln!("[{}/{}] {shown}", index + 1, found.len());
         let board_started = Instant::now();
         let mut engine = match Engine::open(path) {
             Ok(engine) => engine,
@@ -422,6 +423,7 @@ pub fn pcbnew_compare(args: &[&str]) -> ExitCode {
     let (mut pattern, mut other) = ((0, 0), (0, 0));
     for (index, path) in found.iter().enumerate() {
         let shown = path.strip_prefix(&root).unwrap_or(path).display().to_string().replace('\\', "/");
+        eprintln!("[{}/{}] {shown}", index + 1, found.len());
         match measure_board(path, &work.join(index.to_string()), &script, TOLERANCE) {
             Ok(measured) => {
                 pattern = (pattern.0 + measured.pattern.0, pattern.1 + measured.pattern.1);
@@ -467,9 +469,10 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("kelvin-gate-test-generators-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let board = folder.join("board.kicad_pcb");
-        let limit = Duration::from_millis(700);
+        let limit = Duration::from_secs(60);
+        let short = Duration::from_millis(700);
         assert!(pcbnew_lengths_by(&board, exits_with(3), limit).unwrap_err().contains("exit code 3"));
-        assert!(pcbnew_lengths_by(&board, hangs(), limit).unwrap_err().contains("time limit"));
+        assert!(pcbnew_lengths_by(&board, hangs(), short).unwrap_err().contains("time limit"));
         assert!(pcbnew_lengths_by(&board, exits_with(0), limit).unwrap_err().contains("no JSON"), "an empty output is no measurement");
         let _ = fs::remove_dir_all(&folder);
     }

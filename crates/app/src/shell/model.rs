@@ -60,6 +60,7 @@ pub enum ItemAction {
     EditLibrarySymbol,
     SimulationModel,
     FieldProperties,
+    PinAlternates,
     ZoneProperties,
     FootprintProperties,
     RuleAreaProperties,
@@ -88,6 +89,7 @@ impl ItemAction {
             ItemAction::EditLibrarySymbol => "Edit library symbol\u{2026}",
             ItemAction::SimulationModel => "Simulation model\u{2026}",
             ItemAction::FieldProperties => "Edit fields\u{2026}",
+            ItemAction::PinAlternates => "Pin alternates\u{2026}",
             ItemAction::ZoneProperties => "Zone properties\u{2026}",
             ItemAction::RuleAreaProperties => "Rule area properties\u{2026}",
             ItemAction::FootprintProperties => "Footprint properties\u{2026}",
@@ -104,6 +106,7 @@ impl ItemAction {
             ItemAction::EditLibrarySymbol => format!("Open the library symbol of {reference} in the symbol editor, as Edit Library Symbol does."),
             ItemAction::SimulationModel => format!("Edit the simulation model of {reference}: its device, type, parameters and pin assignments, or a model of a library file."),
             ItemAction::FieldProperties => format!("Edit one field of {reference}: its text, font, size, color, justification, orientation, position and visibility, as Text Item Properties does."),
+            ItemAction::PinAlternates => format!("Choose the alternate function of a pin of {reference}, as the Alternate column of the pin table does."),
             ItemAction::ZoneProperties => format!("Edit the layers, outline, corners, fill and connection of {reference} in one form."),
             ItemAction::RuleAreaProperties => format!("Edit the layers, keepouts, placement and outline of {reference} in one form."),
             ItemAction::FootprintProperties => format!("Edit the position, side, attributes, clearances and zone connection of {reference} in one form."),
@@ -203,6 +206,7 @@ pub struct AgentStatus {
 pub enum Units {
     Mm,
     Mil,
+    Inch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Hash)]
@@ -350,5 +354,6 @@ pub fn length(nm: i64, units: Units) -> (String, &'static str) {
     match units {
         Units::Mm => (format!("{:.3}", nm as f64 / 1e6), "mm"),
         Units::Mil => (format!("{:.1}", nm as f64 / 25_400.0), "mil"),
+        Units::Inch => (format!("{:.4}", nm as f64 / 25_400_000.0), "in"),
     }
 }

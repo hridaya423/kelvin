@@ -370,9 +370,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kelvin-text-vars-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("the test folder is made");
         let svg = dir.join("board.svg");
-        let limit = Duration::from_millis(300);
+        let limit = Duration::from_secs(60);
+        let short = Duration::from_millis(300);
         assert_eq!(oracle_status(&mut exits_with(3), &svg, limit), "exit code 3");
-        assert!(oracle_status(&mut hangs(), &svg, limit).starts_with("stopped at the time limit"));
+        assert!(oracle_status(&mut hangs(), &svg, short).starts_with("stopped at the time limit"));
         assert_eq!(oracle_status(&mut exits_with(0), &svg, limit), "no output file");
         fs::write(&svg, "<svg><g>").expect("the cut file is written");
         assert!(!svg_complete(&svg));

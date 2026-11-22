@@ -98,6 +98,7 @@ impl FpFields {
         match self.display {
             Units::Mm => "mm",
             Units::Mil => "mil",
+            Units::Inch => "in",
         }
     }
 

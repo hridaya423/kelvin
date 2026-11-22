@@ -6,8 +6,9 @@ import tempfile
 
 from kipy import KiCad
 from kipy.proto.board import board_types_pb2
-from kipy.proto.common.commands import editor_commands_pb2
+from kipy.proto.common.commands import base_commands_pb2, editor_commands_pb2
 from kipy.proto.common.types import KiCadObjectType as KOT
+from kipy.proto.common.types import base_types_pb2
 
 ITEM_MESSAGES = {
     "kiapi.board.types.Track": board_types_pb2.Track,
@@ -40,6 +41,15 @@ def _stop_servers():
 
 
 atexit.register(_stop_servers)
+
+
+def _header_field(tag, payload):
+    size, prefix = len(payload), bytearray()
+    while size >= 0x80:
+        prefix.append((size & 0x7F) | 0x80)
+        size >>= 7
+    prefix.append(size)
+    return bytes([tag]) + bytes(prefix) + payload
 
 
 class Session:
@@ -118,6 +128,12 @@ class Session:
         response = self.send(command, editor_commands_pb2.GetBoundingBoxResponse)
         return {kiid.value: box for kiid, box in zip(response.items, response.boxes)}
 
+    def text_shapes(self, text):
+        command = base_commands_pb2.GetTextAsShapes()
+        command.text.add().text.CopyFrom(text)
+        response = self.client.send(command, base_commands_pb2.GetTextAsShapesResponse)
+        return response.text_with_shapes[0].shapes
+
     def net_classes(self, net_names):
         from kipy.proto.board import board_commands_pb2 as board_commands
         from kipy.proto.common.types import base_types_pb2
@@ -141,15 +157,22 @@ class Session:
         command.item_ids.extend(ids)
         self.send(command, editor_commands_pb2.DeleteItemsResponse)
 
+    # BeginCommit.header (field 1) and EndCommit.header (field 4) exist since KiCad 10.0.7; kipy 0.8.0 lacks them.
     def _commit(self, command_type, response_type, messages):
         if not messages:
             return None
-        commit = self.client.send(editor_commands_pb2.BeginCommit(), editor_commands_pb2.BeginCommitResponse)
+        header = base_types_pb2.ItemHeader()
+        header.document.CopyFrom(self.document)
+        header_bytes = header.SerializeToString()
+        begin = editor_commands_pb2.BeginCommit()
+        begin.MergeFromString(_header_field(0x0A, header_bytes))
+        commit = self.client.send(begin, editor_commands_pb2.BeginCommitResponse)
         command = command_type()
         for message in messages:
             command.items.add().Pack(message)
         end = editor_commands_pb2.EndCommit()
         end.id.CopyFrom(commit.id)
+        end.MergeFromString(_header_field(0x22, header_bytes))
         try:
             response = self.send(command, response_type)
         except Exception:

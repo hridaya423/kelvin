@@ -44,6 +44,7 @@ fn units_of(units: Units) -> EdaUnits {
     match units {
         Units::Mm => EdaUnits::Mm,
         Units::Mil => EdaUnits::Mils,
+        Units::Inch => EdaUnits::Inch,
     }
 }
 

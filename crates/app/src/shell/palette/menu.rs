@@ -782,9 +782,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
             }
         }
         Pick::Run(_) => {}
-        Pick::Grid(i) => {
-            s.ui.grid[super::super::grid_slot(s.ui.view)] = *i;
-        }
+        Pick::Grid(i) => s.grid_preset(*i as i64),
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
         Pick::Simulator(choice) => s.simulator_pick(choice, tx),
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),

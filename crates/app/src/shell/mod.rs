@@ -75,6 +75,11 @@ mod ratsnest;
 mod probe;
 mod sync_selection;
 mod kiway;
+mod view_events;
+#[cfg(test)]
+mod settings_events_tests;
+#[cfg(test)]
+mod view_events_tests;
 #[cfg(test)]
 mod click_tests;
 #[cfg(test)]

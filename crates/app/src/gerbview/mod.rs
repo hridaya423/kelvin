@@ -19,12 +19,12 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use kelvin_engine::drawing_sheet::{PageInfo, PageSizeType};
 use kelvin_engine::geom::V2;
-use kelvin_engine::gerber::{DrawItem, GerberImage, Shape};
+use kelvin_engine::gerber::{DrawItem, GerberImage, IU_PER_MM, Shape};
 use kelvin_engine::settings::builtin_color_themes::default_theme;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
 use kelvin_engine::settings::layer_ids::{GERBVIEW_LAYER_ID_START, LAYER_GERBVIEW_BACKGROUND, LAYER_GERBVIEW_DRAWINGSHEET, LAYER_GERBVIEW_PAGE_LIMITS, LAYER_NEGATIVE_OBJECTS};
-use kelvin_render::gerber::{DisplayOptions, Gerbers, Look, Page, PageLook};
+use kelvin_render::gerber::{DisplayOptions, Gerbers, Look, Page, PageLook, SheetVars};
 use kelvin_render::pcb::kelvin::ground;
 use kelvin_render::{Rgb, Scene};
 use rune::{FileDialogOptions, Tx};
@@ -491,7 +491,7 @@ impl State {
                 LayerPalette::Kelvin => (rgba(&to_color4d(self.theme.c.ink)), rgba(&to_color4d(self.theme.c.ink_muted.alpha(0.6)))),
                 _ => (rgba(&theme()[&LAYER_GERBVIEW_DRAWINGSHEET]), rgba(&theme()[&LAYER_GERBVIEW_PAGE_LIMITS])),
             };
-            PageLook { info: PageInfo::standard(g.page_size, false), limits: g.page_limits, mirrored: g.flip, line, limits_color }
+            PageLook { info: PageInfo::standard(g.page_size, false), vars: SheetVars::default(), iu_per_mm: IU_PER_MM, limits: g.page_limits, mirrored: g.flip, line, limits_color }
         })
     }
 

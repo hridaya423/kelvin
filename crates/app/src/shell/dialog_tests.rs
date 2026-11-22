@@ -1874,6 +1874,21 @@ fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_
 }
 
 #[test]
+fn the_load_notice_says_how_many_models_stay_unresolved_and_the_migration_on_load_leaves_a_board_alone_when_nothing_matches() {
+    use crate::dialogs::pcb::migrate_3d_models::unresolved_notice;
+    assert!(unresolved_notice(1).starts_with("1 WRL 3D model could not be matched to an equivalent STEP model."), "{}", unresolved_notice(1));
+    assert!(unresolved_notice(3).starts_with("3 WRL 3D models could not be matched to equivalent STEP models."), "{}", unresolved_notice(3));
+    let Some(mut s) = board() else { return };
+    let before = s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board);
+    let undo_before = s.engine.as_ref().unwrap().can_undo();
+    s.migrate_3d_models_on_load();
+    let after = s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board);
+    let unresolved = s.engine.as_ref().unwrap().query("board.unresolved_wrl_references", &json!({})).unwrap()["count"].as_i64().unwrap();
+    assert_eq!(before == after, s.engine.as_ref().unwrap().can_undo() == undo_before, "a change of the board is one history step and no change leaves the history alone");
+    assert_eq!(s.ui.toasts.iter().any(|toast| toast.title == "3D models"), unresolved > 0, "the notice shows exactly when models stay unresolved");
+}
+
+#[test]
 fn a_project_installed_after_a_non_kicad_schematic_import_shows_the_empty_drawing_sheet_and_leaves_the_save_to_write_it() {
     let Some((directory, mut s)) = project_copy("empty-sheet") else { return };
     let full = s.sheets.as_ref().expect("the schematic opens").drawing_sheet.items.len();

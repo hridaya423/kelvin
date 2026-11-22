@@ -705,6 +705,7 @@ impl State {
         self.fit(View::Schematic, false);
         self.vcs_refresh();
         crate::dialogs::sch::bus_migration::open_after_load(self);
+        crate::dialogs::pcb::migrate_3d_models::after_load(self);
     }
 
     pub fn reopen(&mut self) {
@@ -2374,6 +2375,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("net-colors", |s| s.net_colors_scene()),
     ("net-colors-all", |s| s.net_colors_all_scene()),
+    ("net-colors-highlight", |s| s.net_colors_highlight_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
     ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
     ("move-individually", |s| tools::individually_scene(s)),
@@ -2598,6 +2600,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("board-page-limits", |s| {
+        s.ui.view = View::Board;
+        let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+        let mils_to_nm = 25_400.0;
+        let corner = V2::new((board.page.width_mils * mils_to_nm) as i32, (board.page.height_mils * mils_to_nm) as i32);
+        let insets = s.panel_insets(View::Board);
+        s.canvases[BOARD].fit(V2::ZERO, corner, insets);
+    }),
     ("move-courtyard-conflict", tools::courtyard_scene),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),

@@ -484,17 +484,18 @@ pub fn drop_scene(s: &mut State) {
 
 pub fn individually_scene(s: &mut State) {
     s.set_view(View::Board);
-    let Some(mut footprints) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b.footprints.iter().map(|f| (f.pads.len(), f.uuid, f.pos)).collect::<Vec<_>>()) else { return };
-    footprints.sort_by_key(|&(pads, ..)| std::cmp::Reverse(pads));
+    let Some((mut footprints, pads)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| {
+        (b.footprints.iter().filter(|f| f.pads.len() == 2).map(|f| (f.uuid, f.pos)).collect::<Vec<_>>(), b.footprints.iter().flat_map(|f| f.pads.iter().map(|pad| pad.pos)).collect::<Vec<_>>())
+    }) else { return };
     footprints.truncate(3);
-    s.set_selection(footprints.iter().map(|&(_, id, _)| id).collect());
-    let Some(&(_, _, at)) = footprints.first() else { return };
+    let (low, high) = pads.iter().fold((V2::new(i32::MAX, i32::MAX), V2::new(i32::MIN, i32::MIN)), |(low, high), p| (V2::new(low.x.min(p.x), low.y.min(p.y)), V2::new(high.x.max(p.x), high.y.max(p.y))));
+    let spots: Vec<V2> = (0..footprints.len() as i32).map(|row| V2::new(high.x + 12_000_000, low.y + 12_000_000 + row * 12_000_000)).collect();
+    s.set_selection(footprints.iter().map(|&(id, _)| id).collect());
+    let Some(&(_, at)) = footprints.first() else { return };
     start_individually(s, screen(s, at));
-    for by in [V2::new(6_000_000, 4_000_000), V2::new(-8_000_000, 14_000_000)] {
-        let Some(Active::Move(m)) = &s.tools.active else { return };
-        let Some(&(_, _, from)) = footprints.iter().find(|&&(_, id, _)| id == m.ids[0]) else { return };
-        moved(s, screen(s, from + by), Mods::default());
-        if by.x > 0 {
+    for (index, spot) in spots.iter().enumerate().take(2) {
+        moved(s, screen(s, *spot), Mods::default());
+        if index == 0 {
             commit(s);
         }
     }

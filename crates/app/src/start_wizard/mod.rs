@@ -251,6 +251,11 @@ impl State {
         wizard.migrate_built_in = !wizard.migrate_built_in;
     }
 
+    pub fn start_wizard_toggle_kicad_updates(&mut self) {
+        let wizard = wizard(self);
+        wizard.kicad_updates = !wizard.kicad_updates;
+    }
+
     pub fn start_wizard_toggle_package_updates(&mut self) {
         let wizard = wizard(self);
         wizard.package_updates = !wizard.package_updates;

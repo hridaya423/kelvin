@@ -854,6 +854,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     }
     println!("IBIS cache files: {} equal to KiCad's, {} different", ibis.equal, ibis.different.len());
     gate_failed |= !ibis.different.is_empty();
+    println!("{}", crate::oracle_run::child_process_line());
     if gate_failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 

@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+2026-11-22 03:12: head gated (comments 0, kicad-cli-check 0, te 2340, ti, to 670, network-check 0 attempts). Added at the end of `xtask/src/oracle_run.rs`: `run_logged`, `is_known_failure` and the list `xtask/src/known_oracle_failures.txt` (28 lines). The six oracle gates of this lane (netlist-compare, text-vars, sch-edit-oracle, symbol-edit, sim-compare, design-blocks) fail when the oracle exits with a non-zero code, stops at the time limit or leaves no output, and print the line `child processes: ...` at the end of the report. `main.rs` has the one line `mod oracle_run;` and no other change. `KICAD_REFUSES_EXIT_CODE` in `oracle_run.rs` is unused on this branch (warning).
+
 08:45: Simulation Model Editor is built (head `409d667f` gated, merged head `f4b3d4bf`): engine `sim.model_editor` and `sim.set_model`, app `sim_model_dialog/`, `partial` with a remainder. The two new app tests are in `shell/sim_model_tests.rs` (rule 25).
 
 08:20 (round 61 GREEN received): merged `dev` `cbdaed5d`. The Simulator page is index 6 of `PAGES` now (Schematic Editor group); pages after it shifted by one (Plugins 13, Gerber viewer 14 and 15). Scenes and tests of the preferences use the new numbers. Gate 2,391 pass, 0 failed.

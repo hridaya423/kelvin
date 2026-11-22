@@ -227,6 +227,7 @@ pub fn gate() -> ExitCode {
         tally.skipped,
         started.elapsed().as_secs_f64()
     );
+    println!("{}", crate::oracle_run::child_process_line());
     if tally.different == 0 && tally.failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 

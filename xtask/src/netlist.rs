@@ -103,6 +103,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
         failed |= !tally.different.is_empty() || !tally.kelvin_failed.is_empty() || !tally.new_kicad_failures(name).is_empty();
     }
+    println!("{}", crate::oracle_run::child_process_line());
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 

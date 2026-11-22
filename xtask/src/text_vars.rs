@@ -127,6 +127,7 @@ impl Tally {
             self.kicad_only,
             self.kelvin_only
         );
+        println!("{}", crate::oracle_run::child_process_line());
         if self.kicad_only == 0 && self.kelvin_only == 0 && new == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
     }
 }

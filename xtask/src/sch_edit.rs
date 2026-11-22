@@ -555,7 +555,9 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     let seed = args.first().and_then(|text| text.parse().ok()).unwrap_or(1);
     let count = args.get(1).and_then(|text| text.parse().ok()).unwrap_or(100);
     let first = args.get(2).and_then(|text| text.parse().ok()).unwrap_or(0);
-    match run_oracle(seed, first, count) {
+    let outcome = run_oracle(seed, first, count);
+    println!("{}", crate::oracle_run::child_process_line());
+    match outcome {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {

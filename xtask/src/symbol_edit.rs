@@ -234,6 +234,7 @@ pub fn gate() -> ExitCode {
         CASES.len(),
         started.elapsed().as_secs_f64()
     );
+    println!("{}", crate::oracle_run::child_process_line());
     if different == 0 && failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 

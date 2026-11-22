@@ -69,6 +69,20 @@ impl State {
         }
     }
 
+    pub fn symbol_text_placed(&mut self, call: kelvin_engine::core::Call) {
+        let nm = |axis: usize| call.args["at"][axis].as_i64().and_then(|v| i32::try_from(v / 100).ok()).unwrap_or(0);
+        let at = kelvin_engine::geom::V2::new(nm(0), nm(1));
+        let before: std::collections::HashSet<Kiid> = self.symbol_editor.parts.iter().map(|part| part.id).collect();
+        if !self.symbol_call(&call.command, call.args.clone()) {
+            return;
+        }
+        let added: std::collections::HashSet<Kiid> = self.symbol_editor.parts.iter().map(|part| part.id).filter(|id| !before.contains(id)).collect();
+        if !added.is_empty() {
+            self.set_selection(added);
+            crate::shell::tools::carry_text(self, call, at);
+        }
+    }
+
     fn symbol_parts_added(&mut self, command: &str, args: Value) {
         let before: std::collections::HashSet<Kiid> = self.symbol_editor.parts.iter().map(|part| part.id).collect();
         if !self.symbol_call(command, args) {

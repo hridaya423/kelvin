@@ -125,6 +125,7 @@ mod pcb_zone_manager;
 mod pcb_zone_priorities;
 mod pcb_zone_damage;
 mod pcb_zone_tools;
+pub use pcb_zone_tools::zone_priority_room;
 mod pcb_autoroute;
 pub mod pcb_item;
 mod pcb_generators;
@@ -962,6 +963,10 @@ impl Engine {
             self.clear_route_ratsnest();
             return Vec::new();
         };
+        self.dynamic_ratsnest(&moved, offset)
+    }
+
+    pub fn dynamic_ratsnest(&mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<RnDynamicLine> {
         let Some((board, connectivity)) = self.design.board_and_connectivity_mut() else { return Vec::new() };
         let pads: Vec<ItemRef> = board
             .footprints
@@ -980,6 +985,10 @@ impl Engine {
         connectivity.compute_local_ratsnest(board, &pads, &dynamic, offset);
         self.route.ratsnest_blocked = true;
         connectivity.local_ratsnest().to_vec()
+    }
+
+    pub fn clear_dynamic_ratsnest(&mut self) {
+        self.clear_route_ratsnest();
     }
 
     fn clear_route_ratsnest(&mut self) {

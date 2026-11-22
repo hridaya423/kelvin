@@ -132,6 +132,17 @@ pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Prev
     Some(Preview { scene, camera })
 }
 
+pub fn board_preview(file: &std::path::Path, size: (u32, u32)) -> Option<Preview> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let mut board = kelvin_engine::pcb::parse_board(&text).ok()?;
+    let connectivity = build_connectivity(&mut board);
+    let inputs = Inputs::from_connectivity(&board, &connectivity);
+    let bbox = kelvin_engine::pcb::footprint_bbox::compute_bounding_box(&board, &kelvin_engine::pcb::footprint_bbox::BoardVisibility::default(), false, false);
+    let camera = fit(&bbox, size)?;
+    let scene = BoardScene::build(&board, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
+    Some(Preview { scene, camera })
+}
+
 fn fit(bbox: &Box2I, size: (u32, u32)) -> Option<Camera> {
     if bbox.width() <= 0 || bbox.height() <= 0 {
         return None;

@@ -66,6 +66,7 @@ mod ratsnest;
 mod probe;
 mod props;
 mod chooser;
+mod append_board;
 mod clipboard;
 mod sheet_image;
 mod import_sheet;
@@ -81,6 +82,16 @@ mod drill_origin_tests;
 mod unconnected_tests;
 #[cfg(test)]
 mod inline_drag_tests;
+#[cfg(test)]
+mod move_variants_tests;
+#[cfg(test)]
+mod delete_tool_tests;
+#[cfg(test)]
+mod append_board_tests;
+#[cfg(test)]
+mod route_sizes_tests;
+#[cfg(test)]
+mod track_layer_tests;
 #[cfg(test)]
 mod placed_item_tests;
 #[cfg(test)]
@@ -320,6 +331,7 @@ pub struct State {
     pub waker: Option<Waker>,
     pending: Option<PathBuf>,
     clipboard: Option<clipboard::Clip>,
+    append_board_requested: bool,
     keep_view: Option<View>,
     first_frame: bool,
     pub palette: palette::Session,
@@ -515,6 +527,7 @@ impl State {
             waker: None,
             pending: None,
             clipboard: None,
+            append_board_requested: false,
             keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
@@ -1122,6 +1135,8 @@ impl State {
             Action::RatsnestCurved => self.toggle_curved_ratsnest(),
             Action::NetColorMode => self.cycle_net_color_mode(),
             Action::LocalRatsnest => tools::start_local_ratsnest(self),
+            Action::DeleteTool => tools::start_delete_tool(self),
+            Action::AppendBoard => self.request_append_board(),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
@@ -1191,6 +1206,10 @@ impl State {
             Action::GrabUnconnected => tools::grab_unconnected(self),
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
+            Action::MoveIndividually => tools::start_move_individually(self),
+            Action::MoveWithReference => tools::start_reference(self, false),
+            Action::CopyWithReference => tools::start_reference(self, true),
+            Action::Skip => tools::skip(self),
             Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
             Action::SymbolRectangle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Rectangle),
             Action::SymbolCircle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Circle),
@@ -1397,6 +1416,8 @@ impl State {
                     self.show_layers();
                 }
             }
+            Action::TrackLayerNext => self.change_track_layer(1),
+            Action::TrackLayerPrev => self.change_track_layer(-1),
             Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom | Action::LayerToggle => {
                 match a {
                     Action::LayerNext => self.step_layer(1),
@@ -1678,7 +1699,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_append_board(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -2159,6 +2180,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("net-colors", |s| s.net_colors_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
     ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
+    ("move-individually", |s| tools::individually_scene(s)),
+    ("move-reference", |s| tools::reference_scene(s)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
@@ -2661,6 +2684,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-chooser-blocks", chooser::blocks_scene),
     ("sheet-design-blocks", design_blocks::scene),
     ("board-design-blocks", design_blocks::board_scene),
+    ("board-design-block-ghost", design_blocks::board_ghost_scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
@@ -2674,6 +2698,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-table", |s| sheet_tool(s, tools::SheetDrawKind::Table, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-text-box", |s| sheet_tool(s, tools::SheetDrawKind::TextBox, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-form", |s| tools::sheet_form_scene(s, false)),
+    ("sheet-form-browse", |s| tools::sheet_form_scene(s, true)),
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), true)),

@@ -49,6 +49,7 @@ pub struct Pcb {
     pub extent: (V2, V2),
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
+    nets: HashMap<i32, Vec<ItemId>>,
 }
 
 pub struct Connected {
@@ -104,6 +105,7 @@ impl Pcb {
             extent,
             footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
             picks: picks(board),
+            nets: nets(board),
         };
         (pcb, scene)
     }
@@ -401,14 +403,14 @@ impl Pcb {
     }
 
     pub fn net_bounds(&self, scene: &Scene, board: &Board, code: i32) -> Option<(V2, V2)> {
-        board_items(board).into_iter().filter(|&item| net_of(board, item) == Some(code)).filter_map(|item| box_of(scene, self.builder.handles(item))).reduce(join)
+        self.nets.get(&code)?.iter().filter_map(|&item| box_of(scene, self.builder.handles(item))).reduce(join)
     }
 
     pub fn emphasize(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>, net: Option<i32>) {
         let mut lit: Vec<(ItemId, Emphasis)> = self.picked(selected).map(|item| (item, Emphasis::Highlight)).collect();
         if net.is_some() {
             let picked: HashSet<ItemId> = lit.iter().map(|&(item, _)| item).collect();
-            let on_net = board_items(board).into_iter().filter(|item| !picked.contains(item) && net_of(board, *item) == net);
+            let on_net = net.and_then(|code| self.nets.get(&code)).into_iter().flatten().copied().filter(|item| !picked.contains(item));
             lit.extend(on_net.map(|item| (item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight })));
         }
         let any = !lit.is_empty();
@@ -479,6 +481,16 @@ fn owner(board: &Board, item: ItemId) -> Option<Kiid> {
         }
         ItemId::BoardOutline => None,
     }
+}
+
+fn nets(board: &Board) -> HashMap<i32, Vec<ItemId>> {
+    let mut nets: HashMap<i32, Vec<ItemId>> = HashMap::new();
+    for item in board_items(board) {
+        if let Some(code) = net_of(board, item) {
+            nets.entry(code).or_default().push(item);
+        }
+    }
+    nets
 }
 
 fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {

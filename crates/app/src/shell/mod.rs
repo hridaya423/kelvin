@@ -1505,6 +1505,8 @@ impl State {
             Action::GroupProperties => crate::dialogs::pcb::group_properties::open(self),
             Action::SymbolExportView => self.export_symbol_view(),
             Action::FindAndReplace => find_bar::open_replacing(self),
+            Action::FindNext if self.ui.view == View::Board => find_bar::step(self, true),
+            Action::FindPrevious if self.ui.view == View::Board => find_bar::step(self, false),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),

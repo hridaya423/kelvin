@@ -2626,3 +2626,22 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
         }
     }
 }
+
+#[test]
+fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hits_afterwards() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::FindNext);
+    assert!(s.find_bar.is_some(), "without text F3 opens the Find bar");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    s.run(Action::FindNext);
+    let first = s.selected.clone();
+    assert!(find_words(&s).starts_with("1 of ") && !first.is_empty(), "{}", find_words(&s));
+    s.run(Action::FindNext);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    s.run(Action::FindPrevious);
+    assert_eq!(s.selected, first, "Shift+F3 goes back");
+    super::find_bar::close(&mut s);
+    s.run(Action::FindNext);
+    assert!(s.find_bar.as_ref().is_some_and(|bar| bar.text() == "R1"), "the bar remembers the text of the last search");
+    assert!(find_words(&s).starts_with("2 of "), "F3 goes on from the hit it left: {}", find_words(&s));
+}

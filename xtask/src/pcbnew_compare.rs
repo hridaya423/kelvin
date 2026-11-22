@@ -1,13 +1,18 @@
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
+use std::time::Duration;
 use std::{env, fs};
 
 use crate::cli_jobs::kelvin_binary;
 use crate::kicad_cli;
 use crate::kipy::{kipy_python, work_root};
+use crate::oracle_run::{child_process_line, run_child};
 use crate::sch::ref_root;
 
+const RUN_LIMIT: Duration = Duration::from_secs(4 * 60 * 60);
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/pcbnew/compare.py");
+const PLUGIN_FIXTURES: &str = "D:/kelvin/plugin-fixtures";
+const PLUGIN_LIST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/pcbnew/plugins.txt");
 const BOARDS: &[&str] = &[
     "demos/interf_u/interf_u.kicad_pcb",
     "demos/pic_programmer/pic_programmer.kicad_pcb",
@@ -51,6 +56,19 @@ pub fn gate(arguments: &[&str]) -> ExitCode {
             command.arg("--calls").arg(calls);
         }
         command.arg(&kelvin).arg(&oracle).args(&options.boards).envs(environment).env("TMP", &work).env("TEMP", &work);
+        if options.calls.is_some() {
+            let folder = env::var_os("KELVIN_PLUGIN_FIXTURES").map_or_else(|| PathBuf::from(PLUGIN_FIXTURES), PathBuf::from);
+            let list = fs::read_to_string(PLUGIN_LIST).map_err(|error| format!("{PLUGIN_LIST}: {error}"))?;
+            for line in list.lines().filter(|line| !line.starts_with('#')) {
+                let mut fields = line.split_whitespace();
+                let (Some(identifier), Some(version)) = (fields.next(), fields.next()) else { continue };
+                let extracted = folder.join(format!("x-{identifier}-{version}"));
+                if !extracted.is_dir() {
+                    return Err(format!("{} is missing: extract the zip named in {PLUGIN_LIST} (identifier {identifier}, version {version}) there", extracted.display()));
+                }
+            }
+            command.env("KELVIN_PLUGIN_FIXTURES", &folder);
+        }
         match &options.cache {
             Some(folder) => command.env("KELVIN_PCBNEW_ORACLE_CACHE", folder),
             None => command.env_remove("KELVIN_PCBNEW_ORACLE_CACHE"),
@@ -58,8 +76,9 @@ pub fn gate(arguments: &[&str]) -> ExitCode {
         if let Some(path) = env::var_os("PATH") {
             command.env("PATH", path);
         }
-        let status = command.status().map_err(|error| format!("{}: {error}", interpreter.display()))?;
-        Ok::<bool, String>(status.success())
+        let code = run_child(&mut command, RUN_LIMIT).map_err(|reason| format!("{}: {reason}", interpreter.display()))?;
+        println!("{}", child_process_line());
+        Ok::<bool, String>(code == 0)
     })();
     let _ = fs::remove_dir_all(&work);
     match result {

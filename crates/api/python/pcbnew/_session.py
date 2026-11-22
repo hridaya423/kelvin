@@ -43,6 +43,15 @@ def _stop_servers():
 atexit.register(_stop_servers)
 
 
+def _header_field(tag, payload):
+    size, prefix = len(payload), bytearray()
+    while size >= 0x80:
+        prefix.append((size & 0x7F) | 0x80)
+        size >>= 7
+    prefix.append(size)
+    return bytes([tag]) + bytes(prefix) + payload
+
+
 class Session:
     def __init__(self, kicad, board, process=None):
         self.kicad = kicad
@@ -150,14 +159,14 @@ class Session:
         header.document.CopyFrom(self.document)
         header_bytes = header.SerializeToString()
         begin = editor_commands_pb2.BeginCommit()
-        begin.MergeFromString(bytes([0x0A, len(header_bytes)]) + header_bytes)
+        begin.MergeFromString(_header_field(0x0A, header_bytes))
         commit = self.client.send(begin, editor_commands_pb2.BeginCommitResponse)
         command = command_type()
         for message in messages:
             command.items.add().Pack(message)
         end = editor_commands_pb2.EndCommit()
         end.id.CopyFrom(commit.id)
-        end.MergeFromString(bytes([0x22, len(header_bytes)]) + header_bytes)
+        end.MergeFromString(_header_field(0x22, header_bytes))
         try:
             response = self.send(command, response_type)
         except Exception:

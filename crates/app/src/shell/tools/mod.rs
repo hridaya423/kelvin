@@ -47,6 +47,7 @@ mod symbol_text_tests;
 pub mod pad_tool;
 mod pair_fixture;
 mod pick;
+mod point_edit;
 mod reference;
 mod measure;
 mod probe;

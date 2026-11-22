@@ -60,14 +60,14 @@ impl State {
         if let Some(sheets) = &self.sheets {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
         }
-        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            pcb.emphasize(&mut self.canvases[BOARD].scene, board, &self.selected, self.net);
+        if let Some(pcb) = self.pcb.as_mut() {
+            pcb.emphasize(&mut self.canvases[BOARD].scene, &self.selected, self.net);
         }
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
         let fe = &mut self.footprint_editor;
-        if let (Some(pcb), Some(board)) = (fe.pcb.as_mut(), fe.board.as_ref()) {
-            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, board, &self.selected, None);
+        if let Some(pcb) = fe.pcb.as_mut() {
+            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &self.selected, None);
         }
     }
 
@@ -148,10 +148,7 @@ impl State {
         }
         self.set_view(View::Board);
         self.set_net(Some(code));
-        let bounds = match (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            (Some(pcb), Some((_, board))) => pcb.net_bounds(&self.canvases[BOARD].scene, board, code),
-            _ => None,
-        };
+        let bounds = self.pcb.as_ref().and_then(|pcb| pcb.net_bounds(&self.canvases[BOARD].scene, code));
         if let Some((lo, hi)) = bounds {
             self.frame(BOARD, lo, hi, true);
         }
@@ -159,7 +156,7 @@ impl State {
 
     pub fn shown_selection(&self) -> Vec<Kiid> {
         match (self.ui.view, &self.sheets, &self.pcb) {
-            (View::Schematic, Some(sheets), _) => sheets.items.iter().map(|i| i.uuid).filter(|id| self.selected.contains(id)).collect(),
+            (View::Schematic, Some(sheets), _) => sheets.items.iter().map(|i| i.uuid).filter(|id| self.selected.contains(id)).chain(sheets.sub_selected(&self.selected)).collect(),
             (View::Board, _, Some(pcb)) => pcb.on_board(&self.selected),
             (View::Footprint, _, _) => self.footprint_editor.pcb.as_ref().map(|pcb| pcb.on_board(&self.selected)).unwrap_or_default(),
             (View::Symbol, _, _) => self.symbol_editor.parts.iter().map(|p| p.id).filter(|id| self.selected.contains(id)).collect(),
@@ -195,10 +192,13 @@ impl State {
         let (kind, label) = match self.ui.view {
             View::Board | View::Board3d | View::Gerber | View::Footprint => tools::description(self, first)?,
             View::Symbol => return None,
-            View::Schematic => {
-                let item = engine.query("item", &json!({ "id": first.to_string() })).ok()?;
-                (item["kind"].as_str().unwrap_or_default().to_owned(), item["label"].as_str().unwrap_or_default().to_owned())
-            }
+            View::Schematic => match self.sheets.as_ref().and_then(|sheets| sheets.subs.iter().find(|sub| sub.id == first)) {
+                Some(sub) => (sub.kind.to_owned(), sub.label.clone()),
+                None => {
+                    let item = engine.query("item", &json!({ "id": first.to_string() })).ok()?;
+                    (item["kind"].as_str().unwrap_or_default().to_owned(), item["label"].as_str().unwrap_or_default().to_owned())
+                }
+            },
         };
         let component = self.doc.components.iter().find(|c| c.footprint_id == Some(first) || c.symbols.iter().any(|r| r.id == first));
         let kind = title_case(&kind);

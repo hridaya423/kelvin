@@ -121,6 +121,92 @@ mod tests {
     }
 }
 
+fn marker(output: &Path) -> std::path::PathBuf {
+    let mut name = output.file_name().expect("an oracle output has a name").to_os_string();
+    name.push(".exit0");
+    output.with_file_name(name)
+}
+
+fn discard(output: &Path) {
+    let _ = fs::remove_file(marker(output));
+    let _ = fs::remove_file(output);
+}
+
+pub(crate) fn stored(output: &Path) -> bool {
+    output.is_file() && marker(output).is_file()
+}
+
+pub(crate) fn produce(command: &mut Command, limit: Duration, output: &Path) -> Result<(), String> {
+    discard(output);
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let result = run_oracle(command, limit, &[0]).and_then(|()| non_empty_output(output));
+    match result {
+        Ok(()) => fs::write(marker(output), "exit code 0\n").map_err(|e| format!("cannot mark {} as complete: {e}", output.display())),
+        Err(reason) => {
+            discard(output);
+            Err(format!("kicad-cli {reason}"))
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fakes {
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    pub(crate) use super::dying::exits_with;
+
+    pub(crate) fn never_ends() -> Command {
+        super::dying::hangs()
+    }
+
+    pub(crate) fn writes_then_exits_with(path: &Path, code: i32) -> Command {
+        use std::os::windows::process::CommandExt;
+        let mut command = Command::new("cmd");
+        command.raw_arg(format!("/C echo cut>{} & exit {code}", path.display()));
+        command
+    }
+
+    pub(crate) fn writes_and_ends(path: &Path) -> Command {
+        writes_then_exits_with(path, 0)
+    }
+
+    pub(crate) fn scratch(name: &str) -> PathBuf {
+        let directory = std::env::temp_dir().join(format!("kelvin-oracle-run-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create the scratch directory");
+        directory
+    }
+}
+
+#[cfg(test)]
+mod produce_tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn an_oracle_file_is_stored_only_after_a_run_that_ended_with_exit_code_zero_and_wrote_it() {
+        let work = fakes::scratch("produce");
+        let output = work.join("kicad.svg");
+        let error = produce(&mut fakes::writes_then_exits_with(&output, 3), LIMIT, &output).expect_err("exit code 3 fails");
+        assert!(error.contains("ended with exit code 3"), "{error}");
+        assert!(!output.exists() && !stored(&output), "the cut output is removed and not marked");
+        let error = produce(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
+        assert!(error.contains("stopped at the time limit"), "{error}");
+        let error = produce(&mut fakes::exits_with(0), LIMIT, &output).expect_err("exit code 0 without a file fails");
+        assert!(error.contains("missing"), "{error}");
+        let error = produce(&mut Command::new("kelvin-no-such-program"), LIMIT, &output).expect_err("a missing program fails");
+        assert!(error.contains("could not start"), "{error}");
+        produce(&mut fakes::writes_and_ends(&output), LIMIT, &output).expect("a complete run succeeds");
+        assert!(stored(&output));
+        fs::remove_file(marker(&output)).expect("remove the marker");
+        assert!(!stored(&output), "a file without the marker of a complete run is not stored");
+    }
+}
+
 pub(crate) const KICAD_BOARD_LOAD_CRASH_EXIT_CODE: i32 = 0xC000_0005_u32 as i32;
 
 pub(crate) const KICAD_FOOTPRINT_UPGRADE_REFUSES_EXIT_CODE: i32 = 2;

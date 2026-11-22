@@ -53,7 +53,15 @@ impl Picked<'_> {
 }
 
 pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid], sheet_path: &KiidPath) -> Vec<Picked<'a>> {
-    screen
+    let inside = screen.items.iter().flat_map(|item| -> Vec<(ItemRef<'a>, Option<&'a kelvin_engine::sch::lib_symbol::LibSymbol>, Owner)> {
+        match item {
+            SchItem::Sheet(sheet) => sheet.pins.iter().filter(|pin| ids.contains(&pin.uuid)).map(|pin| (ItemRef::SchSheetPin(pin), None, Owner::default())).collect(),
+            SchItem::Table(table) => table.cells.iter().filter(|cell| ids.contains(&cell.uuid)).map(|cell| (ItemRef::SchTextBox(cell), None, Owner::default())).collect(),
+            _ => Vec::new(),
+        }
+    });
+    let inside: Vec<Picked<'a>> = inside.map(|(item, part, owner)| Picked { item, around: Surroundings::of_screen(part, sheet_path.clone()), owner }).collect();
+    let top: Vec<Picked<'a>> = screen
         .items
         .iter()
         .filter(|item| ids.contains(&item.uuid()))
@@ -80,7 +88,8 @@ pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid], sheet_path: &KiidPath)
             };
             Picked { item, around: Surroundings::of_screen(part, sheet_path.clone()), owner }
         })
-        .collect()
+        .collect();
+    top.into_iter().chain(inside).collect()
 }
 
 const LINEAR_IDS: usize = 8;

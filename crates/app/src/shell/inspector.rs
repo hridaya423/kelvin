@@ -262,6 +262,26 @@ fn actions_height(sel: &Selection) -> f32 {
     }
 }
 
+pub const FIRST_ROWS: usize = 4;
+const ROWS_PER_FRAME: usize = 4;
+
+impl State {
+    pub fn stage_inspector(&mut self) {
+        self.ui.inspector_rows = FIRST_ROWS;
+    }
+
+    pub fn reveal_inspector_rows(&mut self) -> bool {
+        if self.ui.inspector_rows == usize::MAX {
+            return false;
+        }
+        self.ui.inspector_rows += ROWS_PER_FRAME;
+        if self.ui.inspector_rows >= VISIBLE_ROWS as usize {
+            self.ui.inspector_rows = usize::MAX;
+        }
+        true
+    }
+}
+
 pub fn rows_within(sel: &Selection, height: f32) -> usize {
     let chrome = TITLE_H + 4.0 + actions_height(sel);
     let fits = ((height - chrome) / space::ROW_H).floor().max(1.0) as usize;

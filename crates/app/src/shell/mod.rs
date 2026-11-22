@@ -2300,6 +2300,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
+    ("route-sizes-walk", |s| tools::sizes_scene(s, "walk")),
     ("route-via-layer", tools::via_scene),
     ("break-track-locked", tools::break_scene),
     ("inspect-pick-clearance", tools::inspect_pick_scene),

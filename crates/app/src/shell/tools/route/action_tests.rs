@@ -225,3 +225,21 @@ fn the_layer_card_of_a_via_opens_at_the_end_point_of_the_track() {
     let layers = super::super::pair_card::names(&s).len();
     assert_eq!(super::super::via_card::origin(&s, layers), point, "the card origin is the screen point of the head end");
 }
+
+#[test]
+fn the_arrow_keys_walk_the_rows_of_the_size_card_and_enter_chooses_the_row() {
+    let Some(mut s) = board() else { return };
+    let press = |s: &mut State, key: rune::Key| super::super::size_card::on_key(s, &rune::KeyEvent { key, mods: Mods::default() }, &mut rune::Tx::default());
+    s.run(Action::RouteCustomSize);
+    assert!(!press(&mut s, rune::Key::Enter), "Enter before a row is walked is left to the fields");
+    assert!(press(&mut s, rune::Key::Down) && press(&mut s, rune::Key::Down), "Down walks to the second row");
+    assert!(press(&mut s, rune::Key::Enter), "Enter chooses the walked row");
+    assert!(s.tools.sizes.is_none(), "the choice closes the card");
+    let sizes = s.engine.as_ref().unwrap().route_sizes();
+    assert!(!sizes.use_connected_track_width && !sizes.use_custom_track_via && sizes.track_width_index == 0 && sizes.via_size_index == 0, "the second row is Use net class values");
+    s.run(Action::RouteCustomSize);
+    assert!(press(&mut s, rune::Key::Up), "Up from no row walks to the last row");
+    assert!(press(&mut s, rune::Key::Enter));
+    let sizes = s.engine.as_ref().unwrap().route_sizes();
+    assert_eq!(sizes.via_size_index, sizes.via_dimensions.len() - 1, "the last row is the last via size");
+}

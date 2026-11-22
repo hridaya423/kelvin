@@ -3,9 +3,10 @@ from ._constants import *
 from ._geometry import *
 from ._items import *
 from ._lset import LSEQ, LSET
+from ._swig import SwigPyIterator
 from ._plot import COLOR4D, PCB_PLOT_PARAMS
 from ._plotter import GetDefaultPlotExtension, GetGerberProtelExtension, PLOT_CONTROLLER
-from ._drill import EXCELLON_WRITER, GENDRILL_WRITER_BASE, GERBER_WRITER
+from ._drill import EXCELLON_WRITER, GENDRILL_WRITER_BASE, GERBER_WRITER, IPC356D_WRITER
 from ._board import *
 from .plugins import *
 

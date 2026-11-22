@@ -1,4 +1,5 @@
 import os
+import shutil
 import tempfile
 import uuid
 
@@ -9,6 +10,7 @@ from kipy.proto.common.types import KiCadObjectType as KOT
 from . import _constants as C
 from . import _items as items
 from . import _session as _session_module
+from ._design import BOARD_DESIGN_SETTINGS
 from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
 from ._lset import LSET
@@ -443,13 +445,49 @@ class BOARD(items.BOARD_ITEM):
     def _export_path(self):
         self._flush()
         filename = self._session.filename
-        if not getattr(self, "_edited", False):
+        settings = getattr(self, "_design_settings", None)
+        changes = settings._changes() if settings is not None else {}
+        if not getattr(self, "_edited", False) and not changes:
             return filename
         folder = tempfile.mkdtemp(prefix="pcbnew-export-")
         _session_module._folders.append(folder)
         path = os.path.join(folder, os.path.basename(filename))
-        self._session.save_as(path)
+        if getattr(self, "_edited", False):
+            self._session.save_as(path)
+        else:
+            shutil.copyfile(filename, path)
+        stem = os.path.splitext(filename)[0]
+        for extension in ("kicad_pro", "kicad_dru"):
+            if os.path.isfile(f"{stem}.{extension}"):
+                shutil.copyfile(f"{stem}.{extension}", os.path.join(folder, os.path.basename(stem) + "." + extension))
+        if changes:
+            with open(path, encoding="utf-8", newline="") as handle:
+                text = handle.read()
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(settings._patch_file(text))
+            project = os.path.join(folder, os.path.basename(stem) + ".kicad_pro")
+            existing = ""
+            if os.path.isfile(project):
+                with open(project, encoding="utf-8") as handle:
+                    existing = handle.read()
+            with open(project, "w", encoding="utf-8") as handle:
+                handle.write(settings._patch_project(existing))
         return path
+
+    def GetDesignSettings(self):
+        if getattr(self, "_design_settings", None) is None:
+            self._design_settings = BOARD_DESIGN_SETTINGS(self._session.filename if self._session is not None else None)
+        return self._design_settings
+
+    def BuildConnectivity(self, *_arguments):
+        return True
+
+    def IsLayerEnabled(self, layer):
+        return int(layer) in {int(item) for item in self.GetEnabledLayers().Seq()}
+
+    @staticmethod
+    def GetStandardLayerName(layer):
+        return canonical_layer_name(layer)
 
     def _flush(self):
         session = self._session

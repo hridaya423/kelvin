@@ -923,43 +923,6 @@ class FOOTPRINT(BOARD_ITEM):
             self._include_text = True
 
 
-class PCB_FIELD:
-    _class_name = "PCB_FIELD"
-    _type = C.PCB_FIELD_T
-
-    def __init__(self, message, footprint, board):
-        self._proto = message
-        self._footprint = footprint
-        self._board = board
-
-    def GetText(self):
-        return self._proto.text.text.text
-
-    def SetText(self, text):
-        self._proto.text.text.text = text
-        self._footprint._touch()
-
-    GetShownText = GetText
-
-    def GetName(self):
-        return self._proto.name
-
-    def GetPosition(self):
-        return vector(self._proto.text.text.position)
-
-    def IsVisible(self):
-        return self._proto.visible
-
-    def GetLayer(self):
-        return layer_from_proto(self._proto.text.layer)
-
-    def GetTextHeight(self):
-        return self._proto.text.text.attributes.size.y_nm
-
-    def GetTextWidth(self):
-        return self._proto.text.text.attributes.size.x_nm
-
-
 class LIB_ID:
     def __init__(self, message):
         self._library = message.library_nickname
@@ -1173,6 +1136,27 @@ class PCB_TEXT(BOARD_ITEM):
 
     def IsBold(self):
         return self._proto.text.attributes.bold
+
+
+class PCB_FIELD(PCB_TEXT):
+    _class_name = "PCB_FIELD"
+    _type = C.PCB_FIELD_T
+
+    def __init__(self, message, footprint, board):
+        super().__init__(message.text, board)
+        self._field = message
+        self._footprint = footprint
+        self._parent = footprint
+
+    def _touch(self):
+        if self._board is not None:
+            self._board._mark_changed(self._footprint)
+
+    def GetName(self, *_arguments):
+        return self._field.name
+
+    def IsVisible(self):
+        return self._field.visible
 
 
 class PCB_TEXTBOX(PCB_TEXT):

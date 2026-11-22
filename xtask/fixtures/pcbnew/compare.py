@@ -9,9 +9,12 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGE_PATH = os.path.normpath(os.path.join(HERE, "..", "..", "..", "crates", "api", "python"))
 CALLS = os.path.join(HERE, "calls.py")
+if len(sys.argv) > 2 and sys.argv[1] == "--calls":
+    CALLS = os.path.join(HERE, sys.argv[2])
+    del sys.argv[1:3]
 MISSING_ERRORS = ("AttributeError", "NotImplementedError")
 RUN_LIMIT = int(os.environ.get("KELVIN_PCBNEW_LIMIT", "1500"))
-CALLS_HASH = hashlib.sha256(open(CALLS, "rb").read()).hexdigest()[:12]
+CALLS_HASH = hashlib.sha256(open(CALLS, "rb").read()).hexdigest()[:12] + "-" + os.path.splitext(os.path.basename(CALLS))[0]
 
 
 def copy_project(board, destination):

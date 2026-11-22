@@ -53,9 +53,13 @@ class GENDRILL_WRITER_BASE:
 
     def _arguments(self, generate_map):
         arguments = ["--format", self._format]
-        if self._offset.x != 0 or self._offset.y != 0:
-            raise NotImplementedError("drill offsets other than zero are not available in the Kelvin package")
-        arguments += ["--drill-origin", "absolute"]
+        aux = self._board.GetDesignSettings().GetAuxOrigin()
+        if self._offset.x == 0 and self._offset.y == 0:
+            arguments += ["--drill-origin", "absolute"]
+        elif self._offset.x == aux.x and self._offset.y == aux.y:
+            arguments += ["--drill-origin", "plot"]
+        else:
+            raise NotImplementedError("drill offsets other than zero and the auxiliary origin are not available in the Kelvin package")
         if generate_map:
             arguments += ["--generate-map", "--map-format", MAP_FORMATS[self._map_format]]
         return arguments
@@ -155,3 +159,16 @@ class GERBER_WRITER(GENDRILL_WRITER_BASE):
         if generate_tenting:
             arguments.append("--generate-tenting")
         return self._run(arguments, plot_directory, generate_drill, generate_map)
+
+
+class IPC356D_WRITER:
+    def __init__(self, board):
+        self._board = board
+
+    def Write(self, full_file_name):
+        source = self._board._export_path()
+        command = [_program(), "pcb", "export", "ipcd356", "--output", full_file_name, source]
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise RuntimeError(f"IPC-D-356 export failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
+        return True

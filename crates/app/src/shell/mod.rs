@@ -2375,6 +2375,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("net-colors", |s| s.net_colors_scene()),
     ("net-colors-all", |s| s.net_colors_all_scene()),
+    ("net-colors-highlight", |s| s.net_colors_highlight_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
     ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
     ("move-individually", |s| tools::individually_scene(s)),

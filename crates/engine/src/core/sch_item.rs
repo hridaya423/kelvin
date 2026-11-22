@@ -230,6 +230,7 @@ pub fn reader_ids(item: &SchItem) -> Vec<Kiid> {
     match item {
         SchItem::Symbol(symbol) => ids.extend(symbol.pins.iter().map(|pin| pin.uuid)),
         SchItem::Sheet(sheet) => ids.extend(sheet.pins.iter().map(|pin| pin.uuid)),
+        SchItem::Table(table) => ids.extend(table.cells.iter().map(|cell| cell.uuid)),
         _ => {}
     }
     ids

@@ -93,6 +93,29 @@ pub fn unsaved(s: &mut State) {
     }
 }
 
+pub fn new_numeric(s: &mut State, name: &str) {
+    let panel = match name {
+        "CopperToEdgeClearance" => ConstraintName::CopperToEdgeClearance,
+        "CourtyardClearance" => ConstraintName::CourtyardClearance,
+        "PhysicalClearance" => ConstraintName::PhysicalClearance,
+        "CreepageDistance" => ConstraintName::CreepageDistance,
+        "MinimumConnectionWidth" => ConstraintName::MinimumConnectionWidth,
+        "CopperToHoleClearance" => ConstraintName::CopperToHoleClearance,
+        "MinimumThermalReliefSpokeCount" => ConstraintName::MinimumThermalReliefSpokeCount,
+        "MinimumAnnularWidth" => ConstraintName::MinimumAnnularWidth,
+        "MinimumDrillSize" => ConstraintName::MinimumDrillSize,
+        "HoleToHoleDistance" => ConstraintName::HoleToHoleDistance,
+        "SilkToSilkClearance" => ConstraintName::SilkToSilkClearance,
+        "SilkToSoldermaskClearance" => ConstraintName::SilkToSoldermaskClearance,
+        "MinimumSoldermaskSliver" => ConstraintName::MinimumSoldermaskSliver,
+        "SoldermaskExpansion" => ConstraintName::SoldermaskExpansion,
+        "SolderpasteExpansion" => ConstraintName::SolderpasteExpansion,
+        "MaximumViaCount" => ConstraintName::MaximumViaCount,
+        _ => return,
+    };
+    new_rule(s, panel);
+}
+
 pub fn new_clearance(s: &mut State) {
     new_rule(s, ConstraintName::MinimumClearance);
 }

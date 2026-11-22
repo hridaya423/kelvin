@@ -1018,6 +1018,14 @@ pub fn toggle_grid(s: &mut State) {
     grid_view::toggle(s);
 }
 
+pub fn grid_overridden(s: &State) -> bool {
+    grid_view::overridden(s)
+}
+
+pub fn toggle_grid_overrides(s: &mut State) {
+    grid_view::toggle_overrides(s);
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
         Some(Active::SymbolDraw(d)) => symbol_draw::overlay(s, d),

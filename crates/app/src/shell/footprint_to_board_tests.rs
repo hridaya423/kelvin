@@ -71,3 +71,14 @@ fn the_export_dialog_opens_in_the_folder_of_the_last_export_and_in_the_project_f
     s.remember_footprint_export_directory(file);
     assert_eq!(s.footprint_export_directory(), Some(std::path::PathBuf::from("C:/kelvin-build/tmp-board/export-here")), "the folder of the last export");
 }
+
+#[test]
+fn the_export_dialog_opens_in_the_folder_of_the_last_import_before_the_first_export() {
+    let Some((mut s, _)) = loaded() else { return };
+    s.ui.footprint_editor.system_last_import_export_path.clear();
+    s.ui.footprint_editor.base.window.inner.mru_path.clear();
+    s.remember_footprint_import_directory(Path::new("C:/kelvin-build/tmp-board/import-here/R.kicad_mod"));
+    assert_eq!(s.footprint_export_directory(), Some(std::path::PathBuf::from("C:/kelvin-build/tmp-board/import-here")), "the folder of the last import");
+    s.remember_footprint_export_directory(Path::new("C:/kelvin-build/tmp-board/export-here/R.kicad_mod"));
+    assert_eq!(s.footprint_export_directory(), Some(std::path::PathBuf::from("C:/kelvin-build/tmp-board/export-here")), "a later export wins");
+}

@@ -920,6 +920,11 @@ pub fn apply(s: &mut State) {
     let placed = (s.ui.view == View::Board).then(|| placed_kind(&call.command)).flatten().map(|shows_layer| (shows_layer, call.args["layer"].as_str().map(str::to_owned)));
     let carried = call.clone();
     let was_placed = placed.is_some();
+    if call.command == "footprint.import"
+        && let Some(file) = call.args["file"].as_str()
+    {
+        s.remember_footprint_import_directory(std::path::Path::new(file));
+    }
     s.engine_call(call);
     if let Some((shows_layer, layer)) = placed {
         select_placed(s, shows_layer.then_some(layer).flatten());

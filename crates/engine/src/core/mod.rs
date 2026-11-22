@@ -31,6 +31,7 @@ mod pcb_select_unconnected;
 mod pcb_append;
 mod pcb_repair;
 mod pcb_microwave;
+mod pcb_style;
 mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;

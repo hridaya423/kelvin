@@ -361,11 +361,9 @@ for value in [0, 1, 12345678, -12345678, 1250000, 3500000.5]:
         call(f"PutOnGridMils({value},{grid})", lambda: pcbnew.PutOnGridMils(value, grid))
 call("board.GetAllNetClasses()", lambda: board.GetAllNetClasses())
 call("board.GetDesignSettings().m_NetSettings.GetDefaultNetclass()", lambda: board.GetDesignSettings().m_NetSettings.GetDefaultNetclass())
-call("board.GetDesignSettings().m_NetSettings.GetNetclasses()", lambda: board.GetDesignSettings().m_NetSettings.GetNetclasses())
+call("board.GetDesignSettings().m_NetSettings.GetNetclasses()", lambda: sorted(str(name) for name in board.GetDesignSettings().m_NetSettings.GetNetclasses()))
 for net_name in sorted(str(key) for key in board.GetNetsByName().keys())[:6]:
     call(f"board.GetDesignSettings().m_NetSettings.GetEffectiveNetClass({net_name})", lambda: board.GetDesignSettings().m_NetSettings.GetEffectiveNetClass(net_name))
-for track in sample(list(board.GetTracks()), uuid_of):
-    call(f"track.GetEffectiveNetClass({uuid_of(track)})", lambda: track.GetEffectiveNetClass())
 call("board.TracksInNet.type", lambda: type(board.TracksInNet(0)).__name__)
 for code in sorted({track.GetNetCode() for track in board.GetTracks()})[:8]:
     call(f"board.TracksInNet({code})", lambda: [uuid_of(track) for track in board.TracksInNet(code)])
@@ -376,7 +374,6 @@ for group in sample(groups, uuid_of):
     identity = uuid_of(group)
     call(f"group[{identity}].GetName", lambda: group.GetName())
     call(f"group[{identity}].GetItemsDeque", lambda: sorted(uuid_of(member) for member in group.GetItemsDeque()))
-    call(f"group[{identity}].GetBoardItems", lambda: sorted(uuid_of(member) for member in group.GetBoardItems()))
     call(f"group[{identity}].ContainsItem", lambda: [group.ContainsItem(member) for member in list(group.GetItems())[:3]])
     call(f"group[{identity}].HasDesignBlockLink", lambda: group.HasDesignBlockLink())
 

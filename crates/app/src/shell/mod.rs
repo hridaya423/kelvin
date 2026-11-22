@@ -1686,12 +1686,12 @@ fn left(s: &State, room: f32) -> Option<El> {
 }
 
 fn right(s: &State, room: f32) -> El {
-    let mut column = col().key("right").max_h(room - toasts::LANE).gap(8.0).items_end();
+    let mut column = col().key("right").max_h(room - toasts::lane(s)).gap(8.0).items_end();
     if s.ui.view == View::Gerber {
-        return gerbview::right(s, room - toasts::LANE, column);
+        return gerbview::right(s, room - toasts::lane(s), column);
     }
     if s.ui.view == View::Symbol {
-        return symbol_editor::side(s, room - toasts::LANE, column);
+        return symbol_editor::side(s, room - toasts::lane(s), column);
     }
     if s.ui.view == View::Board3d {
         return column;
@@ -1700,7 +1700,7 @@ fn right(s: &State, room: f32) -> El {
         return column.w(crate::simulator::DOCK_W).child(dock);
     }
     column = column.w(inspector::WIDTH);
-    let room = room - toasts::LANE;
+    let room = room - toasts::lane(s);
     let checks_shown = matches!(s.opening, Opening::Ready) && !matches!(s.ui.view, View::Footprint | View::Symbol);
     let mut compact_checks = false;
     if let Some(sel) = s.doc.selection.as_ref() {
@@ -2601,6 +2601,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-sync", sheet_sync::scene),
     ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
     ("table-cell-selected", |s| sheets::scene_inside(s, true)),
+    ("table-cell-selected-notes", |s| {
+        sheets::scene_inside(s, true);
+        for title in ["Add sheet", "Add sheet pin", "Add table"] {
+            s.toast(title, "1 item changed.", true);
+        }
+    }),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),
@@ -2725,6 +2731,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gerber-ghost", |s| s.run(Action::GerbNegative)),
     ("gerber-select", gerbview::select_middle_item),
     ("gerber-highlight", gerbview::highlight_middle_net),
+    ("gerber-menu", |s| {
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new("/");
+    }),
     ("gerber-dcode", gerbview::highlight_middle_dcode),
     ("gerber-highlight-component", gerbview::highlight_middle_component),
     ("gerber-highlight-attribute", gerbview::highlight_middle_attribute),

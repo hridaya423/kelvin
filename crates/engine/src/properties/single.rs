@@ -31,6 +31,8 @@ pub struct Surroundings {
     component_class: Option<String>,
     pad_edit_mode: bool,
     entered_pad_spoke_width: Option<i32>,
+    cell_column_width: i32,
+    cell_row_height: i32,
 }
 
 impl Surroundings {
@@ -67,6 +69,12 @@ impl Surroundings {
         Surroundings { sheet_path: Some(sheet_path), part: part.cloned(), view: part.map(SymbolView::of), ..Surroundings::default() }
     }
 
+    pub fn with_cell(mut self, column_width: i32, row_height: i32) -> Surroundings {
+        self.cell_column_width = column_width;
+        self.cell_row_height = row_height;
+        self
+    }
+
     pub fn with_net_style(mut self, style: Option<NetStyle>) -> Surroundings {
         self.net_style = style;
         self
@@ -96,6 +104,8 @@ impl Surroundings {
             copper_layer_count: self.copper_layer_count,
             enabled_layers: self.enabled_layers,
             in_locked_group: self.in_locked_group,
+            cell_column_width: self.cell_column_width,
+            cell_row_height: self.cell_row_height,
             pad_edit_mode: self.pad_edit_mode,
             entered_pad_spoke_width: self.entered_pad_spoke_width,
             generator: self.generator,

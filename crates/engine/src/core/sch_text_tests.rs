@@ -290,6 +290,35 @@ fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
     assert_eq!(added, Some((V2::new(254_000, 381_000), crate::sch::label::LabelShape::Output)));
 }
 
+#[test]
+fn a_sheet_pin_is_renamed_reshaped_and_resized_and_a_name_that_another_pin_has_is_refused() {
+    let sheet = format!(
+        "(sheet (at 101.6 50.8) (size 25.4 12.7) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+         (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0000)) (uuid \"{A}\") \
+         (property \"Sheetname\" \"S\" (at 101.6 50.0884 0) (effects (font (size 1.27 1.27)) (justify left bottom))) \
+         (property \"Sheetfile\" \"s.kicad_sch\" (at 101.6 64.0846 0) (effects (font (size 1.27 1.27)) (justify left top))) \
+         (pin \"C\" input (at 101.6 53.34 180) (uuid \"{PIN_1}\") (effects (font (size 1.27 1.27)) (justify left))) \
+         (pin \"D\" input (at 101.6 55.88 180) (uuid \"{PIN_2}\") (effects (font (size 1.27 1.27)) (justify left))) \
+         (instances (project \"t\" (path \"/{ROOT}\" (page \"2\")))))"
+    );
+    let mut engine = engine("sheet-pin-set", "", &[sheet]);
+    run(&mut engine, "sheet_pin.set", json!({ "id": PIN_1, "name": "CLK", "shape": "output", "size": 1_000_000 }));
+    let pin = |engine: &Engine, id: &str| {
+        items(engine)
+            .into_iter()
+            .find_map(|item| if let SchItem::Sheet(sheet) = item { sheet.pins.into_iter().find(|pin| pin.uuid.to_string() == id) } else { None })
+            .unwrap()
+    };
+    let first = pin(&engine, PIN_1);
+    assert_eq!((first.text.text.as_str(), first.shape, first.text.size), ("CLK", crate::sch::label::LabelShape::Output, V2::new(10_000, 10_000)));
+    let refused = engine.apply_batch(&[Call { command: "sheet_pin.set".to_string(), args: json!({ "id": PIN_1, "name": "D" }) }]);
+    assert!(refused.is_err(), "another pin has the name");
+    let refused = engine.apply_batch(&[Call { command: "sheet_pin.set".to_string(), args: json!({ "id": PIN_1, "name": "" }) }]);
+    assert!(refused.is_err(), "the name is not empty");
+    assert_eq!(pin(&engine, PIN_1).text.text, "CLK");
+    assert_eq!(pin(&engine, PIN_2).text.text, "D");
+}
+
 fn sync_texts(engine: &Engine) -> (Vec<String>, Vec<String>, Vec<String>) {
     let result = engine.query("sheet.pin_sync", &json!({ "id": A })).unwrap();
     let texts = |key: &str| result[key].as_array().unwrap().iter().map(|entry| entry["text"].as_str().unwrap().to_string()).collect();

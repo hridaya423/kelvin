@@ -532,8 +532,37 @@ if footprint is not None:
     call("edit.fp.SetOrientationDegrees", lambda: footprint.SetOrientationDegrees(90))
     call("edit.fp.after_turn.GetOrientationDegrees", lambda: footprint.GetOrientationDegrees())
     call("edit.fp.after_turn.pads", lambda: pad_state(footprint))
+    call("edit.fp.Rotate", lambda: footprint.Rotate(pcbnew.VECTOR2I(start.x + 3000000, start.y + 1000000), pcbnew.EDA_ANGLE(30, pcbnew.DEGREES_T)))
+    for label in ("GetPosition", "GetOrientationDegrees"):
+        call(f"edit.fp.after_rotate.{label}", lambda: getattr(footprint, label)())
+    call("edit.fp.after_rotate.pads", lambda: pad_state(footprint))
+    call("edit.fp.after_rotate.GetBoundingBox", lambda: footprint.GetBoundingBox(False))
+    call("edit.fp.Flip.top_bottom", lambda: footprint.Flip(pcbnew.VECTOR2I(start.x + 2000000, start.y + 5000000), pcbnew.FLIP_DIRECTION_TOP_BOTTOM))
+    for label in ("GetPosition", "GetOrientationDegrees", "GetLayer", "IsFlipped"):
+        call(f"edit.fp.after_flip.{label}", lambda: getattr(footprint, label)())
+    call("edit.fp.after_flip.pads", lambda: pad_state(footprint))
+    call("edit.fp.after_flip.GetBoundingBox", lambda: footprint.GetBoundingBox(False))
+    call("edit.fp.Flip.left_right", lambda: footprint.Flip(pcbnew.VECTOR2I(start.x - 1000000, start.y), pcbnew.FLIP_DIRECTION_LEFT_RIGHT))
+    for label in ("GetPosition", "GetOrientationDegrees", "GetLayer", "IsFlipped"):
+        call(f"edit.fp.after_flip_lr.{label}", lambda: getattr(footprint, label)())
+    call("edit.fp.after_flip_lr.pads", lambda: pad_state(footprint))
     call("edit.fp.SetReference", lambda: footprint.SetReference("ZZ99"))
     call("edit.fp.SetValue", lambda: footprint.SetValue("123k"))
+    call("edit.fp.SetDNP", lambda: footprint.SetDNP(True))
+    call("edit.fp.IsDNP", lambda: footprint.IsDNP())
+    call("edit.fp.SetExcludedFromBOM", lambda: footprint.SetExcludedFromBOM(True))
+    call("edit.fp.SetExcludedFromPosFiles", lambda: footprint.SetExcludedFromPosFiles(True))
+    call("edit.fp.SetBoardOnly", lambda: footprint.SetBoardOnly(True))
+    call("edit.fp.GetAttributes.after_setters", lambda: footprint.GetAttributes())
+    call("edit.fp.SetDNP.false", lambda: footprint.SetDNP(False))
+    call("edit.fp.GetAttributes.after_dnp_off", lambda: footprint.GetAttributes())
+    call("edit.fp.SetAttributes", lambda: footprint.SetAttributes(pcbnew.FP_SMD | pcbnew.FP_EXCLUDE_FROM_BOM))
+    call("edit.fp.GetAttributes.after_set", lambda: footprint.GetAttributes())
+    call("edit.fp.IsExcludedFromBOM", lambda: footprint.IsExcludedFromBOM())
+    call("edit.fp.IsExcludedFromPosFiles", lambda: footprint.IsExcludedFromPosFiles())
+    call("edit.fp.IsBoardOnly", lambda: footprint.IsBoardOnly())
+    call("edit.fp.SetKeywords", lambda: footprint.SetKeywords("alpha beta"))
+    call("edit.fp.GetKeywords", lambda: footprint.GetKeywords())
     call("edit.fp.GetReference", lambda: footprint.GetReference())
     call("edit.fp.GetValue", lambda: footprint.GetValue())
     call("edit.fp.Reference.GetText", lambda: footprint.Reference().GetText())
@@ -559,6 +588,16 @@ if track is not None:
     call("edit.track.SetLayer", lambda: track.SetLayer(pcbnew.B_Cu))
     for getter in ("GetWidth", "GetStart", "GetEnd", "GetLayer", "GetLength", "GetBoundingBox", "GetNetname"):
         call(f"edit.track.{getter}", lambda: getattr(track, getter)())
+    centre = pcbnew.VECTOR2I(start.x + 2500000, start.y + 700000)
+    call("edit.track.Rotate", lambda: track.Rotate(centre, pcbnew.EDA_ANGLE(37, pcbnew.DEGREES_T)))
+    for getter in ("GetStart", "GetEnd", "GetLayer", "GetBoundingBox"):
+        call(f"edit.track.after_rotate.{getter}", lambda: getattr(track, getter)())
+    call("edit.track.Flip.top_bottom", lambda: track.Flip(centre, pcbnew.FLIP_DIRECTION_TOP_BOTTOM))
+    for getter in ("GetStart", "GetEnd", "GetLayer", "GetBoundingBox"):
+        call(f"edit.track.after_flip.{getter}", lambda: getattr(track, getter)())
+    call("edit.track.Flip.left_right", lambda: track.Flip(centre, pcbnew.FLIP_DIRECTION_LEFT_RIGHT))
+    for getter in ("GetStart", "GetEnd", "GetLayer", "GetBoundingBox"):
+        call(f"edit.track.after_flip_lr.{getter}", lambda: getattr(track, getter)())
 
 via = pick([item for item in board.GetTracks() if item.Type() == pcbnew.PCB_VIA_T])
 if via is not None:
@@ -568,12 +607,38 @@ if via is not None:
     call("edit.via.GetPosition", lambda: via.GetPosition())
     call("edit.via.GetDrill", lambda: via.GetDrill())
     call("edit.via.GetBoundingBox", lambda: via.GetBoundingBox())
+    via_centre = pcbnew.VECTOR2I(position.x + 1000000, position.y - 500000)
+    call("edit.via.Rotate", lambda: via.Rotate(via_centre, pcbnew.EDA_ANGLE(90, pcbnew.DEGREES_T)))
+    call("edit.via.after_rotate.GetPosition", lambda: via.GetPosition())
+    call("edit.via.Flip", lambda: via.Flip(via_centre, pcbnew.FLIP_DIRECTION_TOP_BOTTOM))
+    call("edit.via.after_flip.GetPosition", lambda: via.GetPosition())
+    call("edit.via.after_flip.GetLayerSet", lambda: sorted(via.GetLayerSet().Seq()))
 
 text = pick([item for item in board.GetDrawings() if item.GetClass() == "PCB_TEXT"])
 if text is not None:
     call("edit.text.SetText", lambda: text.SetText("edited text"))
     call("edit.text.GetText", lambda: text.GetText())
     call("edit.text.GetShownText", lambda: text.GetShownText(False))
+    text_origin = text.GetPosition()
+    text_centre = pcbnew.VECTOR2I(text_origin.x + 1500000, text_origin.y - 900000)
+    call("edit.text.Move", lambda: text.Move(pcbnew.VECTOR2I(123456, -654321)))
+    call("edit.text.after_move.GetPosition", lambda: text.GetPosition())
+    call("edit.text.Rotate", lambda: text.Rotate(text_centre, pcbnew.EDA_ANGLE(30, pcbnew.DEGREES_T)))
+    for getter in ("GetPosition", "GetTextAngleDegrees", "GetLayer", "IsMirrored"):
+        call(f"edit.text.after_rotate.{getter}", lambda: getattr(text, getter)())
+    call("edit.text.Flip", lambda: text.Flip(text_centre, pcbnew.FLIP_DIRECTION_TOP_BOTTOM))
+    for getter in ("GetPosition", "GetTextAngleDegrees", "GetLayer", "IsMirrored", "GetHorizJustify"):
+        call(f"edit.text.after_flip.{getter}", lambda: getattr(text, getter)())
+
+shape = pick([item for item in board.GetDrawings() if item.GetClass() == "PCB_SHAPE"])
+if shape is not None:
+    shape_origin = shape.GetStart()
+    shape_centre = pcbnew.VECTOR2I(shape_origin.x + 800000, shape_origin.y + 300000)
+    call("edit.shape.Move", lambda: shape.Move(pcbnew.VECTOR2I(111111, 222222)))
+    call("edit.shape.Rotate", lambda: shape.Rotate(shape_centre, pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T)))
+    call("edit.shape.Flip", lambda: shape.Flip(shape_centre, pcbnew.FLIP_DIRECTION_LEFT_RIGHT))
+    for getter in ("GetShape", "GetStart", "GetEnd", "GetLayer", "GetBoundingBox"):
+        call(f"edit.shape.after_flip.{getter}", lambda: getattr(shape, getter)())
 
 added = None
 

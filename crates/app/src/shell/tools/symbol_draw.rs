@@ -126,7 +126,7 @@ pub fn start(s: &mut State, kind: Kind) {
 fn snap(s: &mut State, point: [f32; 2], mods: rune::Mods) -> V2 {
     let at = world(s, point);
     let Some(Active::SymbolDraw(d)) = s.tools.active.as_mut() else { return at };
-    let mut snapper = d.snapper;
+    let mut snapper = d.snapper.clone();
     let (pos, anchor) = grid::best_snap(s, at, mods, &mut snapper, &|_| true);
     if let Some(Active::SymbolDraw(d)) = s.tools.active.as_mut() {
         d.snapper = snapper;

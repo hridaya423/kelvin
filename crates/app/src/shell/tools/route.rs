@@ -809,7 +809,7 @@ fn begin(s: &mut State) {
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
-    let mut snapper = route(s).map(|r| r.snapper).unwrap_or_default();
+    let mut snapper = route(s).map(|r| r.snapper.clone()).unwrap_or_default();
     let (cursor, anchor) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|_| true, GridHelperGrids::Wires);
     let Some(r) = route(s) else { return false };
     r.snapper = snapper;

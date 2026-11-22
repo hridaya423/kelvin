@@ -2883,6 +2883,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-drag-footprint", |s| tools::route_scene(s, "drag-footprint")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
     ("draw-line", |s| tools::draw_scene(s, "line", "started")),
+    ("draw-snap-line", |s| tools::draw_scene(s, "line", "snap-line")),
     ("draw-line-commit", |s| tools::draw_scene(s, "line", "commit")),
     ("draw-rectangle", |s| tools::draw_scene(s, "rectangle", "started")),
     ("draw-rectangle-commit", |s| tools::draw_scene(s, "rectangle", "commit")),

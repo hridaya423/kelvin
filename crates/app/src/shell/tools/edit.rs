@@ -404,7 +404,7 @@ fn drag_origin(s: &State, handles: &[Handle], moving: &HashSet<Kiid>, mouse: V2)
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::Move(m)) = &s.tools.active else { return false };
     let at = world(s, point) + m.grip;
-    let mut snapper = m.snapper;
+    let mut snapper = m.snapper.clone();
     let moving = m.moving.clone();
     let kind = grid::selection_grid(s, &m.ids);
     let sheet = if s.ui.view == View::Schematic { sheet_snap(s, at, mods, &moving) } else { None };
@@ -601,6 +601,7 @@ pub(super) fn commit(s: &mut State) {
 pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     let mut out = super::courtyard::overlay(s, &m.shades);
     out.extend(super::inline_drag::overlay(s, &m.dynamic_ratsnest));
+    out.extend(grid::guides(s, &m.snapper));
     if let Some((_, Some(anchor))) = m.cursor {
         out.push(grid::marker(s, anchor));
     }

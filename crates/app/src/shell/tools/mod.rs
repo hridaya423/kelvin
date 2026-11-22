@@ -31,7 +31,7 @@ mod size_card;
 pub mod zone_settings;
 mod edit;
 mod filter;
-mod grid;
+pub(in crate::shell) mod grid;
 mod delete_tool;
 mod highlight_net;
 mod local_ratsnest;

@@ -433,6 +433,7 @@ pub static QUERIES: &[QueryDef] = &[
     },
     super::sch_connection::CONNECTION_EXPAND,
     super::sch_netclass_assign::NETCLASS_ASSIGNMENT,
+    super::pcb_netclass_assign::NETCLASS_ASSIGNMENT,
     super::sch_net_navigator::NET_NAVIGATOR,
     super::sch_bus_migration::BUS_MIGRATIONS,
     super::sch_net_navigator::CONNECTION_AT,

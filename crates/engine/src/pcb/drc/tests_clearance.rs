@@ -506,3 +506,26 @@ fn the_track_width_via_diameter_courtyard_hole_to_hole_annular_width_and_edge_cl
     assert_eq!(counts(Some(&free)), counts(None), "a reporter that is not cancelled changes nothing");
     assert_eq!(counts(Some(&cancelled)), (0, false), "a cancelled run reports no item of the three providers and the courtyard provider ends the run");
 }
+
+#[test]
+fn the_connectivity_and_library_parity_providers_end_the_run_at_a_cancel() {
+    use super::provider::{DrcRun, RunOptions};
+    use crate::progress_reporter::ProgressReporter;
+    let mut drc = qa_board("multinetclasses_drc");
+    fill_zones(&mut drc);
+    let board = drc.expr_board();
+    let engine = drc.engine(&board);
+    let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: true };
+    let outcome = |reporter: &ProgressReporter| {
+        let caches = DrcCaches::generate(&engine, &board);
+        let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
+        let connectivity = super::connectivity::run(&mut run);
+        let parity = super::library_parity::run(&mut run);
+        (connectivity, parity, run.violations.len())
+    };
+    let cancelled = ProgressReporter::new(1);
+    cancelled.cancel();
+    assert_eq!(outcome(&cancelled), (false, false, 0));
+    let free = outcome(&ProgressReporter::new(1));
+    assert!(free.0 && free.1, "a reporter that is not cancelled lets both providers finish");
+}

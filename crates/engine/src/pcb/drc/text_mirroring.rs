@@ -33,7 +33,10 @@ pub fn run(run: &mut DrcRun) -> bool {
         true
     });
     let board = run.board.board;
-    for item in items {
+    for (index, &item) in items.iter().enumerate() {
+        if !run.report_progress_every(index, items.len(), 500) {
+            break;
+        }
         let Some(text) = text_of(board, item) else { continue };
         let layer = item.layer(board);
         if !text.base.visible || !board.is_layer_enabled(layer) || !run.state.visible_layers.contains(layer) {

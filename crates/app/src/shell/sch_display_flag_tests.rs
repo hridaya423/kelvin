@@ -1,0 +1,98 @@
+use std::path::Path;
+
+use super::{SHEET, State, View, open};
+
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+fn opened() -> Option<State> {
+    Path::new(PIC).is_file().then_some(())?;
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    Some(s)
+}
+
+fn drawn(s: &State) -> usize {
+    s.canvases[SHEET].scene.primitive_count()
+}
+
+#[test]
+fn the_schematic_draws_hidden_pins_and_hidden_fields_only_with_their_display_options() {
+    let Some(mut s) = opened() else { return };
+    let flags: [(&str, fn(&mut State, bool)); 2] = [
+        ("hidden pins", |s, on| s.ui.eeschema.appearance_show_hidden_pins = on),
+        ("hidden fields", |s, on| s.ui.eeschema.appearance_show_hidden_fields = on),
+    ];
+    for (name, set) in flags {
+        set(&mut s, false);
+        s.rebuild_sheet();
+        let without = drawn(&s);
+        set(&mut s, true);
+        s.rebuild_sheet();
+        let with = drawn(&s);
+        assert!(with > without, "{name}: the option adds items to the scene ({without} -> {with})");
+        set(&mut s, false);
+        s.rebuild_sheet();
+        assert_eq!(drawn(&s), without, "{name}: the option off gives the first scene again");
+    }
+}
+
+#[test]
+fn the_schematic_draws_the_erc_markers_of_each_severity_only_with_its_display_option() {
+    use kelvin_engine::geom::V2;
+    use kelvin_engine::kiid::Kiid;
+    use kelvin_engine::settings::layer_ids::{LAYER_ERC_ERR, LAYER_ERC_EXCLUSION, LAYER_ERC_WARN};
+    use kelvin_render::sch::{ErcMarker, ScreenMarker};
+    let Some(mut s) = opened() else { return };
+    let screen = {
+        let sheets = s.sheets.as_ref().unwrap();
+        s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy[sheets.current].screen
+    };
+    for layer in [LAYER_ERC_ERR, LAYER_ERC_WARN, LAYER_ERC_EXCLUSION] {
+        s.sheets.as_mut().unwrap().markers.push(ScreenMarker { screen, specific_sheet: None, marker: ErcMarker { uuid: Kiid::random(), position: V2::new(1_000_000, 1_000_000), layer } });
+    }
+    let flags: [(&str, fn(&mut State, bool)); 3] = [
+        ("errors", |s, on| s.ui.eeschema.appearance_show_erc_errors = on),
+        ("warnings", |s, on| s.ui.eeschema.appearance_show_erc_warnings = on),
+        ("exclusions", |s, on| s.ui.eeschema.appearance_show_erc_exclusions = on),
+    ];
+    for (_, set) in flags {
+        set(&mut s, false);
+    }
+    s.rebuild_sheet();
+    let none = drawn(&s);
+    for (name, set) in flags {
+        set(&mut s, true);
+        s.rebuild_sheet();
+        assert!(drawn(&s) > none, "{name}: the markers of the severity show with the option");
+        set(&mut s, false);
+        s.rebuild_sheet();
+        assert_eq!(drawn(&s), none, "{name}: and not without it");
+    }
+}
+
+#[test]
+#[ignore = "opens the jetson project: about 150 s in the debug profile"]
+fn the_schematic_draws_directive_labels_and_the_alternate_pin_icons_only_with_their_display_options() {
+    use super::sheets::{alternate_pins, directive_label, show_sheet_with};
+    const JETSON: &str = "D:/kelvin/shell/projects/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro";
+    if !Path::new(JETSON).is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(Path::new(JETSON), s.look(), None).unwrap());
+    let flags: [(&str, fn(&mut State, bool), fn(&kelvin_engine::sch::screen::Screen, &kelvin_engine::sch::screen::SchItem) -> bool); 2] = [
+        ("directive labels", |s, on| s.ui.eeschema.appearance_show_directive_labels = on, directive_label),
+        ("alternate pin icons", |s, on| s.ui.eeschema.appearance_show_pin_alt_icons = on, alternate_pins),
+    ];
+    for (name, set, wanted) in flags {
+        show_sheet_with(&mut s, wanted);
+        set(&mut s, false);
+        s.rebuild_sheet();
+        let without = drawn(&s);
+        set(&mut s, true);
+        s.rebuild_sheet();
+        assert_ne!(drawn(&s), without, "{name}: the option changes the scene");
+        set(&mut s, false);
+    }
+}

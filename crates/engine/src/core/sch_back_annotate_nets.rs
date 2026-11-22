@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::drc::engine::escape_html;
+use crate::font::strings::escape_html;
 use crate::sch::annotate::Reference;
 use crate::sch::connectivity::design::Design as Resolver;
 use crate::sch::connectivity::graph::{ConnectionGraph, Priority};

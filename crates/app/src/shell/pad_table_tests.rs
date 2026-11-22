@@ -142,3 +142,25 @@ fn the_pad_of_the_active_row_is_brightened_on_the_canvas_and_the_brightening_end
     s.close_pad_table();
     assert_eq!(lit(&s), 0, "closing the table clears it");
 }
+
+#[test]
+fn a_tab_separated_block_fills_the_cells_from_the_active_cell_and_rows_beyond_the_table_are_dropped() {
+    let Some(mut s) = footprint_editor() else { return };
+    s.run(Action::PadTable);
+    let cells = |s: &State, row: usize| s.pad_table.as_ref().unwrap().rows[row].cells.clone();
+    let count = s.pad_table.as_ref().unwrap().rows.len();
+    assert!(count >= 2, "the footprint has two pads");
+    s.pad_table.as_mut().unwrap().active = (0, 3);
+    s.pad_table_paste_text("1 mm\t2 mm\r\n3 mm\t4 mm\r\n");
+    assert_eq!((cells(&s, 0)[3].as_str(), cells(&s, 0)[4].as_str()), ("1000000", "2000000"), "the first line fills the row of the cursor");
+    assert_eq!((cells(&s, 1)[3].as_str(), cells(&s, 1)[4].as_str()), ("3000000", "4000000"), "the second line fills the next row");
+    let before = cells(&s, count - 1);
+    s.pad_table.as_mut().unwrap().active = (count - 1, 5);
+    s.pad_table_paste_text("9 mm\t8 mm\n7 mm\t6 mm\n5 mm");
+    assert_eq!((cells(&s, count - 1)[5].as_str(), cells(&s, count - 1)[6].as_str()), ("9000000", "8000000"));
+    assert_eq!(cells(&s, count - 1)[3], before[3], "the other columns stay");
+    let held = cells(&s, 0);
+    s.pad_table.as_mut().unwrap().active = (0, 5);
+    s.pad_table_paste_text("");
+    assert_eq!(cells(&s, 0), held, "an empty clipboard changes nothing");
+}

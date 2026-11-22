@@ -16,7 +16,7 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::layer::{PcbLayerId, B_CU, B_MASK, B_PASTE, F_CU, F_MASK, F_PASTE};
 use kelvin_engine::pcb::pad::{Pad, PadAttrib};
-use kelvin_engine::pcb::padstack::PadShape;
+use kelvin_engine::pcb::padstack::{PadShape, PadstackMode};
 use kelvin_engine::pcb::post_machining::post_machining_knockout;
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::settings::layer_ids::*;
@@ -306,6 +306,14 @@ fn merge_primitives_as_polygon(pad: &Pad, layer: PcbLayerId, max_error: i32) -> 
     merged
 }
 
+fn pad_color_layer(use_via_color: bool, pad: &Pad, view_layer: i32) -> i32 {
+    if use_via_color && is_pad_copper_layer(view_layer) && pad.attribute == PadAttrib::Pth && pad.padstack.mode == PadstackMode::Normal {
+        LAYER_VIA_HOLES
+    } else {
+        view_layer
+    }
+}
+
 fn is_no_connect_pad(pad: &Pad) -> bool {
     pad.pin_type.contains("no_connect")
 }
@@ -368,7 +376,7 @@ impl Painter<'_> {
             if lod == LOD_HIDE {
                 continue;
             }
-            self.on(view_layer, view_layer, lod);
+            self.on(view_layer, pad_color_layer(self.st.display.use_via_color_for_normal_th_padstacks, pad, view_layer), lod);
             self.gal.paint.inactive = self.pad_inactive(pad);
             self.draw_pad(pad, fp, view_layer, bbox);
         }
@@ -722,5 +730,26 @@ impl Painter<'_> {
         }
         let name = self.net_name(net);
         kelvin_engine::font::strings::unescape_string(name.rsplit('/').next().unwrap_or(&name))
+    }
+}
+
+#[cfg(test)]
+mod via_color_tests {
+    use super::*;
+
+    #[test]
+    fn a_normal_plated_through_hole_pad_takes_the_via_color_only_with_the_old_skool_setting() {
+        let mut pad = Pad::new(V2::ZERO, 2);
+        pad.attribute = PadAttrib::Pth;
+        pad.padstack.mode = PadstackMode::Normal;
+        let copper = pad_copper_layer_for(F_CU.0);
+        assert_eq!(pad_color_layer(true, &pad, copper), LAYER_VIA_HOLES);
+        assert_eq!(pad_color_layer(false, &pad, copper), copper, "the setting is off");
+        assert_eq!(pad_color_layer(true, &pad, LAYER_PAD_PLATEDHOLES), LAYER_PAD_PLATEDHOLES, "only the copper layers of the pad change");
+        pad.padstack.mode = PadstackMode::FrontInnerBack;
+        assert_eq!(pad_color_layer(true, &pad, copper), copper, "a padstack with its own layers keeps its colour");
+        pad.padstack.mode = PadstackMode::Normal;
+        pad.attribute = PadAttrib::Smd;
+        assert_eq!(pad_color_layer(true, &pad, copper), copper, "a pad without a hole keeps its colour");
     }
 }

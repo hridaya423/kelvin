@@ -11,6 +11,7 @@ use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
 use crate::properties::ItemRef;
 
+use super::super::netinfo::short_netname;
 use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_PAD_T, PCB_REFERENCE_IMAGE_T, PCB_SHAPE_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
@@ -42,10 +43,6 @@ fn netname(board: &ExprBoard, net: i32) -> String {
 fn nets_detail(board: &ExprBoard, a: i32, b: i32) -> String {
     let name = |net: i32| if net != 0 { netname(board, net) } else { "<no net>".to_string() };
     format!("(nets {} and {})", name(a), name(b))
-}
-
-fn short_netname(name: &str) -> &str {
-    name.rsplit('/').next().unwrap_or(name)
 }
 
 fn has_hole(board: &ExprBoard, item: ItemId) -> bool {

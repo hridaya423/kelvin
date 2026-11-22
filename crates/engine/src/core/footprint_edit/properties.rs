@@ -123,7 +123,7 @@ fn models(json: &Json) -> Result<Vec<Model3d>, CommandError> {
         .collect()
 }
 
-fn used_footprint_layers(footprint: &Footprint) -> Lset {
+pub(super) fn used_footprint_layers(footprint: &Footprint) -> Lset {
     let mut used = Lset::EMPTY;
     for field in &footprint.fields {
         used.set(field.text.layer);
@@ -152,7 +152,7 @@ fn used_footprint_layers(footprint: &Footprint) -> Lset {
     used
 }
 
-fn orphaned_footprint_layers(footprint: &Footprint, custom: Lset) -> Lset {
+pub(super) fn orphaned_footprint_layers(footprint: &Footprint, custom: Lset) -> Lset {
     let mut used = used_footprint_layers(footprint).without(custom).without(tech_and_user_layers());
     used.reset(RESCUE);
     used

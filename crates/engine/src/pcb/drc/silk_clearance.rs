@@ -7,7 +7,7 @@ use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
 use crate::properties::ItemRef;
 
-use super::super::board_outline::board_polygon_outlines;
+use super::super::board_outline::update_board_outline;
 use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::item::{PCB_SHAPE_T, PCB_ZONE_T};
@@ -107,10 +107,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             target_tree.insert(board, item, layer, 0, true);
         }
     }
-    let (has_outline, mut outline) = board_polygon_outlines(pcb, false);
-    if has_outline {
-        outline.fracture(false);
-    }
+    let outline = update_board_outline(pcb);
     let outline = (!outline.is_empty()).then_some(outline);
     let outline_bbox = outline.as_ref().map(|outline| outline.bbox(0));
     let mut outline_collision_cache: HashMap<*const ItemWithShape, bool> = HashMap::new();

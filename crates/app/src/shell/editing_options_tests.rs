@@ -122,3 +122,59 @@ fn escape_clears_the_net_highlight_only_when_the_editor_option_is_on() {
         }
     }
 }
+
+#[test]
+fn a_cursor_near_the_horizontal_line_of_a_snapped_anchor_snaps_to_that_line() {
+    use super::tools::grid::{Snapper, align, best_snap};
+    let Some(mut s) = board() else { return };
+    s.ui.pcbnew.editing_magnetic_pads = 2;
+    let big = V2::new(1_000_000_000, 1_000_000_000);
+    let anchors = editor(&s).anchors(&s, V2::new(-big.x, -big.y), big, &|_| true);
+    let grid = s.grid() as f64;
+    let origin = editor(&s).grid_origin(&s);
+    let free = |s: &State, at: V2| editor(s).anchors(s, V2::new(at.x - 5_000_000, at.y - 5_000_000), V2::new(at.x + 5_000_000, at.y + 5_000_000), &|_| true).is_empty();
+    let picked = anchors.iter().find_map(|anchor| {
+        let off_grid = align(anchor.pos, grid, origin).y != anchor.pos.y;
+        let target = V2::new(anchor.pos.x + 30_000_000, anchor.pos.y + 1_000);
+        (off_grid && free(&s, target)).then_some((anchor.pos, target))
+    });
+    let Some((anchor, target)) = picked else { panic!("the board has an off-grid anchor with free space 30 mm to its right") };
+    let mut snapper = Snapper::default();
+    let (at_anchor, held) = best_snap(&s, anchor, Mods::default(), &mut snapper, &|_| true);
+    assert_eq!((at_anchor, held.map(|a| a.pos)), (anchor, Some(anchor)), "the cursor on the anchor snaps to it");
+    assert!(snapper.lines.get_snap_line_origin() == Some(anchor), "a snapped anchor is the origin of the snap lines");
+    let (on_line, none) = best_snap(&s, target, Mods::default(), &mut snapper, &|_| true);
+    assert!(none.is_none() && on_line.y == anchor.y, "the cursor 1 um off the line snaps onto the line of the anchor: {on_line:?} against {anchor:?}");
+    assert!(snapper.lines.has_complete_snap_line(), "the snap line has its end");
+    let (plain, _) = best_snap(&s, target, Mods::default(), &mut Snapper::default(), &|_| true);
+    assert_ne!(plain.y, anchor.y, "without a snap line origin the grid decides: {plain:?}");
+    let (shifted, _) = best_snap(&s, target, Mods { shift: true, ..Mods::default() }, &mut snapper, &|_| true);
+    assert_ne!(shifted.y, anchor.y, "shift turns the snap off");
+    assert!(!snapper.lines.has_complete_snap_line(), "and ends the snap line");
+}
+
+#[test]
+fn a_mouse_drag_in_the_schematic_keeps_the_wires_attached_unless_the_option_drag_is_move_is_on() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board() else { return };
+    s.set_view(super::View::Schematic);
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    let symbol = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        s.sheets.as_ref().unwrap().screen(schematic).items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        })
+    };
+    let symbol = symbol.expect("the schematic has a symbol");
+    let mut started = |s: &mut State| {
+        s.set_selection([symbol].into_iter().collect());
+        super::tools::cancel(s);
+        s.set_selection([symbol].into_iter().collect());
+        super::tools::edit_start(s, [600.0, 400.0], true);
+        super::tools::move_keeps_connections(s)
+    };
+    assert_eq!(started(&mut s), Some(true), "stock: a drag is the Drag (G) action");
+    s.ui.eeschema.input_drag_is_move = true;
+    assert_eq!(started(&mut s), Some(false), "with Mouse drag performs Drag off a drag is a move");
+}

@@ -804,3 +804,16 @@ fn board_stackup_report_lists_the_items_and_the_finish_as_export_to_clipboard_do
     let in_mils = engine.query("board_stackup.report", &json!({ "units": "mils" })).unwrap();
     assert!(in_mils["report"].as_str().unwrap().contains("Thickness 1.37795 mils"), "the unit of the dialog: {}", in_mils["report"]);
 }
+
+#[test]
+fn the_rule_syntax_check_expands_the_text_variables_of_the_board_as_the_panel_of_kicad_does() {
+    let Some((engine, _, _)) = open_copy("pic_programmer", "rulesvars") else { return };
+    let check = |text: &str| engine.query("custom_rules.check", &json!({ "text": text })).unwrap()["messages"].clone();
+    assert_eq!(check("(version 1)
+(rule ${PROJECTNAME} (constraint clearance (min 1mm)))
+"), json!([{ "severity": "info", "message": "No errors found." }]), "the project name stands for the rule name");
+    let unknown = check("(version 1)
+(rule ${NOT_A_VARIABLE} (constraint clearance (min 1mm)))
+");
+    assert_eq!(unknown.as_array().unwrap().last().unwrap()["severity"], "error", "a variable that nothing resolves stays an error");
+}

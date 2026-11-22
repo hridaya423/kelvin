@@ -112,6 +112,22 @@ impl Select {
     }
 }
 
+const DRAG_SELECT: i32 = 0;
+const DRAG_ANY: i32 = -2;
+
+pub fn drag_moves(s: &mut State, start: [f32; 2]) -> bool {
+    let setting = s.ui.common.input_mouse_left;
+    if setting == DRAG_SELECT {
+        return false;
+    }
+    if setting == DRAG_ANY {
+        if let Some(id) = edit::unselected_under(s, start) {
+            s.set_selection(HashSet::from([id]));
+        }
+    }
+    edit::hovers(s, start) || !s.shown_selection().is_empty() && edit::grips(s, start)
+}
+
 pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
     let mods = Modifiers::of(tx.mods(), s.ui.view == View::Board && s.ui.pcbnew.editing_ctrl_click_highlight);
     if s.tools.select.lasso.is_some() {
@@ -133,9 +149,11 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
         Phase::Move if s.ui.marquee.is_some() => s.ui.marquee = Some([d.start_x, d.start_y, d.x, d.y]),
         Phase::Move if d.dx.hypot(d.dy) > DRAG_SLOP && s.tools.select.press.take().is_some() => {
             let start = [d.start_x, d.start_y];
-            if begin_cells(s, start, mods) {
+            if !mods.any() && super::point_edit::begin(s, start) {
+                super::moved(s, [d.x, d.y], tx);
+            } else if begin_cells(s, start, mods) {
                 update_cells(s, world(s, [d.x, d.y]));
-            } else if !mods.any() && (edit::hovers(s, start) || !s.shown_selection().is_empty() && edit::grips(s, start)) {
+            } else if !mods.any() && drag_moves(s, start) {
                 edit::start(s, start, true);
                 super::moved(s, [d.x, d.y], tx);
             } else {
@@ -319,6 +337,14 @@ pub fn poll(s: &mut State, now: f64) -> bool {
 pub fn secondary(s: &mut State, point: [f32; 2]) {
     s.tools.select.press = None;
     if s.shown_selection().is_empty() {
+        select_point(s, point, Modifiers::default());
+    }
+}
+
+pub fn click(s: &mut State, point: [f32; 2], double: bool) {
+    if double {
+        double_click(s, point, Modifiers::default());
+    } else {
         select_point(s, point, Modifiers::default());
     }
 }
@@ -616,7 +642,11 @@ fn cells_overlay(s: &State) -> Vec<El> {
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
-    let Some(lasso) = &s.tools.select.lasso else { return cells_overlay(s) };
+    let Some(lasso) = &s.tools.select.lasso else {
+        let mut out = cells_overlay(s);
+        out.extend(super::point_edit::overlay(s));
+        return out;
+    };
     let c = &s.theme.c;
     let mut points: Vec<V2> = lasso.points.clone();
     points.extend(lasso.pointer);
@@ -674,6 +704,29 @@ mod tests {
             s.tools.select.clarify.take().is_some()
         });
         assert!(opened, "a pad that a track ends on offers the clarify menu");
+    }
+
+    #[test]
+    fn the_selection_tool_replaces_a_drawing_tool_and_a_point_selects_the_item_under_the_cursor() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
+        s.run(Action::DrawLine);
+        assert!(s.tools.active.is_some(), "a drawing tool is active");
+        s.run(Action::SelectionTool);
+        assert!(s.tools.active.is_none(), "the selection tool takes the place of the drawing tool");
+        let centres: Vec<V2> = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().map(|f| f.pos).collect();
+        let picked = centres.into_iter().any(|at| {
+            let point = screen(&s, at);
+            select_point(&mut s, point, Modifiers::default());
+            s.selected.len() == 1
+        });
+        assert!(picked, "a point over one item selects that item and nothing else");
     }
 
     #[test]

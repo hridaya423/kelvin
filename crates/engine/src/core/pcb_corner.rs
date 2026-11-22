@@ -17,7 +17,7 @@ use crate::pcb::point_editor::{
 };
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{PolySet, ShapeType};
-use crate::pcb::units::mm_to_iu;
+use crate::pcb::units::{mils_to_iu, mm_to_iu};
 use crate::router::pcb_tuning_pattern;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -74,7 +74,7 @@ pub(super) const CHAMFER_CORNER: CommandDef = CommandDef {
     run: chamfer_corner,
 };
 
-const ARC_MODES: &[&str] = &["keep_center_adjust_angle_radius", "keep_center_ends_adjust_angle", "keep_endpoints_or_start_direction"];
+pub(super) const ARC_MODES: &[&str] = &["keep_center_adjust_angle_radius", "keep_center_ends_adjust_angle", "keep_endpoints_or_start_direction"];
 
 pub(super) const MOVE_POINT: CommandDef = CommandDef {
     name: "board_item.move_point",
@@ -428,7 +428,7 @@ fn make_points(item: &BoardItem, max_error: i32) -> Option<EditPoints> {
     }
 }
 
-fn arc_mode(name: &str) -> ArcEditMode {
+pub(super) fn arc_mode(name: &str) -> ArcEditMode {
     match name {
         "keep_center_ends_adjust_angle" => ArcEditMode::KeepCenterEndsAdjustAngle,
         "keep_endpoints_or_start_direction" => ArcEditMode::KeepEndpointsOrStartDirection,
@@ -436,7 +436,7 @@ fn arc_mode(name: &str) -> ArcEditMode {
     }
 }
 
-fn edited_handle(args: &Args) -> Result<Edited, CommandError> {
+pub(super) fn edited_handle(args: &Args) -> Result<Edited, CommandError> {
     let index = |name: &str, value: i64| usize::try_from(value).map_err(|_| CommandError::argument(name, format!("{value} is not an index")));
     match (args.opt_int("point"), args.opt_int("line")) {
         (Some(point), None) => Ok(Edited::Point(index("point", point)?)),
@@ -465,7 +465,7 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     points.set_position(edited, to);
     match &mut item {
-        BoardItem::Drawing(Drawing::Shape(shape)) => update_shape(&mut shape.base, edited, &mut points, to, arc_mode(args.text("arc_mode")), max_error),
+        BoardItem::Drawing(Drawing::Shape(shape)) => update_shape(&mut shape.base, edited, &mut points, to, arc_mode(args.text("arc_mode")), max_error, mils_to_iu(1.0)),
         BoardItem::Zone(zone) => {
             zone.un_fill();
             update_outline_from_points(zone.outline.iter_mut(), &points);

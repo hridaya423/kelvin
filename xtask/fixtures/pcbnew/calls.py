@@ -293,6 +293,49 @@ call("board.Drawings.type", lambda: type(board.Drawings()).__name__)
 call("board.Zones.type", lambda: type(board.Zones()).__name__)
 call("board.GetNetsByName.type", lambda: type(board.GetNetsByName()).__name__)
 call("board.GetVisibleLayers", lambda: board.GetVisibleLayers())
+call("board.IsLayerVisible", lambda: [board.IsLayerVisible(layer) for layer in (pcbnew.F_Cu, pcbnew.B_Cu, pcbnew.F_SilkS, pcbnew.Edge_Cuts, pcbnew.User_9)])
+call("board.IsElementVisible", lambda: [board.IsElementVisible(element) for element in (pcbnew.LAYER_VIAS, pcbnew.LAYER_RATSNEST, pcbnew.LAYER_FOOTPRINTS_FR, pcbnew.LAYER_FOOTPRINTS_BK)])
+call("board.IsFootprintLayerVisible", lambda: [board.IsFootprintLayerVisible(layer) for layer in (pcbnew.F_Cu, pcbnew.B_Cu)])
+
+
+def visibility_round_trip():
+    state = [board.IsElementVisible(pcbnew.LAYER_VIAS)]
+    board.SetElementVisibility(pcbnew.LAYER_VIAS, False)
+    state += [board.IsElementVisible(pcbnew.LAYER_VIAS), board.IsFootprintLayerVisible(pcbnew.F_Cu)]
+    board.SetElementVisibility(pcbnew.LAYER_FOOTPRINTS_FR, False)
+    state += [board.IsFootprintLayerVisible(pcbnew.F_Cu), board.IsFootprintLayerVisible(pcbnew.B_Cu)]
+    board.SetVisibleAlls()
+    state += [board.IsElementVisible(pcbnew.LAYER_VIAS), board.IsFootprintLayerVisible(pcbnew.F_Cu)]
+    return state
+
+
+call("board.visibility.round_trip", visibility_round_trip)
+
+
+def highlight_round_trip():
+    state = [board.IsHighLightNetON()]
+    board.HighLightON()
+    state.append(board.IsHighLightNetON())
+    board.HighLightOFF()
+    state.append(board.IsHighLightNetON())
+    board.ResetNetHighLight()
+    state.append(board.IsHighLightNetON())
+    return state
+
+
+call("board.highlight.round_trip", highlight_round_trip)
+call("board.user_units", lambda: [board.GetUserUnits(), board.GetBoardUse(), board.GetCurrentNetClassName(), board.GetCurrentVariant(), board.IsFootprintHolder(), board.Markers()])
+
+
+def units_round_trip():
+    board.SetUserUnits(pcbnew.EDA_UNITS_INCH)
+    state = [board.GetUserUnits()]
+    board.SetUserUnits(pcbnew.EDA_UNITS_MM)
+    return state + [board.GetUserUnits()]
+
+
+call("board.user_units.round_trip", units_round_trip)
+call("board.file_header", lambda: [board.GetFileFormatVersionAtLoad(), board.GetGenerator()])
 call("board.footprints.size", lambda: len(board.GetFootprints()))
 call("board.footprints.uuids", lambda: sorted(uuid_of(item) for item in board.GetFootprints()))
 call("board.footprints.order", lambda: [uuid_of(item) for item in board.GetFootprints()])
@@ -748,10 +791,15 @@ def reloaded_items(getter):
         return []
 
 
+def board_parent(value):
+    return "BOARD" if value == board.m_Uuid.AsString() else value
+
+
 def duplicate_state(item):
-    copy = item.Duplicate(False)
-    state = [type(copy).__name__, copy.m_Uuid.AsString() != item.m_Uuid.AsString(), copy.GetLayer(), normalize(copy.GetPosition())]
+    copy = item.Duplicate(False) if item.GetClass() == "FOOTPRINT" else item.Duplicate()
+    state = [copy.GetClass(), copy.m_Uuid.AsString() != item.m_Uuid.AsString(), copy.GetLayer(), normalize(copy.GetPosition())]
     if hasattr(item, "Pads"):
+        copy = pcbnew.Cast_to_FOOTPRINT(copy)
         pads, copy_pads = list(item.Pads()), list(copy.Pads())
         state += [len(copy_pads), all(pad.m_Uuid.AsString() != other.m_Uuid.AsString() for pad, other in zip(copy_pads, pads)), copy.GetReference()]
     return state
@@ -759,19 +807,19 @@ def duplicate_state(item):
 
 def clone_state(item):
     copy = item.Clone()
-    return [type(copy).__name__, copy.m_Uuid.AsString() == item.m_Uuid.AsString(), normalize(copy.GetPosition())]
+    return [copy.GetClass(), copy.m_Uuid.AsString() == item.m_Uuid.AsString(), normalize(copy.GetPosition())]
 
 
-for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("footprint", list(board.GetFootprints()))):
+for label, pool in (("track", list(board.GetTracks())), ("shape", [entry for entry in board.GetDrawings() if entry.GetClass() == "PCB_SHAPE"]), ("footprint", list(board.GetFootprints()))):
     picked = pick(pool)
     if picked is not None:
         call(f"edit.{label}.Duplicate", lambda: duplicate_state(picked))
         call(f"edit.{label}.Clone", lambda: clone_state(picked))
 
 for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("pad", list(board.GetPads())), ("footprint", list(board.GetFootprints()))):
-    for item in sample(pool, uuid_of):
+    for item in sample([entry for entry in pool if label != "shape" or entry.GetClass() == "PCB_SHAPE"], uuid_of):
         for method in ("GetMaxError", "BoardLayerCount", "BoardCopperLayerCount", "BoardLayerSet", "GetFPRelativePosition", "GetParentAsString"):
-            call(f"{label}[{uuid_of(item)}].{method}", lambda: getattr(item, method)())
+            call(f"{label}[{uuid_of(item)}].{method}", lambda: board_parent(getattr(item, method)()) if method == "GetParentAsString" else getattr(item, method)())
 
 ZONE_FILL_SOURCE = os.path.join(os.path.dirname(BOARD_PATH), "zone_fill.kicad_pcb")
 ZONE_FILL_PATH = os.path.join(os.path.dirname(BOARD_PATH), "zone_filled.kicad_pcb")

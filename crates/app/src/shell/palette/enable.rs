@@ -35,6 +35,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::RunDrc if engine.is_none_or(|e| e.design().board.is_none()) => Some("The project has no board."),
         Action::RunErc | Action::RunDrc if s.checks.running.is_some() => Some("A check is running. Cancel it or wait for it."),
         Action::CancelCheck if s.checks.running.is_none() => Some("No check is running."),
+        Action::CancelAutoplace if s.autoplace_run.is_none() => Some("The autoplacer is not running."),
+        Action::AutoplaceSelected | Action::AutoplaceOffboard if s.autoplace_run.is_some() => Some("The autoplacer is running."),
         Action::PrevMarker | Action::NextMarker if s.doc.violations.is_empty() => Some("The checks panel lists no marker. Run ERC or DRC first."),
         Action::ExcludeMarker if !super::super::checks::edit::can_exclude_selected(s) => Some("Select a marker of the checks panel that is not excluded yet."),
         Action::FindNextMarker if s.doc.violations.is_empty() => Some("The checks panel lists no marker. Run ERC first."),

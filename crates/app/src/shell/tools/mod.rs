@@ -15,6 +15,8 @@ pub use courtyard::conflicting_pair;
 mod draw;
 mod drill_origin;
 mod zoom_area;
+mod point_edit;
+mod bounding_boxes;
 mod cursor_view;
 mod grid_view;
 mod inline_drag;
@@ -31,7 +33,7 @@ mod size_card;
 pub mod zone_settings;
 mod edit;
 mod filter;
-mod grid;
+pub(in crate::shell) mod grid;
 mod delete_tool;
 mod highlight_net;
 mod local_ratsnest;
@@ -51,7 +53,7 @@ mod reference;
 mod measure;
 mod probe;
 mod route;
-mod select;
+pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;
 mod sheet_draw;
@@ -133,6 +135,7 @@ pub enum Active {
     InspectPick(inspect_pick::InspectPick),
     Origin(&'static str),
     ZoomArea,
+    PointEdit(point_edit::PointEdit),
 }
 
 #[derive(Default)]
@@ -152,6 +155,7 @@ pub struct Tools {
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
+    sheet_file_requested: Option<bool>,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -258,6 +262,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
         Some(Active::Origin(kind)) => drill_origin::primary(s, d, tx.mods(), kind),
         Some(Active::ZoomArea) => zoom_area::primary(s, d),
+        Some(Active::PointEdit(_)) => point_edit::primary(s, d, tx.mods()),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
         Some(Active::InspectPick(_)) => inspect_pick::primary(s, d),
         None => select::primary(s, d, tx),
@@ -306,6 +311,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::InspectPick(_)) => inspect_pick::moved(s, point),
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
         Some(Active::Probe) => probe::moved(s, point),
+        Some(Active::PointEdit(_)) => point_edit::moved(s, point, tx.mods()),
         Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
@@ -336,6 +342,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
         Some(Active::InspectPick(_)) => inspect_pick::cancel(s),
         Some(Active::ZoomArea) => zoom_area::cancel(s),
+        Some(Active::PointEdit(_)) => point_edit::cancel(s),
         Some(Active::Probe) => probe::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
@@ -525,6 +532,10 @@ pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
 }
 
+pub fn point_edit_scene(s: &mut State) {
+    point_edit::scene(s);
+}
+
 pub fn start_zoom_area(s: &mut State) {
     zoom_area::start(s);
 }
@@ -542,8 +553,12 @@ pub fn carry_pasted(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
     edit::carry_pasted(s, call, at);
 }
 
-pub fn carry_text(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
-    edit::carry_text(s, call, at);
+pub fn duplicate(s: &mut State) {
+    edit::duplicate(s);
+}
+
+pub fn carry_symbol_item(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
+    edit::carry_symbol_item(s, call, at);
 }
 
 pub fn start_grid_origin(s: &mut State) {
@@ -644,6 +659,16 @@ pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
     sheet_draw::start(s, kind);
 }
 
+#[cfg(test)]
+pub fn edit_start(s: &mut State, point: [f32; 2], from_drag: bool) {
+    edit::start(s, point, from_drag);
+}
+
+#[cfg(test)]
+pub fn move_keeps_connections(s: &State) -> Option<bool> {
+    edit::keeps_connections(s)
+}
+
 pub fn start_drag(s: &mut State) {
     if s.ui.view == View::Schematic {
         start_move(s);
@@ -681,6 +706,14 @@ pub fn find_bus(s: &State) -> Option<(Kiid, V2)> {
 
 pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
+}
+
+pub fn click_at_cursor(s: &mut State, double: bool) {
+    let Some(point) = s.ui.pointer else { return };
+    if s.tools.active.is_some() {
+        return;
+    }
+    select::click(s, point, double);
 }
 
 pub fn arrow_key(s: &mut State, dx: i8, dy: i8, fast: bool) {
@@ -784,8 +817,34 @@ pub fn class_label_form_scene(s: &mut State) {
     sheet_draw::scene_class_label_form(s);
 }
 
+pub fn moved_edit(s: &mut State, point: [f32; 2]) {
+    edit::moved(s, point, rune::Mods::default());
+}
+
 pub fn symbol_text_follows_scene(s: &mut State) {
     symbol_draw::scene_text_follows(s);
+}
+
+pub fn request_sheet_file(s: &mut State, as_sheet: bool) {
+    s.tools.sheet_file_requested = Some(as_sheet);
+}
+
+pub fn take_sheet_file(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(as_sheet) = s.tools.sheet_file_requested.take() else { return false };
+    sheet_draw::ask_sheet_file(s, as_sheet, tx);
+    true
+}
+
+pub fn sheet_import_staged_scene(s: &mut State) {
+    sheet_draw::scene_sheet_import_staged(s);
+}
+
+pub fn sheet_from_file_scene(s: &mut State) {
+    sheet_draw::scene_sheet_from_file(s);
+}
+
+pub fn image_staged_scene(s: &mut State) {
+    sheet_draw::scene_image_staged(s);
 }
 
 pub fn label_staged_scene(s: &mut State) {
@@ -979,6 +1038,14 @@ pub fn set_lasso_mode(s: &mut State, lasso: bool) {
     s.tools.select.mode = if lasso { select::Mode::Lasso } else { select::Mode::Rect };
 }
 
+pub fn filter_rows_of_view(s: &State) -> &'static [filter::Row] {
+    editor(s).filter_rows()
+}
+
+pub fn turn_filter_off(s: &mut State, rows: &[filter::Row]) {
+    filter::turn_off(s, rows);
+}
+
 pub fn toggle_filter(s: &mut State) {
     s.tools.select.filter_open = !s.tools.select.filter_open;
 }
@@ -1075,7 +1142,21 @@ pub fn toggle_grid_overrides(s: &mut State) {
     grid_view::toggle_overrides(s);
 }
 
+pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
+    bounding_boxes::boxes(s)
+}
+
+pub fn toggle_bounding_boxes(s: &mut State) {
+    bounding_boxes::toggle(s);
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
+    let mut out = tool_overlay(s);
+    out.extend(bounding_boxes::overlay(s));
+    out
+}
+
+fn tool_overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
         Some(Active::SymbolDraw(d)) => symbol_draw::overlay(s, d),
         Some(Active::SheetDraw(d)) => sheet_draw::overlay(s, d),
@@ -1090,6 +1171,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Block(b)) => block::overlay(s, b),
         Some(Active::Reference(r)) => reference::overlay(s, r),
         Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::PointEdit(_)) => point_edit::overlay(s),
         None => select::overlay(s),
     }
 }
@@ -1150,10 +1232,11 @@ pub fn status(s: &State) -> Option<String> {
     }
     let action = match &s.tools.active {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
-        Some(Active::SheetDraw(d)) => d.kind().action(),
+        Some(Active::SheetDraw(d)) => d.action(),
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::MicrowaveLine(line)) => return Some(microwave_line::status(line).to_owned()),
         Some(Active::Move(m)) if m.pasting() => return Some("Paste · click to place · Esc cancels the paste".to_owned()),
+        Some(Active::Move(m)) if m.duplicating() => return Some("Duplicate · click to place the copy · Esc cancels the duplicate".to_owned()),
         Some(Active::Move(m)) if m.placed_command().and_then(kelvin_engine::core::find_command).is_some() => {
             let title = m.placed_command().and_then(kelvin_engine::core::find_command).map_or("", |command| command.title);
             return Some(format!("{title} · click to place · Esc puts it back"));
@@ -1178,6 +1261,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
         Some(Active::InspectPick(p)) => return Some(inspect_pick::hint(p).to_owned()),
+        Some(Active::PointEdit(_)) => return Some("Point editor · drag to the new place · Esc puts the point back".to_owned()),
         Some(Active::ZoomArea) => return Some(format!("{} · drag a rectangle to zoom to it · Esc ends", s.keymap.binding(Action::ZoomTool).name)),
         Some(Active::Origin("grid")) => return Some(format!("{} · click to place the grid origin · Esc ends", s.keymap.binding(Action::GridSetOrigin).name)),
         Some(Active::Origin(_)) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),

@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use kelvin_engine::action::grid_helper::{GridHelper, GridHelperGrids, SNAPPABLE};
+use kelvin_engine::action::snap_line_manager::SnapLineManager;
 use kelvin_engine::action::pcb_grid_helper::{AnchorSpec, get_item_grid, pad_anchors, track_anchors};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::vector2d::V2D;
@@ -44,20 +45,13 @@ pub fn align(p: V2, grid: f64, origin: V2) -> V2 {
     GridHelper { manual_grid: V2D::new(grid, grid), manual_origin: origin, ..GridHelper::default() }.align(p)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SnapLines {
-    pub origin: V2,
-    pub mode: i32,
-    pub end: Option<V2>,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Snapper {
     pub item: Option<Anchor>,
-    pub lines: Option<SnapLines>,
+    pub lines: SnapLineManager,
 }
 
-fn snap_line_directions(mode: i32) -> &'static [V2] {
+pub fn snap_line_directions(mode: i32) -> &'static [V2] {
     const DEG45: [V2; 4] = [V2::new(1, 0), V2::new(0, 1), V2::new(1, 1), V2::new(1, -1)];
     const DEG90: [V2; 2] = [V2::new(1, 0), V2::new(0, 1)];
     match mode {
@@ -120,41 +114,46 @@ pub fn best_snap_on(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
     let snap_range = if use_grid { snap_scale.min(grid) } else { snap_scale }.round();
     let hysteresis = (SNAP_HYSTERESIS * pixel).round();
     let (snap_in, snap_out) = ((snap_range - hysteresis).max(0.0), snap_range + hysteresis);
-    let nearest_grid = if use_grid { align(at, grid_size(s, kind) as f64 / editor.nm_per_iu(), editor.grid_origin(s)) } else { at };
+    let grid_step = grid_size(s, kind) as f64 / editor.nm_per_iu();
+    let nearest_grid = if use_grid { align(at, grid_step, editor.grid_origin(s)) } else { at };
     if mods.shift {
         snapper.item = None;
+        snapper.lines.set_snap_line_end(None);
         return (nearest_grid, None);
     }
     let half = (snap_range / 2.0) as i32;
     let anchors = editor.anchors(s, V2::new(at.x - half, at.y - half), V2::new(at.x + half, at.y + half), keep);
+    let nearest = anchors.into_iter().min_by(|a, c| a.distance(at).total_cmp(&c.distance(at)));
+    if board::host(s).is_some() {
+        let snap_dist = nearest.into_iter().chain(snapper.item).map(|anchor| anchor.distance(at)).min_by(f64::total_cmp);
+        let grid = if use_grid { V2D::new(grid_step, grid_step) } else { V2D::new(0.0, 0.0) };
+        let helper = GridHelper { manual_grid: grid, manual_origin: editor.grid_origin(s), manual_grid_snapping: use_grid, snap_line_manager: snapper.lines.clone(), ..GridHelper::default() };
+        let on_line = helper
+            .snap_line_manager
+            .get_nearest_snap_line_point(at, nearest_grid, snap_dist.map(|dist| dist as i32), snap_range as i32, grid, helper.get_origin())
+            .or_else(|| helper.snap_to_construction_lines(at, nearest_grid, grid, snap_range));
+        if let Some(point) = on_line.filter(|_| !nearest.is_some_and(|anchor| anchor.distance(at) <= snap_in)) {
+            snapper.lines.set_snap_line_end(Some(point));
+            return (point, None);
+        }
+    }
     if let Some(held) = snapper.item {
         if held.distance(at) <= snap_out {
+            snapper.lines.set_snapped_anchor(held.pos);
             return (held.pos, Some(held));
         }
         snapper.item = None;
     }
-    let nearest = anchors.into_iter().min_by(|a, c| a.distance(at).total_cmp(&c.distance(at)));
-    if let Some(lines) = snapper.lines.filter(|lines| !snap_line_directions(lines.mode).is_empty()) {
-        let grid_size = grid_size(s, kind) as f64 / editor.nm_per_iu();
-        let grid_vector = V2D::new(grid_size, grid_size);
-        let mut helper = GridHelper { manual_grid: grid_vector, manual_origin: editor.grid_origin(s), manual_grid_snapping: use_grid, ..GridHelper::default() };
-        helper.snap_line_manager.set_directions(snap_line_directions(lines.mode));
-        helper.snap_line_manager.set_snap_line_origin(lines.origin);
-        helper.snap_line_manager.set_snap_line_end(lines.end);
-        let nearest_distance = nearest.map(|anchor| anchor.distance(at));
-        let on_line = helper.snap_line_manager.get_nearest_snap_line_point(at, nearest_grid, nearest_distance.map(|distance| distance as i32), snap_range as i32, grid_vector, helper.get_origin()).or_else(|| helper.snap_to_construction_lines(at, nearest_grid, grid_vector, snap_range));
-        if let Some(point) = on_line.filter(|_| !nearest_distance.is_some_and(|distance| distance <= snap_in)) {
-            snapper.lines = Some(SnapLines { end: Some(point), ..lines });
-            return (point, None);
-        }
-        snapper.lines = Some(SnapLines { end: None, ..lines });
-    }
     match nearest {
         Some(anchor) if anchor.distance(at) <= snap_in => {
             snapper.item = Some(anchor);
+            snapper.lines.set_snapped_anchor(anchor.pos);
             (anchor.pos, Some(anchor))
         }
-        _ => (nearest_grid, None),
+        _ => {
+            snapper.lines.set_snap_line_end(None);
+            (nearest_grid, None)
+        }
     }
 }
 
@@ -308,6 +307,26 @@ pub fn indicator(s: &State, anchor: Anchor, color: Color) -> Shape {
         shape = node(shape, quad).stroke_with(arc, false, 1.0, LineCap::Butt, color);
     }
     shape
+}
+
+pub fn guides(s: &State, snapper: &Snapper) -> Option<El> {
+    const DASH: f32 = 8.0;
+    const REACH: f32 = 3000.0;
+    snapper.lines.get_snap_line_origin()?;
+    let color = s.theme.c.accent;
+    let shape = snapper.lines.snap_guides(true).into_iter().fold(Shape::new(), |shape, guide| {
+        let width = if guide.highlighted { 2.0 } else { 1.0 };
+        let (from, to) = (screen(s, guide.segment.a), screen(s, guide.segment.b));
+        let length = (to[0] - from[0]).hypot(to[1] - from[1]);
+        let unit = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+        let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
+        let at = |along: f32| [middle[0] + unit[0] * along, middle[1] + unit[1] * along];
+        (0..(REACH / DASH) as i32).fold(shape, |shape, step| {
+            let start = -REACH + step as f32 * 2.0 * DASH;
+            shape.line(at(start), at(start + DASH), width, LineCap::Butt, color)
+        })
+    });
+    Some(canvas(shape).key("snap-guides").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
 }
 
 pub fn marker(s: &State, anchor: Anchor) -> El {

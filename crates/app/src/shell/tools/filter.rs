@@ -42,7 +42,7 @@ pub const BOARD_ROWS: &[Row] = &[Row::Locked, Row::Footprints, Row::Text, Row::T
 pub const SHEET_ROWS: &[Row] = &[Row::Locked, Row::Symbols, Row::Pins, Row::Wires, Row::Labels, Row::Graphics, Row::Images, Row::Text, Row::RuleAreas, Row::Other];
 
 impl Row {
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Row::Locked => "Locked items",
             Row::Footprints => "Footprints",
@@ -121,6 +121,11 @@ impl Filters {
     pub fn board_passes(&self, canvas: usize, b: &Board, item: ItemId, multi_select: bool) -> bool {
         self.board_rejects(canvas, b, item, multi_select).is_none()
     }
+}
+
+pub fn turn_off(s: &mut State, rows: &[Row]) {
+    let canvas = super::editor(s).canvas();
+    s.tools.select.filter.off.entry(canvas).or_default().extend(rows.iter().copied());
 }
 
 fn toggle(s: &mut State, row: Option<Row>) {

@@ -15,6 +15,7 @@ mod item_effects;
 mod item_properties;
 pub mod library;
 pub mod listing;
+mod board_save_as;
 mod pcb_align;
 mod pcb_commit;
 mod pcb_edit;
@@ -46,6 +47,7 @@ mod pcb_fillet_tracks;
 pub mod ar_autoplacer;
 mod ar_matrix;
 mod pcb_autoplace;
+pub use pcb_autoplace::{AutoplaceJob, AutoplaceOutcome};
 #[cfg(test)]
 mod pcb_autoplace_tests;
 #[cfg(test)]
@@ -56,6 +58,7 @@ mod pcb_courtyard_conflicts_tests;
 #[cfg(test)]
 mod pcb_multichannel_tests;
 mod pcb_clipboard;
+mod pcb_copy_text;
 mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
@@ -65,6 +68,10 @@ mod pcb_swap;
 mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
+mod pcb_sync_selection;
+mod pcb_search;
+#[cfg(test)]
+mod pcb_search_tests;
 mod pcb_find;
 mod pcb_net_query;
 mod pcb_net_colors;
@@ -234,6 +241,8 @@ mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
+mod pcb_embedded_tests;
+#[cfg(test)]
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
 mod pcb_clipboard_tests;
@@ -336,6 +345,7 @@ use crate::sch::{self, LoadError};
 pub use args::{ArgDef, ArgKind, Args};
 pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
+pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};
 pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
@@ -695,7 +705,7 @@ impl Engine {
             return Err(refuse(error.0));
         }
         let table_written = |op: &crate::design_block::FileOp| {
-            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table"))
+            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
         };
         if files.iter().any(table_written) {
             self.design.library_manager.reload_tables();

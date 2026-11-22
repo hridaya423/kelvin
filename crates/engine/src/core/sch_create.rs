@@ -56,6 +56,7 @@ pub(super) const SYMBOL_PLACE: CommandDef = CommandDef {
         ArgDef::new("annotate", ArgKind::Bool, "Number a symbol placed without a reference; false leaves it as R?.").default("true"),
         ArgDef::new("value", ArgKind::Text, "The value field; left out, the library's value."),
         ArgDef::new("footprint", ArgKind::Text, "The footprint field, as LIBRARY:FOOTPRINT; left out, the library's."),
+        ArgDef::new("power_symbols", ArgKind::Integer, "The preference for new power symbols: 0 follows the library, 1 makes a power symbol global, 2 local.").default("0"),
         NEW_ID,
     ],
     kicad_actions: &["eeschema.InteractiveDrawing.placeSymbol", "eeschema.InteractiveDrawing.placePowerSymbol"],
@@ -493,6 +494,21 @@ pub(super) fn set_reference_on_paths(symbol: &mut Symbol, paths: &[KiidPath], re
     symbol.prefix = if prefix.is_empty() { "U".to_string() } else { prefix.to_string() };
 }
 
+const POWER_SYMBOLS_GLOBAL: i64 = 1;
+const POWER_SYMBOLS_LOCAL: i64 = 2;
+
+fn follow_power_symbols_setting(lib: &mut LibSymbol, setting: i64) {
+    if lib.power == PowerKind::Global && setting == POWER_SYMBOLS_LOCAL {
+        lib.power = PowerKind::Local;
+        lib.keywords = lib.keywords.replace("global power", "local power");
+        if let Some(description) = lib.fields.iter_mut().find(|field| field.id == FieldId::Description) {
+            description.text.text = description.text.text.replace("global label", "local label");
+        }
+    } else if lib.power == PowerKind::Local && setting == POWER_SYMBOLS_GLOBAL {
+        lib.power = PowerKind::Global;
+    }
+}
+
 fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = screen_document(commit.design(), args.text("document"))?;
     let lib_id = LibId::parse(args.text("lib_id"))
@@ -503,7 +519,8 @@ fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let lib = match commit.design().lib_symbol(doc, &name) {
         Some(cached) => cached.clone(),
         None => {
-            let lib = cached_lib_symbol(commit, &lib_id)?;
+            let mut lib = cached_lib_symbol(commit, &lib_id)?;
+            follow_power_symbols_setting(&mut lib, args.int("power_symbols"));
             commit.insert_lib_symbol(doc, &name, lib.clone())?;
             lib
         }

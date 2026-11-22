@@ -13,7 +13,8 @@ use super::super::layer::{PcbLayerId, F_CU, B_CU, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
 use super::code::DrcCode;
 use super::describe::item_description;
-use super::engine::{escape_html, Constraint, DrcEngine};
+use super::engine::{Constraint, DrcEngine};
+use crate::font::strings::escape_html;
 use super::item_props::{is_connected, pad_of};
 use super::library_parity::FootprintLibraries;
 

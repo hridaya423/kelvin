@@ -414,7 +414,7 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
     push(&mut e, Action("eeschema.InteractiveEdit.pinTable"), never, 400);
     push(&mut e, Separator, always, 1000);
     push(&mut e, Separator, always, 1000);
-    push(&mut e, Submenu("Zoom", Vec::new), always, 1000);
+    push(&mut e, Zoom, always, 1000);
     push(&mut e, Grid, always, 1000);
     e
 }
@@ -647,7 +647,7 @@ mod tests {
 
     fn whole(middle: &str, copy_as_text: bool) -> String {
         let text = if copy_as_text { " copyAsText" } else { "" };
-        format!("{middle} - cut copy{text} paste pasteSpecial delete duplicate - selectAll unselectAll - Grid")
+        format!("{middle} - cut copy{text} paste pasteSpecial delete duplicate - selectAll unselectAll - Zoom Grid")
     }
 
     #[test]
@@ -688,7 +688,7 @@ mod tests {
             let mut s = State::blank();
             s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
             s.set_view(View::Schematic);
-            assert_eq!(declared(&s, &schematic_menu()).join(" "), "drawWires drawBuses - paste pasteSpecial duplicate - selectAll unselectAll - Grid", "nothing selected in {project}");
+            assert_eq!(declared(&s, &schematic_menu()).join(" "), "drawWires drawBuses - paste pasteSpecial duplicate - selectAll unselectAll - Zoom Grid", "nothing selected in {project}");
             for (name, picker, expected) in &cases {
                 if seen.contains(name) {
                     continue;

@@ -4,6 +4,7 @@
 
 mod anchor;
 mod check;
+mod cleanup;
 pub(super) mod clipboard;
 mod export;
 mod export_file;
@@ -46,6 +47,7 @@ pub(super) use export_file::EXPORT_FILE;
 pub(super) use from_board::LOAD_FROM_BOARD;
 pub(super) use items::{ITEM_ADD, ITEM_DELETE, ITEM_DUPLICATE, ITEM_FLIP, ITEM_MIRROR, ITEM_MOVE, ITEM_REPLACE, ITEM_ROTATE};
 pub(super) use library::{CLOSE, COPY, DELETE, DUPLICATE, EDIT, IMPORT, NEW, PASTE, RENAME, REVERT, SAVE_AS};
+pub(super) use cleanup::CLEANUP_GRAPHICS;
 pub(super) use pad_edit::{EXPLODE_PAD, RECOMBINE_PAD};
 pub(super) use field_table::{EDIT_FIELDS, FIELD_TABLE, row, set_row};
 pub(super) use pad_table::{EDIT_PADS, PAD_TABLE};

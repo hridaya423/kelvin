@@ -373,6 +373,19 @@ fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
 }
 
 #[test]
+fn export_view_as_png_asks_for_a_file_once_for_each_request_and_says_when_no_symbol_is_open() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.run(Action::SymbolExportView);
+    assert!(s.take_symbol_view_png(&mut rune::Tx::default()), "the request is taken");
+    assert!(!s.take_symbol_view_png(&mut rune::Tx::default()), "the request is taken once");
+    s.open_library_symbol("Device:R".into(), true);
+    s.run(Action::SymbolExportView);
+    assert!(s.take_symbol_view_png(&mut rune::Tx::default()), "the file dialog is requested");
+    assert!(!s.symbol_editor.view_png_requested);
+}
+
+#[test]
 fn the_synchronized_pins_mode_returns_to_its_default_when_another_symbol_opens() {
     use crate::shell::keymap::Action;
     let Some(mut s) = editor() else { return };

@@ -6,6 +6,7 @@ use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, W
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use super::analysis_view;
+use crate::shell::keymap::Action;
 use super::tuner::{ESeries, TunerField};
 use super::plot::{self, plot, trace_color};
 use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
@@ -170,6 +171,7 @@ fn analysis_tabs(s: &State, c: &Colors) -> El {
         .child(spacer())
         .child(pill(c, "workbook-open", "Open workbook", false, |s: &mut State| s.simulator_open_workbook()))
         .child(pill(c, "workbook-save", "Save workbook", false, |s: &mut State| s.simulator_save_workbook()))
+        .child(pill(c, "workbook-save-as", "Save as\u{2026}", false, |s: &mut State| s.run(Action::SimSaveWorkbookAs)))
 }
 
 fn tabs(s: &State, c: &Colors) -> El {

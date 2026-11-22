@@ -42,7 +42,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     let code = match job {
         Job::ExportPcbDrill(job) => job_export_drill(job, &mut reporter),
         Job::ExportPcbPos(job) if job.format != PosFormat::Gerber => job_export_pos(job, &mut reporter),
-        Job::ExportPcbIpcd356(job) => job_export_ipcd356(job, &mut reporter),
+        Job::ExportPcbIpcd356(job) => job_export_ipcd356(job, false, &mut reporter),
         Job::ExportPcbStats(job) => job_export_stats(job, &mut reporter),
         Job::ExportPcbGencad(job) => job_export_gencad(job, &mut reporter),
         Job::ExportPcbIpc2581(job) => job_export_ipc2581(job, &mut reporter),
@@ -174,14 +174,22 @@ pub fn output_file_path(base: &JobBase, board_file: &BoardFile, ext: &str) -> Pa
     full_output_path(&base)
 }
 
-fn job_export_ipcd356(job: &ExportPcbIpcd356, reporter: &mut Reporter) -> i32 {
+pub fn run_ipcd356(job: &ExportPcbIpcd356, do_not_export_unconnected_pads: bool) -> JobOutcome {
+    let mut reporter = Reporter::default();
+    let code = job_export_ipcd356(job, do_not_export_unconnected_pads, &mut reporter);
+    JobOutcome { code, reporter }
+}
+
+fn job_export_ipcd356(job: &ExportPcbIpcd356, do_not_export_unconnected_pads: bool, reporter: &mut Reporter) -> i32 {
     let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let out_path = output_file_path(&job.base, &board_file, "d356");
     if !ensure_path_exists(&out_path, true) {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    if Ipc356dWriter::new(&board, board_file).write(&out_path) {
+    let mut writer = Ipc356dWriter::new(&board, board_file);
+    writer.set_do_not_export_unconnected_pads(do_not_export_unconnected_pads);
+    if writer.write(&out_path) {
         reporter.report("Successfully created IPC-D-356 file\n", Severity::Info);
         OK
     } else {

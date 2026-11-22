@@ -1,5 +1,7 @@
 import math
 
+from ._arc import vector_angle_degrees
+
 from ._constants import DEGREES_T, RADIANS_T, TENTHS_OF_A_DEGREE_T
 
 IU_PER_MM = 1000000
@@ -441,11 +443,11 @@ class EDA_ANGLE:
             self._degrees = value._degrees
             return
         if isinstance(value, VECTOR2I):
-            self._degrees = math.degrees(math.atan2(value.y, value.x))
+            self._degrees = vector_angle_degrees(value.x, value.y)
             return
         value = float(value)
         if unit == RADIANS_T:
-            self._degrees = math.degrees(value)
+            self._degrees = value / (math.pi / 180.0)
         elif unit == TENTHS_OF_A_DEGREE_T:
             self._degrees = value / 10.0
         else:

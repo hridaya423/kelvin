@@ -179,9 +179,13 @@ pub fn measure(s: &mut State) {
 
 pub fn user_signal(s: &mut State) {
     tran(s);
+    add_user_signal(s);
+}
+
+pub fn add_user_signal(s: &mut State) {
     if s.simulator.is_some() {
         s.simulator_bottom(super::Bottom::UserSignals);
-        let signal = sim(s).chosen[0].clone();
+        let Some(signal) = sim(s).chosen.first().cloned() else { return };
         sim(s).signal_input = rune::TextEdit::new(&format!("{signal} * 2"));
         s.simulator_add_user_signal();
     }
@@ -189,8 +193,12 @@ pub fn user_signal(s: &mut State) {
 
 pub fn signal_menu(s: &mut State) {
     tran(s);
+    open_signal_menu(s);
+}
+
+pub fn open_signal_menu(s: &mut State) {
     if s.simulator.is_some() {
-        let signal = sim(s).chosen[0].clone();
+        let Some(signal) = sim(s).chosen.first().cloned() else { return };
         s.simulator_signal_menu(&signal, [1150.0, 300.0]);
     }
 }

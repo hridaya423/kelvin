@@ -306,8 +306,8 @@ impl State {
             View::Schematic => (self.ui.hierarchy_open || self.design_blocks.is_some(), hierarchy::WIDTH),
             View::Gerber => (self.ui.layers_open && self.gerbview.loaded() > 0, gerbview::WIDTH),
             View::Board3d => (self.viewer3d.built.is_some() && self.viewer3d.panel_shown(), viewer3d::appearance::WIDTH),
-            View::Footprint => (self.engine.is_some(), footprint_editor::WIDTH),
-            View::Symbol => (self.engine.is_some(), symbol_editor::WIDTH),
+            View::Footprint => (self.engine.is_some() && self.ui.library_tree_open, footprint_editor::WIDTH),
+            View::Symbol => (self.engine.is_some() && self.ui.library_tree_open, symbol_editor::WIDTH),
         };
         let right_open = !matches!(view, View::Gerber | View::Board3d) && ((self.ui.checks_open && !matches!(view, View::Footprint | View::Symbol)) || (self.ui.inspector_open && self.doc.selection.is_some() && view != View::Footprint) || (view == View::Symbol && self.symbol_editor.open.is_some()));
         let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };

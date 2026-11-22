@@ -31,6 +31,7 @@ use crate::pcb::units::mm_to_iu;
 use crate::pcb::zone::{TeardropType, Zone};
 
 use super::args::{ArgDef, ArgKind, Args};
+use super::design::Design;
 use super::pcb_expand::{Selection, StopCondition, select_all_connected_tracks};
 use super::pcb_item::{self, BoardRef};
 use super::queries::QueryDef;
@@ -135,7 +136,7 @@ impl SelectionFilter {
         other_items: true,
     };
 
-    fn from_args(args: &Args) -> Result<SelectionFilter, CommandError> {
+    pub(super) fn from_args(args: &Args) -> Result<SelectionFilter, CommandError> {
         let mut filter = SelectionFilter::ALL;
         let Some(value) = args.opt_json("filter").filter(|value| !value.is_null()) else { return Ok(filter) };
         let object = value
@@ -211,7 +212,10 @@ impl<'a> Scope<'a> {
     }
 
     pub(super) fn with_filter(engine: &'a Engine, filter: SelectionFilter, entered: Option<Kiid>) -> Result<Scope<'a>, CommandError> {
-        let design = engine.design();
+        Scope::with_design(engine.design(), filter, entered)
+    }
+
+    pub(super) fn with_design(design: &'a Design, filter: SelectionFilter, entered: Option<Kiid>) -> Result<Scope<'a>, CommandError> {
         let connectivity = design.connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
         let board = design.pcb();
         let items: HashMap<Kiid, BoardRef> = design.board_items().map(|(_, item)| (item.uuid(), item)).collect();

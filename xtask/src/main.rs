@@ -20,6 +20,7 @@ mod cli_jobs;
 mod core;
 mod design_blocks;
 mod kipy;
+mod pcbnew_compare;
 mod drawing_sheet;
 mod erc;
 mod import_misc;
@@ -186,6 +187,7 @@ fn run() -> ExitCode {
         ["symbol-edit"] => symbol_edit::gate(),
         ["design-blocks"] => design_blocks::gate(),
         ["kipy"] => kipy::gate(),
+        ["pcbnew-compare", rest @ ..] => pcbnew_compare::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["drc-rules", rest @ ..] => drc_rules::compare(rest),

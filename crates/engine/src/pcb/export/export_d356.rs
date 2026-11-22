@@ -168,6 +168,10 @@ impl<'a> Ipc356dWriter<'a> {
         Ipc356dWriter { pcb, board_file, do_not_export_unconnected_pads: false }
     }
 
+    pub fn set_do_not_export_unconnected_pads(&mut self, on: bool) {
+        self.do_not_export_unconnected_pads = on;
+    }
+
     fn build_pad_testpoints(&self, records: &mut Vec<D356Record>) {
         let pcb = self.pcb;
         let origin = pcb.design.aux_origin;

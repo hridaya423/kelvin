@@ -725,7 +725,7 @@ mod tests {
             .filter(|def| Dialog::of_command(def.name).is_none())
             .flat_map(|def| [(def.title.to_owned(), Target::Engine(def.name)), (def.name.to_owned(), Target::Engine(def.name))]);
         for dialog in crate::dialogs::pcb::DIALOGS {
-            let by_properties = COMMANDS.iter().any(|def| def.name == dialog.command && def.kicad_actions == ["pcbnew.InteractiveEdit.properties"]);
+            let by_properties = COMMANDS.iter().any(|def| def.name == dialog.command && def.kicad_actions.contains(&"pcbnew.InteractiveEdit.properties"));
             let by_query = kelvin_engine::core::find_query(dialog.command).is_some() && s.keymap.binds.iter().any(|b| b.id == "pcbnew.InteractiveSelection.FilterSelection");
             assert!(by_properties || by_query || s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
         }

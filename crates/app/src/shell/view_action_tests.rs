@@ -358,3 +358,24 @@ fn the_bounding_box_entry_of_the_toolbar_flyout_shows_only_with_the_advanced_key
     s.run(Action::ToggleBoundingBoxes);
     assert_eq!(entry(&s), Some(Some(true)));
 }
+
+#[test]
+fn draw_bounding_boxes_boxes_the_items_of_the_schematic_and_a_selected_item_gets_the_red_of_kicad() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    s.ui.advanced.draw_bounding_boxes = true;
+    assert!(super::tools::bounding_boxes(&s).is_empty());
+    s.run(Action::ToggleBoundingBoxes);
+    let shown = super::tools::bounding_boxes(&s);
+    assert!(shown.len() > 20, "one box for each item of the sheet: {}", shown.len());
+    assert!(shown.iter().all(|(_, color)| color.r == 0.2 && color.g == 0.2), "unselected items take the grey of KiCad");
+    let id = s.sheets.as_ref().unwrap().items[0].uuid;
+    s.selected.insert(id);
+    assert_eq!(super::tools::bounding_boxes(&s).iter().filter(|(_, color)| color.r == 1.0).count(), 1);
+}

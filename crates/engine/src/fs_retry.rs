@@ -27,8 +27,43 @@ fn retrying(gone: impl Fn() -> bool, operation: impl Fn() -> io::Result<()>, ret
     last
 }
 
+fn named(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
+fn remove_entry(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            let mut permissions = std::fs::metadata(path)?.permissions();
+            permissions.set_readonly(false);
+            std::fs::set_permissions(path, permissions)?;
+            std::fs::remove_file(path)
+        }
+        result => result,
+    }
+}
+
+fn remove_entrywise(path: &Path) -> io::Result<()> {
+    let mut first = None;
+    for entry in std::fs::read_dir(path).map_err(|error| named(path, error))? {
+        let child = entry.map_err(|error| named(path, error))?.path();
+        let removed = match std::fs::symlink_metadata(&child) {
+            Ok(meta) if meta.is_dir() => remove_entrywise(&child),
+            Ok(_) => remove_entry(&child).map_err(|error| named(&child, error)),
+            Err(error) => Err(named(&child, error)),
+        };
+        if let Err(error) = removed {
+            first.get_or_insert(error);
+        }
+    }
+    match first {
+        Some(error) => Err(error),
+        None => std::fs::remove_dir(path).map_err(|error| named(path, error)),
+    }
+}
+
 pub fn remove_dir_all(path: &Path) -> io::Result<()> {
-    retrying(|| !path.exists(), || std::fs::remove_dir_all(path), true)
+    retrying(|| !path.exists(), || std::fs::remove_dir_all(path).or_else(|_| remove_entrywise(path)), true)
 }
 
 pub fn remove_file(path: &Path) -> io::Result<()> {
@@ -65,6 +100,22 @@ mod tests {
             assert!(result.is_ok(), "{kind:?}");
             assert_eq!(calls, 3);
         }
+    }
+
+    #[test]
+    fn the_entrywise_removal_takes_a_tree_with_a_read_only_file_and_names_a_failing_entry() {
+        let root = std::env::temp_dir().join(format!("kelvin-fs-retry-{}", std::process::id()));
+        let inner = root.join("a").join("b");
+        std::fs::create_dir_all(&inner).unwrap();
+        let locked = inner.join("locked.txt");
+        std::fs::write(&locked, "x").unwrap();
+        let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&locked, permissions).unwrap();
+        remove_entrywise(&root).unwrap();
+        assert!(!root.exists());
+        let error = remove_entrywise(&root).unwrap_err();
+        assert!(error.to_string().contains("kelvin-fs-retry"), "{error}");
     }
 
     #[test]

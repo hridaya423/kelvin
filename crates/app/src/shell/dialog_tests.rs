@@ -2679,3 +2679,22 @@ fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_numb
     let pages: Vec<String> = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.iter().map(|path| path.page_number.clone()).collect();
     assert!(pages.contains(&"9".to_owned()), "{pages:?}");
 }
+
+#[test]
+fn grid_origin_opens_with_the_current_origin_and_ok_sets_the_grid_origin_with_one_undo_step() {
+    let Some(mut s) = board() else { return };
+    s.set_view(View::Board);
+    s.run(Action::GridOrigin);
+    assert_eq!(s.palette.form.as_ref().map(|f| f.dialog.unwrap().title), Some("Grid Origin"));
+    assert_eq!(args(&s), json!({ "type": "grid", "point": [0, 0] }));
+    fill(&mut s, "x", "12.5");
+    fill(&mut s, "y", "-3");
+    assert_eq!(args(&s)["point"], json!([12_500_000, -3_000_000]));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin, kelvin_engine::geom::V2::new(12_500_000, -3_000_000));
+    s.run(Action::Undo);
+    assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin, kelvin_engine::geom::V2::ZERO);
+    s.run(Action::GridOrigin);
+    assert_eq!(args(&s)["point"], json!([0, 0]), "the dialog shows the origin again after the undo");
+}

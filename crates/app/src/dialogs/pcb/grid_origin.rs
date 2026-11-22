@@ -1,0 +1,49 @@
+// Port of KiCad 10.0.8 common/tool/common_tools.cpp (COMMON_TOOLS::GridOrigin, WX_PT_ENTRY_DIALOG): the two fields X and Y hold the grid origin; OK sets it.
+
+use kelvin_engine::core::{ArgDef, ArgKind};
+use serde_json::json;
+
+use super::LENGTH;
+use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::shell::State;
+use crate::shell::palette::form::Form;
+
+static CONTROLS: [Control; 2] = [
+    Control::new(ArgDef::new("x", ArgKind::Integer, LENGTH).default("0"), "X:", ""),
+    Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH).default("0"), "Y:", ""),
+];
+
+pub static GRID_ORIGIN: Dialog = Dialog {
+    report: "",
+    idle: "",
+    title: "Grid Origin",
+    command: "board.set_origin",
+    controls: &CONTROLS,
+    args,
+    renamed: &[],
+    shown: |_, _| true,
+    changed: unchanged,
+    key: title_key,
+    check: no_check,
+    apply: "OK",
+    buttons: &[],
+    default: None,
+    modeless: false,
+    selection: false,
+    load,
+    closed: no_close,
+};
+
+fn load(s: &State, form: &mut Form) {
+    let origin = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map_or_else(Default::default, |(_, board)| board.design.grid_origin);
+    form.fill_length("x", i64::from(origin.x));
+    form.fill_length("y", i64::from(origin.y));
+}
+
+fn args(values: &Values, _: &Form) -> Values {
+    let number = |name: &str| values.get(name).and_then(serde_json::Value::as_i64).unwrap_or(0);
+    let mut args = Values::new();
+    args.insert("type".into(), json!("grid"));
+    args.insert("point".into(), json!([number("x"), number("y")]));
+    args
+}

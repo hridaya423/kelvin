@@ -14,8 +14,8 @@ State of the row files on 2026-11-22, computed by `cargo xtask parity 2026-11-22
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | engine | 1515 | 3245 | 88.6 % | 92.7 % | 88.4 % |
-| app | 848 | 2075 | 63.7 % | 76.5 % | 63.3 % |
-| **both** | 2363 | 5320 | 78.9 % | 86.4 % | 79.4 % |
+| app | 848 | 2075 | 63.7 % | 76.6 % | 63.4 % |
+| **both** | 2363 | 5320 | 78.9 % | 86.4 % | 79.5 % |
 
 A `done` row is without a KiCad oracle when its oracle column starts with `none` or its note starts with `No KiCad oracle: `; `cargo xtask parity-without-oracle` prints those rows.
 
@@ -30,7 +30,7 @@ A `done` row is without a KiCad oracle when its oracle column starts with `none`
 | kicad-cli commands | 43 | 127 | 87.4 % | 93.7 % | 86.0 % |
 | Actions: PCB editor and footprint editor | 362 | 603 | 79.9 % | 85.0 % | 79.3 % |
 | Actions: schematic editor, symbol editor and simulator | 227 | 346 | 73.4 % | 83.8 % | 80.2 % |
-| Actions: shared framework | 190 | 226 | 54.0 % | 63.5 % | 55.8 % |
+| Actions: shared framework | 190 | 226 | 54.4 % | 63.9 % | 56.3 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 91.0 % | 95.5 % | 90.3 % |
 | Design rule checks | 186 | 275 | 94.2 % | 97.1 % | 96.2 % |
 | Electrical rule checks | 80 | 136 | 99.3 % | 99.6 % | 98.8 % |

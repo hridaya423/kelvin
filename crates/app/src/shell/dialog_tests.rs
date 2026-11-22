@@ -2490,6 +2490,48 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
 }
 
 #[test]
+fn board_assign_netclass_selects_the_nets_of_the_selection_lists_the_matches_and_assigns_the_class() {
+    use kelvin_engine::pcb::track::BoardTrack;
+    let Some(mut s) = board() else { return };
+    s.run(Action::BoardAssignNetclass);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No nets selected."));
+    let call = kelvin_engine::core::Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }) };
+    s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    let (track, net) = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        board
+            .tracks
+            .iter()
+            .find_map(|track| match track {
+                BoardTrack::Track(track) => usize::try_from(track.net).ok().map(|code| (track.uuid, board.nets[code].clone())).filter(|(_, name)| !name.is_empty() && !name.starts_with("Net-(")),
+                BoardTrack::Via(_) => None,
+            })
+            .expect("the board has a track on a named net")
+    };
+    s.selected = std::iter::once(track).collect();
+    s.run(Action::BoardAssignNetclass);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a labeled net");
+    assert_eq!(form.values().get("pattern"), Some(&json!(net)));
+    assert_eq!(form.values().get("netclass"), Some(&json!("Power")));
+    assert!(form.messages.iter().any(|(_, name)| *name == net) && form.pool.len() > 3);
+    let on_net = s.selected.len();
+    assert!(on_net > 1, "every item of the net is selected, not only the track");
+    let form = s.palette.form.as_mut().unwrap();
+    form.fill("pattern", "no_such_net_*");
+    form::changed(&mut s, "pattern");
+    assert!(s.selected.is_empty(), "no match, nothing is selected");
+    let form = s.palette.form.as_mut().unwrap();
+    form.fill("pattern", &net);
+    form::changed(&mut s, "pattern");
+    assert_eq!(s.selected.len(), on_net);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
+    assert!(patterns.iter().any(|entry| entry.pattern == net && entry.netclass == "Power"));
+}
+
+#[test]
 fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in_one_undo_step() {
     let Some(mut s) = board() else { return };
     let references = |s: &State| -> Vec<String> { s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).collect() };

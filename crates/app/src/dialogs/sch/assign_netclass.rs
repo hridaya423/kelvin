@@ -1,10 +1,12 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_assign_netclass_base.cpp as SCH_EDITOR_CONTROL::AssignNetclass
-// (eeschema/tools/sch_editor_control.cpp) shows it.
+// (eeschema/tools/sch_editor_control.cpp) shows it, and as BOARD_EDITOR_CONTROL::AssignNetclass (pcbnew/tools/board_editor_control.cpp)
+// shows it for the board.
 
 use std::collections::HashSet;
 
 use kelvin_engine::core::{ArgDef, ArgKind, Call, DocId};
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::sch::connectivity::netclass::Matcher;
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
@@ -48,6 +50,10 @@ fn args(values: &Values, _: &Form) -> Values {
     args
 }
 
+fn query_name(s: &State) -> &'static str {
+    if s.ui.view == View::Board { "board.netclass_assignment" } else { "schematic.netclass_assignment" }
+}
+
 fn query_args(form: &Form) -> Value {
     let mut args = json!({ "ids": form.ids });
     if let Some(page) = &form.page {
@@ -63,18 +69,26 @@ pub fn open(s: &mut State) {
         return;
     }
     let mut args = json!({ "ids": ids });
-    if let Some(page) = form::sheet_of(s).1 {
-        args["page"] = json!(page);
+    if s.ui.view == View::Schematic {
+        if let Some(page) = form::sheet_of(s).1 {
+            args["page"] = json!(page);
+        }
     }
-    match s.engine.as_ref().map(|engine| engine.query("schematic.netclass_assignment", &args)) {
+    match s.engine.as_ref().map(|engine| engine.query(query_name(s), &args)) {
         Some(Err(error)) => s.toast(ASSIGN_NETCLASS.title, error.to_string(), false),
-        Some(Ok(_)) => crate::dialogs::open(s, &ASSIGN_NETCLASS),
+        Some(Ok(answer)) => {
+            if s.ui.view == View::Board {
+                let names: Vec<String> = answer["patterns"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+                select_nets(s, &names);
+            }
+            crate::dialogs::open(s, &ASSIGN_NETCLASS);
+        }
         None => {}
     }
 }
 
 fn load(s: &State, form: &mut Form) {
-    let Some(answer) = s.engine.as_ref().and_then(|engine| engine.query("schematic.netclass_assignment", &query_args(form)).ok()) else { return };
+    let Some(answer) = s.engine.as_ref().and_then(|engine| engine.query(query_name(s), &query_args(form)).ok()) else { return };
     let names = |key: &str| -> Vec<String> { answer[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() };
     let classes = names("netclasses");
     if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == "netclass") {
@@ -106,7 +120,22 @@ pub fn sync_highlight(s: &mut State) {
     light(s, &names);
 }
 
+fn select_nets(s: &mut State, names: &[String]) {
+    let Some(engine) = s.engine.as_ref() else { return };
+    let ids: HashSet<Kiid> = names
+        .iter()
+        .filter_map(|name| engine.query("board.select_net", &json!({ "net": name })).ok())
+        .flat_map(|answer| answer["ids"].as_array().cloned().unwrap_or_default())
+        .filter_map(|id| Kiid::parse(id.as_str()?))
+        .collect();
+    s.set_selection(ids);
+}
+
 fn light(s: &mut State, names: &[String]) {
+    if s.ui.view == View::Board {
+        select_nets(s, names);
+        return;
+    }
     let (Some(engine), Some(sheets)) = (s.engine.as_ref(), s.sheets.as_mut()) else { return };
     let Some(schematic) = engine.design().schematic.as_ref() else { return };
     if names.is_empty() {
@@ -119,7 +148,9 @@ fn light(s: &mut State, names: &[String]) {
 }
 
 fn restore(s: &mut State, _: &Values) {
-    light(s, &[]);
+    if s.ui.view == View::Schematic {
+        light(s, &[]);
+    }
 }
 
 pub fn first_label_on_sheet(s: &State) -> Option<Kiid> {
@@ -146,5 +177,22 @@ pub fn scene(s: &mut State) {
         let _ = engine.apply_batch(&[Call { command: "net_classes.set".into(), args: classes }]);
     }
     s.selected = first_label_on_sheet(s).into_iter().collect();
+    open(s);
+}
+
+pub fn scene_board(s: &mut State) {
+    s.set_view(View::Board);
+    let classes = json!({ "classes": [{ "name": "Default" }, { "name": "Power" }, { "name": "Signal" }], "patterns": [] });
+    if let Some(engine) = s.engine.as_mut() {
+        let _ = engine.apply_batch(&[Call { command: "net_classes.set".into(), args: classes }]);
+    }
+    let track = s.engine.as_ref().and_then(|engine| {
+        let board = engine.design().pcb();
+        board.tracks.iter().find_map(|track| match track {
+            BoardTrack::Track(track) => usize::try_from(track.net).ok().filter(|&code| !board.nets[code].is_empty() && !board.nets[code].starts_with("Net-(")).map(|_| track.uuid),
+            BoardTrack::Via(_) => None,
+        })
+    });
+    s.selected = track.into_iter().collect();
     open(s);
 }

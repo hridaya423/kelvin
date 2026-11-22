@@ -56,3 +56,27 @@ fn the_footprint_editor_places_a_text_through_the_form_and_edits_a_table_of_the_
     let edited = drawings(&s).into_iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table) } else { None }).unwrap();
     assert_eq!(edited.cells[0].textbox.text.text, "Ref");
 }
+
+#[test]
+fn the_footprint_editor_action_toggles_the_view_and_edit_library_footprint_opens_the_selected_footprint() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.set_view(super::View::Board);
+    s.run(Action::FootprintEditor);
+    assert_eq!(s.ui.view, super::View::Footprint);
+    s.run(Action::FootprintEditor);
+    assert_eq!(s.ui.view, super::View::Board, "the action returns to the board");
+    let (id, lib_id) = {
+        let (_, board) = s.engine.as_ref().unwrap().design().board.as_ref().unwrap();
+        let footprint = board.footprints.iter().find(|footprint| !footprint.fpid.format().is_empty()).expect("the board has a footprint with a library id");
+        (footprint.uuid, footprint.fpid.format())
+    };
+    s.selected = [id].into_iter().collect();
+    s.run(Action::EditLibFpInFpEditor);
+    assert_eq!(s.ui.view, super::View::Footprint);
+    assert_eq!(s.footprint_editor.open.as_deref(), Some(lib_id.as_str()), "the library footprint of the selected board footprint is open");
+}

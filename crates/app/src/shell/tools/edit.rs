@@ -296,8 +296,9 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let at = world(s, point) + m.grip;
     let mut snapper = m.snapper;
     let moving = m.moving.clone();
+    let kind = grid::selection_grid(s, &m.ids);
     let sheet = if s.ui.view == View::Schematic { sheet_snap(s, at, mods, &moving) } else { None };
-    let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap(s, at, mods, &mut snapper, &|id| !moving.contains(&id)));
+    let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
     let Some(Active::Move(m)) = &mut s.tools.active else { return false };
     m.snapper = snapper;
     m.cursor = Some((cursor, anchor));

@@ -58,6 +58,17 @@ pub fn toggle(s: &mut State) {
     }
 }
 
+pub fn overridden(s: &State) -> bool {
+    window(s).is_some_and(|window| window.grid.overrides_enabled)
+}
+
+pub fn toggle_overrides(s: &mut State) {
+    if let Some(window) = window_mut(s) {
+        window.grid.overrides_enabled ^= true;
+        save_window(s);
+    }
+}
+
 pub fn view(s: &State) -> Option<El> {
     if !shown(s) {
         return None;

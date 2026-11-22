@@ -68,6 +68,7 @@ mod props;
 mod chooser;
 mod append_board;
 mod migrate_3d_models;
+mod autoplace;
 mod repair_board;
 mod clipboard;
 mod sheet_image;
@@ -93,6 +94,7 @@ mod append_board_tests;
 #[cfg(test)]
 mod migrate_3d_models_tests;
 #[cfg(test)]
+mod autoplace_tests;
 mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
@@ -1155,6 +1157,8 @@ impl State {
             Action::RepairBoard => self.repair_board(),
             Action::RepairFootprint => self.repair_footprint(),
             Action::Migrate3DModels => self.migrate_3d_models(),
+            Action::AutoplaceSelected => self.autoplace(true),
+            Action::AutoplaceOffboard => self.autoplace(false),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
@@ -2440,6 +2444,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("table-properties", |s| tools::table_properties_scene(s, true)),
     ("group-properties", tools::group_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
+    ("autoplace-selected", |s| {
+        let ids = s.engine.as_ref().map(|engine| engine.design().pcb().footprints.iter().take(6).map(|footprint| footprint.uuid).collect()).unwrap_or_default();
+        s.set_selection(ids);
+        s.run(keymap::Action::AutoplaceSelected);
+    }),
     ("table-properties-syntax-help", |s| {
         tools::table_properties_scene(s, true);
         crate::dialogs::pcb::table_syntax_help(s);

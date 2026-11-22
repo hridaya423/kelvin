@@ -317,7 +317,7 @@ pub fn keep_connections(s: &mut State) {
 fn sheet_snap(s: &State, at: V2, mods: Mods, moving: &HashSet<Kiid>) -> Option<(V2, Option<Anchor>)> {
     let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return None };
     let skip: Vec<String> = moving.iter().map(Kiid::to_string).collect();
-    let args = json!({ "document": document, "at": [i64::from(at.x) * 100, i64::from(at.y) * 100], "snap_to_grid": !mods.cmd, "skip": skip });
+    let args = json!({ "document": document, "at": [i64::from(at.x) * 100, i64::from(at.y) * 100], "snap_to_grid": !mods.cmd && super::grid_snapping(s), "skip": skip });
     let reply = engine.query("grid.snap", &args).ok()?;
     let [x, y] = [0, 1].map(|k| reply["at"][k].as_i64().unwrap_or(0) as i32 / 100);
     let pos = V2::new(x, y);

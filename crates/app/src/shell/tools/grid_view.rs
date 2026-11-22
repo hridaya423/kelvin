@@ -51,6 +51,14 @@ pub fn shown(s: &State) -> bool {
     window(s).is_some_and(|window| window.grid.show)
 }
 
+pub fn snapping(s: &State) -> bool {
+    window(s).is_none_or(|window| match window.grid.snap {
+        0 => true,
+        1 => window.grid.show,
+        _ => false,
+    })
+}
+
 pub fn toggle(s: &mut State) {
     if let Some(window) = window_mut(s) {
         window.grid.show ^= true;

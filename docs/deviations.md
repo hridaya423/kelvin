@@ -165,6 +165,18 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: the text is a proposal in a dialog. A label that the person accepts is written as any label is.
 - Decided: 2026-11-22, the orchestrator; accepted by the relay at 05:40.
 
+### Ray traced picture of 36 pixels or less: KiCad never ends
+
+- Lane: views
+- Reason class: crashes (the program never ends and the memory grows)
+- KiCad source: `3d-viewer/3d_rendering/raytracing/render_3d_raytrace_base.cpp`, lines 1668 to 1702 (`RENDER_3D_RAYTRACE_BASE::initializeBlockPositions`); `3d-viewer/3d_rendering/raytracing/raypacket.h`, line 32 (`RAYPACKET_DIM` is 8)
+- KiCad does: the loop `while(1)` leaves only when `blockPos.x >= (unsigned int) m_windowSize.x - ( 4 * RAYPACKET_DIM + 4 )` and the same for y. For a window of 36 pixels or less the unsigned subtraction wraps to a number near 4 billion, no block position reaches it, and each pass pushes one more position into `m_blockPositionsFast`. Measured on 2026-11-22 with the wrapper of the command line program on a copy of `qa/data/pcbnew/custom_pads.kicad_pcb` in the scratch folder of the lane: `pcb render --quality basic --width 32 --height 32` was stopped at the time limit of 60 s in two runs (exit code 124 after 78 s and after 75 s, no output file); the same board at 200 by 200 pixels ended with exit code 0 and wrote its picture. The program has no message for this case. The user files of KiCad were unchanged after the runs (`user-files-check`).
+- Kelvin does: `real_buffer` (`crates/render/src/model3d/raytrace_buffer.rs`) returns no value when a side of the window is not above 36 pixels. `job_export_render` (`crates/cli/src/cli/pcb_render.rs`) then reports `Invalid image dimensions` and ends with the code for wrong arguments, as KiCad does for a width or height of 0 or less. The Export Image command of the 3D viewer (`crates/app/src/viewer3d/export.rs`, `capture_3d`) divides the size by 4 for the ray tracer window and refuses a picture under 148 by 148 pixels with the message `The ray traced picture needs at least 148 by 148 pixels.`.
+- Why: the exact port is a program that never ends. A person loses the session to a command that cannot finish.
+- Test: `a_picture_of_36_pixels_or_less_is_refused_where_kicad_never_ends_and_one_of_37_pixels_gets_past_the_size_check` (`crates/cli/src/cli/pcb_render.rs`) and the assertion for a size of 100 by 100 in the test of `capture_3d` (`crates/app/src/viewer3d/export.rs`).
+- Outputs: no file differs. Every size above the limit gives the picture that KiCad gives. For the sizes below, KiCad gives no file at all.
+- Decided: 2026-11-22 16:11, the orchestrator, with the proof read (two timed runs and the source lines).
+
 ## Lane interchange
 
 ### EasyEDA and JLCEDA footprint libraries: a footprint on the back side is saved on the front side

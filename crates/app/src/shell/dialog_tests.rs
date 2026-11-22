@@ -1622,6 +1622,22 @@ fn the_text_dialog_centers_footprint_text_only_when_it_sets_specified_values() {
 }
 
 #[test]
+fn the_track_dialog_offers_the_via_protection_presets_and_sends_the_chosen_one_for_specified_values_only() {
+    use super::palette::form::Form;
+    let Some(s) = board() else { return };
+    let dialog = &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS;
+    let mut form = Form::of_dialog(&s, dialog).expect("the form");
+    let field = form.fields.iter().find(|f| f.def.name == "protection").expect("the protection control");
+    assert_eq!(field.choices().len(), kelvin_engine::pcb::via_protection::KEYS.len());
+    form.choose("protection", "v");
+    let mut values = form.values();
+    assert_eq!((dialog.args)(&values, &form).get("protection"), Some(&serde_json::json!("v")));
+    assert!((dialog.shown)(&values, "protection"));
+    values.insert("action".into(), serde_json::json!("netclass"));
+    assert!(!(dialog.shown)(&values, "protection"));
+}
+
+#[test]
 fn the_swap_layers_dialog_names_its_source_rows_with_the_layer_names_of_the_board() {
     use super::palette::form::Form;
     let Some(s) = board() else { return };

@@ -1291,6 +1291,15 @@ fn edit_tracks_and_vias_sets_widths_and_via_sizes_by_scope_and_filter() {
     assert_eq!((after.1, after.0.1), ((500_000, crate::pcb::layer::F_CU), crate::pcb::layer::F_CU), "the B.Cu track changed and moved to F.Cu");
     assert!(run(&mut engine, json!({ "filter_net": "NOPE" })).is_err());
     assert!(run(&mut engine, json!({ "layer": "F.SilkS" })).is_err(), "a track moves to a copper layer only");
+    let preset = |engine: &Engine| match &engine.design().pcb().tracks[1] {
+        BoardTrack::Via(via) => crate::pcb::via_protection::preset_of(via),
+        BoardTrack::Track(_) => panic!("a via"),
+    };
+    run(&mut engine, json!({ "tracks": false, "protection": "ib" })).unwrap();
+    assert_eq!(preset(&engine), "ib", "the via takes the IPC-4761 preset");
+    run(&mut engine, json!({ "tracks": false, "action": "netclass", "protection": "none" })).unwrap();
+    assert_eq!(preset(&engine), "ib", "a net class action leaves the protection alone");
+    assert!(run(&mut engine, json!({ "protection": "nonsense" })).is_err());
 }
 
 #[test]

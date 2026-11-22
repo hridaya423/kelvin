@@ -33,8 +33,9 @@ static CONTROLS: [Control; 16] = [
     Control::new(ArgDef::new("zone_connection", ArgKind::Text, "").values(&["inherited", "full", "thermal", "none"]), "Pad connection to zones", "Pad Connections").choices(&["Use zone setting", "Solid", "Thermal relief", "None"]),
 ];
 
-static BUTTONS: [Button; 3] = [
+static BUTTONS: [Button; 4] = [
     Button { label: "Fields", press: edit_fields },
+    Button { label: "Edit Footprint", press: edit_footprint },
     Button { label: "Edit Library Footprint", press: edit_library_footprint },
     Button { label: "3D Models", press: edit_3d_models },
 ];
@@ -62,6 +63,12 @@ pub static BOARD_FOOTPRINT_PROPERTIES: Dialog = Dialog {
 
 fn key_of(_: &Form) -> String {
     "Board Footprint Properties".to_owned()
+}
+
+fn edit_footprint(s: &mut State) {
+    s.palette.form = None;
+    s.ui.palette_open = false;
+    s.run(Action::Command("pcbnew.EditorControl.EditFpInFpEditor"));
 }
 
 fn edit_library_footprint(s: &mut State) {

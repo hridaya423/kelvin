@@ -13,6 +13,7 @@ use super::super::commit::Commit;
 use super::super::design::{DocId, Item};
 use super::super::pcb_edit::remap_uuids;
 use super::super::pcb_item::{BoardItem, move_item};
+use super::super::pcb_style::{apply_default_settings, style_flags};
 use super::super::sync::exchange::{ExchangeFlags, exchange_footprint};
 use super::super::CommandError;
 use super::footprint_document;
@@ -66,6 +67,7 @@ fn save_to_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for pad in &mut footprint.pads {
         pad.net = 0;
     }
+    apply_default_settings(footprint, commit.design().pcb(), commit.project(), style_flags(commit.project()));
     match source.filter(|_| !add_new) {
         Some(existing) => {
             let BoardItem::Footprint(new) = item else { unreachable!("the item is a footprint") };

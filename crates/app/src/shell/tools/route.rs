@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 
+use kelvin_engine::action::grid_helper::GridHelperGrids;
 use kelvin_engine::core::{Call, CommandError};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -809,7 +810,7 @@ fn begin(s: &mut State) {
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let mut snapper = route(s).map(|r| r.snapper).unwrap_or_default();
-    let (cursor, anchor) = grid::best_snap(s, world(s, point), mods, &mut snapper, &|_| true);
+    let (cursor, anchor) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|_| true, GridHelperGrids::Wires);
     let Some(r) = route(s) else { return false };
     r.snapper = snapper;
     r.cursor = Some((cursor, anchor));

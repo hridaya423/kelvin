@@ -43,6 +43,28 @@ pub(super) const MIGRATE_3D_MODELS: CommandDef = CommandDef {
     run: migrate_3d_models,
 };
 
+pub(super) const AUTO_MIGRATE_3D_MODELS: CommandDef = CommandDef {
+    name: "board.auto_migrate_3d_models",
+    title: "Auto-migrate 3D model references",
+    description: "Replaces the references to VRML models that no search path resolves by the STEP model of the same file name, as the board editor \
+                  does silently when it loads a board (AutoMigrateByFilename): the file in the folder with the name of the VRML folder, else \
+                  the first file of that name under the search paths, the project 3dshapes folder and the extra directories. A name with no \
+                  STEP file of the same name stays as it is. The output holds the count of references that were rewritten.",
+    args: &[DIRECTORIES],
+    kicad_actions: &[],
+    run: auto_migrate_3d_models,
+};
+
+pub(super) const UNRESOLVED_WRL_REFERENCES: QueryDef = QueryDef {
+    name: "board.unresolved_wrl_references",
+    title: "Count of VRML models that no search path resolves",
+    description: "Counts the different VRML model names of the footprints that no search path resolves (CountUnresolvedWrlReferences); the board \
+                  editor tells the user about them when it loads a board. The result holds the count and has_unresolved, which is true for a count \
+                  over zero (BoardHasUnresolvedWrlReferences).",
+    args: &[],
+    run: unresolved_wrl_references,
+};
+
 pub(super) const MIGRATE_3D_MODELS_MISSING: QueryDef = QueryDef {
     name: "board.migrate_3d_models_missing",
     title: "Missing VRML models and their STEP candidates",
@@ -121,7 +143,7 @@ fn resolver_of(design: &Design, project: Option<&crate::project::Project>) -> Fi
     FilenameResolver::new(environment, design.file(DocId::Board).parent())
 }
 
-pub(super) fn missing_models(design: &Design, resolver: &FilenameResolver, directories: &[String]) -> Vec<Missing> {
+fn unresolved_names(design: &Design, resolver: &FilenameResolver) -> BTreeSet<String> {
     let project_path = resolver.project_path().to_string();
     let mut names = BTreeSet::new();
     for footprint in &design.pcb().footprints {
@@ -134,6 +156,72 @@ pub(super) fn missing_models(design: &Design, resolver: &FilenameResolver, direc
             }
         }
     }
+    names
+}
+
+fn unresolved_wrl_references(engine: &Engine, _args: &Args) -> Result<Value, CommandError> {
+    let resolver = resolver_of(engine.design(), engine.project.as_ref());
+    let count = unresolved_names(engine.design(), &resolver).len();
+    Ok(json!({ "count": count, "has_unresolved": count > 0 }))
+}
+
+fn auto_migrate_3d_models(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let resolver = resolver_of(commit.design(), commit.project());
+    let project_path = resolver.project_path().to_string();
+    let mut seen = BTreeSet::new();
+    let mut unresolved: Vec<String> = Vec::new();
+    for footprint in &commit.design().pcb().footprints {
+        for model in &footprint.models {
+            if model.filename.is_empty() || !is_wrl_extension(&model.filename) || !seen.insert(model.filename.clone()) {
+                continue;
+            }
+            if resolver.resolve_path(&model.filename, &project_path).is_none() {
+                unresolved.push(model.filename.clone());
+            }
+        }
+    }
+    let mut replacements: HashMap<String, String> = HashMap::new();
+    if !unresolved.is_empty() {
+        let mut search: Vec<String> = resolver.search_directories();
+        search.extend(args.texts("directories").iter().cloned());
+        let mut by_stem: HashMap<String, Vec<String>> = HashMap::new();
+        for file in step_files(&project_path, &search) {
+            let path = file.to_string_lossy().into_owned();
+            let stem = normalize_stem(full_name(&path));
+            if !stem.is_empty() {
+                by_stem.entry(stem).or_default().push(path);
+            }
+        }
+        for name in unresolved {
+            let stem = normalize_stem(full_name(&name));
+            let Some(found) = by_stem.get(&stem).filter(|found| !found.is_empty()) else { continue };
+            let parent = parent_dir_name(&name);
+            let matched = if parent.is_empty() { None } else { found.iter().find(|path| parent_dir_name(path).eq_ignore_ascii_case(parent)) };
+            let matched = matched.unwrap_or(&found[0]);
+            let shortened = resolver.shorten_path(matched);
+            replacements.insert(name, if shortened.is_empty() { matched.clone() } else { shortened });
+        }
+    }
+    let changes: Vec<Kiid> = commit.design().pcb().footprints.iter().filter(|footprint| footprint.models.iter().any(|model| replacements.contains_key(&model.filename))).map(|footprint| footprint.uuid).collect();
+    let mut rewritten = 0;
+    for id in changes {
+        commit.modify(DocId::Board, id, |slot| {
+            let Item::Board(BoardItem::Footprint(footprint)) = slot else { return };
+            for model in &mut footprint.models {
+                if let Some(new_name) = replacements.get(&model.filename) {
+                    model.filename = new_name.clone();
+                    rewritten += 1;
+                }
+            }
+        })?;
+    }
+    commit.output(json!({ "rewritten": rewritten }));
+    Ok(())
+}
+
+pub(super) fn missing_models(design: &Design, resolver: &FilenameResolver, directories: &[String]) -> Vec<Missing> {
+    let project_path = resolver.project_path().to_string();
+    let names = unresolved_names(design, resolver);
     if names.is_empty() {
         return Vec::new();
     }

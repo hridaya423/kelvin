@@ -7,6 +7,9 @@ mod flip;
 mod geometry;
 mod info;
 mod items;
+mod move_items;
+mod arc_centers;
+mod merge_primitives;
 mod session;
 mod stackup;
 mod variants;
@@ -103,6 +106,10 @@ impl PcbHandler {
             "kiapi.common.commands.SetVariantDescription" => run(request, |_, request| self.handle_set_variant_description(engine, &request)),
             "kiapi.common.commands.SetCurrentVariant" => run(request, |_, request| self.handle_set_current_variant(engine, &request)),
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
+            "kiapi.board.commands.KelvinMoveItems" => run(request, |client, request| self.handle_move_items(engine, client, &request)),
+            "kiapi.board.commands.KelvinMergePrimitives" => run(request, |_, request: bc::KelvinMergePrimitives| self.handle_merge_primitives(engine, &request)),
+            "kiapi.board.commands.KelvinGetArcCenters" => run(request, |_, request: bc::KelvinGetArcCenters| self.handle_get_arc_centers(engine, &request)),
+            "kiapi.board.commands.KelvinRotateItems" => run(request, |client, request| self.handle_rotate_items(engine, client, &request)),
             "kiapi.board.commands.GetConnectedItems" => {
                 run(request, |_, request: bc::GetConnectedItems| self.handle_get_connected_items(engine, &request))
             }

@@ -9,7 +9,8 @@ use super::{Active, select, world};
 use crate::shell::{State, View};
 
 pub fn start(s: &mut State, kind: &'static str) {
-    if s.ui.view == View::Board && s.engine.is_some() && s.tools.active.is_none() {
+    let places = s.ui.view == View::Board || (s.ui.view == View::Footprint && kind == "grid" && s.footprint_editor.board.is_some());
+    if places && s.engine.is_some() && s.tools.active.is_none() {
         s.tools.select.cancel();
         s.tools.active = Some(Active::Origin(kind));
     }
@@ -28,11 +29,25 @@ pub fn click(s: &mut State, point: [f32; 2], mods: Mods, kind: &str) {
 }
 
 pub fn set(s: &mut State, at: V2, kind: &str) {
+    if s.ui.view == View::Footprint && kind == "grid" {
+        set_footprint_grid(s, at);
+        return;
+    }
     s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": kind, "point": [at.x, at.y] }) });
 }
 
+fn set_footprint_grid(s: &mut State, at: V2) {
+    let editor = &mut s.footprint_editor;
+    editor.grid_origin = at;
+    if let Some(board) = editor.board.as_mut() {
+        board.design.grid_origin = at;
+    }
+}
+
 pub fn reset_grid(s: &mut State) {
-    if s.ui.view == View::Board {
+    if s.ui.view == View::Footprint {
+        set_footprint_grid(s, V2::ZERO);
+    } else if s.ui.view == View::Board {
         s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [0, 0] }) });
     }
 }

@@ -21,7 +21,9 @@ use crate::pcb::zone::{HatchStyle, Zone, ZoneFillMode};
 
 use super::archive_parser::{Alignment, Point, Shape as CadstarShape, ShapeType as CadstarShapeType, Vertex, VertexType, FONT_BOLD, TXT_HEIGHT_RATIO};
 use super::archive_items::Text as CadstarText;
-use super::pcb_loader::{all_board_tech_mask, CadstarPcbArchiveLoader};
+use crate::import::common::layer_mapping::all_board_tech_mask;
+
+use super::pcb_loader::CadstarPcbArchiveLoader;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Transform {

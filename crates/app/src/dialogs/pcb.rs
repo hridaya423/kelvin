@@ -27,11 +27,12 @@ mod reannotate;
 mod renumber_pads;
 mod router_settings;
 mod rule_area_properties;
+mod imported_layers;
 mod swap_layers;
 mod table_properties;
 mod teardrops;
 mod tuning_settings;
-mod migrate_3d_models;
+pub mod migrate_3d_models;
 mod unused_pads;
 mod update_pcb;
 pub mod zone_manager;
@@ -67,6 +68,7 @@ pub use pair_dimensions::{PAIR_DIMENSIONS, base as pair_dimensions_base, fill as
 pub use renumber_pads::RENUMBER_PADS;
 pub use router_settings::{ROUTER_SETTINGS, fill as fill_router_settings};
 pub use rule_area_properties::RULE_AREA_PROPERTIES;
+pub use imported_layers::IMPORTED_LAYERS;
 pub use swap_layers::SWAP_LAYERS;
 pub use table_properties::{TABLE_PROPERTIES, syntax_help as table_syntax_help};
 pub use track_via_properties::TRACK_VIA_PROPERTIES;
@@ -92,6 +94,7 @@ pub static DIALOGS: &[&Dialog] = &[
     &FOOTPRINT_PROPERTIES,
     &EDIT_TEXT_AND_GRAPHICS,
     &DELETE_ITEMS,
+    &IMPORTED_LAYERS,
     &SWAP_LAYERS,
     &EDIT_TRACKS_AND_VIAS,
     &UNUSED_PADS,

@@ -7,6 +7,7 @@
 // (a click places a via of the default size, as the command does), over the `board.add_*` commands of the engine.
 // The dimension tools are in draw_dimension.rs.
 
+use kelvin_engine::action::grid_helper::GridHelperGrids;
 use kelvin_engine::core::pcb_import_graphics::Imported;
 use kelvin_engine::core::Call;
 use kelvin_engine::core::pcb_draw::{arc_geometry, line_thickness};
@@ -68,6 +69,14 @@ pub enum Kind {
 }
 
 impl Kind {
+    fn grid(self) -> GridHelperGrids {
+        match self {
+            Kind::Text | Kind::Barcode | Kind::Table => GridHelperGrids::Text,
+            Kind::Via | Kind::Point | Kind::Characteristics | Kind::StackupTable => GridHelperGrids::Current,
+            _ => GridHelperGrids::Graphics,
+        }
+    }
+
     pub fn action(self) -> Action {
         match self {
             Kind::Line => Action::DrawLine,
@@ -398,7 +407,8 @@ fn follow_arc(d: &mut Draw) {
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let mut snapper = draw(s).map(|d| d.snapper).unwrap_or_default();
     let snap_mods = if draw(s).is_some_and(|d| draw_dimension::free_height(d)) { Mods { cmd: true, ..mods } } else { mods };
-    let (cursor, anchor) = grid::best_snap(s, world(s, point), snap_mods, &mut snapper, &|_| true);
+    let kind = draw(s).map_or(GridHelperGrids::Current, |d| d.kind.grid());
+    let (cursor, anchor) = grid::best_snap_on(s, world(s, point), snap_mods, &mut snapper, &|_| true, kind);
     let at = editor(s).mirror(s, cursor);
     let Some(d) = draw(s) else { return false };
     d.snapper = snapper;
@@ -760,8 +770,23 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::ImportGraphics => return (s.ui.view == View::Board || s.ui.view == View::Footprint) && draw_import::open_dialog(s),
         _ => return tool_action(s, a),
     };
+    if kind == Kind::ReferenceImage && s.ui.view == View::Board && s.engine.is_some() {
+        open_image_form(s);
+        return true;
+    }
     start(s, kind);
     true
+}
+
+fn open_image_form(s: &mut State) {
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    s.tools.active = None;
+    s.ui.palette_open = true;
+    crate::shell::palette::open_form(s, "board.add_reference_image");
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("layer", &layer);
+    }
+    crate::shell::palette::form::check(s);
 }
 
 fn tool_action(s: &mut State, a: Action) -> bool {

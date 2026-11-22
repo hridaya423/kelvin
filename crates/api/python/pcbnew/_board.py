@@ -3,6 +3,7 @@ import shutil
 import tempfile
 import uuid
 
+from kipy.errors import ApiError
 from kipy.proto.board import board_commands_pb2 as board_commands
 from kipy.proto.common.commands import editor_commands_pb2 as editor_commands
 from kipy.proto.common.types import KiCadObjectType as KOT
@@ -164,6 +165,23 @@ class BOARD(items.BOARD_ITEM):
                         owner._pads.append(pad)
         return self._cache["footprints"]
 
+    def _arc_centers(self):
+        if "arc_centers" not in self._cache:
+            try:
+                self._cache["arc_centers"] = self._session.arc_centers()
+            except ApiError:
+                self._cache["arc_centers"] = {}
+        return self._cache["arc_centers"]
+
+    def _stored_arc_center(self, item):
+        kiid = item.m_Uuid.AsString()
+        if self._session is None or not kiid or id(item) in self._changed:
+            return None
+        parent = item._parent
+        if parent is not None and id(parent) in self._changed:
+            return None
+        return self._arc_centers().get(kiid)
+
     def _all_pads(self):
         if self._session is None:
             return [pad for footprint in self._footprints() for pad in footprint._pads]
@@ -247,6 +265,24 @@ class BOARD(items.BOARD_ITEM):
 
     def Drawings(self):
         return items.DRAWINGS(self._drawings())
+
+    def IsEmpty(self):
+        return not (self._drawings() or self._footprints() or self._tracks() or self._zones())
+
+    def TracksInNet(self, net_code):
+        return items.TRACKS([track for track in self._tracks() if track.GetNetCode() == net_code])
+
+    def HasItemsOnLayer(self, layer):
+        for item in (*self._tracks(), *self._zones(), *self._drawings()):
+            if not item.IsOnLayer(layer):
+                continue
+            if item.Type() == C.PCB_VIA_T:
+                if item.GetViaType() == C.VIATYPE_THROUGH:
+                    continue
+                if layer not in (item.TopLayer(), item.BottomLayer()):
+                    continue
+            return True
+        return False
 
     def Zones(self):
         return tuple(self._zones())
@@ -554,7 +590,7 @@ class BOARD(items.BOARD_ITEM):
         self._sync_pool("drawings", DRAWING_KINDS)
         self._sync_pool("zones", [KOT.KOT_PCB_ZONE])
         self._sync_pool("groups", [KOT.KOT_PCB_GROUP])
-        for key in [key for key in self._cache if isinstance(key, tuple) or key == "net_classes"]:
+        for key in [key for key in self._cache if isinstance(key, tuple) or key in ("net_classes", "arc_centers")]:
             del self._cache[key]
 
 

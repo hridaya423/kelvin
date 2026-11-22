@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::pcb::layer::PcbLayerId;
 use crate::project::archiver::{self, Report};
 use crate::project::backup::{self, AutoBackup};
 use crate::project::create::{self, new_project_file};
@@ -95,8 +97,17 @@ pub static PROJECT_OPS: &[ProjectOpDef] = &[
         args: &[
             PROJECT,
             ArgDef::new("input", ArgKind::Text, "The board file to import (an absolute path).").required(),
+            ArgDef::new("layer_mapping", ArgKind::Json, "The layer mapping of the layer dialog: an object from the name of each imported layer to the name of the KiCad layer that takes it. A layer that the object does not name is not imported. Without it each layer takes the guess of the importer."),
+            ArgDef::new("keep_kicad_layer_names", ArgKind::Bool, "True clears the layer names that the importer set, so that the layers keep their KiCad names."),
         ],
         run: import_board,
+    },
+    ProjectOpDef {
+        name: "project.import_board_layers",
+        title: "Layers of a board to import",
+        description: "Lists the layers that the importer of a board file hands to the layer dialog (DIALOG_MAP_LAYERS) of File > Import > Non-KiCad Board File: for each the name, the KiCad layer that the importer guesses (empty when none), the KiCad layers that the layer may take and whether the layer must be matched. The list is empty for a format that has no layer dialog. Returns the format name and the layers.",
+        args: &[ArgDef::new("input", ArgKind::Text, "The board file to import (an absolute path).").required()],
+        run: import_board_layers,
     },
     ProjectOpDef {
         name: "project.tree",
@@ -299,7 +310,27 @@ fn import_schematic(args: &Args) -> Result<Value, CommandError> {
 
 fn import_board(args: &Args) -> Result<Value, CommandError> {
     let project = existing_project(args)?;
-    super::project_import_board::import_into_project(Path::new(args.text("input")), &project)
+    let chosen = args.opt_json("layer_mapping").filter(|value| !value.is_null()).map(chosen_layers).transpose()?;
+    let keep = args.opt_bool("keep_kicad_layer_names").unwrap_or(false);
+    super::project_import_board::import_into_project(Path::new(args.text("input")), &project, chosen, keep)
+}
+
+fn chosen_layers(value: &Value) -> Result<BTreeMap<String, PcbLayerId>, CommandError> {
+    let object = value.as_object().ok_or_else(|| CommandError::argument("layer_mapping", "expected an object".into()))?;
+    let mut chosen = BTreeMap::new();
+    for (name, layer) in object {
+        let layer = layer.as_str().ok_or_else(|| CommandError::argument("layer_mapping", format!("the layer of '{name}' is not a name")))?;
+        if layer.is_empty() {
+            continue;
+        }
+        let id = PcbLayerId::name_to_layer(layer).ok_or_else(|| CommandError::argument("layer_mapping", format!("'{layer}' is not a KiCad layer")))?;
+        chosen.insert(name.clone(), id);
+    }
+    Ok(chosen)
+}
+
+fn import_board_layers(args: &Args) -> Result<Value, CommandError> {
+    super::project_import_board::describe_board_layers(Path::new(args.text("input")))
 }
 
 fn from_template(args: &Args) -> Result<Value, CommandError> {

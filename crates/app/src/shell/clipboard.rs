@@ -48,7 +48,7 @@ impl State {
                 }
             }
             Clip::SheetImage => self.copy_sheet_image(tx),
-            Clip::Paste => tx.read_clipboard(|s: &mut State, content, _| s.paste_text(content.text())),
+            Clip::Paste => tx.read_clipboard(|s: &mut State, content, _| s.paste_content(content.text(), content.image().map(|image| kelvin_engine::sch::items::base64_encode(image.png())))),
         }
         true
     }
@@ -110,7 +110,11 @@ impl State {
     }
 
     pub(super) fn paste_text(&mut self, text: &str) {
-        if text.is_empty() {
+        self.paste_content(text, None);
+    }
+
+    pub(super) fn paste_content(&mut self, text: &str, image: Option<String>) {
+        if text.is_empty() && image.is_none() {
             return;
         }
         if self.ui.view == View::Symbol {
@@ -120,19 +124,27 @@ impl State {
         let footprint = self.ui.view == View::Footprint;
         let Some(document) = (if footprint { self.footprint_editor.open.clone() } else { current_document(self) }) else { return };
         let mut args = json!({ "document": document, "text": text });
+        if let Some(image) = image.filter(|_| self.ui.view == View::Board) {
+            args["image"] = json!(image);
+        }
         if matches!(self.ui.view, View::Board | View::Footprint)
             && let Some(row) = self.doc.layer(self.doc.active_layer)
         {
             args["layer"] = json!(if footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() });
         }
-        if let Some(at) = tools::pointer_snapped(self) {
+        let pointer = tools::pointer_snapped(self);
+        if let Some(at) = pointer {
             let nm_per_iu = if self.ui.view == View::Schematic { 100 } else { 1 };
             args["at"] = json!([i64::from(at.x) * nm_per_iu, i64::from(at.y) * nm_per_iu]);
         }
-        self.engine_call(Call { command: "clipboard.paste".into(), args });
+        let call = Call { command: "clipboard.paste".into(), args };
+        self.engine_call(call.clone());
         let added: std::collections::HashSet<_> = std::mem::take(&mut self.last_added).into_iter().collect();
         if !added.is_empty() {
             self.set_selection(added);
+            if let Some(at) = pointer {
+                tools::carry_pasted(self, call, at);
+            }
         }
     }
 }

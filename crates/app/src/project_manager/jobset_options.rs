@@ -83,6 +83,24 @@ const LABELS: &[(&str, &str)] = &[
     ("negate_bottom_x", "Use negative X coordinates for footprints on bottom layer"),
     ("single_file", "Generate single file with both front and back positions"),
     ("side", "Side"),
+    ("page_size", "Page size"),
+    ("use_background_color", "Plot background color"),
+    ("min_pen_width", "Minimum line width"),
+    ("pdf_property_popups", "Generate property popups"),
+    ("pdf_hierarchical_links", "Generate clickable links for hierarchical elements"),
+    ("spice.save_all_voltages", "Save all voltages"),
+    ("spice.save_all_currents", "Save all currents"),
+    ("spice.save_all_dissipations", "Save all power dissipations"),
+    ("spice.save_all_events", "Save all digital event data"),
+    ("field_delimiter", "Field delimiter"),
+    ("string_delimiter", "String delimiter"),
+    ("ref_delimiter", "Reference delimiter"),
+    ("ref_range_delimiter", "Range delimiter"),
+    ("keep_tabs", "Keep tabs"),
+    ("keep_line_breaks", "Keep line breaks"),
+    ("group_symbols", "Group symbols"),
+    ("bom_format_preset_name", "Format presets"),
+    ("bom_preset_name", "View presets"),
 ];
 
 const ACRONYMS: &[&str] = &["dnp", "pdf", "svg", "dxf", "bom", "pth", "npth", "th", "smd", "ipc", "odb", "pcb", "erc", "drc", "id", "pn", "mfg", "dist", "x", "y", "z", "3d", "fp"];
@@ -125,6 +143,10 @@ const CHOICE_LABELS: &[(&str, &str)] = &[
 ];
 
 const PLOT_TYPES: &[&str] = &["pcb_export_gerbers", "pcb_export_dxf", "pcb_export_pdf", "pcb_export_ps", "pcb_export_svg", "pcb_export_hpgl"];
+
+const SCH_PLOT_OPTIONS: &[&str] = &["page_size", "plot_drawing_sheet", "black_and_white", "color_theme", "use_background_color", "min_pen_width"];
+
+const SCH_PDF_OPTIONS: &[&str] = &["pdf_property_popups", "pdf_hierarchical_links", "pdf_metadata"];
 
 const INCLUDE_LAYERS: &[&str] = &["layers", "layers_to_include_on_all_layers"];
 
@@ -186,6 +208,13 @@ fn groups(job_type: &str) -> Option<Vec<Group>> {
             ("File Format", &["units", "precision", "version", "compress"]),
             ("BOM Columns", &["bom_rev", "field_bom_map.internal_id", "field_bom_map.mfg_pn", "field_bom_map.mfg", "field_bom_map.dist_pn", "field_bom_map.dist"]),
         ]),
+        "sch_export_plot_pdf" => Some(vec![("", &["variant_name"]), ("Output Format", &["format"]), ("Options", SCH_PLOT_OPTIONS), ("PDF Options", SCH_PDF_OPTIONS)]),
+        _ if job_type.starts_with("sch_export_plot_") => Some(vec![("", &["variant_name"]), ("Output Format", &["format"]), ("Options", SCH_PLOT_OPTIONS)]),
+        "sch_export_bom" => Some(vec![
+            ("Edit", &["bom_preset_name", "fields_ordered", "fields_labels", "fields_group_by", "sort_field", "sort_asc", "filter_string", "exclude_dnp", "group_symbols"]),
+            ("Export", &["field_delimiter", "string_delimiter", "ref_delimiter", "ref_range_delimiter", "keep_tabs", "keep_line_breaks", "bom_format_preset_name"]),
+        ]),
+        "sch_export_netlist" => Some(vec![("Format", &["format"]), ("SPICE Options", &["spice.save_all_voltages", "spice.save_all_currents", "spice.save_all_dissipations", "spice.save_all_events"])]),
         "pcb_export_odb" => Some(vec![("", &["units", "precision", "compression", "check_zones"])]),
         "pcb_export_gencad" => Some(vec![("", &["flip_bottom_pads", "use_unique_pins", "use_individual_shapes", "use_drill_origin", "store_origin_coords"])]),
         "pcb_export_3d" => Some(vec![
@@ -230,6 +259,16 @@ const JOB_CHOICE_LABELS: &[(&str, &str, &str, &str)] = &[
     ("pcb_export_pos", "format", "ascii", "ASCII"),
     ("pcb_export_pos", "format", "csv", "CSV"),
     ("pcb_export_odb", "compression", "tgz", "TGZ"),
+    ("sch_export_netlist", "format", "orcadpcb2", "OrcadPCB2"),
+    ("sch_export_netlist", "format", "pads", "PADS"),
+    ("sch_export_netlist", "format", "cadstar", "CadStar"),
+    ("sch_export_netlist", "format", "spice", "SPICE"),
+    ("sch_export_netlist", "format", "spicemodel", "SPICE Model"),
+    ("sch_export_plot_pdf", "page_size", "auto", "Schematic size"),
+    ("sch_export_plot_dxf", "page_size", "auto", "Schematic size"),
+    ("sch_export_plot_svg", "page_size", "auto", "Schematic size"),
+    ("sch_export_plot_ps", "page_size", "auto", "Schematic size"),
+    ("sch_export_plot_hpgl", "page_size", "auto", "Schematic size"),
 ];
 
 pub fn job_label(job_type: &str, key: &str) -> String {

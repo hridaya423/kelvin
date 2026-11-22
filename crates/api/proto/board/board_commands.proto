@@ -492,6 +492,95 @@ message FlipItemsResponse
   repeated ItemFlipResult flipped_items = 3;
 }
 
+// Kelvin extension, not in KiCad: moves one or more top-level board items by an offset, as the Move
+// method of the item does in KiCad (a footprint moves its pads, fields and graphics, an arc keeps its stored centre).
+// A client of KiCad's own API does not send it.  Returns KelvinMoveItemsResponse.
+message KelvinMoveItems
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  repeated kiapi.common.types.KIID items = 2;
+
+  kiapi.common.types.Vector2 delta = 3;
+}
+
+// Kelvin extension, not in KiCad: turns top-level board items, as the Rotate method of the item does in KiCad
+// (about center), or, with set_orientation, sets the orientation of footprints as FOOTPRINT::SetOrientation does
+// (angle is the new orientation).  Returns KelvinMoveItemsResponse.
+message KelvinRotateItems
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  repeated kiapi.common.types.KIID items = 2;
+
+  kiapi.common.types.Vector2 center = 3;
+
+  kiapi.common.types.Angle angle = 4;
+
+  bool set_orientation = 5;
+}
+
+// Kelvin extension, not in KiCad: the stored centre of every arc shape of the board, including the arcs inside
+// footprints.  The ArcShape message of the API carries three points, and the centre that a client computes from
+// them can differ by a nanometre from the centre that the file stores.  Returns KelvinArcCentersResponse.
+message KelvinGetArcCenters
+{
+  kiapi.common.types.ItemHeader header = 1;
+}
+
+message KelvinArcCenter
+{
+  kiapi.common.types.KIID id = 1;
+
+  kiapi.common.types.Vector2 center = 2;
+}
+
+message KelvinArcCentersResponse
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  repeated KelvinArcCenter arcs = 2;
+}
+
+// Kelvin extension, not in KiCad: the polygon that PAD::MergePrimitivesAsPolygon builds for a pad on a layer,
+// the anchor shape and the custom primitives merged, in the coordinates of the pad (no turn, no offset), with the
+// vertex order of KiCad's polygon engine.  Returns KelvinMergePrimitivesResponse.
+message KelvinMergePrimitives
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  kiapi.common.types.KIID pad = 2;
+
+  kiapi.board.types.BoardLayer layer = 3;
+
+  // The error location of the circle approximation; inside when false.
+  bool error_outside = 4;
+}
+
+message KelvinMergePrimitivesResponse
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  kiapi.common.types.PolySet merged = 2;
+}
+
+message KelvinItemMoveResult
+{
+  kiapi.common.commands.ItemStatus status = 1;
+
+  // Updated version of the item after the move (only populated when status.status is ISC_OK)
+  google.protobuf.Any item = 2;
+}
+
+message KelvinMoveItemsResponse
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  kiapi.common.types.ItemRequestStatus status = 2;
+
+  repeated KelvinItemMoveResult moved_items = 3;
+}
+
 //// Interactive commands ////
 // These commands begin an interactive operation in the editor.
 // They return a response immediately, but the editor will become busy

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_fp_edit_pad_table.cpp (DIALOG_FP_EDIT_PAD_TABLE: the grid of pads, the summary of pad numbers, OK and Cancel) for the footprint editor.
 
 pub mod scenes;
-mod view;
+pub(crate) mod view;
 
 use kelvin_engine::core::Call;
 use kelvin_engine::sch::pin_numbers::{PinNumbers, compare};
@@ -195,16 +195,19 @@ impl State {
             kit: kit(&self.theme.c),
         }));
         self.ui.palette_open = false;
+        self.emphasize();
     }
 
     pub fn close_pad_table(&mut self) {
         self.pad_table = None;
+        self.emphasize();
     }
 
     pub fn pad_table_activate(&mut self, row: usize, column: usize, tx: &mut Tx) {
         let t = table(self);
         t.active = (row, column);
         tx.focus_when_shown(cell_key(row, column), false);
+        self.emphasize();
     }
 
     pub fn pad_table_step(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
@@ -218,6 +221,7 @@ impl State {
         t.active = (row, column);
         tx.scroll_into_view(row_key(row));
         tx.focus_when_shown(cell_key(row, column), true);
+        self.emphasize();
     }
 
     pub fn pad_table_begin(&mut self, row: usize, column: usize, typed: Option<&str>, tx: &mut Tx) {
@@ -226,6 +230,8 @@ impl State {
             return;
         }
         t.active = (row, column);
+        self.emphasize();
+        let t = table(self);
         if matches!(column, DRILL_X | DRILL_Y) && !t.drill_editable(row) {
             return;
         }
@@ -250,13 +256,11 @@ impl State {
         }
     }
 
-    pub fn pad_table_commit(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
+    fn pad_table_parse(&mut self, column: usize, value: &str) -> Option<String> {
         let t = table(self);
-        let Some((row, column)) = t.cell.take() else { return };
-        let value = t.edit.text.trim().to_owned();
-        let raw = match COLUMNS[column].kind {
+        match COLUMNS[column].kind {
             Kind::Length if value.is_empty() => Some(String::new()),
-            Kind::Length => match length_nm(&value, t.display) {
+            Kind::Length => match length_nm(value, t.display) {
                 Some(nm) => Some(nm.to_string()),
                 None => {
                     t.status = Some(("The text is not a length.".to_owned(), true));
@@ -271,12 +275,53 @@ impl State {
                     None
                 }
             },
-            _ => Some(value),
-        };
-        if let Some(raw) = raw.filter(|raw| *raw != t.rows[row].cells[column]) {
+            Kind::Choice(choices) => match choices.iter().find(|(token, label)| value == *token || value.eq_ignore_ascii_case(label)) {
+                Some((token, _)) => Some((*token).to_owned()),
+                None => {
+                    t.status = Some(("The text is not one of the choices of the column.".to_owned(), true));
+                    None
+                }
+            },
+            Kind::Text => Some(value.to_owned()),
+        }
+    }
+
+    pub fn pad_table_commit(&mut self, rows: isize, columns: isize, tx: &mut Tx) {
+        let t = table(self);
+        let Some((row, column)) = t.cell.take() else { return };
+        let value = t.edit.text.trim().to_owned();
+        if let Some(raw) = self.pad_table_parse(column, &value).filter(|raw| *raw != table(self).rows[row].cells[column]) {
             self.pad_table_set(row, column, &raw);
         }
         self.pad_table_step(rows, columns, tx);
+    }
+
+    pub fn pad_table_copy(&mut self, tx: &mut Tx, cut: bool) {
+        let t = table(self);
+        let (row, column) = t.active;
+        let Some(draft) = t.rows.get(row) else { return };
+        let shown = t.shown_text(column, &draft.cells[column]);
+        tx.copy(if shown == INDETERMINATE { String::new() } else { shown });
+        let editable = !matches!(COLUMNS[column].kind, Kind::Choice(_)) && (!matches!(column, DRILL_X | DRILL_Y) || t.drill_editable(row));
+        if cut && editable {
+            self.pad_table_set(row, column, "");
+        }
+    }
+
+    pub fn pad_table_paste(&mut self, tx: &mut Tx) {
+        tx.read_clipboard(|s: &mut State, content, _| s.pad_table_paste_text(content.text()));
+    }
+
+    pub fn pad_table_paste_text(&mut self, text: &str) {
+        let t = table(self);
+        let (row, column) = t.active;
+        if row >= t.rows.len() || (matches!(column, DRILL_X | DRILL_Y) && !t.drill_editable(row)) {
+            return;
+        }
+        let value = text.trim().to_owned();
+        if let Some(raw) = self.pad_table_parse(column, &value).filter(|raw| *raw != table(self).rows[row].cells[column]) {
+            self.pad_table_set(row, column, &raw);
+        }
     }
 
     pub fn pad_table_cancel(&mut self, tx: &mut Tx) {

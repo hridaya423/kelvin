@@ -86,7 +86,7 @@ pub const NETCLASS_ASSIGN: CommandDef = CommandDef {
         ArgDef::new("patterns", ArgKind::Texts, "The net name patterns.").required(),
         ArgDef::new("netclass", ArgKind::Text, "The name of a net class of the project.").required(),
     ],
-    kicad_actions: &["eeschema.InteractiveEdit.assignNetclass"],
+    kicad_actions: &["eeschema.InteractiveEdit.assignNetclass", "pcbnew.EditorControl.assignNetclass"],
     run: net_classes::netclass_assign,
 };
 

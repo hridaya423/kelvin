@@ -163,6 +163,22 @@ pub fn op_zoom(s: &mut State) {
     s.selected.clear();
 }
 
+pub fn op_pins(s: &mut State) {
+    op(s);
+    let Some(ids) = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).map(|schematic| {
+        schematic.screens[0].screen.items.iter().filter_map(|item| match item {
+            kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.fields.iter().any(|field| field.text.text.starts_with('U')) => Some(symbol.uuid),
+            _ => None,
+        }).collect::<std::collections::HashSet<_>>()
+    }) else { return };
+    s.selected = ids;
+    s.zoom_to_selection(false);
+    s.selected.clear();
+    let canvas = &mut s.canvases[crate::shell::SHEET];
+    let shifted = [canvas.center[0] + 260.0 / canvas.points_per_nm, canvas.center[1]];
+    canvas.jump_to((shifted, canvas.points_per_nm));
+}
+
 pub fn cursors(s: &mut State) {
     ac(s);
     if s.simulator.is_some() {

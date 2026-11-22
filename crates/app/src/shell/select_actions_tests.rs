@@ -164,12 +164,12 @@ fn a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in() {
     for (view, command) in [(View::Board, "board.import_graphics"), (View::Schematic, "graphics.import")] {
         s.set_view(view);
         s.palette.form = None;
-        s.import_dropped_graphics(file);
+        s.dropped_file(file);
         assert_eq!(form_file(&s), Some((command, file.to_string_lossy().into_owned())), "{view:?}");
     }
     s.set_view(View::Gerber);
     s.palette.form = None;
-    s.import_dropped_graphics(file);
+    s.dropped_file(file);
     assert!(s.palette.form.is_none(), "an editor without graphics import ignores the drop");
     let _ = std::fs::remove_file(file);
 }
@@ -219,4 +219,21 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
     assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined."));
     s.symbol_editor.fields[0].text = "missing/none.pdf".into();
     assert!(matches!(s.datasheet(), Some(Err(reason)) if reason.starts_with("Document not found")));
+}
+
+#[test]
+fn a_dropped_board_file_appends_its_items_in_the_board_editor_and_other_editors_ignore_it() {
+    let Some(mut s) = board_state() else { return };
+    let file = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pcb");
+    let footprints = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.len();
+    let before = footprints(&s);
+    s.set_view(View::Schematic);
+    s.dropped_file(file);
+    assert_eq!(footprints(&s), before, "the schematic editor does not take a board");
+    s.set_view(View::Board);
+    s.dropped_file(file);
+    assert_eq!(footprints(&s), before * 2, "the board's footprints are appended");
+    assert!(!s.selected.is_empty(), "the appended items are selected, as after Append Board");
+    s.run(Action::Undo);
+    assert_eq!(footprints(&s), before, "one undo takes the appended board back");
 }

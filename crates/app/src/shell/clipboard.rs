@@ -2,6 +2,7 @@ use rune::Tx;
 use serde_json::json;
 
 use kelvin_engine::core::Call;
+use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::layer::PcbLayerId;
 
 use super::palette::form::current_document;
@@ -10,6 +11,7 @@ use super::{State, View, tools};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clip {
     Copy,
+    CopyAt { at: V2, clear: bool },
     Cut,
     Paste,
 }
@@ -25,10 +27,16 @@ impl State {
         let Some(clip) = self.clipboard.take() else { return false };
         match clip {
             Clip::Copy => {
-                self.copy_selection(tx);
+                self.copy_selection(tx, None);
+            }
+            Clip::CopyAt { at, clear } => {
+                self.copy_selection(tx, Some(at));
+                if clear {
+                    self.set_selection(Default::default());
+                }
             }
             Clip::Cut => {
-                if self.copy_selection(tx) {
+                if self.copy_selection(tx, None) {
                     self.run(super::keymap::Action::Delete);
                 }
             }
@@ -37,18 +45,27 @@ impl State {
         true
     }
 
-    fn copy_selection(&mut self, tx: &mut Tx) -> bool {
-        let Some(text) = self.selection_text() else { return false };
+    fn copy_selection(&mut self, tx: &mut Tx, reference: Option<V2>) -> bool {
+        let Some(text) = self.selection_text_at(reference) else { return false };
         tx.copy(text);
         true
     }
 
+    #[cfg(test)]
     pub(super) fn selection_text(&mut self) -> Option<String> {
+        self.selection_text_at(None)
+    }
+
+    pub(super) fn selection_text_at(&mut self, reference: Option<V2>) -> Option<String> {
         let ids: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
         if ids.is_empty() {
             return None;
         }
-        match self.engine.as_ref()?.query("clipboard.copy", &json!({ "ids": ids })) {
+        let mut args = json!({ "ids": ids });
+        if let Some(at) = reference {
+            args["reference"] = json!([at.x, at.y]);
+        }
+        match self.engine.as_ref()?.query("clipboard.copy", &args) {
             Ok(result) => Some(result["text"].as_str().unwrap_or_default().to_owned()),
             Err(error) => {
                 self.toast("Not done", error.to_string(), false);

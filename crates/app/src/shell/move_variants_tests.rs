@@ -1,0 +1,160 @@
+use std::path::Path;
+
+use kelvin_engine::geom::V2;
+
+use super::clipboard::Clip;
+use super::keymap::Action;
+use super::tools::Active;
+use super::{State, View, open};
+
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+const STEP: i32 = 10_000_000;
+
+fn loaded() -> Option<State> {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return None;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    Some(s)
+}
+
+fn position(s: &State, reference: &str) -> V2 {
+    let board = s.engine.as_ref().unwrap().design().pcb();
+    board.footprints.iter().find(|f| f.reference() == reference).unwrap().pos
+}
+
+fn select(s: &mut State, references: &[&str]) {
+    let board = s.engine.as_ref().unwrap().design().pcb();
+    let ids = board.footprints.iter().filter(|f| references.contains(&f.reference())).map(|f| f.uuid).collect();
+    s.set_selection(ids);
+}
+
+fn point(s: &State, at: V2) -> [f32; 2] {
+    super::tools::screen(s, at)
+}
+
+fn move_cursor(s: &mut State, at: V2) {
+    let target = point(s, at);
+    super::tools::moved(s, target, &mut rune::Tx::default());
+}
+
+fn status(s: &State) -> String {
+    super::tools::status(s).unwrap_or_default()
+}
+
+fn start_individually(s: &mut State) {
+    select(s, &["U1", "U2"]);
+    let at = position(s, "U1");
+    s.ui.pointer = Some(point(s, at));
+    s.run(Action::MoveIndividually);
+    assert!(status(s).contains("item 1 of 2"), "{}", status(s));
+}
+
+fn current(s: &State) -> &'static str {
+    ["U1", "U2"].into_iter().find(|r| s.shown_selection().len() == 1 && s.shown_selection().contains(&s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == *r).unwrap().uuid)).unwrap()
+}
+
+#[test]
+fn move_individually_places_one_item_per_click_and_the_next_item_follows_the_cursor() {
+    let Some(mut s) = loaded() else { return };
+    start_individually(&mut s);
+    let first = current(&s);
+    let second = if first == "U1" { "U2" } else { "U1" };
+    let (from_first, from_second) = (position(&s, first), position(&s, second));
+    move_cursor(&mut s, from_first + V2::new(STEP, 0));
+    super::tools::commit_move(&mut s);
+    assert_ne!(position(&s, first), from_first, "the click places the first item");
+    assert_eq!(position(&s, second), from_second, "the second item has not moved in the design yet");
+    assert!(status(&s).contains("item 2 of 2"), "{}", status(&s));
+    assert_eq!(current(&s), second, "the second item is the selection");
+    super::tools::commit_move(&mut s);
+    assert!(s.tools.active.is_none(), "the last click ends the tool");
+    assert_ne!(position(&s, second), from_second, "the click places the second item at the cursor");
+    s.run(Action::Undo);
+    assert_eq!((position(&s, first), position(&s, second)), (from_first, from_second), "one undo takes back both items");
+}
+
+#[test]
+fn the_skip_key_puts_the_current_item_back_where_it_started_and_takes_the_next() {
+    let Some(mut s) = loaded() else { return };
+    start_individually(&mut s);
+    let first = current(&s);
+    let second = if first == "U1" { "U2" } else { "U1" };
+    let (from_first, from_second) = (position(&s, first), position(&s, second));
+    move_cursor(&mut s, from_first + V2::new(STEP, 0));
+    s.run(Action::Skip);
+    assert_eq!(position(&s, first), from_first, "the skipped item stays");
+    assert_eq!(current(&s), second);
+    move_cursor(&mut s, from_second + V2::new(0, STEP));
+    super::tools::commit_move(&mut s);
+    assert!(s.tools.active.is_none());
+    assert_eq!(position(&s, first), from_first);
+    assert_ne!(position(&s, second), from_second);
+    s.run(Action::Undo);
+    assert_eq!(position(&s, second), from_second);
+}
+
+#[test]
+fn escape_puts_back_the_items_that_were_already_placed() {
+    let Some(mut s) = loaded() else { return };
+    start_individually(&mut s);
+    let first = current(&s);
+    let from_first = position(&s, first);
+    move_cursor(&mut s, from_first + V2::new(STEP, 0));
+    super::tools::commit_move(&mut s);
+    assert_ne!(position(&s, first), from_first);
+    super::tools::cancel(&mut s);
+    assert!(s.tools.active.is_none());
+    assert_eq!(position(&s, first), from_first, "cancel reverts the placed item");
+}
+
+#[test]
+fn move_individually_needs_more_than_one_selected_item() {
+    let Some(mut s) = loaded() else { return };
+    select(&mut s, &["U1"]);
+    let at = position(&s, "U1");
+    s.ui.pointer = Some(point(&s, at));
+    s.run(Action::MoveIndividually);
+    assert!(s.tools.active.is_none());
+}
+
+#[test]
+fn move_with_reference_starts_the_move_at_the_picked_point() {
+    let Some(mut s) = loaded() else { return };
+    select(&mut s, &["U1"]);
+    let from = position(&s, "U1");
+    s.ui.pointer = Some(point(&s, from));
+    s.run(Action::MoveWithReference);
+    assert!(super::tools::picking_reference(&s), "the tool waits for the reference point");
+    assert!(status(&s).contains("reference point for move"), "{}", status(&s));
+    let reference = from + V2::new(5 * STEP, 0);
+    s.ui.pointer = Some(point(&s, reference));
+    super::tools::reference_click(&mut s, reference);
+    assert!(matches!(s.tools.active, Some(Active::Move(_))), "the move runs after the pick");
+    move_cursor(&mut s, reference + V2::new(0, 3 * STEP));
+    super::tools::commit_move(&mut s);
+    let moved = position(&s, "U1") - from;
+    assert!(moved.x.abs() < STEP, "the footprint follows the cursor from the picked point: {moved:?}");
+    assert!(moved.y > 2 * STEP && moved.y < 4 * STEP, "{moved:?}");
+}
+
+#[test]
+fn copy_with_reference_puts_the_picked_point_at_the_origin_of_the_copied_text() {
+    let Some(mut s) = loaded() else { return };
+    select(&mut s, &["U1"]);
+    let from = position(&s, "U1");
+    s.ui.pointer = Some(point(&s, from));
+    s.run(Action::CopyWithReference);
+    assert!(super::tools::picking_reference(&s));
+    let reference = from + V2::new(STEP, STEP);
+    s.ui.pointer = Some(point(&s, reference));
+    super::tools::reference_click(&mut s, reference);
+    assert!(s.tools.active.is_none());
+    let Some(Clip::CopyAt { at, .. }) = s.clipboard else { panic!("the copy waits with its reference point") };
+    let plain = s.selection_text().unwrap();
+    let referenced = s.selection_text_at(Some(at)).unwrap();
+    assert_ne!(plain, referenced, "the reference point changes where the copied footprint sits");
+}

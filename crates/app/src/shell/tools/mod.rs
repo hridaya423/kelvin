@@ -33,6 +33,7 @@ mod footprint_place;
 pub mod pad_tool;
 mod pair_fixture;
 mod pick;
+mod reference;
 mod measure;
 mod probe;
 mod route;
@@ -105,6 +106,7 @@ pub enum Active {
     PlaceFootprint(footprint_place::PlaceFootprint),
     Draw(draw::Draw),
     Pick(Box<pick::Pick>),
+    Reference(reference::Reference),
     Block(block::Block),
     Probe,
     Tune,
@@ -225,6 +227,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::PlaceFootprint(_)) => footprint_place::primary(s, d),
         Some(Active::Draw(_)) => draw::primary(s, d, tx),
         Some(Active::Pick(_)) => pick::primary(s, d, tx.mods()),
+        Some(Active::Reference(_)) => reference::primary(s, d, tx.mods()),
         Some(Active::Probe) => probe::primary(s, d, false),
         Some(Active::Tune) => probe::primary(s, d, true),
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
@@ -261,6 +264,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
+        Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
         Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
@@ -286,6 +290,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::Pad(_)) => pad_tool::cancel(s),
         Some(Active::Draw(_)) => draw::cancel(s),
         Some(Active::Pick(_)) => pick::cancel(s),
+        Some(Active::Reference(_)) => reference::cancel(s),
         Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
@@ -359,6 +364,22 @@ pub fn pick_click(s: &mut State, at: V2) {
 }
 
 pub use pick::pointer_snapped;
+
+#[cfg(test)]
+pub fn commit_move(s: &mut State) {
+    edit::commit(s);
+}
+
+#[cfg(test)]
+pub fn reference_click(s: &mut State, at: V2) {
+    let point = screen(s, at);
+    reference::click(s, point, Mods::default());
+}
+
+#[cfg(test)]
+pub fn picking_reference(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Reference(_)))
+}
 
 #[cfg(test)]
 pub fn drill_origin_click(s: &mut State, at: V2) {
@@ -439,6 +460,39 @@ pub fn start_move(s: &mut State) {
         s.tools.select.cancel();
         edit::start(s, point, false);
     }
+}
+
+pub fn start_move_individually(s: &mut State) {
+    if s.tools.active.is_none()
+        && editing(s)
+        && let Some(point) = s.ui.pointer
+    {
+        s.tools.select.cancel();
+        edit::start_individually(s, point);
+    }
+}
+
+pub fn skip(s: &mut State) {
+    edit::skip(s);
+}
+
+pub fn start_reference(s: &mut State, copy: bool) {
+    reference::start(s, if copy { reference::Then::Copy } else { reference::Then::Move });
+}
+
+pub fn individually_scene(s: &mut State) {
+    edit::individually_scene(s);
+}
+
+pub fn reference_scene(s: &mut State) {
+    s.set_view(View::Board);
+    let Some(footprint) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| b.footprints.iter().max_by_key(|f| f.pads.len()).map(|f| (f.uuid, f.pos))) else { return };
+    s.set_selection(std::iter::once(footprint.0).collect());
+    s.ui.pointer = Some(screen(s, footprint.1));
+    reference::start(s, reference::Then::Move);
+    let at = screen(s, footprint.1 + V2::new(3_000_000, 2_000_000));
+    s.ui.pointer = Some(at);
+    reference::moved(s, at, Mods::default());
 }
 
 pub fn start_move_at_origin(s: &mut State) {
@@ -790,6 +844,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
+        Some(Active::Reference(r)) => reference::overlay(s, r),
         Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
@@ -849,6 +904,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
+        Some(Active::Move(m)) if m.individually() => return Some(edit::individual_status(s, m)),
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
@@ -860,6 +916,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Draw(_) | Active::Meander(_) | Active::Pad(_)) => return None,
         Some(Active::PlaceFootprint(_)) => return Some(footprint_place::status(s)),
         Some(Active::Pick(p)) => return Some(pick::hint(p).to_owned()),
+        Some(Active::Reference(r)) => return Some(reference::hint(r).to_owned()),
         Some(Active::Block(b)) => return Some(format!("{} · {} · Esc ends", s.keymap.binding(Action::PlaceDesignBlock).name.trim_end_matches("..."), b.label())),
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),

@@ -134,6 +134,10 @@ pub enum Action {
     EditSchematic,
     EditPcb,
     MoveExact,
+    MoveIndividually,
+    MoveWithReference,
+    CopyWithReference,
+    Skip,
     PositionRelative,
     CreateArray,
     OutsetItems,
@@ -786,6 +790,10 @@ const ROWS: &[Row] = &[
     Row(Action::PluginContentManager, "kicad.Control.pluginContentManager", "", "Tools", Scope::Manager, "mod+m"),
     Row(Action::PositionRelative, "pcbnew.PositionRelative.positionRelative", "", "Edit", Scope::Board, ""),
     Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
+    Row(Action::MoveIndividually, "pcbnew.InteractiveMove.moveIndividually", "", "Edit", Scope::Board, "mod+m"),
+    Row(Action::MoveWithReference, "pcbnew.InteractiveMove.moveWithReference", "", "Edit", Scope::Board, ""),
+    Row(Action::CopyWithReference, "pcbnew.InteractiveMove.copyWithReference", "", "Edit", Scope::Board, ""),
+    Row(Action::Skip, "pcbnew.InteractiveEdit.skip", "", "Edit", Scope::Board, "tab"),
     Row(Action::CreateArray, "pcbnew.Array.createArray", "", "Edit", Scope::Board, "mod+t"),
     Row(Action::EditTextAndGraphics, "pcbnew.GlobalEdit.editTextAndGraphics", "", "Edit", Scope::Board, ""),
     Row(Action::DeleteItems, "pcbnew.GlobalEdit.globalDeletions", "", "Edit", Scope::Board, ""),
@@ -1193,7 +1201,9 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [[&str; 2]; 4] = [
+        const DOUBLE_BOUND: [[&str; 2]; 6] = [
+            ["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
+            ["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
             ["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
             ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad"],
             ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.recombinePad"],

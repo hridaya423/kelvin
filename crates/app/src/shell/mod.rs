@@ -79,6 +79,8 @@ mod unconnected_tests;
 #[cfg(test)]
 mod inline_drag_tests;
 #[cfg(test)]
+mod move_variants_tests;
+#[cfg(test)]
 mod route_sizes_tests;
 #[cfg(test)]
 mod track_layer_tests;
@@ -1144,6 +1146,10 @@ impl State {
             Action::GrabUnconnected => tools::grab_unconnected(self),
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
+            Action::MoveIndividually => tools::start_move_individually(self),
+            Action::MoveWithReference => tools::start_reference(self, false),
+            Action::CopyWithReference => tools::start_reference(self, true),
+            Action::Skip => tools::skip(self),
             Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
             Action::SymbolRectangle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Rectangle),
             Action::SymbolCircle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Circle),
@@ -2033,6 +2039,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("net-colors", |s| s.net_colors_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
     ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
+    ("move-individually", |s| tools::individually_scene(s)),
+    ("move-reference", |s| tools::reference_scene(s)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),

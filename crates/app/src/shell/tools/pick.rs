@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/tool/picker_tool.cpp (PICKER_TOOL::Main: one click returns a point, snapped to the grid, or the item under the pointer) as the Select Point and Select Item buttons of pcbnew/dialogs/dialog_create_array.cpp and pcbnew/dialogs/dialog_position_relative.cpp: the dialog waits while the tool runs and takes the point or the position of the item.
 
 use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas, oklcha};
 use serde_json::json;
 
@@ -71,7 +72,11 @@ pub fn hover(s: &mut State, at: V2, mods: Mods) -> bool {
 }
 
 pub fn overlay(s: &State, pick: &Pick) -> Vec<El> {
-    let Some(mark) = pick.mark else { return Vec::new() };
+    mark_overlay(s, pick.mark)
+}
+
+pub(super) fn mark_overlay(s: &State, mark: Option<Anchor>) -> Vec<El> {
+    let Some(mark) = mark else { return Vec::new() };
     let at = super::screen(s, mark.pos);
     let (halo, ink) = (oklcha(0.1, 0.0, 0.0, 0.8), s.theme.c.ink);
     let ring: Vec<[f32; 2]> = (0..=40).map(|k| {
@@ -99,7 +104,10 @@ pub(super) fn snapped(s: &State, at: V2, mods: Mods) -> V2 {
 
 fn item_position(s: &State, at: V2) -> Option<V2> {
     let picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), Modifiers::default());
-    let id = picked.kept.first()?.id;
+    position_of(s, picked.kept.first()?.id)
+}
+
+pub(super) fn position_of(s: &State, id: Kiid) -> Option<V2> {
     let reply = s.engine.as_ref()?.query("item.properties", &json!({ "id": id.to_string() })).ok()?;
     let value = |name: &str| reply["properties"].as_array()?.iter().find(|p| p["name"] == name)?["value"].as_f64();
     Some(V2::new(value("Position X")?.round() as i32, value("Position Y")?.round() as i32))

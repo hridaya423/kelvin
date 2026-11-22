@@ -1123,6 +1123,24 @@ fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defau
 }
 
 #[test]
+fn the_zoom_speed_of_the_mouse_page_is_greyed_while_automatic_is_on() {
+    use crate::preferences::pages::{PAGES, Row};
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(1);
+    let rows = PAGES[1].rows;
+    let automatic = rows.iter().position(|row| matches!(row, Row::Check(_, "input.zoom_speed_auto"))).expect("the page has the Automatic box");
+    let speed = rows.iter().position(|row| matches!(row, Row::Number { path: "input.zoom_speed", .. })).expect("the page has the Zoom speed field");
+    let greyed = |s: &State| s.preferences.as_ref().unwrap().greyed(1, speed);
+    let before = greyed(&s);
+    s.preferences_toggle(1, automatic);
+    assert_ne!(greyed(&s), before, "the Automatic box switches the field");
+    s.preferences_toggle(1, automatic);
+    assert_eq!(greyed(&s), before);
+    assert!(!s.preferences.as_ref().unwrap().greyed(1, automatic), "no other row is greyed by it");
+}
+
+#[test]
 fn the_bom_dialog_runs_a_generator_over_the_netlist_and_keeps_its_list_and_its_messages() {
     let Some((directory, mut s)) = project_copy("bom-dialog") else { return };
     s.open_bom_dialog();

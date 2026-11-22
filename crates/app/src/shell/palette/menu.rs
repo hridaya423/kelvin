@@ -751,6 +751,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.symbol_editor.actions_open = false;
     match choice {
         Pick::Run(Target::Command(a)) => s.run(*a),
+        Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
         Pick::Run(Target::Engine(name)) => {
             s.ui.palette_open = true;
             open_form(s, name);

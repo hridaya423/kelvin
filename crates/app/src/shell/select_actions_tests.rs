@@ -287,3 +287,20 @@ fn select_same_sheet_selects_the_footprints_of_the_sheet_of_the_selected_footpri
     s.run(Action::SelectSameSheet);
     assert!(s.selected.is_empty(), "no selection, nothing happens");
 }
+
+#[test]
+fn a_selected_footprint_selects_its_symbol_and_the_other_editor_shows_the_pair() {
+    let Some(mut s) = board_state() else { return };
+    let (footprint, symbol) = {
+        let component = s.doc.components.iter().find(|c| c.footprint_id.is_some() && !c.symbols.is_empty()).expect("a symbol with a footprint");
+        (component.footprint_id.unwrap(), component.symbols[0].id)
+    };
+    s.set_selection([footprint].into_iter().collect());
+    assert!(s.selected.contains(&symbol), "the symbol of the footprint joins the selection (Select on Schematic)");
+    s.set_view(View::Schematic);
+    assert!(s.shown_selection().contains(&symbol) && s.doc.selection.is_some(), "the schematic shows the symbol selected");
+    s.set_selection([symbol].into_iter().collect());
+    assert!(s.selected.contains(&footprint), "and the other way round (Select on PCB)");
+    s.set_view(View::Board);
+    assert!(s.shown_selection().contains(&footprint), "the board shows the footprint selected");
+}

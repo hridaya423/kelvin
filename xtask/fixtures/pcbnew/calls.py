@@ -619,6 +619,26 @@ if text is not None:
     call("edit.text.SetText", lambda: text.SetText("edited text"))
     call("edit.text.GetText", lambda: text.GetText())
     call("edit.text.GetShownText", lambda: text.GetShownText(False))
+    text_origin = text.GetPosition()
+    text_centre = pcbnew.VECTOR2I(text_origin.x + 1500000, text_origin.y - 900000)
+    call("edit.text.Move", lambda: text.Move(pcbnew.VECTOR2I(123456, -654321)))
+    call("edit.text.after_move.GetPosition", lambda: text.GetPosition())
+    call("edit.text.Rotate", lambda: text.Rotate(text_centre, pcbnew.EDA_ANGLE(30, pcbnew.DEGREES_T)))
+    for getter in ("GetPosition", "GetTextAngleDegrees", "GetLayer", "IsMirrored"):
+        call(f"edit.text.after_rotate.{getter}", lambda: getattr(text, getter)())
+    call("edit.text.Flip", lambda: text.Flip(text_centre, pcbnew.FLIP_DIRECTION_TOP_BOTTOM))
+    for getter in ("GetPosition", "GetTextAngleDegrees", "GetLayer", "IsMirrored", "GetHorizJustify"):
+        call(f"edit.text.after_flip.{getter}", lambda: getattr(text, getter)())
+
+shape = pick([item for item in board.GetDrawings() if item.GetClass() == "PCB_SHAPE"])
+if shape is not None:
+    shape_origin = shape.GetStart()
+    shape_centre = pcbnew.VECTOR2I(shape_origin.x + 800000, shape_origin.y + 300000)
+    call("edit.shape.Move", lambda: shape.Move(pcbnew.VECTOR2I(111111, 222222)))
+    call("edit.shape.Rotate", lambda: shape.Rotate(shape_centre, pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T)))
+    call("edit.shape.Flip", lambda: shape.Flip(shape_centre, pcbnew.FLIP_DIRECTION_LEFT_RIGHT))
+    for getter in ("GetShape", "GetStart", "GetEnd", "GetLayer", "GetBoundingBox"):
+        call(f"edit.shape.after_flip.{getter}", lambda: getattr(shape, getter)())
 
 added = None
 

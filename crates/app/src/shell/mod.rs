@@ -167,6 +167,7 @@ mod datasheet;
 mod web_help;
 mod language;
 mod plugin_directory;
+mod plugin_runner;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -386,6 +387,7 @@ pub struct State {
     first_frame: bool,
     pub palette: palette::Session,
     pub translations: kelvin_engine::i18n::Translations,
+    pub plugins: plugin_runner::Plugins,
     pub appearance: layers_panel::Appearance,
     pub setup: Option<Box<crate::setup::Dialog>>,
     pub manager: crate::project_manager::Manager,
@@ -593,6 +595,7 @@ impl State {
             first_frame: false,
             palette: palette::Session::default(),
             translations: language::load(),
+            plugins: plugin_runner::Plugins::default(),
             appearance: layers_panel::Appearance::default(),
             setup: None,
             manager: crate::project_manager::Manager::default(),
@@ -1677,6 +1680,7 @@ impl State {
             Action::ConvertImage => self.open_image_converter(),
             Action::PluginContentManager => self.open_pcm(),
             Action::OpenPluginDirectory => self.open_plugin_directory(),
+            Action::RefreshPlugins => self.refresh_plugins(),
             Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
@@ -1889,7 +1893,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
-    let called = s.agent_events();
+    let called = s.agent_events() | s.take_plugin_run();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();

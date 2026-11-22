@@ -45,6 +45,7 @@ pub enum Target {
     Engine(&'static str),
     Menu(&'static str),
     Language(usize),
+    Plugin(usize),
     Part(usize),
     Violation(u32),
     Net(i32),
@@ -295,6 +296,7 @@ fn verb(s: &State, hit: &Hit) -> String {
         Target::Engine(_) => "Fill in the arguments".into(),
         Target::Menu(_) => String::new(),
         Target::Language(_) => "Set the language".into(),
+        Target::Plugin(_) => "Run the plugin".into(),
         Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
         Target::Violation(id) => match s.doc.violations.iter().find(|v| v.id == *id).map(|v| &v.place) {
             Some(Place::Board { .. }) => "Show on the board".into(),
@@ -311,7 +313,7 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
             "Sheets" => &icons::SHEETS,
             _ => &icons::COMMAND,
         },
-        Target::Engine(_) | Target::Menu(_) | Target::Language(_) => &icons::COMMAND,
+        Target::Engine(_) | Target::Menu(_) | Target::Language(_) | Target::Plugin(_) => &icons::COMMAND,
         Target::Part(_) => &icons::PART,
         Target::Violation(_) => &icons::CHECKS,
         Target::Net(_) => &icons::NET,
@@ -377,6 +379,7 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
             s.run(a);
         }
         Target::Language(index) => s.select_language(index),
+        Target::Plugin(index) => s.run_plugin(index),
         Target::Engine(_) | Target::Menu(_) => {}
         Target::Part(index) => s.travel_to_component(index, true),
         Target::Violation(id) => {

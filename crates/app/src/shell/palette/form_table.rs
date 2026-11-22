@@ -82,6 +82,13 @@ impl TableDraft {
     }
 }
 
+pub fn insert_line_break(s: &mut State, at: usize) {
+    if let Some(draft) = s.palette.form.as_mut().and_then(|form| form.table.as_mut()) {
+        draft.cells[at].insert("\\n");
+    }
+    check(s);
+}
+
 fn cell_box(draft: &TableDraft, at: usize, width: f32, height: f32, c: &Colors) -> El {
     let frame = row().key(format!("table-cell-box-{at}")).w(width).h(height).items_center().border(0.5, c.edge);
     if draft.covered[at] {
@@ -99,7 +106,12 @@ fn cell_box(draft: &TableDraft, at: usize, width: f32, height: f32, c: &Colors) 
             None => &mut s.palette.spare,
         }))
         .on_input_change(|s: &mut State, _| check(s))
-        .on_input_key(|s: &mut State, ev, tx| match ev.key {
+        .on_input_key(move |s: &mut State, ev, tx| match ev.key {
+            Key::Enter if ev.mods.ctrl || ev.mods.cmd => {
+                tx.instant();
+                insert_line_break(s, at);
+                true
+            }
             Key::Enter => {
                 tx.instant();
                 super::form::enter(s);
@@ -126,6 +138,6 @@ pub fn grid(form: &Form, c: &Colors) -> Option<El> {
             .w_full()
             .child(text("Cell contents").font(ty::LABEL_STRONG).color(c.ink_muted))
             .child(el().radius(radius::ROW).child(col().children(rows)))
-            .child(text(format!("Type \\n for a line break. ${{REF:FIELD}} shows a field of the {} REF.", if form.name == "table.edit" { "symbol" } else { "footprint" })).font(ty::LABEL).color(c.ink_muted).wrap()),
+            .child(text(format!("Ctrl+Enter breaks the line (shown as \\n). ${{REF:FIELD}} shows a field of the {} REF.", if form.name == "table.edit" { "symbol" } else { "footprint" })).font(ty::LABEL).color(c.ink_muted).wrap()),
     )
 }

@@ -2139,6 +2139,23 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
 }
 
 #[test]
+fn ctrl_enter_in_a_table_cell_types_the_line_break_that_the_table_keeps_as_a_new_line() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    s.palette.form.as_mut().and_then(|form| form.table.as_mut()).expect("the grid is loaded").cells[1] = rune::TextEdit::new("two");
+    super::palette::form_table::insert_line_break(&mut s, 1);
+    s.palette.form.as_mut().and_then(|form| form.table.as_mut()).unwrap().cells[1].insert("lines");
+    assert_eq!(s.palette.form.as_ref().and_then(|form| form.table.as_ref()).unwrap().cells[1].text, "two\\nlines");
+    form::apply(&mut s);
+    let text = s.engine.as_ref().unwrap().design().pcb().drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.cells[1].textbox.text.text.clone()) } else { None }).unwrap();
+    assert_eq!(text, "two\nlines");
+}
+
+#[test]
 fn the_syntax_help_button_of_the_table_properties_opens_the_pcb_text_help_and_keeps_the_dialog() {
     let Some(mut s) = board() else { return };
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();

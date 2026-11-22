@@ -2139,6 +2139,23 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
 }
 
 #[test]
+fn ctrl_enter_in_a_table_cell_types_the_line_break_that_the_table_keeps_as_a_new_line() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    s.palette.form.as_mut().and_then(|form| form.table.as_mut()).expect("the grid is loaded").cells[1] = rune::TextEdit::new("two");
+    super::palette::form_table::insert_line_break(&mut s, 1);
+    s.palette.form.as_mut().and_then(|form| form.table.as_mut()).unwrap().cells[1].insert("lines");
+    assert_eq!(s.palette.form.as_ref().and_then(|form| form.table.as_ref()).unwrap().cells[1].text, "two\\nlines");
+    form::apply(&mut s);
+    let text = s.engine.as_ref().unwrap().design().pcb().drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.cells[1].textbox.text.text.clone()) } else { None }).unwrap();
+    assert_eq!(text, "two\nlines");
+}
+
+#[test]
 fn the_syntax_help_button_of_the_table_properties_opens_the_pcb_text_help_and_keeps_the_dialog() {
     let Some(mut s) = board() else { return };
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
@@ -2470,6 +2487,48 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
     assert_eq!(lit(&s), 0, "the dialog takes the brightening away when it closes");
     let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
     assert!(patterns.iter().any(|entry| entry.pattern == proposed && entry.netclass == "Power"));
+}
+
+#[test]
+fn board_assign_netclass_selects_the_nets_of_the_selection_lists_the_matches_and_assigns_the_class() {
+    use kelvin_engine::pcb::track::BoardTrack;
+    let Some(mut s) = board() else { return };
+    s.run(Action::BoardAssignNetclass);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No nets selected."));
+    let call = kelvin_engine::core::Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }) };
+    s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    let (track, net) = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        board
+            .tracks
+            .iter()
+            .find_map(|track| match track {
+                BoardTrack::Track(track) => usize::try_from(track.net).ok().map(|code| (track.uuid, board.nets[code].clone())).filter(|(_, name)| !name.is_empty() && !name.starts_with("Net-(")),
+                BoardTrack::Via(_) => None,
+            })
+            .expect("the board has a track on a named net")
+    };
+    s.selected = std::iter::once(track).collect();
+    s.run(Action::BoardAssignNetclass);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a labeled net");
+    assert_eq!(form.values().get("pattern"), Some(&json!(net)));
+    assert_eq!(form.values().get("netclass"), Some(&json!("Power")));
+    assert!(form.messages.iter().any(|(_, name)| *name == net) && form.pool.len() > 3);
+    let on_net = s.selected.len();
+    assert!(on_net > 1, "every item of the net is selected, not only the track");
+    let form = s.palette.form.as_mut().unwrap();
+    form.fill("pattern", "no_such_net_*");
+    form::changed(&mut s, "pattern");
+    assert!(s.selected.is_empty(), "no match, nothing is selected");
+    let form = s.palette.form.as_mut().unwrap();
+    form.fill("pattern", &net);
+    form::changed(&mut s, "pattern");
+    assert_eq!(s.selected.len(), on_net);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
+    assert!(patterns.iter().any(|entry| entry.pattern == net && entry.netclass == "Power"));
 }
 
 #[test]

@@ -45,6 +45,24 @@ fn grid_reset_origin_puts_the_grid_origin_of_the_board_back_to_zero() {
 }
 
 #[test]
+fn the_footprint_editor_keeps_its_own_grid_origin_which_set_and_reset_change() {
+    let Some(mut s) = board_state() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_none() {
+        return;
+    }
+    let origin = |s: &State| s.footprint_editor.board.as_ref().unwrap().design.grid_origin;
+    super::tools::start_grid_origin(&mut s);
+    assert!(s.tools.active.is_some(), "the set tool starts in the footprint editor");
+    super::tools::grid_origin_click(&mut s, kelvin_engine::geom::V2::new(1_500_000, 2_500_000));
+    assert_eq!((origin(&s).x, origin(&s).y), (1_500_000, 2_500_000), "the click snaps to the grid, as the board tool does");
+    assert_eq!(super::tools::editor(&s).grid_origin(&s).x, 1_500_000, "the snapper takes the grid from the new origin");
+    s.run(Action::GridResetOrigin);
+    assert_eq!((origin(&s).x, origin(&s).y), (0, 0));
+}
+
+#[test]
 fn undo_takes_back_an_engine_edit_and_redo_puts_it_again() {
     let Some(mut s) = board_state() else { return };
     let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin.x;

@@ -17,7 +17,10 @@ use crate::import::common::chain::line_chain;
 use crate::kiid::Kiid;
 use crate::pcb::barcode::Barcode;
 use crate::pcb::drc::geometry::zone_outline_poly_set;
+use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
+use crate::pcb::footprint_editor::holder_board;
+use crate::pcb::pad::Pad;
 use crate::pcb::layer::UNDEFINED_LAYER;
 use crate::pcb::item::Drawing;
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType};
@@ -33,7 +36,8 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_align::parent_footprint;
 use super::pcb_delete::{child_and_members, modify_footprint, remove_children};
-use super::pcb_draw::{drawing_layer, line_thickness};
+use super::footprint_edit::{children_document, modify_footprint as modify_library_footprint};
+use super::pcb_draw::{drawing_layer_in, line_thickness};
 use super::pcb_item::BoardItem;
 use super::pcb_zone_create::zone_template;
 use super::pcb_zone_edit::{EDIT_ZONE, edit_zones};
@@ -122,6 +126,7 @@ enum Selected {
     Text(Text),
     Track(Track),
     Barcode(Barcode),
+    Pad(Pad),
 }
 
 type Parents = BTreeMap<Kiid, Kiid>;
@@ -134,11 +139,15 @@ impl Selected {
             Selected::Text(text) => text.uuid,
             Selected::Track(track) => track.uuid,
             Selected::Barcode(barcode) => barcode.uuid,
+            Selected::Pad(pad) => pad.uuid,
         }
     }
 }
 
-fn child_source(footprint: &Footprint, id: Kiid) -> Option<Selected> {
+fn child_source(footprint: &Footprint, id: Kiid, pads: bool) -> Option<Selected> {
+    if pads && let Some(pad) = footprint.pads.iter().find(|pad| pad.uuid == id) {
+        return Some(Selected::Pad(pad.clone()));
+    }
     if let Some(field) = footprint.fields.iter().find(|field| field.text.uuid == id) {
         return Some(Selected::Text(field.text.clone()));
     }
@@ -153,16 +162,30 @@ fn child_source(footprint: &Footprint, id: Kiid) -> Option<Selected> {
     })
 }
 
-fn selection(commit: &Commit, ids: &[Kiid]) -> (Vec<Selected>, Parents) {
-    let board = commit.design().pcb();
+fn selection(commit: &Commit, ids: &[Kiid]) -> (Vec<Selected>, Parents, Option<DocId>) {
+    let design = commit.design();
     let mut found: Vec<Selected> = Vec::new();
     let mut parents = Parents::new();
+    let library = children_document(design, ids).ok();
+    if let Some(doc) = library {
+        let footprint = design.footprint(doc);
+        for &id in ids {
+            if found.iter().all(|item| item.uuid() != id)
+                && let Some(item) = child_source(footprint, id, true)
+            {
+                parents.insert(id, footprint.uuid);
+                found.push(item);
+            }
+        }
+        return (found, parents, library);
+    }
+    let board = design.pcb();
     for &id in ids {
         if found.iter().any(|item| item.uuid() == id) {
             continue;
         }
-        if let Some(footprint) = parent_footprint(commit.design(), id) {
-            if let Some(item) = child_source(footprint, id) {
+        if let Some(footprint) = parent_footprint(design, id) {
+            if let Some(item) = child_source(footprint, id, false) {
                 parents.insert(id, footprint.uuid);
                 found.push(item);
             }
@@ -185,7 +208,7 @@ fn selection(commit: &Commit, ids: &[Kiid]) -> (Vec<Selected>, Parents) {
             found.push(item);
         }
     }
-    (found, parents)
+    (found, parents, library)
 }
 
 fn parse_strategy(args: &Args) -> Result<Strategy, CommandError> {
@@ -260,6 +283,13 @@ impl Context<'_> {
                         barcode.transform_shape_to_polygon(board, footprint, &mut poly, UNDEFINED_LAYER, 0, self.max_error, ErrorLoc::Inside);
                     }
                 }
+                Selected::Pad(pad) => {
+                    for layer in pad.padstack.for_each_unique_layer() {
+                        let mut layer_poly = ShapePolySet::new();
+                        pad.transform_shape_to_polygon(&mut layer_poly, layer, 0, self.max_error, ErrorLoc::Inside, self.max_error);
+                        poly.boolean_add(&layer_poly);
+                    }
+                }
                 Selected::Track(_) => continue,
             }
             self.flagged.insert(item.uuid());
@@ -286,7 +316,7 @@ impl Context<'_> {
                         None => transform_oval_to_polygon(&mut poly, track.start, track.end, track.width, self.max_error, ErrorLoc::Inside, 0),
                     }
                 }
-                Selected::Zone(_) | Selected::Text(_) | Selected::Barcode(_) => continue,
+                Selected::Zone(_) | Selected::Text(_) | Selected::Barcode(_) | Selected::Pad(_) => continue,
             }
             self.flagged.insert(item.uuid());
         }
@@ -326,7 +356,7 @@ fn link_of(item: &Selected, max_error: i32) -> Option<Link> {
             };
             Some(Link { id: track.uuid, seg: Seg::new(track.start, track.end), piece })
         }
-        Selected::Zone(_) | Selected::Text(_) | Selected::Barcode(_) => None,
+        Selected::Zone(_) | Selected::Text(_) | Selected::Barcode(_) | Selected::Pad(_) => None,
     }
 }
 
@@ -454,8 +484,7 @@ struct Outlines {
     flagged: BTreeSet<Kiid>,
 }
 
-fn make_polys(commit: &Commit, items: &[Selected], parents: &Parents, strategy: Strategy, gap: i32) -> Option<Outlines> {
-    let board = commit.design().pcb();
+fn make_polys(board: &Board, items: &[Selected], parents: &Parents, strategy: Strategy, gap: i32) -> Option<Outlines> {
     let mut context = Context { max_error: board.design.max_error, flagged: BTreeSet::new(), parents };
     let mut poly_set = context.closed_graphics(board, items, strategy);
     if strategy == Strategy::BoundingHull {
@@ -501,9 +530,23 @@ fn top_left_line_width(items: &[Selected]) -> Option<i32> {
     top_left.map(|(_, width)| width)
 }
 
-fn delete_converted(commit: &mut Commit, args: &Args, items: &[Selected], parents: &Parents, flagged: &BTreeSet<Kiid>) -> Result<(), CommandError> {
+fn delete_converted(commit: &mut Commit, args: &Args, items: &[Selected], parents: &Parents, flagged: &BTreeSet<Kiid>, library: Option<DocId>) -> Result<(), CommandError> {
     if !args.bool("delete_originals") {
         return Ok(());
+    }
+    if let Some(doc) = library {
+        return modify_library_footprint(commit, doc, |footprint| {
+            for item in items.iter().filter(|item| flagged.contains(&item.uuid())) {
+                let id = item.uuid();
+                if let Some(field) = footprint.fields.iter_mut().find(|field| field.text.uuid == id) {
+                    field.text.base.visible = false;
+                    continue;
+                }
+                let gone = child_and_members(footprint, id);
+                remove_children(footprint, &gone);
+            }
+            Ok(())
+        });
     }
     for item in items.iter().filter(|item| flagged.contains(&item.uuid())) {
         let id = item.uuid();
@@ -523,14 +566,20 @@ fn delete_converted(commit: &mut Commit, args: &Args, items: &[Selected], parent
     Ok(())
 }
 
+fn geometry_board(commit: &Commit, library: Option<DocId>) -> Option<Board> {
+    library.map(|doc| holder_board(commit.design().footprint(doc), None, &commit.design().footprint_editor.settings))
+}
+
 fn convert_to_polygon(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let layer = drawing_layer(commit, args)?;
-    let (items, parents) = selection(commit, args.ids("ids"));
+    let (items, parents, library) = selection(commit, args.ids("ids"));
+    let layer = drawing_layer_in(commit.design(), library, args)?;
     let strategy = parse_strategy(args)?;
     let gap = i32::try_from(args.int("gap")).map_err(|_| CommandError::argument("gap", "does not fit a coordinate".to_string()))?;
     let mut line_width =
         i32::try_from(args.int("line_width")).map_err(|_| CommandError::argument("line_width", "does not fit a coordinate".to_string()))?;
-    if make_polys(commit, &items, &parents, Strategy::BoundingHull, 0).is_none() {
+    let holder = geometry_board(commit, library);
+    let board = holder.as_ref().unwrap_or_else(|| commit.design().pcb());
+    if make_polys(board, &items, &parents, Strategy::BoundingHull, 0).is_none() {
         return Err(CommandError::Refused("select closed shapes, zones, texts or lines and tracks that form a closed chain".to_string()));
     }
     if strategy != Strategy::Centerline && line_width == 0 {
@@ -540,7 +589,7 @@ fn convert_to_polygon(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     if strategy == Strategy::BoundingHull && gap > 0 {
         gap += ki_round(f64::from(line_width) / 2.0);
     }
-    let Some(outlines) = make_polys(commit, &items, &parents, strategy, gap) else {
+    let Some(outlines) = make_polys(board, &items, &parents, strategy, gap) else {
         let reason = if strategy == Strategy::BoundingHull { "Resulting polygon would be empty" } else { "Objects must form a closed shape" };
         return Err(CommandError::Refused(reason.to_string()));
     };
@@ -554,27 +603,32 @@ fn convert_to_polygon(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
         shape.base.fill = if strategy == Strategy::Centerline { FillType::FilledShape } else { FillType::NoFill };
         shape.set_layer(layer);
         shape.base.poly = poly.cpolygons().iter().map(|polygon| polygon.iter().map(line_chain).collect()).collect();
-        match items.first().and_then(|item| parents.get(&item.uuid())) {
-            Some(&footprint) => modify_footprint(commit, footprint, |footprint| footprint.drawings.push(Drawing::Shape(shape)))?,
-            None => commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(shape))))?,
+        match (library, items.first().and_then(|item| parents.get(&item.uuid()))) {
+            (Some(doc), _) => modify_library_footprint(commit, doc, |footprint| {
+                footprint.drawings.push(Drawing::Shape(shape));
+                Ok(())
+            })?,
+            (None, Some(&footprint)) => modify_footprint(commit, footprint, |footprint| footprint.drawings.push(Drawing::Shape(shape)))?,
+            (None, None) => commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(shape))))?,
         }
     }
-    delete_converted(commit, args, &items, &parents, &outlines.flagged)
+    delete_converted(commit, args, &items, &parents, &outlines.flagged, library)
 }
 
 fn convert_to_zones(commit: &mut Commit, args: &Args, rule_area: bool) -> Result<(), CommandError> {
-    let layer = drawing_layer(commit, args)?;
-    let (items, parents) = selection(commit, args.ids("ids"));
+    let (items, parents, library) = selection(commit, args.ids("ids"));
+    let layer = drawing_layer_in(commit.design(), library, args)?;
     let strategy = match parse_strategy(args)? {
         Strategy::CopyLinewidth => Strategy::Centerline,
         other => other,
     };
     let gap = i32::try_from(args.int("gap")).map_err(|_| CommandError::argument("gap", "does not fit a coordinate".to_string()))?;
-    let Some(outlines) = make_polys(commit, &items, &parents, strategy, gap) else {
+    let holder = geometry_board(commit, library);
+    let Some(outlines) = make_polys(holder.as_ref().unwrap_or_else(|| commit.design().pcb()), &items, &parents, strategy, gap) else {
         return Err(CommandError::Refused("select closed shapes, zones, texts or lines and tracks that form a closed chain".to_string()));
     };
     for poly in &outlines.polys {
-        let board = commit.design().pcb();
+        let board = holder.as_ref().unwrap_or_else(|| commit.design().pcb());
         let mut zone = zone_template(commit.project(), board, layer, rule_area);
         zone.priority = 0;
         if !rule_area && let Some(name) = args.opt_text("net") {
@@ -586,14 +640,20 @@ fn convert_to_zones(commit: &mut Commit, args: &Args, rule_area: bool) -> Result
         zone.name = args.opt_text("name").unwrap_or_default().to_string();
         zone.outline = poly.cpolygons().iter().flat_map(|polygon| polygon.iter().map(line_chain)).collect();
         let id = zone.uuid;
-        commit.add(DocId::Board, Item::Board(BoardItem::Zone(zone)))?;
+        match library {
+            Some(doc) => modify_library_footprint(commit, doc, |footprint| {
+                footprint.zones.push(zone);
+                Ok(())
+            })?,
+            None => commit.add(DocId::Board, Item::Board(BoardItem::Zone(zone)))?,
+        }
         if let Some(Value::Object(settings)) = args.opt_json("settings") {
             let mut edit = settings.clone();
             edit.insert("selection".to_string(), json!([id.to_string()]));
             edit_zones(commit, &Args::parse(EDIT_ZONE.args, &Value::Object(edit))?, vec![id])?;
         }
     }
-    delete_converted(commit, args, &items, &parents, &outlines.flagged)
+    delete_converted(commit, args, &items, &parents, &outlines.flagged, library)
 }
 
 fn convert_to_zone(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

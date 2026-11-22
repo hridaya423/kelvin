@@ -166,7 +166,7 @@ fn selection(commit: &Commit, ids: &[Kiid]) -> Result<Vec<(Kiid, Shape)>, Comman
         }
     }
     let kept: Vec<Kiid> = shapes.iter().map(|(id, _)| *id).collect();
-    refuse_locked(commit, &kept, "combines")?;
+    refuse_locked(commit, &kept)?;
     if shapes.is_empty() {
         return Err(CommandError::argument("ids", "no graphic polygon, rectangle or circle among the ids".to_string()));
     }

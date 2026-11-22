@@ -464,8 +464,9 @@ impl Pcb {
         }
         let any = !lit.is_empty();
         let dark = std::mem::replace(&mut self.highlighted, lit);
+        let still_lit: HashSet<ItemId> = self.highlighted.iter().map(|&(item, _)| item).collect();
         self.with(scene, |b, _| {
-            for (item, _) in dark {
+            for (item, _) in dark.into_iter().filter(|(item, _)| !still_lit.contains(item)) {
                 b.set_emphasis(item, Emphasis::Normal);
             }
         });

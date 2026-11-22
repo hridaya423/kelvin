@@ -136,7 +136,7 @@ fn swap(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut ids = hierarchy(design, args.ids("ids"), Children::PromotePads)?;
     let items = top_items(design);
     ids.retain(|id| !matches!(items.get(id), Some(BoardRef::Track(BoardTrack::Track(track))) if track.mid.is_none()));
-    refuse_locked(commit, &ids, "swaps")?;
+    refuse_locked(commit, &ids)?;
     if ids.len() < 2 {
         return Err(CommandError::argument("ids", "a swap needs two items that are not straight tracks".to_string()));
     }

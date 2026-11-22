@@ -188,7 +188,7 @@ fn move_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     if !is_generator(commit, id) {
         return Err(CommandError::argument("id", format!("{id} is not a generator of the board")));
     }
-    refuse_locked(commit, &[id], "moves")?;
+    refuse_locked(commit, &[id])?;
     let movement = commit.design().offset(DocId::Board, args.int("dx"), args.int("dy"))?;
     let entry = run_edit(commit, id, PatternEdit::Move(movement))?;
     commit.output(entry);

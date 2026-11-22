@@ -159,7 +159,7 @@ fn align(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         list.sort_by(|a, b| if greatest_first { value(&b.bbox).cmp(&value(&a.bbox)) } else { value(&a.bbox).cmp(&value(&b.bbox)) });
     }
     if items.is_empty() {
-        return Err(CommandError::Refused("every item is locked, and KiCad aligns nothing".to_string()));
+        return Err(CommandError::Refused("Every selected item is locked. Unlock an item to align it.".to_string()));
     }
     let under_cursor = |list: &[Entry]| cursor.and_then(|at| list.iter().position(|entry| entry.bbox.contains(at)));
     let target = match locked.is_empty() {
@@ -218,7 +218,7 @@ pub(super) fn hierarchy(design: &Design, ids: &[Kiid], children: Children) -> Re
     Ok(selection)
 }
 
-pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid], action: &str) -> Result<(), CommandError> {
+pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid]) -> Result<(), CommandError> {
     for &id in ids {
         let members = match parent_footprint(commit.design(), id) {
             Some(_) => vec![id],
@@ -226,7 +226,7 @@ pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid], action: &str) -> Resu
         };
         for member in members {
             if is_locked(commit.design(), member)? {
-                return Err(CommandError::Refused(format!("{id} is locked or holds a locked item, and KiCad {action} nothing")));
+                return Err(CommandError::Refused(format!("{id} is locked or holds a locked item, so nothing changes. Unlock it first.")));
             }
         }
     }
@@ -235,7 +235,7 @@ pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid], action: &str) -> Resu
 
 fn distribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids = hierarchy(commit.design(), args.ids("ids"), Children::Refuse)?;
-    refuse_locked(commit, &ids, "distributes")?;
+    refuse_locked(commit, &ids)?;
     if ids.len() < 3 {
         return Err(CommandError::argument("ids", "distributing needs three items".to_string()));
     }

@@ -302,13 +302,19 @@ impl Painter<'_> {
     }
 
     pub fn stroke_text(&mut self, text: &str, pos: V2, attrs: &TextAttributes) {
+        self.stroke_text_fudged(text, pos, attrs, !self.st.display.plotting);
+    }
+
+    pub fn stroke_text_fudged(&mut self, text: &str, pos: V2, attrs: &TextAttributes, fudged: bool) {
         let font = get_font(&attrs.font_name, attrs.bold, attrs.italic, &[]);
         let mut pos = pos;
-        let fudge = rot(V2::new(ki_round(0.16 * f64::from(attrs.stroke_width)), 0), EdaAngle(attrs.angle.degrees));
-        match (attrs.halign, attrs.mirrored) {
-            (FHAlign::Left, false) | (FHAlign::Right, true) => pos = pos - fudge,
-            (FHAlign::Right, false) | (FHAlign::Left, true) => pos = pos + fudge,
-            _ => {}
+        if fudged {
+            let fudge = rot(V2::new(ki_round(0.16 * f64::from(attrs.stroke_width)), 0), EdaAngle(attrs.angle.degrees));
+            match (attrs.halign, attrs.mirrored) {
+                (FHAlign::Left, false) | (FHAlign::Right, true) => pos = pos - fudge,
+                (FHAlign::Right, false) | (FHAlign::Left, true) => pos = pos + fudge,
+                _ => {}
+            }
         }
         let glyphs = font.draw(text, pos, V2::ZERO, attrs, &Metrics::DEFAULT);
         self.draw_glyphs(&glyphs, f64::from(attrs.stroke_width));
@@ -633,7 +639,7 @@ impl Painter<'_> {
         if self.st.flipped && !is_side_specific(self.st.board, tb.layer) {
             attrs.mirrored = !attrs.mirrored;
             let pos = textbox_draw_pos(tb, true);
-            self.stroke_text(&shown, pos, &attrs);
+            self.stroke_text_fudged(&shown, pos, &attrs, true);
             return;
         }
         if let Some(polys) = self.cached_glyphs(t, &shown) {
@@ -644,7 +650,7 @@ impl Painter<'_> {
             return;
         }
         let pos = textbox_draw_pos(tb, false);
-        self.stroke_text(&shown, pos, &attrs);
+        self.stroke_text_fudged(&shown, pos, &attrs, true);
     }
 
     fn textbox_shown_text(&self, tb: &TextBox, fp: Option<&Footprint>) -> String {

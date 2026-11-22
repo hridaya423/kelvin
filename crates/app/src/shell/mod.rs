@@ -2661,7 +2661,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("schematic-selection-filter", sch_selection_filter_scene),
     ("board-bounding-boxes", |s| {
         s.set_view(View::Board);
-        s.canvases[BOARD].set_viewport([2000.0, 1250.0]);
+        s.ui.advanced.draw_bounding_boxes = true;
+        s.run(Action::ToggleBoundingBoxes);
+    }),
+    ("sheet-bounding-boxes", |s| {
+        s.set_view(View::Schematic);
         s.ui.advanced.draw_bounding_boxes = true;
         s.run(Action::ToggleBoundingBoxes);
     }),

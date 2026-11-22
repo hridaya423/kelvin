@@ -748,10 +748,15 @@ def reloaded_items(getter):
         return []
 
 
+def board_parent(value):
+    return "BOARD" if value == board.m_Uuid.AsString() else value
+
+
 def duplicate_state(item):
-    copy = item.Duplicate(False)
-    state = [type(copy).__name__, copy.m_Uuid.AsString() != item.m_Uuid.AsString(), copy.GetLayer(), normalize(copy.GetPosition())]
+    copy = item.Duplicate(False) if item.GetClass() == "FOOTPRINT" else item.Duplicate()
+    state = [copy.GetClass(), copy.m_Uuid.AsString() != item.m_Uuid.AsString(), copy.GetLayer(), normalize(copy.GetPosition())]
     if hasattr(item, "Pads"):
+        copy = pcbnew.Cast_to_FOOTPRINT(copy)
         pads, copy_pads = list(item.Pads()), list(copy.Pads())
         state += [len(copy_pads), all(pad.m_Uuid.AsString() != other.m_Uuid.AsString() for pad, other in zip(copy_pads, pads)), copy.GetReference()]
     return state
@@ -759,19 +764,19 @@ def duplicate_state(item):
 
 def clone_state(item):
     copy = item.Clone()
-    return [type(copy).__name__, copy.m_Uuid.AsString() == item.m_Uuid.AsString(), normalize(copy.GetPosition())]
+    return [copy.GetClass(), copy.m_Uuid.AsString() == item.m_Uuid.AsString(), normalize(copy.GetPosition())]
 
 
-for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("footprint", list(board.GetFootprints()))):
+for label, pool in (("track", list(board.GetTracks())), ("shape", [entry for entry in board.GetDrawings() if entry.GetClass() == "PCB_SHAPE"]), ("footprint", list(board.GetFootprints()))):
     picked = pick(pool)
     if picked is not None:
         call(f"edit.{label}.Duplicate", lambda: duplicate_state(picked))
         call(f"edit.{label}.Clone", lambda: clone_state(picked))
 
 for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("pad", list(board.GetPads())), ("footprint", list(board.GetFootprints()))):
-    for item in sample(pool, uuid_of):
+    for item in sample([entry for entry in pool if label != "shape" or entry.GetClass() == "PCB_SHAPE"], uuid_of):
         for method in ("GetMaxError", "BoardLayerCount", "BoardCopperLayerCount", "BoardLayerSet", "GetFPRelativePosition", "GetParentAsString"):
-            call(f"{label}[{uuid_of(item)}].{method}", lambda: getattr(item, method)())
+            call(f"{label}[{uuid_of(item)}].{method}", lambda: board_parent(getattr(item, method)()) if method == "GetParentAsString" else getattr(item, method)())
 
 ZONE_FILL_SOURCE = os.path.join(os.path.dirname(BOARD_PATH), "zone_fill.kicad_pcb")
 ZONE_FILL_PATH = os.path.join(os.path.dirname(BOARD_PATH), "zone_filled.kicad_pcb")

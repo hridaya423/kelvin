@@ -1,0 +1,707 @@
+// Port of KiCad 10.0.8 eeschema/tools/sch_selection_tool.cpp (SCH_SELECTION_TOOL::Init), sch_move_tool.cpp, sch_align_tool.cpp, sch_edit_tool.cpp (SCH_EDIT_TOOL::Init), sch_line_wire_bus_tool.cpp, sch_inspection_tool.cpp, sch_point_editor.cpp and include/tool/edit_table_tool_base.h (EDIT_TABLE_TOOL_BASE::addMenus): the entries that each tool adds to the context menu of the selection tool of the schematic editor.
+
+use std::collections::HashSet;
+
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::items::LineLayer;
+use kelvin_engine::sch::label::LabelKind;
+use kelvin_engine::sch::lib_symbol::PowerKind;
+use kelvin_engine::sch::screen::SchItem;
+use kelvin_engine::sch::shape::ShapeKind;
+
+use super::{Condition, Entry, Kind, always, below_root_sheet, more_than_one, not_empty, tool_active};
+use crate::shell::{State, View};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum St {
+    Symbol,
+    SheetPin,
+    Wire,
+    Bus,
+    GraphicLine,
+    Junction,
+    BusEntry,
+    Label,
+    GlobalLabel,
+    HierLabel,
+    Directive,
+    Text,
+    TextBox,
+    Table,
+    TableCell,
+    Sheet,
+    Group,
+    Shape,
+    Bitmap,
+    NoConnect,
+    RuleArea,
+}
+
+#[derive(Clone, Copy)]
+struct Part {
+    ty: St,
+    power: bool,
+    multi_unit: bool,
+    multi_body: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Pat {
+    Ty(St),
+    AnyLine,
+    PowerSymbol,
+    AnyLabel,
+}
+
+impl Pat {
+    fn matches(self, part: &Part) -> bool {
+        match self {
+            Pat::Ty(ty) => part.ty == ty,
+            Pat::AnyLine => matches!(part.ty, St::Wire | St::Bus | St::GraphicLine),
+            Pat::PowerSymbol => part.ty == St::Symbol && part.power,
+            Pat::AnyLabel => matches!(part.ty, St::Label | St::GlobalLabel | St::HierLabel | St::Directive),
+        }
+    }
+}
+
+use Pat::{AnyLabel, AnyLine, PowerSymbol, Ty};
+
+const WIRE_OR_BUS: [Pat; 2] = [Ty(St::Wire), Ty(St::Bus)];
+const CONNECTED: [Pat; 10] = [
+    PowerSymbol,
+    Ty(St::Wire),
+    Ty(St::Bus),
+    Ty(St::BusEntry),
+    Ty(St::Label),
+    Ty(St::HierLabel),
+    Ty(St::GlobalLabel),
+    Ty(St::SheetPin),
+    Ty(St::Directive),
+    Ty(St::Junction),
+];
+const EXPANDABLE: [Pat; 12] = [
+    Ty(St::NoConnect),
+    Ty(St::Symbol),
+    Ty(St::Wire),
+    Ty(St::Bus),
+    Ty(St::BusEntry),
+    Ty(St::Label),
+    Ty(St::HierLabel),
+    Ty(St::GlobalLabel),
+    Ty(St::SheetPin),
+    Ty(St::Directive),
+    Ty(St::Junction),
+    Ty(St::GraphicLine),
+];
+const ATTRIBUTE_TYPES: [Pat; 3] = [Ty(St::Symbol), Ty(St::Sheet), Ty(St::RuleArea)];
+const SWAPPABLE: [Pat; 11] = [
+    Ty(St::Shape),
+    Ty(St::RuleArea),
+    Ty(St::Text),
+    Ty(St::TextBox),
+    AnyLabel,
+    Ty(St::SheetPin),
+    Ty(St::Symbol),
+    Ty(St::Sheet),
+    Ty(St::Bitmap),
+    Ty(St::Junction),
+    Ty(St::NoConnect),
+];
+const ALL_TEXT: [Pat; 6] = [Ty(St::Label), Ty(St::Directive), Ty(St::GlobalLabel), Ty(St::HierLabel), Ty(St::Text), Ty(St::TextBox)];
+const CAN_COPY_TEXT: [Pat; 6] = [Ty(St::Text), Ty(St::TextBox), AnyLabel, Ty(St::SheetPin), Ty(St::Table), Ty(St::TableCell)];
+
+fn parts(s: &State) -> Vec<Part> {
+    if s.ui.view != View::Schematic {
+        return Vec::new();
+    }
+    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())) else { return Vec::new() };
+    let screen = sheets.screen(schematic);
+    let wanted: HashSet<Kiid> = s.shown_selection().into_iter().collect();
+    let mut found = Vec::new();
+    let plain = |ty| Part { ty, power: false, multi_unit: false, multi_body: false };
+    for item in &screen.items {
+        match item {
+            SchItem::Sheet(sheet) => {
+                if wanted.contains(&sheet.uuid) {
+                    found.push(plain(St::Sheet));
+                }
+                found.extend(sheet.pins.iter().filter(|pin| wanted.contains(&pin.uuid)).map(|_| plain(St::SheetPin)));
+            }
+            SchItem::Table(table) => {
+                if wanted.contains(&item.uuid()) {
+                    found.push(plain(St::Table));
+                }
+                found.extend(table.cells.iter().filter(|cell| wanted.contains(&cell.uuid)).map(|_| plain(St::TableCell)));
+            }
+            _ if !wanted.contains(&item.uuid()) => {}
+            SchItem::Symbol(symbol) => {
+                let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
+                found.push(Part {
+                    ty: St::Symbol,
+                    power: lib.is_some_and(|lib| lib.power != PowerKind::Normal),
+                    multi_unit: lib.is_some_and(|lib| lib.unit_count >= 2),
+                    multi_body: lib.is_some_and(|lib| lib.is_multi_body_style()),
+                });
+            }
+            SchItem::Line(line) => found.push(plain(match line.layer {
+                LineLayer::Wire => St::Wire,
+                LineLayer::Bus => St::Bus,
+                LineLayer::Notes => St::GraphicLine,
+            })),
+            SchItem::Label(label) => found.push(plain(match label.kind {
+                LabelKind::Local => St::Label,
+                LabelKind::Global => St::GlobalLabel,
+                LabelKind::Hierarchical => St::HierLabel,
+                LabelKind::Directive => St::Directive,
+            })),
+            SchItem::Junction(_) => found.push(plain(St::Junction)),
+            SchItem::BusEntry(_) => found.push(plain(St::BusEntry)),
+            SchItem::Text(_) => found.push(plain(St::Text)),
+            SchItem::TextBox(_) => found.push(plain(St::TextBox)),
+            SchItem::Group(_) => found.push(plain(St::Group)),
+            SchItem::Shape(_) => found.push(plain(St::Shape)),
+            SchItem::Bitmap(_) => found.push(plain(St::Bitmap)),
+            SchItem::NoConnect(_) => found.push(plain(St::NoConnect)),
+            SchItem::RuleArea(_) => found.push(plain(St::RuleArea)),
+        }
+    }
+    found
+}
+
+fn only(s: &State, types: &[Pat]) -> bool {
+    let found = parts(s);
+    !found.is_empty() && found.len() == s.shown_selection().len() && found.iter().all(|part| types.iter().any(|pat| pat.matches(part)))
+}
+
+fn has(s: &State, types: &[Pat]) -> bool {
+    parts(s).iter().any(|part| types.iter().any(|pat| pat.matches(part)))
+}
+
+fn count(s: &State, n: usize) -> bool {
+    s.shown_selection().len() == n
+}
+
+fn idle(s: &State) -> bool {
+    !tool_active(s)
+}
+
+fn never(_: &State) -> bool {
+    false
+}
+
+fn empty_selection(s: &State) -> bool {
+    s.shown_selection().is_empty()
+}
+
+fn idle_selection(s: &State) -> bool {
+    not_empty(s) && idle(s)
+}
+
+fn group_enter(s: &State) -> bool {
+    s.selected_group().is_some()
+}
+
+fn in_group(s: &State) -> bool {
+    s.entered_group().is_some()
+}
+
+fn have_highlight_idle(s: &State) -> bool {
+    s.sheets.as_ref().is_some_and(|sheets| !sheets.highlighted.is_empty()) && idle(s)
+}
+
+fn expandable_idle(s: &State) -> bool {
+    not_empty(s) && has(s, &EXPANDABLE) && idle(s)
+}
+
+fn table_cell_selection(s: &State) -> bool {
+    only(s, &[Ty(St::TableCell)])
+}
+
+fn table_cell_idle(s: &State) -> bool {
+    table_cell_selection(s) && idle(s)
+}
+
+fn editing_schematic(s: &State) -> bool {
+    s.ui.view == View::Schematic
+}
+
+fn draw_wire(s: &State) -> bool {
+    editing_schematic(s) && empty_selection(s)
+}
+
+fn sheet_selection(s: &State) -> bool {
+    count(s, 1) && only(s, &[Ty(St::Sheet)])
+}
+
+fn sheet_idle(s: &State) -> bool {
+    sheet_selection(s) && idle(s)
+}
+
+fn cross_probing_idle(s: &State) -> bool {
+    not_empty(s) && has(s, &[Ty(St::Symbol), Ty(St::Sheet)]) && editing_schematic(s) && idle(s)
+}
+
+fn wire_or_bus_idle(s: &State) -> bool {
+    count(s, 1) && only(s, &WIRE_OR_BUS) && idle(s)
+}
+
+fn lines_idle(s: &State) -> bool {
+    not_empty(s) && only(s, &[AnyLine]) && idle(s)
+}
+
+fn connected_idle(s: &State) -> bool {
+    not_empty(s) && only(s, &CONNECTED) && idle(s)
+}
+
+fn edit_page_number(s: &State) -> bool {
+    editing_schematic(s) && count(s, 1) && only(s, &[Ty(St::Sheet)])
+}
+
+fn bus_selection_idle(s: &State) -> bool {
+    not_empty(s) && only(s, &[Ty(St::Bus)]) && idle(s)
+}
+
+fn move_condition(s: &State) -> bool {
+    not_empty(s)
+}
+
+fn can_align(s: &State) -> bool {
+    more_than_one(s)
+}
+
+fn orient(s: &State) -> bool {
+    not_empty(s)
+}
+
+fn attribute_types(s: &State) -> bool {
+    has(s, &ATTRIBUTE_TYPES)
+}
+
+fn with_position_files(s: &State) -> bool {
+    has(s, &[Ty(St::Symbol)])
+}
+
+fn swap_selection(s: &State) -> bool {
+    only(s, &SWAPPABLE) && more_than_one(s)
+}
+
+fn properties(s: &State) -> bool {
+    let found = parts(s);
+    let Some(first) = found.first() else { return false };
+    match first.ty {
+        St::Symbol | St::Sheet | St::SheetPin | St::Text | St::TextBox | St::Table | St::TableCell | St::Label | St::GlobalLabel | St::HierLabel | St::Directive | St::RuleArea | St::Shape | St::Bitmap | St::Group => count(s, 1),
+        St::Wire | St::Bus | St::GraphicLine | St::BusEntry | St::Junction => found.iter().all(|part| part.ty == St::GraphicLine) || found.iter().all(|part| part.ty == St::Junction) || found.iter().all(|part| matches!(part.ty, St::Wire | St::Bus | St::BusEntry | St::Junction)),
+        St::NoConnect => false,
+    }
+}
+
+fn single_symbol(s: &State) -> bool {
+    count(s, 1) && parts(s).first().is_some_and(|part| part.ty == St::Symbol && !part.power)
+}
+
+fn single_symbol_or_power(s: &State) -> bool {
+    count(s, 1) && has(s, &[Ty(St::Symbol)])
+}
+
+fn single_symbol_idle(s: &State) -> bool {
+    single_symbol_or_power(s) && idle(s)
+}
+
+fn multiple_symbols(s: &State) -> bool {
+    more_than_one(s) && only(s, &[Ty(St::Symbol)])
+}
+
+fn single_multi_unit(s: &State) -> bool {
+    count(s, 1) && parts(s).first().is_some_and(|part| part.multi_unit)
+}
+
+fn single_multi_body(s: &State) -> bool {
+    count(s, 1) && parts(s).first().is_some_and(|part| part.multi_body)
+}
+
+fn autoplace(s: &State) -> bool {
+    has(s, &[Ty(St::Symbol), Ty(St::Sheet), AnyLabel])
+}
+
+fn text_change_one(types: &'static [Pat]) -> impl Fn(&State) -> bool {
+    move |s| (count(s, 1) && only(s, types)) || (more_than_one(s) && only(s, &ALL_TEXT))
+}
+
+fn to_change(s: &State) -> bool {
+    only(s, &ALL_TEXT)
+}
+
+fn to_label(s: &State) -> bool {
+    text_change_one(&[Ty(St::Directive), Ty(St::GlobalLabel), Ty(St::HierLabel), Ty(St::Text), Ty(St::TextBox)])(s)
+}
+
+fn to_class_label(s: &State) -> bool {
+    text_change_one(&[Ty(St::Label), Ty(St::HierLabel), Ty(St::GlobalLabel), Ty(St::Text), Ty(St::TextBox)])(s)
+}
+
+fn to_hier_label(s: &State) -> bool {
+    text_change_one(&[Ty(St::Label), Ty(St::Directive), Ty(St::GlobalLabel), Ty(St::Text), Ty(St::TextBox)])(s)
+}
+
+fn to_global_label(s: &State) -> bool {
+    text_change_one(&[Ty(St::Label), Ty(St::Directive), Ty(St::HierLabel), Ty(St::Text), Ty(St::TextBox)])(s)
+}
+
+fn to_text(s: &State) -> bool {
+    text_change_one(&[Ty(St::Label), Ty(St::Directive), Ty(St::GlobalLabel), Ty(St::HierLabel), Ty(St::TextBox)])(s)
+}
+
+fn to_text_box(s: &State) -> bool {
+    text_change_one(&[Ty(St::Label), Ty(St::Directive), Ty(St::GlobalLabel), Ty(St::HierLabel), Ty(St::Text)])(s)
+}
+
+fn can_copy_text(s: &State) -> bool {
+    only(s, &CAN_COPY_TEXT) && idle(s) && not_empty(s)
+}
+
+fn paste_idle(s: &State) -> bool {
+    idle(s)
+}
+
+fn push(entries: &mut Vec<Entry>, kind: Kind, condition: Condition, order: i32) {
+    entries.push(Entry { kind, condition, order });
+}
+
+pub(super) fn selection_tool_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, Action("common.Interactive.groupEnter"), group_enter, 1);
+    push(&mut e, Action("common.Interactive.groupLeave"), in_group, 1);
+    push(&mut e, Action("eeschema.InteractiveDrawing.placeLinkedDesignBlock"), group_enter, 1);
+    push(&mut e, Action("eeschema.InteractiveDrawing.saveToLinkedDesignBlock"), group_enter, 1);
+    push(&mut e, Action("eeschema.EditorControl.clearHighlight"), have_highlight_idle, 1);
+    push(&mut e, Separator, have_highlight_idle, 1);
+    push(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), expandable_idle, 2);
+    push(&mut e, Action("common.InteractiveSelection.SelectColumns"), table_cell_idle, 2);
+    push(&mut e, Action("common.InteractiveSelection.Rows"), table_cell_idle, 2);
+    push(&mut e, Action("common.InteractiveSelection.SelectTable"), table_cell_idle, 2);
+    push(&mut e, Separator, always, 100);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.drawWires"), draw_wire, 100);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.drawBuses"), draw_wire, 100);
+    push(&mut e, Separator, always, 100);
+    push(&mut e, Action("common.Interactive.finish"), never, 100);
+    push(&mut e, Action("eeschema.NavigateTool.enterSheet"), sheet_idle, 150);
+    push(&mut e, Action("eeschema.EditorControl.selectOnPCB"), cross_probing_idle, 150);
+    push(&mut e, Action("eeschema.NavigateTool.leaveSheet"), below_root_sheet, 150);
+    push(&mut e, Separator, always, 200);
+    for (name, condition) in [
+        ("eeschema.InteractiveDrawing.placeJunction", wire_or_bus_idle as Condition),
+        ("eeschema.InteractiveDrawing.placeLabel", wire_or_bus_idle),
+        ("eeschema.InteractiveDrawing.placeClassLabel", wire_or_bus_idle),
+        ("eeschema.InteractiveDrawing.placeGlobalLabel", wire_or_bus_idle),
+        ("eeschema.InteractiveDrawing.placeHierarchicalLabel", wire_or_bus_idle),
+        ("eeschema.InteractiveEdit.breakWire", lines_idle),
+        ("eeschema.InteractiveEdit.slice", lines_idle),
+        ("eeschema.InteractiveDrawing.placeSheetPin", sheet_idle),
+        ("eeschema.InteractiveDrawing.autoplaceAllSheetPins", sheet_idle),
+        ("eeschema.InteractiveDrawing.syncSheetPins", sheet_idle),
+        ("eeschema.InteractiveEdit.swapPinLabels", never),
+        ("eeschema.InteractiveEdit.swapUnitLabels", never),
+        ("eeschema.InteractiveEdit.swapPins", never),
+        ("eeschema.InteractiveEdit.assignNetclass", connected_idle),
+        ("eeschema.InteractiveEdit.findNetInInspector", connected_idle),
+        ("eeschema.EditorControl.editPageNumber", edit_page_number),
+    ] {
+        push(&mut e, Action(name), condition, 250);
+    }
+    push(&mut e, Separator, always, 400);
+    push(&mut e, Action("eeschema.InteractiveEdit.symbolProperties"), never, 400);
+    push(&mut e, Action("eeschema.InteractiveEdit.pinTable"), never, 400);
+    push(&mut e, Separator, always, 1000);
+    push(&mut e, Separator, always, 1000);
+    push(&mut e, Menu("Zoom", Vec::new), always, 1000);
+    push(&mut e, Grid, always, 1000);
+    e
+}
+
+pub(super) fn bus_unfold_entries() -> Vec<Entry> {
+    vec![Entry { kind: Kind::Menu("Unfold from Bus", Vec::new), condition: bus_selection_idle, order: 100 }]
+}
+
+pub(super) fn move_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    for name in ["eeschema.InteractiveMove.move", "eeschema.InteractiveMove.drag", "eeschema.AlignToGrid"] {
+        push(&mut e, Action(name), move_condition, 150);
+    }
+    e
+}
+
+fn align_menu_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    for name in ["eeschema.Align.alignLeft", "eeschema.Align.alignCenterX", "eeschema.Align.alignRight"] {
+        push(&mut e, Action(name), can_align, -1);
+    }
+    push(&mut e, Separator, can_align, -1);
+    for name in ["eeschema.Align.alignTop", "eeschema.Align.alignCenterY", "eeschema.Align.alignBottom"] {
+        push(&mut e, Action(name), can_align, -1);
+    }
+    e
+}
+
+pub(super) fn align_entries() -> Vec<Entry> {
+    vec![Entry { kind: Kind::Menu("Align", align_menu_entries), condition: more_than_one, order: 100 }]
+}
+
+fn transform_entries() -> Vec<Entry> {
+    let mut e = Vec::new();
+    for name in ["eeschema.InteractiveEdit.rotateCCW", "eeschema.InteractiveEdit.rotateCW", "eeschema.InteractiveEdit.mirrorV", "eeschema.InteractiveEdit.mirrorH"] {
+        push(&mut e, Kind::Action(name), orient, -1);
+    }
+    e
+}
+
+fn attribute_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, Action("eeschema.EditorControl.setExcludeFromSimulation"), always, -1);
+    push(&mut e, Action("eeschema.EditorControl.setExcludeFromBOM"), always, -1);
+    push(&mut e, Action("eeschema.EditorControl.setExcludeFromBoard"), always, -1);
+    push(&mut e, Action("eeschema.EditorControl.setExcludeFromPosFiles"), with_position_files, -1);
+    push(&mut e, Action("eeschema.EditorControl.setDNP"), always, -1);
+    e
+}
+
+fn main_field_entries() -> Vec<Entry> {
+    let mut e = Vec::new();
+    for name in ["eeschema.InteractiveEdit.editReference", "eeschema.InteractiveEdit.editValue", "eeschema.InteractiveEdit.editFootprint"] {
+        push(&mut e, Kind::Action(name), single_symbol, 200);
+    }
+    e
+}
+
+fn change_to_entries() -> Vec<Entry> {
+    let mut e = Vec::new();
+    for (name, condition) in [
+        ("eeschema.InteractiveEdit.toLabel", to_label as Condition),
+        ("eeschema.InteractiveEdit.toCLabel", to_class_label),
+        ("eeschema.InteractiveEdit.toHLabel", to_hier_label),
+        ("eeschema.InteractiveEdit.toGLabel", to_global_label),
+        ("eeschema.InteractiveEdit.toText", to_text),
+        ("eeschema.InteractiveEdit.toTextBox", to_text_box),
+    ] {
+        push(&mut e, Kind::Action(name), condition, -1);
+    }
+    e
+}
+
+pub(super) fn edit_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, Menu("Symbol Unit", Vec::new), single_multi_unit, 1);
+    push(&mut e, Menu("Body Style", Vec::new), single_multi_body, 1);
+    push(&mut e, Menu("Pin Function", Vec::new), never, 1);
+    push(&mut e, Menu("Pin Helpers", Vec::new), never, 1);
+    push(&mut e, Menu("Transform Selection", transform_entries), orient, 200);
+    push(&mut e, Menu("Attributes", attribute_entries), attribute_types, 200);
+    push(&mut e, Action("eeschema.InteractiveEdit.swap"), swap_selection, 200);
+    push(&mut e, Action("eeschema.InteractiveEdit.properties"), properties, 200);
+    push(&mut e, Menu("Edit Main Fields", main_field_entries), single_symbol, 200);
+    push(&mut e, Action("eeschema.InteractiveEdit.autoplaceFields"), autoplace, 200);
+    push(&mut e, Action("eeschema.EditorControl.editWithSymbolEditor"), single_symbol_idle, 200);
+    push(&mut e, Action("eeschema.InteractiveEdit.changeSymbol"), single_symbol_or_power, 200);
+    push(&mut e, Action("eeschema.InteractiveEdit.updateSymbol"), single_symbol_or_power, 200);
+    push(&mut e, Action("eeschema.InteractiveEdit.changeSymbols"), multiple_symbols, 200);
+    push(&mut e, Action("eeschema.InteractiveEdit.updateSymbols"), multiple_symbols, 200);
+    push(&mut e, Menu("Change To", change_to_entries), to_change, 200);
+    push(&mut e, Action("eeschema.InteractiveEdit.cleanupSheetPins"), never, 250);
+    push(&mut e, Separator, always, 300);
+    push(&mut e, Action("common.Interactive.cut"), idle_selection, 300);
+    push(&mut e, Action("common.Interactive.copy"), idle_selection, 300);
+    push(&mut e, Action("common.Interactive.copyAsText"), can_copy_text, 300);
+    push(&mut e, Action("common.Interactive.paste"), paste_idle, 300);
+    push(&mut e, Action("common.Interactive.pasteSpecial"), paste_idle, 300);
+    push(&mut e, Action("common.Interactive.delete"), not_empty, 300);
+    push(&mut e, Action("common.Interactive.duplicate"), always, 300);
+    push(&mut e, Separator, always, 400);
+    push(&mut e, Action("common.Interactive.selectAll"), always, 400);
+    push(&mut e, Action("common.Interactive.unselectAll"), always, 400);
+    e
+}
+
+pub(super) fn inspection_entries() -> Vec<Entry> {
+    vec![
+        Entry { kind: Kind::Action("common.Checker.excludeMarker"), condition: never, order: 100 },
+        Entry { kind: Kind::Action("common.Control.showDatasheet"), condition: single_symbol_idle_not_power, order: 220 },
+    ]
+}
+
+fn single_symbol_idle_not_power(s: &State) -> bool {
+    single_symbol(s) && idle(s)
+}
+
+pub(super) fn point_editor_entries() -> Vec<Entry> {
+    vec![
+        Entry { kind: Kind::Action("eeschema.PointEditor.addCorner"), condition: add_corner, order: -1 },
+        Entry { kind: Kind::Action("eeschema.PointEditor.removeCorner"), condition: never, order: -1 },
+        Entry { kind: Kind::Action("common.Interactive.cycleArcEditMode"), condition: arc_is_edited, order: -1 },
+    ]
+}
+
+fn add_corner(s: &State) -> bool {
+    count(s, 1) && s.shown_selection().first().is_some_and(|id| shape_of(s, *id).is_some_and(|kind| matches!(kind, ShapeKind::Poly)))
+}
+
+fn arc_is_edited(s: &State) -> bool {
+    count(s, 1) && s.shown_selection().first().is_some_and(|id| shape_of(s, *id).is_some_and(|kind| matches!(kind, ShapeKind::Arc)))
+}
+
+fn shape_of(s: &State, id: Kiid) -> Option<ShapeKind> {
+    let schematic = s.engine.as_ref()?.design().schematic.as_ref()?;
+    let screen = s.sheets.as_ref()?.screen(schematic);
+    screen.items.iter().find_map(|item| match item {
+        SchItem::Shape(shape) if shape.uuid == id => Some(shape.kind),
+        _ => None,
+    })
+}
+
+pub(super) fn table_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, Separator, always, 100);
+    for name in ["common.TableEditor.addRowAbove", "common.TableEditor.addRowBelow", "common.TableEditor.addColBefore", "common.TableEditor.addColAfter"] {
+        push(&mut e, Action(name), table_cell_idle, 100);
+    }
+    push(&mut e, Separator, always, 100);
+    for name in ["common.TableEditor.deleteRows", "common.TableEditor.deleteColumns"] {
+        push(&mut e, Action(name), table_cell_idle, 100);
+    }
+    push(&mut e, Separator, always, 100);
+    push(&mut e, Action("common.TableEditor.mergeCells"), table_cell_idle, 100);
+    push(&mut e, Action("common.TableEditor.unmergeCell"), table_cell_idle, 100);
+    push(&mut e, Separator, always, 100);
+    push(&mut e, Action("pcbnew.TableEditor.editTable"), table_cell_idle, 100);
+    push(&mut e, Separator, always, 100);
+    push(&mut e, Action("common.TableEditor.exportTableCSV"), table_cell_idle, 100);
+    push(&mut e, Separator, always, 100);
+    e
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use kelvin_engine::sch::screen::Screen;
+
+    use super::super::{declared, schematic_menu};
+    use super::*;
+
+    fn symbol(screen: &Screen, power: bool, units: bool) -> Option<Kiid> {
+        screen.items.iter().find_map(|item| {
+            let SchItem::Symbol(symbol) = item else { return None };
+            let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name())?;
+            ((lib.power != PowerKind::Normal) == power && (lib.unit_count >= 2) == units).then_some(symbol.uuid)
+        })
+    }
+
+    fn line(screen: &Screen, layer: LineLayer) -> Option<Kiid> {
+        screen.items.iter().find_map(|item| matches!(item, SchItem::Line(line) if line.layer == layer).then(|| item.uuid()))
+    }
+
+    fn label(screen: &Screen, kind: LabelKind) -> Option<Kiid> {
+        screen.items.iter().find_map(|item| matches!(item, SchItem::Label(label) if label.kind == kind).then(|| item.uuid()))
+    }
+
+    fn junction(screen: &Screen) -> Option<Kiid> {
+        screen.items.iter().find_map(|item| matches!(item, SchItem::Junction(_)).then(|| item.uuid()))
+    }
+
+    fn sheet(screen: &Screen) -> Option<Kiid> {
+        screen.items.iter().find_map(|item| matches!(item, SchItem::Sheet(sheet) if !sheet.pins.is_empty()).then(|| item.uuid()))
+    }
+
+    fn sheet_pin(screen: &Screen) -> Option<Kiid> {
+        screen.items.iter().find_map(|item| match item {
+            SchItem::Sheet(sheet) => sheet.pins.first().map(|pin| pin.uuid),
+            _ => None,
+        })
+    }
+
+    fn pick(s: &mut State, picker: &dyn Fn(&Screen) -> Option<Kiid>) -> Option<Kiid> {
+        let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
+        for index in 0..count {
+            s.go_to_sheet(index);
+            let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+            if let Some(id) = picker(s.sheets.as_ref().unwrap().screen(schematic)) {
+                return Some(id);
+            }
+        }
+        None
+    }
+
+    const PROJECTS: [&str; 3] = [
+        "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro",
+        "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro",
+        "D:/kelvin/ref/kicad/demos/interf_u/interf_u.kicad_pro",
+    ];
+
+    const TRANSFORM: &str = "Transform Selection[rotateCCW rotateCW mirrorV mirrorH]";
+    const ATTRIBUTES: &str = "Attributes[setExcludeFromSimulation setExcludeFromBOM setExcludeFromBoard setExcludeFromPosFiles setDNP]";
+    const LINE_PLACING: &str = "placeJunction placeLabel placeClassLabel placeGlobalLabel placeHierarchicalLabel breakWire slice assignNetclass findNetInInspector";
+
+    fn whole(middle: &str, copy_as_text: bool) -> String {
+        let text = if copy_as_text { " copyAsText" } else { "" };
+        format!("{middle} - cut copy{text} paste pasteSpecial delete duplicate - selectAll unselectAll - Grid")
+    }
+
+    #[test]
+    fn the_context_menu_of_the_schematic_shows_for_each_kind_of_item_the_entries_of_kicad_in_its_order() {
+        let cases: Vec<(&str, Box<dyn Fn(&Screen) -> Option<Kiid>>, String)> = vec![
+            ("wire", Box::new(|screen| line(screen, LineLayer::Wire)), whole(&format!("SelectConnection - move drag AlignToGrid - {TRANSFORM} properties {LINE_PLACING}"), false)),
+            ("junction", Box::new(junction), whole(&format!("SelectConnection - move drag AlignToGrid - {TRANSFORM} properties assignNetclass findNetInInspector"), false)),
+            ("bus", Box::new(|screen| line(screen, LineLayer::Bus)), whole(&format!("SelectConnection - move drag AlignToGrid - {TRANSFORM} properties {LINE_PLACING}"), false)),
+            (
+                "symbol",
+                Box::new(|screen| symbol(screen, false, false)),
+                whole(&format!("SelectConnection - selectOnPCB move drag AlignToGrid - {TRANSFORM} {ATTRIBUTES} properties Edit Main Fields[editReference editValue editFootprint] autoplaceFields editWithSymbolEditor changeSymbol updateSymbol showDatasheet"), false),
+            ),
+            (
+                "power symbol",
+                Box::new(|screen| symbol(screen, true, false)),
+                whole(&format!("SelectConnection - selectOnPCB move drag AlignToGrid - {TRANSFORM} {ATTRIBUTES} properties autoplaceFields editWithSymbolEditor changeSymbol updateSymbol assignNetclass findNetInInspector"), false),
+            ),
+            (
+                "label",
+                Box::new(|screen| label(screen, LabelKind::Local)),
+                whole(&format!("SelectConnection - move drag AlignToGrid - {TRANSFORM} properties autoplaceFields Change To[toCLabel toHLabel toGLabel toText toTextBox] assignNetclass findNetInInspector"), true),
+            ),
+            (
+                "hierarchical label",
+                Box::new(|screen| label(screen, LabelKind::Hierarchical)),
+                whole(&format!("SelectConnection - move drag AlignToGrid - {TRANSFORM} properties autoplaceFields Change To[toLabel toCLabel toGLabel toText toTextBox] assignNetclass findNetInInspector"), true),
+            ),
+            (
+                "sheet",
+                Box::new(sheet),
+                whole("enterSheet selectOnPCB move drag AlignToGrid - Transform Selection[rotateCCW rotateCW mirrorV mirrorH] Attributes[setExcludeFromSimulation setExcludeFromBOM setExcludeFromBoard setDNP] properties autoplaceFields placeSheetPin autoplaceAllSheetPins syncSheetPins editPageNumber", false),
+            ),
+            ("sheet pin", Box::new(sheet_pin), whole(&format!("SelectConnection - move drag AlignToGrid - {TRANSFORM} properties assignNetclass findNetInInspector"), true)),
+        ];
+        let mut seen = Vec::new();
+        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+            let mut s = State::blank();
+            s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+            s.set_view(View::Schematic);
+            assert_eq!(declared(&s, &schematic_menu()).join(" "), "drawWires drawBuses - paste pasteSpecial duplicate - selectAll unselectAll - Grid", "nothing selected in {project}");
+            for (name, picker, expected) in &cases {
+                if seen.contains(name) {
+                    continue;
+                }
+                let Some(id) = pick(&mut s, picker.as_ref()) else { continue };
+                s.set_selection([id].into_iter().collect());
+                let shown = declared(&s, &schematic_menu()).join(" ");
+                assert_eq!(&shown.replace("leaveSheet ", ""), expected, "{name} in {project}");
+                seen.push(*name);
+            }
+        }
+        if PROJECTS.iter().all(|project| Path::new(project).is_file()) {
+            assert_eq!(seen.len(), cases.len(), "every kind of item was found in the projects");
+        }
+    }
+}

@@ -2645,6 +2645,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-select", palette::scenes::context_select),
     ("context-footprint", palette::scenes::context_footprint),
     ("context-zone", palette::scenes::context_zone),
+    ("context-symbol", palette::scenes::context_symbol),
     ("draw-menu", palette::scenes::draw_menu),
     ("draw-zone-cutout", |s| tools::draw_scene(s, "zone-cutout", "started")),
     ("draw-zone-cutout-commit", |s| tools::draw_scene(s, "zone-cutout", "commit")),

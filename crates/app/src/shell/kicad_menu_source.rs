@@ -56,7 +56,7 @@ pub(super) fn class_menu(file: &str, class: &str) -> Vec<String> {
 }
 
 fn action_id(ids: &HashMap<String, String>, identifier: &str) -> String {
-    ids.get(identifier).or_else(|| ids.get(&identifier.replace("PCB_ACTIONS::", "ACTIONS::"))).unwrap_or_else(|| panic!("no action named {identifier}")).clone()
+    ids.get(identifier).or_else(|| ids.get(&identifier.replace("PCB_ACTIONS::", "ACTIONS::").replace("SCH_ACTIONS::", "ACTIONS::"))).unwrap_or_else(|| panic!("no action named {identifier}")).clone()
 }
 
 fn split_arguments(body: &str) -> Vec<String> {

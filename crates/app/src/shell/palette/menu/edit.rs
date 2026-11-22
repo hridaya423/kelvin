@@ -371,58 +371,10 @@ mod tests {
     use kelvin_engine::pcb::item::Drawing;
     use kelvin_engine::pcb::track::BoardTrack;
 
-    use super::super::{Entry, Kind, add_entry};
+    use super::super::declared;
     use super::*;
 
     const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
-
-    fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        let mut count = 0;
-        for entry in entries.iter().filter(|entry| (entry.condition)(s)) {
-            match entry.kind {
-                Kind::Action(name) => {
-                    out.push(name.rsplit('.').next().unwrap().to_owned());
-                    count += 1;
-                }
-                Kind::Menu(title, builder) => {
-                    let mut resolved = Vec::new();
-                    for entry in builder() {
-                        add_entry(&mut resolved, entry);
-                    }
-                    let inner = declared(s, &resolved);
-                    if !inner.is_empty() {
-                        out.push(format!("{title}[{}]", inner.join(" ")));
-                        count += 1;
-                    }
-                }
-                Kind::Submenu(title, names) => {
-                    let inner: Vec<String> = names.iter().map(|name| if name.is_empty() { "-".to_owned() } else { name.rsplit('.').next().unwrap().to_owned() }).collect();
-                    out.push(format!("{title}[{}]", inner.join(" ")));
-                    count += 1;
-                }
-                Kind::CancelTool => {
-                    out.push("cancel".to_owned());
-                    count += 1;
-                }
-                Kind::Grid => {
-                    out.push("Grid".to_owned());
-                    count += 1;
-                }
-                Kind::Separator => {
-                    if count > 0 {
-                        out.push("-".to_owned());
-                    }
-                    count = 0;
-                }
-                _ => {}
-            }
-        }
-        while out.last().is_some_and(|last| last == "-") {
-            out.pop();
-        }
-        out
-    }
 
     fn menu_of(s: &State) -> String {
         declared(s, &super::super::board_menu()).join(" ")

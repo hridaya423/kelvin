@@ -701,6 +701,24 @@ pub mod scenes {
         }
     }
 
+    pub fn context_symbol(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        let symbol = s.sheets.as_ref().zip(s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).and_then(|(sheets, schematic)| {
+            let screen = sheets.screen(schematic);
+            screen.items.iter().find_map(|item| match item {
+                kelvin_engine::sch::screen::SchItem::Symbol(symbol) if screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.power == kelvin_engine::sch::lib_symbol::PowerKind::Normal) => Some(symbol.uuid),
+                _ => None,
+            })
+        });
+        if let Some(symbol) = symbol {
+            s.set_selection([symbol].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 60.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Attributes", .. }));
+        }
+    }
+
     pub fn route_menu(s: &mut State) {
         super::super::tools::route_scene(s, "head");
         super::menu::open(s, [720.0, 300.0]);

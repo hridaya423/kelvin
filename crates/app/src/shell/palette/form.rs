@@ -441,7 +441,7 @@ impl Form {
             document: None,
             page: None,
             export: None,
-            import: None,
+            import: form_import::ImportDraft::for_command(s, command.name),
             table: None,
             creating: None,
             messages: Vec::new(),

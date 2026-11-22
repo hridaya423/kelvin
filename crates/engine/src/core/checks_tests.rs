@@ -203,3 +203,34 @@ fn a_rule_matches_the_items_of_its_constraint_that_its_condition_accepts() {
     assert!(matches("(version 1)\n(rule \"broken\" (condition \"A.NetName ==\") (constraint track_width (min 1mm)))".to_string(), 0).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_cancel_during_the_clearance_provider_stops_it_and_the_run_before_the_next_phase() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::checks::DrcInput;
+    use crate::libeval::units::EdaUnits;
+    use crate::pcb::drc::provider::RunOptions;
+    use crate::progress_reporter::ProgressReporter;
+
+    const CLEARANCES: &str = "Checking track & via clearances...";
+    let (engine, dir) = open("progress-inside");
+    let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
+    let reporter = ProgressReporter::new(crate::pcb::drc::run::phase_count());
+    let done = AtomicBool::new(false);
+    let found = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while reporter.message() != CLEARANCES && !done.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            reporter.cancel();
+        });
+        let found = DrcInput::new(&engine).unwrap().run(options, Some(&reporter), |_, _, violations, _| violations.len());
+        done.store(true, Ordering::Relaxed);
+        found
+    });
+    let whole = DrcInput::new(&engine).unwrap().run(options, None, |_, _, violations, _| violations.len());
+    assert_eq!(reporter.message(), CLEARANCES, "the run ends inside the provider that was running at the cancel");
+    assert!(found < whole, "{found} violations after the cancel, {whole} without it");
+    let _ = fs::remove_dir_all(&dir);
+}

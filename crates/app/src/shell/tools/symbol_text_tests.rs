@@ -56,3 +56,19 @@ fn escape_while_a_symbol_text_follows_the_cursor_drops_the_text_and_keeps_the_to
     assert_eq!(texts(&s).len(), before, "Esc drops the text");
     assert!(matches!(&s.tools.active, Some(Active::SymbolDraw(d)) if d.kind() == SymbolDrawKind::Text), "the text tool stays");
 }
+
+#[test]
+fn a_symbol_text_box_takes_its_corners_from_two_clicks_and_its_text_from_the_form() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().iter().filter(|item| item["kind"] == "text_box").count();
+    let before = count(&s);
+    super::symbol_draw_scene(&mut s, SymbolDrawKind::TextBox, &[(5080, 5080), (12700, 10160)], (12700, 10160));
+    super::finish_symbol_draw(&mut s, &mut Tx::default());
+    assert!(s.palette.form.as_mut().unwrap().fill("text", "note"), "the form has a text field");
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert_eq!(count(&s), before + 1, "OK adds the text box once");
+    s.history_apply(false).unwrap();
+    assert_eq!(count(&s), before, "one undo takes it back");
+}

@@ -397,11 +397,11 @@ pub fn select_net(s: &mut State) {
 }
 
 pub fn select_node(s: &mut State) {
-    if s.ui.view != View::Schematic {
-        return;
-    }
-    if let Some(point) = s.ui.pointer {
-        select_point_where(s, point, Modifiers::default(), |s, c| super::super::palette::menu::is_connected_item(s, c.id));
+    let Some(point) = s.ui.pointer else { return };
+    match s.ui.view {
+        View::Schematic => select_point_where(s, point, Modifiers::default(), |s, c| super::super::palette::menu::is_connected_item(s, c.id)),
+        View::Symbol => select_point_where(s, point, Modifiers::default(), |_, c| c.label.starts_with("Pin")),
+        _ => {}
     }
 }
 

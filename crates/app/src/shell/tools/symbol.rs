@@ -124,6 +124,17 @@ mod tests {
     }
 
     #[test]
+    fn select_node_takes_the_pin_under_the_pointer_and_no_other_part() {
+        let Some(mut s) = open_resistor() else { return };
+        s.ui.pointer = Some(screen(&s, V2::new(10_160, 0)));
+        s.run(Action::SelectNode);
+        assert!(s.shown_selection().is_empty(), "the body of the symbol is not a connected item");
+        s.ui.pointer = Some(screen(&s, V2::new(0, -32_000)));
+        s.run(Action::SelectNode);
+        assert_eq!(labels(&s), ["Pin 1"]);
+    }
+
+    #[test]
     fn select_all_takes_every_part_of_the_symbol_and_unselect_all_clears_them() {
         let Some(mut s) = open_resistor() else { return };
         s.run(Action::SelectAll);

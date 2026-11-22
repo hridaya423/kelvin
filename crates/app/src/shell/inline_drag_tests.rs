@@ -90,6 +90,37 @@ fn a_footprint_drag_hides_the_ratsnest_of_its_pads_and_draws_the_lines_from_the_
     assert_eq!(shown(&s), before, "the lines come back when the drag ends");
 }
 
+#[test]
+fn the_move_tool_hides_the_ratsnest_of_the_pads_of_a_moving_footprint_and_draws_the_lines_from_the_moved_pads() {
+    let Some(mut s) = loaded() else { return };
+    s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });
+    wait_for_connectivity(&mut s);
+    let (moving, from, onto) = super::tools::conflicting_pair(&s).unwrap();
+    let shown = |s: &State| s.pcb.as_ref().unwrap().ratsnest_lines();
+    let lines = |s: &State| {
+        assert!(matches!(s.tools.active, Some(Active::Move(_))), "the move tool runs");
+        super::tools::dynamic_ratsnest_lines(s)
+    };
+    let before = shown(&s);
+    assert!(before > 0, "the board has ratsnest lines");
+    s.ui.pcbnew.pcb_display_ratsnest_footprint = false;
+    s.set_selection([moving].into_iter().collect());
+    s.ui.pointer = Some(super::tools::screen(&s, from));
+    s.run(Action::Move);
+    moved(&mut s, onto);
+    assert_eq!((lines(&s), shown(&s)), (0, before), "the setting off leaves the ratsnest as it is");
+    super::tools::cancel(&mut s);
+    s.ui.pcbnew.pcb_display_ratsnest_footprint = true;
+    s.set_selection([moving].into_iter().collect());
+    s.ui.pointer = Some(super::tools::screen(&s, from));
+    s.run(Action::Move);
+    moved(&mut s, onto);
+    assert!(lines(&s) > 0, "the pads of the moving footprint have lines");
+    assert!(shown(&s) < before, "the lines of the moving pads are hidden: {} of {before}", shown(&s));
+    super::tools::cancel(&mut s);
+    assert_eq!(shown(&s), before, "the lines come back when the move ends");
+}
+
 fn corner_of_two_tracks(s: &State) -> Option<(V2, Kiid)> {
     let board = s.engine.as_ref()?.design().pcb();
     let mut ends: HashMap<(i32, i32), Vec<(Kiid, i32)>> = HashMap::new();

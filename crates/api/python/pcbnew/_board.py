@@ -293,7 +293,7 @@ class BOARD(items.BOARD_ITEM):
         return not (self._drawings() or self._footprints() or self._tracks() or self._zones())
 
     def TracksInNet(self, net_code):
-        return items.TRACKS([track for track in self._tracks() if track.GetNetCode() == net_code])
+        return tuple(track for track in self._tracks() if track.GetNetCode() == net_code)
 
     def HasItemsOnLayer(self, layer):
         for item in (*self._tracks(), *self._zones(), *self._drawings(), *self.Groups()):

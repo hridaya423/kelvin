@@ -228,11 +228,7 @@ pub fn apply(ops: &[FileOp]) -> Result<(), DesignBlockError> {
                 }
             }
             FileOp::Write { path, text } => {
-                let mut temporary = path.as_os_str().to_owned();
-                temporary.push(".kelvin-save");
-                let temporary = PathBuf::from(temporary);
-                std::fs::write(&temporary, text)
-                    .and_then(|()| std::fs::rename(&temporary, path))
+                crate::settings::json_settings::atomic_write(path, text.as_bytes())
                     .map_err(|write| error(format!("{}: {write}", path.display())))?;
             }
             FileOp::RemoveDir(dir) => {

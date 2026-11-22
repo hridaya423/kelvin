@@ -121,16 +121,17 @@ fn a_found_previous_version_fills_the_path_and_selects_the_import() {
 }
 
 #[test]
-fn the_privacy_page_keeps_the_package_choice_and_leaves_the_update_check_on() {
+fn the_privacy_page_keeps_both_update_choices() {
     let (mut s, dir) = open("privacy", vec![]);
     for _ in 0..3 {
         s.start_wizard_next();
     }
     s.start_wizard_toggle_package_updates();
+    s.start_wizard_toggle_kicad_updates();
     s.start_wizard_finish();
     let kicad: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("kicad.json")).expect("the privacy page writes kicad.json")).unwrap();
     assert_eq!(kicad["pcm"]["check_for_updates"], false);
-    assert_eq!(kicad["system"]["check_for_kicad_updates"], true);
+    assert_eq!(kicad["system"]["check_for_kicad_updates"], false);
 }
 
 #[test]

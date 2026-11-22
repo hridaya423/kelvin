@@ -133,6 +133,9 @@ static OUTPUT: Mutex<String> = Mutex::new(String::new());
 static STARTED: AtomicBool = AtomicBool::new(false);
 static FINISHED: AtomicBool = AtomicBool::new(false);
 static EXITED: AtomicBool = AtomicBool::new(false);
+static EXITED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+const EXIT_SETTLE: Duration = Duration::from_secs(1);
 
 fn output() -> MutexGuard<'static, String> {
     OUTPUT.lock().unwrap_or_else(PoisonError::into_inner)
@@ -155,6 +158,7 @@ extern "C" fn send_stat(_what: *mut c_char, _id: c_int, _user: *mut c_void) -> c
 }
 
 extern "C" fn controlled_exit(_status: c_int, _immediate: bool, _exit_on_quit: bool, _id: c_int, _user: *mut c_void) -> c_int {
+    *EXITED_AT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
     EXITED.store(true, Ordering::SeqCst);
     0
 }
@@ -209,6 +213,19 @@ fn first_folder_with(base: &Path, folders: &[&str], file: &str) -> Option<PathBu
 
 fn forward(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
+}
+
+fn unload(loaded: Option<Loaded>) {
+    let Some(loaded) = loaded else { return };
+    let waited = Instant::now();
+    while unsafe { (loaded.running)() } && waited.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let exited = EXITED_AT.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(remaining) = exited.and_then(|at| EXIT_SETTLE.checked_sub(at.elapsed())) {
+        std::thread::sleep(remaining);
+    }
+    drop(loaded);
 }
 
 fn load(path: &Path) -> Result<Loaded, SimError> {
@@ -365,7 +382,7 @@ impl Ngspice {
     pub fn run_with(&self, session: &Session, cancel: Option<&AtomicBool>) -> Result<SimResults, SimError> {
         let mut guard = INSTANCE.lock().unwrap_or_else(PoisonError::into_inner);
         if EXITED.swap(false, Ordering::SeqCst) {
-            *guard = None;
+            unload(guard.take());
         }
         if guard.is_none() {
             *guard = Some(load(&self.library)?);

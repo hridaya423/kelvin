@@ -332,7 +332,9 @@ pub enum Pick {
     CancelTool,
     Layer(crate::shell::layers_panel::layer_menu::LayerPick),
     ZoomPreset(usize),
+    ZonePriority(&'static str),
     SelectSheetOnBoard(String),
+    LibraryFile(crate::shell::library_open::Open, std::path::PathBuf),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -391,7 +393,25 @@ fn grid_rows(s: &State) -> Vec<Row> {
         .collect()
 }
 
+fn zone_priority_item(s: &State, name: &str, direction: &'static str) -> Option<Row> {
+    let label = s.tr(find_action(name)?.get_menu_label()).to_owned();
+    let room = tools::selected_zone(s).zip(s.engine.as_ref().and_then(|engine| engine.design().board.as_ref())).map(|(id, (_, board))| kelvin_engine::core::zone_priority_room(board, id));
+    let (can_raise, can_lower) = room.unwrap_or_default();
+    let (allowed, reason) = if matches!(direction, "top" | "raise") { (can_raise, "No overlapping zone has a higher priority.") } else { (can_lower, "No overlapping zone has a lower priority.") };
+    Some(Row::Item { label, keys: Vec::new(), pick: Pick::ZonePriority(direction), disabled: (!allowed).then_some(reason), checked: None })
+}
+
 fn action_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
+    let direction = match name {
+        "pcbnew.EditorControl.zonePriorityMoveToTop" => Some("top"),
+        "pcbnew.EditorControl.zonePriorityRaise" => Some("raise"),
+        "pcbnew.EditorControl.zonePriorityLower" => Some("lower"),
+        "pcbnew.EditorControl.zonePriorityMoveToBottom" => Some("bottom"),
+        _ => None,
+    };
+    if let Some(direction) = direction {
+        return zone_priority_item(s, name, direction);
+    }
     let (target, action) = (target_of(s, name)?, find_action(name)?);
     let keys = match target {
         Target::Command(a) => s.keymap.caps(a),
@@ -643,9 +663,23 @@ fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
         .collect()
 }
 
-pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2]) {
-    let item = |label: &str, action: Action| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(action)), disabled: None, checked: None };
-    let rows = vec![item("Expand All", Action::ExpandAll), item("Collapse All", Action::CollapseAll)];
+pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path::PathBuf>) {
+    use crate::shell::library_open::Open;
+    let item = |label: &str, pick: Pick| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick, disabled: None, checked: None };
+    let mut rows = Vec::new();
+    if let Some(file) = file {
+        if s.ui.advanced.enable_lib_with_text {
+            rows.push(item("Edit in a Text Editor...", Pick::LibraryFile(Open::TextEditor, file.clone())));
+        }
+        if s.ui.advanced.enable_lib_dir {
+            rows.push(item("Open in file explorer...", Pick::LibraryFile(Open::Directory, file)));
+        }
+        if !rows.is_empty() {
+            rows.push(Row::Separator);
+        }
+    }
+    rows.push(item("Expand All", Pick::Run(Target::Command(Action::ExpandAll))));
+    rows.push(item("Collapse All", Pick::Run(Target::Command(Action::CollapseAll))));
     s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
 }
 
@@ -740,7 +774,13 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::CancelTool => tools::cancel(s),
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
         Pick::ZoomPreset(index) => s.zoom_gerber_preset(*index),
+        Pick::ZonePriority(direction) => {
+            if let Some(zone) = tools::selected_zone(s) {
+                s.engine_call(kelvin_engine::core::Call { command: "zone.move_priority".into(), args: serde_json::json!({ "zone": zone.to_string(), "direction": direction }) });
+            }
+        }
         Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
+        Pick::LibraryFile(open, file) => crate::shell::library_open::run(s, *open, file),
     }
 }
 
@@ -921,7 +961,6 @@ mod tests {
                 Kind::SizeCard => format!("menu:Track and Via Sizes@{}", entry.order),
                 Kind::DiffPairCard => format!("menu:Differential Pair Dimensions@{}", entry.order),
                 Kind::ViaSizeCard => format!("menu:Select Via Size@{}", entry.order),
-                _ => panic!("an entry of the board menu is an action, a separator or a submenu"),
             })
             .collect()
     }
@@ -1179,6 +1218,36 @@ mod tests {
         assert!(!via.contains(&find_action("pcbnew.lengthTuner.AmplIncrease").unwrap().get_menu_label().to_owned()), "no tuner entry for the via tool");
         tools::draw_scene(&mut s, "polygon", "started");
         assert!(!labels(&s).contains(&"Select Via Size...".to_owned()));
+    }
+
+    #[test]
+    fn the_zone_priority_entries_are_enabled_by_the_priorities_of_the_overlapping_zones_and_run_without_a_form() {
+        let path = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+        if !std::path::Path::new(path).is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let original = s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|zone| !zone.is_rule_area && zone.teardrop_type == kelvin_engine::pcb::zone::TeardropType::None).expect("pic_programmer has a copper zone").uuid;
+        let zone_menu = |s: &State| -> Vec<(String, bool)> {
+            let Some(Row::Submenu { rows, .. }) = rows(s).into_iter().find(|row| matches!(row, Row::Submenu { title: "Zones", .. })) else { panic!("a selected zone shows the Zones menu") };
+            let Some(Row::Submenu { rows, .. }) = rows.into_iter().find(|row| matches!(row, Row::Submenu { title: "Zone Priority", .. })) else { panic!("the Zones menu has the Zone Priority menu") };
+            rows.into_iter().filter_map(|row| match row { Row::Item { label, disabled, .. } => Some((label, disabled.is_none())), _ => None }).collect()
+        };
+        s.set_selection([original].into_iter().collect());
+        assert_eq!(zone_menu(&s).iter().map(|(_, on)| *on).collect::<Vec<_>>(), [false; 4], "a zone that overlaps no zone cannot move");
+        s.engine_call(kelvin_engine::core::Call { command: "zone.duplicate".into(), args: serde_json::json!({ "zone": original.to_string() }) });
+        let copy = s.engine.as_ref().unwrap().design().pcb().zones.last().unwrap().uuid;
+        assert_ne!(copy, original);
+        let priority_of = |s: &State, id| s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|zone| zone.uuid == id).unwrap().priority;
+        s.engine_call(kelvin_engine::core::Call { command: "zone.set_priorities".into(), args: serde_json::json!({ "priorities": { original.to_string(): 1, copy.to_string(): 2 } }) });
+        s.set_selection([original].into_iter().collect());
+        assert_eq!(zone_menu(&s).iter().map(|(_, on)| *on).collect::<Vec<_>>(), [true, true, false, false], "under a higher zone: move to top and raise");
+        s.set_selection([copy].into_iter().collect());
+        assert_eq!(zone_menu(&s).iter().map(|(_, on)| *on).collect::<Vec<_>>(), [false, false, true, true], "over a lower zone: lower and move to bottom");
+        pick(&mut s, &Pick::ZonePriority("bottom"), &mut rune::Tx::default());
+        assert_eq!((priority_of(&s, original), priority_of(&s, copy)), (1, 0), "the zone moves below the other without a form");
     }
 
     #[test]

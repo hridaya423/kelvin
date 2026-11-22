@@ -42,6 +42,8 @@ mod footprint_place;
 mod microwave_tests;
 #[cfg(test)]
 mod paste_tests;
+#[cfg(test)]
+mod symbol_text_tests;
 pub mod pad_tool;
 mod pair_fixture;
 mod pick;
@@ -454,6 +456,7 @@ pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, t
 pub fn dynamic_ratsnest_lines(s: &State) -> usize {
     match &s.tools.active {
         Some(Active::Route(r)) => r.dynamic_ratsnest_lines(),
+        Some(Active::Move(m)) => m.dynamic_ratsnest.len(),
         _ => 0,
     }
 }
@@ -537,6 +540,10 @@ pub fn carry_placed(s: &mut State, call: kelvin_engine::core::Call) {
 
 pub fn carry_pasted(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
     edit::carry_pasted(s, call, at);
+}
+
+pub fn carry_text(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
+    edit::carry_text(s, call, at);
 }
 
 pub fn start_grid_origin(s: &mut State) {
@@ -775,6 +782,10 @@ pub fn sheet_pin_template_scene(s: &mut State) {
 
 pub fn class_label_form_scene(s: &mut State) {
     sheet_draw::scene_class_label_form(s);
+}
+
+pub fn symbol_text_follows_scene(s: &mut State) {
+    symbol_draw::scene_text_follows(s);
 }
 
 pub fn label_staged_scene(s: &mut State) {
@@ -1173,7 +1184,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::LocalRatsnest) => return Some(format!("{} · click a pad or a footprint to toggle its ratsnest, click on nothing to restore all · Esc ends", s.keymap.binding(Action::LocalRatsnest).name)),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };
-    let name = s.keymap.binding(action).name.clone();
+    let name = s.action_name(action);
     Some(match &s.tools.active {
         Some(Active::Route(r)) if r.routing() => format!("{name} · {}{}", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::Route(_)) => format!("{name} · {}{} · click a pad, via or track to start", s.tools.router_mode.label(), pair_card::suffix(s)),

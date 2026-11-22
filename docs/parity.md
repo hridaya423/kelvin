@@ -30,7 +30,7 @@ A `done` row is without a KiCad oracle when its oracle column starts with `none`
 | kicad-cli commands | 43 | 127 | 87.4 % | 93.7 % | 86.0 % |
 | Actions: PCB editor and footprint editor | 362 | 603 | 79.9 % | 85.0 % | 79.3 % |
 | Actions: schematic editor, symbol editor and simulator | 227 | 346 | 73.4 % | 83.8 % | 80.2 % |
-| Actions: shared framework | 190 | 226 | 54.0 % | 63.3 % | 55.8 % |
+| Actions: shared framework | 190 | 226 | 54.0 % | 63.5 % | 55.8 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 91.0 % | 95.5 % | 90.3 % |
 | Design rule checks | 186 | 275 | 94.2 % | 97.1 % | 96.2 % |
 | Electrical rule checks | 80 | 136 | 99.3 % | 99.6 % | 98.8 % |

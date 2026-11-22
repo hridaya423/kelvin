@@ -73,7 +73,7 @@ impl State {
     pub fn simulator_format_open_cursor(&mut self, axis: usize) {
         let simulator = sim(self);
         let Some(run) = simulator.run.as_ref() else { return };
-        let title = if axis == 0 { Some(&run.titles.x) } else { run.traces.first().map(|trace| &run.titles.y[trace.axis.min(1)]) };
+        let title = if axis == 0 { Some(&run.titles.x) } else { run.traces.first().map(|trace| &run.titles.y[trace.axis.min(2)]) };
         let units = title.and_then(|title| title.split_once('(')).and_then(|(_, rest)| rest.split_once(')')).map_or("", |(unit, _)| unit).to_owned();
         let mut format = SpiceValueFormat::from_string(&simulator.cursor_formats[1][axis]);
         format.update_units(&units);

@@ -71,7 +71,7 @@ impl State {
         let pan = steps * PIXELS_PER_STEP;
         let (mut view_x, mut view_y) = (simulator.look.view_x, simulator.look.view_y);
         let zoom_x = |view_x: &mut Option<(f64, f64)>| *view_x = Some(x_axis.zoomed(at_x, factor));
-        let zoom_y = |view_y: &mut [Option<(f64, f64)>; 2]| {
+        let zoom_y = |view_y: &mut [Option<(f64, f64)>; 3]| {
             for (slot, axis) in y_axes.iter().enumerate() {
                 view_y[slot] = axis.map(|axis| axis.zoomed(at_y, factor));
             }
@@ -101,6 +101,6 @@ impl State {
     pub fn simulator_plot_fit(&mut self) {
         let look = &mut sim(self).look;
         look.view_x = None;
-        look.view_y = [None, None];
+        look.view_y = [None; 3];
     }
 }

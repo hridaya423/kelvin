@@ -22,6 +22,8 @@ mod draw_marks;
 mod draw_import;
 mod draw_table;
 mod pair_card;
+mod break_card;
+mod inspect_pick;
 mod via_card;
 mod via_net_card;
 mod size_card;
@@ -119,6 +121,7 @@ pub enum Active {
     Tune,
     HighlightNets,
     LocalRatsnest,
+    InspectPick(inspect_pick::InspectPick),
     Origin(&'static str),
     ZoomArea,
 }
@@ -129,6 +132,8 @@ pub struct Tools {
     zone_net: Option<i32>,
     sizes: Option<size_card::SizeCard>,
     pair_card: bool,
+    pair_names: Vec<rune::TextEdit>,
+    break_ask: Option<break_card::BreakAsk>,
     via_card: Option<&'static str>,
     via_nets: Option<via_net_card::ViaNets>,
     autoroute_card: Option<autoroute_card::AutorouteCard>,
@@ -243,6 +248,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Origin(kind)) => drill_origin::primary(s, d, tx.mods(), kind),
         Some(Active::ZoomArea) => zoom_area::primary(s, d),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
+        Some(Active::InspectPick(_)) => inspect_pick::primary(s, d),
         None => select::primary(s, d, tx),
     }
 }
@@ -275,6 +281,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
         Some(Active::Block(_)) => block::moved(s, point, tx.mods()),
+        Some(Active::InspectPick(_)) => inspect_pick::moved(s, point),
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
         Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
@@ -303,6 +310,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::Pick(_)) => pick::cancel(s),
         Some(Active::Reference(_)) => reference::cancel(s),
         Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
+        Some(Active::InspectPick(_)) => inspect_pick::cancel(s),
         Some(Active::ZoomArea) => zoom_area::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
@@ -330,6 +338,9 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if pair_card::on_key(s, ev, tx) {
+        return true;
+    }
+    if break_card::on_key(s, ev, tx) {
         return true;
     }
     if super::layers_panel::presets::on_key(s, ev, tx) {
@@ -457,6 +468,18 @@ pub fn start_local_ratsnest(s: &mut State) {
 #[cfg(test)]
 pub fn local_ratsnest_active(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::LocalRatsnest))
+}
+
+pub fn inspect_pick_scene(s: &mut State) {
+    inspect_pick::scene(s);
+}
+
+pub fn start_inspect_pick(s: &mut State, clearance: bool, first: Option<Kiid>) {
+    inspect_pick::start(s, clearance, first);
+}
+
+pub fn brightened(s: &State) -> Option<Kiid> {
+    inspect_pick::brightened(s)
 }
 
 pub fn start_drill_origin(s: &mut State) {
@@ -688,6 +711,14 @@ pub fn finish_failed_autoroute(s: &mut State) {
 
 pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
+}
+
+pub fn label_staged_scene(s: &mut State) {
+    sheet_draw::scene_label_staged(s);
+}
+
+pub fn stage_label(s: &mut State, call: kelvin_engine::core::Call) {
+    sheet_draw::stage(s, call);
 }
 
 pub fn begin_import(s: &mut State, args: serde_json::Value) {
@@ -938,7 +969,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Pick(p)) => pick::overlay(s, p),
         Some(Active::Block(b)) => block::overlay(s, b),
         Some(Active::Reference(r)) => reference::overlay(s, r),
-        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -955,6 +986,7 @@ pub fn layer(s: &State) -> Vec<El> {
         out.extend(size_card::view(s, card));
     }
     out.extend(pair_card::view(s));
+    out.extend(break_card::view(s));
     out.extend(super::layers_panel::presets::view(s));
     out.extend(via_card::view(s));
     out.extend(via_net_card::view(s));
@@ -973,6 +1005,10 @@ pub fn via_nets_scene(s: &mut State) {
 pub fn via_scene(s: &mut State) {
     route_scene(s, "head");
     via_card::open(s, "through");
+}
+
+pub fn break_scene(s: &mut State) {
+    break_card::scene(s);
 }
 
 pub fn pair_scene(s: &mut State, kind: &str) {
@@ -1015,6 +1051,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
+        Some(Active::InspectPick(p)) => return Some(inspect_pick::hint(p).to_owned()),
         Some(Active::ZoomArea) => return Some(format!("{} · drag a rectangle to zoom to it · Esc ends", s.keymap.binding(Action::ZoomTool).name)),
         Some(Active::Origin("grid")) => return Some(format!("{} · click to place the grid origin · Esc ends", s.keymap.binding(Action::GridSetOrigin).name)),
         Some(Active::Origin(_)) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),

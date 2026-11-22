@@ -4,8 +4,10 @@ pub mod assign_netclass;
 mod change_symbols;
 mod edit_text_and_graphics;
 pub mod field_properties;
+pub mod pin_alternates;
 pub mod find;
 mod import_graphics;
+mod table_properties;
 mod increment;
 
 use serde_json::{Value, json};
@@ -19,10 +21,12 @@ pub use assign_netclass::ASSIGN_NETCLASS;
 pub use change_symbols::{CHANGE_SYMBOLS, UPDATE_SYMBOLS};
 pub use edit_text_and_graphics::SCH_EDIT_TEXT_AND_GRAPHICS;
 pub use field_properties::FIELD_PROPERTIES;
+pub use pin_alternates::PIN_ALTERNATES;
 pub use import_graphics::{IMPORT_GRAPHICS, LIB_IMPORT_GRAPHICS};
 pub use increment::INCREMENT;
+pub use table_properties::TABLE_PROPERTIES;
 
-pub static DIALOGS: [&Dialog; 10] = [&IMPORT_GRAPHICS, &LIB_IMPORT_GRAPHICS, &ANNOTATE, &INCREMENT, &UPDATE_SYMBOLS, &CHANGE_SYMBOLS, &ASSIGN_NETCLASS, &SCH_EDIT_TEXT_AND_GRAPHICS, &FIELD_PROPERTIES, &MIGRATE_BUSES];
+pub static DIALOGS: [&Dialog; 12] = [&IMPORT_GRAPHICS, &LIB_IMPORT_GRAPHICS, &ANNOTATE, &INCREMENT, &UPDATE_SYMBOLS, &CHANGE_SYMBOLS, &ASSIGN_NETCLASS, &SCH_EDIT_TEXT_AND_GRAPHICS, &FIELD_PROPERTIES, &MIGRATE_BUSES, &TABLE_PROPERTIES, &PIN_ALTERNATES];
 
 fn text<'a>(values: &'a Values, name: &str) -> &'a str {
     values.get(name).and_then(Value::as_str).unwrap_or_default()

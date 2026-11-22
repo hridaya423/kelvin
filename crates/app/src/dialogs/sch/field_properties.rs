@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_field_properties.cpp (the Text Item Properties of one field), with the field attributes of eeschema/fields_grid_table.cpp.
 
-use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::core::{ArgDef, ArgKind, Call};
 use kelvin_engine::font::strings::{EscapeContext, escape_string};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::properties::field_justify::{effective_horiz, effective_vert};
@@ -8,12 +8,12 @@ use kelvin_engine::properties::symbol_view::Owner;
 use kelvin_engine::sch::annotate::symbol_ref;
 use kelvin_engine::sch::bounding_box::field_drawn_pos;
 use kelvin_engine::sch::common::{Color, HAlign, KiidPath, VAlign, unescape_string};
-use kelvin_engine::sch::field::{Field, FieldParent};
+use kelvin_engine::sch::field::{Field, FieldId, FieldParent};
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
 use super::text;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_close, title_key};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, title_key};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -42,6 +42,8 @@ static CONTROLS: [Control; 16] = [
     Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH), "Position Y", "Placement"),
 ];
 
+static BUTTONS: [Button; 2] = [Button { label: "Add Field", press: add_field }, Button { label: "Delete Field", press: delete_field }];
+
 pub static FIELD_PROPERTIES: Dialog = Dialog {
     report: "",
     idle: "",
@@ -55,7 +57,7 @@ pub static FIELD_PROPERTIES: Dialog = Dialog {
     key: title_key,
     check,
     apply: "OK",
-    buttons: &[],
+    buttons: &BUTTONS,
     default: None,
     modeless: false,
     selection: true,
@@ -63,7 +65,7 @@ pub static FIELD_PROPERTIES: Dialog = Dialog {
     closed: no_close,
 };
 
-fn color_text(color: Color) -> String {
+pub(super) fn color_text(color: Color) -> String {
     if color == Color::UNSPECIFIED {
         return "default".to_owned();
     }
@@ -118,7 +120,7 @@ fn rows(item: &SchItem, path: &KiidPath) -> Vec<Value> {
                 .fields
                 .iter()
                 .map(|field| {
-                    let text = if field.id == kelvin_engine::sch::field::FieldId::Reference { symbol_ref(symbol, path) } else { field.text.text.clone() };
+                    let text = if field.id == FieldId::Reference { symbol_ref(symbol, path) } else { field.text.text.clone() };
                     row(field, FieldParent::Symbol, text, &owner, field_drawn_pos(symbol, field.text.pos))
                 })
                 .collect()
@@ -136,7 +138,20 @@ fn selected_rows(s: &State, id: Kiid) -> Vec<Value> {
     let (Some(engine), Some(sheets)) = (s.engine.as_ref(), s.sheets.as_ref()) else { return Vec::new() };
     let Some(schematic) = engine.design().schematic.as_ref() else { return Vec::new() };
     let path = &schematic.hierarchy[sheets.current].path;
-    sheets.screen(schematic).items.iter().find(|item| item.uuid() == id).map(|item| rows(item, path)).unwrap_or_default()
+    let design = engine.design();
+    let Some(item) = sheets.screen(schematic).items.iter().find(|item| item.uuid() == id) else { return Vec::new() };
+    let mut rows = rows(item, path);
+    if let SchItem::Symbol(symbol) = item {
+        let owner = Owner { position: symbol.position, transform: symbol.transform };
+        for (name, visible) in design.drawing.template_field_names.iter().filter(|(name, _)| symbol.fields.iter().all(|field| field.display_name() != *name)) {
+            let mut field = Field::new(FieldId::User, name, symbol.next_field_ordinal());
+            field.text.size.x = design.drawing.default_text_size;
+            field.text.size.y = design.drawing.default_text_size;
+            field.text.visible = *visible;
+            rows.push(row(&field, FieldParent::Symbol, String::new(), &owner, symbol.position));
+        }
+    }
+    rows
 }
 
 pub fn open(s: &mut State) {
@@ -161,6 +176,31 @@ fn load(s: &State, form: &mut Form) {
     }
     form.pool = rows.iter().map(Value::to_string).collect();
     changed(form, "field");
+}
+
+fn reload(s: &mut State, pick: Option<&str>) {
+    let Some(mut form) = s.palette.form.take() else { return };
+    load(s, &mut form);
+    if let Some(name) = pick {
+        form.choose("field", name);
+        changed(&mut form, "field");
+    }
+    s.palette.form = Some(form);
+}
+
+fn add_field(s: &mut State) {
+    let Some(id) = s.palette.form.as_ref().and_then(|form| form.ids.first().cloned()) else { return };
+    let known = s.palette.form.as_ref().map_or(0, |form| form.pool.len());
+    s.engine_call(Call { command: "symbol.field_add".into(), args: json!({ "id": id }) });
+    let added = Kiid::parse(&id).and_then(|id| selected_rows(s, id).get(known).and_then(|row| row["name"].as_str().map(str::to_owned)));
+    reload(s, added.as_deref());
+}
+
+fn delete_field(s: &mut State) {
+    let Some(form) = s.palette.form.as_ref() else { return };
+    let (Some(id), field) = (form.ids.first().cloned(), text(&form.values(), "field").to_owned()) else { return };
+    s.engine_call(Call { command: "symbol.field_delete".into(), args: json!({ "id": id, "field": field }) });
+    reload(s, None);
 }
 
 fn changed(form: &mut Form, name: &str) {

@@ -306,3 +306,39 @@ fn the_tree_adds_copies_removes_and_filters_rules_and_close_asks_about_unsaved_e
     s.answer_unsaved(false);
     assert!(s.rule_editor.is_none(), "No closes the dialog");
 }
+
+#[test]
+fn an_unsaved_edit_of_a_rule_survives_a_change_of_the_selected_rule() {
+    let Some(mut s) = board() else { return };
+    s.open_rule_editor();
+    let node = editor(&mut s).tree.node_of(ConstraintName::MinimumClearance).unwrap();
+    s.select_rule_target(Some(Target::Node(node)));
+    s.add_rule();
+    let first = match editor(&mut s).selected {
+        Some(Target::Rule(id)) => id,
+        other => panic!("the new rule is selected, not {other:?}"),
+    };
+    draft_mut(&mut s).name = edit("typed_but_not_saved");
+    s.select_rule_target(Some(Target::Node(node)));
+    s.add_rule();
+    assert!(matches!(editor(&mut s).selected, Some(Target::Rule(id)) if id != first));
+    s.select_rule_target(Some(Target::Rule(first)));
+    assert_eq!(draft_mut(&mut s).name.text, "typed_but_not_saved", "KiCad builds a new panel at each selection and loses the edit");
+}
+
+#[test]
+fn the_syntax_help_of_the_rule_editor_lists_the_clause_the_items_the_functions_and_the_examples() {
+    use crate::syntax_help::{Document, Line};
+    let Some(mut s) = board() else { return };
+    s.open_rule_editor();
+    s.open_syntax_help(Document::DrcRules);
+    let help = s.syntax_help.as_ref().expect("the window opens");
+    assert_eq!(help.document.title(), "Syntax Help");
+    let lines = help.document.lines();
+    let headings: Vec<&str> = lines.iter().filter_map(|line| if let Line::Heading(words) = line { Some(*words) } else { None }).collect();
+    assert_eq!(headings, ["Clause", "Items", "Examples", "Notes", "Graphical Rule Editor", "Properties", "Expression functions", "More Examples", "Documentation"]);
+    let code = |needle: &str| lines.iter().any(|line| matches!(line, Line::Code(block) if block.contains(needle)));
+    assert!(code("(condition \"<expression>\")") && code("A.hasNetclass('HV')") && code("A.enclosedByArea('<zone_name>')") && code("(rule \"copper keepout\""));
+    let bullets = lines.iter().filter(|line| matches!(line, Line::Bullet(words) if words.starts_with("A ") || words.starts_with("B ") || words.starts_with("L "))).count();
+    assert_eq!(bullets, 3, "the items A, B and L");
+}

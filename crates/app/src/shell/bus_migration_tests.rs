@@ -28,7 +28,7 @@ fn migrate_buses_lists_the_buses_with_conflicting_labels_and_accept_name_gives_a
     assert!(values["entry"].as_str().unwrap().contains("DATA[0..7]") && values["entry"].as_str().unwrap().contains("ADR[0..7]"), "the entry names the conflicting labels");
     let proposals: Vec<String> = form.fields.iter().find(|f| f.def.name == "text").unwrap().choices().iter().map(|c| c.as_str().unwrap().to_owned()).collect();
     assert_eq!(proposals.len(), 2);
-    assert!(proposals.iter().all(|proposal| proposal.ends_with("[0..0]")), "KiCad 10.0.8 proposes the range 0..0");
+    assert_eq!(proposals.iter().map(String::as_str).collect::<std::collections::BTreeSet<_>>(), ["ADR[7..0]", "DATA[7..0]"].into_iter().collect(), "the proposals keep the width of the buses");
     s.palette.form.as_mut().unwrap().choose("text", &proposals[1]);
     form::apply(&mut s);
     assert!(s.palette.form.is_some(), "the dialog stays open as KiCad's does");

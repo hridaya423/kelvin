@@ -9,6 +9,8 @@ use serde_json::Value;
 
 type Key = (String, String, String, bool, Vec<(String, String, String, String)>);
 
+const KNOWN_DIFFERENT: [&str; 1] = ["qa/data/eeschema/erc_test_dynamic_power_symbol_subsheet.kicad_sch"];
+
 pub(crate) const POINTER_ORDER_TYPES: [&str; 7] = [
     "different_unit_net",
     "no_connect_connected",
@@ -58,6 +60,7 @@ struct Tally {
     equal: usize,
     pointer_order: Vec<(String, Vec<String>)>,
     different: Vec<(String, Vec<String>)>,
+    known_different: Vec<(String, Vec<String>)>,
     oracle_unreadable: Vec<String>,
     kelvin_failed: Vec<(String, String)>,
     expected_types: BTreeMap<String, usize>,
@@ -116,16 +119,19 @@ pub fn compare(args: &[&str]) -> ExitCode {
             tally.equal += 1;
         } else if is_pointer_order(&differences) || equals_a_proof_run(&oracle_root, &name, &written, &stored) {
             tally.pointer_order.push((name, lines));
+        } else if KNOWN_DIFFERENT.contains(&name.as_str()) {
+            tally.known_different.push((name, lines));
         } else {
             tally.different.push((name, lines));
         }
     }
     let _ = fs::remove_dir_all(&work);
     println!(
-        "erc: equal {}, equal apart from KiCad's pointer order {}, different {}, kelvin failed {}, oracle unreadable {}, no oracle {}, refused by KiCad as expected {}",
+        "erc: equal {}, equal apart from KiCad's pointer order {}, different {}, known different {}, kelvin failed {}, oracle unreadable {}, no oracle {}, refused by KiCad as expected {}",
         tally.equal,
         tally.pointer_order.len(),
         tally.different.len(),
+        tally.known_different.len(),
         tally.kelvin_failed.len(),
         tally.oracle_unreadable.len(),
         without_oracle.len(),
@@ -142,8 +148,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
         println!("  {mark} {kind:28} {expected:7} {written:7}");
     }
     let mut all = String::new();
-    for (name, differences) in &tally.different {
-        println!("DIFF {name}: {} differences", differences.len());
+    for (name, differences) in tally.different.iter().chain(&tally.known_different) {
+        let known = KNOWN_DIFFERENT.contains(&name.as_str());
+        println!("{} {name}: {} differences", if known { "KNOWN DIFFERENT (own ledger row)" } else { "DIFF" }, differences.len());
         for difference in differences.iter().take(3) {
             println!("    {difference}");
         }
@@ -489,6 +496,14 @@ mod tests {
 
     use super::*;
     use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn the_known_different_schematic_is_listed_by_its_path_in_the_corpus() {
+        let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
+        for name in KNOWN_DIFFERENT {
+            assert!(root.join(name).is_file(), "{name} is a schematic of the corpus");
+        }
+    }
 
     #[test]
     fn a_repeated_oracle_run_that_ends_early_or_leaves_a_cut_report_is_a_failure() {

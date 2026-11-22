@@ -224,15 +224,26 @@ fn sheet_pin_rows(pin: &kelvin_engine::sch::sheet::SheetPin) -> Vec<Property> {
     ]
 }
 
+fn has_alternates(item: &Picked) -> bool {
+    let ItemRef::SchSymbol(symbol) = &item.item else { return false };
+    let Some(part) = item.cx().part else { return false };
+    symbol.pins.iter().any(|pin| matches!(pin.lib_pin.and_then(|index| part.items.get(index)), Some(LibItem::Pin(lib_pin)) if !lib_pin.alternates.is_empty()))
+}
+
 pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
     match items {
-        [one] if matches!(one.item, ItemRef::SchSymbol(_)) => vec![ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel, ItemAction::FieldProperties],
+        [one] if matches!(one.item, ItemRef::SchSymbol(_)) => {
+            let mut actions = vec![ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel, ItemAction::FieldProperties];
+            actions.extend(has_alternates(one).then_some(ItemAction::PinAlternates));
+            actions
+        }
         [one] if matches!(one.item, ItemRef::SchSheet(_) | ItemRef::SchLabel(_)) => vec![ItemAction::FieldProperties],
         [one] if matches!(one.item, ItemRef::Zone(zone) if !zone.is_rule_area) => vec![ItemAction::ZoneProperties],
         [one] if matches!(one.item, ItemRef::Zone(zone) if zone.is_rule_area) => vec![ItemAction::RuleAreaProperties],
         [one] if matches!(one.item, ItemRef::Footprint(_)) => vec![ItemAction::FootprintProperties],
         [one] if matches!(one.item, ItemRef::Pad(_)) => vec![ItemAction::PadProperties],
         [one] if matches!(one.item, ItemRef::PcbTable(_)) => vec![ItemAction::TableProperties],
+        [one] if matches!(one.item, ItemRef::SchTextBox(_)) && one.cx().cell_column_width > 0 => vec![ItemAction::TableProperties],
         [..] if !items.is_empty() && items.iter().all(|item| matches!(item.item, ItemRef::Track(_) | ItemRef::Via(_))) => vec![ItemAction::TrackViaProperties],
         _ => Vec::new(),
     }
@@ -258,7 +269,7 @@ fn pin_rows(items: &[Picked]) -> Vec<Property> {
             let mut reason = lib_pin.map(|lib_pin| format!("Electrical type: {}. Graphic style: {}.", pin_type_text(lib_pin.kind), pin_shape_text(lib_pin.shape)));
             if let Some(lib_pin) = alternates {
                 let names: Vec<&str> = std::iter::once(lib_pin.name.as_str()).chain(lib_pin.alternates.keys().map(String::as_str)).collect();
-                let note = format!("Alternates: {}. Kelvin cannot set an alternate yet: no engine command sets the alternate of a placed pin.", names.join(", "));
+                let note = format!("Alternates: {}. Choose one with Pin alternates.", names.join(", "));
                 reason = Some(reason.map_or(note.clone(), |reason| format!("{reason} {note}")));
             }
             Property { name: format!("Pin {}", pin.number), value: PropValue::Text(unescape_string(&shown)), edit: Edit::ReadOnly(reason) }

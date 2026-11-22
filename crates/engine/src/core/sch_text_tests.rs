@@ -349,13 +349,75 @@ fn a_field_takes_the_text_attributes_of_the_field_dialog() {
     }
 }
 
+#[test]
+fn one_symbol_adds_a_hidden_user_field_and_deletes_it_and_refuses_the_mandatory_fields() {
+    let mut engine = engine("field-rows", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]);
+    let names = |engine: &Engine| {
+        items(engine).into_iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.fields) } else { None }).unwrap()
+    };
+    let before = names(&engine).len();
+    run(&mut engine, "symbol.field_add", json!({ "id": A }));
+    run(&mut engine, "symbol.field_add", json!({ "id": A, "name": "Supplier" }));
+    let fields = names(&engine);
+    assert_eq!(fields.len(), before + 2);
+    assert_eq!(fields[before].display_name(), format!("Field{before}"));
+    assert_eq!(fields[before + 1].display_name(), "Supplier");
+    assert!(fields[before].text.text.is_empty() && !fields[before].text.visible);
+    assert_eq!(fields[before].text.pos, V2::new(254_000, 254_000), "the new field sits at the symbol position");
+    assert!(engine.apply_batch(&[Call { command: "symbol.field_add".to_string(), args: json!({ "id": A, "name": "Supplier" }) }]).is_err());
+    run(&mut engine, "symbol.field_add", json!({ "id": A }));
+    assert_eq!(names(&engine).last().unwrap().display_name(), format!("Field{}", before + 2), "a taken default name counts up");
+    run(&mut engine, "symbol.field_delete", json!({ "id": A, "field": "Supplier" }));
+    assert!(names(&engine).iter().all(|field| field.display_name() != "Supplier"));
+    let refused = engine.apply_batch(&[Call { command: "symbol.field_delete".to_string(), args: json!({ "id": A, "field": "Value" }) }]).unwrap_err();
+    assert!(refused.to_string().contains("The first 5 fields are mandatory."), "{refused}");
+}
+
+#[test]
+fn a_template_field_that_the_symbol_lacks_is_added_by_setting_it_as_the_symbol_dialog_does() {
+    drop(engine("template-field", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]));
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-text-template-field-{}", std::process::id()));
+    std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
+    run(&mut engine, "field_name_templates.set", json!({ "templates": [{ "name": "MPN", "visible": true, "url": false }] }));
+    let mpn = |engine: &Engine| {
+        items(engine).into_iter().find_map(|item| if let SchItem::Symbol(symbol) = item { symbol.fields.into_iter().find(|field| field.name == "MPN") } else { None })
+    };
+    assert!(mpn(&engine).is_none());
+    run(&mut engine, "field.set", json!({ "id": A, "field": "MPN", "text": "RC0603" }));
+    let field = mpn(&engine).expect("the template field exists after it is set");
+    assert_eq!((field.text.text.as_str(), field.text.visible, field.text.angle), ("RC0603", true, 0.0));
+    assert!(engine.apply_batch(&[Call { command: "field.set".to_string(), args: json!({ "id": A, "field": "Nothing", "text": "x" }) }]).is_err(), "a name that is no template is still refused");
+}
+
+#[test]
+fn the_alternate_of_a_pin_is_set_cleared_refused_and_copied_to_the_other_unit() {
+    let alt_pin = format!("(pin bidirectional line (at 0 3.81 270) (length 1.27) (name \"PA0\" {FONT}) (number \"1\" {FONT}) (alternate \"SDA\" bidirectional line))");
+    let lib = lib_symbol("U", &[&format!("{BODY} {alt_pin}"), &alt_pin]);
+    let mut engine = engine("pin-alt", &lib, &[symbol("U", A, "U1", 1, (25.4, 25.4), &[("1", PIN_1)]), symbol("U", B, "U1", 2, (50.8, 25.4), &[("1", PIN_2)])]);
+    let alt = |engine: &Engine, id: &str| {
+        items(engine).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid.to_string() == id => Some(symbol.pins[0].alt.clone()),
+            _ => None,
+        })
+    };
+    run(&mut engine, "symbol.pin_alt", json!({ "id": A, "number": "1", "alt": "SDA" }));
+    assert_eq!(alt(&engine, A).as_deref(), Some("SDA"));
+    assert_eq!(alt(&engine, B).as_deref(), Some("SDA"), "the pin of the same number on the other unit takes the alternate");
+    run(&mut engine, "symbol.pin_alt", json!({ "id": A, "number": "1", "alt": "PA0" }));
+    assert_eq!((alt(&engine, A).as_deref(), alt(&engine, B).as_deref()), (Some(""), Some("")), "the base name clears the alternate");
+    for args in [json!({ "id": A, "number": "1", "alt": "SCL" }), json!({ "id": A, "number": "9", "alt": "SDA" })] {
+        assert!(engine.apply_batch(&[Call { command: "symbol.pin_alt".to_string(), args }]).is_err());
+    }
+}
+
 fn bus(from: (f64, f64), to: (f64, f64), id: &str) -> String {
     format!("(bus (pts (xy {} {}) (xy {} {})) (stroke (width 0) (type default)) (uuid \"{id}\"))", from.0, from.1, to.0, to.1)
 }
 
 #[test]
-fn a_bus_with_labels_of_different_texts_is_listed_for_migration_with_kicads_proposals_and_accepting_a_name_sets_every_label() {
-    let items = [bus((25.4, 25.4), (76.2, 25.4), C), label("label", "DATA[0..7]", (30.48, 25.4), 0, A), label("label", "ADR[0..7]", (60.96, 25.4), 0, B)];
+fn a_bus_with_labels_of_different_texts_is_listed_for_migration_with_the_widest_range_and_accepting_a_name_sets_every_label() {
+    let items = [bus((25.4, 25.4), (76.2, 25.4), C), label("label", "DATA[0..7]", (30.48, 25.4), 0, A), label("label", "ADR[11..4]", (60.96, 25.4), 0, B)];
     let mut engine = engine("bus-migration", "", &items);
     let listed = engine.query("schematic.bus_migrations", &json!({})).unwrap();
     let migrations = listed["migrations"].as_array().unwrap();
@@ -363,10 +425,13 @@ fn a_bus_with_labels_of_different_texts_is_listed_for_migration_with_kicads_prop
     let entry = &migrations[0];
     let texts: Vec<&str> = entry["labels"].as_array().unwrap().iter().map(|label| label["text"].as_str().unwrap()).collect();
     assert_eq!(texts.len(), 2);
-    assert!(texts.contains(&"DATA[0..7]") && texts.contains(&"ADR[0..7]"));
+    assert!(texts.contains(&"DATA[0..7]") && texts.contains(&"ADR[11..4]"));
     let proposals: Vec<&str> = entry["proposals"].as_array().unwrap().iter().map(|text| text.as_str().unwrap()).collect();
-    let expected: Vec<String> = texts.iter().map(|text| format!("{}[0..0]", text.split('[').next().unwrap())).collect();
-    assert_eq!(proposals, expected, "KiCad 10.0.8 reads the vector range from fields that stay 0, so every proposal ends in [0..0]");
+    let expected: Vec<String> = texts.iter().map(|text| format!("{}[11..0]", text.split('[').next().unwrap())).collect();
+    assert_eq!(
+        proposals, expected,
+        "the proposal takes the lowest start and the highest end of the real vectors, which KiCad 10.0.8 meant to do and does not (it reads fields that stay 0)"
+    );
     let ids: Vec<String> = entry["labels"].as_array().unwrap().iter().map(|label| label["id"].as_str().unwrap().to_owned()).collect();
     run(&mut engine, "bus_migration.apply", json!({ "ids": ids, "text": "DATA[0..7]" }));
     assert!(labels(&engine).iter().all(|(_, text)| text == "DATA[0..7]"));

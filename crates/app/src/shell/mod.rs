@@ -1915,7 +1915,7 @@ impl State {
             (Some(p), opening) if matches!(opening, Opening::Ready) || self.ui.view == View::Gerber => {
                 let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
                 let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
-                let shown = if self.ui.view == View::Board { self.board_origin_transforms() } else { origin::OriginTransforms { origin: V2::ZERO, invert_x: false, invert_y: false } };
+                let shown = self.view_origin_transforms().unwrap_or(origin::OriginTransforms { origin: V2::ZERO, invert_x: false, invert_y: false });
                 let [shown_x, shown_y] = shown.to_display_abs([w[0] * unit_nm * mirror, w[1] * unit_nm]);
                 let (x, unit) = length(shown_x.round() as i64, units);
                 let y = length(shown_y.round() as i64, units).0;
@@ -3177,6 +3177,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-grid", palette::scenes::context_grid),
     ("palette-menus", palette::scenes::menus),
     ("palette-menus-search", palette::scenes::menus_search),
+    ("inspect-via-display-origin", |s| {
+        s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
+        s.ui.pcbnew.pcb_display_origin_mode = 2;
+        s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+        inspector::scene(s, "via", false);
+    }),
     ("inspect-track", |s| inspector::scene(s, "track", false)),
     ("inspect-track-edit", |s| inspector::scene(s, "track", true)),
     ("inspect-via", |s| inspector::scene(s, "via", false)),

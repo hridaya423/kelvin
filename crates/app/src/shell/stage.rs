@@ -192,16 +192,16 @@ impl State {
         let (groups, actions) = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
                 let picked = props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path);
-                (props::groups(&picked, None), props::item_actions(&picked))
+                (props::groups(&picked, None, None), props::item_actions(&picked))
             }
             (View::Board, _, _, Some((_, board))) => {
                 let picked = props::board_items(board, &self.selected);
-                (props::groups(&picked, Some(board)), props::item_actions(&picked))
+                (props::groups(&picked, Some(board), self.view_origin_transforms()), props::item_actions(&picked))
             }
             (View::Footprint, ..) => match self.footprint_editor.board.as_ref() {
                 Some(board) => {
                     let picked = props::board_items(board, &self.selected);
-                    (props::groups(&picked, Some(board)), props::item_actions(&picked))
+                    (props::groups(&picked, Some(board), self.view_origin_transforms()), props::item_actions(&picked))
                 }
                 None => (Vec::new(), Vec::new()),
             },

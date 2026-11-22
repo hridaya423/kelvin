@@ -394,3 +394,23 @@ fn the_zoom_submenu_of_the_board_and_schematic_menus_lists_the_zoom_factors_of_k
         assert!((s.zoom_indicator() - list[2]).abs() < 1e-9, "{app}: the choice sets the zoom factor");
     }
 }
+
+#[test]
+fn the_properties_panel_shows_a_position_from_the_display_origin() {
+    use super::model::PropValue;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "via", false);
+    let shown = |s: &mut State, name: &str| match s.inspected(name).map(|property| property.value.clone()) {
+        Some(PropValue::Distance { iu, .. }) => iu,
+        other => panic!("{name}: {other:?}"),
+    };
+    let (page_x, page_y) = (shown(&mut s, "Position X"), shown(&mut s, "Position Y"));
+
+    s.engine_call(Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [40_000_000, 25_000_000] }) });
+    s.ui.pcbnew.pcb_display_origin_mode = 2;
+    s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+    super::inspector::scene(&mut s, "via", false);
+    assert_eq!((shown(&mut s, "Position X"), shown(&mut s, "Position Y")), (-(page_x - 40_000_000), page_y - 25_000_000));
+
+    assert_eq!(s.doc_kind().origin.map(|origin| (origin.origin, origin.invert_x)), Some((V2::new(40_000_000, 25_000_000), true)), "an entered position uses the same origin");
+}

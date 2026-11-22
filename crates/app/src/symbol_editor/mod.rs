@@ -77,6 +77,7 @@ pub struct SymbolEditor {
     pub hide_electrical_types: bool,
     pub pin_numbers_forced: bool,
     pub synced_pins: Option<bool>,
+    pub units_locked: bool,
     pub pinned: Vec<String>,
 }
 
@@ -244,6 +245,7 @@ impl State {
         self.symbol_rows();
         self.symbol_cursor_to_open();
         self.rebuild_symbol(true);
+        self.symbol_editor.synced_pins = None;
     }
 
     fn symbol_cursor_to_open(&mut self) {
@@ -502,6 +504,7 @@ impl State {
         editor.edited = edited;
         editor.view = SymbolView::of(&symbol);
         editor.units = symbol.unit_count.max(1);
+        editor.units_locked = symbol.units_locked;
         editor.body_styles = symbol.body_style_count().max(1);
         editor.unit = editor.unit.clamp(1, editor.units);
         editor.body_style = editor.body_style.clamp(1, editor.body_styles);

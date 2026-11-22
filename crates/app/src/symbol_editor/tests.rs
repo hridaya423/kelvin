@@ -61,9 +61,9 @@ fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
     assert_eq!(s.ui.symbol_editor.show_hidden_lib_fields, hidden_fields);
     s.run(crate::shell::keymap::Action::SymbolShowPinNumbers);
     assert!(s.symbol_editor.pin_numbers_forced);
-    let synced = s.synced_pins_on();
+    assert!(s.symbol_editor.units_locked && !s.synced_pins_on(), "the units of an op amp are locked, so they do not synchronize");
     s.run(crate::shell::keymap::Action::SymbolSyncedPins);
-    assert_eq!(s.synced_pins_on(), !synced);
+    assert!(!s.synced_pins_on());
     s.run(crate::shell::keymap::Action::SymbolNextUnit);
     assert_eq!(s.symbol_editor.unit, 1);
     s.run(crate::shell::keymap::Action::SymbolPreviousUnit);
@@ -370,6 +370,22 @@ fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
     assert!(svg.contains("<svg"), "{svg}");
     assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1, "one file, not one for each unit");
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_synchronized_pins_mode_returns_to_its_default_when_another_symbol_opens() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R_Network03_Split".into(), true);
+    assert!(s.symbol_editor.units > 1 && !s.symbol_editor.units_locked && s.synced_pins_on(), "interchangeable units start synchronized: units {} locked {} parent {:?}", s.symbol_editor.units, s.symbol_editor.units_locked, s.symbol_editor.parent);
+    s.run(Action::SymbolSyncedPins);
+    assert!(!s.synced_pins_on());
+    s.open_library_symbol("Device:R".into(), true);
+    assert!(!s.synced_pins_on(), "a single unit symbol has no synchronized pins");
+    s.open_library_symbol("Device:R_Network03_Split".into(), true);
+    assert!(s.synced_pins_on(), "the mode is not kept from the last symbol");
+    s.symbol_editor.units_locked = true;
+    assert!(!s.synced_pins_on(), "units that are locked do not synchronize");
 }
 
 fn pin_names(s: &State) -> Vec<(String, String)> {

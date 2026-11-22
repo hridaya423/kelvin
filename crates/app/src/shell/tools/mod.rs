@@ -791,6 +791,10 @@ pub fn symbol_text_follows_scene(s: &mut State) {
     symbol_draw::scene_text_follows(s);
 }
 
+pub fn image_staged_scene(s: &mut State) {
+    sheet_draw::scene_image_staged(s);
+}
+
 pub fn label_staged_scene(s: &mut State) {
     sheet_draw::scene_label_staged(s);
 }

@@ -497,5 +497,5 @@ pub fn view(s: &State) -> El {
     };
     let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d | View::Footprint | View::Symbol)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
     let area = if centered { area.center().child(content) } else { area.child(content) };
-    area.children(tools::grid(s)).children(tools::cursor(s)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s))
+    area.children(tools::grid(s)).children(tools::cursor(s)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s)).children(super::autoplace::overlay(s))
 }

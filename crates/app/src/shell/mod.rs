@@ -67,6 +67,7 @@ mod probe;
 mod props;
 mod chooser;
 mod clipboard;
+mod sheet_image;
 mod import_sheet;
 #[cfg(test)]
 mod clipboard_tests;
@@ -290,7 +291,6 @@ pub struct Ui {
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub footprint_editor: Box<FootprintEditorSettings>,
-    pub annotate_auto: bool,
 }
 
 pub struct State {
@@ -340,6 +340,7 @@ pub struct State {
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
+    pub symbol_checker: Option<Box<crate::symbol_checker::SymbolChecker>>,
     pub lib_properties: Option<Box<crate::lib_properties::LibProperties>>,
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
@@ -490,7 +491,6 @@ impl State {
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 footprint_editor: Box::default(),
-                annotate_auto: true,
             },
             doc: Document::default(),
             engine: None,
@@ -535,6 +535,7 @@ impl State {
             rule_editor: None,
             fields_table: None,
             pin_table: None,
+            symbol_checker: None,
             lib_properties: None,
             pad_table: None,
             fp_fields: None,
@@ -1215,7 +1216,7 @@ impl State {
             Action::PlaceHierLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::HierLabel),
             Action::SheetUndoSegment => self.run(Action::Delete),
             Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
-            Action::AnnotateAuto => self.ui.annotate_auto = !self.ui.annotate_auto,
+            Action::AnnotateAuto => self.ui.eeschema.annotation_automatic = !self.ui.eeschema.annotation_automatic,
             Action::DrillOrigin => tools::start_drill_origin(self),
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
@@ -1280,6 +1281,9 @@ impl State {
             }
             Action::UnselectAll => self.set_selection(HashSet::new()),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
+            Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
+            Action::DeleteTool => tools::start_delete_tool(self),
+            Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
             Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
             Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
             Action::Delete if self.ui.view == View::Symbol => {
@@ -1497,6 +1501,7 @@ impl State {
             Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
+            Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
             Action::EditSymbolLibraryLinks => self.open_lib_links(),
@@ -1504,6 +1509,7 @@ impl State {
             Action::SymbolRelatedLibraryFieldsTable => self.open_lib_fields(true),
             Action::GroupProperties => crate::dialogs::pcb::group_properties::open(self),
             Action::SymbolExportView => self.export_symbol_view(),
+            Action::SymbolExportSvg => self.symbol_editor.svg_requested = true,
             Action::FindAndReplace => find_bar::open_replacing(self),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
@@ -1579,7 +1585,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1603,7 +1609,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -1801,6 +1807,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pin_table.as_ref().map(|t| crate::pin_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.symbol_checker.as_ref().map(|t| crate::symbol_checker::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_properties.as_ref().map(|p| crate::lib_properties::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pad_table.as_ref().map(|t| crate::pad_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fp_fields.as_ref().map(|t| crate::fp_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2595,6 +2602,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-chooser-blocks", chooser::blocks_scene),
     ("sheet-design-blocks", design_blocks::scene),
     ("board-design-blocks", design_blocks::board_scene),
+    ("board-design-block-ghost", design_blocks::board_ghost_scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
@@ -2608,6 +2616,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-table", |s| sheet_tool(s, tools::SheetDrawKind::Table, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-text-box", |s| sheet_tool(s, tools::SheetDrawKind::TextBox, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-form", |s| tools::sheet_form_scene(s, false)),
+    ("sheet-form-browse", |s| tools::sheet_form_scene(s, true)),
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), true)),
@@ -3012,6 +3022,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
+    ("simulator-user-signal-help", crate::simulator::scenes::user_signal_help),
+    ("simulator-user-signal-edit", crate::simulator::scenes::user_signal_edit),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),
@@ -3123,6 +3135,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-fields-layers", crate::fp_fields::scenes::layers),
     ("footprint-fields-orientation", crate::fp_fields::scenes::orientations),
     ("symbol-pin-table", crate::pin_table::scenes::open),
+    ("symbol-checker-warnings", crate::symbol_checker::scenes::warnings),
+    ("symbol-checker-clean", crate::symbol_checker::scenes::clean),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),
     ("symbol-pin-table-duplicate", crate::pin_table::scenes::duplicate),

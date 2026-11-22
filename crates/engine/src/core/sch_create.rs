@@ -164,14 +164,17 @@ pub(super) const NO_CONNECT_ADD: CommandDef = CommandDef {
 pub(super) const SHEET_ADD: CommandDef = CommandDef {
     name: "sheet.add",
     title: "Add sheet",
-    description: "Adds a hierarchical sheet. A file that the schematic does not hold yet becomes a new, empty schematic \
-                  file; a file that it holds is shared. The sheet takes the next free page number.",
+    description: "Adds a hierarchical sheet. A file that does not exist becomes a new, empty schematic file; a file that the \
+                  schematic holds is shared; a schematic file that exists and that the schematic does not hold is loaded \
+                  as the contents of the sheet (a file with sheets is refused). The sheet takes the next free page number \
+                  unless `page` is set.",
     args: &[
         DOCUMENT.required(),
         ArgDef::new("name", ArgKind::Text, "The sheet name.").required(),
         ArgDef::new("file", ArgKind::Text, "The sheet file, relative to the document's directory, ending in .kicad_sch.").required(),
         ArgDef::new("at", ArgKind::Point, "The top left corner in nanometres.").required(),
         ArgDef::new("size", ArgKind::Point, "The width and height in nanometres.").required(),
+        ArgDef::new("page", ArgKind::Text, "The page number of the sheet, letters and digits only; left out, the next free number."),
         NEW_ID,
     ],
     kicad_actions: &["eeschema.InteractiveDrawing.drawSheet"],
@@ -780,12 +783,26 @@ fn sheet_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if size.x <= 0 || size.y <= 0 {
         return Err(CommandError::argument("size", "the width and the height are positive".to_string()));
     }
+    let page = args.opt_text("page").map(str::trim).filter(|page| !page.is_empty());
+    if let Some(bad) = page.and_then(|page| page.chars().find(|c| !c.is_alphanumeric())) {
+        return Err(CommandError::argument("page", format!("{bad:?} is not a letter or a digit")));
+    }
     let design = commit.design();
     let DocId::Screen(parent) = doc else { unreachable!("screen_document returns a screen") };
     let parent_dir = design.schematic().screens[parent].file.parent().map(Path::to_path_buf).unwrap_or_default();
     let absolute: PathBuf = crate::sch::hierarchy::normalize(&parent_dir.join(&file_name));
-    sheet_file_screen(commit, absolute)?;
+    let held = commit.design().schematic().screens.iter().any(|screen| screen.file == absolute);
+    if !held && absolute.is_file() {
+        super::sch_import::load_existing_sheet(commit, doc, &absolute)?;
+    } else {
+        sheet_file_screen(commit, absolute)?;
+    }
     let mut sheet = new_sheet(commit.design(), doc, args.text("name"), &file_name, position, size, &[]);
+    if let Some(page) = page {
+        for instance in &mut sheet.instances {
+            instance.page_number = page.to_string();
+        }
+    }
     sheet.uuid = new_id(args);
     let id = sheet.uuid;
     commit.add(doc, Item::Sch(SchItem::Sheet(sheet)))?;

@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -220,4 +220,23 @@ mod produce_tests {
         fs::remove_file(marker(&output)).expect("remove the marker");
         assert!(!stored(&output), "a file without the marker of a complete run is not stored");
     }
+}
+
+const KNOWN_FAILURES: &str = include_str!("known_oracle_failures.txt");
+
+pub(crate) fn run_logged(command: &mut Command, log: &Path, limit: Duration) -> Result<String, String> {
+    let file = fs::File::create(log).map_err(|e| format!("could not make the log {}: {e}", log.display()))?;
+    let copy = file.try_clone().map_err(|e| format!("could not share the log {}: {e}", log.display()))?;
+    command.stdin(Stdio::null()).stdout(file).stderr(copy);
+    let ended = run_child(command, limit);
+    let text = fs::read(log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+    let _ = fs::remove_file(log);
+    match ended? {
+        0 => Ok(text),
+        code => Err(format!("ended with exit code {code}: {}", text.trim())),
+    }
+}
+
+pub(crate) fn is_known_failure(gate: &str, file: &str) -> bool {
+    KNOWN_FAILURES.lines().any(|line| line.strip_prefix(gate).and_then(|rest| rest.strip_prefix(' ')) == Some(file))
 }

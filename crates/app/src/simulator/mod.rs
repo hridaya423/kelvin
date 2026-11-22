@@ -254,6 +254,8 @@ pub struct Simulator {
     pub user_signals: Vec<String>,
     pub measure_input: TextEdit,
     pub signal_input: TextEdit,
+    pub editing_signal: Option<usize>,
+    pub syntax_help: bool,
     pub run: Option<Run>,
     pub running: Option<Running>,
     pub rerun: bool,
@@ -294,7 +296,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, workbook: None, save_as_requested: false, bottom: Bottom::Console, options: DEFAULT_OPTIONS, compat: job::project_compatibility(self.engine.as_ref()), cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), editing_signal: None, syntax_help: false, run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, workbook: None, save_as_requested: false, bottom: Bottom::Console, options: DEFAULT_OPTIONS, compat: job::project_compatibility(self.engine.as_ref()), cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -499,9 +501,40 @@ impl State {
         simulator.measure_input = TextEdit::new(&format!("{function} {signal}"));
     }
 
+    pub fn simulator_edit_user_signal(&mut self, at: usize) {
+        let simulator = sim(self);
+        if let Some(expression) = simulator.user_signals.get(at).cloned() {
+            simulator.signal_input = TextEdit::new(&expression);
+            simulator.editing_signal = Some(at);
+        }
+    }
+
+    pub fn simulator_toggle_syntax_help(&mut self) {
+        let simulator = sim(self);
+        simulator.syntax_help = !simulator.syntax_help;
+    }
+
     pub fn simulator_add_user_signal(&mut self) {
         let simulator = sim(self);
         let expression = simulator.signal_input.text.trim().to_owned();
+        if let Some(row) = simulator.editing_signal.take().filter(|row| *row < simulator.user_signals.len()) {
+            let old = simulator.user_signals[row].clone();
+            simulator.signal_input = TextEdit::new("");
+            if expression.is_empty() {
+                return self.simulator_remove_user_signal(row);
+            }
+            if expression != old && !simulator.user_signals.contains(&expression) {
+                simulator.user_signals[row] = expression.clone();
+                for signal in simulator.chosen.iter_mut().filter(|signal| **signal == old) {
+                    *signal = expression.clone();
+                }
+                if let Some(run) = simulator.run.as_mut() {
+                    run.traces.retain(|trace| trace.signal != old);
+                }
+                self.simulator_run();
+            }
+            return;
+        }
         if expression.is_empty() || simulator.user_signals.contains(&expression) {
             return;
         }
@@ -513,6 +546,7 @@ impl State {
 
     pub fn simulator_remove_user_signal(&mut self, at: usize) {
         let simulator = sim(self);
+        simulator.editing_signal = None;
         if at < simulator.user_signals.len() {
             let removed = simulator.user_signals.remove(at);
             simulator.chosen.retain(|signal| *signal != removed);

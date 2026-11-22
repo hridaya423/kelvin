@@ -440,6 +440,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::sch_move_to_sheet::SHEET_DROP_TARGET,
     super::sch_clipboard::CLIPBOARD_COPY,
     super::sch_copy_text::COPY_AS_TEXT,
+    super::sch_wire_label::WIRE_LABEL_NAME,
     QueryDef {
         name: "variants",
         title: "Show design variants",

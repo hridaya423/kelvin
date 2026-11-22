@@ -271,6 +271,36 @@ pub fn sheet_scene(s: &mut State) {
     }
 }
 
+pub fn hierarchical_sheet_scene(s: &mut State) {
+    s.set_view(View::Schematic);
+    let Some(document) = super::super::palette::form::sheet_of(s).0 else { return };
+    let centre = V2::new(1_905_000, 1_270_000);
+    let call = Call { command: "sheet.add".into(), args: json!({ "document": document, "name": "Filter", "file": "filter_stage.kicad_sch", "at": [(centre.x - 200_000) * 100, (centre.y - 120_000) * 100], "size": [40_000_000, 24_000_000] }) };
+    if s.engine_apply(call).is_err() {
+        return;
+    }
+    let pin = Call { command: "sheet_pin.add".into(), args: json!({ "sheet": s.last_added[0].to_string(), "name": "OUT", "side": "right" }) };
+    let _ = s.engine_apply(pin);
+    let index = super::super::SHEET;
+    let viewport = s.canvases[index].viewport();
+    s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));
+    let id = s.engine.as_ref().and_then(|engine| {
+        let design = engine.design();
+        let doc = design.document(&document).ok()?;
+        design.screen(doc).items.iter().find_map(|item| match item {
+            kelvin_engine::sch::screen::SchItem::Sheet(sheet) if sheet.name() == "Filter" => Some(sheet.uuid),
+            _ => None,
+        })
+    });
+    let Some(id) = id else { return };
+    s.set_selection(std::collections::HashSet::from([id]));
+    let corner = V2::new(centre.x + 200_000, centre.y + 120_000);
+    let (press, target) = (screen(s, corner), screen(s, V2::new(corner.x + 100_000, corner.y + 60_000)));
+    if begin(s, press) {
+        moved(s, target, Mods::default());
+    }
+}
+
 pub fn symbol_scene(s: &mut State) {
     s.show_symbol_editor();
     s.open_library_symbol("Device:R".into(), true);
@@ -428,6 +458,35 @@ mod tests {
         s.tools.active = None;
         s.history_apply(false).expect("one undo");
         assert_eq!(sheet_points(&s, id), before);
+    }
+
+    #[test]
+    fn dragging_a_corner_of_a_hierarchical_sheet_and_of_a_text_box_resizes_them_and_one_undo_restores_each() {
+        let Some(mut s) = sheet_state() else { return };
+        sheet_view_at(&mut s, V2::new(80_000, 80_000));
+        let document = crate::shell::palette::form::sheet_of(&s).0.expect("the sheet has a document");
+        let calls = [
+            Call { command: "sheet.add".into(), args: json!({ "document": document, "name": "Child", "file": "point_edit_child.kicad_sch", "at": [5_080_000, 5_080_000], "size": [12_700_000, 7_620_000] }) },
+            Call { command: "text_box.add".into(), args: json!({ "document": document, "text": "note", "start": [5_080_000, 8_890_000], "end": [10_160_000, 10_160_000] }) },
+        ];
+        let grid = i32::try_from(s.grid() / 100).expect("the grid fits");
+        for call in calls {
+            let command = call.command.clone();
+            s.engine_apply(call).expect("the item is added");
+            let id = s.last_added[0];
+            s.set_selection(HashSet::from([id]));
+            let before = sheet_points(&s, id);
+            let corner = before[3];
+            let (press, target) = (screen(&s, corner), screen(&s, V2::new(corner.x + grid * 4, corner.y + grid * 4)));
+            assert!(begin(&mut s, press), "{command}: a press on the corner begins the point edit");
+            assert!(moved(&mut s, target, Mods::default()));
+            let after = sheet_points(&s, id);
+            assert_eq!(after[0], before[0], "{command}: the opposite corner stays");
+            assert_ne!(after[3], corner, "{command}: the corner moved");
+            s.tools.active = None;
+            s.history_apply(false).expect("one undo");
+            assert_eq!(sheet_points(&s, id), before, "{command}");
+        }
     }
 
     #[test]

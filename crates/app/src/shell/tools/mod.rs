@@ -539,6 +539,10 @@ pub fn sheet_point_edit_scene(s: &mut State) {
     point_edit::sheet_scene(s);
 }
 
+pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
+    point_edit::hierarchical_sheet_scene(s);
+}
+
 pub fn symbol_point_edit_scene(s: &mut State) {
     point_edit::symbol_scene(s);
 }

@@ -197,6 +197,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_fields::SYMBOL_ADD_FIELD,
     super::sch_fields::SYMBOL_RENAME_FIELD,
     super::sch_fields::SYMBOL_REMOVE_FIELD,
+    super::sch_symbol_field_rows::SYMBOL_FIELD_ADD,
+    super::sch_symbol_field_rows::SYMBOL_FIELD_DELETE,
     super::sch_change_symbols::SYMBOL_UPDATE,
     CommandDef {
         name: "variant.add",

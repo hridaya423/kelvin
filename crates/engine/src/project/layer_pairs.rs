@@ -103,6 +103,21 @@ impl LayerPairSettings {
         }
     }
 
+    pub fn layer_pairs_json(&self) -> Value {
+        Value::Array(
+            self.pairs
+                .iter()
+                .map(|info| {
+                    let mut item = serde_json::json!({ "topLayer": info.pair.layer_a.0, "bottomLayer": info.pair.layer_b.0, "enabled": info.enabled });
+                    if let Some(name) = &info.name {
+                        item["name"] = Value::String(name.clone());
+                    }
+                    item
+                })
+                .collect(),
+        )
+    }
+
     pub fn current_layer_pair(&self) -> LayerPair {
         self.current_pair
     }

@@ -36,7 +36,7 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
         board.set_track_mask_margins(track_mask_margins(engine, board));
     }
     let caches = DrcCaches::generate(engine, board);
-    let mut run = DrcRun { engine, board, caches, state, options, violations: Vec::new() };
+    let mut run = DrcRun { engine, board, caches, state, options, violations: Vec::new(), progress, cancelled: false };
     for provider in PROVIDERS {
         let Some(func) = provider.run else { continue };
         if let Some(phase) = provider.phase
@@ -49,7 +49,7 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
         if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
             eprintln!("provider {}: {:.2} s, {} violations", provider.name, started.elapsed().as_secs_f64(), run.violations.len());
         }
-        if !keep_going {
+        if !keep_going || run.cancelled {
             break;
         }
     }

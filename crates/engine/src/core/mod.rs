@@ -173,6 +173,7 @@ pub mod sch_repeat;
 pub mod sch_sheet;
 mod sch_table_cells;
 mod sch_table_edit;
+mod sch_wire_label;
 mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
@@ -280,6 +281,8 @@ mod sch_move_to_sheet_tests;
 #[cfg(test)]
 mod sch_table_cells_tests;
 #[cfg(test)]
+mod sch_wire_label_tests;
+#[cfg(test)]
 mod sch_text_tests;
 #[cfg(test)]
 mod sch_net_navigator_tests;
@@ -311,7 +314,7 @@ pub use args::{ArgDef, ArgKind, Args};
 pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use design::{Design, DocId, Item};
-pub use pcb_teardrops::free_teardrop_ids;
+pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
 pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query};

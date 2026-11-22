@@ -114,6 +114,17 @@ fn hole_clearance_issue24355() {
 }
 
 #[test]
+fn a_hole_clearance_marker_carries_the_two_points_of_the_shortest_path() {
+    let mut drc = qa_board("issue24355/issue24355");
+    let violations = only(&mut drc, DrcCode::HoleClearance);
+    assert_eq!(violations.len(), 2);
+    for violation in &violations {
+        let (start, end) = violation.path.expect("a clearance marker has a path");
+        assert_ne!(start, end);
+    }
+}
+
+#[test]
 fn starved_thermal() {
     for (name, expected) in [("test_starved_thermal", 2), ("issue19090/issue19090", 0)] {
         let mut drc = qa_board(name);
@@ -462,4 +473,72 @@ fn a_condition_is_geometry_dependent_only_when_it_calls_a_geometry_function() {
     ] {
         assert!(geometry_dependent(condition), "{condition}");
     }
+}
+
+#[test]
+fn the_track_width_via_diameter_courtyard_hole_to_hole_annular_width_and_edge_clearance_providers_stop_at_a_cancel_at_their_first_item() {
+    use super::provider::{DrcRun, RunOptions};
+    use crate::progress_reporter::ProgressReporter;
+    let mut drc = qa_board("multinetclasses_drc");
+    fill_zones(&mut drc);
+    ignore(&mut drc, &ROUTINE_IGNORES);
+    drc.design.set_severity(DrcCode::TrackWidth, Severity::Error);
+    drc.design.set_severity(DrcCode::ViaDiameter, Severity::Error);
+    let board = drc.expr_board();
+    let engine = drc.engine(&board);
+    let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
+    let counts = |reporter: Option<&ProgressReporter>| {
+        let caches = DrcCaches::generate(&engine, &board);
+        let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: reporter, cancelled: false };
+        super::track_width::run(&mut run);
+        super::via_diameter::run(&mut run);
+        let courtyard = super::courtyard_clearance::run(&mut run);
+        let holes = super::hole_to_hole::run(&mut run);
+        let annular = super::annular_width::run(&mut run);
+        let edges = super::edge_clearance::run(&mut run);
+        let kept_going = courtyard && holes && annular && edges;
+        (run.violations.len(), kept_going)
+    };
+    let free = ProgressReporter::new(1);
+    let cancelled = ProgressReporter::new(1);
+    cancelled.cancel();
+    assert!(counts(Some(&free)).0 > 0, "the board has track width violations");
+    assert_eq!(counts(Some(&free)), counts(None), "a reporter that is not cancelled changes nothing");
+    assert_eq!(counts(Some(&cancelled)), (0, false), "a cancelled run reports no item of the three providers and the courtyard provider ends the run");
+}
+
+#[test]
+fn the_connectivity_library_parity_disallow_silk_solder_mask_matched_length_misc_and_physical_clearance_providers_end_the_run_at_a_cancel() {
+    use super::provider::{DrcRun, RunOptions};
+    use crate::progress_reporter::ProgressReporter;
+    let mut drc = qa_board("multinetclasses_drc");
+    fill_zones(&mut drc);
+    let board = drc.expr_board();
+    let engine = drc.engine(&board);
+    let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: true };
+    let outcome = |reporter: &ProgressReporter| {
+        let caches = DrcCaches::generate(&engine, &board);
+        let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
+        let connectivity = super::connectivity::run(&mut run);
+        let parity = super::library_parity::run(&mut run);
+        let disallow = super::disallow::run(&mut run);
+        let silk = super::silk_clearance::run(&mut run);
+        let mask = super::solder_mask::run(&mut run);
+        let matched = super::matched_length::run(&mut run);
+        let misc = super::misc::run(&mut run);
+        let physical = {
+            let keepout = qa_board("keepout_no_clearance/keepout_no_clearance");
+            let keepout_board = keepout.expr_board();
+            let keepout_engine = keepout.engine(&keepout_board);
+            let caches = DrcCaches::generate(&keepout_engine, &keepout_board);
+            let mut physical_run = DrcRun { engine: &keepout_engine, board: &keepout_board, caches, state: &keepout.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
+            super::physical_clearance::run(&mut physical_run)
+        };
+        ([connectivity, parity, disallow, silk, mask, matched, misc, physical], run.violations.len())
+    };
+    let cancelled = ProgressReporter::new(1);
+    cancelled.cancel();
+    assert_eq!(outcome(&cancelled).0, [false; 8]);
+    let free = outcome(&ProgressReporter::new(1));
+    assert_eq!(free.0, [true; 8], "a reporter that is not cancelled lets every provider finish");
 }

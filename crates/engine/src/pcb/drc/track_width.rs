@@ -12,6 +12,9 @@ pub fn run(run: &mut DrcRun) -> bool {
         return true;
     }
     for index in 0..run.board.board.tracks.len() as u32 {
+        if !run.report_progress_every(index as usize, run.board.board.tracks.len(), 250) {
+            break;
+        }
         if run.is_error_limit_exceeded(DrcCode::TrackWidth) {
             break;
         }

@@ -351,8 +351,8 @@ fn the_tool_strip_of_the_viewer_is_the_toolbar_of_kicad_in_its_order_without_the
     let not_in_menu: Vec<&String> = kicad.iter().filter(|id| !strip.contains(id) && !menu.contains(id)).collect();
     assert_eq!(
         not_in_menu,
-        ["common.InteractiveSelection.selectionTool", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs", "common.Control.print"],
-        "the other actions of the toolbar are entries of the menu bar, except these five (remainder of the row: the selection tool mode, the cursor shapes and Print are not in the viewer)"
+        ["common.InteractiveSelection.selectionTool", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"],
+        "the other actions of the toolbar are entries of the menu bar, except these four (remainder of the row: the selection tool mode and the cursor shapes are not in the viewer)"
     );
 }
 

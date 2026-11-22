@@ -262,7 +262,10 @@ pub fn run(run: &mut DrcRun) -> bool {
         items.push(item);
         true
     });
-    for item in items {
+    for (index, &item) in items.iter().enumerate() {
+        if !run.report_progress_every(index, items.len(), 100) {
+            return false;
+        }
         for ty in [DrcConstraintType::Length, DrcConstraintType::Skew, DrcConstraintType::ViaCount] {
             let constraint = run.engine.eval_rules(run.board, ty, Some(item), None, item.layer(pcb));
             if constraint.is_null() {
@@ -310,7 +313,11 @@ pub fn run(run: &mut DrcRun) -> bool {
             matches.entry(rule).or_default().push(ent);
         }
     }
-    for (rule, mut connections) in matches {
+    let rule_count = matches.len();
+    for (index, (rule, mut connections)) in matches.into_iter().enumerate() {
+        if !run.report_progress_every(index, rule_count, 100) {
+            return false;
+        }
         connections.sort_by(|a, b| a.netname.cmp(&b.netname));
         let checks: [(DrcConstraintType, fn(&mut DrcRun, &Constraint, &[Connection])); 3] = [
             (DrcConstraintType::Length, check_lengths),

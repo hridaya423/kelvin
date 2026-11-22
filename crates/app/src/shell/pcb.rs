@@ -13,7 +13,7 @@ use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_RATSNEST};
+use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
@@ -46,9 +46,11 @@ pub struct Pcb {
     edges: Vec<Edge>,
     rules: Rules,
     local: Local,
-    marker_layers: [LayerId; 3],
+    marker_layers: [LayerId; 5],
     markers: Vec<(V2, Severity)>,
     marker_shapes: Vec<Handle>,
+    path: Option<((V2, V2), Severity)>,
+    path_shapes: Vec<Handle>,
     marker_zoom: f64,
     pub extent: (V2, V2),
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
@@ -109,6 +111,8 @@ impl Pcb {
             marker_layers,
             markers: Vec::new(),
             marker_shapes: Vec::new(),
+            path: None,
+            path_shapes: Vec::new(),
             marker_zoom: zoom,
             extent,
             footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
@@ -130,7 +134,7 @@ impl Pcb {
         self.marker_zoom = self.builder.pixels_per_nm();
         let zoom = self.marker_zoom * 25.4e6 / POINTS_PER_INCH;
         let scale = (MARKER_SCALE_NM / zoom.sqrt()) as i32;
-        let [shadow, warning, error] = self.marker_layers;
+        let [shadow, warning, error, ..] = self.marker_layers;
         let side = self.side();
         let visibility = &self.builder.view().visibility;
         for &(at, severity) in &self.markers {
@@ -149,6 +153,63 @@ impl Pcb {
             }
         }
         for &handle in &self.marker_shapes {
+            scene.set_emphasis(handle, Emphasis::Keep);
+        }
+        self.draw_path(scene);
+    }
+
+    pub fn path_shown(&self) -> bool {
+        !self.path_shapes.is_empty()
+    }
+
+    pub fn show_path(&mut self, scene: &mut Scene, path: Option<((V2, V2), Severity)>) {
+        if self.path != path {
+            self.path = path;
+            self.draw_path(scene);
+        }
+    }
+
+    fn draw_path(&mut self, scene: &mut Scene) {
+        for handle in self.path_shapes.drain(..) {
+            scene.remove(handle);
+        }
+        let Some(((start, end), severity)) = self.path else { return };
+        let color_layer = match severity {
+            Severity::Error => LAYER_DRC_ERROR,
+            Severity::Warning => LAYER_DRC_WARNING,
+            Severity::Exclusion => LAYER_DRC_EXCLUSION,
+        };
+        let visibility = &self.builder.view().visibility;
+        if !visibility.is_view_layer_visible(color_layer) || !visibility.is_view_layer_visible(LAYER_DRC_SHAPES) {
+            return;
+        }
+        let [.., shade, hairline] = self.marker_layers;
+        let c = self.builder.settings().layer_color(color_layer);
+        scene.set_layer_style(shade, LayerStyle { color: [c.r as f32, c.g as f32, c.b as f32], opacity: 0.5, visible: true });
+        scene.set_layer_style(hairline, LayerStyle { color: [1.0, 1.0, 1.0], opacity: 1.0, visible: true });
+        let zoom = self.marker_zoom * 25.4e6 / POINTS_PER_INCH;
+        let scale = MARKER_SCALE_NM / zoom.sqrt();
+        let side = self.side();
+        let width = (scale / 2.0).round() as i32;
+        let reach = 2.5 * scale;
+        let mut hairlines = Vec::new();
+        if start == end {
+            let len = reach.round() as i32;
+            hairlines.push((start + V2::new(-len, -len), start + V2::new(len, len)));
+            hairlines.push((start + V2::new(-len, len), start + V2::new(len, -len)));
+        } else {
+            hairlines.push((start, end));
+            let (dx, dy) = ((start.x - end.x) as f64, (start.y - end.y) as f64);
+            let length = dx.hypot(dy);
+            let stop = V2::new((-dy * reach / length).round() as i32, (dx * reach / length).round() as i32);
+            hairlines.push((start + stop, start - stop));
+            hairlines.push((end + stop, end - stop));
+        }
+        for (a, b) in hairlines {
+            self.path_shapes.push(scene.insert(hairline, &Shape::Segment { a: side(a), b: side(b), width }));
+        }
+        self.path_shapes.push(scene.insert(shade, &Shape::Segment { a: side(start), b: side(end), width: (10.0 * scale) as i32 }));
+        for &handle in &self.path_shapes {
             scene.set_emphasis(handle, Emphasis::Keep);
         }
     }
@@ -397,6 +458,7 @@ impl Pcb {
         scene.dim_normal = dim;
         (self.ratsnest, self.marker_layers) = add_view_layers(&self.builder, scene);
         self.marker_shapes.clear();
+        self.path_shapes.clear();
         self.ratsnest_shapes.clear();
         self.colored.clear();
         self.draw_ratsnest(scene);
@@ -413,6 +475,7 @@ impl Pcb {
         self.extent = (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y));
         (self.ratsnest, self.marker_layers) = add_view_layers(&self.builder, scene);
         self.marker_shapes.clear();
+        self.path_shapes.clear();
         self.ratsnest_shapes.clear();
         self.colored.clear();
         self.draw_ratsnest(scene);
@@ -534,9 +597,11 @@ fn view_layer_style(builder: &BoardScene, layer: i32) -> LayerStyle {
     LayerStyle { color: [c.r as f32, c.g as f32, c.b as f32], opacity: c.a as f32, visible }
 }
 
-fn add_view_layers(builder: &BoardScene, scene: &mut Scene) -> (LayerId, [LayerId; 3]) {
+fn add_view_layers(builder: &BoardScene, scene: &mut Scene) -> (LayerId, [LayerId; 5]) {
     let ratsnest = scene.add_layer(view_layer_style(builder, LAYER_RATSNEST));
-    (ratsnest, MARKER_LAYERS.map(|layer| scene.add_layer(view_layer_style(builder, layer))))
+    let [shadow, warning, error] = MARKER_LAYERS.map(|layer| scene.add_layer(view_layer_style(builder, layer)));
+    let [shade, hairline] = [(); 2].map(|()| scene.add_layer(view_layer_style(builder, LAYER_DRC_SHAPES)));
+    (ratsnest, [shadow, warning, error, shade, hairline])
 }
 
 fn net_of(board: &Board, item: ItemId) -> Option<i32> {

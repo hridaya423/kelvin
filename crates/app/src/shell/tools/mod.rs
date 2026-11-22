@@ -142,6 +142,7 @@ pub struct Tools {
     tuning: Option<Box<serde_json::Value>>,
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
+    pub last_text: serde_json::Map<String, serde_json::Value>,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -606,8 +607,8 @@ pub fn start_drag(s: &mut State) {
     }
 }
 
-pub fn unfold_scene(s: &mut State, chain: bool) {
-    sheet_draw::scene_unfold(s, chain);
+pub fn unfold_scene(s: &mut State, chain: bool, label: &str) {
+    sheet_draw::scene_unfold(s, chain, label);
 }
 
 pub fn refresh_sheet_draw(s: &mut State) {
@@ -729,6 +730,10 @@ pub fn label_staged_scene(s: &mut State) {
 
 pub fn stage_label(s: &mut State, call: kelvin_engine::core::Call) {
     sheet_draw::stage(s, call);
+}
+
+pub fn remember_placed(s: &mut State, call: &kelvin_engine::core::Call) {
+    sheet_draw::remember(s, call);
 }
 
 pub fn begin_import(s: &mut State, args: serde_json::Value) {
@@ -894,6 +899,18 @@ pub fn select_net(s: &mut State) {
     select::select_net(s);
 }
 
+pub fn select_node(s: &mut State) {
+    select::select_node(s);
+}
+
+pub fn select_connection(s: &mut State) {
+    select::select_connection(s);
+}
+
+pub fn select_same_sheet(s: &mut State) {
+    select::select_same_sheet(s);
+}
+
 pub fn select_unconnected(s: &mut State) {
     unconnected::select(s);
 }
@@ -934,20 +951,16 @@ pub fn cursor(s: &State) -> Option<El> {
     cursor_view::view(s)
 }
 
-pub fn cursor_mode(s: &State) -> Option<i32> {
-    cursor_view::mode(s)
-}
-
-pub fn cursor_always_shown(s: &State) -> bool {
-    cursor_view::always_shown(s)
-}
-
 pub fn set_cursor_mode(s: &mut State, mode: i32) {
     cursor_view::set_mode(s, mode);
 }
 
 pub fn toggle_cursor(s: &mut State) {
     cursor_view::toggle_always(s);
+}
+
+pub fn window(s: &State) -> Option<&kelvin_engine::settings::app_settings::WindowSettings> {
+    grid_view::window(s)
 }
 
 pub fn grid_shown(s: &State) -> bool {

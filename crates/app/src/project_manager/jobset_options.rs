@@ -182,6 +182,18 @@ fn groups(job_type: &str) -> Option<Vec<Group>> {
                 "single_file",
             ],
         )]),
+        "pcb_export_ipc2581" => Some(vec![
+            ("File Format", &["units", "precision", "version", "compress"]),
+            ("BOM Columns", &["bom_rev", "field_bom_map.internal_id", "field_bom_map.mfg_pn", "field_bom_map.mfg", "field_bom_map.dist_pn", "field_bom_map.dist"]),
+        ]),
+        "pcb_export_odb" => Some(vec![("", &["units", "precision", "compression", "check_zones"])]),
+        "pcb_export_gencad" => Some(vec![("", &["flip_bottom_pads", "use_unique_pins", "use_individual_shapes", "use_drill_origin", "store_origin_coords"])]),
+        "pcb_export_3d" => Some(vec![
+            ("Board Options", &["export_board_body", "cut_vias_in_body", "export_silkscreen", "export_soldermask", "export_components"]),
+            ("Conductor Options", &["export_tracks", "export_pads", "export_zones", "export_inner_copper", "fuse_shapes", "fill_all_vias", "net_filter"]),
+            ("Coordinates", &["use_drill_origin", "use_grid_origin", "use_defined_origin", "use_pcb_center_origin", "has_user_origin", "user_origin.x", "user_origin.y"]),
+            ("Other Options", &["include_dnp", "include_unspecified", "subst_models", "optimize_step", "board_outlines_chaining_epsilon", "overwrite"]),
+        ]),
         _ => None,
     }
 }
@@ -217,13 +229,19 @@ const JOB_CHOICE_LABELS: &[(&str, &str, &str, &str)] = &[
     ("pcb_export_drill", "drill_origin", "plot", "Drill/place file origin"),
     ("pcb_export_pos", "format", "ascii", "ASCII"),
     ("pcb_export_pos", "format", "csv", "CSV"),
+    ("pcb_export_odb", "compression", "tgz", "TGZ"),
 ];
 
 pub fn job_label(job_type: &str, key: &str) -> String {
     match JOB_LABELS.iter().find(|(kind, name, _)| *kind == job_type && *name == key) {
         Some((_, _, label)) => (*label).to_owned(),
-        None => label(key),
+        None => spec_label(job_type, key).map_or_else(|| label(key), str::to_owned),
     }
+}
+
+fn spec_label(job_type: &str, key: &str) -> Option<&'static str> {
+    let spec = crate::shell::job_specs::export_spec_of(job_type)?;
+    spec.labels.iter().find(|(name, _)| *name == key).map(|(_, label)| *label)
 }
 
 fn job_choice_label(job_type: &str, key: &str, value: &Value) -> String {

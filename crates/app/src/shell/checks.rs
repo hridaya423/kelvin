@@ -493,6 +493,15 @@ pub fn scene(s: &mut State, name: &str) {
         }
         "detail" | "comment" | "excluded" | "menu" => marked(s, name),
         name if name.starts_with("inspect-") => inspected(s, name),
+        "drc-path" => {
+            s.set_view(super::View::Board);
+            s.run(Action::RunDrc);
+            s.wait_for_check();
+            let found = s.checks.drc.as_ref().and_then(|f| f.markers.markers.iter().position(|m| m.drawn() && m.path.is_some_and(|(a, b)| a != b)));
+            if let Some(index) = found {
+                s.travel_to_violation(index as u32 + 1);
+            }
+        }
         "drc" => {
             s.set_view(super::View::Board);
             s.run(Action::RunDrc);

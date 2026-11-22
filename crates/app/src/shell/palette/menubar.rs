@@ -1148,7 +1148,6 @@ mod gerber_menu_tests {
         assert_eq!(
             inert,
             [
-                "common.Control.print",
                 "common.SuiteControl.getInvolved",
                 "common.SuiteControl.donate",
                 "common.SuiteControl.reportBug",

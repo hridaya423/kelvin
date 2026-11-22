@@ -377,7 +377,11 @@ pub(crate) mod tests {
 ".to_string()),
         };
         let path = folder.join(format!("{name}.{extension}"));
-        fs::write(&path, body).unwrap();
+        static ONE_WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one_writer = ONE_WRITER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if fs::read_to_string(&path).ok().as_deref() != Some(body.as_str()) {
+            fs::write(&path, body).unwrap();
+        }
         let mut command = if cfg!(windows) { Command::new("cmd") } else { Command::new("sh") };
         command.arg(if cfg!(windows) { "/C" } else { "-c" }).arg(if cfg!(windows) { path.display().to_string() } else { format!("sh {}", path.display()) });
         command
@@ -404,6 +408,10 @@ pub(crate) mod tests {
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    pub(crate) fn ends(command: fn() -> Command) -> Oracle {
+        Oracle { command, limit: Duration::from_secs(60) }
     }
 
     pub(crate) fn early(command: fn() -> Command) -> Oracle {
@@ -435,14 +443,14 @@ pub(crate) mod tests {
         let (readable, unreadable) = (old_board(&folder), unreadable_board(&folder));
         let Outcome::Error(reason) = verdict(&unreadable, &folder, early(never_ends)) else { panic!("a stopped oracle is no verdict") };
         assert!(reason.contains("time limit"), "{reason}");
-        let Outcome::Error(reason) = verdict(&unreadable, &folder, early(dies_with_code_7)) else { panic!("an unexpected exit code is no verdict") };
+        let Outcome::Error(reason) = verdict(&unreadable, &folder, ends(dies_with_code_7)) else { panic!("an unexpected exit code is no verdict") };
         assert!(reason.contains("exit code 7"), "{reason}");
-        let Outcome::Error(reason) = verdict(&readable, &folder, early(dies_with_code_0)) else { panic!("an oracle that wrote nothing is no verdict") };
+        let Outcome::Error(reason) = verdict(&readable, &folder, ends(dies_with_code_0)) else { panic!("an oracle that wrote nothing is no verdict") };
         assert!(reason.contains("not rewritten"), "{reason}");
         let Outcome::Error(reason) = verdict(&readable, &folder, early(never_ends)) else { panic!("a stopped oracle is no verdict") };
         assert!(reason.contains("time limit"), "{reason}");
-        assert!(matches!(verdict(&unreadable, &folder, early(crashes_like_kicad_on_a_board_that_does_not_load)), Outcome::Rejected(_)), "KiCad and Kelvin both refuse the board");
-        let Outcome::Error(reason) = verdict(&readable, &folder, early(crashes_like_kicad_on_a_board_that_does_not_load)) else { panic!("KiCad refuses a board that Kelvin reads") };
+        assert!(matches!(verdict(&unreadable, &folder, ends(crashes_like_kicad_on_a_board_that_does_not_load)), Outcome::Rejected(_)), "KiCad and Kelvin both refuse the board");
+        let Outcome::Error(reason) = verdict(&readable, &folder, ends(crashes_like_kicad_on_a_board_that_does_not_load)) else { panic!("KiCad refuses a board that Kelvin reads") };
         assert!(reason.contains("our reader accepts it"), "{reason}");
         let _ = fs::remove_dir_all(&folder);
     }

@@ -656,7 +656,7 @@ fn parity_owners() -> std::collections::BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, early, never_ends, scratch};
+    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, early, ends, never_ends, scratch};
 
     fn saved_board(name: &str) -> (PathBuf, PathBuf) {
         let folder = scratch(name);
@@ -669,14 +669,14 @@ mod tests {
     fn an_oracle_that_ends_early_fails_both_checks_of_a_saved_board_and_the_gate() {
         let (folder, board) = saved_board("pcb-edit");
         let engine = Engine::open(&board).unwrap();
-        for (command, reason) in [(dies_with_code_7 as fn() -> std::process::Command, "exit code 7"), (never_ends, "time limit")] {
-            let (unconnected, upgraded) = check_saved(&engine, &board, true, early(command));
+        for (oracle, reason) in [(ends(dies_with_code_7), "exit code 7"), (early(never_ends), "time limit")] {
+            let (unconnected, upgraded) = check_saved(&engine, &board, true, oracle);
             let drc = unconnected.expect("the drc check ran").unwrap_err();
             assert!(drc.contains(reason), "{drc}");
             let upgrade = upgraded.err().expect("the upgrade check failed");
             assert!(upgrade.contains(reason), "{upgrade}");
         }
-        let (unconnected, upgraded) = check_saved(&engine, &board, true, early(dies_with_code_0));
+        let (unconnected, upgraded) = check_saved(&engine, &board, true, ends(dies_with_code_0));
         assert!(unconnected.expect("the drc check ran").unwrap_err().contains("missing"), "a drc run without a report is no verdict");
         assert!(upgraded.err().expect("the upgrade check failed").contains("did not write the board"));
         let mut tally = Tally::default();

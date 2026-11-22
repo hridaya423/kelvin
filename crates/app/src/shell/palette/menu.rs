@@ -219,23 +219,149 @@ fn schematic_menu() -> Vec<Entry> {
     e
 }
 
-fn connected_selection(s: &State) -> bool {
+fn symbol_selected(s: &State) -> Vec<&crate::shell::symbol_editor::Part> {
+    let ids = s.shown_selection();
+    s.symbol_editor.parts.iter().filter(|p| ids.contains(&p.id)).collect()
+}
+
+fn symbol_kind(part: &crate::shell::symbol_editor::Part) -> &'static str {
+    if part.field.is_some() {
+        "field"
+    } else if part.label.starts_with("Pin ") {
+        "pin"
+    } else if part.label.starts_with("Text box") {
+        "text_box"
+    } else if part.label.starts_with("Text ") {
+        "text"
+    } else {
+        "shape"
+    }
+}
+
+fn symbol_only(s: &State, kinds: &[&str]) -> bool {
+    symbol_selected(s).iter().all(|p| kinds.contains(&symbol_kind(p)))
+}
+
+fn have_symbol(s: &State) -> bool {
+    s.symbol_editor.open.is_some()
+}
+
+fn symbol_can_edit(s: &State) -> bool {
+    have_symbol(s) && (s.symbol_editor.parent.is_empty() || symbol_only(s, &["field"]))
+}
+
+fn symbol_has_pin(s: &State) -> bool {
+    symbol_selected(s).iter().any(|p| symbol_kind(p) == "pin")
+}
+
+fn symbol_only_pins(s: &State) -> bool {
+    not_empty(s) && symbol_only(s, &["pin"])
+}
+
+fn symbol_nothing_selected(s: &State) -> bool {
+    have_symbol(s) && s.shown_selection().is_empty()
+}
+
+fn symbol_edit_selection(s: &State) -> bool {
+    symbol_can_edit(s) && not_empty(s)
+}
+
+fn symbol_edit_one(s: &State) -> bool {
+    symbol_can_edit(s) && one(s)
+}
+
+fn symbol_edit_swap(s: &State) -> bool {
+    symbol_can_edit(s) && more_than_one(s)
+}
+
+fn symbol_one_pin_edit(s: &State) -> bool {
+    symbol_can_edit(s) && one(s) && symbol_only(s, &["pin"])
+}
+
+fn symbol_copy_text(s: &State) -> bool {
+    not_empty(s) && symbol_only(s, &["text", "text_box", "field", "pin"])
+}
+
+fn symbol_arc_edited(s: &State) -> bool {
+    one(s) && symbol_selected(s).first().is_some_and(|p| p.label == "Arc")
+}
+
+fn symbol_stacked_pins(s: &State) -> bool {
+    let pins = symbol_selected(s);
+    let position = |p: &crate::shell::symbol_editor::Part| p.anchors.first().map(|a| a.pos);
+    if pins.len() >= 2 {
+        return pins.iter().all(|p| symbol_kind(p) == "pin") && pins.iter().all(|p| position(p) == position(pins[0]));
+    }
+    let [only] = pins[..] else { return false };
+    symbol_kind(only) == "pin" && s.symbol_editor.parts.iter().filter(|p| symbol_kind(p) == "pin" && position(p) == position(only)).count() >= 2
+}
+
+fn symbol_explodable_pin(s: &State) -> bool {
+    let [only] = symbol_selected(s)[..] else { return false };
+    s.symbol_editor.pin_rows.iter().find(|r| r.id == only.id).is_some_and(|r| kelvin_engine::sch::connectivity::items::expand_stacked_pin_notation(&r.number).0.len() > 1)
+}
+
+fn symbol_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    add(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), symbol_has_pin, 2);
+    add(&mut e, Separator, always, 100);
+    add(&mut e, Separator, always, 100);
+    add(&mut e, Separator, always, 200);
+    add(&mut e, Action("eeschema.InteractiveEdit.assignNetclass"), symbol_only_pins, 250);
+    add(&mut e, Action("eeschema.InteractiveEdit.findNetInInspector"), symbol_only_pins, 250);
+    add(&mut e, Separator, always, 400);
+    add(&mut e, Action("eeschema.InteractiveEdit.symbolProperties"), symbol_nothing_selected, 400);
+    add(&mut e, Action("eeschema.InteractiveEdit.pinTable"), symbol_nothing_selected, 400);
+    add(&mut e, Separator, always, 1000);
+    add(&mut e, Separator, always, 1000);
+    add(&mut e, Grid, always, 1000);
+    add(&mut e, Separator, always, 250);
+    for name in ["eeschema.PinEditing.pushPinLength", "eeschema.PinEditing.pushPinNameSize", "eeschema.PinEditing.pushPinNumSize"] {
+        add(&mut e, Action(name), symbol_one_pin_edit, 250);
+    }
+    add(&mut e, Action("common.Interactive.cycleArcEditMode"), symbol_arc_edited, 52);
+    add(&mut e, Action("eeschema.InteractiveMove.move"), symbol_edit_selection, 150);
+    add(&mut e, Action("eeschema.AlignToGrid"), symbol_edit_selection, 150);
+    for name in ["eeschema.InteractiveEdit.rotateCCW", "eeschema.InteractiveEdit.rotateCW", "eeschema.InteractiveEdit.mirrorV", "eeschema.InteractiveEdit.mirrorH"] {
+        add(&mut e, Action(name), symbol_edit_selection, 200);
+    }
+    add(&mut e, Action("eeschema.InteractiveEdit.swap"), symbol_edit_swap, 200);
+    add(&mut e, Action("eeschema.InteractiveEdit.properties"), symbol_edit_one, 200);
+    add(&mut e, Separator, always, 250);
+    add(&mut e, Action("eeschema.InteractiveEdit.convertStackedPins"), |s| symbol_can_edit(s) && symbol_stacked_pins(s), 250);
+    add(&mut e, Action("eeschema.InteractiveEdit.explodeStackedPin"), |s| symbol_can_edit(s) && symbol_explodable_pin(s), 250);
+    add(&mut e, Separator, always, 300);
+    add(&mut e, Action("common.Interactive.cut"), not_empty, 300);
+    add(&mut e, Action("common.Interactive.copy"), not_empty, 300);
+    add(&mut e, Action("common.Interactive.copyAsText"), symbol_copy_text, 300);
+    add(&mut e, Action("common.Interactive.paste"), symbol_can_edit, 300);
+    add(&mut e, Action("common.Interactive.duplicate"), symbol_edit_selection, 300);
+    add(&mut e, Action("common.Interactive.delete"), symbol_edit_selection, 300);
+    add(&mut e, Separator, always, 400);
+    add(&mut e, Action("common.Interactive.selectAll"), have_symbol, 400);
+    add(&mut e, Action("common.Interactive.unselectAll"), have_symbol, 400);
+    e
+}
+
+pub(crate) fn is_connected_item(s: &State, id: kelvin_engine::kiid::Kiid) -> bool {
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;
-    let selected = s.shown_selection();
     let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return false };
-    let connected = |id| {
-        design.documents().into_iter().filter(|doc| matches!(doc, kelvin_engine::core::DocId::Screen(_))).any(|doc| {
-            design.screen(doc).items.iter().any(|item| match item {
-                SchItem::Symbol(symbol) => symbol.pins.iter().any(|pin| pin.uuid == id),
-                SchItem::Sheet(sheet) => sheet.pins.iter().any(|pin| pin.uuid == id),
-                SchItem::Line(line) => item.uuid() == id && matches!(line.layer, LineLayer::Wire | LineLayer::Bus),
-                SchItem::BusEntry(_) | SchItem::Label(_) | SchItem::Junction(_) => item.uuid() == id,
-                _ => false,
-            })
+    design.documents().into_iter().filter(|doc| matches!(doc, kelvin_engine::core::DocId::Screen(_))).any(|doc| {
+        design.screen(doc).items.iter().any(|item| match item {
+            SchItem::Symbol(symbol) => symbol.pins.iter().any(|pin| pin.uuid == id),
+            SchItem::Sheet(sheet) => sheet.pins.iter().any(|pin| pin.uuid == id),
+            SchItem::Line(line) => item.uuid() == id && matches!(line.layer, LineLayer::Wire | LineLayer::Bus),
+            SchItem::BusEntry(_) | SchItem::Label(_) | SchItem::Junction(_) => item.uuid() == id,
+            _ => false,
         })
-    };
-    !selected.is_empty() && selected.into_iter().all(connected)
+    })
+}
+
+fn connected_selection(s: &State) -> bool {
+    let selected = s.shown_selection();
+    !selected.is_empty() && selected.into_iter().all(|id| is_connected_item(s, id))
 }
 
 fn sheet_selection(s: &State) -> bool {
@@ -275,6 +401,7 @@ pub struct Menu {
 }
 
 pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
+    let name = if name == "eeschema.InteractiveMove.move" { "pcbnew.InteractiveMove.move" } else { name };
     if let Some(b) = s.keymap.binds.iter().find(|b| b.id == name) {
         return Some(Target::Command(b.action));
     }
@@ -371,6 +498,12 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
     rows
 }
 
+#[cfg(test)]
+pub(crate) fn context_menu_actions(schematic: bool) -> Vec<&'static str> {
+    let sets = if schematic { vec![schematic_menu()] } else { vec![board_menu(), router_menu(), draw_menu()] };
+    sets.iter().flatten().filter_map(|entry| if let Kind::Action(name) = entry.kind { Some(name) } else { None }).collect()
+}
+
 enum Node {
     Item(&'static str),
     Separator,
@@ -455,6 +588,7 @@ pub fn rows(s: &State) -> Vec<Row> {
     }
     let entries = match s.ui.view {
         View::Schematic => schematic_menu(),
+        View::Symbol => symbol_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
         View::Board if tools::drawing_tool(s) => draw_menu(),
         _ => board_menu(),

@@ -469,9 +469,10 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("kelvin-gate-test-generators-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let board = folder.join("board.kicad_pcb");
-        let limit = Duration::from_millis(700);
+        let limit = Duration::from_secs(60);
+        let short = Duration::from_millis(700);
         assert!(pcbnew_lengths_by(&board, exits_with(3), limit).unwrap_err().contains("exit code 3"));
-        assert!(pcbnew_lengths_by(&board, hangs(), limit).unwrap_err().contains("time limit"));
+        assert!(pcbnew_lengths_by(&board, hangs(), short).unwrap_err().contains("time limit"));
         assert!(pcbnew_lengths_by(&board, exits_with(0), limit).unwrap_err().contains("no JSON"), "an empty output is no measurement");
         let _ = fs::remove_dir_all(&folder);
     }

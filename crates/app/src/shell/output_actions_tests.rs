@@ -265,12 +265,12 @@ fn common_control_print_opens_the_plot_dialog_on_the_pdf_format_in_the_board_and
 }
 
 #[test]
-fn print_is_dimmed_in_the_gerber_viewer_until_the_layers_print() {
+fn print_is_an_enabled_entry_of_the_file_menu_in_the_gerber_viewer_and_in_the_board_editor() {
     let mut s = State::blank();
     s.set_view(super::View::Gerber);
     let hits: Vec<_> = super::palette::menubar::groups(&s, "Print").into_iter().flat_map(|group| group.hits).collect();
     let print = hits.iter().find(|hit| matches!(hit.target, super::palette::Target::Command(Action::Print))).expect("the File menu lists Print");
-    assert_eq!(print.disabled, Some("Printing the Gerber layers is not ported yet."));
+    assert_eq!(print.disabled, None);
     s.set_view(super::View::Board);
     let hits: Vec<_> = super::palette::menubar::groups(&s, "Print").into_iter().flat_map(|group| group.hits).collect();
     assert!(hits.iter().any(|hit| matches!(hit.target, super::palette::Target::Command(Action::Print)) && hit.disabled.is_none()));

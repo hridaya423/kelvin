@@ -147,3 +147,12 @@ fn bus_aliases_send_the_member_cells_and_a_repeated_name_names_the_later_row() {
     let repeated = page(json!([{ "name": "DATA", "members": [] }, { "name": "", "members": [] }, { "name": "DATA", "members": [] }]));
     assert_eq!(repeated.unwrap_err(), ("aliases[2].name".to_owned(), "Alias name 'DATA' already in use.".to_owned()));
 }
+
+#[test]
+fn the_custom_rules_page_opens_the_syntax_help_window_of_the_drc_rules() {
+    let mut s = crate::shell::State::blank();
+    super::rules::syntax_help(&mut s);
+    let help = s.syntax_help.as_ref().expect("the window opens");
+    assert_eq!(help.document.title(), "Syntax Help");
+    assert!(matches!(help.document, crate::syntax_help::Document::DrcRules));
+}

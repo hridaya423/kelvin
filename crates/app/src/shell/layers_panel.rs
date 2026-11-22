@@ -205,6 +205,16 @@ fn display_options(s: &State) -> Vec<El> {
             .on_press(State::new_color_theme)
             .child(text("New Theme...").font(ty::LABEL).color(c.ink))
     });
+    let open_folder = row().key("open-theme-folder")
+        .h(space::ROW_H)
+        .px(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .help("Open the folder of the colour themes")
+        .on_press(State::open_theme_folder)
+        .child(text("Open Theme Folder").font(ty::LABEL).color(c.ink));
     vec![
         label,
         row().px(8.0).pb(4.0).child(choice(s, "inactive", modes, chosen, |s, i| {
@@ -216,6 +226,7 @@ fn display_options(s: &State) -> Vec<El> {
     ]
     .into_iter()
     .chain(new_theme)
+    .chain(std::iter::once(open_folder))
     .collect()
 }
 

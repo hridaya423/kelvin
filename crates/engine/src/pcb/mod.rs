@@ -51,6 +51,8 @@ pub mod padstack;
 pub mod padstack_backdrill;
 #[cfg(test)]
 mod padstack_backdrill_tests;
+#[cfg(test)]
+mod board_outline_area_tests;
 pub mod via_protection;
 pub mod post_machining;
 pub mod page;

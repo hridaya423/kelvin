@@ -49,8 +49,17 @@ const IPC_JOB: JobSpec = JobSpec {
 
 static IPC_EXTRAS: Extras = Extras { remember: ipc_remember, movable: &[], below: |_, _| None };
 
+fn ipc_shown(values: &Value, name: &str) -> bool {
+    let part = |part: &str| values[part].as_str().is_some_and(|value| !value.is_empty() && value != NO_FIELD);
+    match name {
+        MFG => part(MFG_PN),
+        DIST => part(DIST_PN),
+        _ => true,
+    }
+}
+
 pub(super) const IPC: ExportSpec = ExportSpec {
-    shown: always,
+    shown: ipc_shown,
     job: Some(&IPC_JOB),
     query: "",
     files: &[],

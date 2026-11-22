@@ -37,7 +37,7 @@ pub struct Move {
     drop: Option<(Kiid, [V2; 2])>,
     individually: Option<Individually>,
     pub(super) shades: Vec<Vec<V2>>,
-    pub(super) dynamic_ratsnest: Vec<[V2; 2]>,
+    pub(super) dynamic_ratsnest: super::inline_drag::Lines,
     axis: AxisLock,
 }
 

@@ -122,3 +122,19 @@ fn the_names_of_actions_in_tooltips_follow_the_language() {
     s.select_language(index_of("English"));
     assert_eq!(s.action_name(Action::Save), english);
 }
+
+#[test]
+fn the_text_of_a_dialog_that_kicad_translates_follows_the_language() {
+    let catalog = german();
+    let mut s = board();
+    let message = "Save Changes?";
+    let expected = catalog.get(message, None).expect("KiCad translates the question");
+    assert_ne!(expected, message);
+    super::confirm::display_info_message(&mut s, message, "");
+    let shown = |s: &State| super::confirm::shown_texts(s).expect("the dialog is open");
+    assert_eq!(shown(&s).message, message);
+    s.select_language(index_of("Deutsch"));
+    assert_eq!(shown(&s).message, expected);
+    s.select_language(index_of("English"));
+    assert_eq!(shown(&s).message, message);
+}

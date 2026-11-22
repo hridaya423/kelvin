@@ -69,6 +69,9 @@ mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
 mod pcb_sync_selection;
+mod pcb_search;
+#[cfg(test)]
+mod pcb_search_tests;
 mod pcb_find;
 mod pcb_net_query;
 mod pcb_net_colors;
@@ -702,7 +705,7 @@ impl Engine {
             return Err(refuse(error.0));
         }
         let table_written = |op: &crate::design_block::FileOp| {
-            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table"))
+            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
         };
         if files.iter().any(table_written) {
             self.design.library_manager.reload_tables();

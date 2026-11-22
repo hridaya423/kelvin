@@ -16,6 +16,7 @@ mod draw;
 mod drill_origin;
 mod zoom_area;
 mod point_edit;
+mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
 mod inline_drag;
@@ -52,7 +53,7 @@ mod reference;
 mod measure;
 mod probe;
 mod route;
-mod select;
+pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;
 mod sheet_draw;
@@ -552,6 +553,10 @@ pub fn carry_pasted(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
     edit::carry_pasted(s, call, at);
 }
 
+pub fn duplicate(s: &mut State) {
+    edit::duplicate(s);
+}
+
 pub fn carry_symbol_item(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
     edit::carry_symbol_item(s, call, at);
 }
@@ -652,6 +657,16 @@ pub fn symbol_draw_scene(s: &mut State, kind: SymbolDrawKind, points: &[(i32, i3
 
 pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
     sheet_draw::start(s, kind);
+}
+
+#[cfg(test)]
+pub fn edit_start(s: &mut State, point: [f32; 2], from_drag: bool) {
+    edit::start(s, point, from_drag);
+}
+
+#[cfg(test)]
+pub fn move_keeps_connections(s: &State) -> Option<bool> {
+    edit::keeps_connections(s)
 }
 
 pub fn start_drag(s: &mut State) {
@@ -1127,7 +1142,21 @@ pub fn toggle_grid_overrides(s: &mut State) {
     grid_view::toggle_overrides(s);
 }
 
+pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
+    bounding_boxes::boxes(s)
+}
+
+pub fn toggle_bounding_boxes(s: &mut State) {
+    bounding_boxes::toggle(s);
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
+    let mut out = tool_overlay(s);
+    out.extend(bounding_boxes::overlay(s));
+    out
+}
+
+fn tool_overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
         Some(Active::SymbolDraw(d)) => symbol_draw::overlay(s, d),
         Some(Active::SheetDraw(d)) => sheet_draw::overlay(s, d),
@@ -1207,6 +1236,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::MicrowaveLine(line)) => return Some(microwave_line::status(line).to_owned()),
         Some(Active::Move(m)) if m.pasting() => return Some("Paste · click to place · Esc cancels the paste".to_owned()),
+        Some(Active::Move(m)) if m.duplicating() => return Some("Duplicate · click to place the copy · Esc cancels the duplicate".to_owned()),
         Some(Active::Move(m)) if m.placed_command().and_then(kelvin_engine::core::find_command).is_some() => {
             let title = m.placed_command().and_then(kelvin_engine::core::find_command).map_or("", |command| command.title);
             return Some(format!("{title} · click to place · Esc puts it back"));

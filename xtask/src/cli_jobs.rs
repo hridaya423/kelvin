@@ -531,6 +531,7 @@ fn spawn_with_timeout(mut program: Command, arguments: &[String], work: &Path, t
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        .inspect_err(|_| crate::oracle_run::count_child_code(Some(-1)))
         .ok()?;
     let mut stdout = child.stdout.take()?;
     let mut stderr = child.stderr.take()?;
@@ -552,10 +553,12 @@ fn spawn_with_timeout(mut program: Command, arguments: &[String], work: &Path, t
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                crate::oracle_run::count_child_code(None);
                 return None;
             }
         }
     };
+    crate::oracle_run::count_child_code(status.code());
     Some((status.code().unwrap_or(-1), out_reader.join().ok()?, err_reader.join().ok()?))
 }
 
@@ -1002,6 +1005,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
     }
     let order_text = if order > 0 { format!(", equal apart from the violation order: {order}") } else { String::new() };
     println!("cases: {}, equal: {equal}{order_text}, different: {different}, not run: {}", cases.len(), cases.len() - equal - order - different);
+    println!("{}", crate::oracle_run::child_process_line());
     if different == 0 && equal + order == cases.len() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 

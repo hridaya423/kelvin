@@ -615,3 +615,17 @@ fn a_rotated_clipboard_footprint_turns_its_graphics_about_themselves_as_the_edit
     let crate::pcb::item::Drawing::Shape(line) = drawings.last().unwrap() else { panic!("a line") };
     assert_eq!((line.base.start, line.base.end), (V2::new(1_000_000, 0), V2::new(2_000_000, 0)));
 }
+
+#[test]
+fn repair_footprint_reports_none_on_an_open_footprint_and_replaces_a_repeated_id_in_the_order_of_claiming() {
+    let (mut engine, _) = project("repair");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let applied = engine.apply_batch(&[call("footprint.repair_footprint", json!({ "document": "Test:R" }))]).unwrap();
+    assert_eq!(applied.output, vec![json!({ "duplicates": 0 })]);
+
+    let mut repeated = crate::pcb::parse_footprint(&R.replace(PAD_2, REFERENCE)).unwrap();
+    assert_eq!(super::super::pcb_repair::repair_footprint_ids(&mut repeated), 1);
+    assert_eq!(repeated.pads[1].uuid.to_string(), REFERENCE, "the pad claims the id before the reference");
+    assert_ne!(repeated.fields[0].text.uuid.to_string(), REFERENCE);
+    assert_eq!(super::super::pcb_repair::repair_footprint_ids(&mut repeated), 0);
+}

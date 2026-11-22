@@ -3,6 +3,7 @@ mod drawing_sheet_editor;
 mod export;
 mod board_files;
 mod board_outputs;
+pub mod job_specs;
 pub mod scene_dir;
 mod netlist;
 mod fab_board;
@@ -67,6 +68,8 @@ mod probe;
 mod props;
 mod chooser;
 mod append_board;
+mod migrate_3d_models;
+mod repair_board;
 mod clipboard;
 mod sheet_image;
 mod import_sheet;
@@ -88,6 +91,10 @@ mod move_variants_tests;
 mod delete_tool_tests;
 #[cfg(test)]
 mod append_board_tests;
+#[cfg(test)]
+mod migrate_3d_models_tests;
+#[cfg(test)]
+mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
 #[cfg(test)]
@@ -146,6 +153,8 @@ mod plot_tests;
 mod plot_board_tests;
 #[cfg(test)]
 mod output_actions_tests;
+#[cfg(test)]
+mod menu_reach_tests;
 #[cfg(test)]
 mod netlist_tests;
 #[cfg(test)]
@@ -965,6 +974,9 @@ impl State {
         if probe {
             self.cross_probe(false);
         }
+        if view == View::Schematic {
+            self.restore_remote_panel();
+        }
     }
 
     fn go_to_selected_sheet(&mut self) {
@@ -1151,6 +1163,9 @@ impl State {
             Action::LocalRatsnest => tools::start_local_ratsnest(self),
             Action::DeleteTool => tools::start_delete_tool(self),
             Action::AppendBoard => self.request_append_board(),
+            Action::RepairBoard => self.repair_board(),
+            Action::RepairFootprint => self.repair_footprint(),
+            Action::Migrate3DModels => self.migrate_3d_models(),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
@@ -1305,7 +1320,7 @@ impl State {
             }
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
-            Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml | Action::ExportSpecctraDsn => self.export_board(a),
             Action::GenerateGerbers => self.generate_gerbers(),
             Action::GenerateDrill | Action::GeneratePosition => self.fab_board(a),
             Action::GenerateD356 | Action::GenerateReport | Action::GeneratePcbBom | Action::ExportGencad | Action::ExportCmp => self.board_outputs(a),
@@ -1313,6 +1328,7 @@ impl State {
             Action::ExportStep => self.export_3d_model(),
             Action::CollectModels => self.collect_3d_models(),
             Action::Plot => self.plot(),
+            Action::Print => self.print(),
             Action::GenerateBom => self.generate_bom(),
             Action::ExportNetlist => self.export_netlist(),
             Action::GenerateBomLegacy => self.open_bom_dialog(),
@@ -1575,6 +1591,7 @@ impl State {
             Action::ConfigurePaths => self.open_configure_paths(),
             Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
+            Action::UpdateSchematicFromPcb => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_FROM_PCB),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::About => palette::about::open(self),

@@ -507,7 +507,7 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
         .key("jobset-body")
         .padding(8.0)
         .gap(2.0)
-        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
         .grow(1.0)
         .child(section("Jobs", count, c))
         .children(empty)

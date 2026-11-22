@@ -20,6 +20,7 @@ use kelvin_api::nng::{RequestClient, RequestServer};
 use kelvin_api::pcb::{drawing_type, ItemRef};
 use kelvin_api::server::ApiServer;
 use kelvin_api::utils::{pack_any, pack_vector2, unpack_any};
+use kelvin_engine::core::pcb_item::BoardItem;
 use kelvin_engine::core::{DocId, Engine, free_teardrop_ids};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
@@ -48,6 +49,7 @@ mod geometry_script;
 mod net_classes_script;
 mod schematic_script;
 mod session_script;
+mod teardrop_commits;
 mod text_script;
 mod variants_script;
 
@@ -123,10 +125,6 @@ fn items_difference(got: &ApiResponse, expected: &ApiResponse) -> Option<String>
     let expected = unpack_any::<cmd::GetItemsResponse>(expected.message.as_ref()?)?;
     let at = got.items.iter().zip(&expected.items).position(|(a, b)| a != b)?;
     Some(format!("; item {at}: {}", any_difference(&got.items[at], &expected.items[at])))
-}
-
-fn is_teardrop_zone(item: &Any) -> bool {
-    unpack_any::<bt::Zone>(item).is_some_and(|zone| zone.r#type == bt::ZoneType::ZtTeardrop as i32)
 }
 
 fn any_difference(a: &Any, b: &Any) -> String {
@@ -848,31 +846,16 @@ fn run_commit_script(
     }
     free_teardrop_ids(&mut rebuilt_board, snapshot.taken_ids.clone());
     let rebuilt_all = unshared(top_level_items(&rebuilt_board, &ctx));
-    let mut recreated_board = kept_board.clone();
-    let recreated_edit = TeardropEdit {
-        pads_and_vias: recreated_board
-            .footprints
-            .iter()
-            .flat_map(|footprint| footprint.pads.iter().map(|pad| pad.uuid))
-            .chain(recreated_board.tracks.iter().filter_map(|track| if let BoardTrack::Via(via) = track { Some(via.uuid) } else { None }))
-            .collect(),
-        tracks: recreated_board.tracks.iter().filter_map(|track| if let BoardTrack::Track(track) = track { Some(track.uuid) } else { None }).collect(),
-        copper: Vec::new(),
-    };
-    update_board_teardrops_after_edit(&mut recreated_board, path, Some(&project), &BTreeMap::new(), recreated_edit);
-    free_teardrop_ids(&mut recreated_board, snapshot.taken_ids.clone());
-    let recreated_all = unshared(top_level_items(&recreated_board, &ctx));
     let server_items = || -> BTreeMap<Kiid, Any> {
         with_server(shared, |api| {
             let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
             top_level_items(board, &BoardCtx::new(board, board_uuid)).into_iter().filter(|(id, _)| !shared_ids.contains(id)).collect()
         })
     };
-    let check_items_against = |tally: &mut Tally, label: &str, expected: &[(Kiid, Any)], derived_by_commits: bool| {
+    let check_items_against = |tally: &mut Tally, label: &str, expected: &[(Kiid, Any)]| {
         let after = server_items();
-        let compared = |item: &Any| !(derived_by_commits && is_teardrop_zone(item));
-        let changed = expected.iter().find(|(id, item)| compared(item) && after.get(id) != Some(item));
-        tally.check(name, label, changed.is_none() && after.values().filter(|item| compared(item)).count() == expected.iter().filter(|(_, item)| compared(item)).count(), || match changed {
+        let changed = expected.iter().find(|(id, item)| after.get(id) != Some(item));
+        tally.check(name, label, changed.is_none() && after.len() == expected.len(), || match changed {
             Some((id, item)) => match after.get(id) {
                 Some(new) => format!("{id} {}: {}", item.type_url, any_difference(new, item)),
                 None => format!("{id} {} is missing", item.type_url),
@@ -880,7 +863,7 @@ fn run_commit_script(
             None => format!("{} items before, {} after", expected.len(), after.len()),
         });
     };
-    let check_items = |tally: &mut Tally, label: &str| check_items_against(tally, label, &rebuilt_all, false);
+    let check_items = |tally: &mut Tally, label: &str| check_items_against(tally, label, &rebuilt_all);
     for range in request_chunks(&all) {
         let update = cmd::UpdateItems { header: header.clone(), items: all[range.clone()].iter().map(|(_, item)| item.clone()).collect() };
         let expected = ok(token, &updated(kept_all[range].iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
@@ -929,7 +912,18 @@ fn run_commit_script(
             let expected = ok(token, &created(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
             session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
         }
-        check_items_against(tally, "items after the delete and the create", &recreated_all, movable.len() > IDS_PER_REQUEST || request_chunks(&movable).len() > 1);
+        let mut recreated_board = rebuilt_board.clone();
+        for chunk in movable.chunks(IDS_PER_REQUEST) {
+            let removed: Vec<Kiid> = chunk.iter().map(|(id, _)| *id).collect();
+            teardrop_commits::push(&mut recreated_board, path, &project, &removed, Vec::new());
+        }
+        for range in request_chunks(&movable) {
+            let chunk_ids: Vec<Kiid> = movable[range].iter().map(|(id, _)| *id).collect();
+            let created: Vec<BoardItem> = chunk_ids.iter().filter_map(|id| teardrop_commits::top_level_item(&kept_board, *id)).collect();
+            teardrop_commits::push(&mut recreated_board, path, &project, &[], created);
+        }
+        let recreated_all = unshared(top_level_items(&recreated_board, &ctx));
+        check_items_against(tally, "items after the delete and the create", &recreated_all);
     }
 
     if let Some((id, existing)) = all.first() {

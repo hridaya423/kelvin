@@ -3,10 +3,10 @@
 | ARC_MID | 0 | 4 | 4 methods |
 | ActionPlugin | 8 | 8 | none |
 | BASE_SET | 0 | 0 | none |
-| BOARD | 34 | 214 | 180 methods |
+| BOARD | 38 | 214 | 176 methods |
 | BOARD_CONNECTED_ITEM | 7 | 37 | 30 methods |
 | BOARD_DESIGN_SETTINGS | 0 | 131 | 131 methods |
-| BOARD_ITEM | 16 | 62 | 46 methods |
+| BOARD_ITEM | 17 | 62 | 45 methods |
 | BOARD_ITEM_CONTAINER | 0 | 6 | 6 methods |
 | BOARD_LISTENER | 0 | 10 | 10 methods |
 | BOX2I | 35 | 47 | 12 methods |
@@ -33,7 +33,7 @@
 | EXPORTER_VRML | 0 | 1 | 1 methods |
 | FILE_LINE_READER | 0 | 3 | 3 methods |
 | FILE_OUTPUTFORMATTER | 0 | 0 | none |
-| FOOTPRINT | 29 | 195 | 166 methods |
+| FOOTPRINT | 49 | 195 | 146 methods |
 | FOOTPRINTS | 0 | 22 | 22 methods |
 | FOOTPRINT_COURTYARD_CACHE_DATA | 0 | 4 | 4 methods |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
@@ -55,14 +55,14 @@
 | HOLE_INFO | 0 | 31 | 31 methods |
 | INPUTSTREAM_LINE_READER | 0 | 0 | none |
 | IO_ERROR | 0 | 5 | 5 methods |
-| IPC356D_WRITER | 0 | 2 | 2 methods |
+| IPC356D_WRITER | 1 | 2 | 1 methods |
 | ISOLATED_ISLANDS | 0 | 2 | 2 methods |
 | ITEM_FIELD_CACHE_KEY | 0 | 2 | 2 methods |
 | ITEM_SELECTOR_LAYER_CACHE_KEY | 0 | 4 | 4 methods |
 | JOBFILE_PARAMS | 0 | 2 | 2 methods |
 | KIID | 2 | 14 | 12 methods |
 | KIID_NIL_SET_RESET | 0 | 0 | none |
-| KIID_PATH | 0 | 3 | 3 methods |
+| KIID_PATH | 1 | 3 | 2 methods |
 | KIID_VECT_LIST | 0 | 22 | 22 methods |
 | KI_PARAM_ERROR | 0 | 1 | 1 methods |
 | KiCadPlugin | 3 | 3 | none |
@@ -82,9 +82,9 @@
 | NETNAMES_MAP | 9 | 25 | 16 methods |
 | NET_SETTINGS | 0 | 32 | 32 methods |
 | OUTPUTFORMATTER | 0 | 5 | 5 methods |
-| PAD | 29 | 234 | 205 methods |
+| PAD | 37 | 234 | 197 methods |
 | PADS | 9 | 22 | 13 methods |
-| PADSTACK | 0 | 85 | 85 methods |
+| PADSTACK | 6 | 85 | 79 methods |
 | PADS_VEC | 0 | 22 | 22 methods |
 | PCB_ARC | 8 | 14 | 6 methods |
 | PCB_BARCODE | 1 | 50 | 49 methods |
@@ -94,10 +94,10 @@
 | PCB_DIM_LEADER | 1 | 7 | 6 methods |
 | PCB_DIM_ORTHOGONAL | 1 | 8 | 7 methods |
 | PCB_DIM_RADIAL | 1 | 8 | 7 methods |
-| PCB_FIELD | 2 | 19 | 17 methods |
+| PCB_FIELD | 8 | 19 | 11 methods |
 | PCB_FIELDS | 0 | 22 | 22 methods |
 | PCB_FIELD_VEC | 0 | 22 | 22 methods |
-| PCB_GROUP | 1 | 14 | 13 methods |
+| PCB_GROUP | 2 | 14 | 12 methods |
 | PCB_IO | 0 | 23 | 23 methods |
 | PCB_IO_KICAD_SEXPR | 0 | 20 | 20 methods |
 | PCB_IO_MGR | 0 | 28 | 28 methods |
@@ -105,12 +105,12 @@
 | PCB_PLOT_PARAMS | 95 | 104 | 9 methods |
 | PCB_POINTS | 0 | 22 | 22 methods |
 | PCB_REFERENCE_IMAGE | 1 | 8 | 7 methods |
-| PCB_SHAPE | 1 | 20 | 19 methods |
+| PCB_SHAPE | 2 | 20 | 18 methods |
 | PCB_TABLE | 0 | 57 | 57 methods |
 | PCB_TARGET | 0 | 11 | 11 methods |
 | PCB_TEXT | 2 | 15 | 13 methods |
 | PCB_TEXTBOX | 2 | 25 | 23 methods |
-| PCB_TRACK | 18 | 34 | 16 methods |
+| PCB_TRACK | 19 | 34 | 15 methods |
 | PCB_VIA | 15 | 132 | 117 methods |
 | PLACE_FILE_EXPORTER | 0 | 7 | 7 methods |
 | PLOTTER | 0 | 74 | 74 methods |
@@ -125,25 +125,25 @@
 | RN_DYNAMIC_LINE | 0 | 3 | 3 methods |
 | SEG | 0 | 33 | 33 methods |
 | SETTINGS_MANAGER | 1 | 41 | 40 methods |
-| SHAPE | 0 | 22 | 22 methods |
+| SHAPE | 1 | 22 | 21 methods |
 | SHAPE_ARC | 0 | 26 | 26 methods |
 | SHAPE_BASE | 0 | 5 | 5 methods |
-| SHAPE_CIRCLE | 0 | 9 | 9 methods |
-| SHAPE_COMPOUND | 0 | 12 | 12 methods |
-| SHAPE_LINE_CHAIN | 0 | 61 | 61 methods |
+| SHAPE_CIRCLE | 2 | 9 | 7 methods |
+| SHAPE_COMPOUND | 2 | 12 | 10 methods |
+| SHAPE_LINE_CHAIN | 5 | 61 | 56 methods |
 | SHAPE_LINE_CHAIN_BASE | 0 | 11 | 11 methods |
-| SHAPE_POLY_SET | 0 | 95 | 95 methods |
+| SHAPE_POLY_SET | 8 | 95 | 87 methods |
 | SHAPE_RECT | 0 | 15 | 15 methods |
-| SHAPE_SEGMENT | 0 | 11 | 11 methods |
+| SHAPE_SEGMENT | 1 | 11 | 10 methods |
 | SHAPE_SIMPLE | 0 | 9 | 9 methods |
 | STRINGSET | 0 | 19 | 19 methods |
 | STRING_FORMATTER | 0 | 4 | 4 methods |
 | STRING_LINE_READER | 0 | 0 | none |
 | StructColors | 0 | 6 | 6 methods |
-| SwigPyIterator | 0 | 9 | 9 methods |
+| SwigPyIterator | 1 | 9 | 8 methods |
 | TEMPLATES | 0 | 6 | 6 methods |
 | TEMPLATE_FIELDNAME | 0 | 5 | 5 methods |
-| TEXT_ATTRIBUTES | 0 | 17 | 17 methods |
+| TEXT_ATTRIBUTES | 11 | 17 | 6 methods |
 | TEXT_ITEM_INFO | 0 | 3 | 3 methods |
 | TITLE_BLOCK | 11 | 17 | 6 methods |
 | TRACKS | 9 | 22 | 13 methods |
@@ -161,7 +161,7 @@
 | VECTOR_VECTOR2I | 0 | 22 | 22 methods |
 | VIA_DIMENSION | 0 | 2 | 2 methods |
 | VIA_DIMENSION_Vector | 0 | 22 | 22 methods |
-| ZONE | 12 | 131 | 119 methods |
+| ZONE | 13 | 131 | 118 methods |
 | ZONES | 0 | 22 | 22 methods |
 | ZONE_FILLER | 0 | 4 | 4 methods |
 | ZONE_LAYER_PROPERTIES | 0 | 1 | 1 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 55 of 180, class members 554 of 4077, functions 42 of 193, integers 870 of 870
+coverage: classes 67 of 180, class members 636 of 4077, functions 42 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

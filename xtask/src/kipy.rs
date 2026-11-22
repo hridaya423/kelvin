@@ -20,6 +20,7 @@ const CALLS: &str = include_str!("kipy_calls.py");
 const PLUGIN: &str = include_str!("kipy_plugin.py");
 const PLUGIN_ACTION: &str = "org.kelvin.gate.report";
 const BOARDS: &[&str] = &["demos/interf_u/interf_u.kicad_pcb", "demos/pic_programmer/pic_programmer.kicad_pcb"];
+const DEFAULT_VENV: &str = "C:/kelvin-build/kipy-venv";
 const INSTALL_LIMIT: Duration = Duration::from_secs(600);
 const RUN_LIMIT: Duration = Duration::from_secs(600);
 
@@ -118,7 +119,7 @@ fn pinned_packages() -> Vec<&'static str> {
 }
 
 pub(crate) fn kipy_python(work: &Path) -> Result<PathBuf, String> {
-    let venv = env::var_os("KELVIN_KIPY_VENV").map_or_else(|| work_root().join("kipy-venv"), PathBuf::from);
+    let venv = env::var_os("KELVIN_KIPY_VENV").map_or_else(|| PathBuf::from(DEFAULT_VENV), PathBuf::from);
     let interpreter = interpreter_of(&venv);
     let log = work.join("python.log");
     let pins = pinned_packages();
@@ -127,6 +128,9 @@ pub(crate) fn kipy_python(work: &Path) -> Result<PathBuf, String> {
     check_arguments.extend(&pins);
     if interpreter.is_file() && run_python(&interpreter, &check_arguments, &log, INSTALL_LIMIT).is_ok() {
         return Ok(interpreter);
+    }
+    if env::var("KELVIN_OFFLINE").is_ok_and(|value| value == "1") {
+        return Err(format!("the pinned copy of kicad-python {KIPY_VERSION} is missing or differs from {REQUIREMENTS_FILE} in {}, and KELVIN_OFFLINE=1 forbids the install from PyPI (rule 30 g): install it once with KELVIN_OFFLINE=0, or name the copy with KELVIN_KIPY_VENV", venv.display()));
     }
     let system = system_python()?;
     println!("creating {} and installing the {} pinned packages of {} from PyPI", venv.display(), pins.len(), REQUIREMENTS_FILE);

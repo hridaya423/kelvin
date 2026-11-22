@@ -406,6 +406,10 @@ pub(crate) mod tests {
         folder
     }
 
+    pub(crate) fn ends(command: fn() -> Command) -> Oracle {
+        Oracle { command, limit: Duration::from_secs(60) }
+    }
+
     pub(crate) fn early(command: fn() -> Command) -> Oracle {
         Oracle { command, limit: Duration::from_millis(700) }
     }

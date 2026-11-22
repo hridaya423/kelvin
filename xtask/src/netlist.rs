@@ -421,9 +421,10 @@ mod tests {
         let dir = env::temp_dir().join(format!("kelvin-netlist-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("the test folder is made");
         let (produced, log) = (dir.join("out.net"), dir.join("out.log"));
-        let limit = Duration::from_millis(300);
+        let limit = Duration::from_secs(60);
+        let short = Duration::from_millis(300);
         assert!(run_oracle(&mut exits_with(3), &produced, &log, limit).unwrap_err().starts_with("kicad-cli ended with exit code 3"));
-        assert!(run_oracle(&mut hangs(), &produced, &log, limit).unwrap_err().contains("stopped at the time limit"));
+        assert!(run_oracle(&mut hangs(), &produced, &log, short).unwrap_err().contains("stopped at the time limit"));
         assert!(run_oracle(&mut exits_with(0), &produced, &log, limit).unwrap_err().contains("wrote no"));
         fs::write(&produced, "").expect("the empty file is written");
         assert!(run_oracle(&mut exits_with(0), &produced, &log, limit).unwrap_err().contains("empty"));

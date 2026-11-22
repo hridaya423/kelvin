@@ -206,3 +206,41 @@ fn kicad_control_editotherpcb_opens_a_board_that_is_not_the_one_of_the_project()
     activate(&mut s, &board);
     assert_eq!(s.manager.project(), Some(board.as_path()));
 }
+
+#[test]
+fn kicad_control_newproject_shows_the_manager_on_the_new_project_pane() {
+    let mut s = State::blank();
+    assert_eq!(row_of(&s, Action::NewProject), ("kicad.Control.newProject", Scope::Everywhere));
+    s.manager.shown = false;
+    s.manager.pane = Pane::Files;
+    s.run(Action::NewProject);
+    assert!(s.manager.shown && s.manager.pane == Pane::New);
+}
+
+#[test]
+fn kicad_control_archiveproject_needs_an_open_project_and_unarchiveproject_does_not() {
+    let mut s = State::blank();
+    assert_eq!(row_of(&s, Action::ArchiveProject), ("kicad.Control.archiveProject", Scope::Everywhere));
+    assert_eq!(row_of(&s, Action::UnarchiveProject), ("kicad.Control.unarchiveProject", Scope::Everywhere));
+    s.run(Action::ArchiveProject);
+    assert_eq!(s.manager.ask, None, "no project, no archive dialog");
+    s.run(Action::UnarchiveProject);
+    assert_eq!(s.manager.ask, Some(Ask::Unarchive));
+
+    let scratch = Scratch::new("archive");
+    let project = scratch.file("board.kicad_pro", "{}");
+    scratch.file("board.kicad_pcb", "(kicad_pcb)");
+    let mut s = State::blank();
+    open(&mut s, &project, false);
+    s.run(Action::ArchiveProject);
+    assert_eq!(s.manager.ask, Some(Ask::Archive));
+
+    let zip = scratch.0.join("board.zip");
+    let made = kelvin_engine::core::project_op("project.archive", &serde_json::json!({ "project": project, "output": zip }));
+    assert!(made.is_ok() && zip.is_file(), "{made:?}");
+    let target = scratch.0.join("restored");
+    std::fs::create_dir_all(&target).unwrap();
+    let restored = kelvin_engine::core::project_op("project.unarchive", &serde_json::json!({ "archive": zip, "dest": target }));
+    assert!(restored.is_ok(), "{restored:?}");
+    assert!(target.join("board.kicad_pro").is_file() && target.join("board.kicad_pcb").is_file());
+}

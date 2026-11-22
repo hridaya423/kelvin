@@ -111,11 +111,12 @@ impl Physical<'_, '_> {
         constraint.severity(self.run.engine) == Severity::Ignore
     }
 
-    fn report(&mut self, code: DrcCode, items: &[ItemId], pos: V2, layer: PcbLayerId, constraint: &Constraint, clearance: i32, actual: i32) {
+    fn report(&mut self, code: DrcCode, items: &[ItemId], pos: V2, layer: PcbLayerId, constraint: &Constraint, clearance: i32, actual: i32, path: Option<(V2, V2)>) {
         let detail = self.run.format_msg(CLEARANCE_FORMAT, &constraint.name(self.run.engine), clearance as f64, actual as f64);
         let mut violation = self.run.item(code, items, pos, layer);
         violation.set_error_detail(&detail);
         violation.rule = self.run.violating_rule(constraint);
+        violation.path = path;
         self.run.report_violation(violation);
     }
 
@@ -152,7 +153,8 @@ impl Physical<'_, '_> {
             let mut actual = 0;
             let mut pos = V2::ZERO;
             if item_shape.as_ref().collide(&other_shape.as_ref(), clearance, Some(&mut actual), Some(&mut pos)) {
-                self.report(DrcCode::Clearance, &[item, other], pos, layer, &constraint, clearance, actual);
+                let path = DrcRun::two_shape_path(pos, item_shape.as_ref(), other_shape.as_ref(), actual);
+                self.report(DrcCode::Clearance, &[item, other], pos, layer, &constraint, clearance, actual, path);
                 violations += 1;
             }
         }
@@ -169,13 +171,15 @@ impl Physical<'_, '_> {
                 let mut pos = V2::ZERO;
                 if let Some(hole) = &item_hole {
                     if ShapeRef::Segment(hole).collide(&other_shape.as_ref(), clearance, Some(&mut actual), Some(&mut pos)) {
-                        self.report(DrcCode::HoleClearance, &[item, other], pos, layer, &constraint, clearance, actual);
+                        let path = DrcRun::two_shape_path(pos, ShapeRef::Segment(hole), other_shape.as_ref(), actual);
+                        self.report(DrcCode::HoleClearance, &[item, other], pos, layer, &constraint, clearance, actual, path);
                         violations += 1;
                     }
                 }
                 if let Some(hole) = &other_hole {
                     if ShapeRef::Segment(hole).collide(&item_shape.as_ref(), clearance, Some(&mut actual), Some(&mut pos)) {
-                        self.report(DrcCode::HoleClearance, &[item, other], pos, layer, &constraint, clearance, actual);
+                        let path = DrcRun::two_shape_path(pos, ShapeRef::Segment(hole), item_shape.as_ref(), actual);
+                        self.report(DrcCode::HoleClearance, &[item, other], pos, layer, &constraint, clearance, actual, path);
                         violations += 1;
                     }
                 }
@@ -233,7 +237,9 @@ impl Physical<'_, '_> {
                     }
                 }
                 if let Some((actual, pos)) = collide(item_shape.as_ref(), clearance) {
-                    self.report(DrcCode::Clearance, &[item, zone_item], pos, layer, &constraint, clearance, actual);
+                    let (first, second) = (board.effective_shape(item, layer), board.effective_shape(zone_item, layer));
+                    let path = DrcRun::two_shape_path(pos, first.as_ref(), second.as_ref(), actual);
+                    self.report(DrcCode::Clearance, &[item, zone_item], pos, layer, &constraint, clearance, actual, path);
                 }
             }
             if test_holes {
@@ -249,7 +255,9 @@ impl Physical<'_, '_> {
                     let clearance = constraint.value.min();
                     if !self.ignored(&constraint) && clearance > 0 {
                         if let Some((actual, pos)) = collide(ShapeRef::Segment(&hole), clearance) {
-                            self.report(DrcCode::HoleClearance, &[item, zone_item], pos, layer, &constraint, clearance, actual);
+                            let zone_shape = board.effective_shape(zone_item, layer);
+                            let path = DrcRun::two_shape_path(pos, ShapeRef::Segment(&hole), zone_shape.as_ref(), actual);
+                            self.report(DrcCode::HoleClearance, &[item, zone_item], pos, layer, &constraint, clearance, actual, path);
                         }
                     }
                 }
@@ -375,7 +383,7 @@ impl Physical<'_, '_> {
                     let mut actual = 0;
                     let mut pos = V2::ZERO;
                     if first_outline.collide_seg(&second_seg, clearance - epsilon, Some(&mut actual), Some(&mut pos)) {
-                        self.report(DrcCode::Clearance, &[zone_item], pos, layer, constraint, clearance, actual);
+                        self.report(DrcCode::Clearance, &[zone_item], pos, layer, constraint, clearance, actual, None);
                     }
                 }
             }

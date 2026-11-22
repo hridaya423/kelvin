@@ -2,6 +2,8 @@
 
 use std::collections::HashSet;
 
+use crate::geom::shape::ShapeRef;
+use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
 use crate::properties::ItemRef;
@@ -46,7 +48,8 @@ fn test_hole_against_hole(run: &mut DrcRun, item: ItemId, hole: (V2, i32), other
     }
     if (delta.x as i64 * delta.x as i64 + delta.y as i64 * delta.y as i64) < epsilon_sq {
         if report_co_location {
-            let violation = run.item(DrcCode::DrilledHolesColocated, &[a, b], hole.0, UNDEFINED_LAYER);
+            let mut violation = run.item(DrcCode::DrilledHolesColocated, &[a, b], hole.0, UNDEFINED_LAYER);
+            violation.path = Some((hole.0, hole.0));
             run.report_violation(violation);
         }
     } else if report_hole_to_hole {
@@ -58,6 +61,8 @@ fn test_hole_against_hole(run: &mut DrcRun, item: ItemId, hole: (V2, i32), other
             let mut violation = run.item(DrcCode::DrilledHolesTooClose, &[a, b], hole.0, UNDEFINED_LAYER);
             violation.set_error_detail(&detail);
             violation.rule = run.violating_rule(&constraint);
+            let (first, second) = (ShapeCircle::new(hole.0, hole.1), ShapeCircle::new(other_hole.0, other_hole.1));
+            violation.path = DrcRun::two_shape_path(hole.0, ShapeRef::Circle(&first), ShapeRef::Circle(&second), actual);
             run.report_violation(violation);
         }
     }

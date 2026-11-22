@@ -1120,6 +1120,7 @@ impl State {
             Action::DeleteTool => tools::start_delete_tool(self),
             Action::AppendBoard => self.request_append_board(),
             Action::RepairBoard => self.repair_board(),
+            Action::RepairFootprint => self.repair_footprint(),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,

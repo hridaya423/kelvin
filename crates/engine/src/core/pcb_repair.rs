@@ -1,16 +1,18 @@
-// Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (BOARD_EDITOR_CONTROL::RepairBoard) and pcbnew/board.cpp (BOARD::RepairDuplicateItemUuids).
+// Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (BOARD_EDITOR_CONTROL::RepairBoard), pcbnew/board.cpp (BOARD::RepairDuplicateItemUuids)
+// and pcbnew/tools/footprint_editor_control.cpp (FOOTPRINT_EDITOR_CONTROL::RepairFootprint).
 
 use std::collections::HashSet;
 
 use serde_json::json;
 
-use super::args::Args;
+use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item, List, Slot};
 use super::CommandError;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::footprint::Footprint;
 use super::pcb_item::BoardItem;
 use crate::pcb::text::FieldId;
 use crate::pcb::track::BoardTrack;
@@ -27,6 +29,48 @@ pub(super) const REPAIR_BOARD: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.Control.repairBoard"],
     run: repair_board,
 };
+
+pub(super) const REPAIR_FOOTPRINT: CommandDef = CommandDef {
+    name: "footprint.repair_footprint",
+    title: "Repair footprint",
+    description: "Replaces the ids of the items of a footprint document that share an id, as Repair Footprint does: the footprint                   claims its id first, then the pads, then the reference and the value, the drawings, the zones and the groups.                   The result holds `duplicates`, the number of ids replaced.",
+    args: &[ArgDef::new("document", ArgKind::Text, "The footprint document, as Nickname:Name.").required()],
+    kicad_actions: &["pcbnew.ModuleEditor.repairFootprint"],
+    run: repair_footprint,
+};
+
+fn repair_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let doc = super::footprint_edit::footprint_document(commit.design(), args.text("document"))?;
+    let mut footprint = commit.design().footprint(doc).clone();
+    let duplicates = repair_footprint_ids(&mut footprint);
+    if duplicates > 0 {
+        let slot = commit.design().locate(doc, commit.design().footprint(doc).uuid).expect("an open footprint has its slot");
+        commit.replace_slot(doc, slot, Item::Board(BoardItem::Footprint(footprint)));
+    }
+    commit.output(json!({ "duplicates": duplicates }));
+    Ok(())
+}
+
+pub(super) fn repair_footprint_ids(footprint: &mut Footprint) -> usize {
+    let mut seen: HashSet<Kiid> = HashSet::new();
+    let mut duplicates = 0;
+    let mut claim = |id: &mut Kiid| {
+        if seen.contains(id) {
+            duplicates += 1;
+            *id = Kiid::random();
+        }
+        seen.insert(*id);
+    };
+    claim(&mut footprint.uuid);
+    footprint.pads.iter_mut().for_each(|pad| claim(&mut pad.uuid));
+    for id in [FieldId::Reference, FieldId::Value] {
+        footprint.fields.iter_mut().filter(|field| field.id == id).for_each(|field| claim(&mut field.text.uuid));
+    }
+    footprint.drawings.iter_mut().for_each(|drawing| claim(super::pcb_edit::drawing_uuid(drawing)));
+    footprint.zones.iter_mut().for_each(|zone| claim(&mut zone.uuid));
+    footprint.groups.iter_mut().for_each(|group| claim(&mut group.uuid));
+    duplicates
+}
 
 fn repair_board(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     if !commit.design().documents().contains(&DocId::Board) {

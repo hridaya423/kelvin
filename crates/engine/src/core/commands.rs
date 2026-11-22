@@ -394,6 +394,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_table_cells::EXPORT_TABLE_CSV,
     pcb_append::APPEND_BOARD,
     pcb_repair::REPAIR_BOARD,
+    pcb_repair::REPAIR_FOOTPRINT,
     pcb_unroute::UNROUTE_SELECTED,
     pcb_unroute::UNROUTE_SEGMENT,
     pcb_zone_derived::ADD_ZONE_SIMILAR,

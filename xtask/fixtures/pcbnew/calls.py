@@ -768,6 +768,11 @@ for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.Get
         call(f"edit.{label}.Duplicate", lambda: duplicate_state(picked))
         call(f"edit.{label}.Clone", lambda: clone_state(picked))
 
+for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("pad", list(board.GetPads())), ("footprint", list(board.GetFootprints()))):
+    for item in sample(pool, uuid_of):
+        for method in ("GetMaxError", "BoardLayerCount", "BoardCopperLayerCount", "BoardLayerSet", "GetFPRelativePosition", "GetParentAsString"):
+            call(f"{label}[{uuid_of(item)}].{method}", lambda: getattr(item, method)())
+
 ZONE_FILL_SOURCE = os.path.join(os.path.dirname(BOARD_PATH), "zone_fill.kicad_pcb")
 ZONE_FILL_PATH = os.path.join(os.path.dirname(BOARD_PATH), "zone_filled.kicad_pcb")
 zone_count = len(board.Zones())

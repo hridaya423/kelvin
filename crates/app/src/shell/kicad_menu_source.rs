@@ -13,7 +13,7 @@ fn read(path: &str) -> String {
 
 pub(super) fn action_ids() -> HashMap<String, String> {
     let mut ids = HashMap::new();
-    for file in ["pcbnew/tools/pcb_actions.cpp", "common/tool/actions.cpp", "eeschema/tools/sch_actions.cpp"] {
+    for file in ["pcbnew/tools/pcb_actions.cpp", "common/tool/actions.cpp", "eeschema/tools/sch_actions.cpp", "pcbnew/router/router_tool.cpp"] {
         let text = read(file);
         let mut rest = text.as_str();
         while let Some(at) = rest.find("TOOL_ACTION ") {

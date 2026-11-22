@@ -342,3 +342,37 @@ fn the_syntax_help_of_the_rule_editor_lists_the_clause_the_items_the_functions_a
     let bullets = lines.iter().filter(|line| matches!(line, Line::Bullet(words) if words.starts_with("A ") || words.starts_with("B ") || words.starts_with("L "))).count();
     assert_eq!(bullets, 3, "the items A, B and L");
 }
+
+#[test]
+fn every_numeric_panel_has_its_bitmap_with_the_field_inside_it() {
+    use super::bitmaps::overlay;
+    let numeric = [
+        ConstraintName::MinimumClearance,
+        ConstraintName::CopperToEdgeClearance,
+        ConstraintName::CourtyardClearance,
+        ConstraintName::PhysicalClearance,
+        ConstraintName::CreepageDistance,
+        ConstraintName::MinimumConnectionWidth,
+        ConstraintName::CopperToHoleClearance,
+        ConstraintName::MinimumThermalReliefSpokeCount,
+        ConstraintName::MinimumAnnularWidth,
+        ConstraintName::HoleSize,
+        ConstraintName::MinimumDrillSize,
+        ConstraintName::HoleToHoleDistance,
+        ConstraintName::SilkToSilkClearance,
+        ConstraintName::SilkToSoldermaskClearance,
+        ConstraintName::MinimumSoldermaskSliver,
+        ConstraintName::SoldermaskExpansion,
+        ConstraintName::SolderpasteExpansion,
+        ConstraintName::MaximumViaCount,
+        ConstraintName::MinimumViaDiameter,
+    ];
+    for name in numeric {
+        let found = overlay(name).unwrap_or_else(|| panic!("{name:?} has no bitmap"));
+        assert_eq!(&found.image[..8], b"\x89PNG\r\n\x1a\n", "{name:?}");
+        let side = |at: usize| u32::from_be_bytes(found.image[at..at + 4].try_into().unwrap());
+        assert_eq!([side(16), side(20)], found.size, "{name:?}");
+        assert!(0 <= found.x_start && found.x_start < found.x_end && (found.x_start as u32) < found.size[0], "{name:?}");
+        assert!(0 < found.y_center && (found.y_center as u32) < found.size[1], "{name:?}");
+    }
+}

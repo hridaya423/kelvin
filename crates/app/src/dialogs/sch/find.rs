@@ -25,6 +25,7 @@ pub struct Tool {
     after: Option<Value>,
     last: String,
     pub selected_only: bool,
+    after_marker: Option<(u32, String)>,
     pub pcb: Box<PcbFind>,
 }
 
@@ -284,16 +285,19 @@ pub fn next_marker(s: &mut State) {
         })
         .collect();
     markers.sort_unstable();
-    let after = s.ui.selected_violation.and_then(|id| markers.iter().position(|m| m.3 == id));
+    let after_id = s.find.after_marker.as_ref().filter(|(_, sheet)| sheet == current).map(|(id, _)| *id);
+    let after = after_id.and_then(|id| markers.iter().position(|m| m.3 == id));
     let (index, wrapped) = match after {
         Some(i) if i + 1 < markers.len() => (i + 1, false),
         Some(_) => (0, true),
-        None => (0, false),
+        None => (markers.iter().position(|m| rank.get(current).is_some_and(|&here| m.0 == here)).unwrap_or(0), false),
     };
     let Some(&(.., id)) = markers.get(index) else {
         s.toast("Find", "No matches found.", false);
         return;
     };
+    let sheet = s.doc.violations.iter().find(|v| v.id == id).and_then(|v| if let Place::Sheet(path) = &v.place { Some(path.clone()) } else { None }).unwrap_or_default();
+    s.find.after_marker = Some((id, sheet));
     s.travel_to_violation(id);
     if wrapped {
         s.toast("Find", if all_sheets { "Reached end of schematic." } else { "Reached end of sheet." }, false);

@@ -187,3 +187,49 @@ fn find_next_marker_with_the_selection_only_option_walks_the_selected_marker_alo
     s.run(Action::FindNextMarker);
     assert_ne!(s.ui.selected_violation, Some(ids[1]), "without the option the walk goes on to the next marker");
 }
+
+#[test]
+fn a_fresh_find_next_marker_starts_on_the_current_sheet_as_kicad_does() {
+    use super::super::super::model::Place;
+    let mut s = opened();
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let sheets = s.sheets.as_ref().unwrap();
+    let on = |path: &str| -> Vec<(i32, i32, u32)> {
+        let mut found: Vec<_> = s.doc.violations.iter().filter(|v| matches!(&v.place, Place::Sheet(p) if p == path)).map(|v| (v.at.x, v.at.y, v.id)).collect();
+        found.sort_unstable();
+        found
+    };
+    let (index, path) = sheets.entries.iter().enumerate().skip(1).map(|(index, entry)| (index, entry.path.clone())).find(|(_, path)| !on(path).is_empty()).expect("a sheet after the first one has markers");
+    let first_here = on(&path)[0].2;
+    s.go_to_sheet(index);
+    s.ui.selected_violation = None;
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, Some(first_here), "a fresh search takes the first marker of the sheet on the screen");
+}
+
+#[test]
+fn find_next_marker_goes_on_after_the_last_found_marker_and_not_after_the_selection() {
+    let mut s = opened();
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let sheets = s.sheets.as_ref().unwrap();
+    let page: Vec<&str> = sheets.page_order().into_iter().map(|k| sheets.entries[k].path.as_str()).collect();
+    let mut order: Vec<(usize, i32, i32, u32)> = s
+        .doc
+        .violations
+        .iter()
+        .filter_map(|v| match &v.place {
+            super::super::super::model::Place::Sheet(path) => page.iter().position(|p| p == path).map(|rank| (rank, v.at.x, v.at.y, v.id)),
+            super::super::super::model::Place::Board { .. } => None,
+        })
+        .collect();
+    order.sort_unstable();
+    assert!(order.len() > 3);
+    s.ui.selected_violation = None;
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, Some(order[0].3));
+    s.ui.selected_violation = Some(order[2].3);
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, Some(order[1].3), "the walk follows the last found marker, as m_afterItem does in KiCad");
+}

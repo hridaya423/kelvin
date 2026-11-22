@@ -3,13 +3,14 @@
 use kelvin_engine::core::{ArgDef, ArgKind, Call};
 use serde_json::Value;
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
+use crate::shell::palette::form_import::ImportDraft;
 
 const MATCHES: [&str; 2] = ["timestamp", "reference"];
 
-static CONTROLS: [Control; 6] = [
+static CONTROLS: [Control; 7] = [
     Control::new(ArgDef::new("netlist", ArgKind::Text, "The path of the netlist file.").required(), "Netlist file", "")
         .help("A netlist in the KiCad or the legacy format."),
     Control::new(ArgDef::new("match", ArgKind::Text, "How footprints match symbols.").values(&MATCHES).default("\"timestamp\""), "Match footprints by", "Options")
@@ -19,6 +20,7 @@ static CONTROLS: [Control; 6] = [
     Control::new(ArgDef::new("delete_extra_footprints", ArgKind::Bool, "").default("false"), "Delete footprints with no symbols", "Options"),
     Control::new(ArgDef::new("transfer_groups", ArgKind::Bool, "").default("false"), "Group footprints based on symbol group", "Options"),
     Control::new(ArgDef::new("override_locks", ArgKind::Bool, "").default("false"), "Override locks", "Options"),
+    Control::new(ArgDef::new("recent", ArgKind::Text, "The netlists that were imported last."), "Recent files", ""),
 ];
 
 static BUTTONS: [Button; 1] = [Button { label: "Load and Test Netlist", press: dry_run }];
@@ -31,7 +33,7 @@ pub static IMPORT_NETLIST: Dialog = Dialog {
     controls: &CONTROLS,
     args,
     renamed: &[],
-    shown: |_, _| true,
+    shown: |_, name| name != "recent",
     changed: unchanged,
     key: title_key,
     check: no_check,
@@ -40,12 +42,19 @@ pub static IMPORT_NETLIST: Dialog = Dialog {
     default: None,
     modeless: true,
     selection: false,
-    load: no_load,
+    load,
     closed: no_close,
 };
 
+fn load(s: &State, form: &mut Form) {
+    let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
+    form.import = Some(Box::new(ImportDraft::for_netlist(dir)));
+}
+
 fn args(values: &Values, _: &Form) -> Values {
-    values.clone()
+    let mut args = values.clone();
+    args.remove("recent");
+    args
 }
 
 fn dry_run(s: &mut State) {

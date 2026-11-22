@@ -242,6 +242,7 @@ fn an_operating_point_run_puts_the_values_on_the_schematic_until_the_simulator_c
     s.simulator_run();
     let sheets = s.sheets.as_ref().unwrap();
     assert!(sheets.op_values.keys().any(|key| key == "/lowpass"), "{:?}", sheets.op_values.keys().collect::<Vec<_>>());
+    assert_eq!(sheets.operating_currents(), vec![12], "seven two-pin symbols and the five model pins of the op amp");
     s.close_simulator();
     assert!(s.sheets.as_ref().unwrap().op_values.is_empty());
     let _ = std::fs::remove_dir_all(&directory);

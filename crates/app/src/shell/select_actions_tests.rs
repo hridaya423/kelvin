@@ -411,3 +411,19 @@ fn select_node_selects_the_connection_item_under_the_pointer_and_no_other_kind()
     s.run(Action::SelectNode);
     assert!(s.selected.is_empty(), "nothing connected there");
 }
+
+#[test]
+fn expand_all_and_collapse_all_run_on_the_library_tree_of_the_footprint_editor() {
+    use crate::shell::footprint_editor::TreeRow;
+    let Some(mut s) = board_state() else { return };
+    s.show_footprint_editor();
+    let libraries = s.footprint_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { .. })).count();
+    assert!(libraries > 1);
+    let started = std::time::Instant::now();
+    s.run(Action::ExpandAll);
+    eprintln!("footprint expand all: {} ms", started.elapsed().as_millis());
+    let footprints = s.footprint_editor.rows.iter().filter(|row| matches!(row, TreeRow::Footprint { .. })).count();
+    assert!(footprints > libraries, "every loaded library lists its footprints: {footprints}");
+    s.run(Action::CollapseAll);
+    assert_eq!(s.footprint_editor.rows.len(), libraries, "only the library rows stay");
+}

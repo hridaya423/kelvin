@@ -14,6 +14,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::properties::symbol_view::SymbolView;
 use kelvin_engine::core::Call;
 use kelvin_engine::library::symbol::pin_type_name;
+use kelvin_engine::library::LibraryKind;
 use kelvin_engine::sch::lib_symbol::{LibItem, LibSymbol, Pin, PowerKind, str_num_cmp_ignore_case};
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_render::Handle;
@@ -42,6 +43,7 @@ const FILTER: &str = "sym-filter";
 #[derive(Default)]
 pub struct SymbolEditor {
     pub svg_requested: bool,
+    pub view_png_requested: bool,
     pub filter: TextEdit,
     pub expanded: Vec<String>,
     pub rows: Vec<TreeRow>,
@@ -127,14 +129,24 @@ impl State {
         self.open_library_symbol_at(lib_id, unit, body_style, true);
     }
 
-    pub fn export_symbol_view(&mut self) {
+    pub fn take_symbol_view_png(&mut self, tx: &mut Tx) -> bool {
+        if !std::mem::take(&mut self.symbol_editor.view_png_requested) {
+            return false;
+        }
         let Some(open) = self.symbol_editor.open.clone() else {
             self.toast("Export View as PNG", "No symbol to export", false);
-            return;
+            return true;
         };
         let name = open.split_once(':').map_or(open.as_str(), |(_, name)| name).replace(['/', '\\'], "_");
-        let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
-        self.export_symbol_view_to(&dir.join(format!("{name}.png")));
+        let directory = self.engine.as_ref().map(|engine| engine.design().dir.clone());
+        let options = rune::FileDialogOptions { title: "Export View as PNG".into(), directory, file_name: Some(format!("{name}.png")), ..Default::default() }.filter("PNG files", &["png"]);
+        tx.save_file(options, move |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                let path = if path.extension().is_none() { path.with_extension("png") } else { path };
+                s.export_symbol_view_to(&path);
+            }
+        });
+        true
     }
 
     pub fn take_symbol_svg(&mut self, tx: &mut Tx) -> bool {
@@ -194,6 +206,23 @@ impl State {
         editor.pinned = engine.project.as_ref().map(|project| project.file.pinned_symbol_libs()).unwrap_or_default();
         editor.rows = tree::rows(engine.libraries(), &editor.filter.text, &editor.expanded, &editor.pinned);
         editor.cursor = editor.cursor.min(editor.rows.len().saturating_sub(1));
+    }
+
+    pub fn expand_all_symbol_libraries(&mut self, expand: bool) {
+        let Some(engine) = &self.engine else { return };
+        let editor = &mut self.symbol_editor;
+        editor.expanded.clear();
+        if expand {
+            editor.failed.clear();
+            let libraries = engine.libraries();
+            for nickname in libraries.chooser_rows(LibraryKind::Symbol).map(|library| library.nickname.clone()).collect::<Vec<_>>() {
+                match libraries.symbol_library(&nickname) {
+                    Ok(_) => editor.expanded.push(nickname),
+                    Err(error) => editor.failed.push((nickname, error.to_string())),
+                }
+            }
+        }
+        self.symbol_rows();
     }
 
     pub fn toggle_symbol_library(&mut self, nickname: String) {
@@ -434,7 +463,7 @@ impl State {
         }
     }
 
-    fn apply_symbol_call(&mut self, command: &str, args: serde_json::Value) -> Result<(), String> {
+    pub(crate) fn apply_symbol_call(&mut self, command: &str, args: serde_json::Value) -> Result<(), String> {
         self.apply_symbol_batch(vec![Call { command: command.to_owned(), args }])
     }
 

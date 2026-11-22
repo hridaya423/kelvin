@@ -793,7 +793,13 @@ class FOOTPRINT(BOARD_ITEM):
     _position_field = "position"
 
     def __init__(self, message=None, board=None):
-        if message is not None and not hasattr(message, "DESCRIPTOR"):
+        self._source = None
+        if isinstance(message, FOOTPRINT):
+            self._source = message
+            copied = proto.FootprintInstance()
+            copied.CopyFrom(message._proto)
+            message, board = copied, None
+        elif message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
         super().__init__(message, board)
         self._pads = []
@@ -953,7 +959,7 @@ class FOOTPRINT(BOARD_ITEM):
             transform(field)
 
     def SetOrientation(self, angle):
-        self.SetOrientationDegrees(angle.AsDegrees())
+        self.SetOrientationDegrees(angle.AsDegrees() if hasattr(angle, "AsDegrees") else angle * 0.1)
 
     def SetOrientationDegrees(self, degrees):
         old = self._proto.orientation.value_degrees
@@ -1096,11 +1102,30 @@ class FOOTPRINT(BOARD_ITEM):
         return bits
 
     def GetBoundingBox(self, include_text=True, include_invisible_text=True):
+        if self._source is not None:
+            return self._copy_bounding_box(include_text, include_invisible_text)
         self._include_text = bool(include_text)
         try:
             return super().GetBoundingBox()
         finally:
             self._include_text = True
+
+    def _copy_bounding_box(self, include_text, include_invisible_text):
+        source = self._source
+        box = source.GetBoundingBox(include_text, include_invisible_text)
+        origin = source.GetPosition()
+        turn = math.radians(self.GetOrientationDegrees() - source.GetOrientationDegrees())
+        cosine, sine = math.cos(turn), math.sin(turn)
+        corners = []
+        for x, y in ((box.GetX(), box.GetY()), (box.GetRight(), box.GetY()), (box.GetRight(), box.GetBottom()), (box.GetX(), box.GetBottom())):
+            dx, dy = x - origin.x, y - origin.y
+            corners.append((dx * cosine + dy * sine, -dx * sine + dy * cosine))
+        position = self.GetPosition()
+        low_x = min(corner[0] for corner in corners)
+        low_y = min(corner[1] for corner in corners)
+        high_x = max(corner[0] for corner in corners)
+        high_y = max(corner[1] for corner in corners)
+        return BOX2I(VECTOR2I(KiROUND(position.x + low_x), KiROUND(position.y + low_y)), VECTOR2I(KiROUND(high_x - low_x), KiROUND(high_y - low_y)))
 
 
 class LIB_ID:
@@ -1236,6 +1261,8 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
             return vector(self._proto.shape.arc.start)
         if which == "circle":
             return vector(self._proto.shape.circle.center)
+        if which == "bezier":
+            return vector(self._proto.shape.bezier.start)
         return VECTOR2I(0, 0)
 
     def GetEnd(self):
@@ -1248,6 +1275,8 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
             return vector(self._proto.shape.arc.end)
         if which == "circle":
             return vector(self._proto.shape.circle.radius_point)
+        if which == "bezier":
+            return vector(self._proto.shape.bezier.end)
         return VECTOR2I(0, 0)
 
     def GetPosition(self):
@@ -1267,6 +1296,61 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
 
     def IsFilled(self):
         return self._proto.shape.attributes.fill.fill_type == base.GraphicFillType.GFT_FILLED
+
+    IsSolidFill = IsFilled
+
+    def _arc_points(self):
+        arc = self._proto.shape.arc
+        return (arc.start.x_nm, arc.start.y_nm), (arc.mid.x_nm, arc.mid.y_nm), (arc.end.x_nm, arc.end.y_nm)
+
+    def GetArcMid(self):
+        return vector(self._proto.shape.arc.mid)
+
+    def GetCenter(self):
+        which = self._proto.shape.WhichOneof("geometry")
+        if which == "arc":
+            return VECTOR2I(*calc_arc_center(*self._arc_points()))
+        if which == "circle":
+            return vector(self._proto.shape.circle.center)
+        return self.GetStart()
+
+    def GetRadius(self):
+        which = self._proto.shape.WhichOneof("geometry")
+        if which == "arc":
+            return arc_radius(*self._arc_points())
+        if which == "circle":
+            center, point = self.GetStart(), self.GetEnd()
+            return euclidean_norm(point.x - center.x, point.y - center.y, True)
+        return 0
+
+    def GetArcAngle(self):
+        return EDA_ANGLE(arc_angle_degrees(*self._arc_points()))
+
+    GetAngle = GetArcAngle
+
+    def GetArcAngleStart(self):
+        center = self.GetCenter()
+        start = self.GetStart()
+        return EDA_ANGLE(normalize_degrees(vector_angle_degrees(start.x - center.x, start.y - center.y)))
+
+    def GetBezierC1(self):
+        return vector(self._proto.shape.bezier.control1)
+
+    def GetBezierC2(self):
+        return vector(self._proto.shape.bezier.control2)
+
+    def GetRectCorners(self):
+        start, end = self.GetStart(), self.GetEnd()
+        return [start, VECTOR2I(end.x, start.y), end, VECTOR2I(start.x, end.y)]
+
+    def GetPolyShape(self):
+        from ._shape import SHAPE_POLY_SET
+
+        return SHAPE_POLY_SET._from_message(self._proto.shape.polygon.polygons)
+
+    def GetParentFootprint(self):
+        parent = getattr(self, "_parent", None)
+        return parent if isinstance(parent, FOOTPRINT) else None
 
 
 HORIZONTAL_TO_KICAD = {0: C.GR_TEXT_H_ALIGN_CENTER, 1: C.GR_TEXT_H_ALIGN_LEFT, 2: C.GR_TEXT_H_ALIGN_CENTER, 3: C.GR_TEXT_H_ALIGN_RIGHT, 4: C.GR_TEXT_H_ALIGN_INDETERMINATE}
@@ -1448,6 +1532,24 @@ class PCB_FIELD(PCB_TEXT):
 
     def IsVisible(self):
         return self._field.visible
+
+    def IsReference(self):
+        return self._field.name == "Reference"
+
+    def IsValue(self):
+        return self._field.name == "Value"
+
+    def IsDatasheet(self):
+        return self._field.name == "Datasheet"
+
+    def IsDescription(self):
+        return self._field.name == "Description"
+
+    def IsMandatory(self):
+        return self._field.name in ("Reference", "Value", "Datasheet", "Description")
+
+    def GetId(self):
+        return {"Reference": 0, "Value": 1, "Datasheet": 2, "Description": 3}.get(self._field.name, 4)
 
 
 class PCB_TEXTBOX(PCB_TEXT):

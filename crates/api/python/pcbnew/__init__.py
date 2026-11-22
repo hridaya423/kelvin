@@ -3,6 +3,7 @@ from ._constants import *
 from ._geometry import *
 from ._items import *
 from ._lset import LSEQ, LSET
+from ._shape import SEG, SH_CIRCLE, SH_SEGMENT, SHAPE, SHAPE_COMPOUND, SHAPE_LINE_CHAIN, SHAPE_POLY_SET
 from ._swig import SwigPyIterator
 from ._plot import COLOR4D, PCB_PLOT_PARAMS
 from ._plotter import GetDefaultPlotExtension, GetGerberProtelExtension, PLOT_CONTROLLER

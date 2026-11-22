@@ -779,6 +779,14 @@ pub fn remember_placed(s: &mut State, call: &kelvin_engine::core::Call) {
     sheet_draw::remember(s, call);
 }
 
+pub fn sheet_cursor(s: &mut State, at: kelvin_engine::geom::V2) {
+    sheet_draw::put_cursor(s, at);
+}
+
+pub fn stage_sheet_import(s: &mut State, call: kelvin_engine::core::Call, at: kelvin_engine::geom::V2) {
+    sheet_draw::stage_import(s, call, at);
+}
+
 pub fn begin_import(s: &mut State, args: serde_json::Value) {
     draw_import::start(s, args);
 }
@@ -814,6 +822,14 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
 
 pub fn import_scene(s: &mut State, state: &str) {
     draw_import::scene(s, state);
+}
+
+pub fn cell_of(board: &kelvin_engine::pcb::board::Board, id: kelvin_engine::kiid::Kiid) -> Option<(usize, usize)> {
+    board::cell_of(board, id)
+}
+
+pub fn table_cells_scene(s: &mut State) {
+    select::table_cells_scene(s);
 }
 
 pub fn draw_action(s: &mut State, a: Action) -> bool {

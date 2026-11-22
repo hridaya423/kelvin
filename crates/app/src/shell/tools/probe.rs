@@ -20,10 +20,14 @@ pub fn primary(s: &mut State, d: &Drag, tune: bool) {
     }
 }
 
-fn click(s: &mut State, point: [f32; 2]) {
+pub(super) fn click(s: &mut State, point: [f32; 2]) {
     let at = world(s, point);
     let threshold = (ACCURACY_PIXELS * per_point(s)).round() as i64;
-    let Some(reply) = s.engine.as_ref().and_then(|engine| engine.query("sim.probe", &json!({ "x": at.x, "y": at.y, "threshold": threshold })).ok()) else { return };
+    let mut args = json!({ "x": at.x, "y": at.y, "threshold": threshold });
+    if let Some(document) = crate::shell::palette::form::sheet_of(s).0 {
+        args["document"] = json!(document);
+    }
+    let Some(reply) = s.engine.as_ref().and_then(|engine| engine.query("sim.probe", &args).ok()) else { return };
     if let Some(signal) = reply["signal"].as_str() {
         s.simulator_probe(signal);
     }
@@ -35,5 +39,42 @@ fn tune_click(s: &mut State, point: [f32; 2]) {
     let found = picked.kept.iter().find_map(|candidate| s.doc.components.iter().find(|component| component.symbols.iter().any(|symbol| symbol.id == candidate.id)).map(|component| (component.reference.clone(), candidate.id)));
     if let Some((reference, id)) = found {
         s.simulator_tune(&reference, Some(id));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_probe_click_on_a_sheet_below_the_root_adds_the_net_of_that_sheet() {
+        let source = std::path::Path::new("D:/kelvin/ref/kicad/demos/simulation/subsheets");
+        if !source.is_dir() || kelvin_engine::sim::simulator::ngspice::Ngspice::locate().is_err() {
+            return;
+        }
+        let directory = std::env::temp_dir().join(format!("kelvin-probe-sheet-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
+            std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(&directory.join("mainsheet.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        let below = s.sheets.as_ref().and_then(|sheets| sheets.entries.iter().position(|entry| entry.depth == 1)).expect("the design has a sheet below the root");
+        s.go_to_sheet(below);
+        s.open_simulator();
+        s.canvases[crate::shell::SHEET].points_per_nm = 0.01;
+        start(&mut s, Active::Probe);
+        assert!(matches!(s.tools.active, Some(Active::Probe)));
+        let before = s.simulator.as_ref().unwrap().chosen.len();
+        let at = super::super::screen(&s, kelvin_engine::geom::V2::new(1_593_850, 876_300));
+        click(&mut s, at);
+        assert!(s.simulator.as_ref().unwrap().chosen.len() > before, "the click on a wire of the sheet adds its net");
+        start(&mut s, Active::Tune);
+        let at = super::super::screen(&s, kelvin_engine::geom::V2::new(1_612_900, 952_500));
+        tune_click(&mut s, at);
+        assert!(s.simulator.as_ref().unwrap().tuners.iter().any(|tuner| tuner.reference == "C2"), "the click on a symbol of the sheet adds its tuner");
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }

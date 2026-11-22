@@ -15,9 +15,8 @@ use crate::project::Project;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{Design, DocId, Item};
-use super::pcb_draw::{drawing_layer_of, line_thickness, point};
-use super::pcb_item::BoardItem;
+use super::design::Design;
+use super::pcb_draw::{DOCUMENT, add_drawing, drawing_layer_of, line_thickness, point};
 use super::pcb_text::{is_back_layer, text_defaults};
 use super::CommandError;
 
@@ -34,6 +33,7 @@ pub(super) const ADD_TABLE: CommandDef = CommandDef {
         ArgDef::new("start", ArgKind::Point, "The top left corner, [x, y] in nanometres.").required(),
         ArgDef::new("end", ArgKind::Point, "The corner that sets the size of the table, [x, y] in nanometres.").required(),
         ArgDef::new("grid", ArgKind::Point, "The grid size [x, y] in nanometres that the cell size is rounded to; without it no rounding."),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.drawTable"],
     run: add_table,
@@ -46,7 +46,7 @@ pub fn table_preview(design: &Design, project: Option<&Project>, json: &serde_js
 
 fn add_table(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let table = build_table(commit.design(), commit.project(), args)?;
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Table(table))))
+    add_drawing(commit, args, Drawing::Table(table))
 }
 
 pub(super) fn empty_table(col_count: i32, width: i32, layer: PcbLayerId) -> Table {

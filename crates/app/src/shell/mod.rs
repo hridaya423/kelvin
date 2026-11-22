@@ -2348,6 +2348,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/Sprache");
     }),
+    ("plugins-menu", |s| {
+        s.refresh_plugins();
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new("/Nudge");
+    }),
+    ("plugins-run", |s| {
+        s.refresh_plugins();
+        s.run_plugin(0);
+    }),
     ("palette-empty", |s| s.ui.palette_open = true),
     ("palette-commands", |s| {
         s.set_view(View::Schematic);
@@ -2605,8 +2614,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
     ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),
-    ("sheet-import-graphics", |s| import_sheet::scene(s, false)),
-    ("sheet-import-graphics-placed", |s| import_sheet::scene(s, true)),
+    ("sheet-import-graphics", |s| import_sheet::scene(s, "form")),
+    ("sheet-import-graphics-placed", |s| import_sheet::scene(s, "placed")),
+    ("sheet-import-graphics-follow", |s| import_sheet::scene(s, "follow")),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
     ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),
@@ -2729,6 +2739,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
+    ("table-cells-selected", tools::table_cells_scene),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;
         s.ui.palette_open = true;

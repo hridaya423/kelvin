@@ -54,6 +54,7 @@ pub enum Kind {
     RuleArea,
     Image,
     ClassLabel,
+    Import,
 }
 
 pub struct Placing {
@@ -90,6 +91,7 @@ impl Kind {
             Kind::RuleArea => Action::DrawRuleArea,
             Kind::Image => Action::PlaceImage,
             Kind::ClassLabel => Action::PlaceClassLabel,
+            Kind::Import => Action::ImportSheetGraphics,
         }
     }
 
@@ -105,7 +107,7 @@ impl Kind {
     fn grid(self) -> &'static str {
         match self {
             Kind::Wire | Kind::Bus | Kind::Junction => "wires",
-            Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::TextBox | Kind::Table | Kind::RuleArea | Kind::Image => "graphics",
+            Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::TextBox | Kind::Table | Kind::RuleArea | Kind::Image | Kind::Import => "graphics",
             Kind::Text => "text",
             Kind::BusEntry => "wires",
             _ => "connectable",
@@ -516,13 +518,22 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
 
 impl Draw {
     pub fn stages(&self) -> bool {
-        matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel)
+        matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel | Kind::Import)
     }
 }
 
 pub fn stage(s: &mut State, call: Call) {
     remember(s, &call);
     if let Some(d) = draw(s) {
+        d.staged = Some(call);
+    }
+    ghost(s);
+}
+
+pub fn stage_import(s: &mut State, call: Call, at: V2) {
+    start(s, Kind::Import);
+    if let Some(d) = draw(s) {
+        d.cursor = Some((at, false));
         d.staged = Some(call);
     }
     ghost(s);
@@ -602,6 +613,11 @@ fn staged_at(call: &Call, at: V2) -> Call {
 fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let Some(document) = sheet_of(s).0 else { return };
     if let Some(call) = draw(s).and_then(|d| d.staged.take()) {
+        if kind == Kind::Import {
+            s.tools.active = None;
+            s.finish_sheet_import(staged_at(&call, at));
+            return;
+        }
         s.engine_call(staged_at(&call, at));
         super::super::sheet_sync::placed(s);
         return;
@@ -1138,8 +1154,12 @@ pub fn cancel(s: &mut State) {
     match draw(s) {
         Some(d) if d.drawing() => {
             let staged = d.staged.take().is_some();
+            let import = d.kind == Kind::Import;
             d.segments.clear();
             d.corners.clear();
+            if import {
+                s.tools.active = None;
+            }
             if staged {
                 s.rebuild_sheet();
             }
@@ -1929,6 +1949,40 @@ mod tests {
         assert!(d.undo_last_segment());
         assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)]);
         assert!(!d.undo_last_segment());
+    }
+
+    #[test]
+    fn imported_graphics_follow_the_cursor_a_click_places_them_in_one_step_and_escape_drops_them() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let dir = std::env::temp_dir().join(format!("kelvin-import-follow-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let svg = dir.join("box.svg");
+        std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/><circle cx="10" cy="5" r="3" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
+        let shapes = |s: &State| items(s).iter().filter(|item| matches!(item, SchItem::Shape(_))).count();
+        let before = shapes(&s);
+        let start = |s: &mut State| {
+            s.run(Action::ImportSheetGraphics);
+            s.palette.form.as_mut().expect("the import dialog opens").fill("file", &svg.to_string_lossy());
+            crate::shell::palette::form::apply(s);
+            assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
+        };
+        start(&mut s);
+        assert!(draw(&mut s).is_some_and(|d| d.kind() == Kind::Import && d.drawing() && d.hint().contains("Esc")), "the items wait for the click");
+        assert_eq!(shapes(&s), before, "nothing is in the schematic yet");
+        put_cursor(&mut s, v(300_000, 200_000));
+        place(&mut s, Kind::Import, v(500_000, 400_000), &mut rune::Tx::default());
+        assert_eq!(shapes(&s), before + 2, "the rectangle and the circle");
+        assert!(s.tools.active.is_none(), "one click ends the tool");
+        assert_eq!(s.selected.len(), 2, "the imported items stay selected");
+        let moved = items(&s).into_iter().filter_map(|item| if let SchItem::Shape(shape) = item { Some(kelvin_engine::sch::bbox::shape_bbox(&shape)) } else { None }).any(|bounds| bounds.x() >= 500_000 && bounds.y() >= 400_000);
+        assert!(moved, "the items sit at the place of the click");
+        s.engine.as_mut().unwrap().undo().unwrap();
+        assert_eq!(shapes(&s), before, "one undo step takes them away");
+        start(&mut s);
+        cancel(&mut s);
+        assert!(s.tools.active.is_none() && shapes(&s) == before, "Esc drops the staged items and ends the tool");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

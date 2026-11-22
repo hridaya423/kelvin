@@ -22,9 +22,7 @@ use crate::settings::params::{ParamScaled, Spec};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_draw::{drawing_layer, line_thickness, point};
-use super::pcb_item::BoardItem;
+use super::pcb_draw::{DOCUMENT, add_drawing, drawing_layer, line_thickness, point};
 use super::CommandError;
 
 pub(super) const ADD_TEXT: CommandDef = CommandDef {
@@ -39,6 +37,7 @@ pub(super) const ADD_TEXT: CommandDef = CommandDef {
         ArgDef::new("layer", ArgKind::Text, "The layer of the text: a layer name of the board, such as F.SilkS.").required(),
         ArgDef::new("at", ArgKind::Point, "The text position, [x, y] in nanometres.").required(),
         ArgDef::new("text", ArgKind::Text, "The text; a line break starts a new line.").required(),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.text"],
     run: add_text,
@@ -53,6 +52,7 @@ pub(super) const ADD_TEXT_BOX: CommandDef = CommandDef {
         ArgDef::new("start", ArgKind::Point, "One corner, [x, y] in nanometres.").required(),
         ArgDef::new("end", ArgKind::Point, "The opposite corner, [x, y] in nanometres.").required(),
         ArgDef::new("text", ArgKind::Text, "The text; a line break starts a new line.").default("\"\""),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.textbox"],
     run: add_text_box,
@@ -151,7 +151,7 @@ fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     base.pos = at;
     base.text = escape_string(&convert_cross_references_to_kiids(board, &input), EscapeContext::QuotedStr);
     base.stroke_width = clamp_text_pen_size(base.stroke_width, base.size);
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Text(text))))
+    add_drawing(commit, args, Drawing::Text(text))
 }
 
 fn add_text_box(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -179,5 +179,5 @@ fn add_text_box(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let input = args.text("text").replace(char::from(13), "");
     base.text = escape_string(&convert_cross_references_to_kiids(board, &input), EscapeContext::QuotedStr);
     base.stroke_width = clamp_text_pen_size(base.stroke_width, base.size);
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::TextBox(text_box))))
+    add_drawing(commit, args, Drawing::TextBox(text_box))
 }

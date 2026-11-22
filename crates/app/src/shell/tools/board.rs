@@ -10,7 +10,9 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::drc::describe::item_description;
+use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
 use kelvin_engine::pcb::layer::{B_CU, B_SILKS, F_CU, F_SILKS, PcbLayerId};
@@ -120,9 +122,66 @@ fn selects_alone(host: &Host, item: ItemId) -> bool {
     }
 }
 
+pub fn cell_box(board: &Board, table: usize, cell: usize) -> Option<Box2I> {
+    let Some(Drawing::Table(table)) = board.drawings.get(table) else { return None };
+    let cell = table.cells.get(cell)?;
+    (cell.col_span > 0 && cell.row_span > 0).then(|| cell.textbox.shape.bounding_box(board.design.max_error))
+}
+
+fn table_cells(board: &Board) -> impl Iterator<Item = (usize, usize, Kiid)> + '_ {
+    board.drawings.iter().enumerate().flat_map(|(t, drawing)| match drawing {
+        Drawing::Table(table) => table.cells.iter().enumerate().map(move |(c, cell)| (t, c, cell.textbox.uuid)).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    })
+}
+
+pub fn cell_of(board: &Board, id: Kiid) -> Option<(usize, usize)> {
+    table_cells(board).find(|&(_, _, uuid)| uuid == id).map(|(table, cell, _)| (table, cell))
+}
+
+pub fn cell_at(s: &State, at: V2, slop: i32) -> Option<(usize, usize)> {
+    let host = host(s).filter(|host| !host.footprint_editor)?;
+    let board = host.board;
+    board.drawings.iter().enumerate().find_map(|(t, drawing)| {
+        let Drawing::Table(table) = drawing else { return None };
+        if s.tools.select.filter.board_rejects(host.canvas, board, ItemId::Drawing(t as u32), false).is_some() {
+            return None;
+        }
+        (0..table.cells.len()).find(|&c| {
+            cell_box(board, t, c).is_some_and(|b| {
+                let (lo, hi) = (b.origin(), b.end());
+                at.x >= lo.x - slop && at.x <= hi.x + slop && at.y >= lo.y - slop && at.y <= hi.y + slop
+            })
+        }).map(|c| (t, c))
+    })
+}
+
+pub fn cells_between(board: &Board, table: usize, a: V2, b: V2) -> Vec<Kiid> {
+    let Some(Drawing::Table(found)) = board.drawings.get(table) else { return Vec::new() };
+    let (lo, hi) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
+    (0..found.cells.len())
+        .filter(|&c| cell_box(board, table, c).is_some_and(|cell| {
+            let (clo, chi) = (cell.origin(), cell.end());
+            clo.x <= hi.x && chi.x >= lo.x && clo.y <= hi.y && chi.y >= lo.y
+        }))
+        .map(|c| found.cells[c].textbox.uuid)
+        .collect()
+}
+
+pub fn table_cell_ids(board: &Board, table: usize) -> Vec<Kiid> {
+    let Some(Drawing::Table(found)) = board.drawings.get(table) else { return Vec::new() };
+    found.cells.iter().map(|cell| cell.textbox.uuid).collect()
+}
+
 pub fn description(s: &State, id: Kiid) -> Option<(String, String)> {
     let host = host(s)?;
     let board = host.board;
+    if !host.footprint_editor
+        && let Some((table, cell)) = cell_of(board, id)
+    {
+        let item = ItemId::TableCell { table: table as u32, cell: cell as u32 };
+        return Some(("Table Cell".to_owned(), item_description(board, item, units(s))));
+    }
     if !host.footprint_editor
         && let Some((_, item)) = s.engine.as_ref()?.design().board_items().find(|(_, item)| item.uuid() == id)
     {

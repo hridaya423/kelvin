@@ -2597,6 +2597,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-table", |s| sheet_tool(s, tools::SheetDrawKind::Table, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-text-box", |s| sheet_tool(s, tools::SheetDrawKind::TextBox, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-form", |s| tools::sheet_form_scene(s, false)),
+    ("sheet-form-browse", |s| tools::sheet_form_scene(s, true)),
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), true)),

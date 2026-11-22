@@ -552,6 +552,10 @@ pub fn sheet_drawing_kind(s: &State) -> Option<SheetDrawKind> {
     }
 }
 
+pub fn sheet_form_scene(s: &mut State, browse: bool) {
+    sheet_draw::scene_sheet_form(s, browse);
+}
+
 pub fn sheet_draw_scene(s: &mut State, kind: SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
     let to = |&(x, y): &(i32, i32)| V2::new(x, y);
     let points: Vec<V2> = points.iter().map(to).collect();

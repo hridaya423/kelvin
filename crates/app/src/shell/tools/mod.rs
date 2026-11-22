@@ -13,6 +13,7 @@ pub use courtyard::scene as courtyard_scene;
 pub use courtyard::conflicting_pair;
 mod draw;
 mod drill_origin;
+mod zoom_area;
 mod inline_drag;
 mod draw_dimension;
 mod draw_marks;
@@ -113,6 +114,7 @@ pub enum Active {
     HighlightNets,
     LocalRatsnest,
     Origin(&'static str),
+    ZoomArea,
 }
 
 #[derive(Default)]
@@ -231,6 +233,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Tune) => probe::primary(s, d, true),
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
         Some(Active::Origin(kind)) => drill_origin::primary(s, d, tx.mods(), kind),
+        Some(Active::ZoomArea) => zoom_area::primary(s, d),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
         None => select::primary(s, d, tx),
     }
@@ -263,7 +266,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::PlaceFootprint(_)) => false,
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -289,6 +292,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::Draw(_)) => draw::cancel(s),
         Some(Active::Pick(_)) => pick::cancel(s),
         Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
+        Some(Active::ZoomArea) => zoom_area::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
@@ -417,6 +421,15 @@ pub fn local_ratsnest_active(s: &State) -> bool {
 
 pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
+}
+
+pub fn start_zoom_area(s: &mut State) {
+    zoom_area::start(s);
+}
+
+#[cfg(test)]
+pub fn finish_zoom_area(s: &mut State, from: [f32; 2], to: [f32; 2]) {
+    zoom_area::finish(s, from, to);
 }
 
 pub fn start_grid_origin(s: &mut State) {
@@ -806,7 +819,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -880,6 +893,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
+        Some(Active::ZoomArea) => return Some(format!("{} · drag a rectangle to zoom to it · Esc ends", s.keymap.binding(Action::ZoomTool).name)),
         Some(Active::Origin("grid")) => return Some(format!("{} · click to place the grid origin · Esc ends", s.keymap.binding(Action::GridSetOrigin).name)),
         Some(Active::Origin(_)) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),
         Some(Active::LocalRatsnest) => return Some(format!("{} · click a pad or a footprint to toggle its ratsnest, click on nothing to restore all · Esc ends", s.keymap.binding(Action::LocalRatsnest).name)),

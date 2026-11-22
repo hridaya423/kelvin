@@ -90,3 +90,25 @@ fn the_3d_viewer_zooms_in_and_out_about_its_centre_and_refresh_changes_nothing()
     assert!(s.run_3d(Action::V3dZoomRedraw));
     assert_eq!(before, (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1), "Refresh redraws the frame and leaves the camera");
 }
+
+#[test]
+fn the_zoom_tool_zooms_to_the_dragged_rectangle_and_escape_ends_it() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    let before = s.canvases[BOARD].points_per_nm;
+    s.run(Action::ZoomTool);
+    assert!(matches!(s.tools.active, Some(super::tools::Active::ZoomArea)), "the tool waits for a drag");
+    super::tools::cancel(&mut s);
+    assert!(s.tools.active.is_none(), "Escape ends the tool");
+    s.run(Action::ZoomTool);
+    super::tools::finish_zoom_area(&mut s, [500.0, 300.0], [700.0, 450.0]);
+    assert!(s.tools.active.is_none(), "the tool ends with the zoom");
+    let (_, after) = s.canvases[BOARD].destination();
+    assert!(after > before * 2.0, "a rectangle of a sixth of the view zooms in: {before} to {after}");
+}

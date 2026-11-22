@@ -344,6 +344,10 @@ impl State {
         }
     }
 
+    pub fn zoom_to_area(&mut self, lo: V2, hi: V2) {
+        self.frame(index_of(self.ui.view), lo, hi, true);
+    }
+
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {
         let insets = self.panel_insets([View::Board, View::Schematic, View::Gerber, View::Footprint, View::Symbol][index]);
         let canvas = &mut self.canvases[index];

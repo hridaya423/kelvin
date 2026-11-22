@@ -37,6 +37,8 @@ mod route;
 mod select;
 mod sheet;
 mod sheet_draw;
+#[cfg(test)]
+mod sheet_sub_tests;
 mod symbol;
 mod symbol_draw;
 

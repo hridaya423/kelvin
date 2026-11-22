@@ -101,3 +101,53 @@ fn the_board_draws_the_drawing_sheet_and_the_page_limits_only_when_the_settings_
     s.show_appearance();
     assert!(s.canvases[BOARD].scene.primitive_count() + 20 < sheet_only, "the hidden drawing sheet draws nothing");
 }
+
+fn primitives(s: &State) -> usize {
+    s.canvases[BOARD].scene.primitive_count()
+}
+
+#[test]
+fn the_display_options_of_the_preferences_change_what_the_board_scene_draws() {
+    let Some(mut s) = board() else { return };
+    let base = primitives(&s);
+    let mut changes = Vec::new();
+
+    s.ui.pcbnew.pcb_display_pad_numbers = false;
+    s.apply_board_display();
+    changes.push(("pad numbers", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_pad_numbers = true;
+
+    s.ui.pcbnew.pcb_display_net_names_mode = 0;
+    s.apply_board_display();
+    changes.push(("net names", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_net_names_mode = 3;
+
+    s.ui.pcbnew.pcb_display_pad_clearance = false;
+    s.apply_board_display();
+    changes.push(("pad clearance", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_pad_clearance = true;
+
+    s.ui.pcbnew.pcb_display_track_clearance_mode = 4;
+    s.apply_board_display();
+    changes.push(("track clearance", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_track_clearance_mode = 0;
+
+    s.apply_board_display();
+    assert_eq!(primitives(&s), base, "the settings back at their values give the first scene");
+    for (name, before, after) in changes {
+        assert_ne!(before, after, "{name} changes the scene");
+    }
+}
+
+#[test]
+fn ok_in_the_preferences_applies_the_pcb_display_options_to_the_open_board() {
+    let Some(mut s) = board() else { return };
+    let base = primitives(&s);
+    s.open_preferences();
+    s.preferences_page(8);
+    s.preferences_toggle(8, 2);
+    s.preferences_ok();
+    assert!(s.preferences.is_none());
+    assert!(!s.ui.pcbnew.pcb_display_pad_numbers);
+    assert!(primitives(&s) < base, "the pad numbers leave the board when the page switches them off");
+}

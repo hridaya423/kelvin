@@ -127,7 +127,7 @@ fn the_options_of_a_plot_job_follow_the_sections_of_the_plot_dialog() {
     jobset::select(&mut s, 5);
     let svg = jobset::option_order(&s);
     assert!(svg.iter().any(|(key, section)| key == "fit_page_to_board" && *section == Some("SVG Options")));
-    jobset::add(&mut s, "sch_export_bom");
+    jobset::add(&mut s, "pcb_export_ipcd356");
     jobset::select(&mut s, 6);
     assert!(jobset::option_order(&s).iter().all(|(_, section)| section.is_none()));
 }

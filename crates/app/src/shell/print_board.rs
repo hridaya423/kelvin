@@ -42,7 +42,7 @@ fn prepared(args: &Value) -> Value {
     let mut args = args.clone();
     let on = |name: &str| args[name].as_bool() == Some(true);
     let (edges, page_per_layer) = (on("print_edges_on_all_pages"), on("print_page_per_layer"));
-    args["single_file"] = json!(true);
+    args["single_file"] = json!(page_per_layer);
     args["layers_to_include_on_all_layers"] = json!(if edges { vec!["Edge.Cuts"] } else { Vec::new() });
     args["pdf_gen_mode"] = json!(if page_per_layer { "one-page-per-layer-one-file" } else { "all-layers-one-file" });
     args

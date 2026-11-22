@@ -1,8 +1,4 @@
 board|Footprint|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
-board|Footprint|pcbnew.Control.graphicOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:54
-board|Footprint|pcbnew.Control.padDisplayMode	pcbnew/tools/footprint_chooser_selection_tool.cpp:52
-board|Footprint|pcbnew.Control.showPadNumbers	pcbnew/tools/footprint_chooser_selection_tool.cpp:51
-board|Footprint|pcbnew.Control.textOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:53
 board|Footprint|pcbnew.EditorControl.EditFpInFpEditor	pcbnew/tools/edit_tool.cpp:805
 board|Footprint|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
 board|Footprint|pcbnew.GlobalEdit.changeFootprints	pcbnew/tools/edit_tool.cpp:809
@@ -29,10 +25,6 @@ board|Footprint|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
 board|Footprint|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
 board|Footprint|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
 board|Graphic shape|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
-board|Graphic shape|pcbnew.Control.graphicOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:54
-board|Graphic shape|pcbnew.Control.padDisplayMode	pcbnew/tools/footprint_chooser_selection_tool.cpp:52
-board|Graphic shape|pcbnew.Control.showPadNumbers	pcbnew/tools/footprint_chooser_selection_tool.cpp:51
-board|Graphic shape|pcbnew.Control.textOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:53
 board|Graphic shape|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
 board|Graphic shape|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
 board|Graphic shape|pcbnew.InteractiveEdit.properties	pcbnew/tools/edit_tool.cpp:797
@@ -54,10 +46,6 @@ board|Graphic shape|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
 board|Graphic shape|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
 board|Graphic shape|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
 board|Text|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
-board|Text|pcbnew.Control.graphicOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:54
-board|Text|pcbnew.Control.padDisplayMode	pcbnew/tools/footprint_chooser_selection_tool.cpp:52
-board|Text|pcbnew.Control.showPadNumbers	pcbnew/tools/footprint_chooser_selection_tool.cpp:51
-board|Text|pcbnew.Control.textOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:53
 board|Text|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
 board|Text|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
 board|Text|pcbnew.InteractiveEdit.properties	pcbnew/tools/edit_tool.cpp:797
@@ -79,10 +67,6 @@ board|Text|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
 board|Text|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
 board|Text|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
 board|Track|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
-board|Track|pcbnew.Control.graphicOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:54
-board|Track|pcbnew.Control.padDisplayMode	pcbnew/tools/footprint_chooser_selection_tool.cpp:52
-board|Track|pcbnew.Control.showPadNumbers	pcbnew/tools/footprint_chooser_selection_tool.cpp:51
-board|Track|pcbnew.Control.textOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:53
 board|Track|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
 board|Track|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
 board|Track|pcbnew.InteractiveEdit.filletTracks	pcbnew/tools/edit_tool.cpp:782
@@ -106,10 +90,6 @@ board|Track|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
 board|Track|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
 board|Track|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
 board|Via|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
-board|Via|pcbnew.Control.graphicOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:54
-board|Via|pcbnew.Control.padDisplayMode	pcbnew/tools/footprint_chooser_selection_tool.cpp:52
-board|Via|pcbnew.Control.showPadNumbers	pcbnew/tools/footprint_chooser_selection_tool.cpp:51
-board|Via|pcbnew.Control.textOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:53
 board|Via|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
 board|Via|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
 board|Via|pcbnew.InteractiveEdit.filletTracks	pcbnew/tools/edit_tool.cpp:782
@@ -133,10 +113,6 @@ board|Via|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
 board|Via|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
 board|Via|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
 board|Zone|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
-board|Zone|pcbnew.Control.graphicOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:54
-board|Zone|pcbnew.Control.padDisplayMode	pcbnew/tools/footprint_chooser_selection_tool.cpp:52
-board|Zone|pcbnew.Control.showPadNumbers	pcbnew/tools/footprint_chooser_selection_tool.cpp:51
-board|Zone|pcbnew.Control.textOutlines	pcbnew/tools/footprint_chooser_selection_tool.cpp:53
 board|Zone|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
 board|Zone|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
 board|Zone|pcbnew.InteractiveEdit.properties	pcbnew/tools/edit_tool.cpp:797
@@ -158,7 +134,7 @@ board|Zone|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
 board|Zone|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
 board|Zone|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
 schematic|Graphic shape|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
-schematic|Graphic shape|common.Interactive.unselectAll	eeschema/tools/symbol_editor_edit_tool.cpp:555
+schematic|Graphic shape|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
 schematic|Graphic shape|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
 schematic|Graphic shape|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
 schematic|Graphic shape|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
@@ -174,7 +150,7 @@ schematic|Graphic shape|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_sele
 schematic|Graphic shape|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
 schematic|Graphic shape|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
 schematic|Junction|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
-schematic|Junction|common.Interactive.unselectAll	eeschema/tools/symbol_editor_edit_tool.cpp:555
+schematic|Junction|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
 schematic|Junction|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
 schematic|Junction|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
 schematic|Junction|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
@@ -191,7 +167,7 @@ schematic|Junction|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection
 schematic|Junction|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
 schematic|Junction|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
 schematic|Label|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
-schematic|Label|common.Interactive.unselectAll	eeschema/tools/symbol_editor_edit_tool.cpp:555
+schematic|Label|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
 schematic|Label|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
 schematic|Label|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
 schematic|Label|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
@@ -208,9 +184,10 @@ schematic|Label|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_to
 schematic|Label|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
 schematic|Label|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
 schematic|Sheet|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
-schematic|Sheet|common.Interactive.unselectAll	eeschema/tools/symbol_editor_edit_tool.cpp:555
+schematic|Sheet|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
 schematic|Sheet|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
 schematic|Sheet|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
+schematic|Sheet|eeschema.EditorControl.selectOnPCB	eeschema/tools/sch_selection_tool.cpp:369
 schematic|Sheet|eeschema.InteractiveDrawing.autoplaceAllSheetPins	eeschema/tools/sch_selection_tool.cpp:381
 schematic|Sheet|eeschema.InteractiveDrawing.placeSheetPin	eeschema/tools/sch_selection_tool.cpp:380
 schematic|Sheet|eeschema.InteractiveDrawing.syncSheetPins	eeschema/tools/sch_selection_tool.cpp:382
@@ -231,9 +208,10 @@ schematic|Sheet|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_to
 schematic|Sheet|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
 schematic|Sheet|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
 schematic|Symbol|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
-schematic|Symbol|common.Interactive.unselectAll	eeschema/tools/symbol_editor_edit_tool.cpp:555
+schematic|Symbol|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
 schematic|Symbol|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
 schematic|Symbol|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
+schematic|Symbol|eeschema.EditorControl.selectOnPCB	eeschema/tools/sch_selection_tool.cpp:369
 schematic|Symbol|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
 schematic|Symbol|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_selection_tool.cpp:362
 schematic|Symbol|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_edit_tool.cpp:883
@@ -247,7 +225,7 @@ schematic|Symbol|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_t
 schematic|Symbol|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
 schematic|Symbol|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
 schematic|Text|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
-schematic|Text|common.Interactive.unselectAll	eeschema/tools/symbol_editor_edit_tool.cpp:555
+schematic|Text|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
 schematic|Text|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
 schematic|Text|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
 schematic|Text|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
@@ -263,7 +241,7 @@ schematic|Text|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_too
 schematic|Text|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
 schematic|Text|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
 schematic|Wire or bus|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
-schematic|Wire or bus|common.Interactive.unselectAll	eeschema/tools/symbol_editor_edit_tool.cpp:555
+schematic|Wire or bus|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
 schematic|Wire or bus|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
 schematic|Wire or bus|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
 schematic|Wire or bus|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363

@@ -47,7 +47,6 @@ footprint|hotkey|pcbnew.PadTool.recombinePad	pcbnew/tools/pcb_actions.cpp:1180
 footprint|hotkey|pcbnew.PointEditor.addCorner	pcbnew/tools/pcb_actions.cpp:2334
 footprint|hotkey|pcbnew.PositionRelative.positionRelative	pcbnew/tools/pcb_actions.cpp:2361
 footprint|hotkey|pcbnew.TableEditor.editTable	common/tool/actions.cpp:571
-gerber|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 gerber|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 gerber|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
 schematic|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337

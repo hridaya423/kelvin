@@ -158,9 +158,10 @@ for editor, patterns in CONTEXT.items():
                     entry["expression"] = first
                 entries.append(entry)
     handled = FRAME[editor]["handled"]
-    dropped = [entry for entry in entries if entry.get("action") and entry["action"] not in handled]
+    files = FRAME[editor]["tool_files"]
+    dropped = [entry for entry in entries if entry["file"] not in files or (entry.get("action") and entry["action"] not in handled)]
     entries = [entry for entry in entries if entry not in dropped]
-    print(editor, "entries dropped, no tool of the frame handles the action:", len(dropped), file=sys.stderr)
+    print(editor, "entries dropped, no tool of the frame holds the file or handles the action:", len(dropped), file=sys.stderr)
     out[editor] = {"entries": entries, "kinds": KINDS[editor]}
 
 json.dump(out, open(OUT, "w", newline="\n"), indent=1, sort_keys=True)

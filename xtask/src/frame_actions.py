@@ -81,11 +81,16 @@ def go_calls(body):
 out = {}
 for editor, frame in FRAMES.items():
     classes = re.findall(r"RegisterTool\(\s*new\s+(\w+)", read(K + frame))
-    handled, unread, missing, events = {}, [], [], 0
+    handled, unread, missing, events, tool_files = {}, [], [], 0, set()
     for tool in classes:
         owner = tool
         while owner not in bodies and owner in bases:
             owner = bases[owner]
+        ancestor, seen = tool, set()
+        while ancestor not in seen:
+            seen.add(ancestor)
+            tool_files.update(relative for relative, _ in definitions.get(ancestor, []))
+            ancestor = bases.get(ancestor, ancestor)
         if owner not in bodies:
             missing.append(tool)
             continue
@@ -105,7 +110,7 @@ for editor, frame in FRAMES.items():
                 name = action_name(match.group(1))
                 if name:
                     handled.setdefault(name, {"tool": tool, "file": relative, "line": text[: match.start()].count(chr(10)) + 1, "via": "IsAction"})
-    out[editor] = {"frame": frame, "tools": classes, "tools_without_set_transitions": missing, "unread_go_calls": unread, "handled": handled}
+    out[editor] = {"frame": frame, "tools": classes, "tools_without_set_transitions": missing, "unread_go_calls": unread, "tool_files": sorted(tool_files), "handled": handled}
     print(editor, "tools", len(classes), "actions", len(handled), "event categories", events, "no setTransitions", missing, "unread", len(unread), file=sys.stderr)
 
 json.dump(out, open(OUT, "w", newline="\n"), indent=1, sort_keys=True)

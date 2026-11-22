@@ -334,7 +334,7 @@ fn extension(format: &str) -> &'static str {
 }
 
 fn single_file(args: &Value) -> bool {
-    args["single_file"].as_bool() == Some(true) && matches!(args["format"].as_str(), Some("pdf" | "dxf"))
+    (args["single_file"].as_bool() == Some(true) || args["pdf_gen_mode"].as_str() == Some("all-layers-one-file")) && matches!(args["format"].as_str(), Some("pdf" | "dxf"))
 }
 
 pub(super) fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {

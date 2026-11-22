@@ -12,6 +12,7 @@ pub mod library_table;
 pub mod local_settings;
 pub mod lockfile;
 mod open;
+pub mod paths;
 pub mod pcm;
 pub mod pcm_data;
 pub mod pcm_libraries;

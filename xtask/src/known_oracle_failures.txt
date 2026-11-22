@@ -20,3 +20,9 @@ netlist kicadxml qa/data/pcbnew/issue24544/issue24544.kicad_sch
 netlist kicadxml qa/data/pcbnew/issue24543/issue24543.kicad_sch
 text-vars sch qa/data/pcbnew/issue24543/issue24543.kicad_sch
 text-vars sch qa/data/pcbnew/issue24544/issue24544.kicad_sch
+netlist kicadsexpr qa/data/pcbnew/issue24543/issue24543.kicad_sch
+netlist kicadsexpr qa/data/pcbnew/issue24544/issue24544.kicad_sch
+netlist cadstar qa/data/pcbnew/issue24543/issue24543.kicad_sch
+netlist cadstar qa/data/pcbnew/issue24544/issue24544.kicad_sch
+netlist allegro qa/data/pcbnew/issue24543/issue24543.kicad_sch
+netlist allegro qa/data/pcbnew/issue24544/issue24544.kicad_sch

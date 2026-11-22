@@ -310,5 +310,10 @@ fn the_bom_fields_of_the_ipc2581_form_list_the_field_names_of_the_board_and_gues
     write(&mut s, &file);
     let text = std::fs::read_to_string(&file).expect("the file is written with the chosen fields");
     assert!(text.contains("IPC-2581") && text.contains("name=\"Manufacturer\""), "the chosen manufacturer field reaches the file");
+
+    s.run(Action::ExportIpc2581);
+    assert_eq!(value(&s, "field_bom_map.mfg_pn"), json!("Value"), "the project file keeps the columns of the last export");
+    assert_eq!(value(&s, "field_bom_map.mfg"), json!("Manufacturer"));
+    assert_eq!(value(&s, "field_bom_map.dist"), json!("N/A"));
     let _ = std::fs::remove_dir_all(&directory);
 }

@@ -74,6 +74,9 @@ mod pcb;
 mod ratsnest;
 mod probe;
 mod sync_selection;
+mod kiway;
+#[cfg(test)]
+mod kiway_tests;
 #[cfg(test)]
 mod sync_selection_tests;
 mod props;
@@ -391,6 +394,7 @@ pub struct State {
     pub zoom: LiveText,
     pub agents: attach::Agents,
     pub checks: checks::Checks,
+    pub autoplace_run: Option<autoplace::Running>,
     pub tools: tools::Tools,
     pub calculator: Option<Box<crate::calculator::Calculator>>,
     connecting: Option<Receiver<Connected>>,
@@ -602,6 +606,7 @@ impl State {
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
             checks: checks::Checks::default(),
+            autoplace_run: None,
             tools: tools::Tools::default(),
             calculator: None,
             connecting: None,
@@ -1296,6 +1301,7 @@ impl State {
             Action::ToggleChecks => self.ui.checks_open = !self.ui.checks_open,
             Action::RunErc => self.run_erc(),
             Action::CancelCheck => self.cancel_check(),
+            Action::CancelAutoplace => self.cancel_autoplace(),
             Action::PrevMarker => self.step_marker(false),
             Action::NextMarker => self.step_marker(true),
             Action::ExcludeMarker => checks::edit::exclude_selected(self),
@@ -2009,7 +2015,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx);
-    let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
+    let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
@@ -2190,6 +2196,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(strips.then(|| gerbview::strip::row_of(s)).flatten())
         .children(strips.then(|| viewer3d::strip::row_of(s)).flatten())
         .children(find_bar::view(s))
+        .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(hud::status(s).key("status").pin(Some(0.0), None, Some(0.0), Some(0.0)))
@@ -3020,6 +3027,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             menu.open = Some(3);
         }
     }),
+    ("autoplace-progress", autoplace::progress_scene),
     ("autoplace-selected", |s| {
         let ids = s.engine.as_ref().map(|engine| engine.design().pcb().footprints.iter().take(6).map(|footprint| footprint.uuid).collect()).unwrap_or_default();
         s.set_selection(ids);

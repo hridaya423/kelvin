@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 
 use kelvin_engine::core::Call;
@@ -342,4 +343,29 @@ fn the_3d_view_rebuilds_after_a_board_change_only_with_refresh_3d_view_automatic
     s.ui.pcbnew.pcb_display_live_3d_refresh = true;
     edit(&mut s);
     assert!(s.viewer3d.building(), "with the setting on the 3D view starts to build the changed board");
+}
+
+#[test]
+fn the_fields_of_a_selected_footprint_show_with_their_layer_off_only_with_show_all_fields_when_the_footprint_is_selected() {
+    use kelvin_engine::pcb::text::FieldId;
+    use kelvin_engine::settings::layer_ids::LAYER_FP_REFERENCES;
+    let Some(mut s) = board() else { return };
+    let (index, field, id) = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        let (index, fp) = board.footprints.iter().enumerate().find(|(_, fp)| fp.fields.iter().any(|f| f.id == FieldId::Reference && f.text.base.visible)).unwrap();
+        (index, fp.fields.iter().position(|f| f.id == FieldId::Reference).unwrap(), fp.uuid)
+    };
+    let prims = |s: &State| s.pcb.as_ref().unwrap().field_prims(index, field);
+    assert!(prims(&s) > 0, "the reference draws with its layer on");
+    s.appearance.set_visible(LAYER_FP_REFERENCES, false);
+    s.show_appearance();
+    assert_eq!(prims(&s), 0, "the reference layer is off");
+    s.set_selection(HashSet::from([id]));
+    assert!(prims(&s) > 0, "the selected footprint shows its fields");
+    s.set_selection(HashSet::new());
+    assert_eq!(prims(&s), 0, "the footprint is not selected any more");
+    s.ui.pcbnew.pcb_display_force_show_fields_when_fp_selected = false;
+    s.apply_board_display();
+    s.set_selection(HashSet::from([id]));
+    assert_eq!(prims(&s), 0, "the setting is off");
 }

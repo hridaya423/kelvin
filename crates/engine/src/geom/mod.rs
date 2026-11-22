@@ -17,6 +17,7 @@ pub mod half_line;
 pub mod intersection;
 pub mod line;
 pub mod matrix3x3;
+pub mod md5_hash;
 pub mod mmh3_hash;
 pub mod nanoflann;
 pub mod nearest;

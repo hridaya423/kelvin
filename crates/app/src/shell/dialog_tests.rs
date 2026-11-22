@@ -3179,3 +3179,31 @@ fn the_generate_rule_areas_dialog_lists_the_sheets_and_generates_the_ticked_ones
     assert!(!zones.iter().any(|zone| zone.name == "Test1"), "replace existing removes the old area");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_schematic_find_bar_keeps_the_last_ten_search_and_replace_texts_and_steps_through_them_with_the_arrow_keys() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::Find);
+    for text in ["BAT43", "R1", "GND", "R1"] {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(text);
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.ui.eeschema.base.params.find_replace_find_history, ["R1", "GND", "BAT43"], "the newest text is first and a repeated text moves up");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("");
+    let shown = |s: &State| s.find_bar.as_ref().unwrap().text().to_owned();
+    for (older, expected) in [(true, "R1"), (true, "GND"), (true, "BAT43"), (true, "BAT43"), (false, "GND"), (false, "R1")] {
+        assert!(super::find_bar::recall(&mut s, false, older));
+        assert_eq!(shown(&s), expected);
+    }
+    assert!(super::find_bar::recall(&mut s, false, false));
+    assert_eq!(shown(&s), "R1", "past the newest entry the text stays");
+    s.find_bar.as_mut().unwrap().replace = rune::TextEdit::new("R2");
+    super::find_bar::replace(&mut s, false);
+    assert_eq!(s.ui.eeschema.base.params.find_replace_replace_history, ["R2"]);
+    for number in 0..12 {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(&format!("T{number}"));
+        super::find_bar::search(&mut s, true);
+    }
+    let history = &s.ui.eeschema.base.params.find_replace_find_history;
+    assert_eq!((history.len(), history[0].as_str()), (10, "T11"), "KiCad keeps ten entries");
+}

@@ -1030,6 +1030,9 @@ pub(crate) fn changed(s: &mut State, name: &'static str) {
     {
         (dialog.changed)(form, name);
     }
+    if let Some(form) = s.palette.form.as_mut().filter(|form| form.name == "pcb.export_ipc2581") {
+        crate::shell::board_files::ipc_changed(form, name);
+    }
     check(s);
     crate::dialogs::sch::assign_netclass::sync_highlight(s);
 }

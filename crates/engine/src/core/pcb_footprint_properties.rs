@@ -22,7 +22,7 @@ pub(super) const SET_FOOTPRINT_PROPERTIES: CommandDef = CommandDef {
                   does: the position, the orientation, the board side, locked, the component type with the four fabrication \
                   attributes, the pad clearance, solder mask and solder paste overrides (null clears an override), the bridged \
                   solder mask apertures and the pad connection to zones. An argument that is absent leaves the value as it is. \
-                  Not ported: the fields grid, the 3D models, the embedded files and the variant values.",
+                  With a current variant on the board, dnp and the two exclusions are written to that variant and the base flags stay. Not ported: the fields grid, the 3D models and the embedded files.",
     args: &[
         ArgDef::new("selection", ArgKind::Ids, "The footprints to edit.").required(),
         ArgDef::new("x", ArgKind::Integer, "The X position in nanometres."),
@@ -82,6 +82,7 @@ fn set_footprint_properties(commit: &mut Commit, args: &Args) -> Result<(), Comm
         Some(Json::Null) => Some(None),
         Some(value) => Some(Some(super::pcb_pad_properties::fraction(value.as_f64().ok_or_else(|| bad("solder_paste_margin_ratio", "expected null or a number"))?))),
     };
+    let variant = commit.design().pcb().current_variant.clone();
     for id in ids {
         commit.modify_changed(DocId::Board, id, |slot| {
             let Item::Board(BoardItem::Footprint(footprint)) = slot else { return };
@@ -115,10 +116,25 @@ fn set_footprint_properties(commit: &mut Commit, args: &Args) -> Result<(), Comm
                 };
             }
             set_flag(&mut attributes, FP_BOARD_ONLY, args.opt_bool("board_only"));
-            set_flag(&mut attributes, FP_EXCLUDE_FROM_POS_FILES, args.opt_bool("exclude_from_position_files"));
-            set_flag(&mut attributes, FP_EXCLUDE_FROM_BOM, args.opt_bool("exclude_from_bom"));
-            set_flag(&mut attributes, FP_DNP, args.opt_bool("dnp"));
-            footprint.attributes = attributes;
+            if variant.is_empty() {
+                set_flag(&mut attributes, FP_EXCLUDE_FROM_POS_FILES, args.opt_bool("exclude_from_position_files"));
+                set_flag(&mut attributes, FP_EXCLUDE_FROM_BOM, args.opt_bool("exclude_from_bom"));
+                set_flag(&mut attributes, FP_DNP, args.opt_bool("dnp"));
+                footprint.attributes = attributes;
+            } else {
+                footprint.attributes = attributes;
+                if let Some(held) = footprint.add_variant(&variant) {
+                    if let Some(on) = args.opt_bool("exclude_from_position_files") {
+                        held.excluded_from_pos_files = on;
+                    }
+                    if let Some(on) = args.opt_bool("exclude_from_bom") {
+                        held.excluded_from_bom = on;
+                    }
+                    if let Some(on) = args.opt_bool("dnp") {
+                        held.dnp = on;
+                    }
+                }
+            }
             if let Some(allow) = args.opt_bool("allow_solder_mask_bridges") {
                 footprint.allow_solder_mask_bridges = allow;
             }

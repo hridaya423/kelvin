@@ -263,7 +263,7 @@ fn highlight_ids(s: &State) -> (Vec<String>, Vec<String>) {
     use super::super::palette::Target;
     use super::super::palette::menu::{Pick, Row, rows};
     let rows = rows(s);
-    let [Row::Submenu { title: "Highlight", rows: sub }] = rows.as_slice() else { panic!("the context menu of the viewer is the submenu Highlight: {rows:?}") };
+    let [Row::Submenu { title: "Highlight", rows: sub }, Row::Separator, Row::Submenu { title: "Zoom", .. }, Row::Submenu { title: "Grid", .. }] = rows.as_slice() else { panic!("the context menu of the viewer is the submenu Highlight, a rule and the submenus Zoom and Grid: {rows:?}") };
     let mut ids = Vec::new();
     let mut labels = Vec::new();
     for row in sub {
@@ -348,11 +348,11 @@ fn the_tool_strip_of_the_viewer_is_the_toolbar_of_kicad_in_its_order_without_the
     let in_kicad_order: Vec<&String> = kicad.iter().filter(|id| strip.contains(id)).collect();
     assert_eq!(in_kicad_order, in_ours);
     let menu = menu_bar_ids(&s);
-    let not_in_menu: Vec<&String> = kicad.iter().filter(|id| !strip.contains(id) && !menu.contains(id)).collect();
-    assert_eq!(
-        not_in_menu,
-        ["common.InteractiveSelection.selectionTool", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"],
-        "the other actions of the toolbar are entries of the menu bar, except these four (remainder of the row: the selection tool mode and the cursor shapes are not in the viewer)"
+    let not_in_menu: Vec<&str> = kicad.iter().filter(|id| !strip.contains(id) && !menu.contains(id)).map(String::as_str).collect();
+    super::super::gap_list::check(
+        "toolbar actions of the Gerber viewer in no tool strip and no menu (gerbview/tests.rs)",
+        &["common.InteractiveSelection.selectionTool", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"],
+        &not_in_menu,
     );
 }
 
@@ -422,4 +422,46 @@ fn each_gerbview_action_of_the_kicad_menu_bar_is_an_entry_of_the_menu_bar_that_r
     }
     assert!(seen >= 17, "the source names {seen} actions of the viewer");
     assert_eq!(missing, Vec::<String>::new());
+}
+
+#[test]
+fn the_viewer_has_the_grid_list_of_kicad_for_the_viewer_and_the_grid_menu_of_the_context_menu_marks_the_current_one_and_leaves_the_grid_of_the_schematic() {
+    use super::super::palette::menu::{Row, rows};
+    let mut s = viewer();
+    let kicad: Vec<String> = kelvin_engine::settings::app_settings::default_grid_size_list("gerbview").iter().map(|grid| grid.x.clone()).collect();
+    assert_eq!(s.ui.grids[super::super::GERBER].len(), kicad.len());
+    let last = crate::dialogs::app_settings(kelvin_engine::settings::gerbview_settings::new_gerbview_settings).base.window.inner.grid.last_size_idx as usize;
+    assert_eq!(s.grid(), s.ui.grids[super::super::GERBER][last], "the grid of the settings is the current one");
+    assert_ne!(s.grid(), s.ui.grids[super::super::SHEET][s.ui.grid[super::super::SHEET]], "not the grid of the schematic");
+    let sheet = s.ui.grid[super::super::SHEET];
+    s.ui.grid[super::super::GERBER] = 4;
+    assert_eq!(s.grid(), 254_000, "10 mil");
+    let menu = rows(&s);
+    let Some(Row::Submenu { rows: grid, .. }) = menu.iter().find(|row| matches!(row, Row::Submenu { title: "Grid", .. })) else { panic!("the menu has the submenu Grid") };
+    assert_eq!(grid.len(), kicad.len());
+    let checked: Vec<usize> = grid.iter().enumerate().filter(|(_, row)| matches!(row, Row::Item { checked: Some(true), .. })).map(|(index, _)| index).collect();
+    assert_eq!(checked, [4]);
+    assert_eq!(s.ui.grid[super::super::SHEET], sheet);
+}
+
+#[test]
+fn the_zoom_menu_of_the_viewer_lists_the_zoom_factors_of_kicad_marks_those_near_the_current_zoom_and_a_choice_sets_the_zoom_factor() {
+    use super::super::palette::menu::{Pick, Row, rows};
+    let mut s = viewer();
+    let list = kelvin_engine::settings::app_settings::default_zoom_list("gerbview");
+    assert_eq!(s.gerber_zoom_factors(), list);
+    let canvas = &mut s.canvases[super::super::GERBER];
+    canvas.jump_to((canvas.center, 0.6 * 91.0 / (1e5 * 25.4)));
+    assert!((s.gerber_zoom_indicator() - 0.6).abs() < 1e-9, "zoom 1.0 is 91 pixels for an inch");
+    let menu = rows(&s);
+    let Some(Row::Submenu { rows: zoom, .. }) = menu.iter().find(|row| matches!(row, Row::Submenu { title: "Zoom", .. })) else { panic!("the menu has the submenu Zoom") };
+    let labels: Vec<&str> = zoom.iter().map(|row| if let Row::Item { label, .. } = row { label.as_str() } else { "" }).collect();
+    assert_eq!(labels.len(), list.len());
+    assert_eq!(&labels[..3], ["Zoom: 0.02", "Zoom: 0.04", "Zoom: 0.05"]);
+    let checked: Vec<usize> = zoom.iter().enumerate().filter(|(_, row)| matches!(row, Row::Item { checked: Some(true), .. })).map(|(index, _)| index).collect();
+    assert_eq!(checked, [7], "only the factor 0.6 is within 10 % of the zoom");
+    let Row::Item { pick, .. } = &zoom[9] else { panic!("an entry") };
+    assert_eq!(*pick, Pick::ZoomPreset(9));
+    s.zoom_gerber_preset(9);
+    assert!((s.gerber_zoom_indicator() - list[9]).abs() < 1e-9);
 }

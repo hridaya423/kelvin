@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::import::altium::{circuit_maker, circuit_studio, designer, solidworks};
 use crate::import::{cadstar, pads};
-use crate::import::common::pcbnew_jobs_handler::saved_footprint;
+use crate::import::common::pcbnew_jobs_handler::{LoadError, PLUGINS, saved_footprint};
 use crate::import::common::render_cache::fill_footprint_render_caches;
 use crate::import::common::string_utils::replace_illegal_file_name_chars;
 use crate::import::common::wx_log::WxLog;
@@ -226,4 +226,30 @@ pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: 
     let file = dir.join(format!("{project_name}.kicad_pcb"));
     write(&file, &write_board(&board))?;
     Ok(BoardResult { file, library_dir, saved_to_cache, linked_to_cache, linked_to_source, unresolved, reports, log: log.lines })
+}
+
+pub(super) fn import_into_project(input: &Path, project_file: &Path) -> Result<Value, CommandError> {
+    let no_loader = || CommandError::Refused(format!("No loader can read the specified file: '{}'.", input.display()));
+    if !input.is_file() {
+        return Err(no_loader());
+    }
+    if !project_file.is_file() {
+        return Err(CommandError::Refused(format!("The project '{}' does not exist.", project_file.display())));
+    }
+    let plugin = PLUGINS.iter().find(|plugin| (plugin.can_read_board)(input)).ok_or_else(no_loader)?;
+    let mut log = WxLog::default();
+    let mut board = (plugin.load_board)(input, &mut log).map_err(|error| {
+        let reason = match error {
+            LoadError::Io(message) => message,
+            LoadError::NoBoard => "Failed to load board".to_string(),
+            LoadError::Unhandled(exception) => format!("Unhandled exception class: {}  what: {}", exception.class, exception.what),
+        };
+        CommandError::Refused(format!("Error loading PCB '{}'.
+{reason}", input.display()))
+    })?;
+    store_loaded_settings(project_file, &mut board)?;
+    let file = project_file.with_extension("kicad_pcb");
+    write(&file, &write_board(&board))?;
+    Ok(json!({ "project": project_file, "board": file, "format": plugin.name, "log": log.lines, "log_text": log.lines.join("
+") }))
 }

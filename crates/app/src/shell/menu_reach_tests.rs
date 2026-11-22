@@ -151,7 +151,9 @@ fn the_ways_that_kicad_gives_a_done_row_and_kelvin_lacks_are_the_ones_listed_in_
     let new: Vec<String> = found.difference(&baseline).map(|key| format!("{key} ({})", lacking[key])).collect();
     let closed: Vec<&String> = baseline.difference(&found).collect();
     assert!(new.is_empty(), "a row is `done` while Kelvin lacks the way that KiCad gives it: add the way, or set the row back to `partial` (editor|way|action, KiCad source):\n{}", new.join("\n"));
-    assert!(closed.is_empty(), "Kelvin has these ways now: delete the lines from docs/parity/reach-open.txt (run the ignored test write_the_reach_baseline):\n{}", closed.iter().map(|key| key.as_str()).collect::<Vec<_>>().join("\n"));
+    for key in closed {
+        super::gap_list::stale("docs/parity/reach-open.txt (run the ignored test write_the_reach_baseline)", key);
+    }
 }
 
 #[test]

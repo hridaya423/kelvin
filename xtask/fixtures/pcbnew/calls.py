@@ -367,6 +367,12 @@ for attribute in ["m_MinClearance", "m_MinConn", "m_TrackMinWidth", "m_ViasMinAn
     call(f"board.GetDesignSettings().{attribute}", lambda: getattr(board.GetDesignSettings(), attribute))
 for layer in sorted(int(layer) for layer in board.GetEnabledLayers().Seq()):
     call(f"board.HasItemsOnLayer({layer})", lambda: board.HasItemsOnLayer(layer))
+for layer in [0, 2, 5, 7, 25, 29, 31, 33, 35, 36, 44]:
+    for name in ["GetLayerClass", "GetLineThickness", "GetTextSize", "GetTextThickness", "GetTextItalic", "GetTextUpright"]:
+        call(f"board.GetDesignSettings().{name}({layer})", lambda: getattr(board.GetDesignSettings(), name)(layer))
+for attribute in ["m_DimensionUnitsMode", "m_DimensionPrecision", "m_DimensionUnitsFormat", "m_DimensionTextPosition", "m_DimensionArrowLength", "m_DimensionExtensionOffset", "m_DimensionSuppressZeroes", "m_DimensionKeepTextAligned", "m_StyleFPFields", "m_StyleFPText", "m_StyleFPShapes", "m_StyleFPDimensions", "m_StyleFPBarcodes"]:
+    call(f"board.GetDesignSettings().{attribute}", lambda: int(getattr(board.GetDesignSettings(), attribute)))
+call("board.GetDesignSettings().GetDRCEpsilon()", lambda: board.GetDesignSettings().GetDRCEpsilon())
 call("board.GetDesignSettings().m_TrackWidthList", lambda: [int(width) for width in board.GetDesignSettings().m_TrackWidthList])
 call("board.GetDesignSettings().m_ViasDimensionsList", lambda: [(int(via.m_Diameter), int(via.m_Drill)) for via in board.GetDesignSettings().m_ViasDimensionsList])
 for name in ["GetCopperLayerCount", "UseNetClassTrack", "UseNetClassVia", "UseNetClassDiffPair", "GetTrackWidthIndex", "GetViaSizeIndex", "GetDiffPairIndex", "GetCustomTrackWidth", "GetCustomViaSize", "GetCustomViaDrill", "UseCustomTrackViaSize", "GetCustomDiffPairWidth", "GetCustomDiffPairGap", "GetCustomDiffPairViaGap", "GetCurrentTrackWidth", "GetCurrentViaSize", "GetCurrentViaDrill", "GetCurrentDiffPairWidth", "GetCurrentDiffPairGap"]:

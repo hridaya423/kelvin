@@ -254,3 +254,42 @@ fn the_web_view_theme_follows_the_luminance_of_the_raised_colour_of_the_app() {
     colors.raised = rune::oklch(0.96, 0.01, 258.0);
     assert!(!super::is_dark(&colors), "a light raised colour gives the light theme");
 }
+
+#[test]
+fn eeschema_remotesymbols_showpanel_shows_the_panel_in_the_schematic_editor_and_hides_it_again() {
+    use crate::shell::keymap::{Action, Scope};
+    let mut s = State::blank();
+    let binding = s.keymap.binding(Action::ToggleRemoteSymbols);
+    assert_eq!((binding.id, binding.scope), ("eeschema.RemoteSymbols.showPanel", Scope::Schematic));
+    s.set_view(View::Schematic);
+    s.run(Action::ToggleRemoteSymbols);
+    assert!(s.remote_panel.is_some());
+    s.run(Action::ToggleRemoteSymbols);
+    assert!(s.remote_panel.is_none());
+}
+
+#[test]
+fn eeschema_remotesymbols_showpanel_keeps_aui_remote_symbol_show_and_opens_the_panel_with_the_schematic_editor() {
+    use crate::shell::keymap::Action;
+    let mut s = State::blank();
+    assert!(!s.ui.eeschema.aui_remote_symbol_show);
+    s.set_view(View::Schematic);
+    assert!(s.remote_panel.is_none(), "the panel starts hidden, as the default of the setting says");
+    s.run(Action::ToggleRemoteSymbols);
+    assert!(s.ui.eeschema.aui_remote_symbol_show, "showing the panel sets the setting");
+    let mut next = State::blank();
+    next.ui.eeschema.aui_remote_symbol_show = true;
+    next.set_view(View::Schematic);
+    assert!(next.remote_panel.is_some(), "the next run opens the panel with the schematic editor");
+    next.run(Action::ToggleRemoteSymbols);
+    assert!(!next.ui.eeschema.aui_remote_symbol_show && next.remote_panel.is_none(), "hiding the panel clears the setting");
+}
+
+#[test]
+fn eeschema_remotesymbols_showpanel_uses_the_saved_docked_width_of_the_panel() {
+    use super::view::{WIDTH, width_of};
+    assert_eq!(width_of(-1), WIDTH, "the default of the setting gives the standard width");
+    assert_eq!(width_of(400), 400.0);
+    assert_eq!(width_of(10), 240.0, "a width below the least is raised");
+    assert_eq!(width_of(5000), 640.0, "a width above the greatest is lowered");
+}

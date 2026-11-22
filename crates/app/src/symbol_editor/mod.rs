@@ -4,7 +4,7 @@
 mod edit;
 mod parts;
 mod side;
-mod strip;
+pub(crate) mod strip;
 mod tree;
 
 use std::collections::{HashMap, HashSet};

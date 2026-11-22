@@ -241,9 +241,10 @@ mod tests {
         let dir = env::temp_dir().join(format!("kelvin-design-blocks-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("the test folder is made");
         let file = dir.join("block.kicad_pcb");
-        let limit = Duration::from_millis(300);
+        let limit = Duration::from_secs(60);
+        let short = Duration::from_millis(300);
         assert!(run_oracle(&mut exits_with(3), &file, limit).unwrap_err().starts_with("the kicad oracle ended with exit code 3"));
-        assert!(run_oracle(&mut hangs(), &file, limit).unwrap_err().contains("stopped at the time limit"));
+        assert!(run_oracle(&mut hangs(), &file, short).unwrap_err().contains("stopped at the time limit"));
         assert!(run_oracle(&mut exits_with(0), &file, limit).unwrap_err().contains("missing or empty"));
         let _ = fs::remove_dir_all(&dir);
     }

@@ -9,6 +9,9 @@ class LSEQ(list):
     def size(self):
         return len(self)
 
+    def push_back(self, layer):
+        self.append(layer)
+
 
 class LSET:
     def __init__(self, source=None):

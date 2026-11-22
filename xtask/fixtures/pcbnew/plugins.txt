@@ -1,0 +1,8 @@
+# The five plugins of `cargo xtask pcbnew-compare --plugins`: identifier, version, licence, download address, sha256 of the zip.
+# Each zip is extracted to <KELVIN_PLUGIN_FIXTURES>/x-<identifier>-<version> (default D:/kelvin/plugin-fixtures). The addresses are the ones of the
+# KiCad PCM repository listing (packages.json); the single fetch of rule 30 g is made by hand once, and no gate reaches the network.
+org.openscopeproject.InteractiveHtmlBom 2.12.0 MIT https://github.com/openscopeproject/InteractiveHtmlBom/releases/download/v2.12.0/InteractiveHtmlBom_v2.12.0_pcm.zip de64f5f78dcdb9ffe744599e310c79330d2d9dba8b74ccb968f9169790689cb5
+com.github.MitjaNemec.PlaceFootprints 5.0.0 GPL-2.0 https://github.com/MitjaNemec/PlaceFootprints/releases/download/5.0.0/PlaceFootprints-5.0.0-pcm.zip b2f9c9bd450ba6a46446cc140ec2586232e5ffea8110fb5adc22cf88ba396f5f
+com.github.MitjaNemec.ReplicateLayout 5.0.1 GPL-2.0 https://github.com/MitjaNemec/ReplicateLayout/releases/download/5.0.1/ReplicateLayout-5.0.1-pcm.zip aa303bc673dd4cd029245da5bd308fb28c51a0481ff4dab6843574da64e35bec
+com.github.mitxela.kicad-round-tracks 1.6 Apache-2.0 https://github.com/mitxela/kicad-round-tracks/releases/download/1.6/kicad-round-tracks-1.6.zip 660242c52f248cb50a6c51c041f602a0150800ea4c9863e80f25534eea996d8f
+com.github.bennymeg.JLC-Plugin-for-KiCad 5.3.0 Apache-2.0 https://github.com/bennymeg/Fabrication-Toolkit/releases/download/v5.3.0/Fabrication-Toolkit-5.3.0.zip 70fe1ecc4858c5c44a3aedb6eafff80515e7837e48921c983c6fb2d8b19d9938

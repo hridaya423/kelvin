@@ -10,7 +10,7 @@ use crate::theme::space;
 const BUTTON: f32 = 28.0;
 pub const WIDTH: f32 = 432.0;
 
-const GROUPS: [&[Action]; 4] = [
+pub(super) const GROUPS: [&[Action]; 4] = [
     &[Action::RouteSingleTrack, Action::RouteDiffPair],
     &[Action::DrawLine, Action::DrawRectangle, Action::DrawCircle, Action::DrawArc, Action::DrawBezier, Action::DrawPolygon],
     &[Action::DrawZone, Action::DrawRuleArea],

@@ -224,7 +224,7 @@ fn other_folder(s: &State, c: &Colors) -> El {
 
 pub fn column(s: &State) -> El {
     let c = &s.theme.c;
-    let scrolling = col().key("template-scroll").grow(1.0).min_h(0.0).padding(4.0).scroll(ScrollSpec { stick_bottom: false }).children(recent_group(s, c)).child(list(s, c));
+    let scrolling = col().key("template-scroll").grow(1.0).min_h(0.0).padding(4.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).children(recent_group(s, c)).child(list(s, c));
     col().key("template-list")
         .w(LIST_W)
         .h_full()

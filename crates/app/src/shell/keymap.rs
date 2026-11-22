@@ -535,6 +535,7 @@ pub enum Action {
     DrawDeleteLastPoint,
     DrawCloseOutline,
     DrawDimensionArrows,
+    Command(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1175,6 +1176,22 @@ const ROWS: &[Row] = &[
     Row(Action::SheetPosture, "eeschema.InteractiveDrawingLineWireBus.switchPosture", "", "Draw", Scope::Sheet, "slash"),
     Row(Action::GroupEnter, "common.Interactive.groupEnter", "", "Edit", Scope::Schematic, ""),
     Row(Action::GroupLeave, "common.Interactive.groupLeave", "", "Edit", Scope::Schematic, ""),
+    Row(Action::Command("pcbnew.InteractiveEdit.rotateCcw"), "pcbnew.InteractiveEdit.rotateCcw", "", "Edit", Scope::Board, "r"),
+    Row(Action::Command("pcbnew.InteractiveEdit.rotateCw"), "pcbnew.InteractiveEdit.rotateCw", "", "Edit", Scope::Board, "shift+r"),
+    Row(Action::Command("pcbnew.InteractiveEdit.flip"), "pcbnew.InteractiveEdit.flip", "", "Edit", Scope::Board, "f"),
+    Row(Action::Command("pcbnew.EditorControl.toggleLock"), "pcbnew.EditorControl.toggleLock", "", "Edit", Scope::Board, "l"),
+    Row(Action::Command("pcbnew.InteractiveEdit.deleteFull"), "pcbnew.InteractiveEdit.deleteFull", "", "Edit", Scope::Board, "shift+delete"),
+    Row(Action::Command("pcbnew.InteractiveEdit.duplicateIncrementPads"), "pcbnew.InteractiveEdit.duplicateIncrementPads", "", "Edit", Scope::Board, "mod+shift+d"),
+    Row(Action::Command("pcbnew.InteractiveEdit.swap"), "pcbnew.InteractiveEdit.swap", "", "Edit", Scope::Board, "alt+s"),
+    Row(Action::Command("pcbnew.InteractiveEdit.packAndMoveFootprints"), "pcbnew.InteractiveEdit.packAndMoveFootprints", "", "Edit", Scope::Board, "p"),
+    Row(Action::Command("pcbnew.InteractiveSelection.SelectConnection"), "pcbnew.InteractiveSelection.SelectConnection", "", "Select", Scope::Board, "u"),
+    Row(Action::Command("pcbnew.InteractiveSelection.unrouteSegment"), "pcbnew.InteractiveSelection.unrouteSegment", "", "Route", Scope::Board, "backspace"),
+    Row(Action::Command("pcbnew.PointEditor.addCorner"), "pcbnew.PointEditor.addCorner", "", "Edit", Scope::Board, "insert"),
+    Row(Action::Command("pcbnew.ZoneFiller.zoneFillAll"), "pcbnew.ZoneFiller.zoneFillAll", "", "Edit", Scope::Board, "b"),
+    Row(Action::Command("pcbnew.ZoneFiller.zoneUnfillAll"), "pcbnew.ZoneFiller.zoneUnfillAll", "", "Edit", Scope::Board, "mod+b"),
+    Row(Action::Command("pcbnew.ModuleEditor.newFootprint"), "pcbnew.ModuleEditor.newFootprint", "", "File", Scope::Board, "mod+n"),
+    Row(Action::Command("pcbnew.EditorControl.EditFpInFpEditor"), "pcbnew.EditorControl.EditFpInFpEditor", "", "Edit", Scope::Board, "mod+e"),
+    Row(Action::Command("pcbnew.TableEditor.editTable"), "pcbnew.TableEditor.editTable", "", "Edit", Scope::Board, "mod+e"),
 ];
 
 fn command_of(id: &str) -> Option<&'static str> {
@@ -1303,9 +1320,12 @@ impl Keymap {
         self.binding(action).keys.chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
     }
 
-    pub fn action(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Option<Action> {
+    pub fn actions(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Vec<Action> {
         let hits = || self.binds.iter().filter(|b| b.scope.applies(area) && b.keys.matches_tx(ev, tx));
-        hits().find(|b| b.scope != Scope::Everywhere).or_else(|| hits().next()).map(|b| b.action)
+        let mut actions: Vec<Action> = hits().filter(|b| b.scope != Scope::Everywhere).map(|b| b.action).collect();
+        actions.extend(hits().filter(|b| b.scope == Scope::Everywhere).map(|b| b.action));
+        actions.dedup();
+        actions
     }
 }
 
@@ -1338,13 +1358,14 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [[&str; 2]; 6] = [
-            ["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
-            ["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
-            ["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
-            ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad"],
-            ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.recombinePad"],
-            ["pcbnew.PadTool.explodePad", "pcbnew.PadTool.recombinePad"],
+        const DOUBLE_BOUND: [&[&str]; 7] = [
+            &["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
+            &["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
+            &["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
+            &["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad", "pcbnew.PadTool.recombinePad", "pcbnew.EditorControl.EditFpInFpEditor", "pcbnew.TableEditor.editTable"],
+            &["pcbnew.InteractiveEdit.flip", "pcbnew.InteractiveRouter.AttemptFinish"],
+            &["pcbnew.InteractiveEdit.rotateCw", "pcbnew.InteractiveRouter.CycleRouterMode"],
+            &["pcbnew.InteractiveSelection.unrouteSegment", "pcbnew.InteractiveRouter.UndoLastSegment", "pcbnew.InteractiveDrawing.deleteLastPoint"],
         ];
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);

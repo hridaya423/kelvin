@@ -130,6 +130,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SheetBack if sheets.is_none_or(|x| x.back.is_empty()) => Some("The navigation history has no earlier sheet."),
         Action::SheetForward if sheets.is_none_or(|x| x.forward.is_empty()) => Some("The navigation history has no later sheet."),
         Action::AcceptProposal | Action::RejectProposal if s.doc.agent.proposal.is_none() => Some("No agent proposal waits."),
+        Action::Command(id) => super::super::kicad_action::disabled(s, id),
         _ => None,
     }
 }

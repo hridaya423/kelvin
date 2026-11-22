@@ -69,6 +69,7 @@ mod chooser;
 mod append_board;
 mod migrate_3d_models;
 mod autoplace;
+mod kicad_action;
 mod repair_board;
 mod clipboard;
 mod sheet_image;
@@ -95,6 +96,8 @@ mod append_board_tests;
 mod migrate_3d_models_tests;
 #[cfg(test)]
 mod autoplace_tests;
+#[cfg(test)]
+mod kicad_action_tests;
 mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
@@ -1236,6 +1239,7 @@ impl State {
             Action::MoveIndividually => tools::start_move_individually(self),
             Action::MoveWithReference => tools::start_reference(self, false),
             Action::CopyWithReference => tools::start_reference(self, true),
+            Action::Command(id) => self.run_kicad_action(id),
             Action::Skip => tools::skip(self),
             Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
             Action::SymbolRectangle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Rectangle),
@@ -1754,7 +1758,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
-    let Some(a) = s.keymap.action(ev, tx, s.area()) else { return false };
+    let candidates = s.keymap.actions(ev, tx, s.area());
+    let Some(a) = candidates.iter().copied().find(|a| palette::disabled(s, &palette::Target::Command(*a)).is_none()).or_else(|| candidates.first().copied()) else { return false };
     if (s.ui.palette_open && a != Action::Palette) || modal {
         return false;
     }

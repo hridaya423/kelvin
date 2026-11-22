@@ -52,7 +52,17 @@ const EXIT_UNHANDLED_EXCEPTION: i32 = -1;
 
 const FILE_TYPE_NONE: i32 = 18;
 
+fn can_read_kicad_board(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb")) && fs::read_to_string(path).is_ok_and(|text| crate::pcb::is_valid_board_header(&text))
+}
+
+fn load_kicad_board(path: &Path) -> Result<Board, LoadError> {
+    let text = fs::read_to_string(path).map_err(|error| LoadError::Io(error.to_string()))?;
+    crate::pcb::parse_board(&text).map_err(|error| LoadError::Io(error.to_string()))
+}
+
 pub const PLUGINS: &[ImportPlugin] = &[
+    ImportPlugin { format: ImportFormat::Auto, name: "KiCad", can_read_board: can_read_kicad_board, load_board: |path, _| load_kicad_board(path), load_board_mapped: None },
     ImportPlugin {
         format: ImportFormat::Auto,
         name: "Legacy",
@@ -373,5 +383,31 @@ fn write_report(job: &PcbImport, format_name: &str, output_path: &str, board: &B
         reporter.report(text, Severity::Info);
     } else {
         let _ = fs::write(&job.report_file, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_detection_imports_a_kicad_board_by_loading_and_saving_it() {
+        let dir = std::env::temp_dir().join(format!("kelvin-import-kicad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("in.kicad_pcb");
+        let output = dir.join("out.kicad_pcb");
+        let text = crate::pcb::write_board(&Board::default());
+        fs::write(&input, &text).unwrap();
+        fs::write(dir.join("not.kicad_pcb"), "(kicad_sch (version 1))").unwrap();
+        assert!(can_read_kicad_board(&input) && !can_read_kicad_board(&dir.join("not.kicad_pcb")));
+        let mut job = PcbImport::default();
+        job.input_file = input.to_string_lossy().into_owned();
+        job.base.output_path = output.to_string_lossy().into_owned();
+        let outcome = run(&Job::PcbImport(job)).expect("the import job runs");
+        assert_eq!(outcome.code, OK, "{:?}", outcome.reporter.messages);
+        assert!(outcome.reporter.messages.iter().any(|(_, message)| message.contains("using KiCad format")));
+        assert_eq!(fs::read_to_string(&output).unwrap(), crate::pcb::write_board(&crate::pcb::parse_board(&text).unwrap()));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

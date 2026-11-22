@@ -95,7 +95,7 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
             .default("\"keep_center_adjust_angle_radius\"")
             .values(ARC_MODES),
     ],
-    kicad_actions: &["pcbnew.InteractiveEdit.moveCorner", "pcbnew.InteractiveEdit.moveMidpoint"],
+    kicad_actions: &["pcbnew.InteractiveEdit.moveCorner", "pcbnew.InteractiveEdit.moveMidpoint", "pcbnew.PointEditor.arcKeepCenter", "pcbnew.PointEditor.arcKeepRadius", "pcbnew.PointEditor.arcKeepEndpoint"],
     run: move_point,
 };
 

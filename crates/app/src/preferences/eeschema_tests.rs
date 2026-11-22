@@ -237,3 +237,49 @@ fn the_drawing_sheet_editor_takes_the_snap_and_the_crosshair_rows_of_its_page() 
     s.ui.pl_editor.base.window.inner.cursor.always_show_cursor = true;
     assert!(cursor_overlay(&s).is_some());
 }
+
+#[test]
+fn the_grid_list_adds_edits_moves_and_removes_grids_and_keeps_the_choices_on_their_grids() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Grids").expect("the page exists");
+    s.preferences_page(page);
+    let list = |s: &State| s.preferences.as_ref().unwrap().grid_names(File::Pcbnew);
+    let number = |s: &State, path: &str| s.preferences.as_ref().unwrap().number_of(File::Pcbnew, path);
+    let first = list(&s);
+    let fast = number(&s, "window.grid.fast_grid_1") as usize;
+    let chosen = first[fast].clone();
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("5000"));
+    s.grid_form_ok();
+    assert_eq!(s.preferences.as_ref().unwrap().grid_form.as_ref().unwrap().error.as_deref(), Some("Grid size X out of range."));
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("0.75"));
+    crate::preferences::grid_list::name_of(&mut s).clone_from(&TextEdit::new("Test"));
+    s.grid_form_ok();
+    let added = list(&s);
+    assert_eq!(added.len(), first.len() + 1);
+    assert_eq!(added[number(&s, "window.grid.last_size_idx") as usize], "Test: 0.75 mm", "the new grid goes in at the current grid and becomes it");
+    assert_eq!(added[number(&s, "window.grid.fast_grid_1") as usize], chosen, "Grid 1 stays on its grid");
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("0.75"));
+    crate::preferences::grid_list::name_of(&mut s).clone_from(&TextEdit::new("Test"));
+    s.grid_form_ok();
+    assert_eq!(s.preferences.as_ref().unwrap().grid_form.as_ref().unwrap().error.as_deref(), Some("Grid size 'Test: 0.75 mm' already exists."));
+    s.grid_form_cancel();
+    let at = added.iter().position(|name| name == "Test: 0.75 mm").unwrap();
+    s.grid_list_select(at);
+    s.grid_list_edit();
+    s.grid_form_linked();
+    crate::preferences::grid_list::y_of(&mut s).clone_from(&TextEdit::new("1.5"));
+    s.grid_form_ok();
+    assert_eq!(list(&s)[at], "Test: 0.75 mm x 1.5 mm");
+    s.grid_list_move(false);
+    assert_eq!(list(&s)[at + 1], "Test: 0.75 mm x 1.5 mm");
+    s.grid_list_move(true);
+    s.grid_list_move(false);
+    assert_eq!(list(&s)[number(&s, "window.grid.fast_grid_1") as usize], chosen);
+    s.grid_list_remove();
+    assert_eq!(list(&s), first, "removing the new grid gives the first list back");
+    assert_eq!(list(&s)[number(&s, "window.grid.fast_grid_1") as usize], chosen);
+    assert_eq!(number(&s, "window.grid.last_size_idx"), 0, "a choice on a removed grid falls back to the first grid");
+}

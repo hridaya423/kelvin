@@ -486,7 +486,7 @@ pub struct State {
     pub imperial_unit: Units,
 }
 
-fn grid_nm(size: &str) -> i64 {
+pub(crate) fn grid_nm(size: &str) -> i64 {
     let (value, unit) = size.trim().split_once(' ').unwrap_or((size, "mm"));
     let value: f64 = value.parse().unwrap_or(0.0);
     (value * if unit == "mil" { 25_400.0 } else { 1e6 }).round() as i64
@@ -3797,6 +3797,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-footprint-origin", crate::preferences::scenes::footprint_origin),
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
+    ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-footprint-display", crate::preferences::scenes::footprint_display),

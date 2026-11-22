@@ -40,6 +40,7 @@ pub enum Row {
     Preset(&'static str, &'static [(&'static str, i64)]),
     Button(&'static str, Maintenance),
     LayerColors,
+    GridList,
 }
 
 pub struct Page {
@@ -346,7 +347,10 @@ static FP_ORIGIN: [Row; 3] = [
     Row::Check("Y axis increases up", "origin_invert_y_axis"),
 ];
 
-static FP_GRIDS: [Row; 10] = [
+static FP_GRIDS: [Row; 13] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
@@ -401,7 +405,10 @@ static SIMULATOR: [Row; 9] = [
     Row::Preset("Reset to Trackpad Defaults", SIM_TRACKPAD_DEFAULTS),
 ];
 
-static PCB_GRIDS: [Row; 14] = [
+static PCB_GRIDS: [Row; 17] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
@@ -418,7 +425,10 @@ static PCB_GRIDS: [Row; 14] = [
     Row::Grid("Graphics", "window.grid.override_graphics_idx"),
 ];
 
-static SCH_GRIDS: [Row; 12] = [
+static SCH_GRIDS: [Row; 15] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
@@ -433,7 +443,10 @@ static SCH_GRIDS: [Row; 12] = [
     Row::Grid("Graphics", "window.grid.override_graphics_idx"),
 ];
 
-static GERBVIEW_GRIDS: [Row; 3] = [
+static GERBVIEW_GRIDS: [Row; 6] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
@@ -608,7 +621,7 @@ pub static PAGES: [Page; 29] = [
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList => None,
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),

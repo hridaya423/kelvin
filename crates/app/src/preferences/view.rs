@@ -127,6 +127,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
             col().gap(6.0).items_start().px(space::ROW_PAD).py(2.0).child(button).children(confirm)
         }
         Row::LayerColors => layer_colors(p, c),
+        Row::GridList => grid_list(p, c),
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
             let swatch = color::swatch(&current, 24.0, c)
@@ -140,6 +141,59 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
             labelled(c, label, swatch)
         }
     }
+}
+
+fn grid_list(p: &Preferences, c: &Colors) -> El {
+    let names = p.grid_names(PAGES[p.page].file);
+    let selected = p.grid_selected.min(names.len().saturating_sub(1));
+    let items = names.into_iter().enumerate().map(|(index, name)| {
+        let on = index == selected;
+        row()
+            .key(format!("preferences-grid-{index}"))
+            .h(ROW_H)
+            .px(12.0)
+            .items_center()
+            .radius(radius::ROW)
+            .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("option")
+            .checked(on)
+            .label(name.clone())
+            .child(text(name).font(ty::LABEL).color(c.ink))
+            .on_press(move |s: &mut State| s.grid_list_select(index))
+    });
+    let button = |key: &str, label: &str, on_press: fn(&mut State)| chip(format!("preferences-grid-{key}"), label.to_owned(), false, c).on_press(on_press);
+    let actions = row()
+        .gap(6.0)
+        .px(space::ROW_PAD)
+        .flex_wrap()
+        .child(button("add", "Add", State::grid_list_add))
+        .child(button("edit", "Edit", State::grid_list_edit))
+        .child(button("remove", "Remove", State::grid_list_remove))
+        .child(button("up", "Move up", |s| s.grid_list_move(true)))
+        .child(button("down", "Move down", |s| s.grid_list_move(false)));
+    let form = p.grid_form.as_ref().map(|form| grid_form(p, form, c));
+    col().gap(4.0).child(col().key("preferences-grid-list").gap(1.0).px(space::ROW_PAD).max_h(170.0).scroll(ScrollSpec { stick_bottom: false }).children(items)).child(actions).children(form)
+}
+
+fn grid_form(p: &Preferences, form: &super::grid_list::GridForm, c: &Colors) -> El {
+    let input = |edit: &rune::TextEdit, label: &'static str, key: &'static str, on_edit: fn(&mut State) -> &mut rune::TextEdit| {
+        TextInput::new(edit).width(Some(FIELD_W)).label(label).text_style(ty::LABEL).height(28.0).on_edit(on_edit).build(&p.kit).key(key)
+    };
+    let linked = Checkbox::new(form.linked).on_toggle(|s: &mut State| s.grid_form_linked()).build(&p.kit).key("preferences-grid-linked").label("Linked");
+    col()
+        .gap(6.0)
+        .px(space::ROW_PAD)
+        .py(8.0)
+        .child(group_label(c, if form.editing.is_some() { "Edit grid" } else { "Add grid" }))
+        .child(labelled(c, "Name (optional)", input(&form.name, "Name", "preferences-grid-name", super::grid_list::name_of)))
+        .child(labelled(c, "X (mm)", input(&form.x, "X", "preferences-grid-x", super::grid_list::x_of)))
+        .child(labelled(c, "Y (mm)", input(&form.y, "Y", "preferences-grid-y", super::grid_list::y_of).disabled(form.linked)))
+        .child(row().gap(8.0).items_center().px(space::ROW_PAD).child(linked).child(text("Linked").font(ty::LABEL).color(c.ink)))
+        .children(form.error.as_ref().map(|error| text(error.clone()).font(ty::LABEL).color(c.error).wrap().px(space::ROW_PAD)))
+        .child(row().gap(6.0).child(chip("preferences-grid-form-ok".to_owned(), "OK".to_owned(), false, c).on_press(|s: &mut State| s.grid_form_ok())).child(chip("preferences-grid-form-cancel".to_owned(), "Cancel".to_owned(), false, c).on_press(|s: &mut State| s.grid_form_cancel())))
 }
 
 fn layer_colors(p: &Preferences, c: &Colors) -> El {

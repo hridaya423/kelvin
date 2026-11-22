@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
+mod grid_list;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -52,6 +53,8 @@ pub struct Preferences {
     pub footprint_editor: JsonSettings<FootprintEditorSettings>,
     pub pl_editor: JsonSettings<PlEditorSettings>,
     pub colors: BoardColors,
+    pub grid_selected: usize,
+    pub grid_form: Option<grid_list::GridForm>,
     pub touched: [bool; 9],
     pub sketch: [bool; 3],
     pub sketch_changed: bool,
@@ -184,6 +187,10 @@ impl Preferences {
     }
 
     pub fn grid_names(&self, file: File) -> Vec<String> {
+        self.grid_list(file).iter().map(grid_list::label_of).collect()
+    }
+
+    fn grid_list(&self, file: File) -> Vec<kelvin_engine::settings::grid_settings::Grid> {
         let grids = match file {
             File::Pcbnew => &self.pcbnew.values.base.window.inner.grid.grids,
             File::Eeschema => &self.eeschema.values.base.window.inner.grid.grids,
@@ -192,10 +199,7 @@ impl Preferences {
             File::FootprintEditor => &self.footprint_editor.values.base.window.inner.grid.grids,
             _ => return Vec::new(),
         };
-        grids.iter().map(|grid| {
-            let size = if grid.x == grid.y { grid.x.clone() } else { format!("{} x {}", grid.x, grid.y) };
-            if grid.name.is_empty() { size } else { format!("{}: {size}", grid.name) }
-        }).collect()
+        grids.clone()
     }
 
     pub fn greyed(&self, page: usize, index: usize) -> bool {
@@ -292,6 +296,8 @@ impl State {
             footprint_editor: loaded(new_footprint_editor_settings),
             pl_editor: loaded(new_pl_editor_settings),
             colors: self.board_colors(),
+            grid_selected: 0,
+            grid_form: None,
             touched: [false; 9],
             sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
             sketch_changed: false,

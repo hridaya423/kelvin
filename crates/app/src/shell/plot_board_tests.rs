@@ -7,7 +7,7 @@ use super::{State, View, open, plot_board};
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 const ALL_LAYERS: &str = "layers_to_include_on_all_layers";
 
-fn board_copy(tag: &str) -> Option<(PathBuf, State)> {
+pub(super) fn board_copy(tag: &str) -> Option<(PathBuf, State)> {
     let source = Path::new(PIC).parent()?;
     if !source.is_dir() {
         return None;

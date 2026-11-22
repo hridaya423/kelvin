@@ -15,6 +15,7 @@ ITEM_MESSAGES = {
     "kiapi.board.types.Via": board_types_pb2.Via,
     "kiapi.board.types.Pad": board_types_pb2.Pad,
     "kiapi.board.types.FootprintInstance": board_types_pb2.FootprintInstance,
+    "kiapi.board.types.Field": board_types_pb2.Field,
     "kiapi.board.types.BoardGraphicShape": board_types_pb2.BoardGraphicShape,
     "kiapi.board.types.BoardText": board_types_pb2.BoardText,
     "kiapi.board.types.BoardTextBox": board_types_pb2.BoardTextBox,

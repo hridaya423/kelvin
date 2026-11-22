@@ -4,9 +4,16 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::project::pcm::PackageState;
 
-use super::scenes::{package_zip, scratch, setup_at, write_repository};
+use super::scenes::{package_zip, setup_at, write_repository};
 use super::{Category, Kind, Setup};
 use crate::shell::State;
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("kelvin-pcm-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
+    dir
+}
 
 fn serve(directory: PathBuf) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");

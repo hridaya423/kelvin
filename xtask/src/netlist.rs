@@ -284,10 +284,12 @@ pub(crate) fn run_captured(command: &mut Command, log: &Path, limit: Duration) -
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                crate::count_child_end(None);
                 return None;
             }
         }
     };
+    crate::count_child_end(Some(status));
     let text = fs::read(log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
     let _ = fs::remove_file(log);
     Some((status.success(), text))

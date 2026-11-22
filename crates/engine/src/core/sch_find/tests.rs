@@ -99,3 +99,25 @@ fn replace_changes_the_one_match_while_it_still_matches() {
         .collect();
     assert_eq!(shown, ["R9"], "the sheet shows the new reference");
 }
+
+#[test]
+fn regex_matches_search_text_and_pattern_in_upper_case_when_the_case_is_not_matched_as_kicad_does() {
+    assert!(search("R[0-9]+", Mode::Regex, false).matches("Resistor r12"));
+    assert!(!search("R[0-9]+", Mode::Regex, true).matches("Resistor r12"));
+    assert!(search("^R1$", Mode::Regex, true).matches("R1"));
+    assert!(!search("^R1$", Mode::Regex, true).matches("R10"));
+    assert!(!search("R(", Mode::Regex, false).matches("R("), "a pattern that does not compile matches nothing");
+    assert!(search("R\\d", Mode::Regex, false).matches("RA"), "KiCad turns the pattern to upper case first, so the class d becomes D");
+    assert!(!search("R\\d", Mode::Regex, false).matches("R1"));
+    assert!(search("R\\d", Mode::Regex, true).matches("R1"));
+}
+
+#[test]
+fn regex_replace_keeps_the_text_outside_the_matches_and_takes_groups_and_the_whole_match_in_the_replacement() {
+    assert_eq!(replaced("R12 and R7", "R([0-9]+)", "C\\1", Mode::Regex, true), ("C12 and C7".to_string(), true));
+    assert_eq!(replaced("R12", "R[0-9]+", "<&>", Mode::Regex, true), ("<R12>".to_string(), true));
+    assert_eq!(replaced("R12", "R[0-9]+", "\\&", Mode::Regex, true), ("&".to_string(), true));
+    assert_eq!(replaced("abc", "x+", "y", Mode::Regex, true), ("abc".to_string(), false));
+    assert_eq!(replaced("abc", "(", "y", Mode::Regex, true), ("abc".to_string(), false));
+    assert_eq!(replaced("ABC", "b", "-", Mode::Regex, false), ("A-C".to_string(), true));
+}

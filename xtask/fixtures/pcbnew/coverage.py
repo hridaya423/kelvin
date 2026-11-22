@@ -26,6 +26,13 @@ ASSERT_CALLS = [
     ("PCB_VIA.GetWidth()", "called without a layer, `pcb_track.cpp:387` asserts `PCB_VIA::GetWidth called without a layer argument`; the call list uses `GetWidth(F_Cu)`"),
 ]
 
+NOT_PROVIDED = [
+    ("PLOT_CONTROLLER with a format other than Gerber", "raises `NotImplementedError`: the package plots a Gerber layer through `kelvin pcb export gerbers`; PDF, SVG, DXF and PostScript need the other `pcb export` commands"),
+    ("PLOT_CONTROLLER.PlotLayers with more than one layer, `GetPlotter()`", "raise `NotImplementedError`: Gerber has one layer for each file; the package has no PLOTTER object"),
+    ("GERBER_WRITER without `SetFormat`", "KiCad writes 4.4 coordinates by default; `kelvin pcb export drill` writes 5 or 6 digits only; the package raises `NotImplementedError` until `SetFormat(5)` or `SetFormat(6)`"),
+    ("EXCELLON_WRITER and GERBER_WRITER with an offset other than zero", "raise `NotImplementedError`: the export command knows the absolute and the plot origin only"),
+]
+
 rows = []
 total_present = total_members = 0
 classes_present = 0
@@ -61,3 +68,8 @@ print()
 print("Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):")
 for call, reason in ASSERT_CALLS:
     print(f"- `{call}`: {reason}")
+
+print()
+print("Calls that the package does not provide, with the reason (each raises `NotImplementedError`):")
+for call, reason in NOT_PROVIDED:
+    print(f"- {call}: {reason}")

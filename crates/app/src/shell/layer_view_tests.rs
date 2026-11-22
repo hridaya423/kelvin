@@ -56,3 +56,34 @@ fn highlight_net_takes_the_net_under_the_pointer_toggles_it_off_on_a_second_use_
     s.run(Action::HighlightNet);
     assert_eq!(s.net, None, "a point off the board has no net: the highlight is cleared");
 }
+
+#[test]
+fn every_command_that_changes_the_active_layer_gives_the_new_layer_to_the_view_as_kicads_layer_changed_event_does() {
+    let Some(mut s) = opened() else { return };
+    let scene_layer = |s: &State| s.pcb.as_ref().unwrap().high_contrast_layer();
+    assert_eq!(scene_layer(&s), i32::from(s.doc.active_layer.0));
+    for action in [Action::LayerBottom, Action::LayerTop, Action::LayerNext, Action::LayerPrev, Action::LayerToggle, Action::LayerToggle] {
+        s.run(action);
+        assert_eq!(scene_layer(&s), i32::from(s.doc.active_layer.0), "the view follows the active layer after the command");
+    }
+    s.run(Action::LayerBottom);
+    assert_eq!(s.doc.active_layer, super::LayerId::B_CU);
+    assert_eq!(scene_layer(&s), i32::from(super::LayerId::B_CU.0));
+}
+
+#[test]
+fn showing_one_item_replaces_the_selection_with_it_and_an_empty_set_clears_the_selection_as_highlight_item_does() {
+    let Some(mut s) = opened() else { return };
+    let pads: Vec<_> = {
+        let (_, board) = s.engine.as_ref().unwrap().design().board.as_ref().unwrap();
+        board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).take(2).map(|pad| pad.uuid).collect()
+    };
+    let [first, second] = pads[..] else { panic!("the board has two pads") };
+    s.set_selection(std::iter::once(first).collect());
+    assert_eq!(s.selected, std::iter::once(first).collect());
+    s.set_selection(std::iter::once(second).collect());
+    assert_eq!(s.selected, std::iter::once(second).collect(), "the new item replaces the old one");
+    assert_eq!(s.shown_selection(), vec![second], "the view shows the new item");
+    s.set_selection(std::collections::HashSet::new());
+    assert!(s.selected.is_empty() && s.shown_selection().is_empty(), "no item: the selection is cleared");
+}

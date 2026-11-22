@@ -8,6 +8,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::project::Project;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::read_drawing_sheet;
+use kelvin_engine::sch::bounding_box::text_box_bbox;
 use kelvin_engine::sch::hierarchy::{Schematic, compare_page_num};
 use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::lib_symbol::LibItem;
@@ -15,7 +16,7 @@ use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::sch::{
-    Connectivity, ItemHandles, NetHighlight, OperatingOverlay, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
+    Connectivity, ItemHandles, NetHighlight, OperatingOverlay, PartHandles, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
     build_sheet_scene, cross_probe_connection, net_highlights, operating_point_overlay, sheet_nets,
 };
 use kelvin_render::{Emphasis, Handle, Scene};
@@ -37,6 +38,15 @@ pub struct SheetEntry {
     pub path: String,
 }
 
+pub struct SubItem {
+    pub id: Kiid,
+    pub item: usize,
+    pub kind: &'static str,
+    pub label: String,
+    pub handles: Vec<Handle>,
+    pub cell: Option<(V2, V2)>,
+}
+
 pub struct Sheets {
     pub settings: SchematicSettings,
     pub drawing_sheet: DrawingSheet,
@@ -45,6 +55,7 @@ pub struct Sheets {
     pub back: Vec<usize>,
     pub forward: Vec<usize>,
     pub items: Vec<ItemHandles>,
+    pub subs: Vec<SubItem>,
     pub page_size: V2,
     pub groups: Groups,
     pub entered: Option<Kiid>,
@@ -87,6 +98,7 @@ impl Sheets {
             back: Vec::new(),
             forward: Vec::new(),
             items: Vec::new(),
+            subs: Vec::new(),
             page_size: V2::ZERO,
             groups: Groups::default(),
             entered: None,
@@ -119,6 +131,7 @@ impl Sheets {
         self.groups.boxes = boxes.iter().map(|(&id, b)| (id, (b.origin(), b.end()))).collect();
         let built = self.scene_with(schematic, colors, cfg, boxes);
         self.owner = built.items.iter().enumerate().flat_map(|(k, item)| item.handles.iter().map(move |h| (h.0, k))).collect();
+        self.subs = sub_items(self.screen(schematic), built.parts);
         self.items = built.items;
         self.page_size = built.page_size;
         self.backgrounds = built.backgrounds;
@@ -176,14 +189,19 @@ impl Sheets {
     }
 
     pub fn bounds(&self, scene: &Scene, ids: &HashSet<Kiid>) -> Option<(V2, V2)> {
-        (0..self.items.len())
+        let items = (0..self.items.len())
             .filter(|&k| ids.contains(&self.items[k].uuid) || (!ids.is_empty() && self.entered == Some(self.items[k].uuid)))
-            .filter_map(|k| self.bounds_of(scene, k))
-            .reduce(join)
+            .filter_map(|k| self.bounds_of(scene, k));
+        let subs = self.subs.iter().filter(|sub| ids.contains(&sub.id)).filter_map(|sub| sub.cell.or_else(|| box_of(scene, &sub.handles)));
+        items.chain(subs).reduce(join)
+    }
+
+    pub fn sub_selected(&self, selected: &HashSet<Kiid>) -> Vec<Kiid> {
+        self.subs.iter().map(|sub| sub.id).filter(|id| selected.contains(id)).collect()
     }
 
     pub fn emphasize(&self, scene: &mut Scene, selected: &HashSet<Kiid>) {
-        let any = self.items.iter().any(|item| selected.contains(&item.uuid));
+        let any = self.items.iter().any(|item| selected.contains(&item.uuid)) || self.subs.iter().any(|sub| selected.contains(&sub.id));
         scene.dim_normal = any;
         let carried: HashSet<Kiid> = selected.iter().flat_map(|&id| self.groups.descendants(id)).collect();
         for item in &self.items {
@@ -198,6 +216,11 @@ impl Sheets {
             };
             for &h in &item.handles {
                 scene.set_emphasis(h, if self.backgrounds.contains(&h) && emphasis == Emphasis::Highlight { Emphasis::Normal } else { emphasis });
+            }
+        }
+        for sub in self.subs.iter().filter(|sub| selected.contains(&sub.id)) {
+            for &h in &sub.handles {
+                scene.set_emphasis(h, Emphasis::Highlight);
             }
         }
     }
@@ -260,6 +283,27 @@ impl Sheets {
         let at = order.iter().position(|&k| k == self.current)? as isize + step;
         usize::try_from(at).ok().and_then(|at| order.get(at).copied())
     }
+}
+
+fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
+    parts
+        .into_iter()
+        .filter_map(|part| {
+            let (id, kind, label, cell) = match screen.items.get(part.item)? {
+                SchItem::Sheet(sheet) => {
+                    let pin = sheet.pins.get(part.part as usize)?;
+                    (pin.uuid, "sheet pin", format!("Hierarchical Sheet Pin '{}'", pin.text.text), None)
+                }
+                SchItem::Table(table) => {
+                    let cell = table.cells.get(part.part as usize)?;
+                    let bounds = text_box_bbox(cell, 0);
+                    (cell.uuid, "table cell", "Table Cell".to_owned(), Some((bounds.origin(), bounds.end())))
+                }
+                _ => return None,
+            };
+            Some(SubItem { id, item: part.item, kind, label, handles: part.handles, cell })
+        })
+        .collect()
 }
 
 pub fn box_of<'a>(scene: &Scene, handles: impl IntoIterator<Item = &'a Handle>) -> Option<(V2, V2)> {
@@ -386,4 +430,49 @@ pub(super) fn sim_exclusion_scene(s: &mut State, marked: bool) {
         s.probe_to(V2::new(lo.x - margin, lo.y - margin), V2::new(hi.x + margin, hi.y + margin), false);
     }
     s.set_selection(HashSet::new());
+}
+
+pub fn scene_inside(s: &mut State, cell: bool) {
+    use kelvin_engine::core::Call;
+    use serde_json::json;
+    s.set_view(View::Schematic);
+    let Some(document) = s.engine.as_ref().and_then(|engine| {
+        let schematic = engine.design().schematic();
+        let current = schematic.hierarchy.first()?.screen;
+        Some(schematic.screens[current].file.file_name()?.to_string_lossy().into_owned())
+    }) else {
+        return;
+    };
+    s.engine_call(Call {
+        command: "sheet.add".into(),
+        args: json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": [12_700_000, 12_700_000], "size": [25_400_000, 25_400_000] }),
+    });
+    let Some(sheet) = s.engine.as_ref().and_then(|engine| {
+        engine.design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
+            SchItem::Sheet(sheet) if sheet.name() == "Power" => Some(sheet.uuid),
+            _ => None,
+        })
+    }) else {
+        return;
+    };
+    for (name, shape) in [("VIN", "input"), ("VOUT", "output")] {
+        s.engine_call(Call { command: "sheet_pin.add".into(), args: json!({ "sheet": sheet.to_string(), "name": name, "side": "left", "shape": shape }) });
+    }
+    s.engine_call(Call {
+        command: "table.add".into(),
+        args: json!({ "document": document, "start": [50_800_000, 76_200_000], "end": [101_600_000, 101_600_000], "cells": ["Rail", "Volts", "VIN", "12", "VOUT", "5"] }),
+    });
+    let picked = s.sheets.as_ref().and_then(|sheets| {
+        let screen = sheets.screen(s.engine.as_ref()?.design().schematic());
+        let id = if cell {
+            screen.items.iter().find_map(|item| if let SchItem::Table(table) = item { table.cells.get(4).map(|cell| cell.uuid) } else { None })
+        } else {
+            screen.items.iter().find_map(|item| if let SchItem::Sheet(sheet) = item { sheet.pins.first().map(|pin| pin.uuid) } else { None })
+        };
+        id
+    });
+    if let Some(id) = picked {
+        s.set_selection(std::iter::once(id).collect());
+        s.zoom_to_selection(false);
+    }
 }

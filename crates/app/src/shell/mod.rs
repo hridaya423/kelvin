@@ -2,6 +2,8 @@
 mod drawing_sheet_editor;
 mod export;
 mod board_files;
+mod board_outputs;
+pub mod scene_dir;
 mod netlist;
 mod fab_board;
 mod export_3d;
@@ -74,6 +76,12 @@ mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;
 #[cfg(test)]
+mod drill_origin_tests;
+#[cfg(test)]
+mod unconnected_tests;
+#[cfg(test)]
+mod inline_drag_tests;
+#[cfg(test)]
 mod placed_item_tests;
 #[cfg(test)]
 mod footprint_clipboard_tests;
@@ -113,6 +121,8 @@ mod footprint_to_board_tests;
 mod plot_tests;
 #[cfg(test)]
 mod plot_board_tests;
+#[cfg(test)]
+mod output_actions_tests;
 #[cfg(test)]
 mod netlist_tests;
 #[cfg(test)]
@@ -1148,6 +1158,9 @@ impl State {
             Action::SelectRect => tools::set_lasso_mode(self, false),
             Action::SelectLasso => tools::set_lasso_mode(self, true),
             Action::SelectNet => tools::select_net(self),
+            Action::DeselectNet => tools::deselect_net(self),
+            Action::SelectUnconnected => tools::select_unconnected(self),
+            Action::GrabUnconnected => tools::grab_unconnected(self),
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
             Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
@@ -1190,6 +1203,9 @@ impl State {
             Action::SheetUndoSegment => self.run(Action::Delete),
             Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
             Action::AnnotateAuto => self.ui.eeschema.annotation_automatic = !self.ui.eeschema.annotation_automatic,
+            Action::DrillOrigin => tools::start_drill_origin(self),
+            Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
+            Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
                     Action::LineModeFree => 0,
@@ -1226,7 +1242,9 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::GenerateGerbers => self.generate_gerbers(),
             Action::GenerateDrill | Action::GeneratePosition => self.fab_board(a),
+            Action::GenerateD356 | Action::GenerateReport | Action::GeneratePcbBom | Action::ExportGencad | Action::ExportCmp => self.board_outputs(a),
             Action::ExportIpc2581 | Action::ExportOdb => self.board_files(a),
             Action::ExportStep => self.export_3d_model(),
             Action::CollectModels => self.collect_3d_models(),
@@ -1363,6 +1381,11 @@ impl State {
             | Action::ArchiveProject
             | Action::UnarchiveProject
             | Action::BrowseProject
+            | Action::NewJobset
+            | Action::OpenJobset
+            | Action::ManagerSymbolEditor
+            | Action::ManagerFootprintEditor
+            | Action::OpenTextEditor
             | Action::EditSchematic
             | Action::EditPcb
             | Action::ManagerCalculator => crate::project_manager::run(self, a),
@@ -2047,6 +2070,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("net-colors", |s| s.net_colors_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
+    ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
@@ -2120,6 +2144,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             bar.replace = TextEdit::new("BAT54");
             bar.replacing = true;
             bar.more = true;
+        }
+        find_bar::search(s, true);
+    }),
+    ("find-regex", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("BAT[0-9]+");
+            bar.options.regex = true;
         }
         find_bar::search(s, true);
     }),
@@ -2489,12 +2522,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-tree-folder", |s| crate::project_manager::scene(s, "tree-folder")),
     ("manager-tree-select", |s| crate::project_manager::scene(s, "tree-select")),
     ("manager-jobset", |s| crate::project_manager::scene(s, "jobset")),
+    ("manager-jobset-drill", |s| crate::project_manager::scene(s, "jobset-drill")),
+    ("manager-jobset-pos", |s| crate::project_manager::scene(s, "jobset-pos")),
     ("manager-tree-jobs", |s| crate::project_manager::scene(s, "tree-jobs")),
     ("manager-tree-editor", |s| crate::project_manager::scene(s, "tree-editor")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),
     ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
     ("manager-template", |s| crate::project_manager::scene(s, "template")),
+    ("manager-template-recent", |s| crate::project_manager::scene(s, "template-recent")),
+    ("manager-template-search", |s| crate::project_manager::scene(s, "template-search")),
     ("manager-calculator", |s| crate::project_manager::scene(s, "calculator")),
     ("manager-vcs-menu", |s| crate::project_manager::scene(s, "vcs-menu")),
     ("manager-clone", |s| crate::project_manager::scene(s, "clone")),
@@ -2571,6 +2608,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-drop", tools::drop_scene),
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
     ("sheet-sync", sheet_sync::scene),
+    ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
+    ("table-cell-selected", |s| sheets::scene_inside(s, true)),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),

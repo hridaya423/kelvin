@@ -20,6 +20,7 @@ mod cli_jobs;
 mod core;
 mod design_blocks;
 mod kipy;
+mod pcbnew_compare;
 mod drawing_sheet;
 mod erc;
 mod import_misc;
@@ -119,6 +120,7 @@ fn network_check() -> ExitCode {
 fn main() -> ExitCode {
     keep_kicad_cli_out_of_the_user_settings();
     let code = run();
+    report_child_ends();
     for path in PRIVATE_WORK.lock().expect("the work list is not poisoned").drain(..) {
         let _ = fs::remove_dir_all(path);
     }
@@ -185,6 +187,7 @@ fn run() -> ExitCode {
         ["symbol-edit"] => symbol_edit::gate(),
         ["design-blocks"] => design_blocks::gate(),
         ["kipy"] => kipy::gate(),
+        ["pcbnew-compare", rest @ ..] => pcbnew_compare::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["drc-rules", rest @ ..] => drc_rules::compare(rest),
@@ -389,16 +392,40 @@ fn publish_copy(report: &Path, to: &Path) {
     fs::rename(&temporary, to).expect("publish the cache file");
 }
 
+static CHILDREN_WITH_EXIT_CODE_ZERO: AtomicUsize = AtomicUsize::new(0);
+static CHILDREN_WITH_ANOTHER_EXIT_CODE: AtomicUsize = AtomicUsize::new(0);
+static CHILDREN_STOPPED_AT_THE_LIMIT: AtomicUsize = AtomicUsize::new(0);
+
+fn count_child_end(status: Option<std::process::ExitStatus>) {
+    let counter = match status {
+        Some(status) if status.success() => &CHILDREN_WITH_EXIT_CODE_ZERO,
+        Some(_) => &CHILDREN_WITH_ANOTHER_EXIT_CODE,
+        None => &CHILDREN_STOPPED_AT_THE_LIMIT,
+    };
+    counter.fetch_add(1, Ordering::Relaxed);
+}
+
+fn report_child_ends() {
+    let [zero, other, limit] = [&CHILDREN_WITH_EXIT_CODE_ZERO, &CHILDREN_WITH_ANOTHER_EXIT_CODE, &CHILDREN_STOPPED_AT_THE_LIMIT].map(|counter| counter.load(Ordering::Relaxed));
+    if zero + other + limit > 0 {
+        eprintln!("child processes: {zero} ended with exit code 0, {other} with another exit code, {limit} stopped at the time limit");
+    }
+}
+
 fn run_with_timeout(command: &mut Command, limit: Duration) -> bool {
     let Ok(mut child) = command.spawn() else { return false };
     let started = Instant::now();
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => return true,
+            Ok(Some(status)) => {
+                count_child_end(Some(status));
+                return true;
+            }
             Ok(None) if started.elapsed() < limit => thread::sleep(Duration::from_millis(200)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                count_child_end(None);
                 return false;
             }
         }

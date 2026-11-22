@@ -29,7 +29,7 @@
 | EDA_SHAPE | 0 | 96 | 96 methods |
 | EDA_SHAPE_HATCH_CACHE_DATA | 0 | 2 | 2 methods |
 | EDA_TEXT | 0 | 95 | 95 methods |
-| EXCELLON_WRITER | 0 | 5 | 5 methods |
+| EXCELLON_WRITER | 5 | 5 | none |
 | EXPORTER_VRML | 0 | 1 | 1 methods |
 | FILE_LINE_READER | 0 | 3 | 3 methods |
 | FILE_OUTPUTFORMATTER | 0 | 0 | none |
@@ -46,10 +46,10 @@
 | FootprintWizardParameter | 9 | 9 | none |
 | FootprintWizardPlugin | 29 | 29 | none |
 | GAL_SET | 0 | 4 | 4 methods |
-| GENDRILL_WRITER_BASE | 0 | 14 | 14 methods |
+| GENDRILL_WRITER_BASE | 14 | 14 | none |
 | GENERATORS | 0 | 22 | 22 methods |
 | GERBER_JOBFILE_WRITER | 0 | 3 | 3 methods |
-| GERBER_WRITER | 0 | 3 | 3 methods |
+| GERBER_WRITER | 3 | 3 | none |
 | GROUPS | 0 | 22 | 22 methods |
 | HIGH_LIGHT_INFO | 0 | 0 | none |
 | HOLE_INFO | 0 | 31 | 31 methods |
@@ -86,7 +86,7 @@
 | PADS | 9 | 22 | 13 methods |
 | PADSTACK | 0 | 85 | 85 methods |
 | PADS_VEC | 0 | 22 | 22 methods |
-| PCB_ARC | 6 | 14 | 8 methods |
+| PCB_ARC | 8 | 14 | 6 methods |
 | PCB_BARCODE | 1 | 50 | 49 methods |
 | PCB_DIMENSION_BASE | 0 | 61 | 61 methods |
 | PCB_DIM_ALIGNED | 1 | 14 | 13 methods |
@@ -114,7 +114,7 @@
 | PCB_VIA | 15 | 132 | 117 methods |
 | PLACE_FILE_EXPORTER | 0 | 7 | 7 methods |
 | PLOTTER | 0 | 74 | 74 methods |
-| PLOT_CONTROLLER | 0 | 13 | 13 methods |
+| PLOT_CONTROLLER | 13 | 13 | none |
 | PLOT_PARAMS | 0 | 2 | 2 methods |
 | PRETTIFIED_FILE_OUTPUTFORMATTER | 0 | 0 | none |
 | PTR_LAYER_CACHE_KEY | 0 | 2 | 2 methods |
@@ -180,8 +180,14 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 51 of 180, class members 517 of 4077, functions 41 of 193, integers 870 of 870
+coverage: classes 55 of 180, class members 554 of 4077, functions 42 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list
 - `PCB_VIA.GetWidth()`: called without a layer, `pcb_track.cpp:387` asserts `PCB_VIA::GetWidth called without a layer argument`; the call list uses `GetWidth(F_Cu)`
+
+Calls that the package does not provide, with the reason (each raises `NotImplementedError`):
+- PLOT_CONTROLLER with a format other than Gerber: raises `NotImplementedError`: the package plots a Gerber layer through `kelvin pcb export gerbers`; PDF, SVG, DXF and PostScript need the other `pcb export` commands
+- PLOT_CONTROLLER.PlotLayers with more than one layer, `GetPlotter()`: raise `NotImplementedError`: Gerber has one layer for each file; the package has no PLOTTER object
+- GERBER_WRITER without `SetFormat`: KiCad writes 4.4 coordinates by default; `kelvin pcb export drill` writes 5 or 6 digits only; the package raises `NotImplementedError` until `SetFormat(5)` or `SetFormat(6)`
+- EXCELLON_WRITER and GERBER_WRITER with an offset other than zero: raise `NotImplementedError`: the export command knows the absolute and the plot origin only

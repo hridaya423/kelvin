@@ -199,7 +199,11 @@ pub fn set_text_editor(editor: &str) {
 }
 
 pub fn edit_in_text_editor(s: &mut State, paths: &[PathBuf]) {
-    match text_editor() {
+    edit_with(s, text_editor(), paths);
+}
+
+pub(super) fn edit_with(s: &mut State, editor: Option<String>, paths: &[PathBuf]) {
+    match editor {
         Some(editor) => open_with(&editor, paths),
         None => s.manager.prompt = Some(Prompt::ChooseEditor { files: paths.to_vec() }),
     }
@@ -213,7 +217,11 @@ pub fn open_with(editor: &str, paths: &[PathBuf]) {
         Some((program, rest)) if !Path::new(editor).exists() => (program.to_owned(), Some(rest.to_owned())),
         _ => (editor.to_owned(), None),
     };
-    for path in paths.iter().filter(|path| !path.as_os_str().is_empty()) {
-        let _ = Command::new(&program).args(&first).arg(path).spawn();
+    let launch = |path: Option<&Path>| {
+        let _ = Command::new(&program).args(&first).args(path).spawn();
+    };
+    if paths.is_empty() {
+        launch(None);
     }
+    paths.iter().filter(|path| !path.as_os_str().is_empty()).for_each(|path| launch(Some(path)));
 }

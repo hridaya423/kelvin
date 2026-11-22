@@ -33,3 +33,13 @@ fn select_all_takes_every_footprint_and_every_loose_item_of_the_board_and_unsele
     assert!(s.selected.is_empty(), "unselect all clears the selection");
     assert!(s.doc.selection.is_none(), "the inspector has nothing to describe");
 }
+
+#[test]
+fn grid_reset_origin_puts_the_grid_origin_of_the_board_back_to_zero() {
+    let Some(mut s) = board_state() else { return };
+    let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin;
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [1_000_000, 2_000_000] }) });
+    assert_eq!((origin(&s).x, origin(&s).y), (1_000_000, 2_000_000));
+    s.run(Action::GridResetOrigin);
+    assert_eq!((origin(&s).x, origin(&s).y), (0, 0));
+}

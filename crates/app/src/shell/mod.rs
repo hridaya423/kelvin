@@ -116,6 +116,7 @@ mod sheet_zoom_tests;
 mod view_action_tests;
 #[cfg(test)]
 mod select_actions_tests;
+mod web_help;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -1209,6 +1210,7 @@ impl State {
             Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
             Action::AnnotateAuto => self.ui.annotate_auto = !self.ui.annotate_auto,
             Action::DrillOrigin => tools::start_drill_origin(self),
+            Action::GridResetOrigin => tools::reset_grid_origin(self),
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
@@ -1271,6 +1273,7 @@ impl State {
                 self.set_selection(ids);
             }
             Action::UnselectAll => self.set_selection(HashSet::new()),
+            Action::HelpOnline | Action::GettingStarted => self.open_help(a),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
             Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
@@ -1294,6 +1297,7 @@ impl State {
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
             Action::ZoomFit => self.fit(self.ui.view, true),
+            Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
                 let canvas = &mut self.canvases[view];

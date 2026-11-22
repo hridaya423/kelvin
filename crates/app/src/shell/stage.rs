@@ -329,6 +329,18 @@ impl State {
         self.frame(index_of(view), extent.0, extent.1, animate);
     }
 
+    pub fn objects_extent(&self) -> Option<(V2, V2)> {
+        let sheets = self.sheets.as_ref().filter(|_| self.ui.view == View::Schematic)?;
+        sheets.bounds(&self.canvases[SHEET].scene, &sheets.items.iter().map(|i| i.uuid).collect())
+    }
+
+    pub fn zoom_to_objects(&mut self) {
+        match self.objects_extent() {
+            Some((lo, hi)) => self.frame(SHEET, lo, hi, true),
+            None => self.fit(self.ui.view, true),
+        }
+    }
+
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {
         let insets = self.panel_insets([View::Board, View::Schematic, View::Gerber, View::Footprint, View::Symbol][index]);
         let canvas = &mut self.canvases[index];

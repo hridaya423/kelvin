@@ -421,6 +421,10 @@ pub fn set_drill_origin(s: &mut State, at: V2) {
     drill_origin::set(s, at);
 }
 
+pub fn reset_grid_origin(s: &mut State) {
+    drill_origin::reset_grid(s);
+}
+
 pub fn start_highlight_nets(s: &mut State) {
     highlight_net::start(s);
 }

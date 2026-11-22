@@ -28,3 +28,34 @@ fn grid_next_and_grid_previous_step_through_the_grids_of_the_view_and_wrap() {
     s.run(Action::GridNext);
     assert_eq!(s.ui.grid[BOARD], 0, "the next grid of the last one is the first one");
 }
+
+#[test]
+fn help_and_getting_started_open_the_documentation_page_of_the_open_editor_and_the_help_menu_runs_them() {
+    use super::palette::Target;
+    use super::web_help::address;
+    assert_eq!(address(Action::HelpOnline, View::Board).as_deref(), Some("https://go.kicad.org/docs/10.0/en/pcbnew/"));
+    assert_eq!(address(Action::HelpOnline, View::Schematic).as_deref(), Some("https://go.kicad.org/docs/10.0/en/eeschema/"));
+    assert_eq!(address(Action::HelpOnline, View::Gerber).as_deref(), Some("https://go.kicad.org/docs/10.0/en/gerbview/"));
+    assert_eq!(address(Action::GettingStarted, View::Symbol).as_deref(), Some("https://go.kicad.org/docs/10.0/en/getting_started_in_kicad/"));
+    assert_eq!(address(Action::Copy, View::Board), None);
+    let mut s = State::blank();
+    s.run(Action::HelpOnline);
+    s.run(Action::GettingStarted);
+    let hits: Vec<_> = super::palette::menubar::groups(&s, "Getting Started").into_iter().flat_map(|group| group.hits).collect();
+    assert!(hits.iter().any(|hit| hit.target == Target::Command(Action::GettingStarted) && hit.disabled.is_none()), "the Help menu entry runs the command: {hits:?}");
+}
+
+#[test]
+fn zoom_fit_objects_frames_the_objects_of_the_schematic_and_not_its_page() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    let (lo, hi) = s.objects_extent().expect("the schematic has objects");
+    let page = s.sheets.as_ref().unwrap().page_size;
+    assert!((hi.x - lo.x) < page.x || (hi.y - lo.y) < page.y, "the objects fill less than the page: {lo:?} {hi:?} against {page:?}");
+    s.run(Action::ZoomFitObjects);
+}

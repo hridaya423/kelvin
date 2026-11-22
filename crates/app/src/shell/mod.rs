@@ -1367,6 +1367,10 @@ impl State {
                 }
                 self.doc.cursor.units = unit;
             }
+            Action::CursorSmallCrosshairs => tools::set_cursor_mode(self, 0),
+            Action::CursorFullCrosshairs => tools::set_cursor_mode(self, 1),
+            Action::Cursor45Crosshairs => tools::set_cursor_mode(self, 2),
+            Action::ToggleCursor => tools::toggle_cursor(self),
             Action::TogglePolarCoords => match self.ui.view {
                 View::Board => self.ui.pcbnew.editing_polar_coords ^= true,
                 View::Footprint => self.ui.footprint_editor.editing_polar_coords ^= true,
@@ -1403,6 +1407,24 @@ impl State {
                     _ => (mirror * step, 0.0),
                 };
                 canvas.jump_to(([canvas.center[0] + dx, canvas.center[1] + dy], canvas.points_per_nm));
+            }
+            Action::CursorStep(dx, dy, fast) if self.ui.view != View::Board3d => {
+                let step = self.grid() as f64 * if fast { 10.0 } else { 1.0 };
+                let [width, height] = self.canvases[view].viewport();
+                let point = self.ui.pointer.unwrap_or([width as f32 / 2.0, height as f32 / 2.0]);
+                let mirror = if self.canvases[view].scene.mirror { -1.0 } else { 1.0 };
+                let from = self.canvases[view].world_at([f64::from(point[0]), f64::from(point[1])]);
+                let moved = V2::new((from[0] + mirror * f64::from(dx) * step).round() as i32, (from[1] + f64::from(dy) * step).round() as i32);
+                self.ui.pointer = Some(tools::screen(self, moved));
+                let to = tools::pointer_snapped(self).unwrap_or(moved);
+                let mut at = tools::screen(self, to);
+                if at[0] < 0.0 || at[1] < 0.0 || f64::from(at[0]) > width || f64::from(at[1]) > height {
+                    let canvas = &mut self.canvases[view];
+                    canvas.jump_to(([canvas.center[0] + mirror * f64::from(dx) * step, canvas.center[1] + f64::from(dy) * step], canvas.points_per_nm));
+                    at = tools::screen(self, to);
+                }
+                self.ui.pointer = Some(at);
+                tools::moved(self, at, &mut Tx::default());
             }
             Action::CenterOnCursor if self.ui.view != View::Board3d => {
                 if let Some(at) = tools::pointer_snapped(self) {

@@ -223,3 +223,66 @@ fn the_pan_actions_move_the_view_ten_grid_steps_and_center_on_cursor_puts_the_po
     s.run(Action::CenterOnCursor);
     assert_eq!(s.canvases[BOARD].center, [f64::from(at.x), f64::from(at.y)]);
 }
+
+#[test]
+fn the_cursor_keys_move_the_pointer_one_grid_step_ten_with_control_and_pan_at_the_edge() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    s.ui.pointer = Some([600.0, 400.0]);
+    let start = super::tools::pointer_snapped(&s).unwrap();
+    let grid = s.grid() as i32;
+    s.run(Action::CursorStep(1, 0, false));
+    let right = super::tools::pointer_snapped(&s).unwrap();
+    assert_eq!((right.x - start.x, right.y - start.y), (grid, 0), "one grid step to the right");
+    s.run(Action::CursorStep(0, 1, true));
+    let down = super::tools::pointer_snapped(&s).unwrap();
+    assert_eq!((down.x - right.x, down.y - right.y), (0, 10 * grid), "ten steps down with Control");
+    s.run(Action::CursorStep(-1, 0, false));
+    s.run(Action::CursorStep(0, -1, true));
+    assert_eq!(super::tools::pointer_snapped(&s).unwrap(), start, "the opposite keys go back");
+
+    s.ui.pointer = Some([1199.0, 400.0]);
+    let before = s.canvases[BOARD].center;
+    s.run(Action::CursorStep(1, 0, true));
+    assert_ne!(s.canvases[BOARD].center, before, "a step past the edge pans the view");
+    let point = s.ui.pointer.unwrap();
+    assert!(point[0] >= 0.0 && point[0] <= 1200.0, "the pointer stays in the view: {point:?}");
+}
+
+#[test]
+fn the_crosshairs_show_while_a_tool_runs_or_when_always_shown_and_the_mode_actions_set_their_shape() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    s.ui.pointer = Some([600.0, 400.0]);
+    assert!(super::tools::cursor_always_shown(&s), "KiCad shows the crosshairs by default");
+    assert!(super::tools::cursor(&s).is_some());
+    s.run(Action::ToggleCursor);
+    assert!(super::tools::cursor(&s).is_none(), "the selection tool draws no crosshairs when the setting is off");
+    s.run(Action::ToggleCursor);
+    assert!(super::tools::cursor_always_shown(&s));
+    assert!(super::tools::cursor(&s).is_some(), "Always Show Crosshairs draws them");
+    s.run(Action::ToggleCursor);
+    assert!(super::tools::cursor(&s).is_none());
+    s.run(Action::Cursor45Crosshairs);
+    assert_eq!(super::tools::cursor_mode(&s), Some(2));
+    s.run(Action::CursorFullCrosshairs);
+    assert_eq!(super::tools::cursor_mode(&s), Some(1));
+    s.run(Action::CursorSmallCrosshairs);
+    assert_eq!(super::tools::cursor_mode(&s), Some(0));
+    s.run(Action::ZoomTool);
+    assert!(super::tools::cursor(&s).is_some(), "a running tool draws them");
+    s.ui.pointer = None;
+    assert!(super::tools::cursor(&s).is_none(), "no pointer in the view, no crosshairs");
+}

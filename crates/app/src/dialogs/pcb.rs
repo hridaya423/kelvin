@@ -65,7 +65,7 @@ pub use renumber_pads::RENUMBER_PADS;
 pub use router_settings::{ROUTER_SETTINGS, fill as fill_router_settings};
 pub use rule_area_properties::RULE_AREA_PROPERTIES;
 pub use swap_layers::SWAP_LAYERS;
-pub use table_properties::TABLE_PROPERTIES;
+pub use table_properties::{TABLE_PROPERTIES, syntax_help as table_syntax_help};
 pub use track_via_properties::TRACK_VIA_PROPERTIES;
 pub use teardrops::TEARDROPS;
 pub use tuning_settings::{TUNING_SETTINGS, fill as fill_tuning_settings};

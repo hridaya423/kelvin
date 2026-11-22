@@ -2022,6 +2022,22 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
 }
 
 #[test]
+fn the_syntax_help_button_of_the_table_properties_opens_the_pcb_text_help_and_keeps_the_dialog() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    let button = crate::dialogs::pcb::TABLE_PROPERTIES.buttons.iter().find(|button| button.label == "Syntax help").expect("the dialog has the link");
+    (button.press)(&mut s);
+    let help = s.syntax_help.as_ref().expect("the window opens");
+    assert_eq!(help.document.title(), "Syntax Help");
+    assert!(help.document.lines().iter().any(|line| matches!(line, crate::syntax_help::Line::Header("Footprint Cross-References", _))), "the board's own text help, with footprint cross-references");
+    assert!(s.palette.form.is_some(), "the dialog stays open under the modeless window");
+}
+
+#[test]
 fn group_properties_list_the_members_and_set_the_name_link_and_lock() {
     let Some(mut s) = board() else { return };
     let mut ids = Vec::new();

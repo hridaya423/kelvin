@@ -2440,6 +2440,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("table-properties", |s| tools::table_properties_scene(s, true)),
     ("group-properties", tools::group_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
+    ("table-properties-syntax-help", |s| {
+        tools::table_properties_scene(s, true);
+        crate::dialogs::pcb::table_syntax_help(s);
+    }),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
     ("draw-via-nets", tools::via_nets_scene),
     ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),

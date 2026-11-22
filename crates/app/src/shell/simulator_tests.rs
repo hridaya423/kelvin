@@ -744,6 +744,10 @@ fn each_tab_keeps_its_own_plot_setup_and_the_workbook_brings_it_back() {
     s.simulator_save_workbook();
     let saved = std::fs::read_to_string(directory.join("sallen_key.wbk")).unwrap();
     assert!(saved.contains("\"left\": 90") && saved.contains("dottedSecondary"), "{saved}");
+    let hex = crate::simulator::plot::trace_hex(0);
+    let channel = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
+    let rgb = format!("rgb({}, {}, {})", channel(1), channel(3), channel(5));
+    assert!(saved.contains(&rgb), "the trace colour {rgb} is saved with the tab: {saved}");
     s.simulator_close_tab(1);
     s.simulator_open_workbook();
     let simulator = sim(&mut s);

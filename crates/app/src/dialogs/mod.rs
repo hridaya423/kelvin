@@ -168,6 +168,7 @@ pub(crate) fn show(s: &mut State, dialog: &'static Dialog, mut form: Form) {
     s.ui.palette_open = true;
     s.palette.form = Some(form);
     form::check(s);
+    sch::assign_netclass::sync_highlight(s);
 }
 
 pub fn remember(s: &mut State) {

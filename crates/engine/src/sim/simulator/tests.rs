@@ -315,6 +315,20 @@ fn the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces() {
 }
 
 #[test]
+fn the_trace_colors_of_the_tabs_are_saved_and_load_back() {
+    use super::workbook::Workbook;
+    use crate::core::Engine;
+    let tabs = serde_json::json!([{ "command": ".tran 1u 10m", "signals": ["V(/out)", "I(R1)"], "colors": ["#112233", null] }]);
+    let reply = Engine::empty().query("sim.workbook_text", &serde_json::json!({ "tabs": tabs })).unwrap();
+    let mut workbook = Workbook::default();
+    workbook.load(reply["workbook"].as_str().unwrap()).unwrap();
+    let traces = &workbook.tabs[0].plot.as_ref().unwrap().traces;
+    let colour_of = |name: &str| traces.values().find(|trace| trace.display_name() == name).unwrap().color;
+    assert_eq!(crate::settings::color4d::Color4d::from_colour(colour_of("V(/out)")).to_css_string(), "rgb(17, 34, 51)");
+    assert_ne!(colour_of("I(R1)"), colour_of("V(/out)"), "a null keeps the color that KiCad gives");
+}
+
+#[test]
 fn a_workbook_with_four_cursors_and_formats_loads_back_with_the_same_cursors_and_formats() {
     use super::workbook::Workbook;
     use crate::core::Engine;

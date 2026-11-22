@@ -10,7 +10,7 @@ use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
 use super::text;
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key};
+use crate::dialogs::{Control, Dialog, Values, no_check, title_key};
 use crate::shell::{State, View};
 use crate::shell::palette::form::{self, Form};
 
@@ -38,7 +38,7 @@ pub static ASSIGN_NETCLASS: Dialog = Dialog {
     modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    closed: restore,
 };
 
 fn args(values: &Values, _: &Form) -> Values {
@@ -100,6 +100,28 @@ fn changed(form: &mut Form, name: &str) {
     };
 }
 
+pub fn sync_highlight(s: &mut State) {
+    let names: Option<Vec<String>> = s.palette.form.as_ref().filter(|form| form.dialog.is_some_and(|dialog| dialog.command == ASSIGN_NETCLASS.command)).map(|form| form.messages.iter().map(|(_, net)| net.clone()).collect());
+    let Some(names) = names else { return };
+    light(s, &names);
+}
+
+fn light(s: &mut State, names: &[String]) {
+    let (Some(engine), Some(sheets)) = (s.engine.as_ref(), s.sheets.as_mut()) else { return };
+    let Some(schematic) = engine.design().schematic.as_ref() else { return };
+    if names.is_empty() {
+        let current = sheets.highlighted.clone();
+        sheets.highlight(schematic, engine.project.as_ref(), current);
+    } else {
+        sheets.highlight_matches(schematic, engine.project.as_ref(), names);
+    }
+    s.rebuild_sheet();
+}
+
+fn restore(s: &mut State, _: &Values) {
+    light(s, &[]);
+}
+
 pub fn first_label_on_sheet(s: &State) -> Option<Kiid> {
     let shown: HashSet<Kiid> = s.sheets.as_ref()?.items.iter().map(|item| item.uuid).collect();
     let design = s.engine.as_ref()?.design();
@@ -107,6 +129,14 @@ pub fn first_label_on_sheet(s: &State) -> Option<Kiid> {
         SchItem::Label(label) if shown.contains(&label.uuid) => Some(label.uuid),
         _ => None,
     })
+}
+
+pub fn scene_wide(s: &mut State) {
+    scene(s);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("pattern", "/PC-*");
+    }
+    form::changed(s, "pattern");
 }
 
 pub fn scene(s: &mut State) {

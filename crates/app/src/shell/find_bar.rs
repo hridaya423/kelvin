@@ -144,6 +144,13 @@ fn search_schematic(s: &mut State, forward: bool) {
     }
 }
 
+pub fn step(s: &mut State, forward: bool) {
+    open(s);
+    if s.find_bar.as_ref().is_some_and(|bar| !bar.text().is_empty()) {
+        search(s, forward);
+    }
+}
+
 pub fn search(s: &mut State, forward: bool) {
     let Some(bar) = s.find_bar.as_ref() else { return };
     if bar.text().is_empty() {

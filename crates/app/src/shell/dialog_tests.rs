@@ -2116,7 +2116,7 @@ fn space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_u
     s.focus_on_selection();
     s.ui.pointer = Some(super::tools::screen(&s, u1));
     s.run(Action::ResetLocalCoordinates);
-    let origin = s.local_origin;
+    let origin = s.local_origin();
     assert!(origin != kelvin_engine::geom::V2::ZERO && (origin.x - u1.x).abs() < 3_000_000, "Space puts the local origin at the pointer");
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &MOVE_EXACT);
@@ -2298,19 +2298,23 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
     let set_pattern = |s: &mut State, pattern: &str| {
         let form = s.palette.form.as_mut().unwrap();
         form.fill("pattern", pattern);
-        let dialog = form.dialog.unwrap();
-        (dialog.changed)(form, "pattern");
-        form::check(s);
+        form::changed(s, "pattern");
     };
+    let lit = |s: &State| s.sheets.as_ref().unwrap().highlighted_items();
     set_pattern(&mut s, "no_such_net_*");
     assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    assert_eq!(lit(&s), 0, "no match, nothing is brightened");
     set_pattern(&mut s, "*");
     let form = s.palette.form.as_ref().unwrap();
     assert_eq!(form.messages.len(), form.pool.len());
+    let all = lit(&s);
+    assert!(all > 0, "the matching nets are brightened on the sheet");
     set_pattern(&mut s, &proposed);
+    assert!(lit(&s) > 0 && lit(&s) < all, "a narrower pattern brightens fewer items");
     assert_eq!(args(&s), json!({ "patterns": [proposed.clone()], "netclass": "Power" }));
     form::apply(&mut s);
     assert!(s.palette.form.is_none());
+    assert_eq!(lit(&s), 0, "the dialog takes the brightening away when it closes");
     let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
     assert!(patterns.iter().any(|entry| entry.pattern == proposed && entry.netclass == "Power"));
 }
@@ -2644,6 +2648,25 @@ fn search_the_current_selection_only_limits_find_next_to_the_selected_items_and_
     assert_eq!(s.find_after_item().as_deref(), Some(first.as_str()), "the selected item is the only match");
     s.run(Action::Find);
     assert!(s.find_bar.as_ref().unwrap().options.selected_only, "the bar comes back with the option");
+}
+
+#[test]
+fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hits_afterwards() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::FindNext);
+    assert!(s.find_bar.is_some(), "without text F3 opens the Find bar");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    s.run(Action::FindNext);
+    let first = s.selected.clone();
+    assert!(find_words(&s).starts_with("1 of ") && !first.is_empty(), "{}", find_words(&s));
+    s.run(Action::FindNext);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    s.run(Action::FindPrevious);
+    assert_eq!(s.selected, first, "Shift+F3 goes back");
+    super::find_bar::close(&mut s);
+    s.run(Action::FindNext);
+    assert!(s.find_bar.as_ref().is_some_and(|bar| bar.text() == "R1"), "the bar remembers the text of the last search");
+    assert!(find_words(&s).starts_with("2 of "), "F3 goes on from the hit it left: {}", find_words(&s));
 }
 
 #[test]

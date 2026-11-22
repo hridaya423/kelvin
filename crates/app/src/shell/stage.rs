@@ -67,13 +67,14 @@ impl State {
         let mut brightened = self.selected.clone();
         brightened.extend(super::tools::brightened(self));
         if let Some(pcb) = self.pcb.as_mut() {
-            pcb.emphasize(&mut self.canvases[BOARD].scene, &brightened, self.net);
+            let nets: Vec<i32> = self.net.into_iter().chain(self.also_nets.iter().copied()).collect();
+            pcb.emphasize(&mut self.canvases[BOARD].scene, &brightened, &nets);
         }
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
         let fe = &mut self.footprint_editor;
         if let Some(pcb) = fe.pcb.as_mut() {
-            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &self.selected, None);
+            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &self.selected, &[]);
         }
     }
 
@@ -88,6 +89,7 @@ impl State {
     fn apply_net(&mut self, net: Option<i32>) {
         let changed = net != self.net;
         self.net = net;
+        self.also_nets.clear();
         if changed {
             self.cross_probe_net();
         }
@@ -118,9 +120,9 @@ impl State {
         };
         match nets.first() {
             Some(&net) => {
-                if self.net != Some(net) {
-                    self.set_net(Some(net));
-                }
+                self.set_net(Some(net));
+                self.also_nets = nets.iter().copied().skip(1).collect();
+                self.emphasize();
             }
             None => {
                 if let Some(point) = self.ui.pointer {
@@ -338,6 +340,22 @@ impl State {
         self.frame(index_of(view), extent.0, extent.1, animate);
     }
 
+    pub fn objects_extent(&self) -> Option<(V2, V2)> {
+        let sheets = self.sheets.as_ref().filter(|_| self.ui.view == View::Schematic)?;
+        sheets.bounds(&self.canvases[SHEET].scene, &sheets.items.iter().map(|i| i.uuid).collect())
+    }
+
+    pub fn zoom_to_objects(&mut self) {
+        match self.objects_extent() {
+            Some((lo, hi)) => self.frame(SHEET, lo, hi, true),
+            None => self.fit(self.ui.view, true),
+        }
+    }
+
+    pub fn zoom_to_area(&mut self, lo: V2, hi: V2) {
+        self.frame(index_of(self.ui.view), lo, hi, true);
+    }
+
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {
         let insets = self.panel_insets([View::Board, View::Schematic, View::Gerber, View::Footprint, View::Symbol][index]);
         let canvas = &mut self.canvases[index];
@@ -428,7 +446,13 @@ fn file_name(path: &std::path::Path) -> String {
 }
 
 pub fn view(s: &State) -> El {
-    let area = el().key("canvas").pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H)).fill(s.theme.c.ground).clip_rounded(0.0);
+    let area = el()
+        .key("canvas")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
+        .fill(s.theme.c.ground)
+        .clip_rounded(0.0)
+        .accepts_extensions(&["svg", "dxf"])
+        .on_drop_files(|s: &mut State, files, _| s.import_dropped_graphics(&files[0]));
     let content = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => gerbview::stage(s),
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),

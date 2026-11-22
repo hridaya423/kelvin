@@ -1397,10 +1397,20 @@ impl State {
             Action::LibraryTreeToggle | Action::LibraryTreeHide => self.ui.library_tree_open = !self.ui.library_tree_open,
             Action::LibraryTreeSearch => {
                 self.ui.library_tree_open = true;
-                self.symbol_editor.focus = true;
+                if self.ui.view == View::Footprint {
+                    self.footprint_editor.focus = true;
+                } else {
+                    self.symbol_editor.focus = true;
+                }
             }
-            Action::LibraryPin => self.symbol_pin_library(true),
-            Action::LibraryUnpin => self.symbol_pin_library(false),
+            Action::LibraryPin | Action::LibraryUnpin => {
+                let pinned = a == Action::LibraryPin;
+                if self.ui.view == View::Footprint {
+                    self.footprint_pin_library(pinned);
+                } else {
+                    self.symbol_pin_library(pinned);
+                }
+            }
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -2747,6 +2757,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
+    ("footprint-pinned-library", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.run(Action::LibraryPin);
+        palette::menu::open_tree_menu(s, [330.0, 150.0], None, Some((kelvin_engine::library::LibraryKind::Footprint, "footprints".into())));
+    }),
     ("push-pad-properties", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);

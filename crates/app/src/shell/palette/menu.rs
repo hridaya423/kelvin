@@ -337,6 +337,7 @@ pub enum Pick {
     ZonePriority(&'static str),
     SelectSheetOnBoard(String),
     LibraryFile(crate::shell::library_open::Open, std::path::PathBuf),
+    PinLibrary(kelvin_engine::library::LibraryKind, String, bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -676,7 +677,7 @@ fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
         .collect()
 }
 
-pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path::PathBuf>) {
+pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path::PathBuf>, library: Option<(kelvin_engine::library::LibraryKind, String)>) {
     use crate::shell::library_open::Open;
     let item = |label: &str, pick: Pick| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick, disabled: None, checked: None };
     let mut rows = Vec::new();
@@ -690,6 +691,11 @@ pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path
         if !rows.is_empty() {
             rows.push(Row::Separator);
         }
+    }
+    if let Some((kind, nickname)) = library {
+        let pinned = s.library_pinned(kind, &nickname);
+        rows.push(item(if pinned { "Unpin Library" } else { "Pin Library" }, Pick::PinLibrary(kind, nickname, !pinned)));
+        rows.push(Row::Separator);
     }
     rows.push(item("Expand All", Pick::Run(Target::Command(Action::ExpandAll))));
     rows.push(item("Collapse All", Pick::Run(Target::Command(Action::CollapseAll))));
@@ -798,6 +804,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         }
         Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
         Pick::LibraryFile(open, file) => crate::shell::library_open::run(s, *open, file),
+        Pick::PinLibrary(kind, nickname, pinned) => s.set_library_pinned(*kind, nickname, *pinned),
     }
 }
 

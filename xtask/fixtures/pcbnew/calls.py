@@ -833,6 +833,7 @@ call("plugin.LoadPlugins.second_run", lambda: (pcbnew.LoadPlugins(PLUGIN_ROOT.re
 call("plugin.SETTINGS_MANAGER.GetUserSettingsPath.type", lambda: type(pcbnew.SETTINGS_MANAGER.GetUserSettingsPath()).__name__)
 shutil.rmtree(PLUGIN_ROOT, ignore_errors=True)
 
+# GetLayer is not compared: PCB_PLOT_PARAMS::m_layer is never set by its constructor or by the board file parser (pcbnew/pcb_plot_params.cpp), so KiCad returns uninitialised memory (-1 on one board, 1450470976 on another).
 PLOT_GETTERS = (
     "GetA4Output",
     "GetAutoScale",
@@ -853,7 +854,6 @@ PLOT_GETTERS = (
     "GetGerberPrecision",
     "GetHideDNPFPsOnFabLayers",
     "GetIncludeGerberNetlistInfo",
-    "GetLayer",
     "GetLayerSelection",
     "GetMirror",
     "GetNegative",

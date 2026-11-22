@@ -131,6 +131,14 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
     let zones = board.zones.iter().filter(|z| wanted(&z.uuid)).map(|z| (ItemRef::Zone(z), z.uuid));
     let points = board.points.iter().filter(|p| wanted(&p.uuid)).map(|p| (ItemRef::Point(p), p.uuid));
     let pads = board.footprints.iter().flat_map(|f| &f.pads).filter(|p| wanted(&p.uuid)).map(|p| (ItemRef::Pad(p), p.uuid));
+    let cells = board.drawings.iter().filter_map(|d| if let Drawing::Table(t) = d { Some(t) } else { None }).flat_map(|table| {
+        let columns = usize::try_from(table.col_count).unwrap_or(1).max(1);
+        table.cells.iter().enumerate().filter(|(_, cell)| wanted(&cell.textbox.uuid)).map(move |(index, cell)| Picked {
+            item: ItemRef::PcbTableCell(cell),
+            around: Surroundings::of_board(board, Vec::new(), cell.textbox.uuid).with_cell(table.col_width(index % columns), table.row_height(index / columns)),
+            owner: Owner::default(),
+        })
+    });
     footprints
         .chain(drawings)
         .chain(tracks)
@@ -138,6 +146,7 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
         .chain(points)
         .chain(pads)
         .map(|(item, id)| Picked { item, around: Surroundings::of_board(board, Vec::new(), id), owner: Owner::default() })
+        .chain(cells)
         .collect()
 }
 
@@ -237,7 +246,8 @@ pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
             actions.extend(has_alternates(one).then_some(ItemAction::PinAlternates));
             actions
         }
-        [one] if matches!(one.item, ItemRef::SchSheet(_) | ItemRef::SchLabel(_)) => vec![ItemAction::FieldProperties],
+        [one] if matches!(one.item, ItemRef::SchSheet(_)) => vec![ItemAction::FieldProperties, ItemAction::PageNumber],
+        [one] if matches!(one.item, ItemRef::SchLabel(_)) => vec![ItemAction::FieldProperties],
         [one] if matches!(one.item, ItemRef::Zone(zone) if !zone.is_rule_area) => vec![ItemAction::ZoneProperties],
         [one] if matches!(one.item, ItemRef::Zone(zone) if zone.is_rule_area) => vec![ItemAction::RuleAreaProperties],
         [one] if matches!(one.item, ItemRef::Footprint(_)) => vec![ItemAction::FootprintProperties],

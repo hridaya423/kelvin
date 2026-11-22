@@ -81,7 +81,9 @@ impl State {
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
         let fe = &mut self.footprint_editor;
         if let Some(pcb) = fe.pcb.as_mut() {
-            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &self.selected, &[]);
+            let mut lit = self.selected.clone();
+            lit.extend(self.pad_table.as_ref().and_then(|table| table.rows.get(table.active.0)).and_then(|draft| Kiid::parse(&draft.id)));
+            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &lit, &[]);
         }
     }
 
@@ -375,8 +377,20 @@ impl State {
     }
 }
 
+pub(super) fn scroll(s: &State) -> canvas::Scroll {
+    let common = &s.ui.common;
+    canvas::Scroll {
+        zoom: canvas::ZoomController::from_settings(common.input_zoom_speed_auto, common.input_zoom_acceleration, common.input_zoom_speed),
+        zoom_modifier: common.input_scroll_modifier_zoom,
+        pan_horizontal_modifier: common.input_scroll_modifier_pan_h,
+        reverse_zoom: common.input_reverse_scroll_zoom,
+        reverse_pan_horizontal: common.input_reverse_scroll_pan_h,
+        horizontal_pan: common.input_horizontal_pan,
+    }
+}
+
 pub(super) fn slot(index: usize) -> El {
-    canvas::slot(index, canvases, tools::primary)
+    canvas::slot_scrolling(index, canvases, tools::primary, scroll)
         .key(format!("canvas{index}"))
         .cursor(Cursor::Crosshair)
         .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT))

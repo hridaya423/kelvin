@@ -788,3 +788,24 @@ fn copy_as_text_requests_the_names_of_the_selected_pins_in_the_symbol_editor() {
     let text = s.selection_as_text().unwrap_or_else(|| panic!("the selected pins give text: {:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>()));
     assert_eq!(text.lines().count(), 2, "one line for each pin: {text:?}");
 }
+
+#[test]
+fn copy_paste_and_duplicate_in_the_symbol_editor_add_the_items_and_leave_them_selected() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    let parts = |s: &crate::shell::State| s.symbol_editor.parts.iter().filter(|part| part.field.is_none()).count();
+    let before = parts(&s);
+    let pin = s.symbol_editor.parts.iter().find(|part| part.label.starts_with("Pin 1")).map(|part| part.id).expect("the symbol has a pin 1");
+    s.set_selection([pin].into_iter().collect());
+    let text = s.symbol_items_text().expect("a pin copies");
+    assert!(text.contains("(number \"1\""), "{text}");
+    s.set_selection(Default::default());
+    s.symbol_paste(&text);
+    assert_eq!(parts(&s), before + 1, "the pasted pin joins the drawing");
+    assert_eq!(s.shown_selection().len(), 1, "the pasted pin is selected");
+    s.symbol_duplicate();
+    assert_eq!(parts(&s), before + 2);
+    assert!(s.symbol_editor.parts.iter().any(|part| part.label.starts_with("Pin 3")), "the duplicate takes the number after the highest");
+    s.symbol_paste("plain words");
+    assert_eq!(parts(&s), before + 3, "text that is no symbol becomes a graphic text");
+}

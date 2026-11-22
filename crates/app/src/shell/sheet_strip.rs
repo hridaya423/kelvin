@@ -35,6 +35,7 @@ fn glyph(kind: DrawKind) -> &'static Icon {
         DrawKind::RuleArea => &icons::RULE_AREA,
         DrawKind::Image => &icons::IMAGE,
         DrawKind::ClassLabel => &icons::CLASS_LABEL,
+        DrawKind::Import => &icons::IMAGE,
         DrawKind::BusEntry => &icons::BUS_ENTRY,
         DrawKind::Rectangle => &icons::RECTANGLE,
         DrawKind::Circle => &icons::CIRCLE,

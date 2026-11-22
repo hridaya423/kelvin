@@ -82,3 +82,30 @@ fn the_export_dialog_opens_in_the_folder_of_the_last_import_before_the_first_exp
     s.remember_footprint_export_directory(Path::new("C:/kelvin-build/tmp-board/export-here/R.kicad_mod"));
     assert_eq!(s.footprint_export_directory(), Some(std::path::PathBuf::from("C:/kelvin-build/tmp-board/export-here")), "a later export wins");
 }
+
+#[test]
+fn the_cleanup_graphics_dialog_of_the_footprint_editor_offers_the_pad_merge_and_cleans_the_open_footprint() {
+    use super::keymap::Action;
+    use super::palette::form::{self, Input};
+    let Some((mut s, _)) = loaded() else { return };
+    let document = s.footprint_editor.open.clone().expect("the footprint is open");
+    let line = |n: u32| format!("(fp_line (start 40 40) (end 45 40) (layer \"F.SilkS\") (stroke (width 0.2) (type default)) (uuid \"dddddddd-0000-4000-8000-0000000002{n:02}\"))");
+    s.engine_apply(Call { command: "footprint_item.add".into(), args: json!({ "document": document, "text": format!("{} {}", line(1), line(2)) }) }).unwrap();
+    let shapes = |s: &State| s.engine.as_ref().unwrap().design().footprint(s.engine.as_ref().unwrap().design().document(&document).unwrap()).drawings.len();
+    let before = shapes(&s);
+
+    s.run(Action::CleanupGraphics);
+    let form = s.palette.form.as_ref().expect("the dialog opens in the footprint editor");
+    assert_eq!(form.name, "footprint.cleanup_graphics");
+    let values = form.values();
+    let shown = |name: &str| (form.dialog.unwrap().shown)(&values, name);
+    assert!(shown("merge_pads") && !shown("fix_board_outlines") && !shown("tolerance"), "the footprint editor offers the pad merge and no board outline");
+    let form = s.palette.form.as_mut().unwrap();
+    form.fields.iter_mut().find(|field| field.def.name == "delete_redundant").unwrap().input = Input::Toggle(Some(true));
+    form::check(&mut s);
+    (crate::dialogs::pcb::CLEANUP_GRAPHICS.buttons[0].press)(&mut s);
+    let messages = &s.palette.form.as_ref().unwrap().messages;
+    assert!(messages.iter().any(|(_, message)| message == "Remove duplicated graphic"), "{messages:?}");
+    form::apply(&mut s);
+    assert_eq!(shapes(&s), before - 1, "Update removes the duplicate from the open footprint");
+}

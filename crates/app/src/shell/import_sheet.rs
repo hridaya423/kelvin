@@ -40,7 +40,19 @@ impl State {
             self.symbol_call(&call.command, args);
             return;
         }
-        match self.engine_apply(Call { command: call.command, args }) {
+        if call.command == "graphics.import" && args.get("origin").is_none() {
+            if let Some(map) = args.as_object_mut() {
+                map.remove("at");
+            }
+            let at = tools::pointer_snapped(self).unwrap_or(kelvin_engine::geom::V2::ZERO);
+            tools::stage_sheet_import(self, Call { command: call.command, args }, at);
+            return;
+        }
+        self.finish_sheet_import(Call { command: call.command, args });
+    }
+
+    pub fn finish_sheet_import(&mut self, call: Call) {
+        match self.engine_apply(call) {
             Ok(Some((description, _))) => {
                 let count = self.last_added.len();
                 self.toast(description, format!("{count} item{} imported.", if count == 1 { "" } else { "s" }), true);
@@ -60,7 +72,7 @@ const SCENE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="30mm"
 </svg>
 "##;
 
-pub fn scene(s: &mut State, placed: bool) {
+pub fn scene(s: &mut State, state: &str) {
     s.set_view(View::Schematic);
     let Some(dir) = s.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
     let file = dir.join("logo.svg");
@@ -70,12 +82,18 @@ pub fn scene(s: &mut State, placed: bool) {
     s.run(crate::shell::keymap::Action::ImportSheetGraphics);
     if let Some(form) = s.palette.form.as_mut() {
         form.fill("file", "logo.svg");
-        form.choose("placement", "position");
-        form.fill("x", "50");
-        form.fill("y", "40");
+        if state != "follow" {
+            form.choose("placement", "position");
+            form.fill("x", "50");
+            form.fill("y", "40");
+        }
     }
     super::palette::form::check(s);
-    if placed {
+    if state == "follow" {
+        super::palette::form::apply(s);
+        tools::sheet_cursor(s, kelvin_engine::geom::V2::new(1_200_000, 700_000));
+    }
+    if state == "placed" {
         super::palette::form::apply(s);
         s.zoom_to_selection(false);
     }

@@ -215,7 +215,7 @@ mod tests {
     fn the_panel_reads_and_writes_the_units_of_the_view() {
         let mut s = State::blank();
         s.doc.cursor.units = super::super::super::model::Units::Mil;
-        s.gerbview = three_layers();
+        *s.gerbview = three_layers();
         s.gerbview.active = 0;
         s.open_draw_params();
         s.gerbview.draw_params.as_mut().unwrap().set_for_scene("10", "-5", "0");

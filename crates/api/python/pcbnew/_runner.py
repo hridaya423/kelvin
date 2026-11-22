@@ -1,0 +1,85 @@
+import json
+import sys
+import traceback
+
+OPTIONS = ("--bundle", "--user", "--thirdparty")
+
+
+def _parse(arguments):
+    options = {}
+    rest = []
+    iterator = iter(arguments)
+    for argument in iterator:
+        if argument in OPTIONS:
+            options[argument[2:]] = next(iterator, "")
+        else:
+            rest.append(argument)
+    return options, rest
+
+
+def _registered(options):
+    from . import plugins
+
+    plugins.LoadPlugins(options.get("bundle") or None, options.get("user") or None, options.get("thirdparty") or None)
+    return plugins.PYTHON_ACTION_PLUGINS.registered
+
+
+def _entry(index, plugin):
+    plugin.defaults()
+    return {
+        "index": index,
+        "name": plugin.GetName(),
+        "category": plugin.GetCategoryName(),
+        "description": plugin.GetDescription(),
+        "show_toolbar_button": bool(plugin.show_toolbar_button),
+        "icon": plugin.icon_file_name,
+        "path": plugin.GetPluginPath(),
+    }
+
+
+def list_plugins(options):
+    entries = []
+    for index, plugin in enumerate(_registered(options)):
+        try:
+            entries.append(_entry(index, plugin))
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+    print(json.dumps(entries))
+    return 0
+
+
+def run_plugin(options, rest):
+    import pcbnew
+
+    index, path = int(rest[0]), rest[1]
+    plugins = _registered(options)
+    if not 0 <= index < len(plugins):
+        print(f"no plugin with index {index}", file=sys.stderr)
+        return 2
+    board = pcbnew.LoadBoard(path)
+    plugin = plugins[index]
+    plugin.defaults()
+    try:
+        plugin.Run()
+    except Exception:
+        traceback.print_exc(file=sys.stderr)
+        return 1
+    pcbnew.SaveBoard(path, board)
+    return 0
+
+
+def main(argv):
+    options, rest = _parse(argv[1:])
+    if not rest:
+        print("usage: python -m pcbnew._runner list|run [--bundle DIR] [--user DIR] [--thirdparty DIR] [INDEX BOARD]", file=sys.stderr)
+        return 2
+    if rest[0] == "list":
+        return list_plugins(options)
+    if rest[0] == "run" and len(rest) == 3:
+        return run_plugin(options, rest[1:])
+    print(f"unknown command {rest[0]}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

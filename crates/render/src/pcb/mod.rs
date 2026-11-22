@@ -35,6 +35,8 @@ pub struct ViewOptions {
     pub hi_contrast_factor: f64,
     pub theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>,
     pub net_color_index: std::sync::Arc<HashMap<i32, u16>>,
+    pub drawing_sheet: Option<std::sync::Arc<kelvin_engine::project::drawing_sheet::DrawingSheet>>,
+    pub file_name: String,
 }
 
 impl Default for ViewOptions {
@@ -50,6 +52,8 @@ impl Default for ViewOptions {
             hi_contrast_factor: 1.0 - 0.8,
             theme: None,
             net_color_index: std::sync::Arc::new(HashMap::new()),
+            drawing_sheet: None,
+            file_name: String::new(),
         }
     }
 }
@@ -158,6 +162,7 @@ pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
 impl BoardScene {
     pub fn build(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64) -> BoardScene {
         let settings = BoardScene::settings_for(&view);
+        let board_page = BoardPage::of(board, view.drawing_sheet.clone(), &view.file_name);
         let mut bs = BoardScene {
             scene: Scene::new(rgb(&settings.background)),
             view,
@@ -167,7 +172,7 @@ impl BoardScene {
             items: HashMap::new(),
             owners: Vec::new(),
             bounds: None,
-            board_page: BoardPage::of(board),
+            board_page: board_page,
             page: Page::default(),
         };
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;

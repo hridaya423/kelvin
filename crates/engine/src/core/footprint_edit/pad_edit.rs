@@ -64,7 +64,7 @@ fn pad_index(footprint: &Footprint, id: Kiid) -> Result<usize, CommandError> {
     footprint.pads.iter().position(|pad| pad.uuid == id).ok_or_else(|| CommandError::Refused(format!("{id} is not a pad")))
 }
 
-fn max_error(commit: &Commit, doc: DocId) -> i32 {
+pub(super) fn max_error(commit: &Commit, doc: DocId) -> i32 {
     let design = commit.design();
     let original = design.library_footprint(doc).on_disk.as_ref().map(|(_, saved)| saved.clone());
     holder_board(design.footprint(doc), original.as_ref(), &design.footprint_editor.settings).design.max_error
@@ -148,11 +148,18 @@ fn recombine_pad(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let error = max_error(commit, doc);
     modify_footprint(commit, doc, |footprint| {
         let index = pad_index(footprint, id)?;
+        recombine(footprint, index, error, false);
+        Ok(())
+    })
+}
+
+pub(super) fn recombine(footprint: &mut Footprint, index: usize, error: i32, dry_run: bool) -> Vec<Kiid> {
+    {
         let mut pad = footprint.pads[index].clone();
         let layer = edit_layer(&pad);
         let original_shape = pad.shape(layer);
         let mut skip: HashSet<usize> = HashSet::new();
-        if next_shape(footprint, &pad, &skip, layer, error).is_some() && original_shape != PadShape::Custom {
+        if !dry_run && next_shape(footprint, &pad, &skip, layer, error).is_some() && original_shape != PadShape::Custom {
             if matches!(original_shape, PadShape::Circle | PadShape::Rectangle) {
                 let props = &mut pad.padstack.copper_layer_mut(layer).shape;
                 props.anchor_shape = original_shape;
@@ -180,21 +187,27 @@ fn recombine_pad(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             skip.insert(next);
             merged.push(next);
             let Drawing::Shape(found) = &footprint.drawings[next] else { unreachable!("next_shape returns shapes") };
-            let mut primitive = found.clone();
-            primitive.uuid = Kiid::random();
-            if primitive.base.is_any_fill() {
-                primitive.base.fill = FillType::FilledShape;
+            if !dry_run {
+                let mut primitive = found.clone();
+                primitive.uuid = Kiid::random();
+                if primitive.base.is_any_fill() {
+                    primitive.base.fill = FillType::FilledShape;
+                }
+                primitive.base.move_by(V2::ZERO - pad.shape_pos(layer));
+                primitive.base.rotate(V2::ZERO, -pad.padstack.orientation, error);
+                let proxy = primitive.base.proxy_item;
+                pad.padstack.copper_layer_mut(layer).custom_shapes.push(Primitive { shape: primitive, proxy });
             }
-            primitive.base.move_by(V2::ZERO - pad.shape_pos(layer));
-            primitive.base.rotate(V2::ZERO, -pad.padstack.orientation, error);
-            let proxy = primitive.base.proxy_item;
-            pad.padstack.copper_layer_mut(layer).custom_shapes.push(Primitive { shape: primitive, proxy });
             for other in matching_shapes(footprint, &pad, &skip, found) {
                 skip.insert(other);
                 merged.push(other);
             }
         }
         let removed: HashSet<Kiid> = merged.iter().filter_map(|&index| if let Drawing::Shape(shape) = &footprint.drawings[index] { Some(shape.uuid) } else { None }).collect();
+        let merged_ids: Vec<Kiid> = merged.iter().filter_map(|&index| if let Drawing::Shape(shape) = &footprint.drawings[index] { Some(shape.uuid) } else { None }).collect();
+        if dry_run {
+            return merged_ids;
+        }
         for group in &mut footprint.groups {
             group.members.retain(|member| !removed.contains(member));
         }
@@ -206,6 +219,6 @@ fn recombine_pad(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         });
         pad.entered = false;
         footprint.pads[index] = pad;
-        Ok(())
-    })
+        merged_ids
+    }
 }

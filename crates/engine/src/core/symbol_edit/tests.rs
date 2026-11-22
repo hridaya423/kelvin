@@ -888,3 +888,39 @@ fn a_pinned_library_is_listed_in_the_project_file_until_it_is_unpinned() {
     engine.undo().unwrap();
     assert_eq!(pinned(&engine), ["Lib"]);
 }
+
+#[test]
+fn copied_symbol_items_paste_with_new_ids_on_the_shown_unit_and_a_duplicate_numbers_its_pin_after_the_highest() {
+    let path = project("clipboard");
+    let mut engine = Engine::open(&path).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U", "unit_count": 2, "units_interchangeable": false }));
+    apply(&mut engine, "lib_shape.add", json!({ "library": "Lib", "symbol": "U", "kind": "rectangle", "points": [[-254000, -508000], [254000, 508000]], "unit": 1 }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [0, 1270000], "number": "1", "orientation": "up", "type": "passive", "unit": 1 }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [0, -1270000], "number": "7", "orientation": "down", "type": "passive", "unit": 1 }));
+    let listed = items(&engine, "U");
+    let id = |kind: &str, number: Option<&str>| -> String {
+        listed["items"].as_array().unwrap().iter().find(|item| item["kind"] == kind && number.is_none_or(|n| item["number"] == n)).unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let (pin, shape) = (id("pin", Some("1")), id("shape", None));
+    let copied = engine.query("lib_item.copy", &json!({ "library": "Lib", "symbol": "U", "ids": [pin, shape] })).unwrap()["text"].as_str().unwrap().to_owned();
+    assert!(copied.contains("(number \"1\"") && !copied.contains("(number \"7\""), "{copied}");
+    apply(&mut engine, "lib_item.paste", json!({ "library": "Lib", "symbol": "U", "text": copied, "unit": 2, "body_style": 1 }));
+    let after = items(&engine, "U");
+    let all = after["items"].as_array().unwrap();
+    assert_eq!(all.len(), 5);
+    let mut ids: Vec<&str> = all.iter().map(|item| item["id"].as_str().unwrap()).collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), 5, "the pasted items have new ids");
+    assert_eq!(all.iter().filter(|item| item["unit"] == 2).count(), 2, "the pasted items sit on the shown unit");
+
+    apply(&mut engine, "lib_item.duplicate", json!({ "library": "Lib", "symbol": "U", "ids": [pin] }));
+    let numbers: Vec<String> = items(&engine, "U")["items"].as_array().unwrap().iter().filter(|item| item["kind"] == "pin").map(|item| item["number"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(numbers, ["1", "7", "1", "8"]);
+
+    apply(&mut engine, "lib_item.paste", json!({ "library": "Lib", "symbol": "U", "text": "VCC rail" }));
+    let last = items(&engine, "U")["items"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["kind"], "text");
+    let reread = engine.query("lib_symbol.text", &json!({ "library": "Lib", "symbol": "U" })).unwrap()["text"].as_str().unwrap().to_owned();
+    assert!(reread.contains("VCC rail"));
+}

@@ -106,14 +106,33 @@ fn an_update_of_one_symbol_gets_a_numbered_cache_entry_and_an_update_of_all_repl
 fn a_reference_update_keeps_the_number_and_a_missing_symbol_changes_nothing() {
     let mut engine = project("reference");
     let before = state(&engine);
-    let missing = engine.apply_batch(&[Call { command: "symbol.update".to_string(), args: json!({ "new_lib_id": "Lib:Q", "reference": "R*" }) }]);
-    assert!(missing.is_err());
+    let missing = engine.apply_batch(&[Call { command: "symbol.update".to_string(), args: json!({ "new_lib_id": "Lib:Q", "reference": "R*" }) }]).unwrap();
     assert_eq!(state(&engine), before);
+    assert_eq!(
+        missing.output[0]["messages"],
+        json!([
+            { "severity": "error", "message": "R1: *** symbol not found ***" },
+            { "severity": "error", "message": "R2: *** symbol not found ***" },
+        ])
+    );
+    assert_eq!(missing.output[0]["changed"], 0);
     update(&mut engine, json!({ "reference": "r2", "fields": ["Reference"], "reset_empty": true }));
     let (_, symbols) = state(&engine);
     assert_eq!(symbols[1].0, "R2");
     assert_eq!(symbols[0], row("R1", "Lib:R", "", "-"));
     assert_eq!(symbols[1].2, "");
+}
+
+#[test]
+fn the_dialog_messages_name_each_symbol_that_changes_and_each_match_that_is_missing_or_empty() {
+    let mut engine = project("messages");
+    let done = engine.apply_batch(&[Call { command: "symbol.update".to_string(), args: json!({ "ids": [R1] }) }]).unwrap();
+    assert_eq!(done.output[0]["messages"], json!([{ "severity": "action", "message": "Update symbol R1 from 'Lib:R' to 'Lib:R': OK" }]));
+    assert_eq!(done.output[0]["changed"], 1);
+    let changed = engine.apply_batch(&[Call { command: "symbol.update".to_string(), args: json!({ "new_lib_id": "Lib:R", "reference": "R2" }) }]).unwrap();
+    assert_eq!(changed.output[0]["messages"], json!([{ "severity": "action", "message": "Change symbol R2 from 'Lib:R' to 'Lib:R': OK" }]));
+    let none = engine.apply_batch(&[Call { command: "symbol.update".to_string(), args: json!({ "reference": "C*" }) }]).unwrap();
+    assert_eq!(none.output[0]["messages"], json!([{ "severity": "error", "message": "*** No symbols matching criteria found ***" }]));
 }
 
 #[test]

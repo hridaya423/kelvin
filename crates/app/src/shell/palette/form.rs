@@ -877,6 +877,11 @@ pub fn apply(s: &mut State) {
         crate::shell::tools::stage_label(s, call);
         return;
     }
+    if call.command == "board.import_layers" {
+        crate::dialogs::remember(s);
+        crate::shell::import_board::layers_settled(s, &call.args);
+        return;
+    }
     if call.command == "board.import_graphics" {
         if let Some(form) = s.palette.form.as_mut() {
             form_import::remember_file(form);
@@ -952,7 +957,7 @@ pub fn apply(s: &mut State) {
 }
 
 fn carries_with_cursor(command: &str) -> bool {
-    matches!(command, "board.add_microwave_gap" | "board.add_microwave_stub" | "board.add_microwave_stub_arc" | "board.add_microwave_polygon")
+    matches!(command, "board.add_microwave_gap" | "board.add_microwave_stub" | "board.add_microwave_stub_arc" | "board.add_microwave_polygon" | "board.add_reference_image")
 }
 
 fn placed_kind(command: &str) -> Option<bool> {
@@ -1421,6 +1426,7 @@ fn footer(form: &Form, c: &Colors) -> El {
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.command == "netclass.assign") && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.apply.is_empty()) => (String::new(), c.ink),
+        Outcome::Preview(_) if form.dialog.is_some_and(|d| d.command == "board.import_layers") => ("Imports the board with these layers.".into(), c.ink),
         Outcome::Preview(_) if form.dialog.is_some_and(|d| kelvin_engine::core::find_query(d.command).is_some()) => {
             let count = form.ids.len();
             (format!("Keeps the checked kinds of the {count} selected {}.", if count == 1 { "item" } else { "items" }), c.ink)

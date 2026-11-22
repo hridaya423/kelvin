@@ -73,6 +73,13 @@ struct Press {
     mods: Modifiers,
 }
 
+struct CellDrag {
+    table: usize,
+    anchor: V2,
+    base: HashSet<Kiid>,
+    mods: Modifiers,
+}
+
 pub struct Lasso {
     pub points: Vec<V2>,
     pub pointer: Option<V2>,
@@ -83,6 +90,7 @@ pub struct Lasso {
 pub struct Select {
     pub mode: Mode,
     press: Option<Press>,
+    cells: Option<CellDrag>,
     area: Option<Modifiers>,
     pub lasso: Option<Lasso>,
     pub clarify: Option<clarify::Menu>,
@@ -93,6 +101,7 @@ pub struct Select {
 impl Select {
     pub fn cancel(&mut self) {
         self.press = None;
+        self.cells = None;
         self.area = None;
         self.lasso = None;
         self.clarify = None;
@@ -120,10 +129,13 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
             tx.wake_at(tx.clock() + DISAMBIGUATION_DELAY);
             tx.live_only();
         }
+        Phase::Move if s.tools.select.cells.is_some() => update_cells(s, world(s, [d.x, d.y])),
         Phase::Move if s.ui.marquee.is_some() => s.ui.marquee = Some([d.start_x, d.start_y, d.x, d.y]),
         Phase::Move if d.dx.hypot(d.dy) > DRAG_SLOP && s.tools.select.press.take().is_some() => {
             let start = [d.start_x, d.start_y];
-            if !mods.any() && (edit::hovers(s, start) || !s.shown_selection().is_empty() && edit::grips(s, start)) {
+            if begin_cells(s, start, mods) {
+                update_cells(s, world(s, [d.x, d.y]));
+            } else if !mods.any() && (edit::hovers(s, start) || !s.shown_selection().is_empty() && edit::grips(s, start)) {
                 edit::start(s, start, true);
                 super::moved(s, [d.x, d.y], tx);
             } else {
@@ -131,6 +143,10 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
             }
         }
         Phase::Move => tx.live_only(),
+        Phase::Up if s.tools.select.cells.take().is_some() => {
+            s.stage_inspector();
+            s.probe_other = true;
+        }
         Phase::Up => {
             let marquee = s.ui.marquee.take();
             let area = s.tools.select.area.take();
@@ -141,12 +157,96 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
             match (marquee, area) {
                 (Some(rect), Some(m)) => select_rect(s, rect, m),
                 _ if d.clicks >= 2 => double_click(s, [d.x, d.y], mods),
+                _ if pressed.is_some() && mods.highlight_net && toggle_cell(s, [d.x, d.y]) => {}
+                _ if pressed.is_some() && mods.additive && extend_cells(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.highlight_net => s.highlight_net_at([d.x, d.y]),
                 _ if pressed.is_some() => select_point(s, [d.x, d.y], mods),
                 _ => {}
             }
         }
     }
+}
+
+fn selected_cells(s: &State) -> Option<usize> {
+    let host = board::host(s).filter(|host| !host.footprint_editor)?;
+    let mut table = None;
+    for id in &s.selected {
+        let (t, _) = board::cell_of(host.board, *id)?;
+        if table.is_some_and(|known| known != t) {
+            return None;
+        }
+        table = Some(t);
+    }
+    table
+}
+
+fn begin_cells(s: &mut State, start: [f32; 2], mods: Modifiers) -> bool {
+    if s.ui.view != View::Board {
+        return false;
+    }
+    let only_cells = s.selected.is_empty() || s.selected.iter().all(|id| board::host(s).is_some_and(|host| board::cell_of(host.board, *id).is_some()));
+    if !only_cells {
+        return false;
+    }
+    let anchor = world(s, start);
+    let Some((table, _)) = board::cell_at(s, anchor, 0) else { return false };
+    s.tools.select.cells = Some(CellDrag { table, anchor, base: s.selected.clone(), mods });
+    true
+}
+
+fn update_cells(s: &mut State, at: V2) {
+    let Some(drag) = s.tools.select.cells.as_ref() else { return };
+    let Some(host) = board::host(s) else { return };
+    let (inside, all) = (board::cells_between(host.board, drag.table, drag.anchor, at), board::table_cell_ids(host.board, drag.table));
+    let (mods, base) = (drag.mods, &drag.base);
+    let mut selection: HashSet<Kiid> = s.selected.iter().copied().filter(|id| !all.contains(id)).collect();
+    for id in all {
+        let was = base.contains(&id);
+        let take = if inside.contains(&id) { !mods.drag_subtractive && (!mods.exclusive_or || !was) } else { was && (mods.additive || mods.drag_subtractive || mods.exclusive_or) };
+        if take {
+            selection.insert(id);
+        }
+    }
+    if selection != s.selected {
+        s.set_selection(selection);
+    }
+}
+
+fn extend_cells(s: &mut State, point: [f32; 2]) -> bool {
+    let Some(table) = selected_cells(s) else { return false };
+    let at = world(s, point);
+    let Some(host) = board::host(s) else { return false };
+    let Some((clicked_table, clicked)) = board::cell_at(s, at, 0) else { return false };
+    if clicked_table != table {
+        return false;
+    }
+    let first = s.selected.iter().filter_map(|id| board::cell_of(host.board, *id)).map(|(_, cell)| cell).min();
+    let (Some(first), Some(clicked_box)) = (first, board::cell_box(host.board, table, clicked)) else { return false };
+    let Some(first_box) = board::cell_box(host.board, table, first) else { return false };
+    let found = board::cells_between(host.board, table, first_box.center(), clicked_box.center());
+    s.set_selection(found.into_iter().collect());
+    s.stage_inspector();
+    true
+}
+
+fn toggle_cell(s: &mut State, point: [f32; 2]) -> bool {
+    if selected_cells(s).is_none() {
+        return false;
+    }
+    let at = world(s, point);
+    let Some(host) = board::host(s) else { return false };
+    let Some((table, cell)) = board::cell_at(s, at, 0) else { return false };
+    let Some(id) = board::table_cell_ids(host.board, table).get(cell).copied() else { return false };
+    if selected_cells(s) != Some(table) {
+        return false;
+    }
+    let mut selection = s.selected.clone();
+    if !selection.remove(&id) {
+        selection.insert(id);
+    }
+    s.set_selection(selection);
+    s.stage_inspector();
+    true
 }
 
 fn start_area(s: &mut State, d: &Drag, mods: Modifiers) {
@@ -472,8 +572,51 @@ pub fn select_same_sheet(s: &mut State) {
     }
 }
 
+pub fn select_sheet_on_board(s: &mut State, path: &str) {
+    let Some(engine) = s.engine.as_ref() else { return };
+    if engine.design().board.is_none() {
+        return;
+    }
+    let sheet = path[1..].find('/').map_or("/", |end| &path[end + 1..]);
+    let Ok(answer) = engine.query("board.select_sheet", &serde_json::json!({ "sheet": sheet })) else { return };
+    let ids: HashSet<Kiid> = answer["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
+    s.set_view(View::Board);
+    s.set_selection(ids);
+}
+
+pub fn table_cells_scene(s: &mut State) {
+    s.set_view(View::Board);
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [60_000_000, 120_000_000], "end": [150_000_000, 140_000_000] }) });
+    let Some(host) = board::host(s) else { return };
+    let Some(table) = host.board.drawings.iter().rposition(|drawing| matches!(drawing, kelvin_engine::pcb::item::Drawing::Table(_))) else { return };
+    let cells = board::table_cell_ids(host.board, table);
+    let columns = match &host.board.drawings[table] {
+        kelvin_engine::pcb::item::Drawing::Table(found) => usize::try_from(found.col_count).unwrap_or(1).max(1),
+        _ => 1,
+    };
+    let picked: HashSet<Kiid> = [0, 1, columns, columns + 1].into_iter().filter_map(|k| cells.get(k).copied()).collect();
+    s.set_selection(picked);
+}
+
+fn cells_overlay(s: &State) -> Vec<El> {
+    let Some(host) = board::host(s).filter(|host| !host.footprint_editor && s.ui.view == View::Board) else { return Vec::new() };
+    let c = &s.theme.c;
+    let mut shape = Shape::new();
+    let mut any = false;
+    for id in &s.selected {
+        let Some((table, cell)) = board::cell_of(host.board, *id) else { continue };
+        let Some(b) = board::cell_box(host.board, table, cell) else { continue };
+        let (lo, hi) = (b.origin(), b.end());
+        let corners: Vec<[f32; 2]> = [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)].into_iter().map(|p| screen(s, p)).collect();
+        shape = shape.fill(corners.clone(), c.accent.alpha(0.18)).stroke_with(corners, true, 1.5, LineCap::Round, c.accent);
+        any = true;
+    }
+    if any { vec![canvas(shape).key("table-cells").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))] } else { Vec::new() }
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
-    let Some(lasso) = &s.tools.select.lasso else { return Vec::new() };
+    let Some(lasso) = &s.tools.select.lasso else { return cells_overlay(s) };
     let c = &s.theme.c;
     let mut points: Vec<V2> = lasso.points.clone();
     points.extend(lasso.pointer);
@@ -531,5 +674,83 @@ mod tests {
             s.tools.select.clarify.take().is_some()
         });
         assert!(opened, "a pad that a track ends on offers the clarify menu");
+    }
+
+    #[test]
+    fn a_drag_in_a_table_selects_the_block_of_cells_shift_click_extends_it_and_merge_cells_runs_on_it() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+        let table = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.drawings.iter().position(|d| matches!(d, kelvin_engine::pcb::item::Drawing::Table(_))).expect("the table is drawn");
+        let cells = board::table_cell_ids(&s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1, table);
+        let columns = match &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.drawings[table] {
+            kelvin_engine::pcb::item::Drawing::Table(table) => table.col_count as usize,
+            _ => 0,
+        };
+        assert!(columns >= 2 && cells.len() >= 2 * columns, "the table has at least two rows and two columns: {} cells in {columns} columns", cells.len());
+        let centre = |s: &State, k: usize| board::cell_box(&s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1, table, k).unwrap().center();
+        let none = Modifiers::default();
+
+        s.set_selection(HashSet::new());
+        let first = screen(&s, centre(&s, 0));
+        assert!(begin_cells(&mut s, first, none), "a drag that starts in a cell takes the cell selection");
+        let end = centre(&s, 1);
+        update_cells(&mut s, end);
+        s.tools.select.cells = None;
+        assert_eq!(s.selected, [cells[0], cells[1]].into_iter().collect::<HashSet<_>>(), "the drag takes the cells between its ends");
+        assert_eq!(s.shown_selection().len(), 2);
+
+        let point = screen(&s, centre(&s, columns + 1));
+        assert!(extend_cells(&mut s, point), "shift+click extends from the first cell to the clicked one");
+        assert_eq!(s.selected, [cells[0], cells[1], cells[columns], cells[columns + 1]].into_iter().collect::<HashSet<_>>());
+
+        s.set_selection(HashSet::new());
+        let away = screen(&s, V2::new(-50_000_000, -50_000_000));
+        assert!(!begin_cells(&mut s, away, none), "a drag outside a table is the usual box");
+
+        s.set_selection([cells[0], cells[1]].into_iter().collect());
+        let ids: Vec<String> = [cells[0], cells[1]].iter().map(ToString::to_string).collect();
+        s.engine_call(kelvin_engine::core::Call { command: "board.table_merge_cells".into(), args: serde_json::json!({ "ids": ids }) });
+        let merged = match &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.drawings[table] {
+            kelvin_engine::pcb::item::Drawing::Table(table) => table.cells[0].col_span,
+            _ => 0,
+        };
+        assert_eq!(merged, 2, "Merge Cells joins the two selected cells");
+    }
+
+    #[test]
+    fn copy_and_paste_on_selected_cells_fill_the_block_that_the_paste_selection_starts() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+        let table = |s: &State| match s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.drawings.iter().rev().find_map(|d| if let kelvin_engine::pcb::item::Drawing::Table(t) = d { Some(t.clone()) } else { None }) {
+            Some(found) => found,
+            None => panic!("the table is drawn"),
+        };
+        let found = table(&s);
+        let texts: Vec<String> = (0..found.cells.len()).map(|k| format!("c{k}")).collect();
+        s.engine_call(kelvin_engine::core::Call { command: "board.edit_table".into(), args: serde_json::json!({ "id": found.uuid.to_string(), "cells": texts }) });
+        let found = table(&s);
+        let columns = found.col_count as usize;
+        let ids: Vec<Kiid> = found.cells.iter().map(|cell| cell.textbox.uuid).collect();
+        s.set_selection(ids[..2].iter().copied().collect());
+        let text = s.selection_text().expect("the cells copy as a table");
+        s.set_selection(std::iter::once(ids[columns + 1]).collect());
+        s.paste_text(&text);
+        let after = table(&s);
+        assert_eq!((after.cells[columns + 1].textbox.text.text.as_str(), after.cells[columns + 2].textbox.text.text.as_str()), ("c0", "c1"), "the cells go into the block of the selected cell");
+        assert!(s.tools.active.is_none(), "a paste into cells does not follow the pointer");
     }
 }

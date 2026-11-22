@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod maintenance;
-mod pages;
+pub(crate) mod pages;
 #[cfg(test)]
 mod common_tests;
 #[cfg(test)]
@@ -127,6 +127,14 @@ impl Preferences {
             Some(Value::Bool(on)) => i64::from(*on),
             Some(value) => value.as_i64().unwrap_or_default(),
             None => 0,
+        }
+    }
+
+    pub fn greyed(&self, page: usize, index: usize) -> bool {
+        let file = PAGES[page].file;
+        match &PAGES[page].rows[index] {
+            Row::Number { path: "input.zoom_speed", .. } => self.number_of(file, "input.zoom_speed_auto") != 0,
+            _ => false,
         }
     }
 

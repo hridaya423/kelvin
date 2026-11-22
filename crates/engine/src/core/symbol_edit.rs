@@ -48,7 +48,7 @@ use super::{CommandError, Engine};
 
 pub(super) use import_graphics::LIB_IMPORT_GRAPHICS;
 pub(super) use clipboard::{LIB_ITEM_COPY, LIB_ITEM_DUPLICATE, LIB_ITEM_PASTE};
-pub(super) use draw::{LIB_PIN_ADD, LIB_PIN_REPEAT, LIB_PIN_SET, LIB_SHAPE_ADD, LIB_TEXT_ADD, LIB_TEXT_BOX_ADD};
+pub(super) use draw::{LIB_PIN_ADD, LIB_PIN_REPEAT, LIB_PIN_SET, LIB_SHAPE_ADD, LIB_SHAPE_SET, LIB_TEXT_ADD, LIB_TEXT_BOX_ADD};
 pub(super) use export::SCHEMATIC_EXPORT_SYMBOLS;
 pub(super) use fields_table::{SYMBOL_LIBRARY_APPLY_FIELDS_TABLE, SYMBOL_LIBRARY_FIELDS_TABLE};
 pub(super) use libraries::{LIBRARY_SET_PINNED, SYMBOL_LIBRARY_ADD};

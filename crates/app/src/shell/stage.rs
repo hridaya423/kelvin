@@ -73,6 +73,9 @@ impl State {
         let mut brightened = self.selected.clone();
         brightened.extend(super::tools::brightened(self));
         brightened.extend(self.focus_items.iter().copied());
+        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
+            pcb.select_footprints(&mut self.canvases[BOARD].scene, board, &self.selected);
+        }
         if let Some(pcb) = self.pcb.as_mut() {
             let nets: Vec<i32> = self.net.into_iter().chain(self.also_nets.iter().copied()).collect();
             pcb.emphasize(&mut self.canvases[BOARD].scene, &brightened, &nets);
@@ -497,5 +500,5 @@ pub fn view(s: &State) -> El {
     };
     let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d | View::Footprint | View::Symbol)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
     let area = if centered { area.center().child(content) } else { area.child(content) };
-    area.children(tools::grid(s)).children(tools::cursor(s)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s))
+    area.children(tools::grid(s)).children(tools::cursor(s)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s)).children(super::autoplace::overlay(s))
 }

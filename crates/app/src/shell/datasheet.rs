@@ -64,7 +64,7 @@ fn document(text: &str, project: &Path, none: &str) -> Result<Document, String> 
     }
     let named = Path::new(text);
     let file = if named.is_absolute() { named.to_path_buf() } else { project.join(named) };
-    if file.is_file() { Ok(Document::File(file)) } else { Err(format!("Document not found: {text}")) }
+    if file.is_file() { Ok(Document::File(file)) } else { Err(format!("Documentation file '{text}' not found.")) }
 }
 
 impl State {

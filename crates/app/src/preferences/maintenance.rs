@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
+use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
 use kelvin_engine::settings::maintenance::{clear_do_not_show_again, clear_do_not_show_again_of, clear_do_not_show_again_values, clear_file_history, clear_file_history_of, reset_to_defaults};
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
 use kelvin_engine::settings::symbol_editor_settings::new_symbol_editor_settings;
@@ -70,15 +71,16 @@ impl State {
         self.ui.eeschema = Box::new(app_settings(new_eeschema_settings));
         self.ui.pcbnew = Box::new(app_settings(new_pcbnew_settings));
         *self.ui.symbol_editor = app_settings(new_symbol_editor_settings);
+        *self.ui.footprint_editor = app_settings(new_footprint_editor_settings);
         self.viewer3d.settings_loaded = false;
         self.open_preferences();
         let mut fresh = self.preferences.take().expect("Preferences was just opened");
         fresh.page = page;
         fresh.notice = Some("All program settings reset to defaults.");
-        fresh.touched = [true; 7];
+        fresh.touched = [true; 8];
         self.apply_preferences(&fresh);
         self.apply_viewer3d_options(&fresh.viewer3d, &[]);
-        fresh.touched = [false; 7];
+        fresh.touched = [false; 8];
         self.preferences = Some(fresh);
     }
 }

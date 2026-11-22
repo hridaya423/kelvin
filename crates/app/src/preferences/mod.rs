@@ -16,6 +16,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eda_3d_viewer_settings::{Eda3dViewerSettings, new_eda_3d_viewer_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
+use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
 use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
 use kelvin_engine::settings::json_settings::JsonSettings;
 use kelvin_engine::settings::kicad_settings::{KicadSettings, new_kicad_settings};
@@ -47,7 +48,8 @@ pub struct Preferences {
     pub symbol_editor: JsonSettings<SymbolEditorSettings>,
     pub gerbview: JsonSettings<GerbviewSettings>,
     pub kicad: JsonSettings<KicadSettings>,
-    pub touched: [bool; 7],
+    pub footprint_editor: JsonSettings<FootprintEditorSettings>,
+    pub touched: [bool; 8],
     pub sketch: [bool; 3],
     pub sketch_changed: bool,
     pub notice: Option<&'static str>,
@@ -82,6 +84,7 @@ impl Preferences {
             File::SymbolEditor => self.symbol_editor.doc.get_json(path),
             File::Gerbview => self.gerbview.doc.get_json(path),
             File::Kicad => self.kicad.doc.get_json(path),
+            File::FootprintEditor => self.footprint_editor.doc.get_json(path),
         }
     }
 
@@ -118,6 +121,10 @@ impl Preferences {
                 self.kicad.doc.set(path, value);
                 self.kicad.load();
             }
+            File::FootprintEditor => {
+                self.footprint_editor.doc.set(path, value);
+                self.footprint_editor.load();
+            }
         }
         self.touched[file as usize] = true;
     }
@@ -128,6 +135,20 @@ impl Preferences {
             Some(value) => value.as_i64().unwrap_or_default(),
             None => 0,
         }
+    }
+
+    pub fn grid_names(&self, file: File) -> Vec<String> {
+        let grids = match file {
+            File::Pcbnew => &self.pcbnew.values.base.window.inner.grid.grids,
+            File::Eeschema => &self.eeschema.values.base.window.inner.grid.grids,
+            File::SymbolEditor => &self.symbol_editor.values.base.window.inner.grid.grids,
+            File::Gerbview => &self.gerbview.values.base.window.inner.grid.grids,
+            _ => return Vec::new(),
+        };
+        grids.iter().map(|grid| {
+            let size = if grid.x == grid.y { grid.x.clone() } else { format!("{} x {}", grid.x, grid.y) };
+            if grid.name.is_empty() { size } else { format!("{}: {size}", grid.name) }
+        }).collect()
     }
 
     pub fn greyed(&self, page: usize, index: usize) -> bool {
@@ -221,7 +242,8 @@ impl State {
             symbol_editor: loaded(new_symbol_editor_settings),
             gerbview: loaded(new_gerbview_settings),
             kicad: loaded(new_kicad_settings),
-            touched: [false; 7],
+            footprint_editor: loaded(new_footprint_editor_settings),
+            touched: [false; 8],
             sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
             sketch_changed: false,
             notice: None,
@@ -301,7 +323,7 @@ impl State {
     pub fn preferences_pick(&mut self, page: usize, row: usize, value: i64) {
         let preferences = panel(self);
         let file = PAGES[page].file;
-        let Row::Pick(_, path, _) = &PAGES[page].rows[row] else { return };
+        let (Row::Pick(_, path, _) | Row::Grid(_, path)) = &PAGES[page].rows[row] else { return };
         let as_flag = matches!(preferences.json(file, path), Some(Value::Bool(_)));
         preferences.put(file, path, if as_flag { Value::Bool(value != 0) } else { Value::from(value) });
     }
@@ -380,6 +402,9 @@ impl State {
             if preferences.touched[File::Kicad as usize] {
                 preferences.kicad.save_to_file(Some(&dir), false);
             }
+            if preferences.touched[File::FootprintEditor as usize] {
+                preferences.footprint_editor.save_to_file(Some(&dir), false);
+            }
             if !preferences.changed_viewer3d.is_empty() {
                 save_viewer3d_options(&preferences, &dir);
             }
@@ -407,6 +432,9 @@ impl State {
         if preferences.touched[File::Pcbnew as usize] {
             self.ui.pcbnew = Box::new(preferences.pcbnew.values.clone());
             self.apply_board_display();
+        }
+        if preferences.touched[File::FootprintEditor as usize] {
+            *self.ui.footprint_editor = preferences.footprint_editor.values.clone();
         }
         if preferences.touched[File::SymbolEditor as usize] {
             *self.ui.symbol_editor = preferences.symbol_editor.values.clone();

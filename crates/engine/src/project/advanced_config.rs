@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/advanced_config.cpp (the file `kicad_advanced` of the user settings folder, read as a wxFileConfig, and the keys DrawBoundingBoxes, ExtraZoneDisplayModes, PcbSelectionVisibilityRatio, EnableLibWithText and EnableLibDir; the other keys have no reader in Kelvin yet) and common/config_params.cpp (PARAM_CFG_BOOL and PARAM_CFG_DOUBLE reading).
+// Port of KiCad 10.0.8 common/advanced_config.cpp (the file `kicad_advanced` of the user settings folder, read as a wxFileConfig, and the keys DrawBoundingBoxes, ExtraZoneDisplayModes, PcbSelectionVisibilityRatio, EnableLibWithText, EnableLibDir and EnablePcbDesignBlocks; the other keys have no reader in Kelvin yet) and common/config_params.cpp (PARAM_CFG_BOOL and PARAM_CFG_DOUBLE reading).
 
 use std::path::Path;
 
@@ -13,11 +13,12 @@ pub struct AdvancedConfig {
     pub pcb_selection_visibility_ratio: f64,
     pub enable_lib_with_text: bool,
     pub enable_lib_dir: bool,
+    pub enable_pcb_design_blocks: bool,
 }
 
 impl Default for AdvancedConfig {
     fn default() -> AdvancedConfig {
-        AdvancedConfig { draw_bounding_boxes: false, extra_zone_display_modes: false, pcb_selection_visibility_ratio: 1.0, enable_lib_with_text: false, enable_lib_dir: false }
+        AdvancedConfig { draw_bounding_boxes: false, extra_zone_display_modes: false, pcb_selection_visibility_ratio: 1.0, enable_lib_with_text: false, enable_lib_dir: false, enable_pcb_design_blocks: true }
     }
 }
 
@@ -45,6 +46,7 @@ impl AdvancedConfig {
             pcb_selection_visibility_ratio: read_double("PcbSelectionVisibilityRatio", defaults.pcb_selection_visibility_ratio, 0.0, 1.0),
             enable_lib_with_text: read_bool("EnableLibWithText", defaults.enable_lib_with_text),
             enable_lib_dir: read_bool("EnableLibDir", defaults.enable_lib_dir),
+            enable_pcb_design_blocks: read_bool("EnablePcbDesignBlocks", defaults.enable_pcb_design_blocks),
         }
     }
 
@@ -80,5 +82,6 @@ mod tests {
         let libraries = AdvancedConfig::parse("EnableLibWithText=1
 EnableLibDir=1");
         assert!(libraries.enable_lib_with_text && libraries.enable_lib_dir && !AdvancedConfig::default().enable_lib_dir);
+        assert!(AdvancedConfig::default().enable_pcb_design_blocks && !AdvancedConfig::parse("EnablePcbDesignBlocks=0").enable_pcb_design_blocks);
     }
 }

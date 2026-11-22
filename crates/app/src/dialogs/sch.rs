@@ -7,6 +7,7 @@ pub mod field_properties;
 pub mod pin_alternates;
 pub mod find;
 mod import_graphics;
+pub mod lib_shape_properties;
 mod table_properties;
 mod increment;
 mod update_from_pcb;
@@ -25,6 +26,7 @@ pub use field_properties::FIELD_PROPERTIES;
 pub use pin_alternates::PIN_ALTERNATES;
 pub use import_graphics::{IMPORT_GRAPHICS, LIB_IMPORT_GRAPHICS};
 pub use increment::INCREMENT;
+pub use lib_shape_properties::LIB_SHAPE_PROPERTIES;
 pub use table_properties::TABLE_PROPERTIES;
 pub use update_from_pcb::UPDATE_FROM_PCB;
 
@@ -40,6 +42,7 @@ pub static DIALOGS: &[&Dialog] = &[
     &FIELD_PROPERTIES,
     &MIGRATE_BUSES,
     &TABLE_PROPERTIES,
+    &LIB_SHAPE_PROPERTIES,
     &PIN_ALTERNATES,
     &UPDATE_FROM_PCB,
 ];

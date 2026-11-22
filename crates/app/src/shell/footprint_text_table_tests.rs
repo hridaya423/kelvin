@@ -113,3 +113,27 @@ fn the_footprint_editor_places_a_point_and_the_five_dimensions_in_the_open_footp
         s.tools.active = None;
     }
 }
+
+#[test]
+fn the_group_and_ungroup_actions_of_the_footprint_editor_group_the_selected_children_and_remove_the_group() {
+    let Some(mut s) = footprint_editor() else { return };
+    let ids: Vec<kelvin_engine::kiid::Kiid> = drawings(&s).iter().take(2).map(|drawing| drawing.uuid()).collect();
+    assert_eq!(ids.len(), 2, "the footprint has two graphics");
+    let groups = |s: &State| {
+        let engine = s.engine.as_ref().unwrap();
+        let doc = engine.design().document(s.footprint_editor.open.as_ref().unwrap()).unwrap();
+        engine.design().footprint(doc).groups.clone()
+    };
+    s.set_selection(ids.iter().copied().collect());
+    s.run_kicad_action("common.Interactive.group");
+    assert_eq!(s.palette.form.as_ref().map(|form| form.name), Some("footprint_item.group"), "the footprint form opens");
+    form::check(&mut s);
+    form::apply(&mut s);
+    let made = groups(&s);
+    assert_eq!(made.len(), 1);
+    s.set_selection(std::iter::once(ids[0]).collect());
+    s.run_kicad_action("common.Interactive.ungroup");
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(groups(&s).is_empty());
+}

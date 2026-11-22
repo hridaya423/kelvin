@@ -551,8 +551,8 @@ pub fn carry_pasted(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
     edit::carry_pasted(s, call, at);
 }
 
-pub fn carry_text(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
-    edit::carry_text(s, call, at);
+pub fn carry_symbol_item(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
+    edit::carry_symbol_item(s, call, at);
 }
 
 pub fn start_grid_origin(s: &mut State) {
@@ -801,8 +801,16 @@ pub fn class_label_form_scene(s: &mut State) {
     sheet_draw::scene_class_label_form(s);
 }
 
+pub fn moved_edit(s: &mut State, point: [f32; 2]) {
+    edit::moved(s, point, rune::Mods::default());
+}
+
 pub fn symbol_text_follows_scene(s: &mut State) {
     symbol_draw::scene_text_follows(s);
+}
+
+pub fn image_staged_scene(s: &mut State) {
+    sheet_draw::scene_image_staged(s);
 }
 
 pub fn label_staged_scene(s: &mut State) {
@@ -994,6 +1002,14 @@ pub fn footprint_chosen(s: &mut State, lib_id: String) {
 pub fn set_lasso_mode(s: &mut State, lasso: bool) {
     selection_tool(s);
     s.tools.select.mode = if lasso { select::Mode::Lasso } else { select::Mode::Rect };
+}
+
+pub fn filter_rows_of_view(s: &State) -> &'static [filter::Row] {
+    editor(s).filter_rows()
+}
+
+pub fn turn_filter_off(s: &mut State, rows: &[filter::Row]) {
+    filter::turn_off(s, rows);
 }
 
 pub fn toggle_filter(s: &mut State) {

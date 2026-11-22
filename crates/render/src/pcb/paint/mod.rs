@@ -59,6 +59,7 @@ pub struct DisplayOptions {
     pub text_fill: bool,
     pub pad_numbers: bool,
     pub use_via_color_for_normal_th_padstacks: bool,
+    pub force_show_fields_when_fp_selected: bool,
     pub zone_display: ZoneDisplayMode,
     pub show_page_limits: bool,
     pub ratsnest_thickness: f64,
@@ -79,6 +80,7 @@ impl Default for DisplayOptions {
             text_fill: true,
             pad_numbers: true,
             use_via_color_for_normal_th_padstacks: false,
+            force_show_fields_when_fp_selected: true,
             zone_display: ZoneDisplayMode::ShowFilled,
             show_page_limits: true,
             ratsnest_thickness: 0.5,
@@ -130,12 +132,14 @@ pub struct PaintState<'a> {
     pub high_contrast: HighContrastMode,
     pub flipped: bool,
     pub net_color_index: &'a HashMap<i32, u16>,
+    pub selected_footprints: &'a HashSet<Kiid>,
 }
 
 pub mod deps {
     pub const ACTIVE_LAYER: u8 = 1;
     pub const VISIBILITY: u8 = 2;
     pub const NET_COLORS: u8 = 4;
+    pub const SELECTION: u8 = 8;
 }
 
 pub fn view_scale(pixels_per_nm: f64) -> f64 {

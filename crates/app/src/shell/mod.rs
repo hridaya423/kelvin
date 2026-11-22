@@ -165,6 +165,7 @@ mod edit_key_tests;
 mod kicad_menu_source;
 mod datasheet;
 mod web_help;
+mod language;
 mod plugin_directory;
 #[cfg(test)]
 mod board_display_tests;
@@ -176,6 +177,8 @@ mod plot_tests;
 mod plot_board_tests;
 #[cfg(test)]
 mod output_actions_tests;
+#[cfg(test)]
+mod language_tests;
 #[cfg(test)]
 mod menu_reach_tests;
 #[cfg(test)]
@@ -337,6 +340,7 @@ pub struct Ui {
     pub now: f64,
     pub marquee: Option<[f32; 4]>,
     pub pointer: Option<[f32; 2]>,
+    pub advanced: kelvin_engine::project::advanced_config::AdvancedConfig,
     pub grids: [Vec<i64>; 3],
     pub grid: [usize; 3],
     pub inspect: inspector::Draft,
@@ -381,6 +385,7 @@ pub struct State {
     keep_view: Option<View>,
     first_frame: bool,
     pub palette: palette::Session,
+    pub translations: kelvin_engine::i18n::Translations,
     pub appearance: layers_panel::Appearance,
     pub setup: Option<Box<crate::setup::Dialog>>,
     pub manager: crate::project_manager::Manager,
@@ -465,6 +470,7 @@ pub fn init() -> State {
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
+    s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
@@ -546,6 +552,7 @@ impl State {
                 now: 0.0,
                 marquee: None,
                 pointer: None,
+                advanced: Default::default(),
                 grids: [grids("pcbnew"), grids("eeschema"), grids("gerbview")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),
@@ -585,6 +592,7 @@ impl State {
             keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
+            translations: language::load(),
             appearance: layers_panel::Appearance::default(),
             setup: None,
             manager: crate::project_manager::Manager::default(),
@@ -1497,6 +1505,7 @@ impl State {
                 }
             }
             Action::ToggleGrid => tools::toggle_grid(self),
+            Action::ToggleGridOverrides => tools::toggle_grid_overrides(self),
             Action::GridFast1 | Action::GridFast2 | Action::GridFastCycle => {
                 let index = if matches!(self.ui.view, View::Board | View::Footprint) { BOARD } else { SHEET };
                 let (first, second) = tools::window(self).map_or((0, 0), |window| (window.grid.fast_grid_1.max(0) as usize, window.grid.fast_grid_2.max(0) as usize));
@@ -2325,6 +2334,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("r1");
     }),
+    ("language-german", |s| {
+        s.select_language(language::languages().find(|(_, label)| *label == "Deutsch").map_or(0, |(index, _)| index));
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new("/Sprache");
+    }),
     ("palette-empty", |s| s.ui.palette_open = true),
     ("palette-commands", |s| {
         s.set_view(View::Schematic);
@@ -2687,6 +2701,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         palette::form::apply(s);
         tools::moved(s, [720.0, 380.0], &mut Tx::default());
     }),
+    ("microwave-polygon-file", |s| {
+        s.ui.view = View::Board;
+        s.ui.palette_open = true;
+        palette::open_form(s, "board.add_microwave_polygon");
+        if let Some(form) = s.palette.form.as_mut() {
+            palette::form_import::show_browse(form);
+        }
+    }),
     ("draw-import-form", |s| tools::import_scene(s, "form")),
     ("draw-import-dxf", |s| tools::import_scene(s, "dxf")),
     ("draw-import-error", |s| tools::import_scene(s, "error")),
@@ -3017,6 +3039,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-drop", tools::drop_scene),
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
     ("sheet-sync", sheet_sync::scene),
+    ("sheet-sync-placing", tools::sheet_pin_template_scene),
     ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
     ("table-cell-selected", |s| sheets::scene_inside(s, true)),
     ("sch-table-properties", |s| {

@@ -32,9 +32,16 @@ pub struct Page {
     pub pins_on: BTreeSet<usize>,
 }
 
+pub struct Placing {
+    pub sheet: Kiid,
+    pub templates: Vec<(String, String)>,
+    pub pins: bool,
+}
+
 pub struct Dialog {
     pub pages: Vec<Page>,
     pub page: usize,
+    pub placing: Option<Placing>,
 }
 
 fn entries(reply: &Value, key: &str) -> Vec<Entry> {
@@ -80,7 +87,7 @@ pub fn open(s: &mut State, sheets: &[Kiid]) {
         s.toast("Sync Sheet Pins", "Select a hierarchical sheet first.", false);
         return;
     }
-    s.sheet_sync = Some(Dialog { pages, page: 0 });
+    s.sheet_sync = Some(Dialog { pages, page: 0, placing: None });
 }
 
 pub fn open_selected(s: &mut State) {
@@ -111,11 +118,49 @@ pub fn close(s: &mut State) {
     s.sheet_sync = None;
 }
 
+fn begin(s: &mut State, sheet: Kiid, templates: Vec<(String, String)>, pins: bool) {
+    use super::tools::{Active, SheetDrawKind, start_sheet_draw};
+    let Some(sheets) = s.sheets.as_ref() else { return };
+    let target = if pins { sheets.holder_of(sheet) } else { sheets.entry_of(sheet) };
+    if templates.is_empty() {
+        return;
+    }
+    let Some(target) = target else { return };
+    s.go_to_sheet(target);
+    start_sheet_draw(s, if pins { SheetDrawKind::SheetPin } else { SheetDrawKind::HierLabel });
+    if matches!(s.tools.active, Some(Active::SheetDraw(_)))
+        && let Some(dialog) = s.sheet_sync.as_mut()
+    {
+        dialog.placing = Some(Placing { sheet, templates, pins });
+    }
+}
+
+pub fn template(s: &State, pins: bool) -> Option<(Kiid, String, String)> {
+    let placing = s.sheet_sync.as_ref()?.placing.as_ref().filter(|placing| placing.pins == pins)?;
+    let (name, shape) = placing.templates.first()?;
+    Some((placing.sheet, name.clone(), shape.clone()))
+}
+
+pub fn placed(s: &mut State) {
+    let Some(placing) = s.sheet_sync.as_mut().and_then(|dialog| dialog.placing.as_mut()) else { return };
+    placing.templates.remove(0);
+    if placing.templates.is_empty() {
+        s.tools.active = None;
+        end_placement(s);
+    }
+}
+
+pub fn end_placement(s: &mut State) {
+    if s.sheet_sync.as_mut().and_then(|dialog| dialog.placing.take()).is_some() {
+        refresh(s);
+    }
+}
+
 fn refresh(s: &mut State) {
     let Some(dialog) = s.sheet_sync.take() else { return };
     let page = dialog.page;
     let pages: Vec<Page> = dialog.pages.iter().filter_map(|old| load(s, old.sheet)).collect();
-    s.sheet_sync = Some(Dialog { page: page.min(pages.len().saturating_sub(1)), pages });
+    s.sheet_sync = Some(Dialog { page: page.min(pages.len().saturating_sub(1)), pages, placing: None });
 }
 
 fn ids(entries: &[Entry], on: &BTreeSet<usize>) -> Vec<String> {
@@ -158,18 +203,16 @@ pub fn apply(s: &mut State, change: Change) {
     let Some(page) = s.sheet_sync.as_ref().and_then(|dialog| dialog.pages.get(dialog.page)) else { return };
     let sheet = page.sheet.to_string();
     let calls: Vec<Call> = match change {
-        Change::AddSheetPins => page
-            .labels_on
-            .iter()
-            .filter_map(|index| page.labels.get(*index))
-            .map(|label| {
-                let side = if label.shape == "output" { "right" } else { "left" };
-                Call { command: "sheet_pin.add".into(), args: json!({ "sheet": sheet, "name": label.text, "side": side, "shape": label.shape }) }
-            })
-            .collect(),
+        Change::AddSheetPins | Change::AddLabels => {
+            let pins = matches!(change, Change::AddSheetPins);
+            let (entries, on) = if pins { (&page.labels, &page.labels_on) } else { (&page.pins, &page.pins_on) };
+            let templates: Vec<(String, String)> = on.iter().filter_map(|index| entries.get(*index)).map(|entry| (entry.text.clone(), entry.shape.clone())).collect();
+            let sheet = page.sheet;
+            begin(s, sheet, templates, pins);
+            return;
+        }
         Change::DeleteLabels => vec![Call { command: "item.delete".into(), args: json!({ "ids": ids(&page.labels, &page.labels_on) }) }],
         Change::DeletePins => vec![Call { command: "item.delete".into(), args: json!({ "ids": ids(&page.pins, &page.pins_on) }) }],
-        Change::AddLabels => vec![Call { command: "sheet.add_labels".into(), args: json!({ "id": sheet, "pins": ids(&page.pins, &page.pins_on) }) }],
         Change::UseLabelAsTemplate | Change::UsePinAsTemplate => {
             let (Some(label), Some(pin)) = (page.labels_on.first().and_then(|i| page.labels.get(*i)), page.pins_on.first().and_then(|i| page.pins.get(*i))) else { return };
             let template = if matches!(change, Change::UseLabelAsTemplate) { "label" } else { "pin" };
@@ -233,6 +276,9 @@ fn list(s: &State, title: &str, entries: &[Entry], on: &BTreeSet<usize>, labels:
 
 pub fn view(s: &State, window_h: f32) -> Option<El> {
     let dialog = s.sheet_sync.as_ref()?;
+    if dialog.placing.is_some() {
+        return None;
+    }
     let page = dialog.pages.get(dialog.page)?;
     let c = &s.theme.c;
     let tabs = dialog.pages.iter().enumerate().map(|(i, other)| {

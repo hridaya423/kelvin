@@ -266,6 +266,24 @@ class BOARD(items.BOARD_ITEM):
     def Drawings(self):
         return items.DRAWINGS(self._drawings())
 
+    def IsEmpty(self):
+        return not (self._drawings() or self._footprints() or self._tracks() or self._zones())
+
+    def TracksInNet(self, net_code):
+        return items.TRACKS([track for track in self._tracks() if track.GetNetCode() == net_code])
+
+    def HasItemsOnLayer(self, layer):
+        for item in (*self._tracks(), *self._zones(), *self._drawings()):
+            if not item.IsOnLayer(layer):
+                continue
+            if item.Type() == C.PCB_VIA_T:
+                if item.GetViaType() == C.VIATYPE_THROUGH:
+                    continue
+                if layer not in (item.TopLayer(), item.BottomLayer()):
+                    continue
+            return True
+        return False
+
     def Zones(self):
         return tuple(self._zones())
 

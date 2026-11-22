@@ -20,6 +20,26 @@ fn gap_form(s: &mut State, size: &str) {
 }
 
 #[test]
+fn the_shape_file_of_the_polygon_and_the_image_of_the_reference_image_have_a_browse_panel_that_lists_the_files_that_fit() {
+    let path = std::path::Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+    s.ui.view = View::Board;
+    s.ui.palette_open = true;
+    super::super::palette::open_form(&mut s, "board.add_microwave_polygon");
+    let draft = s.palette.form.as_ref().and_then(|form| form.import.as_ref()).expect("the polygon form has a file chooser");
+    assert!(draft.lists(std::path::Path::new("shape.txt")) && draft.lists(std::path::Path::new("shape")), "every file can hold a shape description");
+    super::super::palette::open_form(&mut s, "board.add_reference_image");
+    let draft = s.palette.form.as_ref().and_then(|form| form.import.as_ref()).expect("the image form has a file chooser");
+    assert!(draft.lists(std::path::Path::new("logo.PNG")) && !draft.lists(std::path::Path::new("logo.svg")), "the engine takes PNG files");
+    super::super::palette::open_form(&mut s, "board.add_microwave_gap");
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.import.is_none()), "a form without a file field has no chooser");
+}
+
+#[test]
 fn a_microwave_footprint_follows_the_cursor_a_click_places_it_and_the_form_asks_again_until_escape() {
     let path = std::path::Path::new(PIC);
     if !path.is_file() {

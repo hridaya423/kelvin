@@ -37,12 +37,22 @@ impl ImportDraft {
         ImportDraft { extensions: &["kicad_sch"], ..ImportDraft::new(dir, String::new()) }
     }
 
+    pub fn for_command(s: &State, command: &str) -> Option<Box<ImportDraft>> {
+        let extensions: &'static [&'static str] = match command {
+            "board.add_microwave_polygon" => &[],
+            "board.add_reference_image" => &["png"],
+            _ => return None,
+        };
+        let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
+        Some(Box::new(ImportDraft { extensions, ..ImportDraft::new(dir, String::new()) }))
+    }
+
     pub fn imports_graphics(&self) -> bool {
         self.extensions.contains(&"svg")
     }
 
     pub fn lists(&self, path: &Path) -> bool {
-        path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| self.extensions.iter().any(|listed| extension.eq_ignore_ascii_case(listed)))
+        self.extensions.is_empty() || path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| self.extensions.iter().any(|listed| extension.eq_ignore_ascii_case(listed)))
     }
 
     fn resolve(&self, file: &str) -> PathBuf {

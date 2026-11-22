@@ -444,7 +444,7 @@ fn action_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
         Target::Command(a) => s.keymap.caps(a),
         _ => Vec::new(),
     };
-    Some(Row::Item { label: action.get_menu_label().to_owned(), keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked })
+    Some(Row::Item { label: s.tr(action.get_menu_label()).to_owned(), keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked })
 }
 
 fn symbol_toggle(s: &State, name: &str) -> Option<bool> {

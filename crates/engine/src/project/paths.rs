@@ -67,6 +67,11 @@ pub fn get_locale_data_path(sources: &Sources) -> Option<PathBuf> {
     below(get_stock_data_path(sources), "internat")
 }
 
+pub fn get_stock_plugins_path(sources: &Sources) -> Option<PathBuf> {
+    let base = if cfg!(windows) { sources.executable_directory.clone().map(|directory| directory.join("scripting")) } else { get_stock_data_path(sources) };
+    below(base, "plugins")
+}
+
 pub fn installed_stock_data_path() -> Option<PathBuf> {
     let stock = process_sources(get_stock_data_path)?;
     stock.is_dir().then_some(stock)
@@ -103,6 +108,13 @@ mod tests {
             resolved(&[], Some("/opt/kelvin/bin")),
             paths("/opt/kelvin/share/kicad", ["symbols", "footprints", "blocks", "3dmodels", "scripting", "template", "internat"]),
         );
+    }
+
+    #[test]
+    fn the_stock_plugins_lie_below_the_scripting_folder_of_the_program_on_windows_and_below_the_stock_data_elsewhere() {
+        let sources = Sources { env: &|_| None, executable_directory: Some(PathBuf::from("/opt/kelvin/bin")) };
+        let expected = if cfg!(windows) { "/opt/kelvin/bin/scripting/plugins" } else { "/opt/kelvin/share/kicad/plugins" };
+        assert_eq!(get_stock_plugins_path(&sources), Some(PathBuf::from(expected)));
     }
 
     #[test]

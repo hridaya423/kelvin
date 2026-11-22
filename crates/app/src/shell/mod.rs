@@ -852,7 +852,7 @@ impl State {
         if board_changed {
             self.rebuild_board();
             self.viewer3d.board_changed();
-            if self.ui.view == View::Board3d {
+            if self.ui.view == View::Board3d && self.ui.pcbnew.pcb_display_live_3d_refresh {
                 self.start_3d_build(false);
             }
         }

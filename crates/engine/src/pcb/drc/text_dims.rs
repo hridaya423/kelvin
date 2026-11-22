@@ -179,7 +179,10 @@ pub fn run(run: &mut DrcRun) -> bool {
         items.push(item);
         true
     });
-    for item in items {
+    for (index, &item) in items.iter().enumerate() {
+        if !run.report_progress_every(index, items.len(), 250) {
+            break;
+        }
         let Some(text) = text_of(run.board.board, item) else { continue };
         if !text.base.visible {
             continue;

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::eda_angle::EdaAngle;
 use crate::kiid::Kiid;
+use crate::geom::shape::ShapeRef;
 use crate::geom::vector2d::V2;
 use crate::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE};
 use crate::project::drawing_sheet::DrawingSheet;
@@ -139,6 +140,14 @@ impl<'a> DrcRun<'a> {
     pub fn item(&self, code: DrcCode, items: &[ItemId], position: V2, layer: PcbLayerId) -> Violation {
         let uuids = items.iter().map(|item| item.uuid(self.board.board)).collect();
         Violation::new(code, uuids, position, MarkerLayer::Board(layer))
+    }
+
+    pub fn two_shape_path(pos: V2, first: ShapeRef, second: ShapeRef, distance: i32) -> Option<(V2, V2)> {
+        if distance == 0 {
+            return Some((pos, pos));
+        }
+        let (mut a, mut b) = (V2::ZERO, V2::ZERO);
+        first.nearest_points(&second, &mut a, &mut b).then_some((a, b))
     }
 
     pub fn violating_rule(&self, constraint: &Constraint) -> Option<ViolatingRule> {

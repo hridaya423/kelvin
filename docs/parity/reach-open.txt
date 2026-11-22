@@ -63,7 +63,6 @@ footprint|hotkey|pcbnew.PositionRelative.positionRelative	pcbnew/tools/pcb_actio
 footprint|hotkey|pcbnew.TableEditor.editTable	common/tool/actions.cpp:571
 footprint|hotkey|pcbnew.ZoneFiller.zoneFillAll	pcbnew/tools/pcb_actions.cpp:2489
 footprint|hotkey|pcbnew.ZoneFiller.zoneUnfillAll	pcbnew/tools/pcb_actions.cpp:2509
-gerber|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 gerber|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 gerber|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 gerber|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
@@ -107,12 +106,14 @@ symbol|hotkey|eeschema.InteractiveDrawing.placeDesignBlock	eeschema/tools/sch_ac
 symbol|hotkey|eeschema.InteractiveDrawing.placeJunction	eeschema/tools/sch_actions.cpp:529
 symbol|hotkey|eeschema.InteractiveDrawing.placeNoConnect	eeschema/tools/sch_actions.cpp:518
 symbol|hotkey|eeschema.InteractiveDrawing.placePowerSymbol	eeschema/tools/sch_actions.cpp:480
+symbol|hotkey|eeschema.InteractiveDrawing.placeSchematicText	eeschema/tools/sch_actions.cpp:658
 symbol|hotkey|eeschema.InteractiveDrawing.placeSymbol	eeschema/tools/sch_actions.cpp:460
 symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_actions.cpp:1495
 symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.drawLines	eeschema/tools/sch_actions.cpp:1518
 symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_actions.cpp:1483
 symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.switchPosture	eeschema/tools/sch_actions.cpp:1537
 symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.undoLastSegment	eeschema/tools/sch_actions.cpp:1529
+symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.unfoldBus	eeschema/tools/sch_actions.cpp:1506
 symbol|hotkey|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_actions.cpp:863
 symbol|hotkey|eeschema.InteractiveEdit.editFootprint	eeschema/tools/sch_actions.cpp:855
 symbol|hotkey|eeschema.InteractiveEdit.editReference	eeschema/tools/sch_actions.cpp:839

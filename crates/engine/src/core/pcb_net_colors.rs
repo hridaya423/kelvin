@@ -12,7 +12,7 @@ use super::{CommandError, Engine};
 pub(super) const NET_COLORS: QueryDef = QueryDef {
     name: "board.net_colors",
     title: "Net colours",
-    description: "Lists the nets that have a colour when the net colour mode is on: the colour that the project assigns to the net, \
+    description: "Lists the nets that have a colour when the net colour mode is on (code 0 is the net of the items without a net: it takes the colour of the default net class): the colour that the project assigns to the net, \
                   else the pcb colour of its net class (red, green, blue and alpha from 0 to 1, and which of the two it is).",
     args: &[],
     run: net_colors,
@@ -26,7 +26,7 @@ fn net_colors(engine: &Engine, _args: &Args) -> Result<Json, CommandError> {
     let net_settings = NetSettings::load(project, &board.legacy);
     let assigned = project.map(|file| file.net_settings().net_colors).unwrap_or_default();
     let mut rows = Vec::new();
-    for code in 1..board.net_count() as i32 {
+    for code in 0..board.net_count() as i32 {
         let name = board.net_name(code);
         let by_net = assigned.get(name).map(|text| Color4d::from_string(text)).filter(|color| *color != Color4d::UNSPECIFIED);
         let (color, source) = match by_net {

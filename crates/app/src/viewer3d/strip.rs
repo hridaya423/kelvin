@@ -1,0 +1,47 @@
+use rune::{El, Icon};
+
+use crate::shell::icons;
+use crate::shell::keymap::Action;
+use crate::shell::view_strip::{self, Group};
+use crate::shell::{State, View};
+
+pub const GROUPS: [Group; 9] = [
+    &[Action::V3dReload, Action::V3dCopyToClipboard, Action::V3dToggleRaytracing],
+    &[Action::V3dZoomRedraw, Action::V3dZoomInCenter, Action::V3dZoomOutCenter, Action::ZoomFit],
+    &[Action::V3dRotateXcw, Action::V3dRotateXccw],
+    &[Action::V3dRotateYcw, Action::V3dRotateYccw],
+    &[Action::V3dRotateZcw, Action::V3dRotateZccw],
+    &[Action::V3dFlip],
+    &[Action::V3dMoveLeft, Action::V3dMoveRight, Action::V3dMoveUp, Action::V3dMoveDown],
+    &[Action::V3dToggleOrtho],
+    &[Action::V3dShowLayersManager],
+];
+
+fn glyph(action: Action) -> &'static Icon {
+    match action {
+        Action::V3dReload => &icons::REFRESH,
+        Action::V3dCopyToClipboard => &icons::COPY,
+        Action::V3dToggleRaytracing => &icons::RAYS,
+        Action::V3dZoomRedraw => &icons::REDRAW,
+        Action::V3dZoomInCenter => &icons::PLUS,
+        Action::V3dZoomOutCenter => &icons::MIXED,
+        Action::ZoomFit => &icons::ZOOM_FIT,
+        Action::V3dRotateXcw => &icons::ROTATE_X_CW,
+        Action::V3dRotateXccw => &icons::ROTATE_X_CCW,
+        Action::V3dRotateYcw => &icons::ROTATE_Y_CW,
+        Action::V3dRotateYccw => &icons::ROTATE_Y_CCW,
+        Action::V3dRotateZcw => &icons::ROTATE_Z_CW,
+        Action::V3dRotateZccw => &icons::ROTATE_Z_CCW,
+        Action::V3dFlip => &icons::FLIP,
+        Action::V3dMoveLeft => &icons::MOVE_LEFT,
+        Action::V3dMoveRight => &icons::MOVE_RIGHT,
+        Action::V3dMoveUp => &icons::MOVE_UP,
+        Action::V3dMoveDown => &icons::MOVE_DOWN,
+        Action::V3dToggleOrtho => &icons::PACKAGE,
+        _ => &icons::LAYERS,
+    }
+}
+
+pub fn row_of(s: &State) -> Option<El> {
+    (s.ui.view == View::Board3d && s.engine.as_ref().is_some_and(|engine| engine.design().board.is_some())).then(|| view_strip::row_of(s, "viewer3d-tools", &GROUPS, glyph))
+}

@@ -2834,3 +2834,37 @@ fn grid_origin_opens_with_the_current_origin_and_ok_sets_the_grid_origin_with_on
     s.run(Action::GridOrigin);
     assert_eq!(args(&s)["point"], json!([0, 0]), "the dialog shows the origin again after the undo");
 }
+
+#[test]
+fn the_fields_button_of_the_board_footprint_dialog_edits_the_fields_of_the_footprint_in_one_undo_step_and_brings_the_dialog_back() {
+    use rune::Tx;
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    fill(&mut s, "x", "100");
+    let id = s.palette.form.as_ref().unwrap().ids[0].clone();
+    let fields = |s: &State| {
+        let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+        board.footprints.iter().find(|footprint| footprint.uuid.to_string() == id).unwrap().fields.iter().map(|field| (field.name(), field.text.base.text.clone(), field.text.base.visible)).collect::<Vec<_>>()
+    };
+    let before = fields(&s);
+    let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == "Fields").expect("the dialog has a Fields button");
+    (button.press)(&mut s);
+    assert!(s.palette.form.is_none() && s.fp_fields.as_ref().is_some_and(|table| table.board.is_some() && table.rows.len() == before.len()), "the Fields page takes the place of the dialog");
+    let mut tx = Tx::default();
+    s.fp_fields_begin(1, 1, Some("47k"), &mut tx);
+    s.fp_fields_commit(0, 0, &mut tx);
+    s.fp_fields_add(&mut tx);
+    s.fp_fields_commit(0, 1, &mut tx);
+    s.fp_fields_begin(before.len(), 1, Some("Acme"), &mut tx);
+    s.fp_fields_commit(0, 0, &mut tx);
+    assert_eq!(s.fp_fields.as_ref().unwrap().rows[before.len()].cells[2], "false", "a field that the board dialog adds is hidden, as KiCad makes it");
+    s.fp_fields_ok();
+    assert!(s.fp_fields.is_none(), "OK closes the page");
+    let after = fields(&s);
+    assert_eq!((after[1].1.as_str(), after.len(), after[before.len()].1.as_str()), ("47k", before.len() + 1, "Acme"));
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
+    assert_eq!(args(&s)["x"], json!(100_000_000), "the dialog comes back with the typed value");
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(fields(&s), before, "one undo restores the fields");
+}

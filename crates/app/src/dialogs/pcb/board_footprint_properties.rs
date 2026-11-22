@@ -33,7 +33,11 @@ static CONTROLS: [Control; 16] = [
     Control::new(ArgDef::new("zone_connection", ArgKind::Text, "").values(&["inherited", "full", "thermal", "none"]), "Pad connection to zones", "Pad Connections").choices(&["Use zone setting", "Solid", "Thermal relief", "None"]),
 ];
 
-static BUTTONS: [Button; 2] = [Button { label: "Edit Library Footprint", press: edit_library_footprint }, Button { label: "3D Models", press: edit_3d_models }];
+static BUTTONS: [Button; 3] = [
+    Button { label: "Fields", press: edit_fields },
+    Button { label: "Edit Library Footprint", press: edit_library_footprint },
+    Button { label: "3D Models", press: edit_3d_models },
+];
 
 pub static BOARD_FOOTPRINT_PROPERTIES: Dialog = Dialog {
     report: "",
@@ -64,6 +68,11 @@ fn edit_library_footprint(s: &mut State) {
     s.palette.form = None;
     s.ui.palette_open = false;
     s.run(Action::EditLibFpInFpEditor);
+}
+
+fn edit_fields(s: &mut State) {
+    let ids = s.palette.form.as_ref().map(|form| form.ids.clone()).unwrap_or_default();
+    s.open_board_fp_fields(&ids);
 }
 
 fn edit_3d_models(s: &mut State) {

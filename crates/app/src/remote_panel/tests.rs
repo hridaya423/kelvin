@@ -254,3 +254,16 @@ fn the_web_view_theme_follows_the_luminance_of_the_raised_colour_of_the_app() {
     colors.raised = rune::oklch(0.96, 0.01, 258.0);
     assert!(!super::is_dark(&colors), "a light raised colour gives the light theme");
 }
+
+#[test]
+fn eeschema_remotesymbols_showpanel_shows_the_panel_in_the_schematic_editor_and_the_next_run_hides_it() {
+    use crate::shell::keymap::{Action, Scope};
+    let mut s = State::blank();
+    let binding = s.keymap.binding(Action::ToggleRemoteSymbols);
+    assert_eq!((binding.id, binding.scope), ("eeschema.RemoteSymbols.showPanel", Scope::Schematic));
+    s.set_view(View::Schematic);
+    s.run(Action::ToggleRemoteSymbols);
+    assert!(s.remote_panel.is_some());
+    s.run(Action::ToggleRemoteSymbols);
+    assert!(s.remote_panel.is_none());
+}

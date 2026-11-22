@@ -219,3 +219,20 @@ fn eeschema_editorcontrol_generatebomexternal_has_no_entry_because_kicad_binds_i
     let s = State::blank();
     assert!(s.keymap.binds.iter().all(|bind| bind.id != "eeschema.EditorControl.generateBOMExternal"));
 }
+
+#[test]
+fn pcbnew_editorcontrol_exportspecctradsn_opens_its_file_dialog_and_writes_the_dsn_file() {
+    let Some((directory, mut s)) = board_copy("act-dsn") else { return };
+    assert_eq!(row_of(&s, Action::ExportSpecctraDsn), ("pcbnew.EditorControl.exportSpecctraDSN", Scope::Board));
+    let hits: Vec<_> = super::palette::menubar::groups(&s, "Specctra").into_iter().flat_map(|group| group.hits).collect();
+    assert!(hits.iter().any(|hit| matches!(hit.target, super::palette::Target::Command(Action::ExportSpecctraDsn))), "the File > Export menu runs the action: {hits:?}");
+    s.run(Action::ExportSpecctraDsn);
+    let export = s.palette.form.as_ref().and_then(|form| form.export.as_ref()).expect("the export dialog opens");
+    assert!(export.path.text.ends_with(".dsn"), "{}", export.path.text);
+    let file = directory.join("routed.dsn");
+    point_at(&mut s, &file);
+    write(&mut s, &file);
+    let text = std::fs::read_to_string(&file).expect("the DSN file is written");
+    assert!(text.starts_with("(pcb ") && text.contains("(place "), "{}", &text[..text.len().min(200)]);
+    let _ = std::fs::remove_dir_all(&directory);
+}

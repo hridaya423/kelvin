@@ -271,3 +271,13 @@ fn an_install_adds_the_library_to_the_global_table_and_an_uninstall_removes_the_
     assert!(rows().is_empty(), "the folder is gone, so the row goes");
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn kicad_control_plugincontentmanager_is_a_manager_action_on_control_m_and_the_dialog_opens_from_a_setup() {
+    use crate::shell::keymap::{Action, Scope};
+    let (s, _root) = opened("action-row");
+    let binding = s.keymap.binding(Action::PluginContentManager);
+    assert_eq!((binding.id, binding.scope), ("kicad.Control.pluginContentManager", Scope::Manager));
+    assert_eq!(s.keymap.caps(Action::PluginContentManager).last().map(String::as_str), Some("M"));
+    assert!(s.pcm.is_some(), "the dialog that the action opens is on screen");
+}

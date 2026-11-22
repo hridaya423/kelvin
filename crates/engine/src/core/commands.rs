@@ -384,6 +384,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_footprint_properties::SET_FOOTPRINT_PROPERTIES,
     super::pcb_collect_models::COLLECT_3D_MODELS,
     super::pcb_migrate_3d::MIGRATE_3D_MODELS,
+    super::pcb_migrate_3d::AUTO_MIGRATE_3D_MODELS,
     super::sch_back_annotate::UPDATE_FROM_BOARD,
     super::pcb_footprint_models::SET_FOOTPRINT_MODELS,
     pcb_barcode::ADD_BARCODE,

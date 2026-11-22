@@ -125,6 +125,10 @@ impl State {
         {
             args["layer"] = json!(if footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() });
         }
+        let cells = self.ui.view == View::Board && !self.selected.is_empty() && self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(_, board)| self.selected.iter().all(|id| tools::cell_of(board, *id).is_some()));
+        if cells {
+            args["ids"] = json!(self.selected.iter().map(ToString::to_string).collect::<Vec<_>>());
+        }
         let pointer = tools::pointer_snapped(self);
         if let Some(at) = pointer {
             let nm_per_iu = if self.ui.view == View::Schematic { 100 } else { 1 };
@@ -135,7 +139,7 @@ impl State {
         let added: std::collections::HashSet<_> = std::mem::take(&mut self.last_added).into_iter().collect();
         if !added.is_empty() {
             self.set_selection(added);
-            if let Some(at) = pointer {
+            if let Some(at) = pointer.filter(|_| !cells) {
                 tools::carry_pasted(self, call, at);
             }
         }

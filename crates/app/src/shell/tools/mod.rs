@@ -803,6 +803,10 @@ pub fn import_scene(s: &mut State, state: &str) {
     draw_import::scene(s, state);
 }
 
+pub fn cell_of(board: &kelvin_engine::pcb::board::Board, id: kelvin_engine::kiid::Kiid) -> Option<(usize, usize)> {
+    board::cell_of(board, id)
+}
+
 pub fn table_cells_scene(s: &mut State) {
     select::table_cells_scene(s);
 }

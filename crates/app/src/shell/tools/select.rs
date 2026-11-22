@@ -681,4 +681,34 @@ mod tests {
         };
         assert_eq!(merged, 2, "Merge Cells joins the two selected cells");
     }
+
+    #[test]
+    fn copy_and_paste_on_selected_cells_fill_the_block_that_the_paste_selection_starts() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+        let table = |s: &State| match s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.drawings.iter().rev().find_map(|d| if let kelvin_engine::pcb::item::Drawing::Table(t) = d { Some(t.clone()) } else { None }) {
+            Some(found) => found,
+            None => panic!("the table is drawn"),
+        };
+        let found = table(&s);
+        let texts: Vec<String> = (0..found.cells.len()).map(|k| format!("c{k}")).collect();
+        s.engine_call(kelvin_engine::core::Call { command: "board.edit_table".into(), args: serde_json::json!({ "id": found.uuid.to_string(), "cells": texts }) });
+        let found = table(&s);
+        let columns = found.col_count as usize;
+        let ids: Vec<Kiid> = found.cells.iter().map(|cell| cell.textbox.uuid).collect();
+        s.set_selection(ids[..2].iter().copied().collect());
+        let text = s.selection_text().expect("the cells copy as a table");
+        s.set_selection(std::iter::once(ids[columns + 1]).collect());
+        s.paste_text(&text);
+        let after = table(&s);
+        assert_eq!((after.cells[columns + 1].textbox.text.text.as_str(), after.cells[columns + 2].textbox.text.text.as_str()), ("c0", "c1"), "the cells go into the block of the selected cell");
+        assert!(s.tools.active.is_none(), "a paste into cells does not follow the pointer");
+    }
 }

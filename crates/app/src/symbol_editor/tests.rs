@@ -296,6 +296,57 @@ fn the_text_box_tool_opens_its_form_between_two_corners_and_the_anchor_tool_move
     assert_eq!((values["start"].clone(), values["end"].clone()), (serde_json::json!([1_524_000, -1_270_000]), serde_json::json!([3_556_000, 1_270_000])));
 }
 
+#[test]
+fn the_lines_and_the_polygon_tool_add_one_shape_each_and_one_undo_takes_each_back() {
+    use super::super::tools::{self, SymbolDrawKind};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().len();
+    let before = count(&s);
+    let mut tx = rune::Tx::default();
+    for (at, kind) in [SymbolDrawKind::Polyline, SymbolDrawKind::Polygon].into_iter().enumerate() {
+        tools::symbol_draw_scene(&mut s, kind, &[(0, 0), (12700, 0), (12700, 12700)], (12700, 12700));
+        tools::finish_symbol_draw(&mut s, &mut tx);
+        assert_eq!(count(&s), before + at + 1);
+    }
+    s.history_apply(false).unwrap();
+    assert_eq!(count(&s), before + 1);
+    s.history_apply(false).unwrap();
+    assert_eq!(count(&s), before);
+}
+
+#[test]
+fn the_symbol_editor_action_toggles_the_view_and_edit_library_symbol_opens_the_selected_symbol() {
+    use crate::shell::keymap::Action;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = editor() else { return };
+    s.run(Action::SymbolEditor);
+    assert_eq!(s.ui.view, View::Board, "the action returns to the view that it came from");
+    s.set_view(View::Schematic);
+    let (id, lib_id) = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .schematic
+        .as_ref()
+        .unwrap()
+        .screens
+        .iter()
+        .flat_map(|loaded| &loaded.screen.items)
+        .find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.lib_id.format().starts_with("pic_programmer:") => Some((symbol.uuid, symbol.lib_id.format())),
+            _ => None,
+        })
+        .expect("the schematic has a symbol of the project library");
+    s.selected = [id].into_iter().collect();
+    s.run(Action::EditLibSymbol);
+    assert_eq!(s.ui.view, View::Symbol);
+    assert_eq!(s.symbol_editor.open.as_deref(), Some(lib_id.as_str()));
+    s.run(Action::SymbolEditor);
+    assert_eq!(s.ui.view, View::Schematic);
+}
+
 fn pin_names(s: &State) -> Vec<(String, String)> {
     let answer = s.engine.as_ref().unwrap().query("lib_symbol.pin_table", &serde_json::json!({ "library": "Amplifier_Operational", "symbol": "LM2904" })).unwrap();
     let mut pins: Vec<(String, String)> = answer["pins"].as_array().unwrap().iter().map(|pin| (pin["number"].as_str().unwrap().to_owned(), pin["name"].as_str().unwrap().to_owned())).collect();

@@ -211,6 +211,14 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, 
 }
 
 impl State {
+    pub(super) fn print(&mut self) {
+        self.plot();
+        if let Some(form) = self.palette.form.as_mut() {
+            form.choose("format", "pdf");
+        }
+        super::palette::form::check(self);
+    }
+
     pub(super) fn plot(&mut self) {
         if self.ui.view == View::Board {
             self.plot_board();

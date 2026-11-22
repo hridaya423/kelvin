@@ -1218,6 +1218,7 @@ impl State {
             Action::ExportStep => self.export_3d_model(),
             Action::CollectModels => self.collect_3d_models(),
             Action::Plot => self.plot(),
+            Action::Print => self.print(),
             Action::GenerateBom => self.generate_bom(),
             Action::ExportNetlist => self.export_netlist(),
             Action::GenerateBomLegacy => self.open_bom_dialog(),

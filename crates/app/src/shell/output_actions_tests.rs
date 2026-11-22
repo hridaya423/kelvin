@@ -236,3 +236,20 @@ fn pcbnew_editorcontrol_exportspecctradsn_opens_its_file_dialog_and_writes_the_d
     assert!(text.starts_with("(pcb ") && text.contains("(place "), "{}", &text[..text.len().min(200)]);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn common_control_print_opens_the_plot_dialog_on_the_pdf_format_in_the_board_and_the_schematic_editor() {
+    let Some((directory, mut s)) = board_copy("act-print") else { return };
+    assert_eq!(row_of(&s, Action::Print), ("common.Control.print", Scope::Everywhere));
+    s.set_view(super::View::Board);
+    s.run(Action::Print);
+    let form = s.palette.form.as_ref().expect("the board dialog opens");
+    assert_eq!(form.values().get("format").and_then(|value| value.as_str()), Some("pdf"));
+    assert!(form.values().get("layers").is_some());
+    s.palette.form = None;
+    s.set_view(super::View::Schematic);
+    s.run(Action::Print);
+    let form = s.palette.form.as_ref().expect("the schematic dialog opens");
+    assert!(form.export.is_some());
+    let _ = std::fs::remove_dir_all(&directory);
+}

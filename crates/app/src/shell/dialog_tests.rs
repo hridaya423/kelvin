@@ -2220,6 +2220,20 @@ fn ctrl_enter_in_a_table_cell_types_the_line_break_that_the_table_keeps_as_a_new
 }
 
 #[test]
+fn edit_table_with_cells_selected_opens_the_properties_of_their_table() {
+    let Some(mut s) = board() else { return };
+    super::tools::table_cells_scene(&mut s);
+    assert_eq!(s.selected.len(), 4);
+    assert!(super::kicad_action::disabled(&s, "pcbnew.TableEditor.editTable").is_none());
+    s.run(Action::Command("pcbnew.TableEditor.editTable"));
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Table Properties"));
+    let table = s.engine.as_ref().unwrap().design().pcb().drawings.iter().rev().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.uuid.to_string()) } else { None }).unwrap();
+    assert_eq!(form.ids, vec![table], "the dialog edits the table of the cells");
+    assert!(form.table.is_some(), "the cell grid is loaded");
+}
+
+#[test]
 fn the_syntax_help_button_of_the_table_properties_opens_the_pcb_text_help_and_keeps_the_dialog() {
     let Some(mut s) = board() else { return };
     let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();

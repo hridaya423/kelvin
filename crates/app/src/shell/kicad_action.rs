@@ -65,7 +65,12 @@ fn family(s: &State) -> &'static str {
 fn form_command(s: &State, id: &str) -> Option<&'static str> {
     let footprint_view = s.ui.view == View::Footprint;
     let mut found = COMMANDS.iter().filter(|def| def.kicad_actions.contains(&id));
-    let preferred = found.clone().find(|def| def.name.starts_with("footprint") == footprint_view);
+    let of_view = |name: &str| match s.ui.view {
+        View::Footprint => name.starts_with("footprint"),
+        View::Board => name.starts_with("board"),
+        _ => !name.starts_with("board") && !name.starts_with("footprint"),
+    };
+    let preferred = found.clone().find(|def| of_view(def.name)).or_else(|| found.clone().find(|def| def.name.starts_with("footprint") == footprint_view));
     preferred.or_else(|| found.next()).map(|def| def.name)
 }
 

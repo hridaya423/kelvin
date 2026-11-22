@@ -29,20 +29,34 @@ fn format_of(path: &std::path::Path) -> Format {
 }
 
 impl State {
-    fn capture_3d(&mut self, wanted: Option<[u32; 2]>) -> Result<(Vec<u8>, [u32; 2]), &'static str> {
-        let viewer = &self.viewer3d;
+    fn capture_3d(&mut self, wanted: Option<[u32; 2]>) -> Result<Option<(Vec<u8>, [u32; 2])>, &'static str> {
+        let waker = self.waker.clone();
+        let viewer = &mut self.viewer3d;
         let Some(built) = &viewer.built else { return Err("There is no 3D view to capture.") };
         let view = [viewer.camera.window_size[0].max(1) as u32, viewer.camera.window_size[1].max(1) as u32];
         let size = wanted.unwrap_or(view);
         if viewer.cfg.render_engine != 0 {
-            return viewer.tracing.finished().map(|(rgba, size)| (rgba.to_vec(), size)).ok_or("The ray traced picture is not finished yet.");
+            if size == view {
+                return viewer.tracing.finished().map(|(rgba, size)| Some((rgba.to_vec(), size))).ok_or("The ray traced picture is not finished yet.");
+            }
+            if kelvin_render::model3d::raytrace_buffer::real_buffer((size[0] / 4, size[1] / 4)).is_none() {
+                return Err("The ray traced picture needs at least 148 by 148 pixels.");
+            }
+            let mut camera = viewer.camera.clone();
+            camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
+            viewer.export_tracing.advance(&built.raytrace, &camera, size, viewer.generation, waker);
+            let picture = viewer.export_tracing.finished().map(|(rgba, size)| (rgba.to_vec(), size));
+            if picture.is_some() {
+                viewer.export_tracing.invalidate();
+            }
+            return Ok(picture);
         }
         let highlighted = viewer.highlighted_footprints(built, &self.selected);
         let mut camera = viewer.camera.clone();
         camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
         let mut headless = Headless3d::from_lists(built.lists.clone(), (size[0], size[1]));
         headless.draw_frame_highlighted(&built.adapter, &camera, &highlighted);
-        Ok((headless.rgba(), size))
+        Ok(Some((headless.rgba(), size)))
     }
 
     pub fn request_3d_export(&mut self, request: Request) {
@@ -64,7 +78,11 @@ impl State {
             Request::Clipboard => None,
         };
         let (rgba, size) = match self.capture_3d(wanted) {
-            Ok(picture) => picture,
+            Ok(Some(picture)) => picture,
+            Ok(None) => {
+                self.viewer3d.export = Some(request);
+                return false;
+            }
             Err(message) => {
                 self.toast("3D image", message, false);
                 return true;
@@ -148,6 +166,38 @@ mod tests {
         s.save_3d_image(directory.join("missing/view.png"), &rgba, [4, 4]);
         assert!(toast_detail(&s, "3D image not saved").starts_with("Can't save file:"));
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn the_ray_traced_view_exports_a_picture_at_the_chosen_size_and_not_at_the_size_of_the_view() {
+        use crate::shell::{View, open};
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board3d);
+        s.start_3d_build(true);
+        let started = std::time::Instant::now();
+        while s.viewer3d.built.is_none() {
+            assert!(started.elapsed().as_secs() < 240, "the 3D view was not built in time");
+            s.take_3d_build(f64::MAX);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        s.viewer3d.set_cfg(|cfg| cfg.render_engine = 1);
+        s.viewer3d.camera.set_cur_window_size([640, 480]);
+        let picture = loop {
+            assert!(started.elapsed().as_secs() < 300, "the ray traced picture was not finished in time");
+            if let Some(picture) = s.capture_3d(Some([320, 240])).unwrap() {
+                break picture;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert_eq!(s.capture_3d(Some([100, 100])).err(), Some("The ray traced picture needs at least 148 by 148 pixels."), "a picture that is too small for the ray tracer is refused, not waited for");
+        assert_eq!(picture.1, [320, 240], "the picture has the chosen size, the view is 640 by 480");
+        assert_eq!(picture.0.len(), 320 * 240 * 4);
+        assert!(picture.0.chunks(4).any(|pixel| pixel[..3] != picture.0[..3]), "the picture shows the board, not one colour");
     }
 
     #[test]

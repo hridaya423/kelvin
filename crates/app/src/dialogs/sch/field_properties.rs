@@ -29,7 +29,7 @@ static CONTROLS: [Control; 16] = [
     Control::new(ArgDef::new("private", ArgKind::Bool, "").default("false"), "Private", "Appearance"),
     Control::new(ArgDef::new("font", ArgKind::Text, ""), "Font", "Text").help("Type to narrow the list.").picker(Picker::Font(DEFAULT_FONT)),
     Control::new(ArgDef::new("size", ArgKind::Integer, LENGTH), "Text size", "Text"),
-    Control::new(ArgDef::new("color", ArgKind::Text, ""), "Color", "Text").help("#rrggbb or #rrggbbaa. Empty: the default color."),
+    Control::new(ArgDef::new("color", ArgKind::Text, ""), "Color", "Text").help("#rrggbb or #rrggbbaa, or the word default for the default color."),
     Control::new(ArgDef::new("bold", ArgKind::Bool, "").default("false"), "Bold", "Text"),
     Control::new(ArgDef::new("italic", ArgKind::Bool, "").default("false"), "Italic", "Text"),
     Control::new(ArgDef::new("orientation", ArgKind::Text, "").values(&["horizontal", "vertical"]).default("\"horizontal\""), "Orientation", "Placement")
@@ -65,7 +65,7 @@ pub static FIELD_PROPERTIES: Dialog = Dialog {
 
 fn color_text(color: Color) -> String {
     if color == Color::UNSPECIFIED {
-        return String::new();
+        return "default".to_owned();
     }
     let byte = |value: f64| (value * 255.0).round() as u8;
     let opaque = format!("#{:02x}{:02x}{:02x}", byte(color.r), byte(color.g), byte(color.b));

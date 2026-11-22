@@ -40,7 +40,6 @@ pub struct SheetEntry {
 
 pub struct SubItem {
     pub id: Kiid,
-    pub item: usize,
     pub kind: &'static str,
     pub label: String,
     pub handles: Vec<Handle>,
@@ -309,7 +308,7 @@ fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
                 }
                 _ => return None,
             };
-            Some(SubItem { id, item: part.item, kind, label, handles: part.handles, cell })
+            Some(SubItem { id, kind, label, handles: part.handles, cell })
         })
         .collect()
 }

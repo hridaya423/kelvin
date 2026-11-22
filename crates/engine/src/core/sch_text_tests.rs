@@ -349,6 +349,34 @@ fn a_field_takes_the_text_attributes_of_the_field_dialog() {
     }
 }
 
+fn bus(from: (f64, f64), to: (f64, f64), id: &str) -> String {
+    format!("(bus (pts (xy {} {}) (xy {} {})) (stroke (width 0) (type default)) (uuid \"{id}\"))", from.0, from.1, to.0, to.1)
+}
+
+#[test]
+fn a_bus_with_labels_of_different_texts_is_listed_for_migration_with_kicads_proposals_and_accepting_a_name_sets_every_label() {
+    let items = [bus((25.4, 25.4), (76.2, 25.4), C), label("label", "DATA[0..7]", (30.48, 25.4), 0, A), label("label", "ADR[0..7]", (60.96, 25.4), 0, B)];
+    let mut engine = engine("bus-migration", "", &items);
+    let listed = engine.query("schematic.bus_migrations", &json!({})).unwrap();
+    let migrations = listed["migrations"].as_array().unwrap();
+    assert_eq!(migrations.len(), 1);
+    let entry = &migrations[0];
+    let texts: Vec<&str> = entry["labels"].as_array().unwrap().iter().map(|label| label["text"].as_str().unwrap()).collect();
+    assert_eq!(texts.len(), 2);
+    assert!(texts.contains(&"DATA[0..7]") && texts.contains(&"ADR[0..7]"));
+    let proposals: Vec<&str> = entry["proposals"].as_array().unwrap().iter().map(|text| text.as_str().unwrap()).collect();
+    let expected: Vec<String> = texts.iter().map(|text| format!("{}[0..0]", text.split('[').next().unwrap())).collect();
+    assert_eq!(proposals, expected, "KiCad 10.0.8 reads the vector range from fields that stay 0, so every proposal ends in [0..0]");
+    let ids: Vec<String> = entry["labels"].as_array().unwrap().iter().map(|label| label["id"].as_str().unwrap().to_owned()).collect();
+    run(&mut engine, "bus_migration.apply", json!({ "ids": ids, "text": "DATA[0..7]" }));
+    assert!(labels(&engine).iter().all(|(_, text)| text == "DATA[0..7]"));
+    let listed = engine.query("schematic.bus_migrations", &json!({})).unwrap();
+    assert!(listed["migrations"].as_array().unwrap().is_empty(), "labels of one text need no migration");
+    let wire_label = [label("label", "NET", (30.48, 25.4), 0, A), label("label", "OTHER", (60.96, 25.4), 0, B)];
+    let engine = self::engine("bus-migration-nets", "", &[bus((25.4, 25.4), (76.2, 25.4), C), wire_label[0].clone(), wire_label[1].clone()]);
+    assert!(engine.query("schematic.bus_migrations", &json!({})).unwrap()["migrations"].as_array().unwrap().is_empty(), "labels that are not vector bus labels do not count");
+}
+
 fn sync_texts(engine: &Engine) -> (Vec<String>, Vec<String>, Vec<String>) {
     let result = engine.query("sheet.pin_sync", &json!({ "id": A })).unwrap();
     let texts = |key: &str| result[key].as_array().unwrap().iter().map(|entry| entry["text"].as_str().unwrap().to_string()).collect();

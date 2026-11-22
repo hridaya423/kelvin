@@ -2617,6 +2617,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(s);
         }
     }),
+    ("import-netlist-browse", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::pcb::IMPORT_NETLIST);
+        if let Some(form) = s.palette.form.as_mut() {
+            palette::form_import::show_browse(form);
+        }
+    }),
     ("find-schematic", |s| {
         s.set_view(View::Schematic);
         s.run(Action::Find);
@@ -3063,6 +3070,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.symbol_editor.actions_open = true;
     }),
     ("draw-menu", palette::scenes::draw_menu),
+    ("tune-menu", palette::scenes::tune_menu),
+    ("via-menu", palette::scenes::via_menu),
     ("draw-zone-cutout", |s| tools::draw_scene(s, "zone-cutout", "started")),
     ("draw-zone-cutout-commit", |s| tools::draw_scene(s, "zone-cutout", "commit")),
     ("draw-zone-similar", |s| tools::draw_scene(s, "zone-similar", "started")),

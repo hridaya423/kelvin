@@ -2700,6 +2700,19 @@ fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing(
 }
 
 #[test]
+fn the_board_find_bar_starts_with_the_value_of_a_single_selected_footprint() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    let value = s.selected_footprint().expect("U1 is selected").value().to_owned();
+    s.run(Action::Find);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, value, "Find preloads the value of the footprint");
+    select_footprints(&mut s, &["U1", "R1"]);
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("kept");
+    s.run(Action::Find);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "kept", "two selected items preload nothing");
+}
+
+#[test]
 fn get_and_move_footprint_selects_the_footprint_by_its_reference_in_any_case_and_carries_it() {
     let Some(mut s) = board() else { return };
     s.ui.pointer = Some([700.0, 400.0]);
@@ -2758,6 +2771,9 @@ fn import_netlist_dialog_reports_a_dry_run_changes_nothing_and_update_pcb_follow
     assert!(s.palette.form.is_some(), "the dialog stays open to show the report");
     let value = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == "R1").map(|footprint| footprint.value().to_owned());
     assert_eq!(value(&s).as_deref(), Some("4k7"), "Update PCB follows the netlist");
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(form.import.as_ref().is_some_and(|draft| draft.field == "netlist" && draft.lists(&netlist)), "the netlist field has the file browser");
+    assert_eq!(form.values().get("recent").and_then(Value::as_str), Some(netlist.to_string_lossy().as_ref()), "Update PCB remembers the file");
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -3043,6 +3059,24 @@ fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint
     assert_eq!((s.ui.view, s.footprint_editor.open.as_deref()), (View::Footprint, Some(name.as_str())), "the button runs the action of the footprint editor, which shows the footprint of the board");
     let again = s.engine.as_ref().unwrap().design().pcb().footprints.iter().any(|footprint| footprint.uuid.to_string() == id);
     assert!(again, "the footprint stays on the board until the editor saves it back");
+}
+
+#[test]
+fn the_update_and_change_buttons_of_the_footprint_dialog_open_those_dialogs_on_its_footprint() {
+    let Some(mut s) = board() else { return };
+    for (label, title) in [("Update Footprint from Library...", "Update Footprints from Library"), ("Change Footprint...", "Change Footprints")] {
+        select_footprints(&mut s, &["U1"]);
+        let id = s.selected_footprint().expect("U1 is selected").uuid.to_string();
+        crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+        s.set_selection(Default::default());
+        let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == label).expect("the button exists");
+        (button.press)(&mut s);
+        let form = s.palette.form.as_ref().expect("the exchange dialog opens");
+        assert_eq!(form.dialog.map(|dialog| dialog.title), Some(title));
+        assert_eq!(args(&s)["match"].as_str(), Some("selected"));
+        assert_eq!(args(&s)["selection"].as_array().map(|ids| ids.iter().filter_map(|i| i.as_str()).collect::<Vec<_>>()), Some(vec![id.as_str()]));
+        s.palette.form = None;
+    }
 }
 
 #[test]

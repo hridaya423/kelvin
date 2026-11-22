@@ -881,6 +881,14 @@ pub fn via_tool(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Draw(d)) if d.kind() == draw::Kind::Via)
 }
 
+pub fn route_looping(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Route(r)) if r.looping())
+}
+
+pub fn routing_diff_pair(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Route(r)) if r.diff_pair())
+}
+
 pub fn routing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Route(_)))
 }

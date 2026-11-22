@@ -501,6 +501,15 @@ impl Pcb {
         self.draw_markers(scene);
     }
 
+    pub fn field_prims(&self, footprint: usize, field: usize) -> usize {
+        self.builder.handle_count(ItemId::FpField(footprint, field))
+    }
+
+    pub fn select_footprints(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>) {
+        self.with(scene, |b, inputs| b.set_selected_footprints(board, inputs, selected.clone()));
+        scene.build_hit_index();
+    }
+
     pub fn display(&mut self, scene: &mut Scene, board: &Board, display: DisplayOptions) {
         let view = ViewOptions { display, ..self.builder.view().clone() };
         let dim = scene.dim_normal;

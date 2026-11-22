@@ -343,6 +343,12 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
+    pub(super) fn replace_slot(&mut self, doc: DocId, slot: Slot, item: Item) {
+        self.watch_board(doc);
+        let old = self.design.swap(doc, slot, item);
+        self.pickers.push(Picker::Changed { doc, slot, item: old });
+    }
+
     pub fn modify(&mut self, doc: DocId, id: Kiid, change: impl FnOnce(&mut Item)) -> Result<(), CommandError> {
         self.modify_with(doc, id, self.records_changes_only, change)
     }

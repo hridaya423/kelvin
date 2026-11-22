@@ -73,3 +73,32 @@ fn cross_references_go_to_the_footprint_id_and_back_and_an_escaped_one_stays() {
     assert_eq!(stored, format!("a ${{{id}:VALUE}} \\${{R1:VALUE}} ${{ZZ:VALUE}}"));
     assert_eq!(convert_kiids_to_cross_references(board, &stored), "a ${R1:VALUE} \\${R1:VALUE} ${ZZ:VALUE}");
 }
+
+#[test]
+fn a_cell_that_another_cell_covers_is_saved_empty_whatever_text_it_held_or_is_given() {
+    let cell = |text: &str, start: i32, span: (i32, i32), uuid: u32| {
+        format!(
+            "(table_cell \"{text}\" (start {start} 0) (end {} 4) (margins 1 1 1 1) (span {} {}) (layer \"Dwgs.User\") (uuid \"00000000-0000-4000-8000-{uuid:012}\") (effects (font (size 1.27 1.27)) (justify left)))",
+            start + 16,
+            span.0,
+            span.1
+        )
+    };
+    let table = format!(
+        "(table (column_count 2) (uuid \"00000000-0000-4000-8000-0000000000aa\") (layer \"Dwgs.User\") (border (external yes) (header yes) (stroke (width 0.15) (type dash))) \
+         (separators (rows no) (cols yes) (stroke (width 0.24) (type dash))) (column_widths 16 16) (row_heights 4) (cells {} {}))",
+        cell("kept", 0, (2, 1), 1),
+        cell("stale", 16, (0, 1), 2)
+    );
+    let mut engine = board("edit-table-covered", &table);
+    let loaded = tables(&engine).pop().unwrap();
+    assert_eq!((loaded.cells[1].col_span, texts(&loaded)[1].as_str()), (0, "stale"), "the file holds text in the covered cell");
+    engine
+        .apply_batch(&[call("board.edit_table", json!({ "id": loaded.uuid.to_string(), "cells": ["new first", "new second"] }))])
+        .unwrap();
+    let saved = engine.design().render(crate::core::design::DocId::Board);
+    assert!(saved.contains("(table_cell \"new first\""), "{saved}");
+    assert!(saved.contains("(table_cell \"\""), "the covered cell is written with the empty text: {saved}");
+    assert!(!saved.contains("stale") && !saved.contains("new second"), "{saved}");
+    assert_eq!(texts(&tables(&engine).pop().unwrap()), ["new first", ""]);
+}

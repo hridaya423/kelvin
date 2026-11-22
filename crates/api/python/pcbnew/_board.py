@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import tempfile
 import uuid
@@ -10,6 +11,7 @@ from kipy.proto.common.types import KiCadObjectType as KOT
 
 from . import _constants as C
 from . import _items as items
+from . import _layer_ids as layer_ids
 from . import _session as _session_module
 from ._design import BOARD_DESIGN_SETTINGS
 from ._geometry import BOX2I, VECTOR2I
@@ -110,6 +112,9 @@ class TITLE_BLOCK:
     def _push(self):
         if self._board is not None:
             self._board._title_block_changed(self)
+
+
+LAYER_TYPES = {"signal": C.LT_SIGNAL, "power": C.LT_POWER, "mixed": C.LT_MIXED, "jumper": C.LT_JUMPER, "auxiliary": C.LT_AUX, "front": C.LT_FRONT, "back": C.LT_BACK}
 
 
 class BOARD(items.BOARD_ITEM):
@@ -291,7 +296,7 @@ class BOARD(items.BOARD_ITEM):
         return items.TRACKS([track for track in self._tracks() if track.GetNetCode() == net_code])
 
     def HasItemsOnLayer(self, layer):
-        for item in (*self._tracks(), *self._zones(), *self._drawings()):
+        for item in (*self._tracks(), *self._zones(), *self._drawings(), *self.Groups()):
             if not item.IsOnLayer(layer):
                 continue
             if item.Type() == C.PCB_VIA_T:
@@ -539,6 +544,44 @@ class BOARD(items.BOARD_ITEM):
 
     def IsLayerEnabled(self, layer):
         return int(layer) in {int(item) for item in self.GetEnabledLayers().Seq()}
+
+    def _layer_types(self):
+        if "layer_types" not in self._cache:
+            types = {}
+            try:
+                with open(self._session.filename, encoding="utf-8") as handle:
+                    text = handle.read()
+            except (OSError, AttributeError):
+                text = ""
+            start = text.find("(layers")
+            end = text.find("\n\t)", start) if start >= 0 else -1
+            for number, kind in re.findall(r'\((\d+)\s+(?:"[^"]*"|\S+)\s+(\w+)', text[start:end] if end > start else ""):
+                types[int(number)] = LAYER_TYPES.get(kind, C.LT_UNDEFINED)
+            self._cache["layer_types"] = types
+        return self._cache["layer_types"]
+
+    def GetLayerType(self, layer):
+        layer = int(layer)
+        if self.IsLayerEnabled(layer) and layer in self._layer_types():
+            return self._layer_types()[layer]
+        if layer >= C.User_1 and not layer_ids.IsCopperLayer(layer):
+            return C.LT_AUX
+        if layer_ids.IsCopperLayer(layer):
+            return C.LT_SIGNAL
+        return C.LT_UNDEFINED
+
+    def IsFrontLayer(self, layer):
+        return layer_ids.IsFrontLayer(layer) or self.GetLayerType(layer) == C.LT_FRONT
+
+    def IsBackLayer(self, layer):
+        return layer_ids.IsBackLayer(layer) or self.GetLayerType(layer) == C.LT_BACK
+
+    def GetCopperLayerStackMaxId(self):
+        count = self.GetCopperLayerCount()
+        return C.B_Cu if count <= 2 else (count - 1) * 2
+
+    def GetNetcodeFromNetname(self, netname):
+        return self.GetNetsByName()[netname].GetNetCode()
 
     @staticmethod
     def GetStandardLayerName(layer):

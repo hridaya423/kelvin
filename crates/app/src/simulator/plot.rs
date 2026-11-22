@@ -8,6 +8,8 @@ use crate::theme::{Colors, text as ty};
 const MAX_POINTS: usize = 3000;
 const TICKS: usize = 6;
 const DASH: [f32; 2] = [3.0, 4.0];
+pub(super) const THIRD_AXIS_MARGIN: f32 = 160.0;
+const THIRD_AXIS_OFFSET: f32 = 80.0;
 const HUES: [f32; 8] = [250.0, 45.0, 150.0, 320.0, 95.0, 200.0, 20.0, 285.0];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,9 +34,9 @@ pub struct Look {
     pub legend: bool,
     pub dotted: bool,
     pub hide_grid: bool,
-    pub fixed: [Option<(f64, f64)>; 2],
+    pub fixed: [Option<(f64, f64)>; 3],
     pub view_x: Option<(f64, f64)>,
-    pub view_y: [Option<(f64, f64)>; 2],
+    pub view_y: [Option<(f64, f64)>; 3],
 }
 
 pub fn trace_color(index: usize) -> Color {
@@ -199,8 +201,8 @@ pub fn x_axis_of(run: &Run, look: Look) -> Axis {
     look.view_x.map_or_else(|| Axis::fit(run.traces.iter().flat_map(decimated).map(|(x, _)| x).collect(), log), |(lo, hi)| Axis { lo, hi, log })
 }
 
-pub fn axes(run: &Run, look: Look) -> (Axis, [Option<Axis>; 2]) {
-    let y_axes = [0, 1].map(|slot| {
+pub fn axes(run: &Run, look: Look) -> (Axis, [Option<Axis>; 3]) {
+    let y_axes = [0, 1, 2].map(|slot| {
         let values: Vec<f64> = run.traces.iter().filter(|t| t.axis == slot).flat_map(decimated).map(|(_, y)| y).collect();
         (!values.is_empty()).then(|| look.fixed[slot].or(look.view_y[slot]).map_or_else(|| Axis::fit(values, false), |(lo, hi)| Axis { lo, hi, log: false }))
     });
@@ -269,11 +271,14 @@ pub struct Drawing {
 }
 
 pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f32, h: f32) -> Drawing {
-    let Margins { top, right, bottom, left } = look.margins;
+    let Margins { top, mut right, bottom, left } = look.margins;
+    let (x_axis, y_axes) = axes(run, look);
+    if y_axes[2].is_some() {
+        right = right.max(THIRD_AXIS_MARGIN);
+    }
     let (x0, y0, x1, y1) = (left, top, w - right, h - bottom);
     let (pw, ph) = (x1 - x0, y1 - y0);
     let log_x = run.x_axis.to_lowercase().contains("freq");
-    let (x_axis, y_axes) = axes(run, look);
     let (grid, frame) = if look.dark { (oklch(0.32, 0.0, 0.0), oklch(0.7, 0.0, 0.0)) } else { (c.rule, c.edge) };
     let corner = |u: f32, v: f32| [x0 + u * pw, y1 - v * ph];
     let line = |from: [f32; 2], to: [f32; 2], color: Color| Stroke { points: vec![from, to], closed: false, width: 1.0, cap: LineCap::Butt, color };
@@ -296,10 +301,19 @@ pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f3
         for tick in axis.ticks() {
             let y = y1 - axis.at(tick) * ph;
             let text = engineering(tick);
-            if slot == 0 { label(text, 0.0, y - 8.0, left - 6.0, Align::Right) } else { label(text, x1 + 6.0, y - 8.0, right - 6.0, Align::Left) }
+            match slot {
+                0 => label(text, 0.0, y - 8.0, left - 6.0, Align::Right),
+                1 => label(text, x1 + 6.0, y - 8.0, right - 6.0, Align::Left),
+                _ => label(text, x1 + THIRD_AXIS_OFFSET + 6.0, y - 8.0, right - THIRD_AXIS_OFFSET - 6.0, Align::Left),
+            }
         }
         let title = run.titles.y[slot].clone();
-        if slot == 0 { label(title, 0.0, 0.0, left + 120.0, Align::Left) } else { label(title, x1 - 120.0, 0.0, 120.0 + right, Align::Right) }
+        match slot {
+            0 => label(title, 0.0, 0.0, left + 120.0, Align::Left),
+            1 if y_axes[2].is_some() => label(title, x1 - 120.0, 0.0, 120.0 + THIRD_AXIS_OFFSET, Align::Right),
+            1 => label(title, x1 - 120.0, 0.0, 120.0 + right, Align::Right),
+            _ => label(title, x1 + THIRD_AXIS_OFFSET, 0.0, right - THIRD_AXIS_OFFSET, Align::Right),
+        }
     }
     for tick in x_axis.ticks() {
         let x = x0 + x_axis.at(tick) * pw;
@@ -307,7 +321,7 @@ pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f3
     }
     label(run.titles.x.clone(), x0, y1 + 24.0, pw, Align::Center);
     for (index, trace) in run.traces.iter().enumerate() {
-        let Some(y_axis) = y_axes[trace.axis.min(1)] else { continue };
+        let Some(y_axis) = y_axes[trace.axis.min(2)] else { continue };
         let unit: Vec<[f32; 2]> = decimated(trace).filter(|(x, y)| x.is_finite() && y.is_finite() && (!log_x || *x > 0.0)).map(|(x, y)| [x_axis.at(x), y_axis.at(y)]).collect();
         let color = trace_color(index);
         for piece in clipped(&unit) {

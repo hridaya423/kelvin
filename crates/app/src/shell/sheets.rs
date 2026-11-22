@@ -187,6 +187,11 @@ impl Sheets {
         self.highlighted = connection;
     }
 
+    #[cfg(test)]
+    pub fn operating_currents(&self) -> Vec<usize> {
+        self.operating.iter().map(|sheet| sheet.currents.len()).collect()
+    }
+
     pub fn highlighted_items(&self) -> usize {
         self.highlights.get(self.current).map_or(0, |highlight| highlight.items.len())
     }

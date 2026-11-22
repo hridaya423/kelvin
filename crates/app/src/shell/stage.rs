@@ -397,7 +397,12 @@ pub(super) fn slot(index: usize) -> El {
         .key(format!("canvas{index}"))
         .cursor(Cursor::Crosshair)
         .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT))
-        .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| tools::moved(s, [e.x, e.y], tx))
+        .on_pointer_move_local(move |s: &mut State, e: PointerEvent, tx: &mut Tx| {
+            if let Some(last) = s.ui.pointer.filter(|_| canvas::modifier_held(s.ui.common.input_motion_pan_modifier, &tx.mods())) {
+                canvases(s)[index].pan_by(f64::from(e.x - last[0]), f64::from(e.y - last[1]));
+            }
+            tools::moved(s, [e.x, e.y], tx)
+        })
         .on_secondary_press_local(tools::secondary)
         .on_hover_change(|s: &mut State, inside, tx| {
             if !inside {

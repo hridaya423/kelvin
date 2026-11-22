@@ -144,6 +144,16 @@ impl State {
         }
     }
 
+    pub fn open_theme_folder(&mut self) {
+        let Some(folder) = theme_folder(user_settings_dir()) else {
+            self.toast("Open Theme Folder", "The folder of the colour themes is not known.", false);
+            return;
+        };
+        if !rune::is_headless() && !cfg!(test) {
+            crate::project_manager::files::open_in_system(folder.as_os_str());
+        }
+    }
+
     pub fn new_color_theme(&mut self) {
         let current = match self.board_theme() {
             Some(theme) => (*theme).clone(),
@@ -159,4 +169,8 @@ impl State {
             None => self.toast("Layer colours", "The colour theme could not be written.", false),
         }
     }
+}
+
+pub fn theme_folder(settings: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
+    settings.map(|dir| dir.join("colors"))
 }

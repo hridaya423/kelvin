@@ -266,3 +266,40 @@ fn the_ratsnest_thickness_of_the_preferences_is_the_line_width_in_pixels_at_ever
     s.apply_board_display();
     assert!((s.pcb.as_ref().unwrap().ratsnest_width() - narrow).abs() <= 1, "twice the thickness at twice the zoom is the first width again");
 }
+
+#[test]
+fn the_hotkey_feedback_setting_decides_whether_the_cycling_hotkeys_show_their_indicator() {
+    let toast = |s: &State, title: &str| s.ui.toasts.iter().find(|toast| toast.title == title).map(|toast| toast.detail.clone());
+    let Some(mut s) = board() else { return };
+    s.ui.common.input_hotkey_feedback = true;
+    s.run(Action::HighContrastCycle);
+    assert_eq!(toast(&s, "Inactive Layer Display").as_deref(), Some("Dimmed"));
+    s.ui.toasts.clear();
+    s.ui.common.input_hotkey_feedback = false;
+    s.run(Action::HighContrastCycle);
+    assert_eq!(toast(&s, "Inactive Layer Display"), None, "the setting off shows no indicator");
+
+    s.set_view(View::Schematic);
+    s.ui.common.input_hotkey_feedback = true;
+    let before = s.ui.grid[super::SHEET];
+    s.run(Action::GridNext);
+    let list = toast(&s, "Grid").expect("the grid hotkey shows the list of grids");
+    let marked: Vec<&str> = list.lines().filter(|line| line.starts_with("> ")).collect();
+    assert_eq!(marked.len(), 1, "one grid is marked");
+    assert_ne!(s.ui.grid[super::SHEET], before);
+    s.ui.toasts.clear();
+    s.ui.common.input_hotkey_feedback = false;
+    s.run(Action::GridNext);
+    assert_eq!(toast(&s, "Grid"), None);
+}
+
+#[test]
+fn open_theme_folder_names_the_colors_folder_of_the_settings_and_says_when_the_settings_are_unknown() {
+    use super::layers_panel::colors::theme_folder;
+    assert_eq!(theme_folder(Some("C:/settings/10.0".into())), Some("C:/settings/10.0/colors".into()));
+    assert_eq!(theme_folder(None), None);
+    let mut s = State::blank();
+    s.open_theme_folder();
+    let said = s.ui.toasts.iter().any(|toast| toast.title == "Open Theme Folder");
+    assert_eq!(said, kelvin_engine::project::user_settings_dir().is_none());
+}

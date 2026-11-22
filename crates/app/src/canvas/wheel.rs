@@ -92,6 +92,15 @@ pub enum Gesture {
     Pan(f64, f64),
 }
 
+pub fn modifier_held(modifier: i32, mods: &rune::Mods) -> bool {
+    match modifier {
+        SHIFT => mods.shift,
+        ALT => mods.alt,
+        CONTROL => mods.ctrl || mods.cmd,
+        _ => false,
+    }
+}
+
 impl Scroll {
     pub const MOUSE: Scroll = Scroll { zoom: ZoomController::Constant(0.005), zoom_speed: 1.0, middle_drag: DragAction::Pan, zoom_modifier: 0, pan_horizontal_modifier: CONTROL, reverse_zoom: false, reverse_pan_horizontal: false, horizontal_pan: false };
 
@@ -145,6 +154,14 @@ mod tests {
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods { shift: true, ..Mods::default() })), [Gesture::Pan(-10.0, 0.0)]);
         assert_eq!(trackpad.gestures(&WheelEvent::new(7.0, 0.0)), [Gesture::Pan(7.0, 0.0)]);
         assert!(Scroll::MOUSE.gestures(&WheelEvent::new(7.0, 0.0)).is_empty(), "horizontal movement is ignored unless the setting is on");
+    }
+
+    #[test]
+    fn the_motion_pan_modifier_is_held_when_its_key_is_down_and_none_is_never_held() {
+        let ctrl = Mods { ctrl: true, ..Mods::default() };
+        assert!(modifier_held(CONTROL, &ctrl));
+        assert!(!modifier_held(SHIFT, &ctrl));
+        assert!(!modifier_held(0, &ctrl), "WXK_NONE pans nothing");
     }
 
     #[test]

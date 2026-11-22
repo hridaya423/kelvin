@@ -751,6 +751,16 @@ pub mod scenes {
         super::menu::open(s, [720.0, 420.0]);
     }
 
+    pub fn tune_menu(s: &mut State) {
+        super::super::tools::tune_scene(s, "hover");
+        super::menu::open(s, [720.0, 420.0]);
+    }
+
+    pub fn via_menu(s: &mut State) {
+        super::super::tools::draw_scene(s, "via", "started");
+        super::menu::open(s, [720.0, 420.0]);
+    }
+
     pub fn route_menu_corners(s: &mut State) {
         route_menu(s);
         if let Some(menu) = s.palette.menu.as_mut() {

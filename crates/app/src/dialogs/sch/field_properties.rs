@@ -44,6 +44,34 @@ static CONTROLS: [Control; 16] = [
 
 static BUTTONS: [Button; 2] = [Button { label: "Add Field", press: add_field }, Button { label: "Delete Field", press: delete_field }];
 
+static ITEM_BUTTONS: [Button; 4] = [
+    Button { label: "Add Field", press: add_field },
+    Button { label: "Delete Field", press: delete_field },
+    Button { label: "Move Up", press: move_up },
+    Button { label: "Move Down", press: move_down },
+];
+
+pub static ITEM_FIELD_PROPERTIES: Dialog = Dialog {
+    report: "",
+    idle: "",
+    title: "Text Item Properties",
+    command: "field.set",
+    controls: &CONTROLS,
+    args,
+    renamed: &[],
+    shown: |_, _| true,
+    changed,
+    key: title_key,
+    check,
+    apply: "OK",
+    buttons: &ITEM_BUTTONS,
+    default: None,
+    modeless: false,
+    selection: true,
+    load,
+    closed: no_close,
+};
+
 pub static FIELD_PROPERTIES: Dialog = Dialog {
     report: "",
     idle: "",
@@ -164,7 +192,13 @@ pub fn open(s: &mut State) {
         s.toast(FIELD_PROPERTIES.title, "The selected item has no fields.", false);
         return;
     }
-    crate::dialogs::open(s, &FIELD_PROPERTIES);
+    crate::dialogs::open(s, if is_symbol(s, *id) { &FIELD_PROPERTIES } else { &ITEM_FIELD_PROPERTIES });
+}
+
+fn is_symbol(s: &State, id: Kiid) -> bool {
+    s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).is_some_and(|schematic| {
+        s.sheets.as_ref().is_some_and(|sheets| sheets.screen(schematic).items.iter().any(|item| item.uuid() == id && matches!(item, SchItem::Symbol(_))))
+    })
 }
 
 pub fn open_field(s: &mut State, name: &str) {
@@ -201,10 +235,7 @@ fn add_field(s: &mut State) {
     s.engine_call(Call { command: "symbol.field_add".into(), args: json!({ "id": id }) });
     let added = Kiid::parse(&id).and_then(|id| {
         let rows = selected_rows(s, id);
-        let symbol = s.engine.as_ref()?.design().schematic.as_ref().is_some_and(|schematic| {
-            s.sheets.as_ref().is_some_and(|sheets| sheets.screen(schematic).items.iter().any(|item| item.uuid() == id && matches!(item, SchItem::Symbol(_))))
-        });
-        if symbol { Some(format!("Field{known}")) } else { rows.last().and_then(|row| row["name"].as_str()).map(str::to_owned) }
+        if is_symbol(s, id) { Some(format!("Field{known}")) } else { rows.last().and_then(|row| row["name"].as_str()).map(str::to_owned) }
     });
     reload(s, added.as_deref());
 }
@@ -214,6 +245,21 @@ fn delete_field(s: &mut State) {
     let (Some(id), field) = (form.ids.first().cloned(), text(&form.values(), "field").to_owned()) else { return };
     s.engine_call(Call { command: "symbol.field_delete".into(), args: json!({ "id": id, "field": field }) });
     reload(s, None);
+}
+
+fn move_up(s: &mut State) {
+    move_field(s, "up");
+}
+
+fn move_down(s: &mut State) {
+    move_field(s, "down");
+}
+
+fn move_field(s: &mut State, direction: &str) {
+    let Some(form) = s.palette.form.as_ref() else { return };
+    let (Some(id), field) = (form.ids.first().cloned(), text(&form.values(), "field").to_owned()) else { return };
+    s.engine_call(Call { command: "symbol.field_move".into(), args: json!({ "id": id, "field": field, "direction": direction }) });
+    reload(s, Some(&field));
 }
 
 fn changed(form: &mut Form, name: &str) {

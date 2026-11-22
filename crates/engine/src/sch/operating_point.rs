@@ -1,11 +1,13 @@
 // Port of KiCad 10.0.8 eeschema/sch_symbol.cpp: the operating point tokens of SCH_SYMBOL::ResolveTextVar before a
-// simulation, where SCHEMATIC::GetOperatingPoint (eeschema/schematic.cpp) has no results and gives "--".
+// simulation, where SCHEMATIC::GetOperatingPoint (eeschema/schematic.cpp) has no results and gives "--", and of
+// eeschema/sch_edit_frame.cpp (RefreshOperatingPointDisplay: the signal of each model pin of a symbol with other than two pins).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::sch::symbol::Symbol;
 use crate::sim::Reporter;
+use crate::sim::generator::{SpiceGenerator, SpiceItem};
 use crate::sim::lib_mgr::{SimLibMgr, SymbolModelInput, sim_environment};
 use crate::sim::model::Resolve;
 
@@ -46,4 +48,18 @@ pub fn shown_operating_point<'s>(
         })
     });
     if is_model_pin { "--" } else { "?" }.to_string()
+}
+
+pub fn model_pin_signals<'s>(
+    reference: &str,
+    input: SymbolModelInput<'s>,
+    resolve: Resolve,
+    depth: i32,
+    project: &SimProject,
+) -> Vec<(String, String)> {
+    let mut lib_mgr = SimLibMgr::new(project.dir.map(Path::to_path_buf), sim_environment(project.text_vars, project.dir));
+    let Ok(model) = lib_mgr.create_symbol_model(input, resolve, depth + 1, &mut Reporter::default()) else { return Vec::new() };
+    let item = SpiceItem { ref_name: reference.to_string(), ..SpiceItem::default() };
+    let item_name = SpiceGenerator::new(&model.model).item_name(&item);
+    model.model.get_pins().iter().map(|pin| (pin.symbol_pin_number.clone(), format!("{item_name}:{}", pin.model_pin_name))).collect()
 }

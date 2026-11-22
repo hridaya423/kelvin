@@ -2298,19 +2298,23 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
     let set_pattern = |s: &mut State, pattern: &str| {
         let form = s.palette.form.as_mut().unwrap();
         form.fill("pattern", pattern);
-        let dialog = form.dialog.unwrap();
-        (dialog.changed)(form, "pattern");
-        form::check(s);
+        form::changed(s, "pattern");
     };
+    let lit = |s: &State| s.sheets.as_ref().unwrap().highlighted_items();
     set_pattern(&mut s, "no_such_net_*");
     assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    assert_eq!(lit(&s), 0, "no match, nothing is brightened");
     set_pattern(&mut s, "*");
     let form = s.palette.form.as_ref().unwrap();
     assert_eq!(form.messages.len(), form.pool.len());
+    let all = lit(&s);
+    assert!(all > 0, "the matching nets are brightened on the sheet");
     set_pattern(&mut s, &proposed);
+    assert!(lit(&s) > 0 && lit(&s) < all, "a narrower pattern brightens fewer items");
     assert_eq!(args(&s), json!({ "patterns": [proposed.clone()], "netclass": "Power" }));
     form::apply(&mut s);
     assert!(s.palette.form.is_none());
+    assert_eq!(lit(&s), 0, "the dialog takes the brightening away when it closes");
     let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
     assert!(patterns.iter().any(|entry| entry.pattern == proposed && entry.netclass == "Power"));
 }

@@ -983,13 +983,14 @@ pub fn close(s: &mut State) {
     }
 }
 
-pub(super) fn changed(s: &mut State, name: &'static str) {
+pub(crate) fn changed(s: &mut State, name: &'static str) {
     if let Some(form) = s.palette.form.as_mut()
         && let Some(dialog) = form.dialog
     {
         (dialog.changed)(form, name);
     }
     check(s);
+    crate::dialogs::sch::assign_netclass::sync_highlight(s);
 }
 
 

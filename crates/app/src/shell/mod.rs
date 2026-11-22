@@ -1136,6 +1136,14 @@ impl State {
         }
     }
 
+    fn expand_all_libraries(&mut self, expand: bool) {
+        match self.ui.view {
+            View::Symbol => self.expand_all_symbol_libraries(expand),
+            View::Footprint => self.expand_all_footprint_libraries(expand),
+            _ => {}
+        }
+    }
+
     fn quit_editor(&mut self) {
         if self.ui.view == View::Board3d {
             self.set_view(View::Board);
@@ -1501,6 +1509,8 @@ impl State {
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
             Action::QuitEditor => self.quit_editor(),
+            Action::ExpandAll => self.expand_all_libraries(true),
+            Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomFitObjects => self.zoom_to_objects(),
@@ -1796,7 +1806,7 @@ impl State {
             Action::SymbolLibraryFieldsTable => self.open_lib_fields(false),
             Action::SymbolRelatedLibraryFieldsTable => self.open_lib_fields(true),
             Action::GroupProperties => crate::dialogs::pcb::group_properties::open(self),
-            Action::SymbolExportView => self.export_symbol_view(),
+            Action::SymbolExportView => self.symbol_editor.view_png_requested = true,
             Action::SymbolExportSvg => self.symbol_editor.svg_requested = true,
             Action::FindAndReplace => find_bar::open_replacing(self),
             Action::FindNext if self.ui.view == View::Board => find_bar::step(self, true),
@@ -1945,7 +1955,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_append_board(tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -3589,6 +3599,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-dock", crate::simulator::scenes::dock),
     ("simulator-op", crate::simulator::scenes::op),
     ("simulator-op-zoom", crate::simulator::scenes::op_zoom),
+    ("simulator-op-pins", crate::simulator::scenes::op_pins),
     ("simulator-tabs", crate::simulator::scenes::tabs),
     ("simulator-cursors", crate::simulator::scenes::cursors),
     ("simulator-probe", crate::simulator::scenes::probe),

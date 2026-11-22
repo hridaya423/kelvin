@@ -373,6 +373,19 @@ fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
 }
 
 #[test]
+fn export_view_as_png_asks_for_a_file_once_for_each_request_and_says_when_no_symbol_is_open() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.run(Action::SymbolExportView);
+    assert!(s.take_symbol_view_png(&mut rune::Tx::default()), "the request is taken");
+    assert!(!s.take_symbol_view_png(&mut rune::Tx::default()), "the request is taken once");
+    s.open_library_symbol("Device:R".into(), true);
+    s.run(Action::SymbolExportView);
+    assert!(s.take_symbol_view_png(&mut rune::Tx::default()), "the file dialog is requested");
+    assert!(!s.symbol_editor.view_png_requested);
+}
+
+#[test]
 fn the_synchronized_pins_mode_returns_to_its_default_when_another_symbol_opens() {
     use crate::shell::keymap::Action;
     let Some(mut s) = editor() else { return };
@@ -808,4 +821,22 @@ fn copy_paste_and_duplicate_in_the_symbol_editor_add_the_items_and_leave_them_se
     assert!(s.symbol_editor.parts.iter().any(|part| part.label.starts_with("Pin 3")), "the duplicate takes the number after the highest");
     s.symbol_paste("plain words");
     assert_eq!(parts(&s), before + 3, "text that is no symbol becomes a graphic text");
+}
+
+#[test]
+fn expand_all_opens_every_library_of_the_tree_and_collapse_all_closes_them() {
+    let Some(mut s) = editor() else { return };
+    let libraries = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { .. })).count();
+    assert!(libraries > 1);
+    let started = std::time::Instant::now();
+    s.run(crate::shell::keymap::Action::ExpandAll);
+    eprintln!("expand all: {} ms", started.elapsed().as_millis());
+    let symbols = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Symbol { .. })).count();
+    assert!(symbols > libraries, "every loaded library lists its symbols: {symbols}");
+    assert_eq!(s.symbol_editor.expanded.len() + s.symbol_editor.failed.len(), libraries);
+    s.run(crate::shell::keymap::Action::CollapseAll);
+    assert_eq!(s.symbol_editor.rows.len(), libraries, "only the library rows stay");
+    assert!(s.symbol_editor.expanded.is_empty());
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0]);
+    assert_eq!(s.palette.menu.as_ref().map(|menu| menu.rows.len()), Some(2), "the right-click menu of the tree offers both");
 }

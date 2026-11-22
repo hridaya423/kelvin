@@ -26,15 +26,15 @@ pub fn mouse_resets(s: &mut State) {
 }
 
 pub fn pcb(s: &mut State) {
-    page(s, 8);
+    page(s, 10);
 }
 
 pub fn display(s: &mut State) {
-    page(s, 5);
+    page(s, 6);
 }
 
 pub fn editing(s: &mut State) {
-    page(s, 6);
+    page(s, 7);
 }
 
 pub fn symbol_display(s: &mut State) {
@@ -47,50 +47,54 @@ pub fn symbol_editing(s: &mut State) {
 
 pub fn invalid(s: &mut State) {
     page(s, 0);
-    s.preferences.as_mut().expect("open").edits[5][15] = TextEdit::new("wide");
-    s.preferences_edited(5, 15);
+    s.preferences.as_mut().expect("open").edits[6][15] = TextEdit::new("wide");
+    s.preferences_edited(6, 15);
 }
 
 pub fn pcb_display(s: &mut State) {
-    page(s, 9);
-}
-
-pub fn pcb_origin(s: &mut State) {
-    page(s, 10);
-}
-
-pub fn plugins(s: &mut State) {
-    page(s, 14);
-}
-
-pub fn gerbview_excellon(s: &mut State) {
-    page(s, 15);
-}
-
-pub fn gerbview_display(s: &mut State) {
-    page(s, 16);
-}
-
-pub fn viewer3d_general(s: &mut State) {
     page(s, 11);
 }
 
-pub fn viewer3d_opengl(s: &mut State) {
+pub fn pcb_origin(s: &mut State) {
     page(s, 12);
 }
 
-pub fn viewer3d_raytracing(s: &mut State) {
+pub fn plugins(s: &mut State) {
+    page(s, 17);
+}
+
+pub fn gerbview_excellon(s: &mut State) {
+    page(s, 18);
+}
+
+pub fn gerbview_display(s: &mut State) {
+    page(s, 19);
+}
+
+pub fn pcb_grids(s: &mut State) {
     page(s, 13);
 }
 
+pub fn viewer3d_general(s: &mut State) {
+    page(s, 14);
+}
+
+pub fn viewer3d_opengl(s: &mut State) {
+    page(s, 15);
+}
+
+pub fn viewer3d_raytracing(s: &mut State) {
+    page(s, 16);
+}
+
 pub fn viewer3d_lights(s: &mut State) {
-    page(s, 13);
+    page(s, 16);
     s.preferences.as_mut().expect("open").filter = TextEdit::new("light 1");
 }
 
 pub fn viewer3d_swatch(s: &mut State) {
-    page(s, 12);
-    s.press_preference_swatch(11, 5);
+    page(s, 15);
+    s.press_preference_swatch(14, 5);
 }
 
 pub fn search(s: &mut State) {
@@ -109,27 +113,27 @@ pub fn dimming(s: &mut State) {
 }
 
 pub fn simulator(s: &mut State) {
-    page(s, 7);
+    page(s, 8);
 }
 
 pub fn packages(s: &mut State) {
-    page(s, 18);
+    page(s, 22);
 }
 
 pub fn footprint_display(s: &mut State) {
-    page(s, 17);
+    page(s, 21);
 }
 
 pub fn maintenance(s: &mut State) {
-    page(s, 19);
+    page(s, 23);
 }
 
 pub fn maintenance_cleared(s: &mut State) {
-    page(s, 19);
+    page(s, 23);
     s.preferences_maintain(Maintenance::ClearFileHistory);
 }
 
 pub fn maintenance_confirm(s: &mut State) {
-    page(s, 19);
+    page(s, 23);
     s.preferences_maintain(Maintenance::ResetAll);
 }

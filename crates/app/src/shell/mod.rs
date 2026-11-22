@@ -1508,9 +1508,8 @@ impl State {
             Action::OpenNonKicadBoard => self.open_non_kicad_board(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
-                    (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
                     (View::Symbol, _) => self.symbol_editor.parts.iter().map(|p| p.id).collect(),
-                    (View::Board | View::Footprint, _) => {
+                    (View::Board | View::Footprint | View::Schematic, _) => {
                         let everything = tools::Area::Rect { lo: V2::new(i32::MIN, i32::MIN), hi: V2::new(i32::MAX, i32::MAX), touching: false };
                         tools::editor(self).area(self, &everything).into_iter().collect()
                     }
@@ -1547,6 +1546,8 @@ impl State {
             Action::Save => self.save(),
             Action::QuitEditor => self.quit_editor(),
             Action::SaveAll => self.save_all(),
+            Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
+            Action::ShowFootprintBrowser if self.engine.is_some() && self.ui.view != View::Footprint => self.show_footprint_editor(),
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
@@ -2052,7 +2053,7 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
         .px(12.0)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
-        .help(s.keymap.binding(action).name.clone())
+        .help(s.action_name(action))
         .help_keys(s.keymap.caps(action))
         .on_press(move |s: &mut State| s.run(action))
         .child(
@@ -2307,6 +2308,12 @@ fn zone_scene(s: &mut State, hatched: bool) {
     }
 }
 
+fn sch_selection_filter_scene(s: &mut State) {
+    s.set_view(View::Schematic);
+    s.tools.select.filter_open = true;
+    tools::turn_filter_off(s, &[tools::Row::Symbols, tools::Row::Text]);
+}
+
 fn filter_selection_scene(s: &mut State) {
     let ids: std::collections::HashSet<_> = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| {
         let track = board.tracks.iter().find_map(|item| match item {
@@ -2488,6 +2495,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/Sprache");
     }),
+    ("point-editor", tools::point_edit_scene),
     ("plugins-menu", |s| {
         s.refresh_plugins();
         s.ui.palette_open = true;
@@ -2538,6 +2546,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("zone-properties-hatched", |s| zone_scene(s, true)),
     ("convert-to-zone", convert_zone_scene),
     ("filter-selection", filter_selection_scene),
+    ("schematic-selection-filter", sch_selection_filter_scene),
     ("rule-area-properties", |s| rule_area_scene(s, false)),
     ("rule-area-properties-placement", |s| rule_area_scene(s, true)),
     ("board-footprint-properties", |s| {
@@ -2782,6 +2791,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-import-graphics", |s| import_sheet::scene(s, "form")),
     ("sheet-import-graphics-placed", |s| import_sheet::scene(s, "placed")),
     ("sheet-import-graphics-follow", |s| import_sheet::scene(s, "follow")),
+    ("symbol-import-graphics", |s| import_sheet::symbol_scene(s, false)),
+    ("symbol-import-graphics-follow", |s| import_sheet::symbol_scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
     ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),
@@ -2920,6 +2931,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid)) else { return };
         s.set_selection(std::iter::once(id).collect());
         s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
+    }),
+    ("footprint-dimensions", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        let call = |command: &str, args: serde_json::Value| kelvin_engine::core::Call { command: command.into(), args };
+        s.engine_call(call("board.add_dimension_aligned", serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-2_540_000, 0], "end": [2_540_000, 0], "height": 4_500_000 })));
+        s.engine_call(call("board.add_dimension_radial", serde_json::json!({ "document": document, "layer": "F.Fab", "center": [0, 0], "end": [2_540_000, 2_540_000] })));
+        s.engine_call(call("board.add_point", serde_json::json!({ "document": document, "layer": "F.Fab", "at": [0, -3_000_000] })));
     }),
     ("footprint-text-table", |s| {
         s.show_footprint_editor();
@@ -3269,6 +3289,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-form", |s| tools::sheet_form_scene(s, false)),
     ("label-staged", tools::label_staged_scene),
+    ("image-staged", tools::image_staged_scene),
     ("symbol-text-follows", tools::symbol_text_follows_scene),
     ("sheet-form-browse", |s| tools::sheet_form_scene(s, true)),
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
@@ -3601,6 +3622,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-search", crate::preferences::scenes::search),
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
+    ("preferences-pcb-grids", crate::preferences::scenes::pcb_grids),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-footprint-display", crate::preferences::scenes::footprint_display),

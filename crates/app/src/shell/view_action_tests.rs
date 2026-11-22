@@ -158,3 +158,33 @@ fn show_grid_draws_the_grid_of_the_editor_and_the_action_hides_and_shows_it_agai
     s.set_view(View::Gerber);
     assert!(super::tools::grid(&s).is_none(), "the Gerber viewer has no grid of the editors");
 }
+
+#[test]
+fn the_pan_actions_move_the_view_ten_grid_steps_and_center_on_cursor_puts_the_pointer_at_the_middle() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    let step = 10.0 * s.grid() as f64;
+    let start = s.canvases[BOARD].center;
+    s.run(Action::PanRight);
+    s.run(Action::PanDown);
+    let center = s.canvases[BOARD].center;
+    let mirror = if s.canvases[BOARD].scene.mirror { -1.0 } else { 1.0 };
+    assert_eq!(center[0] - start[0], mirror * step, "pan right moves the view along the screen's right");
+    assert_eq!(center[1] - start[1], step);
+    s.run(Action::PanLeft);
+    s.run(Action::PanUp);
+    assert_eq!(s.canvases[BOARD].center, start, "the opposite pans undo them");
+
+    s.run(Action::CenterSelection);
+    assert_eq!(s.canvases[BOARD].center, start, "no selection leaves the view where it is");
+    s.ui.pointer = Some([900.0, 200.0]);
+    let at = super::tools::pointer_snapped(&s).unwrap();
+    s.run(Action::CenterOnCursor);
+    assert_eq!(s.canvases[BOARD].center, [f64::from(at.x), f64::from(at.y)]);
+}

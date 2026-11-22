@@ -1358,6 +1358,33 @@ impl State {
                 };
                 self.ui.grid[index] = target.min(self.ui.grids[index].len() - 1);
             }
+            Action::PanUp | Action::PanDown | Action::PanLeft | Action::PanRight if self.ui.view != View::Board3d => {
+                let step = 10.0 * self.grid() as f64;
+                let canvas = &mut self.canvases[view];
+                let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
+                let (dx, dy) = match a {
+                    Action::PanUp => (0.0, -step),
+                    Action::PanDown => (0.0, step),
+                    Action::PanLeft => (-mirror * step, 0.0),
+                    _ => (mirror * step, 0.0),
+                };
+                canvas.jump_to(([canvas.center[0] + dx, canvas.center[1] + dy], canvas.points_per_nm));
+            }
+            Action::CenterOnCursor if self.ui.view != View::Board3d => {
+                if let Some(at) = tools::pointer_snapped(self) {
+                    let canvas = &mut self.canvases[view];
+                    canvas.jump_to(([f64::from(at.x), f64::from(at.y)], canvas.points_per_nm));
+                }
+            }
+            Action::CenterSelection if self.ui.view != View::Board3d => {
+                if let Some((lo, hi)) = self.selection_bounds() {
+                    let canvas = &mut self.canvases[view];
+                    canvas.jump_to((
+                        [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0],
+                        canvas.points_per_nm,
+                    ));
+                }
+            }
             Action::GridNext | Action::GridPrev => {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };

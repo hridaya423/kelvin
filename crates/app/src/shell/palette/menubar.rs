@@ -1133,7 +1133,6 @@ mod gerber_menu_tests {
             inert,
             [
                 "common.Control.print",
-                "common.Control.toggleGrid",
                 "common.Control.togglePolarCoords",
                 "common.Control.imperialUnits",
                 "common.Control.mils",

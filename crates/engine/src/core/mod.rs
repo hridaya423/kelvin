@@ -234,6 +234,8 @@ mod pcb_collect_models_tests;
 #[cfg(test)]
 mod pcb_migrate_3d_tests;
 #[cfg(test)]
+mod sch_back_annotate_tests;
+#[cfg(test)]
 mod pcb_footprint_models_tests;
 #[cfg(test)]
 mod pcb_image_tests;

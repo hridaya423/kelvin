@@ -3,6 +3,7 @@
 
 use kelvin_engine::core::setup::{LINE_STYLES, NetClassRow, check_net_classes};
 use kelvin_engine::libeval::units::EdaUnits;
+use kelvin_engine::pcb::length_delay::tuning_profiles::read_tuning_profiles;
 use kelvin_engine::settings::color4d::Color4d;
 use rune::color::srgb_decode;
 use rune::{Color, Cursor, El, TextEdit, col, el, row, spacer, text};
@@ -57,6 +58,17 @@ fn draft(s: &mut State) -> &mut Draft {
         Body::NetClasses(d) => d,
         _ => unreachable!("the current page is Net Classes"),
     }
+}
+
+const NO_PROFILE: &str = "(none)";
+
+fn tuning_profile_choices(board_profiles: &[String], current: &str) -> Vec<String> {
+    let mut choices = vec![NO_PROFILE.to_owned()];
+    choices.extend(board_profiles.iter().cloned());
+    if !current.is_empty() && !choices.iter().any(|choice| choice == current) {
+        choices.push(current.to_owned());
+    }
+    choices
 }
 
 fn length_of(row: &NetClassRow, key: &str) -> Option<i64> {
@@ -285,7 +297,21 @@ impl Draft {
             rows.push(field_row(c, "Color", swatch(c, &class.schematic_color), None));
             rows.push(field_row(c, "Line Style", style, None));
         } else {
-            let profile = input(k, &class.tuning_profile, "netclass-tuning".into(), false, 220.0, move |s: &mut State| &mut draft(s).classes[selected].tuning_profile);
+            let board_profiles: Vec<String> = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| read_tuning_profiles(&project.file).into_iter().map(|profile| profile.profile_name).collect()).unwrap_or_default();
+            let choices = tuning_profile_choices(&board_profiles, &class.tuning_profile.text);
+            let current = if class.tuning_profile.text.is_empty() { NO_PROFILE } else { class.tuning_profile.text.as_str() };
+            let profile = Select::new("netclass-tuning", &choices)
+                .width(220.0)
+                .current(Some(current))
+                .label("Tuning Profile")
+                .open(dialog_menu(s) == Some("netclass-tuning"))
+                .on_toggle(|s: &mut State| toggle_menu(s, "netclass-tuning"))
+                .on_close(|s: &mut State| dialog(s).menu = None)
+                .on_choose(move |s: &mut State, choice, _| {
+                    dialog(s).menu = None;
+                    draft(s).classes[selected].tuning_profile = TextEdit::new(if choice == NO_PROFILE { "" } else { choice });
+                })
+                .build(k, layer);
             rows.push(field_row(c, "Tuning Profile", profile, None));
             rows.push(field_row(c, "PCB Color", swatch(c, &class.pcb_color), None));
         }
@@ -375,6 +401,14 @@ fn swatch(c: &Colors, css: &str) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tuning_profile_choice_lists_none_the_profiles_of_the_board_and_a_value_that_the_board_does_not_know() {
+        let board = ["90 ohm".to_owned(), "100 ohm".to_owned()];
+        assert_eq!(tuning_profile_choices(&board, ""), ["(none)", "90 ohm", "100 ohm"]);
+        assert_eq!(tuning_profile_choices(&board, "100 ohm"), ["(none)", "90 ohm", "100 ohm"]);
+        assert_eq!(tuning_profile_choices(&board, "50 ohm"), ["(none)", "90 ohm", "100 ohm", "50 ohm"], "a class that names a missing profile keeps the name until the user chooses another");
+    }
 
     #[test]
     fn import_colors_copies_the_schematic_color_to_each_class_that_the_saved_settings_know_by_name_and_leaves_the_default_row() {

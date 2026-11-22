@@ -15,6 +15,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
+use super::pcb_transform::reverse_pad_of_back_footprint;
 use super::CommandError;
 
 const EMPTY: &str = "Without it the pad keeps its value.";
@@ -81,7 +82,7 @@ pub(super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
                   solder mask and solder paste overrides (null clears an override), the connection to zones with its thermal \
                   values, and the teardrop values. An argument that is absent leaves the value as it is. The checks are those \
                   of the dialog. Not ported: the front, inner and back padstack modes, the custom pad primitives, the backdrill \
-                  and the post machining (the inspector holds the last two), and the reversal of a pad of a flipped footprint.",
+                  and the post machining (the inspector holds the last two).",
     args: ARGS,
     kicad_actions: &["pcbnew.InteractiveEdit.properties"],
     run: set_pad_properties,
@@ -435,7 +436,9 @@ fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     for footprint in &board.footprints {
         for (index, pad) in footprint.pads.iter().enumerate() {
             if wanted.contains(&pad.uuid) {
-                found.push((footprint.uuid, index, pad.clone()));
+                let mut shown = pad.clone();
+                reverse_pad_of_back_footprint(board, footprint, &mut shown);
+                found.push((footprint.uuid, index, shown));
             }
         }
     }
@@ -448,6 +451,9 @@ fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
         let original = pad.clone();
         edit_pad(args, &board.nets, &mut pad)?;
         if pad != original {
+            if let Some(holder) = board.footprints.iter().find(|candidate| candidate.uuid == footprint) {
+                reverse_pad_of_back_footprint(board, holder, &mut pad);
+            }
             changed.push((footprint, index, pad));
         }
     }

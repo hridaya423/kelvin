@@ -153,3 +153,34 @@ fn the_palette_runs_the_table_cell_commands_on_the_selected_cells() {
     let after = table(&s);
     assert_eq!(after.row_count(), before.row_count() + 1, "the form takes the selected cell and adds a row");
 }
+
+#[test]
+fn table_properties_of_a_schematic_table_edit_the_cell_texts_and_the_border() {
+    use crate::shell::model::ItemAction;
+
+    let Some(mut s) = with_sheet_and_table() else { return };
+    let table = |s: &State| {
+        s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some(table.clone()) } else { None }).expect("the table is drawn")
+    };
+    let before = table(&s);
+    s.set_selection(std::iter::once(before.cells[3].uuid).collect());
+    {
+        let schematic = s.engine.as_ref().unwrap().design().schematic();
+        let sheets = s.sheets.as_ref().unwrap();
+        let picked = props::screen_items(sheets.screen(schematic), &[before.cells[3].uuid], &schematic.hierarchy[sheets.current].path);
+        assert!(matches!(props::item_actions(&picked).as_slice(), [ItemAction::TableProperties]), "a selected cell offers the dialog");
+    }
+    s.item_action(ItemAction::TableProperties);
+    let form = s.palette.form.as_mut().expect("the dialog opens on the selected cell");
+    assert_eq!(form.dialog.map(|d| d.title), Some("Table Properties"));
+    let draft = form.table.as_mut().expect("the grid is loaded");
+    assert_eq!(draft.cells.len(), before.cells.len());
+    draft.cells[0] = rune::TextEdit::new("Ref");
+    form.toggle("external_border", false);
+    form.toggle("header_border", false);
+    crate::shell::palette::form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let edited = table(&s);
+    assert_eq!(edited.cells[0].text.text, "Ref");
+    assert!(!edited.stroke_external && edited.border_stroke.width == -1);
+}

@@ -62,6 +62,21 @@ impl TableDraft {
         TableDraft { columns, widths, rows, covered, cells }
     }
 
+    pub fn of_sch(table: &kelvin_engine::sch::items::Table, shown: impl Fn(&str) -> String) -> TableDraft {
+        let columns = usize::try_from(table.column_count).unwrap_or(0);
+        let rows = usize::try_from(table.row_count()).unwrap_or(0);
+        let (covered, cells) = table
+            .cells
+            .iter()
+            .map(|cell| {
+                let hidden = cell.span.is_some_and(|(column_span, row_span)| column_span == 0 || row_span == 0);
+                (hidden, TextEdit::new(&if hidden { String::new() } else { escape(&shown(&cell.text.text)) }))
+            })
+            .unzip();
+        let widths = (0..columns).map(|column| table.column_width(column as i32)).collect();
+        TableDraft { columns, widths, rows, covered, cells }
+    }
+
     pub fn texts(&self) -> Vec<String> {
         self.cells.iter().zip(&self.covered).map(|(cell, covered)| if *covered { String::new() } else { unescape(&cell.text) }).collect()
     }
@@ -111,6 +126,6 @@ pub fn grid(form: &Form, c: &Colors) -> Option<El> {
             .w_full()
             .child(text("Cell contents").font(ty::LABEL_STRONG).color(c.ink_muted))
             .child(el().radius(radius::ROW).child(col().children(rows)))
-            .child(text("Type \\n for a line break. ${REF:FIELD} shows a field of the footprint REF.").font(ty::LABEL).color(c.ink_muted).wrap()),
+            .child(text(format!("Type \\n for a line break. ${{REF:FIELD}} shows a field of the {} REF.", if form.name == "table.edit" { "symbol" } else { "footprint" })).font(ty::LABEL).color(c.ink_muted).wrap()),
     )
 }

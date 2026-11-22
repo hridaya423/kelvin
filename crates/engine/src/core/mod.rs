@@ -164,6 +164,7 @@ pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;
 mod sch_table_cells;
+mod sch_table_edit;
 mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;

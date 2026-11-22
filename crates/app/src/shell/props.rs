@@ -247,13 +247,15 @@ pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
             actions
         }
         [one] if matches!(one.item, ItemRef::SchSheet(_)) => vec![ItemAction::FieldProperties, ItemAction::PageNumber],
-        [one] if matches!(one.item, ItemRef::SchLabel(_)) => vec![ItemAction::FieldProperties],
+        [one] if matches!(one.item, ItemRef::SchLabel(_)) => vec![ItemAction::FieldProperties, ItemAction::SyntaxHelp],
+        [one] if matches!(one.item, ItemRef::SchText(_) | ItemRef::SchSheetPin(_)) => vec![ItemAction::SyntaxHelp],
         [one] if matches!(one.item, ItemRef::Zone(zone) if !zone.is_rule_area) => vec![ItemAction::ZoneProperties],
         [one] if matches!(one.item, ItemRef::Zone(zone) if zone.is_rule_area) => vec![ItemAction::RuleAreaProperties],
         [one] if matches!(one.item, ItemRef::Footprint(_)) => vec![ItemAction::FootprintProperties],
         [one] if matches!(one.item, ItemRef::Pad(_)) => vec![ItemAction::PadProperties],
         [one] if matches!(one.item, ItemRef::PcbTable(_)) => vec![ItemAction::TableProperties],
         [one] if matches!(one.item, ItemRef::SchTextBox(_)) && one.cx().cell_column_width > 0 => vec![ItemAction::TableProperties],
+        [one] if matches!(one.item, ItemRef::SchTextBox(_)) => vec![ItemAction::SyntaxHelp],
         [..] if !items.is_empty() && items.iter().all(|item| matches!(item.item, ItemRef::Track(_) | ItemRef::Via(_))) => vec![ItemAction::TrackViaProperties],
         _ => Vec::new(),
     }

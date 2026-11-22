@@ -772,3 +772,17 @@ fn shape_properties_attribute_checkboxes_belong_to_a_rule_area_and_each_toggles(
     s.ui.inspect.ids = s.shown_selection();
     assert!(s.front_value("Exclude From Simulation").is_none(), "a plain shape has no attribute rows, as in KiCad");
 }
+
+#[test]
+fn a_selected_label_offers_the_syntax_help_of_schematic_text_and_the_button_opens_its_window() {
+    use super::super::model::ItemAction;
+    let Some(mut s) = opened() else { return };
+    let label = global_label(&s);
+    select(&mut s, &[label]);
+    assert!(s.doc.selection.as_ref().unwrap().actions.contains(&ItemAction::SyntaxHelp));
+    assert!(!ItemAction::SyntaxHelp.is_properties_dialog(), "E opens no help window");
+    s.item_action(ItemAction::SyntaxHelp);
+    let window = s.syntax_help.as_ref().expect("the window opens");
+    assert_eq!(window.document.title(), "Syntax Help");
+    assert!(window.document.lines().iter().any(|line| matches!(line, crate::syntax_help::Line::Row("^{superscript}", _))));
+}

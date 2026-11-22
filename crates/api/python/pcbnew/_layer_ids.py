@@ -133,3 +133,11 @@ def CopperLayerToOrdinal(layer):
     if layer == C.B_Cu:
         return C.MAX_CU_LAYERS - 1
     return (layer - C.B_Cu) // 2
+
+
+def IsImperialUnit(unit):
+    return int(unit) in (C.EDA_UNITS_INCH, C.EDA_UNITS_MILS)
+
+
+def IsMetricUnit(unit):
+    return int(unit) in (C.EDA_UNITS_UM, C.EDA_UNITS_MM, C.EDA_UNITS_CM)

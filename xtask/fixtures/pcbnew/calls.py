@@ -339,6 +339,21 @@ for layer in LAYER_SAMPLE:
         call(f"IsCopperLayerLowerThan({layer},{other})", lambda: pcbnew.IsCopperLayerLowerThan(layer, other))
     if layer % 2 == 0:
         call(f"CopperLayerToOrdinal({layer})", lambda: pcbnew.CopperLayerToOrdinal(layer))
+CAST_NAMES = ["BOARD_ITEM", "FOOTPRINT", "PAD", "PCB_ARC", "PCB_GROUP", "PCB_SHAPE", "PCB_TEXT", "PCB_TEXTBOX", "PCB_TRACK", "PCB_VIA", "ZONE"]
+cast_items = list(board.GetFootprints())[:2] + list(board.GetTracks())[:6] + list(board.GetDrawings())[:6] + list(board.Zones())[:2] + list(board.Groups())[:1]
+for item in cast_items:
+    for name in CAST_NAMES:
+        call(f"Cast_to_{name}({uuid_of(item)})", lambda: getattr(pcbnew, "Cast_to_" + name)(item))
+for unit in range(0, 13):
+    call(f"IsImperialUnit({unit})", lambda: pcbnew.IsImperialUnit(unit))
+    call(f"IsMetricUnit({unit})", lambda: pcbnew.IsMetricUnit(unit))
+for layer in LAYER_SAMPLE + [4, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 44, 45, 47]:
+    call(f"board.GetLayerType({layer})", lambda: board.GetLayerType(layer))
+    call(f"board.IsFrontLayer({layer})", lambda: board.IsFrontLayer(layer))
+    call(f"board.IsBackLayer({layer})", lambda: board.IsBackLayer(layer))
+call("board.GetCopperLayerStackMaxId()", lambda: board.GetCopperLayerStackMaxId())
+for net_name in sorted(board.GetNetsByName().keys())[:6]:
+    call(f"board.GetNetcodeFromNetname({net_name})", lambda: board.GetNetcodeFromNetname(net_name))
 call("board.GetAllNetClasses()", lambda: board.GetAllNetClasses())
 call("board.GetDesignSettings().m_NetSettings.GetDefaultNetclass()", lambda: board.GetDesignSettings().m_NetSettings.GetDefaultNetclass())
 call("board.GetDesignSettings().m_NetSettings.GetNetclasses()", lambda: board.GetDesignSettings().m_NetSettings.GetNetclasses())

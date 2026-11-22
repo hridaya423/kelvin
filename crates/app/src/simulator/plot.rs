@@ -41,6 +41,12 @@ pub fn trace_color(index: usize) -> Color {
     oklch(0.76, 0.13, HUES[index % HUES.len()])
 }
 
+pub fn trace_hex(index: usize) -> String {
+    let c = trace_color(index);
+    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b))
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Axis {
     lo: f64,

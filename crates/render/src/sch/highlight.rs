@@ -47,6 +47,22 @@ pub fn net_highlights(
     })
 }
 
+pub fn nets_highlights(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, selected: &[String]) -> Vec<NetHighlight> {
+    with_graph(schematic, project, settings, |graph| {
+        (0..graph.design.sheets.len())
+            .map(|sheet| {
+                let mut merged = NetHighlight::default();
+                for name in selected {
+                    let one = graph_highlight(graph, sheet, name, false);
+                    merged.items.extend(one.items);
+                    merged.fields.extend(one.fields);
+                }
+                merged
+            })
+            .collect()
+    })
+}
+
 pub fn cross_probe_connection(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings, net_name: &str) -> String {
     with_graph(schematic, project, settings, |graph| {
         let first = graph.net_name_to_subgraphs.get(net_name).and_then(|subgraphs| subgraphs.first());

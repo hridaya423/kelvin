@@ -111,6 +111,8 @@ mod fields_table_tests;
 #[cfg(test)]
 mod field_properties_tests;
 #[cfg(test)]
+mod bus_migration_tests;
+#[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
 mod sch_edit_text_tests;
@@ -323,6 +325,7 @@ pub struct State {
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
     pub net: Option<i32>,
+    pub also_nets: Vec<i32>,
     pub last_net: Option<i32>,
     pub current_net: Option<i32>,
     pub net_filter: rune::TextEdit,
@@ -519,6 +522,7 @@ impl State {
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
+            also_nets: Vec::new(),
             last_net: None,
             current_net: None,
             net_filter: TextEdit::new(""),
@@ -642,6 +646,7 @@ impl State {
         self.fit(View::Board, false);
         self.fit(View::Schematic, false);
         self.vcs_refresh();
+        crate::dialogs::sch::bus_migration::open_after_load(self);
     }
 
     pub fn reopen(&mut self) {
@@ -2340,7 +2345,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
     ("assign-netclass", crate::dialogs::sch::assign_netclass::scene),
+    ("assign-netclass-wide", crate::dialogs::sch::assign_netclass::scene_wide),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
+    ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
+    ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),
     ("sheet-import-graphics", |s| import_sheet::scene(s, false)),
     ("sheet-import-graphics-placed", |s| import_sheet::scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
@@ -2368,6 +2376,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-shove", |s| tools::route_scene(s, "shove")),
     ("route-pair", |s| tools::route_scene(s, "pair")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
+    ("highlight-two-nets", |s| {
+        s.set_view(View::Board);
+        let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+        let mut seen = HashSet::new();
+        let pads: Vec<Kiid> = board.footprints.iter().flat_map(|f| f.pads.iter()).filter(|pad| pad.net > 0 && seen.insert(pad.net)).take(2).map(|pad| pad.uuid).collect();
+        s.selected = pads.into_iter().collect();
+        s.run(Action::HighlightNetSelection);
+    }),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
     ("route-via-layer", tools::via_scene),

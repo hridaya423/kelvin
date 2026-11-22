@@ -17,6 +17,7 @@ use super::measure::{RunExtras, measurement_text, parse_measurement};
 use super::multi_run::{MultiRun, MultiRunTuner, new_multi_run_tuner, simulate_multi_run};
 use crate::sim::spice_value::{SpiceValue, SpiceValueFormat};
 use crate::sim::value;
+use crate::settings::color4d::wx_colour_set;
 use super::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
 use super::ngspice::{CancelFlag, Ngspice};
 use super::workbook::{TabRun, Workbook, init_workbook};
@@ -320,7 +321,7 @@ pub const WORKBOOK_TEXT_ARGS: [ArgDef; 3] = [
     ArgDef::new(
         "tabs",
         ArgKind::Json,
-        "A list of {command, signals, cursors, measurements}: the analysis tabs of the workbook, each with its simulation command, the signals it plots, as sim.signals names them, the cursors, cursor 1 and cursor 2 first (null for a cursor that is not set; a number is an x position on every trace, {x, signal} puts the cursor on that one signal), and its measurements as {expr, format}: the expression as Add Measurement writes it and its value format.",
+        "A list of {command, signals, colors, cursors, measurements}: the analysis tabs of the workbook, each with its simulation command, the signals it plots, as sim.signals names them, the colors of those traces (#rrggbb, one for each signal, null keeps the color that KiCad gives), the cursors, cursor 1 and cursor 2 first (null for a cursor that is not set; a number is an x position on every trace, {x, signal} puts the cursor on that one signal), and its measurements as {expr, format}: the expression as Add Measurement writes it and its value format.",
     )
     .required(),
     ArgDef::new("user_signals", ArgKind::Texts, "The user-defined signals of the workbook, as expressions."),
@@ -348,6 +349,7 @@ pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, Command
     for tab in tabs {
         let command = tab["command"].as_str().unwrap_or_default();
         let signals = tab["signals"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        let colors = tab["colors"].as_array();
         let new = workbook.new_sim_tab(command);
         let sim_type = new.sim_type();
         let cursors: Vec<(i64, f64, Option<String>)> = tab["cursors"]
@@ -361,9 +363,14 @@ pub fn sim_workbook_text(_engine: &Engine, args: &Args) -> Result<Value, Command
             })
             .collect();
         if let Some(plot) = new.plot.as_mut() {
-            for signal in signals {
+            for (at, signal) in signals.enumerate() {
                 let (vector, trace_type) = vector_name_from_signal_name(signal, sim_type, command, &user_signals);
                 plot.get_or_add_trace(sim_type, command, &vector, trace_type);
+                let colour = colors.and_then(|colors| colors.get(at)).and_then(Value::as_str).and_then(wx_colour_set);
+                let id = trace_id(&vector, trace_type);
+                if let Some(colour) = colour.filter(|_| plot.traces.contains_key(&id)) {
+                    plot.set_trace_color(&id, colour);
+                }
             }
             for (number, x, signal) in &cursors {
                 match signal {

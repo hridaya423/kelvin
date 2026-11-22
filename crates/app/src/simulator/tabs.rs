@@ -141,7 +141,11 @@ impl State {
                 let Margins { top, right, bottom, left } = look.margins;
                 let plot_setup = json!({ "dotted": look.dotted, "grid": !look.hide_grid, "legend": look.legend, "margins": { "top": top.round() as i64, "right": right.round() as i64, "bottom": bottom.round() as i64, "left": left.round() as i64 }, "fixed": look.fixed });
                 let cursors: Vec<Value> = cursors.iter().zip(signals).map(|(x, signal)| match (x, signal) { (Some(x), Some(signal)) => json!({ "x": x, "signal": signal }), (Some(x), None) => json!(x), _ => Value::Null }).collect();
-                json!({ "command": run.map_or(command.as_str(), |run| run.command.as_str()), "signals": chosen, "cursors": cursors, "measurements": measurements.iter().map(|measurement| json!({ "expr": measurement.expr, "format": measurement.format })).collect::<Vec<_>>(), "plot_setup": plot_setup })
+                let colors: Vec<Value> = chosen
+                    .iter()
+                    .map(|signal| run.and_then(|run| run.traces.iter().position(|trace| trace.name() == *signal)).map_or(Value::Null, |index| json!(super::plot::trace_hex(index))))
+                    .collect();
+                json!({ "command": run.map_or(command.as_str(), |run| run.command.as_str()), "signals": chosen, "colors": colors, "cursors": cursors, "measurements": measurements.iter().map(|measurement| json!({ "expr": measurement.expr, "format": measurement.format })).collect::<Vec<_>>(), "plot_setup": plot_setup })
             })
             .filter(|tab| !tab["command"].as_str().unwrap_or_default().is_empty())
             .collect();

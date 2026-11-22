@@ -8,6 +8,7 @@ from ._session import Session
 
 from . import _constants as C
 from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
+from ._arc import arc_angle_degrees, arc_radius, calc_arc_center, vector_angle_degrees
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
 from ._transform import move_message, normalize_degrees, normalize_degrees_180, rotate_message
 
@@ -447,41 +448,34 @@ class PCB_ARC(PCB_TRACK):
         set_vector(self._proto.mid, point)
         self._touch()
 
-    def _circle(self):
+    def _points(self):
         start, mid, end = self.GetStart(), self.GetMid(), self.GetEnd()
-        d = 2 * (start.x * (mid.y - end.y) + mid.x * (end.y - start.y) + end.x * (start.y - mid.y))
-        if d == 0:
-            return None
-        ux = ((start.x**2 + start.y**2) * (mid.y - end.y) + (mid.x**2 + mid.y**2) * (end.y - start.y) + (end.x**2 + end.y**2) * (start.y - mid.y)) / d
-        uy = ((start.x**2 + start.y**2) * (end.x - mid.x) + (mid.x**2 + mid.y**2) * (start.x - end.x) + (end.x**2 + end.y**2) * (mid.x - start.x)) / d
-        return ux, uy
+        return (start.x, start.y), (mid.x, mid.y), (end.x, end.y)
+
+    def GetPosition(self):
+        return VECTOR2I(*calc_arc_center(*self._points()))
+
+    def GetCenter(self):
+        return self.GetPosition()
 
     def GetRadius(self):
-        circle = self._circle()
-        if circle is None:
-            return 0
-        start = self.GetStart()
-        return KiROUND(math.hypot(start.x - circle[0], start.y - circle[1]))
-
-    def GetLength(self):
-        circle = self._circle()
-        if circle is None:
-            return PCB_TRACK.GetLength(self)
-        radius = math.hypot(self.GetStart().x - circle[0], self.GetStart().y - circle[1])
-        return radius * math.radians(abs(self.GetAngle().AsDegrees()))
+        return arc_radius(*self._points())
 
     def GetAngle(self):
-        circle = self._circle()
-        if circle is None:
-            return EDA_ANGLE(0)
-        start, mid, end = self.GetStart(), self.GetMid(), self.GetEnd()
-        angle = lambda point: math.atan2(point.y - circle[1], point.x - circle[0])
-        a0, a1, a2 = angle(start), angle(mid), angle(end)
-        swing = (a2 - a0) % (2 * math.pi)
-        through = (a1 - a0) % (2 * math.pi)
-        if through > swing:
-            swing -= 2 * math.pi
-        return EDA_ANGLE(math.degrees(swing))
+        return EDA_ANGLE(arc_angle_degrees(*self._points()))
+
+    def GetLength(self):
+        return self.GetRadius() * abs(self.GetAngle().AsRadians())
+
+    def GetArcAngleStart(self):
+        center = self.GetPosition()
+        start = self.GetStart()
+        return EDA_ANGLE(normalize_degrees(vector_angle_degrees(start.x - center.x, start.y - center.y)))
+
+    def GetArcAngleEnd(self):
+        center = self.GetPosition()
+        end = self.GetEnd()
+        return EDA_ANGLE(normalize_degrees(vector_angle_degrees(end.x - center.x, end.y - center.y)))
 
 
 class PCB_VIA(PCB_TRACK):
@@ -701,8 +695,10 @@ class PAD(BOARD_CONNECTED_ITEM):
         return LSET._from([layer_from_proto(layer) for layer in self._proto.pad_stack.layers])
 
     def GetLayer(self):
-        layers = sorted(layer_from_proto(layer) for layer in self._proto.pad_stack.layers)
-        return layers[0] if layers else C.UNDEFINED_LAYER
+        return C.F_Cu
+
+    def IsOnLayer(self, layer):
+        return self.GetLayerSet().Contains(layer)
 
 
 class FOOTPRINT(BOARD_ITEM):
@@ -721,8 +717,12 @@ class FOOTPRINT(BOARD_ITEM):
         board = self._board
         self._graphics = []
         self._zones = []
+        self._user_fields = []
         for packed in self._proto.definition.items:
             child = Session.unpack(packed)
+            if isinstance(child, proto.Field):
+                self._user_fields.append(child)
+                continue
             wrapped = wrap(child, board) if child is not None else None
             if wrapped is None or isinstance(wrapped, PAD):
                 continue
@@ -759,12 +759,25 @@ class FOOTPRINT(BOARD_ITEM):
         return DRAWINGS(self._graphics)
 
     def GetFieldsText(self):
-        return {
+        fields = {
             "Reference": self.GetReference(),
             "Value": self.GetValue(),
             "Datasheet": self._proto.datasheet_field.text.text.text,
             "Description": self._proto.description_field.text.text.text,
         }
+        for field in self._user_fields:
+            fields[field.name] = field.text.text.text
+        return fields
+
+    def IsOnLayer(self, layer):
+        if any(pad.IsOnLayer(layer) for pad in self._pads):
+            return True
+        if any(zone.IsOnLayer(layer) for zone in self._zones):
+            return True
+        fields = (self._proto.reference_field, self._proto.value_field, self._proto.datasheet_field, self._proto.description_field, *self._user_fields)
+        if any(layer_from_proto(field.text.layer) == layer for field in fields):
+            return True
+        return any(item.IsOnLayer(layer) for item in self._graphics)
 
     def Zones(self):
         return ItemList(self._zones)
@@ -815,7 +828,7 @@ class FOOTPRINT(BOARD_ITEM):
     def _sync_child(self, child):
         for packed in self._proto.definition.items:
             message = Session.unpack(packed)
-            if message is not None and message.id.value == child._proto.id.value:
+            if type(message) is type(child._proto) and message.id.value == child._proto.id.value:
                 packed.Pack(child._proto)
                 return
 
@@ -997,10 +1010,14 @@ class ZONE(BOARD_CONNECTED_ITEM):
 
     def GetLayer(self):
         layers = self._proto.layers
-        return layer_from_proto(layers[0]) if len(layers) else C.UNDEFINED_LAYER
+        return layer_from_proto(layers[0]) if len(layers) == 1 else C.UNDEFINED_LAYER
 
     def GetFirstLayer(self):
-        return self.GetLayer()
+        layers = self._proto.layers
+        return layer_from_proto(layers[0]) if len(layers) else C.UNDEFINED_LAYER
+
+    def IsOnLayer(self, layer):
+        return self.GetLayerSet().Contains(layer)
 
     def IsFilled(self):
         return self._proto.filled
@@ -1055,7 +1072,7 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
         }.get(which, C.SHAPE_T_UNDEFINED)
 
     def GetWidth(self):
-        return self._proto.shape.attributes.stroke.width.value_nm
+        return max(self._proto.shape.attributes.stroke.width.value_nm, 0)
 
     def GetStart(self):
         which = self._proto.shape.WhichOneof("geometry")

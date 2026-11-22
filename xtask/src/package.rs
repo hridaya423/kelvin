@@ -177,7 +177,7 @@ pub fn check(folder: &str) -> ExitCode {
     let mut failed = false;
     for ((name, _), answer) in calls.iter().zip(&answers).skip(1) {
         let text = answer["result"]["content"][0]["text"].as_str().unwrap_or("");
-        let inside = text.replace('\\', "/").contains(&folder.to_string_lossy().replace('\\', "/"));
+        let inside = text.replace('\\', "/").replace("//", "/").contains(&folder.to_string_lossy().replace('\\', "/"));
         let error = answer["error"].is_object() || answer["result"]["isError"].as_bool().unwrap_or(false);
         let verdict = if error { "failed" } else if *name == "sim_ngspice" { if inside { "found in the package" } else { "not in the package" } } else if inside { "libraries in the package" } else { "libraries not in the package" };
         println!("{name}: {verdict} ({} bytes){}", text.len(), if error { format!(": {answer}") } else { String::new() });

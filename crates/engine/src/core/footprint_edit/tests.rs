@@ -657,3 +657,39 @@ fn the_default_styles_of_the_board_apply_to_an_inserted_footprint_only_for_the_k
     apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:S" }));
     assert_eq!(seen(&inserted(&engine)).2, 1_000_000, "text takes the default of the fab layer");
 }
+
+#[test]
+fn cleanup_graphics_of_a_library_footprint_removes_redundant_shapes_and_merges_the_shape_over_a_pad_in_one_undo_step() {
+    let line = |n: u32, (x1, y1): (f64, f64), (x2, y2): (f64, f64)| {
+        format!("(fp_line (start {x1} {y1}) (end {x2} {y2}) (layer \"F.SilkS\") (stroke (width 0.2) (type default)) (uuid \"dddddddd-0000-4000-8000-0000000001{n:02}\"))")
+    };
+    let with_shapes = R.replace(
+        "(attr smd)",
+        &format!(
+            "(attr smd) (fp_rect (start -1.2 -0.2) (end -0.3 0.2) (stroke (width 0.1) (type solid)) (fill yes) (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000005\")) {} {} {}",
+            line(1, (4.0, 4.0), (4.0, 4.0)),
+            line(2, (2.0, 3.0), (3.0, 3.0)),
+            line(3, (2.0, 3.0), (3.0, 3.0))
+        ),
+    );
+    let (mut engine, _library) = project_with("cleanup", &with_shapes);
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let opened = engine.design().render(doc(&engine, "Test:R"));
+    let clean = |engine: &mut Engine, args: serde_json::Value| engine.apply_batch(&[call("footprint.cleanup_graphics", args)]).unwrap();
+
+    let dry = clean(&mut engine, json!({ "document": "Test:R", "delete_redundant": true, "merge_pads": true, "dry_run": true }));
+    let messages: Vec<&str> = dry.output[0]["report"].as_array().unwrap().iter().map(|row| row["message"].as_str().unwrap()).collect();
+    assert_eq!(messages, ["Remove zero-size graphic", "Remove duplicated graphic", "Merge overlapping shapes into pad"]);
+    assert_eq!(dry.output[0]["report"][2]["items"].as_array().map(Vec::len), Some(2), "the shape and the pad");
+    assert_eq!(engine.design().render(doc(&engine, "Test:R")), opened, "a dry run changes nothing");
+
+    clean(&mut engine, json!({ "document": "Test:R", "delete_redundant": true, "merge_pads": true }));
+    let cleaned = footprint(&engine, "Test:R");
+    assert_eq!(cleaned.drawings.len(), 1, "the zero-size line, the duplicate and the merged rectangle are gone");
+    let pad = cleaned.pads.iter().find(|pad| pad.uuid.to_string() == PAD_1).unwrap();
+    assert_eq!(pad.shape(crate::pcb::layer::F_CU), crate::pcb::padstack::PadShape::Custom);
+    assert_eq!(pad.padstack.copper_layer(crate::pcb::layer::F_CU).custom_shapes.len(), 1);
+
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(doc(&engine, "Test:R")), opened, "one undo takes the whole cleanup back");
+}

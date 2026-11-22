@@ -1738,6 +1738,7 @@ impl State {
                     palette::form::apply(self);
                 }
             }
+            Action::CleanupGraphics if self.ui.view == View::Footprint => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS_FOOTPRINT),
             Action::CleanupGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS),
             Action::CleanupTracks => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
@@ -3608,6 +3609,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-table-edited", crate::pad_table::scenes::edited),
     ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
     ("footprint-fields", crate::fp_fields::scenes::open),
+    ("footprint-cleanup-graphics", crate::fp_fields::scenes::cleanup),
     ("board-footprint-fields", |s| board_fields_scene(s, false)),
     ("board-footprint-fields-edited", |s| board_fields_scene(s, true)),
     ("footprint-fields-edited", crate::fp_fields::scenes::edited),

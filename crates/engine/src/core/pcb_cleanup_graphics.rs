@@ -171,24 +171,37 @@ impl Cleaner {
     }
 }
 
-fn cleanup_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let Some((_, board)) = &commit.design().board else {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    };
-    let max_error = board.design.max_error;
-    let tolerance = match args.opt_int("tolerance") {
-        None => mm_to_iu(2.0),
-        Some(value) => i32::try_from(value).ok().filter(|value| *value >= 0).ok_or_else(|| CommandError::argument("tolerance", "The tolerance is a length that is not negative.".to_string()))?,
-    };
-    let dry_run = args.bool("dry_run");
-    let shapes: Vec<Shape> = board.drawings.iter().filter_map(|drawing| if let Drawing::Shape(shape) = drawing { Some(shape.clone()) } else { None }).collect();
+pub(super) fn tolerance_of(args: &Args) -> Result<i32, CommandError> {
+    match args.opt_int("tolerance") {
+        None => Ok(mm_to_iu(2.0)),
+        Some(value) => i32::try_from(value).ok().filter(|value| *value >= 0).ok_or_else(|| CommandError::argument("tolerance", "The tolerance is a length that is not negative.".to_string())),
+    }
+}
+
+pub(super) struct Cleaned {
+    pub shapes: Vec<Shape>,
+    pub originals: Vec<Shape>,
+    pub removed: Vec<Kiid>,
+    pub added: Vec<Shape>,
+    pub rows: Vec<serde_json::Value>,
+}
+
+pub(super) struct Options {
+    pub merge_rects: bool,
+    pub delete_redundant: bool,
+    pub fix_board_outlines: bool,
+    pub dry_run: bool,
+}
+
+pub(super) fn clean_shapes(shapes: Vec<Shape>, options: &Options, max_error: i32, tolerance: i32) -> Cleaned {
+    let dry_run = options.dry_run;
     let originals = shapes.clone();
     let mut cleaner = Cleaner { shapes, deleted: HashSet::new(), removed: Vec::new(), rows: Vec::new(), dry_run };
     let mut added = Vec::new();
-    if args.bool("delete_redundant") {
+    if options.delete_redundant {
         cleaner.cleanup_shapes(max_error);
     }
-    if args.bool("fix_board_outlines") && !dry_run {
+    if options.fix_board_outlines && !dry_run {
         let on_outline: Vec<usize> = (0..cleaner.shapes.len()).filter(|&at| cleaner.shapes[at].layer == EDGE_CUTS).collect();
         let mut joined: Vec<EdaShape> = on_outline.iter().map(|&at| cleaner.shapes[at].base.clone()).collect();
         connect_board_shapes(&mut joined, tolerance);
@@ -196,12 +209,25 @@ fn cleanup_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError
             cleaner.shapes[at].base = base;
         }
     }
-    if args.bool("merge_rects") {
+    if options.merge_rects {
         cleaner.merge_rects(max_error, &mut added);
     }
+    Cleaned { shapes: cleaner.shapes, originals, removed: cleaner.removed, added, rows: cleaner.rows }
+}
+
+fn cleanup_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let Some((_, board)) = &commit.design().board else {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    };
+    let max_error = board.design.max_error;
+    let tolerance = tolerance_of(args)?;
+    let dry_run = args.bool("dry_run");
+    let shapes: Vec<Shape> = board.drawings.iter().filter_map(|drawing| if let Drawing::Shape(shape) = drawing { Some(shape.clone()) } else { None }).collect();
+    let options = Options { merge_rects: args.bool("merge_rects"), delete_redundant: args.bool("delete_redundant"), fix_board_outlines: args.bool("fix_board_outlines"), dry_run };
+    let cleaned = clean_shapes(shapes, &options, max_error, tolerance);
     if !dry_run {
-        for (shape, original) in cleaner.shapes.iter().zip(&originals) {
-            if shape.base == original.base || cleaner.removed.contains(&shape.uuid) {
+        for (shape, original) in cleaned.shapes.iter().zip(&cleaned.originals) {
+            if shape.base == original.base || cleaned.removed.contains(&shape.uuid) {
                 continue;
             }
             let base = shape.base.clone();
@@ -211,13 +237,13 @@ fn cleanup_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError
                 }
             })?;
         }
-        for id in &cleaner.removed {
+        for id in &cleaned.removed {
             commit.remove(DocId::Board, *id)?;
         }
-        for shape in added {
+        for shape in cleaned.added {
             commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(shape))))?;
         }
     }
-    commit.output(json!({ "report": cleaner.rows }));
+    commit.output(json!({ "report": cleaned.rows }));
     Ok(())
 }

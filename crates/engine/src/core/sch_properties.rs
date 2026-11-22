@@ -339,26 +339,36 @@ fn symbol_path_of_reference(design: &Design, reference: &str) -> Option<crate::s
     None
 }
 
-fn convert_path_to_file_uri(project_dir: &std::path::Path, text: &str) -> Result<String, CommandError> {
+fn resolve_variables(text_vars: &std::collections::BTreeMap<String, String>, text: &str) -> String {
+    let mut resolved = text.to_string();
+    for _ in 0..10 {
+        let Some(open) = resolved.find("${") else { break };
+        let Some(length) = resolved[open..].find('}') else { break };
+        let name = resolved[open + 2..open + length].to_string();
+        let Some(value) = text_vars.get(&name).cloned().or_else(|| std::env::var(&name).ok()) else { break };
+        resolved.replace_range(open..=open + length, &value);
+    }
+    resolved
+}
+
+fn convert_path_to_file_uri(project_dir: &std::path::Path, text_vars: &std::collections::BTreeMap<String, String>, text: &str) -> String {
     if text.is_empty() || text == "~" {
-        return Ok(text.to_string());
+        return text.to_string();
     }
     let first: Vec<char> = text.chars().take(2).collect();
     let drive = first.len() == 2 && first[0].is_alphabetic() && first[1] == ':';
     let unc = text.starts_with("\\\\");
     let relative = ["./", "../", ".\\", "..\\"].iter().any(|prefix| text.starts_with(prefix));
     if !(text.starts_with('/') || text.starts_with("${") || relative || drive || unc) {
-        return Ok(text.to_string());
+        return text.to_string();
     }
-    if text.starts_with("${") {
-        return Err(CommandError::argument("text", "a path that starts with a variable is not resolved; Kelvin cannot tell whether KiCad would store it as a file URI".to_string()));
-    }
-    let path = std::path::Path::new(text);
+    let expanded = resolve_variables(text_vars, text);
+    let path = std::path::Path::new(&expanded);
     let resolved = if path.is_absolute() { path.to_path_buf() } else { project_dir.join(path) };
     if !unc && !resolved.exists() {
-        return Ok(text.to_string());
+        return text.to_string();
     }
-    Ok(if text.starts_with('/') || text.starts_with("./") || text.starts_with("../") {
+    if text.starts_with('/') || text.starts_with("${") || text.starts_with("./") || text.starts_with("../") {
         format!("file://{text}")
     } else if unc {
         format!("file://{}", text[2..].replace('\\', "/"))
@@ -368,7 +378,7 @@ fn convert_path_to_file_uri(project_dir: &std::path::Path, text: &str) -> Result
         format!("file://{}", text.replace('\\', "/"))
     } else {
         text.to_string()
-    })
+    }
 }
 
 pub(super) fn field_parent(item: &SchItem) -> Option<FieldParent> {
@@ -430,7 +440,7 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         _ => fields_mut(&mut item)[index].text.text.clone(),
     };
     let text = convert_refs_to_kiids(design, args.opt_text("text").unwrap_or(&initial));
-    let text = convert_path_to_file_uri(&design.dir, &text)?;
+    let text = convert_path_to_file_uri(&design.dir, &design.text_vars, &text);
     let at = args.opt_point("at").map(|point| sch_create::point_iu("at", point)).transpose()?;
     let attributes = FieldText::from_args(args)?;
     let unit = args.opt_int("unit").map(|unit| i32::try_from(unit).map_err(|_| CommandError::argument("unit", "the value is too large".to_string()))).transpose()?;

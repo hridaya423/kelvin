@@ -129,7 +129,7 @@ impl Trace {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Titles {
     pub x: String,
-    pub y: [String; 2],
+    pub y: [String; 3],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -161,7 +161,7 @@ fn traces_from_json(t: &Value, kind: &str) -> Vec<Trace> {
     let phase = signal.ends_with("(phase)");
     let current = signal.starts_with("I(");
     let power = signal.starts_with("P(");
-    let axis = usize::from(phase || power || (kind != "AC" && current));
+    let axis = if power { 2 } else { usize::from(phase || (kind != "AC" && current)) };
     let labels: Vec<String> = t["run_labels"].as_array().map(|items| items.iter().map(|label| label.as_str().unwrap_or_default().to_owned()).collect()).unwrap_or_default();
     let sweep_size = t["sweep_size"].as_u64().map_or(x.len(), |size| size as usize);
     let sweeps: Vec<(String, Vec<f64>, Vec<f64>)> = if labels.len() > 1 && sweep_size > 0 && sweep_size * labels.len() <= x.len() {
@@ -203,12 +203,12 @@ fn titles(kind: &str, traces: &[Trace]) -> Titles {
     };
     let right = match (kind, first(1)) {
         ("AC" | "SP", Some(_)) => "Phase (\u{b0})",
-        (_, Some(signal)) if signal.starts_with("P(") => "Power (W)",
         (_, Some(signal)) if signal.ends_with("(phase)") => "Phase (\u{b0})",
         (_, Some(_)) => "Current (A)",
         _ => "",
     };
-    Titles { x: x.to_owned(), y: [left.to_owned(), right.to_owned()] }
+    let third = if first(2).is_some() { "Power (W)" } else { "" };
+    Titles { x: x.to_owned(), y: [left.to_owned(), right.to_owned(), third.to_owned()] }
 }
 
 impl Run {
@@ -282,7 +282,11 @@ pub struct Simulator {
 
 impl Simulator {
     pub fn shown_look(&self) -> Look {
-        Look { legend: if self.expanded { self.look.legend } else { self.look.docked }, ..self.look }
+        let mut margins = self.look.margins;
+        if self.run.as_ref().is_some_and(|run| run.traces.iter().any(|trace| trace.axis == 2)) {
+            margins.right = margins.right.max(plot::THIRD_AXIS_MARGIN);
+        }
+        Look { legend: if self.expanded { self.look.legend } else { self.look.docked }, margins, ..self.look }
     }
 }
 
@@ -657,6 +661,31 @@ mod tests {
         assert!((gain.y[0] + 20.0).abs() < 1e-9 && gain.y[1].is_nan());
         assert!((phase.y[0] - 180.0).abs() < 1e-9);
         assert_eq!((run.titles.x.as_str(), run.titles.y[0].as_str()), ("Frequency (Hz)", "Gain (dB)"));
+    }
+
+    #[test]
+    fn a_power_trace_of_a_transient_run_has_the_third_axis_with_its_own_scale_and_title() {
+        let reply = json!({
+            "type": "TRAN", "command": ".tran 1u 1m", "analysis": "Transient Analysis", "x_axis": "time",
+            "signals": ["V(/out)", "I(R1)", "P(R1)"],
+            "traces": [
+                { "signal": "V(/out)", "x": [0.0, 1.0], "y": [0.0, 5.0] },
+                { "signal": "I(R1)", "x": [0.0, 1.0], "y": [0.0, 0.005] },
+                { "signal": "P(R1)", "x": [0.0, 1.0], "y": [0.0, 0.025] },
+            ],
+        });
+        let run = Run::from_json(&reply);
+        assert_eq!(run.traces.iter().map(|trace| trace.axis).collect::<Vec<_>>(), vec![0, 1, 2]);
+        assert_eq!((run.titles.y[1].as_str(), run.titles.y[2].as_str()), ("Current (A)", "Power (W)"));
+        let (_, axes) = plot::axes(&run, plot::Look::default());
+        assert!(axes.iter().all(Option::is_some));
+        let colors = crate::theme::Colors::cold();
+        let drawing = plot::drawing(&colors, &run, plot::Look::default(), &[], 900.0, 500.0);
+        let power = drawing.labels.iter().find(|label| label.text == "Power (W)").expect("the title of the third axis");
+        let current = drawing.labels.iter().find(|label| label.text == "Current (A)").unwrap();
+        assert!(power.x > current.x, "the third axis sits right of the second");
+        let two = Run::from_json(&json!({ "type": "TRAN", "traces": [{ "signal": "V(/out)", "x": [0.0, 1.0], "y": [0.0, 5.0] }] }));
+        assert!(plot::axes(&two, plot::Look::default()).1[2].is_none());
     }
 
     #[test]

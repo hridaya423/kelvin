@@ -14,6 +14,7 @@ fn search(find: &str, mode: Mode, match_case: bool) -> Search {
         mode,
         all_fields: false,
         all_pins: false,
+        net_names: false,
         replace_references: false,
     }
 }
@@ -120,4 +121,21 @@ fn regex_replace_keeps_the_text_outside_the_matches_and_takes_groups_and_the_who
     assert_eq!(replaced("abc", "x+", "y", Mode::Regex, true), ("abc".to_string(), false));
     assert_eq!(replaced("abc", "(", "y", Mode::Regex, true), ("abc".to_string(), false));
     assert_eq!(replaced("ABC", "b", "-", Mode::Regex, false), ("A-C".to_string(), true));
+}
+
+#[test]
+fn net_names_match_the_pins_and_labels_of_the_net_on_their_sheet_path() {
+    let (_dir, mut engine) = project("net-names");
+    engine
+        .apply_batch(&[
+            call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [50_800_000, 25_400_000] })),
+            call("label.add", json!({ "document": "p.kicad_sch", "text": "MYNET", "at": [50_800_000, 21_590_000] })),
+        ])
+        .unwrap();
+    let kinds = |engine: &crate::core::Engine, with_nets: bool| -> Vec<String> {
+        let answer = engine.query("schematic.find", &json!({ "find": "mynet", "search_net_names": with_nets })).unwrap();
+        answer["matches"].as_array().unwrap().iter().map(|found| found["kind"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(kinds(&engine, false), ["label"], "the label text matches, the pin is not searched");
+    assert_eq!(kinds(&engine, true).iter().filter(|kind| kind.as_str() == "pin").count(), 1, "the pin that the label names matches by its net name");
 }

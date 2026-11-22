@@ -247,7 +247,7 @@ fn placed<'r>(run: &'r Run, cursors: &[Option<f64>], signals: &[Option<String>])
 pub(crate) fn updated_formats(run: &Run, cursors: &[Option<f64>], signals: &[Option<String>], formats: &[[String; 2]]) -> Vec<[String; 2]> {
     let mut updated = formats.to_vec();
     let x_unit = unit_of(&run.titles.x);
-    let y_unit = |trace: &Trace| unit_of(&run.titles.y[trace.axis.min(1)]);
+    let y_unit = |trace: &Trace| unit_of(&run.titles.y[trace.axis.min(2)]);
     let mut update = |slot: usize, units: [&str; 2]| {
         if let Some(format) = updated.get_mut(slot) {
             for axis in 0..2 {
@@ -273,8 +273,8 @@ pub(crate) fn cursor_rows(run: &Run, cursors: &[Option<f64>], signals: &[Option<
     let mut rows = Vec::new();
     let x_unit = unit_of(&run.titles.x);
     let x_label = quantity_label(&run.titles.x);
-    let y_unit = |trace: &Trace| unit_of(&run.titles.y[trace.axis.min(1)]);
-    let y_label = |trace: &Trace| quantity_label(&run.titles.y[trace.axis.min(1)]);
+    let y_unit = |trace: &Trace| unit_of(&run.titles.y[trace.axis.min(2)]);
+    let y_label = |trace: &Trace| quantity_label(&run.titles.y[trace.axis.min(2)]);
     let format_of = |slot: usize, axis: usize| formats.get(slot).map_or_else(|| default_cursor_format()[axis].clone(), |slot| slot[axis].clone());
     let line = |label: String, value: String, axis: usize, kind: String| CursorLine { label, value, format: Some((axis, kind)) };
     let cursors = placed(run, cursors, signals);

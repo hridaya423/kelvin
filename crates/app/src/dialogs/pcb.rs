@@ -28,6 +28,7 @@ mod renumber_pads;
 mod router_settings;
 mod rule_area_properties;
 mod imported_layers;
+mod multichannel;
 mod swap_layers;
 mod table_properties;
 mod teardrops;
@@ -69,6 +70,7 @@ pub use renumber_pads::RENUMBER_PADS;
 pub use router_settings::{ROUTER_SETTINGS, fill as fill_router_settings};
 pub use rule_area_properties::RULE_AREA_PROPERTIES;
 pub use imported_layers::IMPORTED_LAYERS;
+pub use multichannel::{REPEAT_LAYOUT, why_not as repeat_layout_why_not};
 pub use swap_layers::SWAP_LAYERS;
 pub use table_properties::{TABLE_PROPERTIES, syntax_help as table_syntax_help};
 pub use track_via_properties::TRACK_VIA_PROPERTIES;
@@ -95,6 +97,7 @@ pub static DIALOGS: &[&Dialog] = &[
     &EDIT_TEXT_AND_GRAPHICS,
     &DELETE_ITEMS,
     &IMPORTED_LAYERS,
+    &REPEAT_LAYOUT,
     &SWAP_LAYERS,
     &EDIT_TRACKS_AND_VIAS,
     &UNUSED_PADS,

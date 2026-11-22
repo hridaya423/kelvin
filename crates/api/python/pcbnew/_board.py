@@ -15,6 +15,7 @@ from ._design import BOARD_DESIGN_SETTINGS
 from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
 from ._lset import LSET
+from ._netclass import NET_SETTINGS, NETCLASS
 from ._plot import PCB_PLOT_PARAMS
 from ._session import Session
 
@@ -215,7 +216,24 @@ class BOARD(items.BOARD_ITEM):
         if "net_classes" not in self._cache:
             names = list(self._nets())
             self._cache["net_classes"] = self._session.net_classes(names) if self._session is not None else {}
-        return self._cache["net_classes"].get(net_name, "Default")
+        found = self._cache["net_classes"].get(net_name)
+        return "Default" if found is None else NETCLASS(found, self).GetName()
+
+    def _effective_net_class(self, net_name):
+        self._net_class_name(net_name)
+        found = self._cache["net_classes"].get(net_name)
+        return self.GetDesignSettings().m_NetSettings.GetDefaultNetclass() if found is None else NETCLASS(found, self)
+
+    def _net_class_objects(self):
+        if "net_class_objects" not in self._cache:
+            messages = self._session.all_net_classes() if self._session is not None else []
+            self._cache["net_class_objects"] = {message.name: NETCLASS(message, self) for message in messages}
+        return self._cache["net_class_objects"]
+
+    def GetAllNetClasses(self):
+        classes = {name: net_class for name, net_class in self._net_class_objects().items() if name != "Default"}
+        classes["Default"] = self.GetDesignSettings().m_NetSettings.GetDefaultNetclass()
+        return classes
 
     def _bounding_box(self, item, mode):
         self._flush()
@@ -513,6 +531,7 @@ class BOARD(items.BOARD_ITEM):
     def GetDesignSettings(self):
         if getattr(self, "_design_settings", None) is None:
             self._design_settings = BOARD_DESIGN_SETTINGS(self._session.filename if self._session is not None else None)
+            self._design_settings.m_NetSettings = NET_SETTINGS(self)
         return self._design_settings
 
     def BuildConnectivity(self, *_arguments):

@@ -86,6 +86,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
     let item = &PAGES[page].rows[index];
     match item {
         Row::Group(title) => group_label(c, title).mt(10.0),
+        Row::Note(note) => text(*note).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Sketch(label, _) => {
             let on = p.flag(item, file);
             let check = Checkbox::new(on).on_toggle(move |s: &mut State| s.preferences_toggle(page, index)).build(&p.kit).key(format!("preferences-check-{page}-{index}")).label(*label);

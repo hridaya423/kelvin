@@ -73,6 +73,9 @@ impl State {
         let mut brightened = self.selected.clone();
         brightened.extend(super::tools::brightened(self));
         brightened.extend(self.focus_items.iter().copied());
+        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
+            pcb.select_footprints(&mut self.canvases[BOARD].scene, board, &self.selected);
+        }
         if let Some(pcb) = self.pcb.as_mut() {
             let nets: Vec<i32> = self.net.into_iter().chain(self.also_nets.iter().copied()).collect();
             pcb.emphasize(&mut self.canvases[BOARD].scene, &brightened, &nets);

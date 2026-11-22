@@ -63,3 +63,25 @@ fn pasted_items_follow_the_pointer_a_click_places_them_and_escape_takes_the_past
     assert_eq!(count(&s), before, "Esc takes the paste back");
     assert!(s.tools.active.is_none());
 }
+
+#[test]
+fn a_bitmap_on_the_clipboard_pastes_as_a_reference_image_that_follows_the_pointer() {
+    let Some(mut s) = board() else { return };
+    let images = |s: &State| s.engine.as_ref().unwrap().design().pcb().drawings.iter().filter(|drawing| matches!(drawing, kelvin_engine::pcb::item::Drawing::ReferenceImage(_))).count();
+    let before = images(&s);
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+    png.extend(40u32.to_be_bytes());
+    png.extend(20u32.to_be_bytes());
+    png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    s.ui.pointer = Some([700.0, 400.0]);
+    s.paste_content("", Some(kelvin_engine::sch::items::base64_encode(&png)));
+    assert_eq!(images(&s), before + 1, "the bitmap becomes a reference image");
+    assert!(matches!(s.tools.active, Some(Active::Move(_))), "the image follows the pointer");
+    edit::moved(&mut s, [820.0, 470.0], Mods::default());
+    edit::commit(&mut s);
+    assert_eq!(images(&s), before + 1, "the click places the image once");
+    s.history_apply(false).unwrap();
+    assert_eq!(images(&s), before, "one undo takes it back");
+    s.paste_content("", None);
+    assert_eq!(images(&s), before, "an empty clipboard pastes nothing");
+}

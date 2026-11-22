@@ -40,6 +40,17 @@ pub fn tran(s: &mut State) {
     }
 }
 
+pub fn power(s: &mut State) {
+    opened(s);
+    if s.simulator.is_some() {
+        sim(s).options |= kelvin_engine::sch::netlist::spice::OPTION_SAVE_ALL_DISSIPATIONS;
+        sim(s).command = rune::TextEdit::new(".tran 1u 10m");
+        s.simulator_probe("V(Net-_C1-Pad2_)");
+        s.simulator_probe("I(R1)");
+        s.simulator_probe("P(R1)");
+    }
+}
+
 pub fn ac(s: &mut State) {
     opened(s);
     if s.simulator.is_some() {

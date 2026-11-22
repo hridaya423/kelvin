@@ -3480,6 +3480,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-tune-multi", crate::simulator::scenes::tune_multi),
     ("simulator-tune-wide", crate::simulator::scenes::tune_wide),
     ("simulator-tran", crate::simulator::scenes::tran),
+    ("simulator-power", crate::simulator::scenes::power),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),
     ("simulator-dark", crate::simulator::scenes::dark),

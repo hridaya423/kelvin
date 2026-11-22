@@ -638,6 +638,27 @@ fn shape_properties_fill_and_fill_colour_of_a_rectangle() {
 }
 
 #[test]
+fn a_selected_sheet_shows_its_hierarchical_path_as_the_dialog_does_and_follows_a_rename() {
+    let Some(mut s) = opened() else { return };
+    let sheet = sheet(&s);
+    select(&mut s, &[sheet]);
+    let shown = |s: &State| {
+        let selection = s.doc.selection.as_ref().unwrap();
+        let row = selection.groups.iter().flat_map(|group| &group.props).find(|row| row.name == crate::shell::props::HIERARCHICAL_PATH).expect("a sheet has the row");
+        match row {
+            crate::shell::model::Property { value: crate::shell::model::PropValue::Text(text), edit: crate::shell::props::Edit::ReadOnly(_), .. } => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    let root = schematic.screens[schematic.top_levels[0].screen].file.file_stem().unwrap().to_string_lossy().into_owned();
+    let name = item_fields(&s, sheet)[0].1.clone();
+    assert_eq!(shown(&s), format!("{root}/{name}"));
+    edit_field(&mut s, "Sheetname", "Power");
+    assert_eq!(shown(&s), format!("{root}/Power"));
+}
+
+#[test]
 fn sheet_properties_attributes_and_the_border_of_a_sheet() {
     let Some(mut s) = opened() else { return };
     let sheet = sheet(&s);

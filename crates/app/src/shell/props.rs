@@ -234,6 +234,15 @@ fn sheet_pin_rows(pin: &kelvin_engine::sch::sheet::SheetPin) -> Vec<Property> {
     ]
 }
 
+pub const HIERARCHICAL_PATH: &str = "Hierarchical path";
+
+pub fn sheet_hierarchical_path(items: &[Picked], schematic: &kelvin_engine::sch::hierarchy::Schematic, text_vars: &std::collections::BTreeMap<String, String>, open_sheet: usize) -> Option<Property> {
+    let [Picked { item: ItemRef::SchSheet(sheet), .. }] = items else { return None };
+    let resolver = kelvin_engine::sch::connectivity::design::Design::new(schematic, Vec::new(), text_vars.clone());
+    let path = resolver.path_human_readable_with_file_name(open_sheet) + &resolver.field_shown_text(sheet.name(), open_sheet);
+    Some(Property { name: HIERARCHICAL_PATH.into(), value: PropValue::Text(path), edit: Edit::ReadOnly(None) })
+}
+
 fn has_alternates(item: &Picked) -> bool {
     let ItemRef::SchSymbol(symbol) = &item.item else { return false };
     let Some(part) = item.cx().part else { return false };

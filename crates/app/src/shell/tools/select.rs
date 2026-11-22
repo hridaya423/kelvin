@@ -314,7 +314,7 @@ fn select_rect(s: &mut State, rect: [f32; 4], mods: Modifiers) {
     select_multiple(s, &area, mods);
 }
 
-fn select_poly(s: &mut State, points: &[V2], mods: Modifiers) {
+pub fn select_poly(s: &mut State, points: &[V2], mods: Modifiers) {
     if points.len() < 3 {
         return;
     }

@@ -83,3 +83,40 @@ fn find_in_the_symbol_editor_opens_the_palette_in_the_search_mode() {
     s.run(Action::Find);
     assert!(s.ui.palette_open && s.ui.query.text == "@", "the palette opens with the search scope");
 }
+
+#[test]
+fn the_lasso_mode_selects_the_footprints_inside_a_polygon_of_the_board_and_nothing_outside_it() {
+    use kelvin_engine::geom::V2;
+    let Some(mut s) = board_state() else { return };
+    s.run(Action::SelectLasso);
+    assert_eq!(s.tools.select.mode, super::tools::Mode::Lasso, "the action sets the lasso mode");
+    let (lo, hi) = s.pcb.as_ref().unwrap().extent;
+    let (lo, hi) = (V2::new(lo.x - 50_000_000, lo.y - 50_000_000), V2::new(hi.x + 50_000_000, hi.y + 50_000_000));
+    let footprints: Vec<_> = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().map(|f| f.uuid).collect();
+    let around = [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)];
+    for points in [around.to_vec(), around.iter().rev().copied().collect()] {
+        s.run(Action::UnselectAll);
+        super::tools::select_poly(&mut s, &points, Default::default());
+        assert!(footprints.iter().all(|id| s.selected.contains(id)), "a polygon around the board takes every footprint: {} of {}", footprints.iter().filter(|id| s.selected.contains(id)).count(), footprints.len());
+    }
+    s.run(Action::UnselectAll);
+    let far = [V2::new(hi.x + 100_000_000, hi.y), V2::new(hi.x + 120_000_000, hi.y), V2::new(hi.x + 120_000_000, hi.y + 10_000_000)];
+    super::tools::select_poly(&mut s, &far, Default::default());
+    assert!(s.selected.is_empty(), "a polygon beside the board takes nothing");
+}
+
+#[test]
+fn the_settings_actions_open_the_preferences_the_path_table_and_the_two_library_tables() {
+    use kelvin_engine::library::LibraryKind;
+    let mut s = State::blank();
+    s.run(Action::OpenPreferences);
+    assert!(s.preferences.is_some());
+    s.preferences = None;
+    s.run(Action::ConfigurePaths);
+    assert!(s.configure_paths.is_some());
+    s.configure_paths = None;
+    s.run(Action::ManageSymbolLibraries);
+    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(LibraryKind::Symbol));
+    s.run(Action::ManageFootprintLibraries);
+    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(LibraryKind::Footprint));
+}

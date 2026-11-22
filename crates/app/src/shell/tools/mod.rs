@@ -60,7 +60,7 @@ pub use sheet_draw::Kind as SheetDrawKind;
 pub use symbol_draw::Kind as SymbolDrawKind;
 pub use filter::Row;
 pub use grid::Anchor;
-pub use select::{Area, Modifiers, Picked};
+pub use select::{Area, Mode, Modifiers, Picked, select_poly};
 pub use sheet::SheetEditor;
 pub use symbol::SymbolEditor;
 

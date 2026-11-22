@@ -22,7 +22,7 @@ use crate::settings::params::{ParamScaled, Spec};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::pcb_draw::{DOCUMENT, add_drawing, drawing_layer, line_thickness, point};
+use super::pcb_draw::{DOCUMENT, add_drawing, drawing_layer, line_thickness, point, target_board};
 use super::CommandError;
 
 pub(super) const ADD_TEXT: CommandDef = CommandDef {
@@ -134,7 +134,7 @@ fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if no_printable_chars(&input) {
         return Err(CommandError::argument("text", "a text with no printable character is not placed".to_string()));
     }
-    let board = commit.design().pcb();
+    let board = &*target_board(commit.design(), args)?;
     let defaults = text_defaults(commit.project(), layer);
     let mut text = Text::new_on_board();
     text.layer = layer;
@@ -160,7 +160,7 @@ fn add_text_box(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if start == end {
         return Err(CommandError::argument("end", "a text box with equal corners is not drawn".to_string()));
     }
-    let board = commit.design().pcb();
+    let board = &*target_board(commit.design(), args)?;
     let defaults = text_defaults(commit.project(), layer);
     let mut text_box = TextBox::default();
     text_box.layer = layer;

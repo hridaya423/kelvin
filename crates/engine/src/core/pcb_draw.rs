@@ -193,6 +193,16 @@ pub fn line_thickness(project: Option<&Project>, layer: PcbLayerId) -> i32 {
     value
 }
 
+pub(super) fn target_board<'a>(design: &'a Design, args: &Args) -> Result<std::borrow::Cow<'a, crate::pcb::board::Board>, CommandError> {
+    match args.declares("document").then(|| args.opt_text("document")).flatten() {
+        Some(document) => {
+            let doc = footprint_document(design, document)?;
+            Ok(std::borrow::Cow::Owned(holder_board(design.footprint(doc), None, &design.footprint_editor.settings)))
+        }
+        None => Ok(std::borrow::Cow::Borrowed(design.pcb())),
+    }
+}
+
 pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, CommandError> {
     drawing_layer_of(commit.design(), args)
 }

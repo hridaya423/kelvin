@@ -281,7 +281,12 @@ pub fn selected_zone(s: &State) -> Option<Kiid> {
 }
 
 fn footprint_kind(kind: Kind) -> bool {
-    matches!(kind, Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::Polygon)
+    matches!(kind, Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::Polygon | Kind::Text | Kind::TextBox | Kind::Table | Kind::ReferenceImage)
+}
+
+fn active_layer_name(s: &State) -> Option<String> {
+    let row = s.doc.layer(s.doc.active_layer)?;
+    Some(if s.ui.view == View::Footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() })
 }
 
 pub fn start(s: &mut State, kind: Kind) {
@@ -455,7 +460,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 fn place_text(s: &mut State, tx: &mut Tx) {
     let Some(d) = draw(s) else { return };
     let (at, kind, command) = (d.end, d.kind, d.kind.command());
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    let Some(layer) = active_layer_name(s) else { return };
     s.open_symbol_form(command, tx);
     if let Some(form) = s.palette.form.as_mut() {
         form.preset_point("at", [i64::from(at.x), i64::from(at.y)]);
@@ -469,7 +474,7 @@ fn place_text_box(s: &mut State, tx: &mut Tx) {
     let Some(d) = draw(s) else { return };
     let (start, end) = (d.points[0], d.end);
     d.reset();
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    let Some(layer) = active_layer_name(s) else { return };
     s.open_symbol_form("board.add_text_box", tx);
     if let Some(form) = s.palette.form.as_mut() {
         form.preset_point("start", [i64::from(start.x), i64::from(start.y)]);

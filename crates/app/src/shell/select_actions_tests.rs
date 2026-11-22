@@ -219,6 +219,14 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
     assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined."));
     s.symbol_editor.fields[0].text = "missing/none.pdf".into();
     assert!(matches!(s.datasheet(), Some(Err(reason)) if reason.starts_with("Document not found")));
+
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_some() {
+        assert!(matches!(s.datasheet(), Some(Ok(Document::Url(_))) | Some(Err(_))), "the open footprint has a datasheet answer");
+        s.run(Action::ShowDatasheet);
+        assert!(s.ui.toasts.iter().any(|t| t.title == "Show Datasheet"));
+    }
 }
 
 #[test]

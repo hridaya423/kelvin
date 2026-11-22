@@ -2,43 +2,30 @@
 
 use rune::{El, LineCap, Shape, canvas};
 
+use super::grid_view::{save_window, window, window_mut};
 use super::{pointer_snapped, screen};
-use crate::shell::{State, View};
+use crate::shell::State;
 
 const SMALL_CROSS_SIZE: f32 = 80.0;
 const FULLSCREEN_CROSS: i32 = 1;
 const FULLSCREEN_DIAGONAL: i32 = 2;
 
 fn settings(s: &State) -> Option<(i32, bool)> {
-    let cursor = match s.ui.view {
-        View::Board | View::Footprint => &s.ui.pcbnew.base.window.inner.cursor,
-        View::Schematic | View::Symbol => &s.ui.eeschema.base.window.inner.cursor,
-        _ => return None,
-    };
+    let cursor = &window(s)?.cursor;
     Some((cursor.cross_hair_mode, cursor.always_show_cursor))
 }
 
-pub fn mode(s: &State) -> Option<i32> {
-    settings(s).map(|(mode, _)| mode)
-}
-
-pub fn always_shown(s: &State) -> bool {
-    settings(s).is_some_and(|(_, always)| always)
-}
-
 pub fn set_mode(s: &mut State, mode: i32) {
-    match s.ui.view {
-        View::Board | View::Footprint => s.ui.pcbnew.base.window.inner.cursor.cross_hair_mode = mode,
-        View::Schematic | View::Symbol => s.ui.eeschema.base.window.inner.cursor.cross_hair_mode = mode,
-        _ => {}
+    if let Some(window) = window_mut(s) {
+        window.cursor.cross_hair_mode = mode;
+        save_window(s);
     }
 }
 
 pub fn toggle_always(s: &mut State) {
-    match s.ui.view {
-        View::Board | View::Footprint => s.ui.pcbnew.base.window.inner.cursor.always_show_cursor ^= true,
-        View::Schematic | View::Symbol => s.ui.eeschema.base.window.inner.cursor.always_show_cursor ^= true,
-        _ => {}
+    if let Some(window) = window_mut(s) {
+        window.cursor.always_show_cursor ^= true;
+        save_window(s);
     }
 }
 

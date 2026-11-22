@@ -1393,8 +1393,7 @@ impl State {
             Action::ToggleGrid => tools::toggle_grid(self),
             Action::GridFast1 | Action::GridFast2 | Action::GridFastCycle => {
                 let index = if matches!(self.ui.view, View::Board | View::Footprint) { BOARD } else { SHEET };
-                let grid = if index == BOARD { &self.ui.pcbnew.base.window.inner.grid } else { &self.ui.eeschema.base.window.inner.grid };
-                let (first, second) = (grid.fast_grid_1.max(0) as usize, grid.fast_grid_2.max(0) as usize);
+                let (first, second) = tools::window(self).map_or((0, 0), |window| (window.grid.fast_grid_1.max(0) as usize, window.grid.fast_grid_2.max(0) as usize));
                 let target = match a {
                     Action::GridFast1 => first,
                     Action::GridFast2 => second,

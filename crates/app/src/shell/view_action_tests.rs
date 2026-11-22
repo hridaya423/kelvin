@@ -266,23 +266,54 @@ fn the_crosshairs_show_while_a_tool_runs_or_when_always_shown_and_the_mode_actio
     s.set_view(View::Board);
     s.canvases[BOARD].set_viewport([1200.0, 800.0]);
     s.ui.pointer = Some([600.0, 400.0]);
-    assert!(super::tools::cursor_always_shown(&s), "KiCad shows the crosshairs by default");
+    assert!(super::tools::window(&s).unwrap().cursor.always_show_cursor, "KiCad shows the crosshairs by default");
     assert!(super::tools::cursor(&s).is_some());
     s.run(Action::ToggleCursor);
     assert!(super::tools::cursor(&s).is_none(), "the selection tool draws no crosshairs when the setting is off");
     s.run(Action::ToggleCursor);
-    assert!(super::tools::cursor_always_shown(&s));
+    assert!(super::tools::window(&s).unwrap().cursor.always_show_cursor);
     assert!(super::tools::cursor(&s).is_some(), "Always Show Crosshairs draws them");
     s.run(Action::ToggleCursor);
     assert!(super::tools::cursor(&s).is_none());
     s.run(Action::Cursor45Crosshairs);
-    assert_eq!(super::tools::cursor_mode(&s), Some(2));
+    assert_eq!(super::tools::window(&s).unwrap().cursor.cross_hair_mode, 2);
     s.run(Action::CursorFullCrosshairs);
-    assert_eq!(super::tools::cursor_mode(&s), Some(1));
+    assert_eq!(super::tools::window(&s).unwrap().cursor.cross_hair_mode, 1);
     s.run(Action::CursorSmallCrosshairs);
-    assert_eq!(super::tools::cursor_mode(&s), Some(0));
+    assert_eq!(super::tools::window(&s).unwrap().cursor.cross_hair_mode, 0);
     s.run(Action::ZoomTool);
     assert!(super::tools::cursor(&s).is_some(), "a running tool draws them");
     s.ui.pointer = None;
     assert!(super::tools::cursor(&s).is_none(), "no pointer in the view, no crosshairs");
+}
+
+#[test]
+fn the_footprint_and_symbol_editors_keep_their_grid_and_crosshair_settings_in_their_own_files() {
+    use crate::dialogs::write_app_settings;
+    use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
+    use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
+    use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
+    use kelvin_engine::settings::symbol_editor_settings::new_symbol_editor_settings;
+
+    let dir = std::env::temp_dir().join(format!("kelvin-editor-windows-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = State::blank();
+    s.set_view(View::Footprint);
+    s.run(Action::ToggleGrid);
+    s.run(Action::Cursor45Crosshairs);
+    s.set_view(View::Symbol);
+    s.run(Action::ToggleGrid);
+    s.run(Action::CursorFullCrosshairs);
+    write_app_settings(new_pcbnew_settings, &s.ui.pcbnew, &dir);
+    write_app_settings(new_footprint_editor_settings, &s.ui.footprint_editor, &dir);
+    write_app_settings(new_eeschema_settings, &s.ui.eeschema, &dir);
+    write_app_settings(new_symbol_editor_settings, &s.ui.symbol_editor, &dir);
+    let read = |file: &str| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(dir.join(file)).unwrap()).unwrap() };
+    let saved = [read("fpedit.json"), read("pcbnew.json"), read("symbol_editor.json"), read("eeschema.json")];
+    std::fs::remove_dir_all(&dir).unwrap();
+    let window = |file: &serde_json::Value| (file["window"]["grid"]["show"].clone(), file["window"]["cursor"]["cross_hair_mode"].clone());
+    assert_eq!(window(&saved[0]), (false.into(), 2.into()), "the footprint editor file holds its own flags");
+    assert_eq!(window(&saved[1]), (true.into(), 0.into()), "the board editor file is unchanged");
+    assert_eq!(window(&saved[2]), (false.into(), 1.into()), "the symbol editor file holds its own flags");
+    assert_eq!(window(&saved[3]), (true.into(), 0.into()), "the schematic editor file is unchanged");
 }

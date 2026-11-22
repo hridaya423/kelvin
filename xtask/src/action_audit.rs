@@ -11,19 +11,60 @@ const KEYMAP: &str = "crates/app/src/shell/keymap.rs";
 const ACTION_FRAMEWORK: &str = "crates/engine/src/action/";
 const APP: &str = "crates/app/";
 const GATES: &str = "xtask/";
+const THIS_FILE: &str = "xtask/src/action_audit.rs";
 const TEST_MODULE: &str = "#[cfg(test)]\nmod tests {";
 const VARIANT: &str = "Action::";
 const VERDICTS: [&str; 3] = ["provable now", "present without a test", "absent"];
+const KELVIN_NAMES: &[(&str, &str)] = &[
+    ("pcbnew.InteractiveSelection.SelectConnection", "board.expand_connection"),
+    ("eeschema.SymbolLibraryControl.editSymbol", "open_library_symbol"),
+    ("eeschema.SymbolLibraryControl.copySymbol", "lib_symbol.text"),
+    ("eeschema.SymbolLibraryControl.addSymbolToSchematic", "symbol.place"),
+    ("eeschema.EditorControl.updateNetHighlighting", "cross_probe_net"),
+    ("eeschema.EditorControl.angleSnapModeChanged", "sync_line_mode"),
+    ("eeschema.Simulation.openWorkbook", "simulator_open_workbook"),
+    ("eeschema.Simulation.runSimulation", "simulator_run"),
+    ("eeschema.Simulation.stopSimulation", "simulator_stop"),
+    ("eeschema.Simulation.editUserDefinedSignals", "simulator_add_user_signal"),
+    ("eeschema.Simulation.showNetlist", "Bottom::Netlist"),
+    ("eeschema.Simulator.exportPNG", "simulator_export_png"),
+    ("eeschema.Simulator.exportCSV", "simulator_export_csv"),
+    ("eeschema.Simulator.exportToClipboard", "simulator_export_clipboard"),
+    ("eeschema.Simulator.exportPlotToSchematic", "simulator_export_schematic"),
+    ("eeschema.Simulator.toggleSimSidePanel", "Panel::Side"),
+    ("eeschema.Simulator.toggleSimConsole", "Panel::Console"),
+    ("eeschema.Simulator.toggleLegend", "Panel::Legend"),
+    ("eeschema.Simulator.toggleDottedSecondary", "Panel::Dotted"),
+    ("eeschema.Simulator.toggleDarkModePlots", "Panel::Dark"),
+    ("3DViewer.Control", "step_move"),
+    ("gerbview.Control.layerChanged", "set_active_gerber"),
+    ("gerbview.Control.loadZipFile", "read_zip"),
+    ("gerbview.Control.loadGerbFiles", "open_files"),
+    ("kicad.Control.viewDroppedGerbers", "drop_gerbers"),
+    ("cvpcb.Control.SaveAssociationsToSchematic", "fp_save"),
+    ("cvpcb.Control.SaveAssociationsToFile", "fp_save"),
+    ("cvpcb.Control.GotoNextNA", "fp_step_unassigned"),
+    ("cvpcb.Control.GotoPreviousNA", "fp_step_unassigned"),
+    ("cvpcb.Control.FilterFPbyFPFilters", "fp_toggle_filter"),
+    ("cvpcb.Control.FilterFPByPin", "fp_toggle_filter"),
+    ("cvpcb.Control.FilterFPbyLibrary", "fp_pick_library"),
+];
 
 #[derive(Default)]
 struct Evidence {
     literals: HashMap<String, String>,
     arms: HashMap<String, String>,
     variants: HashMap<String, String>,
+    kelvin_names: HashMap<&'static str, String>,
 }
 
 impl Evidence {
     fn read(&mut self, text: &str, file: &str) {
+        for (_, name) in KELVIN_NAMES {
+            if !self.kelvin_names.contains_key(name) && text.contains(name) {
+                self.kelvin_names.insert(*name, file.to_string());
+            }
+        }
         for line in text.lines() {
             for literal in line.split('"').skip(1).step_by(2) {
                 self.literals.entry(literal.to_string()).or_insert_with(|| file.to_string());
@@ -35,7 +76,7 @@ impl Evidence {
                 let end = after.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(after.len());
                 let (variant, tail) = after.split_at(end);
                 let tail = tail.strip_prefix('(').and_then(|inner| inner.split_once(')')).map_or(tail, |(_, tail)| tail).trim_start();
-                if tail.starts_with("=>") || tail.starts_with('|') || before.ends_with('|') || before.ends_with("==") {
+                if tail.starts_with("=>") || tail.starts_with('|') || tail.starts_with("if ") || before.ends_with('|') || before.ends_with("==") {
                     self.arms.entry(variant.to_string()).or_insert_with(|| file.to_string());
                 }
                 self.variants.entry(variant.to_string()).or_insert_with(|| file.to_string());
@@ -77,7 +118,7 @@ fn sources() -> Sources {
     files.sort();
     for path in files {
         let file = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-        if file.starts_with(ACTION_FRAMEWORK) || file == KEYMAP || file.ends_with("scenes.rs") {
+        if file.starts_with(ACTION_FRAMEWORK) || file == KEYMAP || file == THIS_FILE || file.ends_with("scenes.rs") {
             continue;
         }
         let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{file}: {error}"));
@@ -152,6 +193,15 @@ fn judge(action: &str, surface: &str, keymap: &HashMap<String, Vec<KeymapRow>>, 
             test.push(format!("`Action::{}` in `{file}`", row.variant));
         }
     }
+    for (_, name) in KELVIN_NAMES.iter().filter(|(kicad, _)| *kicad == action) {
+        if let Some(file) = code.kelvin_names.get(name) {
+            registry.push(format!("Kelvin's name `{name}` in `{file}`"));
+            handler.push(format!("Kelvin's name `{name}` in `{file}`"));
+        }
+        if let Some(file) = tests.kelvin_names.get(name).filter(counts) {
+            test.push(format!("`{name}` in `{file}`"));
+        }
+    }
     if let Some(file) = code.literals.get(action) {
         registry.push(format!("name in `{file}`"));
         if rows.is_empty() && commands.is_empty() {
@@ -200,12 +250,12 @@ pub fn run() -> ExitCode {
             let entry = tally.entry((status.to_string(), verdict)).or_default();
             entry.0 += 1;
             entry.1 += weight(size);
-            if *status != "done" {
+            if *status != "done" || verdict != 0 {
                 findings.push(Finding { verdict, line: format!("{name}\t{status}\t{size}\t{surface}\t{stream}\t{action}\t{proof}") });
             }
         }
     }
-    println!("action-audit: ledger rows that name a KiCad action, read against the code. A handler counts when an engine command lists the action or a match arm names its keymap variant; the check does not read the arm. A test counts when a test module or a test file names the action, its keymap variant or its command, or an xtask gate names its command; for a row of the app surface the test must be in the app crate. Scene files and the port of KiCad's action framework are not read.");
+    println!("action-audit: ledger rows that name a KiCad action, read against the code. A handler counts when an engine command lists the action, a match arm names its keymap variant, or the code holds the name that the table KELVIN_NAMES of this check gives for the action; the check does not read the handler. A `done` row is printed when it is not provable. A test counts when a test module or a test file names the action, its keymap variant or its command, or an xtask gate names its command; for a row of the app surface the test must be in the app crate. Scene files and the port of KiCad's action framework are not read.");
     for (index, verdict) in VERDICTS.iter().enumerate() {
         println!("\n== {verdict}");
         for finding in findings.iter().filter(|finding| finding.verdict == index) {

@@ -357,6 +357,7 @@ impl State {
                 let noun = if sections == 1 { "section" } else { "sections" };
                 self.toast(label, format!("{sections} settings {noun} changed."), true);
                 self.refresh(false);
+                self.refresh_net_colors();
             }
             Err(error) => {
                 let d = dialog(self);

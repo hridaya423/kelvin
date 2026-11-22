@@ -848,25 +848,39 @@ fn run_commit_script(
     }
     free_teardrop_ids(&mut rebuilt_board, snapshot.taken_ids.clone());
     let rebuilt_all = unshared(top_level_items(&rebuilt_board, &ctx));
+    let mut recreated_board = kept_board.clone();
+    let recreated_edit = TeardropEdit {
+        pads_and_vias: recreated_board
+            .footprints
+            .iter()
+            .flat_map(|footprint| footprint.pads.iter().map(|pad| pad.uuid))
+            .chain(recreated_board.tracks.iter().filter_map(|track| if let BoardTrack::Via(via) = track { Some(via.uuid) } else { None }))
+            .collect(),
+        tracks: recreated_board.tracks.iter().filter_map(|track| if let BoardTrack::Track(track) = track { Some(track.uuid) } else { None }).collect(),
+        copper: Vec::new(),
+    };
+    update_board_teardrops_after_edit(&mut recreated_board, path, Some(&project), &BTreeMap::new(), recreated_edit);
+    free_teardrop_ids(&mut recreated_board, snapshot.taken_ids.clone());
+    let recreated_all = unshared(top_level_items(&recreated_board, &ctx));
     let server_items = || -> BTreeMap<Kiid, Any> {
         with_server(shared, |api| {
             let (_, board) = api.engine.design().board.as_ref().expect("the server holds a board");
             top_level_items(board, &BoardCtx::new(board, board_uuid)).into_iter().filter(|(id, _)| !shared_ids.contains(id)).collect()
         })
     };
-    let check_items = |tally: &mut Tally, label: &str| {
+    let check_items_against = |tally: &mut Tally, label: &str, expected: &[(Kiid, Any)], derived_by_commits: bool| {
         let after = server_items();
-        let derived_by_commits = label == "items after the delete and the create";
-        let counted = |items: &mut dyn Iterator<Item = &Any>| items.filter(|item| !(derived_by_commits && is_teardrop_zone(item))).count();
-        let changed = rebuilt_all.iter().find(|(id, item)| !(derived_by_commits && is_teardrop_zone(item)) && after.get(id) != Some(item));
-        tally.check(name, label, changed.is_none() && counted(&mut after.values()) == counted(&mut rebuilt_all.iter().map(|(_, item)| item)), || match changed {
+        let compared = |item: &Any| !(derived_by_commits && is_teardrop_zone(item));
+        let changed = expected.iter().find(|(id, item)| compared(item) && after.get(id) != Some(item));
+        tally.check(name, label, changed.is_none() && after.values().filter(|item| compared(item)).count() == expected.iter().filter(|(_, item)| compared(item)).count(), || match changed {
             Some((id, item)) => match after.get(id) {
                 Some(new) => format!("{id} {}: {}", item.type_url, any_difference(new, item)),
                 None => format!("{id} {} is missing", item.type_url),
             },
-            None => format!("{} items before, {} after", rebuilt_all.len(), after.len()),
+            None => format!("{} items before, {} after", expected.len(), after.len()),
         });
     };
+    let check_items = |tally: &mut Tally, label: &str| check_items_against(tally, label, &rebuilt_all, false);
     for range in request_chunks(&all) {
         let update = cmd::UpdateItems { header: header.clone(), items: all[range.clone()].iter().map(|(_, item)| item.clone()).collect() };
         let expected = ok(token, &updated(kept_all[range].iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
@@ -893,14 +907,17 @@ fn run_commit_script(
     kept.extend(board.generators.iter().flat_map(|g| g.members.iter().copied()));
     kept.extend(board.footprints.iter().map(|fp| fp.uuid));
     kept.extend(board.groups.iter().map(|g| g.uuid));
-    kept.extend(kept_board.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| zone.uuid));
+    let rebuilt_ids: BTreeSet<Kiid> = rebuilt_all.iter().map(|(id, _)| *id).collect();
     let movable: Vec<(Kiid, Any)> = kept_all.iter().filter(|(id, _)| !kept.contains(id)).cloned().collect();
     if !movable.is_empty() {
         for chunk in movable.chunks(IDS_PER_REQUEST) {
             let ids: BTreeSet<Kiid> = chunk.iter().map(|(id, _)| *id).collect();
             let deleted_items = ids
                 .iter()
-                .map(|id| cmd::ItemDeletionResult { id: Some(ct::Kiid { value: id.to_string() }), status: cmd::ItemDeletionStatus::IdsOk as i32 })
+                .map(|id| {
+                    let status = if rebuilt_ids.contains(id) { cmd::ItemDeletionStatus::IdsOk } else { cmd::ItemDeletionStatus::IdsNonexistent };
+                    cmd::ItemDeletionResult { id: Some(ct::Kiid { value: id.to_string() }), status: status as i32 }
+                })
                 .collect();
             let delete = cmd::DeleteItems { header: header.clone(), item_ids: chunk.iter().map(|(id, _)| ct::Kiid { value: id.to_string() }).collect() };
             let expected = ok(token, &cmd::DeleteItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, deleted_items });
@@ -912,7 +929,7 @@ fn run_commit_script(
             let expected = ok(token, &created(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
             session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
         }
-        check_items(tally, "items after the delete and the create");
+        check_items_against(tally, "items after the delete and the create", &recreated_all, movable.len() > IDS_PER_REQUEST || request_chunks(&movable).len() > 1);
     }
 
     if let Some((id, existing)) = all.first() {

@@ -59,6 +59,9 @@ mod pcb_swap_nets;
 mod pcb_expand;
 mod pcb_find;
 mod pcb_net_query;
+mod pcb_net_colors;
+#[cfg(test)]
+mod pcb_net_colors_tests;
 mod pcb_net_inspector;
 #[cfg(test)]
 mod pcb_net_inspector_tests;
@@ -196,6 +199,8 @@ mod pcb_array_tests;
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
 mod pcb_clipboard_tests;
+#[cfg(test)]
+mod pcb_convert_footprint_tests;
 #[cfg(test)]
 mod pcb_convert_tests;
 #[cfg(test)]

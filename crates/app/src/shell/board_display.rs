@@ -109,9 +109,10 @@ impl State {
 
     pub fn refresh_net_colors(&mut self) {
         let (Some(pcb), Some(engine)) = (self.pcb.as_mut(), self.engine.as_ref()) else { return };
+        let Some((_, board)) = engine.design().board.as_ref() else { return };
         let mode = self.appearance.net_color_mode;
         let colors = if mode == ratsnest::NetColorMode::Off { HashMap::new() } else { net_colors(engine) };
-        pcb.set_net_colors(&mut self.canvases[BOARD].scene, mode, colors);
+        pcb.set_net_colors(&mut self.canvases[BOARD].scene, board, mode, colors);
     }
 
     pub fn cycle_net_color_mode(&mut self) {
@@ -214,6 +215,28 @@ impl State {
         super::tools::set_angle_snap_mode(self, mode);
     }
 
+    pub fn snap_all_layers(&self) -> bool {
+        if self.ui.view == View::Footprint { self.ui.footprint_editor.editing_magnetic_all_layers } else { self.ui.pcbnew.editing_magnetic_all_layers }
+    }
+
+    pub fn change_snap_mode(&mut self, action: Action) {
+        let all = match action {
+            Action::MagneticSnapActiveLayer => false,
+            Action::MagneticSnapAllLayers => true,
+            _ => !self.snap_all_layers(),
+        };
+        if self.ui.view == View::Footprint {
+            self.ui.footprint_editor.editing_magnetic_all_layers = all;
+            save_app_settings(new_footprint_editor_settings, &self.ui.footprint_editor);
+        } else {
+            self.ui.pcbnew.editing_magnetic_all_layers = all;
+            save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
+        }
+        if self.ui.common.input_hotkey_feedback {
+            self.toast("Object Snapping", if all { "All Layers" } else { "Active Layer" }, false);
+        }
+    }
+
     pub fn board_display_checked(&self, action: Action) -> Option<bool> {
         let p = &self.ui.pcbnew;
         let f = &self.ui.footprint_editor;
@@ -284,8 +307,18 @@ impl State {
     }
 
     pub fn net_colors_scene(&mut self) {
-        const PALETTE: [&str; 6] = ["rgb(230, 60, 60)", "rgb(60, 180, 90)", "rgb(70, 130, 240)", "rgb(240, 180, 40)", "rgb(190, 90, 220)", "rgb(40, 200, 210)"];
         self.ratsnest_scene(false);
+        self.assign_net_colors();
+    }
+
+    pub fn net_colors_all_scene(&mut self) {
+        self.set_view(View::Board);
+        self.appearance.net_color_mode = ratsnest::NetColorMode::All;
+        self.assign_net_colors();
+    }
+
+    fn assign_net_colors(&mut self) {
+        const PALETTE: [&str; 6] = ["rgb(230, 60, 60)", "rgb(60, 180, 90)", "rgb(70, 130, 240)", "rgb(240, 180, 40)", "rgb(190, 90, 220)", "rgb(40, 200, 210)"];
         let colors: serde_json::Map<String, serde_json::Value> =
             self.doc.nets.iter().filter(|net| net.code > 0 && !net.name.is_empty()).enumerate().map(|(at, net)| (net.name.clone(), PALETTE[at % PALETTE.len()].into())).collect();
         if let Some(project) = self.engine.as_mut().and_then(|engine| engine.project.as_mut()) {

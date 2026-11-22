@@ -34,6 +34,7 @@ use crate::dialogs::app_settings;
 use crate::theme::LayerPalette;
 use crate::theme::schematic::to_color4d;
 
+pub mod strip;
 pub use load::Kind;
 pub use measure::Measure;
 pub use inspect::right;
@@ -66,6 +67,7 @@ pub struct Gerbview {
     pub ghost: bool,
     pub xor: bool,
     pub force_opacity: bool,
+    pub high_contrast: bool,
     pub opacity: f32,
     pub display: DisplayOptions,
     pub show_dcodes: bool,
@@ -102,6 +104,7 @@ impl Default for Gerbview {
             ghost: false,
             xor: false,
             force_opacity: false,
+            high_contrast: false,
             opacity: settings.appearance_mode_opacity_value as f32,
             display: DisplayOptions::default(),
             show_dcodes: settings.appearance_show_dcodes,
@@ -363,6 +366,11 @@ impl State {
                 true
             }
             Action::SelectAll | Action::Delete => true,
+            Action::HighContrastToggle | Action::HighContrastCycle => {
+                self.gerbview.high_contrast = !self.gerbview.high_contrast;
+                self.show_gerbers();
+                true
+            }
             _ => false,
         }
     }
@@ -465,7 +473,7 @@ impl State {
         let mut colors = vec![[1.0; 3]; g.files.len()];
         for (slot, file) in g.slots.iter().enumerate() {
             if let Some(f) = file {
-                colors[*f] = to_rgb(&layer_color(slot));
+                colors[*f] = if g.high_contrast && slot != g.active { [0.75; 3] } else { to_rgb(&layer_color(slot)) };
             }
         }
         let visible: Vec<bool> = g.files.iter().map(|f| f.visible).collect();
@@ -540,6 +548,30 @@ impl State {
             }
         }
         self.show_gerbers();
+    }
+
+    pub fn highlight_menu_entries(&self) -> Vec<(Action, String)> {
+        use kelvin_engine::gerber::{NET_COMPONENT, NET_NET, NET_PAD};
+        let g = &self.gerbview;
+        let Some((file, index)) = g.selected else { return Vec::new() };
+        let image = &g.files[file].image;
+        let item = &image.items[index];
+        let attributes = net_attributes(image, item).cloned().unwrap_or_default();
+        let aperture = image.apertures.get(&item.dcode).filter(|_| !matches!(item.shape, Shape::Region { .. }));
+        let mut entries = Vec::new();
+        if attributes.kind & (NET_PAD | NET_COMPONENT) != 0 {
+            entries.push((Action::GerbHighlightComponent, format!("Highlight Items of Component '{}'", attributes.component)));
+        }
+        if attributes.kind & NET_NET != 0 {
+            entries.push((Action::GerbHighlightNet, format!("Highlight Items of Net '{}'", kelvin_engine::font::strings::unescape_string(&attributes.net_name))));
+        }
+        if let Some(aperture) = aperture {
+            if !aperture.function.is_empty() {
+                entries.push((Action::GerbHighlightAttribute, format!("Highlight Aperture Type '{}'", aperture.function)));
+            }
+            entries.push((Action::GerbHighlightDCode, format!("Highlight DCode D{}", aperture.number)));
+        }
+        entries
     }
 
     pub fn run_gerbview(&mut self, a: Action) {
@@ -654,6 +686,19 @@ fn middle_item(s: &mut State, wanted: impl Fn(&GerberImage, &DrawItem) -> bool) 
 pub fn select_middle_item(s: &mut State) {
     s.gerbview.selected = middle_item(s, |_, _| true);
     s.show_gerbers();
+}
+
+pub fn context_menu_scene(s: &mut State) {
+    s.gerbview.selected = middle_item(s, |image, item| {
+        net_attributes(image, item).is_some_and(|a| !a.net_name.is_empty() && !a.component.is_empty())
+            && !matches!(item.shape, Shape::Region { .. })
+            && image.apertures.get(&item.dcode).is_some_and(|a| !a.function.is_empty())
+    });
+    s.show_gerbers();
+    crate::shell::palette::menu::open(s, [720.0, 360.0]);
+    if let Some(menu) = s.palette.menu.as_mut() {
+        menu.open = Some(0);
+    }
 }
 
 pub fn highlight_middle_net(s: &mut State) {

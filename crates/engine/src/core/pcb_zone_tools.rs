@@ -298,6 +298,16 @@ fn cascade(by_priority: &PriorityMap, from: u32, up: bool) -> (Vec<usize>, bool)
     (result, true)
 }
 
+pub fn zone_priority_room(board: &Board, id: Kiid) -> (bool, bool) {
+    let Some(at) = zone_of(board, id) else { return (false, false) };
+    let zone = &board.zones[at];
+    if zone.is_rule_area || zone.is_teardrop_area() {
+        return (false, false);
+    }
+    let overlapping = overlapping_zones(board, at);
+    (overlapping.iter().any(|&other| board.zones[other].priority > zone.priority), overlapping.iter().any(|&other| board.zones[other].priority < zone.priority))
+}
+
 fn move_priority(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let id = args.id("zone");
@@ -487,6 +497,15 @@ mod tests {
         let mut engine = board("zone-merge-corner", &text);
         assert!(engine.apply_batch(&[call("zone.merge", json!({ "ids": [ZONE_A, ZONE_B] }))]).is_err());
         assert_eq!(engine.design().pcb().zones.len(), 2);
+    }
+
+    #[test]
+    fn the_priority_menu_can_raise_a_zone_under_a_higher_one_and_lower_a_zone_over_a_lower_one() {
+        let engine = stack("zone-priority-room");
+        let room = |id: &str| super::zone_priority_room(engine.design().pcb(), zone(&engine, id).uuid);
+        assert_eq!([room(ZONE_A), room(ZONE_B), room(ZONE_C)], [(true, false), (true, true), (false, true)]);
+        let lone = board("zone-priority-lone", &square(ZONE_A, "N1", F_CU, 0, 10, 4));
+        assert_eq!(super::zone_priority_room(lone.design().pcb(), zone(&lone, ZONE_A).uuid), (false, false));
     }
 
     #[test]

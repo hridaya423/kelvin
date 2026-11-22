@@ -184,19 +184,58 @@ fn check_annular_width(run: &mut DrcRun, item: ItemId) -> bool {
     true
 }
 
+fn calc_effort(board: &super::super::board::Board, item: ItemId) -> usize {
+    match item.view(board) {
+        ItemRef::Via(_) => 1,
+        ItemRef::Pad(pad) => {
+            if !has_hole(pad) || pad.attribute != PadAttrib::Pth {
+                return 0;
+            }
+            let mut effort = 0;
+            for layer in pad.padstack.unique_layers() {
+                let props = &pad.padstack.copper_layer(layer).shape;
+                if props.offset == V2::ZERO {
+                    match props.shape {
+                        PadShape::ChamferedRect if props.chamfered_rect_ratio > 0.30 => {}
+                        PadShape::ChamferedRect | PadShape::Circle | PadShape::Oval | PadShape::Rectangle | PadShape::RoundRect => effort += 1,
+                        _ => {}
+                    }
+                }
+                effort += 5;
+            }
+            effort
+        }
+        _ => 0,
+    }
+}
+
 pub fn run(run: &mut DrcRun) -> bool {
     if run.is_error_limit_exceeded(DrcCode::AnnularWidth) || !run.engine.has_rules_for_constraint_type(DrcConstraintType::AnnularWidth) {
         return true;
     }
     let board = run.board.board;
+    let pads = || board.footprints.iter().enumerate().flat_map(|(f, fp)| (0..fp.pads.len() as u32).map(move |pad| ItemId::Pad { footprint: f as u32, pad }));
+    let tracks = || (0..board.tracks.len() as u32).map(ItemId::Track);
+    let total: usize = tracks().chain(pads()).map(|item| calc_effort(board, item)).sum();
+    let mut done = 0;
     for index in 0..board.tracks.len() as u32 {
-        if !check_annular_width(run, ItemId::Track(index)) {
+        let item = ItemId::Track(index);
+        done += calc_effort(board, item);
+        if !run.report_progress_every(done, total, 500) {
+            return false;
+        }
+        if !check_annular_width(run, item) {
             break;
         }
     }
     for (f, fp) in board.footprints.iter().enumerate() {
         for pad in 0..fp.pads.len() as u32 {
-            if !check_annular_width(run, ItemId::Pad { footprint: f as u32, pad }) {
+            let item = ItemId::Pad { footprint: f as u32, pad };
+            done += calc_effort(board, item);
+            if !run.report_progress_every(done, total, 500) {
+                return false;
+            }
+            if !check_annular_width(run, item) {
                 break;
             }
         }

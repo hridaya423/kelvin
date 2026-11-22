@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/tools/pcb_selection_tool.cpp (PCB_SELECTION_TOOL::Init), common/eda_draw_frame.cpp (AddStandardSubMenus), pcbnew/tools/board_editor_control.cpp (BOARD_EDITOR_CONTROL::Init), board_inspection_tool.cpp, align_distribute_tool.cpp, convert_tool.cpp, pad_tool.cpp, pcb_point_editor.cpp and generator_tool.cpp: the entries that each tool adds to the context menu of the selection tool.
+// Port of KiCad 10.0.8 pcbnew/tools/pcb_selection_tool.cpp (PCB_SELECTION_TOOL::Init), common/eda_draw_frame.cpp (AddStandardSubMenus), pcbnew/tools/board_editor_control.cpp (BOARD_EDITOR_CONTROL::Init), board_inspection_tool.cpp, align_distribute_tool.cpp, convert_tool.cpp, pad_tool.cpp, pcb_point_editor.cpp, generator_tool.cpp and drawing_tool.cpp (DRAWING_TOOL::Init): the entries that each tool adds to the context menu of the selection tool.
 
 use kelvin_engine::pcb::expr::item;
 use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_GENERATOR_T, PCB_GROUP_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
@@ -219,6 +219,53 @@ pub(super) fn router_entries() -> Vec<Entry> {
     push(&mut e, DiffPairCard, routing_diff_pair, -1);
     push(&mut e, Action("pcbnew.InteractiveRouter.SettingsDialog"), always, -1);
     push(&mut e, Separator, always, -1);
+    push(&mut e, Separator, always, 1000);
+    push(&mut e, Submenu("Zoom", Vec::new), always, 1000);
+    push(&mut e, Grid, always, 1000);
+    e
+}
+
+fn drawing_closes_outline(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.can_close_outline())
+}
+
+fn drawing_undoes_point(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.can_undo_point())
+}
+
+fn drawing_arc(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.is_arc())
+}
+
+fn drawing_dimension(s: &State) -> bool {
+    tools::draw_tool(s).is_some_and(|d| d.is_dimension())
+}
+
+fn tuning(s: &State) -> bool {
+    tools::tuning_tool(s)
+}
+
+fn via_tool(s: &State) -> bool {
+    tools::via_tool(s)
+}
+
+pub(super) fn drawing_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, CancelTool, always, 1);
+    push(&mut e, Separator, always, 1);
+    push(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 2);
+    push(&mut e, Separator, have_highlight, 2);
+    push(&mut e, Action("pcbnew.InteractiveDrawing.closeOutline"), drawing_closes_outline, 200);
+    push(&mut e, Action("pcbnew.InteractiveDrawing.deleteLastPoint"), drawing_undoes_point, 200);
+    push(&mut e, Action("pcbnew.InteractiveDrawing.arcPosture"), drawing_arc, 200);
+    for name in ["pcbnew.lengthTuner.SpacingIncrease", "pcbnew.lengthTuner.SpacingDecrease", "pcbnew.lengthTuner.AmplIncrease", "pcbnew.lengthTuner.AmplDecrease", "pcbnew.LengthTuner.Settings"] {
+        push(&mut e, Action(name), tuning, 200);
+    }
+    push(&mut e, Action("pcbnew.InteractiveDrawing.changeDimensionArrows"), drawing_dimension, 200);
+    push(&mut e, Separator, always, 500);
+    push(&mut e, ViaSizeCard, via_tool, 500);
+    push(&mut e, Separator, always, 500);
     push(&mut e, Separator, always, 1000);
     push(&mut e, Submenu("Zoom", Vec::new), always, 1000);
     push(&mut e, Grid, always, 1000);

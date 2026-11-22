@@ -39,6 +39,7 @@ enum Kind {
     CornerModes,
     SizeCard,
     DiffPairCard,
+    ViaSizeCard,
     Submenu(&'static str, fn() -> Vec<Entry>),
 }
 
@@ -103,35 +104,11 @@ fn not_routing(s: &State) -> bool {
     !tools::routing_now(s)
 }
 
-fn draw_can_close(s: &State) -> bool {
-    tools::draw_tool(s).is_some_and(|d| d.can_close_outline())
-}
-
-fn draw_can_undo_point(s: &State) -> bool {
-    tools::draw_tool(s).is_some_and(|d| d.can_undo_point())
-}
-
-fn draw_arc(s: &State) -> bool {
-    tools::draw_tool(s).is_some_and(|d| d.is_arc())
-}
-
-fn draw_dimension(s: &State) -> bool {
-    tools::draw_tool(s).is_some_and(|d| d.is_dimension())
-}
-
 fn draw_menu() -> Vec<Entry> {
-    use Kind::*;
     let mut e = Vec::new();
-    add(&mut e, CancelTool, always, 1);
-    add(&mut e, Separator, always, 1);
-    add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 2);
-    add(&mut e, Separator, have_highlight, 2);
-    add(&mut e, Action("pcbnew.InteractiveDrawing.closeOutline"), draw_can_close, 200);
-    add(&mut e, Action("pcbnew.InteractiveDrawing.deleteLastPoint"), draw_can_undo_point, 200);
-    add(&mut e, Action("pcbnew.InteractiveDrawing.arcPosture"), draw_arc, 200);
-    add(&mut e, Action("pcbnew.InteractiveDrawing.changeDimensionArrows"), draw_dimension, 200);
-    add(&mut e, Separator, always, 500);
-    add(&mut e, Grid, always, 1000);
+    for entry in board_tools::drawing_entries() {
+        add_entry(&mut e, entry);
+    }
     e
 }
 
@@ -514,6 +491,11 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                 rows.push(Row::Item { label: "Differential Pair Dimensions...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RoutePairDimensions)), disabled: None, checked: None });
                 count += 1;
             }
+            Kind::ViaSizeCard => {
+                let keys = s.keymap.caps(Action::RouteCustomSize);
+                rows.push(Row::Item { label: "Select Via Size...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RouteCustomSize)), disabled: None, checked: None });
+                count += 1;
+            }
             Kind::SizeCard => {
                 let keys = s.keymap.caps(Action::RouteCustomSize);
                 rows.push(Row::Item { label: "Track and Via Sizes...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RouteCustomSize)), disabled: None, checked: None });
@@ -697,6 +679,7 @@ pub fn rows(s: &State) -> Vec<Row> {
         View::Symbol => symbol_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
         View::Board | View::Footprint if tools::drawing_tool(s) => draw_menu(),
+        View::Board if tools::tuning_tool(s) => draw_menu(),
         View::Footprint => footprint::menu(),
         _ => board_menu(),
     };
@@ -931,6 +914,7 @@ mod tests {
                 Kind::CornerModes => format!("menu:Track Corner Mode@{}", entry.order),
                 Kind::SizeCard => format!("menu:Track and Via Sizes@{}", entry.order),
                 Kind::DiffPairCard => format!("menu:Differential Pair Dimensions@{}", entry.order),
+                Kind::ViaSizeCard => format!("menu:Select Via Size@{}", entry.order),
                 _ => panic!("an entry of the board menu is an action, a separator or a submenu"),
             })
             .collect()
@@ -1009,6 +993,12 @@ mod tests {
         kicad_router.extend(conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]));
         assert!(kicad_router.contains(&"pcbnew.InteractiveRouter.Autoroute@-1".to_owned()) && kicad_router.contains(&"pcbnew.InteractiveRouter.CancelCurrentItem@1".to_owned()), "the router menu was read from the source");
         assert_eq!(tokens(&board_tools::router_entries()), kicad_router, "router");
+
+        let draw = conditional_menu("pcbnew/tools/drawing_tool.cpp", "ctxMenu.AddItem( ACTIONS::cancelInteractive,", "return true;", "ctxMenu.", &[("viaSizeMenu", "Select Via Size")]);
+        let mut kicad_draw = draw;
+        kicad_draw.extend(conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]));
+        assert!(kicad_draw.contains(&"pcbnew.lengthTuner.AmplIncrease@200".to_owned()), "the drawing tool menu was read from the source");
+        assert_eq!(tokens(&board_tools::drawing_entries()), kicad_draw, "drawing tool");
 
         let all = board_menu();
         let titles = [("ZONE_PRIORITY_CONTEXT_MENU", "Zone Priority")];
@@ -1159,6 +1149,30 @@ mod tests {
         assert_eq!(placement(&menu(narrow), [320.0, 900.0], 240.0, 300.0), [4.0, 600.0 - 6.0 - 300.0]);
         let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, open_sub: None, clear: None, anchor: None };
         assert_eq!(placement(&plain, [1440.0, 900.0], 240.0, 300.0), [10.0, 20.0]);
+    }
+
+    #[test]
+    fn the_menu_of_the_drawing_tool_shows_the_tuner_entries_only_while_tuning_and_the_via_sizes_only_for_the_via_tool() {
+        let path = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+        if !std::path::Path::new(path).is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let labels = |s: &State| -> Vec<String> { rows(s).into_iter().filter_map(|row| match row { Row::Item { label, .. } => Some(label), _ => None }).collect() };
+        tools::tune_scene(&mut s, "hover");
+        let tuning = labels(&s);
+        for name in ["pcbnew.lengthTuner.SpacingIncrease", "pcbnew.lengthTuner.SpacingDecrease", "pcbnew.lengthTuner.AmplIncrease", "pcbnew.lengthTuner.AmplDecrease", "pcbnew.LengthTuner.Settings"] {
+            assert!(tuning.contains(&find_action(name).unwrap().get_menu_label().to_owned()), "{name} while tuning");
+        }
+        assert!(!tuning.contains(&"Select Via Size...".to_owned()), "the via sizes belong to the via tool");
+        tools::draw_scene(&mut s, "via", "started");
+        let via = labels(&s);
+        assert!(via.contains(&"Select Via Size...".to_owned()));
+        assert!(!via.contains(&find_action("pcbnew.lengthTuner.AmplIncrease").unwrap().get_menu_label().to_owned()), "no tuner entry for the via tool");
+        tools::draw_scene(&mut s, "polygon", "started");
+        assert!(!labels(&s).contains(&"Select Via Size...".to_owned()));
     }
 
     #[test]

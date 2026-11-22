@@ -2999,6 +2999,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.symbol_editor.actions_open = true;
     }),
     ("draw-menu", palette::scenes::draw_menu),
+    ("tune-menu", palette::scenes::tune_menu),
+    ("via-menu", palette::scenes::via_menu),
     ("draw-zone-cutout", |s| tools::draw_scene(s, "zone-cutout", "started")),
     ("draw-zone-cutout-commit", |s| tools::draw_scene(s, "zone-cutout", "commit")),
     ("draw-zone-similar", |s| tools::draw_scene(s, "zone-similar", "started")),

@@ -4,6 +4,8 @@ use kelvin_engine::gerber::{OUTDATED_JOB_FILE, UNSELECTED_LAYER};
 use kelvin_engine::pcb::layer::F_CU;
 
 use super::load::Kind;
+#[cfg(windows)]
+use super::pick;
 use super::{Dialog, dialog_options};
 use super::super::keymap::Action;
 use super::super::{State, View};
@@ -494,4 +496,26 @@ fn print_in_the_gerber_view_opens_the_print_card_with_every_layer_checked_and_wr
     assert!(!directory.join("gerber-print.pdf").exists());
     assert_eq!(toast_detail(&s, "Print"), "Nothing to print");
     let _ = std::fs::remove_dir_all(directory);
+}
+
+#[cfg(windows)]
+#[test]
+fn the_files_that_the_dialog_returns_all_load_as_layers_and_an_empty_answer_loads_nothing() {
+    let (Some(first), Some(second)) = (corpus("clear_polarity_plane.gbr"), corpus("step_and_repeat_block.gbr")) else { return };
+    let mut s = viewer();
+    let (send, receive) = std::sync::mpsc::channel();
+    s.gerbview.picking = Some(pick::Picking { kind: Kind::Gerber, receive });
+    s.take_picked_gerbers();
+    assert!(s.gerbview.picking.is_some() && s.gerbview.loading.is_none(), "no answer yet: the dialog is still open");
+    send.send(vec![first, second]).unwrap();
+    s.take_picked_gerbers();
+    assert!(s.gerbview.picking.is_none());
+    finish_loading(&mut s);
+    assert_eq!(s.gerbview.loaded(), 2, "both chosen files are layers");
+
+    let (send, receive) = std::sync::mpsc::channel();
+    s.gerbview.picking = Some(pick::Picking { kind: Kind::Gerber, receive });
+    send.send(Vec::new()).unwrap();
+    s.take_picked_gerbers();
+    assert!(s.gerbview.picking.is_none() && s.gerbview.loading.is_none(), "a cancelled dialog loads nothing");
 }

@@ -20,6 +20,16 @@ pub fn primary(s: &mut State, d: &Drag, tune: bool) {
     }
 }
 
+pub fn moved(s: &mut State, point: [f32; 2]) -> bool {
+    crate::shell::sch_highlight::hover_net_at(s, point);
+    true
+}
+
+pub fn cancel(s: &mut State) {
+    s.tools.active = None;
+    crate::shell::sch_highlight::clear(s);
+}
+
 pub(super) fn click(s: &mut State, point: [f32; 2]) {
     let at = world(s, point);
     let threshold = (ACCURACY_PIXELS * per_point(s)).round() as i64;
@@ -69,6 +79,20 @@ mod tests {
         assert!(matches!(s.tools.active, Some(Active::Probe)));
         let before = s.simulator.as_ref().unwrap().chosen.len();
         let at = super::super::screen(&s, kelvin_engine::geom::V2::new(1_593_850, 876_300));
+        let highlighted = |s: &State| s.sheets.as_ref().unwrap().highlighted.clone();
+        assert!(highlighted(&s).is_empty());
+        moved(&mut s, at);
+        let net = highlighted(&s);
+        assert!(!net.is_empty(), "the pointer over a wire highlights its net");
+        moved(&mut s, at);
+        assert_eq!(highlighted(&s), net, "a motion over the same net keeps the highlight");
+        let away = super::super::screen(&s, kelvin_engine::geom::V2::new(100_000, 100_000));
+        moved(&mut s, away);
+        assert!(highlighted(&s).is_empty(), "a motion away from every wire clears it");
+        moved(&mut s, at);
+        super::super::cancel(&mut s);
+        assert!(s.tools.active.is_none() && highlighted(&s).is_empty(), "ending the tool clears the highlight");
+        start(&mut s, Active::Probe);
         click(&mut s, at);
         assert!(s.simulator.as_ref().unwrap().chosen.len() > before, "the click on a wire of the sheet adds its net");
         start(&mut s, Active::Tune);

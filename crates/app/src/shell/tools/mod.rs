@@ -303,7 +303,8 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Block(_)) => block::moved(s, point, tx.mods()),
         Some(Active::InspectPick(_)) => inspect_pick::moved(s, point),
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
-        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
+        Some(Active::Probe) => probe::moved(s, point),
+        Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed && !cursor_view::visible(s) {
@@ -333,6 +334,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
         Some(Active::InspectPick(_)) => inspect_pick::cancel(s),
         Some(Active::ZoomArea) => zoom_area::cancel(s),
+        Some(Active::Probe) => probe::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),

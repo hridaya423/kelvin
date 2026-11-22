@@ -209,18 +209,21 @@ fn text_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.add(doc, Item::Sch(SchItem::Text(text)))
 }
 
-fn text_box_min_size(design: &Design, doc: DocId, text_box: &TextBox) -> V2 {
+pub(super) fn text_box_min_size(design: &Design, doc: DocId, text_box: &TextBox) -> V2 {
     if text_box.text.text.is_empty() {
         return V2::ZERO;
     }
+    text_box_min_size_shown(text_box, &Work::new(design, doc).text(&text_box.text.text))
+}
+
+pub(super) fn text_box_min_size_shown(text_box: &TextBox, shown: &str) -> V2 {
     let [left, top, right, bottom] = text_box.margins;
     let size = text_box.end - text_box.start;
     let vertical = text_box.text.angle == 90.0;
     let column_width = if vertical { size.y.abs() - (top + bottom) } else { size.x.abs() - (left + right) };
-    let shown = Work::new(design, doc).text(&text_box.text.text);
     let text = &text_box.text;
     let font = get_font(&text.font, text.bold, text.italic, &[]);
-    let wrapped = font.linebreak_text(&shown, column_width, text.size, text_pen_width(text, 0), text.bold, text.italic);
+    let wrapped = font.linebreak_text(shown, column_width, text.size, text_pen_width(text, 0), text.bold, text.italic);
     let height = text_box_extent(text, &wrapped).height().abs() as i32;
     if vertical { V2::new(height + left + right, 0) } else { V2::new(0, height + top + bottom) }
 }

@@ -151,6 +151,11 @@ fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, P
     parser.parse_board_file(board)
 }
 
+pub fn is_valid_board_header(source: &str) -> bool {
+    let mut parser = Parser::new(source);
+    parser.lx.read_comment_lines().is_ok() && parser.lx.cur_tok() == Tok::Left && parser.next().is_ok() && parser.is("kicad_pcb")
+}
+
 pub fn write_board(board: &board::Board) -> String {
     let mut out = Out::new(CTL_FOR_BOARD, Some(board.copper_layer_count), &board.nets);
     out.board_layers = Some(board.enabled_layers);

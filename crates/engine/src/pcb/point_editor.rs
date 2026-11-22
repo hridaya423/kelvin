@@ -298,7 +298,7 @@ fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
     let mut top_right = points.points[RECT_TOP_RIGHT];
     let mut bot_left = points.points[RECT_BOT_LEFT];
     let mut bot_right = points.points[RECT_BOT_RIGHT];
-    pin_edited_corner(edited, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right, mil);
+    pin_edited_corner(edited, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right, mil, mil);
 
     let corner = [RECT_TOP_LEFT, RECT_TOP_RIGHT, RECT_BOT_RIGHT, RECT_BOT_LEFT].map(Edited::Point).contains(&edited);
     if corner {
@@ -327,8 +327,7 @@ fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
     }
 }
 
-pub(crate) fn pin_edited_corner(edited: Edited, top_left: &mut V2, top_right: &mut V2, bot_left: &mut V2, bot_right: &mut V2, mil: i32) {
-    let (min_width, min_height) = (mil, mil);
+pub(crate) fn pin_edited_corner(edited: Edited, top_left: &mut V2, top_right: &mut V2, bot_left: &mut V2, bot_right: &mut V2, min_width: i32, min_height: i32) {
     match edited {
         Edited::Point(RECT_TOP_LEFT) => {
             top_left.x = top_left.x.min(bot_right.x - min_width);

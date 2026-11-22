@@ -17,8 +17,8 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod bounding_boxes;
-mod cursor_view;
-mod grid_view;
+pub mod cursor_view;
+pub mod grid_view;
 mod inline_drag;
 mod draw_dimension;
 mod draw_marks;
@@ -530,6 +530,22 @@ pub fn brightened(s: &State) -> Option<Kiid> {
 
 pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
+}
+
+pub fn cycle_arc_edit_mode(s: &mut State) {
+    point_edit::cycle_arc_edit_mode(s);
+}
+
+pub fn sheet_point_edit_scene(s: &mut State) {
+    point_edit::sheet_scene(s);
+}
+
+pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
+    point_edit::hierarchical_sheet_scene(s);
+}
+
+pub fn symbol_point_edit_scene(s: &mut State) {
+    point_edit::symbol_scene(s);
 }
 
 pub fn point_edit_scene(s: &mut State) {

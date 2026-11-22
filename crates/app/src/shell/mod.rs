@@ -3097,6 +3097,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         (grid.show, grid.style) = (true, 1);
         drawing_sheet_editor::scene(s, "Line");
     }),
+    ("ds-crosshair", |s| {
+        let cursor = &mut s.ui.pl_editor.base.window.inner.cursor;
+        (cursor.always_show_cursor, cursor.cross_hair_mode) = (true, 1);
+        s.ui.pointer = Some([700.0, 450.0]);
+        drawing_sheet_editor::scene(s, "Line");
+    }),
     ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
     ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
     ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),

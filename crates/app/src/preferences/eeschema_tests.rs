@@ -184,3 +184,26 @@ fn the_drawing_sheet_editor_page_sets_its_own_grid_and_the_editor_draws_it_in_th
     s.ui.pl_editor.base.window.inner.grid.show = true;
     assert!(crate::shell::drawing_sheet_editor::grid_overlay(&s).is_some(), "a shown grid draws its lines");
 }
+
+#[test]
+fn the_drawing_sheet_editor_takes_the_snap_and_the_crosshair_rows_of_its_page() {
+    use crate::shell::drawing_sheet_editor::{cursor_overlay, snap};
+    let mut s = State::blank();
+    s.canvases[crate::shell::SHEET].set_viewport([800.0, 600.0]);
+    s.canvases[crate::shell::SHEET].points_per_nm = 0.0137;
+    s.ui.pointer = Some([403.0, 277.0]);
+    s.ui.pl_editor.base.window.inner.grid.snap = 0;
+    let on_grid = snap(&s, [403.0, 277.0]);
+    s.ui.pl_editor.base.window.inner.grid.snap = 2;
+    let free = snap(&s, [403.0, 277.0]);
+    assert_ne!(on_grid, free, "Never snaps to the fine step of the free pointer and not to the grid");
+    s.ui.pl_editor.base.window.inner.grid.show = false;
+    s.ui.pl_editor.base.window.inner.grid.snap = 1;
+    assert_eq!(snap(&s, [403.0, 277.0]), free, "snapping only when the grid shows leaves a hidden grid alone");
+    s.ui.pl_editor.base.window.inner.grid.show = true;
+    assert_eq!(snap(&s, [403.0, 277.0]), on_grid);
+    s.ui.pl_editor.base.window.inner.cursor.always_show_cursor = false;
+    assert!(cursor_overlay(&s).is_none(), "no crosshairs without a tool or the setting");
+    s.ui.pl_editor.base.window.inner.cursor.always_show_cursor = true;
+    assert!(cursor_overlay(&s).is_some());
+}

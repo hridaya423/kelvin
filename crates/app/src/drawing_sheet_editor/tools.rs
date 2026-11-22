@@ -120,6 +120,17 @@ fn grid(s: &State) -> i32 {
     (grids().get(index).copied().unwrap_or(500_000) / 100) as i32
 }
 
+pub fn cursor_overlay(s: &State) -> Option<El> {
+    let cursor = &s.ui.pl_editor.base.window.inner.cursor;
+    let tool_runs = s.ds.as_ref().is_some_and(|ed| ed.tools.tool.is_some());
+    let viewport = s.canvases[SHEET].viewport();
+    if !(cursor.always_show_cursor || tool_runs) || viewport[0] <= 0.0 {
+        return None;
+    }
+    let at = screen(s, snap(s, s.ui.pointer?));
+    Some(crate::shell::tools::cursor_view::paint(cursor.cross_hair_mode, viewport, [at[0] as f32, at[1] as f32], s.theme.c.ink, tool_runs))
+}
+
 pub fn grid_overlay(s: &State) -> Option<El> {
     let settings = &s.ui.pl_editor.base.window.inner.grid;
     let canvas = &s.canvases[SHEET];
@@ -159,9 +170,15 @@ fn screen(s: &State, at: V2) -> [f64; 2] {
     [(f64::from(at.x) - canvas.center[0]) * canvas.points_per_nm + w / 2.0, (f64::from(at.y) - canvas.center[1]) * canvas.points_per_nm + h / 2.0]
 }
 
-fn snap(s: &State, point: [f32; 2]) -> V2 {
+pub fn snap(s: &State, point: [f32; 2]) -> V2 {
     let w = world(s, point);
-    let step = if s.ds.as_ref().is_some_and(|ed| ed.tools.free) { IU_PER_UM } else { grid(s) };
+    let window = &s.ui.pl_editor.base.window.inner.grid;
+    let snapping = match window.snap {
+        0 => true,
+        1 => window.show,
+        _ => false,
+    };
+    let step = if !snapping || s.ds.as_ref().is_some_and(|ed| ed.tools.free) { IU_PER_UM } else { grid(s) };
     let on = |v: f64| ((v / f64::from(step)).round() * f64::from(step)) as i32;
     V2::new(on(w[0]), on(w[1]))
 }

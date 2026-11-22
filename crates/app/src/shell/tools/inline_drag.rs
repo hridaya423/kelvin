@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (NeighboringSegmentFilter, and the dynamic ratsnest of InlineDrag: the ratsnest lines of the pads of the moving footprints are blocked and drawn again from the moved pads).
+// Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (NeighboringSegmentFilter, and the dynamic ratsnest of InlineDrag: the ratsnest lines of the pads of the moving footprints are blocked and drawn again from the moved pads) and of pcbnew/tools/board_inspection_tool.cpp (UpdateLocalRatsnest, calculateSelectionRatsnest: the same for the footprints that the Move tool carries).
 
 use std::collections::HashSet;
 
@@ -10,7 +10,7 @@ use rune::{El, LineCap, Shape, canvas};
 
 use super::select::Candidate;
 use super::{Active, editor, screen};
-use crate::shell::{BOARD, State};
+use crate::shell::{BOARD, State, View};
 
 struct Piece {
     start: V2,
@@ -72,10 +72,29 @@ pub fn lines(s: &mut State) -> Vec<[V2; 2]> {
     s.engine.as_mut().map(|engine| engine.route_dynamic_ratsnest().into_iter().map(|line| [line.a, line.b]).collect()).unwrap_or_default()
 }
 
+pub fn move_lines(s: &mut State, ids: &[Kiid], offset: V2) -> Vec<[V2; 2]> {
+    let footprints: Vec<Kiid> = match s.engine.as_ref() {
+        Some(engine) if s.ui.view == View::Board && s.ui.pcbnew.pcb_display_ratsnest_footprint => engine.design().pcb().footprints.iter().map(|f| f.uuid).filter(|id| ids.contains(id)).collect(),
+        _ => Vec::new(),
+    };
+    let Some(engine) = s.engine.as_mut() else { return Vec::new() };
+    if footprints.is_empty() {
+        engine.clear_dynamic_ratsnest();
+        return Vec::new();
+    }
+    engine.dynamic_ratsnest(&footprints, offset).into_iter().map(|line| [line.a, line.b]).collect()
+}
+
 pub fn sync_block(s: &mut State) {
     let blocked = match &s.tools.active {
         Some(Active::Route(r)) if r.dragging() && s.ui.pcbnew.pcb_display_ratsnest_footprint => dragged_pads(s, r.drag_footprints()),
-        _ => HashSet::new(),
+        Some(Active::Move(m)) if !m.dynamic_ratsnest.is_empty() => dragged_pads(s, &m.ids),
+        _ => {
+            if let Some(engine) = s.engine.as_mut().filter(|_| s.ui.view == View::Board) {
+                engine.clear_dynamic_ratsnest();
+            }
+            HashSet::new()
+        }
     };
     if let Some(pcb) = s.pcb.as_mut() {
         pcb.block_ratsnest(&mut s.canvases[BOARD].scene, blocked);

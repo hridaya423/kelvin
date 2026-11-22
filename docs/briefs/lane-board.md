@@ -27,3 +27,7 @@ kicad-10-router-logs is merged and finished; `docs/progress/router-logs.md` says
 6. **pcb-io-2**. Brief `pcb-io-2.md`, progress `docs/progress/pcb-io-2.md`. On `dev`: `pcb-roundtrip` 597 identical, 47 re-save only, 3 rejected by both, 5 different. Next: the 5 different files and the open rows.
 7. **generators** (new; starts when router-board slice 1 is in your lane). Brief `wave6.md`, section `generators`.
 8. **cleanup** (new; last, when the orchestrator says that no other lane edits board engine types). Brief `wave6.md`, section `cleanup`.
+
+## Scope move of 2026-11-22 20:10
+
+The scopes `pcb-io` and `pcb-io-2` (17 open rows, weight 41) go to lane output: its queue was at 13 rows.

@@ -54,3 +54,7 @@ Most KiCad plugins that people use today are written against the old `pcbnew` Py
 ## Reports
 
 `docs/progress/lane-plugins.md`, headings `## Reports` (newest first) and `## For the orchestrator`, as rule 17 says. The first report states: the result of the hook test, the model that your session runs on, the head that you started from, and the size of the build directory after the first build.
+
+## Scope move of 2026-11-22 20:21
+
+The stream `app-events` is yours (24 open rows from lane shell's `app-wire`): the internal events, the zoom actions of the plot area, Undo and Redo Last Zoom, Click, Double-click, Select Columns, Edit Grids, Search, the kiway architecture, cross-probing.

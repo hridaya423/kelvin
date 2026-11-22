@@ -1685,6 +1685,7 @@ impl State {
             Action::OpenPreferences => self.open_preferences(),
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
+            Action::ManageDesignBlockLibraries => self.open_library_tables(crate::library_tables::TableKind::DesignBlock),
             Action::ConfigurePaths => self.open_configure_paths(),
             Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
@@ -2706,6 +2707,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         palette::form::apply(s);
         tools::moved(s, [720.0, 380.0], &mut Tx::default());
     }),
+    ("reference-image-carry", |s| {
+        s.ui.view = View::Board;
+        tools::draw_action(s, Action::DrawReferenceImage);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("file", "D:/kelvin/snaps/board/microwave-polygon-file.png");
+        }
+        palette::form::check(s);
+        palette::form::apply(s);
+        tools::moved(s, [720.0, 420.0], &mut Tx::default());
+    }),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;
         s.ui.palette_open = true;
@@ -3354,6 +3365,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-3d-swatch", crate::preferences::scenes::viewer3d_swatch),
     ("symbol-libraries", crate::library_tables::scenes::symbols),
     ("symbol-libraries-project", crate::library_tables::scenes::project),
+    ("design-block-libraries", crate::library_tables::scenes::design_blocks),
     ("symbol-libraries-error", crate::library_tables::scenes::error),
     ("symbol-libraries-bad-row", crate::library_tables::scenes::bad_row),
     ("symbol-libraries-migrate", crate::library_tables::scenes::migrate),
@@ -3481,6 +3493,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("import-non-kicad-done", import::scenes::done),
     ("import-non-kicad-board", import_board::scenes::open),
     ("import-non-kicad-board-ready", import_board::scenes::eagle),
+    ("import-non-kicad-board-layers", import_board::scenes::layers),
     ("drill-files", fab_board::scenes::drill),
     ("drill-files-gerber", fab_board::scenes::drill_gerber),
     ("placement-files", fab_board::scenes::position),

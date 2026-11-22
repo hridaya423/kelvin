@@ -48,7 +48,7 @@ impl State {
                 }
             }
             Clip::SheetImage => self.copy_sheet_image(tx),
-            Clip::Paste => tx.read_clipboard(|s: &mut State, content, _| s.paste_text(content.text())),
+            Clip::Paste => tx.read_clipboard(|s: &mut State, content, _| s.paste_content(content.text(), content.image().map(|image| kelvin_engine::sch::items::base64_encode(image.png())))),
         }
         true
     }
@@ -107,12 +107,19 @@ impl State {
     }
 
     pub(super) fn paste_text(&mut self, text: &str) {
-        if text.is_empty() {
+        self.paste_content(text, None);
+    }
+
+    pub(super) fn paste_content(&mut self, text: &str, image: Option<String>) {
+        if text.is_empty() && image.is_none() {
             return;
         }
         let footprint = self.ui.view == View::Footprint;
         let Some(document) = (if footprint { self.footprint_editor.open.clone() } else { current_document(self) }) else { return };
         let mut args = json!({ "document": document, "text": text });
+        if let Some(image) = image.filter(|_| self.ui.view == View::Board) {
+            args["image"] = json!(image);
+        }
         if matches!(self.ui.view, View::Board | View::Footprint)
             && let Some(row) = self.doc.layer(self.doc.active_layer)
         {

@@ -27,7 +27,7 @@ pub(super) const ADD_REFERENCE_IMAGE: CommandDef = CommandDef {
     args: &[
         ArgDef::new("layer", ArgKind::Text, "The layer of the image: the active layer of the editor.").required(),
         ArgDef::new("file", ArgKind::Text, "The PNG file; a relative name is relative to the project folder.").required(),
-        ArgDef::new("at", ArgKind::Point, "The centre of the image in nanometres.").required(),
+        ArgDef::new("at", ArgKind::Point, "The centre of the image in nanometres; the origin when it is not given.").default("[0, 0]"),
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.placeReferenceImage"],
     run: add_reference_image,

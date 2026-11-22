@@ -8,6 +8,16 @@ pub fn symbols(s: &mut State) {
     s.open_library_tables(LibraryKind::Symbol);
 }
 
+pub fn design_blocks(s: &mut State) {
+    s.run(crate::shell::keymap::Action::ManageDesignBlockLibraries);
+    s.library_tables_tab(1);
+    s.library_tables_add();
+    let row = s.library_tables.as_ref().expect("open").side().map_or(0, |side| side.entries.len()) - 1;
+    super::edit_of(s, row, super::NICKNAME).clone_from(&TextEdit::new("Extra"));
+    super::edit_of(s, row, super::URI).clone_from(&TextEdit::new("${KIPRJMOD}/extra.kicad_blocks"));
+    super::edit_of(s, row, super::FORMAT).clone_from(&TextEdit::new("KiCad"));
+}
+
 pub fn project(s: &mut State) {
     s.open_library_tables(LibraryKind::Symbol);
     s.library_tables_tab(1);

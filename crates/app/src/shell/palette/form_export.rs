@@ -220,12 +220,19 @@ pub fn run(s: &mut State) {
     if !matches!(form.outcome, Outcome::Ready(_)) {
         return;
     }
+    if crate::shell::import_board::wants_layer_dialog(s) {
+        return;
+    }
+    let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_ref()) else { return };
     let Some(export) = form.export.as_ref() else { return };
     let (spec, replace) = (export.spec, export.replace);
     let first = PathBuf::from(export.path.text.trim());
     let mut args = form.query_args(&first);
     if let (Value::Object(map), Some(_)) = (&mut args, spec.job) {
         map.insert("selection".into(), s.selected.iter().map(|id| Value::String(id.to_string())).collect());
+    }
+    if spec.job.is_some_and(|job| job.name == "project.import_board") {
+        crate::shell::import_board::add_layer_mapping(&mut s.palette.import_layers, &first, &mut args);
     }
     let mut opens = None;
     if let (Some(job), Value::Object(map)) = (spec.job, &mut args)

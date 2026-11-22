@@ -72,6 +72,13 @@ pub struct Session {
     pub about: Option<about::About>,
     pub menu: Option<menu::Menu>,
     pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
+    pub import_layers: Option<ImportLayers>,
+}
+
+pub struct ImportLayers {
+    pub file: std::path::PathBuf,
+    pub layers: Vec<serde_json::Value>,
+    pub chosen: Option<(serde_json::Value, bool)>,
 }
 
 impl Session {

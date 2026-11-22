@@ -5,11 +5,10 @@ use std::borrow::Cow;
 use rune::{Color, Cursor, El, FileDialogOptions, GrowthSpec, ScrollSpec, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, TextInput};
 
-use super::{DESCRIPTION, FORMAT, LibraryTables, NICKNAME, OPTIONS, URI, edit_of, filter_of};
+use super::{DESCRIPTION, FORMAT, LibraryTables, NICKNAME, OPTIONS, TableKind, URI, edit_of, filter_of};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, motion, radius, space, text as ty};
-use kelvin_engine::library::LibraryKind;
 
 const WIDTH: f32 = 1240.0;
 const HEIGHT: f32 = 760.0;
@@ -74,7 +73,7 @@ fn toolbar(p: &LibraryTables, c: &Colors) -> El {
 fn add_existing(s: &mut State, tx: &mut Tx) {
     let Some(p) = s.library_tables.as_ref() else { return };
     let options = FileDialogOptions { title: "Add Existing Library".into(), directory: None, ..Default::default() };
-    if p.kind == LibraryKind::Symbol {
+    if p.kind == TableKind::Symbol {
         tx.open_file(options.filter("KiCad symbol libraries", &["kicad_sym"]).filter("Legacy symbol libraries", &["lib"]), answer);
     } else {
         tx.open_folder(options, answer);
@@ -207,7 +206,11 @@ pub fn view(s: &State, p: &LibraryTables, window: [f32; 2]) -> El {
     let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
     let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
     let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(p.title()).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
-    let key = if p.kind == LibraryKind::Symbol { "symbol-libraries" } else { "footprint-libraries" };
+    let key = match p.kind {
+        TableKind::Symbol => "symbol-libraries",
+        TableKind::Footprint => "footprint-libraries",
+        TableKind::DesignBlock => "design-block-libraries",
+    };
     let sheet = col()
         .key(key)
         .w(w)

@@ -7,7 +7,7 @@ use kelvin_render::{Camera, Scene};
 use rune::{Drag, El, MagnifyEvent, Phase, PointerButton, Spring, Tx, WheelEvent};
 
 pub use compositor::{CanvasCompositor, slot_rect};
-pub use wheel::{DragAction, Gesture, Scroll, ZoomController};
+pub use wheel::{DragAction, Gesture, Scroll, ZoomController, modifier_held};
 
 pub const CANVAS_MARK: u32 = 0x6B76;
 const MIN_POINTS_PER_NM: f64 = 1e-7;

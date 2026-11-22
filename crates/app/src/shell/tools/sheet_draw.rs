@@ -383,7 +383,7 @@ pub fn start(s: &mut State, kind: Kind) {
 fn snap(s: &State, kind: Kind, point: [f32; 2], mods: Mods) -> (V2, bool) {
     let at = world(s, point);
     let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return (at, false) };
-    let reply = engine.query("grid.snap", &json!({ "document": document, "at": nm(at), "grid": kind.grid(), "snap_to_grid": !mods.cmd }));
+    let reply = engine.query("grid.snap", &grid::with_sheet_grids(s, json!({ "document": document, "at": nm(at), "grid": kind.grid(), "snap_to_grid": !mods.cmd })));
     let Ok(reply) = reply else { return (at, false) };
     let [x, y] = [0, 1].map(|k| reply["at"][k].as_i64().unwrap_or(0) as i32 / 100);
     let anchored = reply["snapped_to"] == "anchor";

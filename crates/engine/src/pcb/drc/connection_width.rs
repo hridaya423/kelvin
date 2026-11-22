@@ -175,6 +175,7 @@ fn min_checker(run: &mut DrcRun, poly: &ShapePolySet, layer: PcbLayerId, min_wid
             let mut violation = run.item(DrcCode::ConnectionWidth, &contributing, location, layer);
             violation.set_error_detail(&msg);
             violation.rule = run.violating_rule(&constraint);
+            violation.path = Some((a, b));
             run.report_violation(violation);
         }
     }

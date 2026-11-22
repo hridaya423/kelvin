@@ -1,9 +1,16 @@
 3d|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 3d|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+3d|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 3d|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+3d|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 3d|hotkey|common.Interactive.measureTool	common/tool/actions.cpp:1238
+3d|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
 board|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+board|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 board|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+board|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
+board|hotkey|pcbnew.Control.changeTrackLayerNext	pcbnew/tools/pcb_actions.cpp:752
+board|hotkey|pcbnew.Control.changeTrackLayerPrev	pcbnew/tools/pcb_actions.cpp:759
 board|hotkey|pcbnew.EditorControl.EditFpInFpEditor	pcbnew/tools/pcb_actions.cpp:557
 board|hotkey|pcbnew.EditorControl.toggleLock	pcbnew/tools/pcb_actions.cpp:1494
 board|hotkey|pcbnew.InteractiveDrawing.zone	pcbnew/tools/pcb_actions.cpp:319
@@ -28,7 +35,11 @@ board|menu bar|pcbnew.Control.zoneDisplayOutlines	pcbnew/menubar_pcb_editor.cpp:
 board|menu bar|pcbnew.Control.zoneDisplayTesselation	pcbnew/menubar_pcb_editor.cpp:254
 board|menu bar|pcbnew.PcbDesignBlockControl.showDesignBlockPanel	pcbnew/menubar_pcb_editor.cpp:225
 footprint|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+footprint|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 footprint|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+footprint|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
+footprint|hotkey|pcbnew.Control.changeTrackLayerNext	pcbnew/tools/pcb_actions.cpp:752
+footprint|hotkey|pcbnew.Control.changeTrackLayerPrev	pcbnew/tools/pcb_actions.cpp:759
 footprint|hotkey|pcbnew.EditorControl.EditFpInFpEditor	pcbnew/tools/pcb_actions.cpp:557
 footprint|hotkey|pcbnew.EditorControl.toggleLock	pcbnew/tools/pcb_actions.cpp:1494
 footprint|hotkey|pcbnew.InteractiveDrawing.zone	pcbnew/tools/pcb_actions.cpp:319
@@ -51,24 +62,16 @@ footprint|hotkey|pcbnew.ZoneFiller.zoneFillAll	pcbnew/tools/pcb_actions.cpp:2489
 footprint|hotkey|pcbnew.ZoneFiller.zoneUnfillAll	pcbnew/tools/pcb_actions.cpp:2509
 gerber|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 gerber|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+gerber|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 gerber|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
-gerber|menu bar|gerbview.Control.clearAllLayers	gerbview/menubar.cpp:149
-gerber|menu bar|gerbview.Control.clearLayer	gerbview/menubar.cpp:216
-gerber|menu bar|gerbview.Control.dcodeDisplay	gerbview/menubar.cpp:196
-gerber|menu bar|gerbview.Control.exportToPcbnew	gerbview/menubar.cpp:153
-gerber|menu bar|gerbview.Control.flashedDisplayOutlines	gerbview/menubar.cpp:193
-gerber|menu bar|gerbview.Control.flipGerberView	gerbview/menubar.cpp:201
-gerber|menu bar|gerbview.Control.linesDisplayOutlines	gerbview/menubar.cpp:194
-gerber|menu bar|gerbview.Control.negativeObjectDisplay	gerbview/menubar.cpp:197
-gerber|menu bar|gerbview.Control.polygonsDisplayOutlines	gerbview/menubar.cpp:195
-gerber|menu bar|gerbview.Control.reloadAllLayers	gerbview/menubar.cpp:150
-gerber|menu bar|gerbview.Control.toggleForceOpacityMode	gerbview/menubar.cpp:198
-gerber|menu bar|gerbview.Control.toggleLayerManager	gerbview/menubar.cpp:204
-gerber|menu bar|gerbview.Control.toggleXORMode	gerbview/menubar.cpp:199
-gerber|menu bar|gerbview.Inspection.showDCodes	gerbview/menubar.cpp:210
+gerber|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
+gerber|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
 schematic|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 schematic|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+schematic|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
+schematic|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 schematic|hotkey|common.Interactive.measureTool	common/tool/actions.cpp:1238
+schematic|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
 schematic|hotkey|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_actions.cpp:863
 schematic|hotkey|eeschema.InteractiveEdit.editFootprint	eeschema/tools/sch_actions.cpp:855
 schematic|hotkey|eeschema.InteractiveEdit.editReference	eeschema/tools/sch_actions.cpp:839
@@ -77,6 +80,7 @@ schematic|hotkey|eeschema.InteractiveEdit.swap	eeschema/tools/sch_actions.cpp:80
 schematic|hotkey|eeschema.Simulation.newAnalysisTab	eeschema/tools/sch_actions.cpp:1644
 schematic|hotkey|eeschema.Simulation.openWorkbook	eeschema/tools/sch_actions.cpp:1653
 schematic|hotkey|eeschema.Simulation.runSimulation	eeschema/tools/sch_actions.cpp:1739
+schematic|hotkey|eeschema.Simulation.saveWorkbook	eeschema/tools/sch_actions.cpp:1662
 schematic|hotkey|eeschema.Simulation.saveWorkbookAs	eeschema/tools/sch_actions.cpp:1671
 schematic|hotkey|eeschema.SymbolDrawing.placeSymbolPin	eeschema/tools/sch_actions.cpp:379
 schematic|hotkey|eeschema.SymbolLibraryControl.newSymbol	eeschema/tools/sch_actions.cpp:189
@@ -86,8 +90,12 @@ schematic|menu bar|eeschema.InteractiveDrawing.drawRuleArea	eeschema/menubar.cpp
 schematic|menu bar|eeschema.InteractiveDrawing.drawTable	eeschema/menubar.cpp:261
 symbol|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 symbol|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+symbol|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
+symbol|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 symbol|hotkey|common.Interactive.measureTool	common/tool/actions.cpp:1238
+symbol|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
 symbol|hotkey|eeschema.EditorControl.lineModeNext	eeschema/tools/sch_actions.cpp:1371
+symbol|hotkey|eeschema.InteractiveDrawing.drawSheet	eeschema/tools/sch_actions.cpp:579
 symbol|hotkey|eeschema.InteractiveDrawing.placeBusWireEntry	eeschema/tools/sch_actions.cpp:540
 symbol|hotkey|eeschema.InteractiveDrawing.placeDesignBlock	eeschema/tools/sch_actions.cpp:491
 symbol|hotkey|eeschema.InteractiveDrawing.placeJunction	eeschema/tools/sch_actions.cpp:529
@@ -108,6 +116,7 @@ symbol|hotkey|eeschema.InteractiveMove.drag	eeschema/tools/sch_actions.cpp:1557
 symbol|hotkey|eeschema.Simulation.newAnalysisTab	eeschema/tools/sch_actions.cpp:1644
 symbol|hotkey|eeschema.Simulation.openWorkbook	eeschema/tools/sch_actions.cpp:1653
 symbol|hotkey|eeschema.Simulation.runSimulation	eeschema/tools/sch_actions.cpp:1739
+symbol|hotkey|eeschema.Simulation.saveWorkbook	eeschema/tools/sch_actions.cpp:1662
 symbol|hotkey|eeschema.Simulation.saveWorkbookAs	eeschema/tools/sch_actions.cpp:1671
 symbol|hotkey|eeschema.SymbolLibraryControl.newSymbol	eeschema/tools/sch_actions.cpp:189
 symbol|hotkey|eeschema.SymbolLibraryControl.saveLibraryAs	eeschema/tools/sch_actions.cpp:181

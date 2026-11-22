@@ -88,6 +88,25 @@ fn pads_and_tracks_are_snap_points_only_when_their_magnetic_setting_is_always() 
 }
 
 #[test]
+fn snap_points_come_from_the_active_layer_unless_the_all_layers_flag_is_set() {
+    let Some(mut s) = board() else { return };
+    s.ui.pcbnew.editing_magnetic_tracks = 2;
+    let on = |s: &mut State, name: &str| s.doc.active_layer = s.doc.layers.iter().find(|row| row.name == name).unwrap().id;
+    on(&mut s, "top_layer");
+    let front = anchor_count(&s);
+    on(&mut s, "bottom_layer");
+    let back = anchor_count(&s);
+    on(&mut s, "F.Adhesive");
+    let fab = anchor_count(&s);
+    s.ui.pcbnew.editing_magnetic_all_layers = true;
+    let all = anchor_count(&s);
+    assert!(front < all && back < all, "tracks on the other copper layer do not snap with the flag false: {front}, {back} against {all}");
+    assert!(fab < front.min(back), "a layer without tracks keeps only what lies on it: {fab}");
+    on(&mut s, "top_layer");
+    assert_eq!(anchor_count(&s), all, "the all layers flag ignores the active layer");
+}
+
+#[test]
 fn escape_clears_the_net_highlight_only_when_the_editor_option_is_on() {
     for view in [super::View::Board, super::View::Schematic] {
         for on in [true, false] {

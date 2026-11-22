@@ -1,4 +1,5 @@
 3d|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
+3d|hotkey|common.Control.magneticSnapToggle	pcbnew/tools/pcb_actions.cpp:439
 3d|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 3d|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 3d|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
@@ -32,12 +33,14 @@ footprint|hotkey|pcbnew.PadTool.explodePad	pcbnew/tools/pcb_actions.cpp:1172
 footprint|hotkey|pcbnew.PadTool.recombinePad	pcbnew/tools/pcb_actions.cpp:1180
 footprint|hotkey|pcbnew.PositionRelative.positionRelative	pcbnew/tools/pcb_actions.cpp:2361
 gerber|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
+gerber|hotkey|common.Control.magneticSnapToggle	pcbnew/tools/pcb_actions.cpp:439
 gerber|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 gerber|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 gerber|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
 gerber|hotkey|common.Interactive.findNextMarker	common/tool/actions.cpp:661
 gerber|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 schematic|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
+schematic|hotkey|common.Control.magneticSnapToggle	pcbnew/tools/pcb_actions.cpp:439
 schematic|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 schematic|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 schematic|hotkey|common.Interactive.measureTool	common/tool/actions.cpp:1238
@@ -50,6 +53,7 @@ schematic|hotkey|eeschema.SymbolDrawing.placeSymbolPin	eeschema/tools/sch_action
 schematic|hotkey|eeschema.SymbolLibraryControl.newSymbol	eeschema/tools/sch_actions.cpp:189
 schematic|hotkey|eeschema.SymbolLibraryControl.saveLibraryAs	eeschema/tools/sch_actions.cpp:181
 symbol|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
+symbol|hotkey|common.Control.magneticSnapToggle	pcbnew/tools/pcb_actions.cpp:439
 symbol|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 symbol|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 symbol|hotkey|common.Interactive.finish	common/tool/actions.cpp:263

@@ -175,7 +175,7 @@ Each lane edits only its own section, so that merges stay clean.
 - Why: the exact port is a program that never ends. A person loses the session to a command that cannot finish.
 - Test: `a_picture_of_36_pixels_or_less_is_refused_where_kicad_never_ends_and_one_of_37_pixels_gets_past_the_size_check` (`crates/cli/src/cli/pcb_render.rs`) and the assertion for a size of 100 by 100 in the test of `capture_3d` (`crates/app/src/viewer3d/export.rs`).
 - Outputs: no file differs. Every size above the limit gives the picture that KiCad gives. For the sizes below, KiCad gives no file at all.
-- Decided: 2026-11-22 15:28, the orchestrator; the proof (two timed runs and the source lines) is the one of the order.
+- Decided: 2026-11-22 16:11, the orchestrator, with the proof read (two timed runs and the source lines).
 
 ## Lane interchange
 

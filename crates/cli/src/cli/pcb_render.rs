@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn a_picture_of_36_pixels_or_less_is_refused_where_kicad_never_ends_and_one_of_37_pixels_gets_past_the_size_check() {
         let mut job = PcbRender::default();
-        job.filename = "no-such-board.kicad_pcb".to_string();
+        job.filename = std::env::temp_dir().join("kelvin-no-such-board.kicad_pcb").to_string_lossy().into_owned();
         for size in [1, 32, 36] {
             (job.width, job.height) = (size, 900);
             let mut reporter = Reporter::default();

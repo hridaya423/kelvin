@@ -1874,6 +1874,21 @@ fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_
 }
 
 #[test]
+fn the_load_notice_says_how_many_models_stay_unresolved_and_the_migration_on_load_leaves_a_board_alone_when_nothing_matches() {
+    use crate::dialogs::pcb::migrate_3d_models::unresolved_notice;
+    assert!(unresolved_notice(1).starts_with("1 WRL 3D model could not be matched to an equivalent STEP model."), "{}", unresolved_notice(1));
+    assert!(unresolved_notice(3).starts_with("3 WRL 3D models could not be matched to equivalent STEP models."), "{}", unresolved_notice(3));
+    let Some(mut s) = board() else { return };
+    let before = s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board);
+    let undo_before = s.engine.as_ref().unwrap().can_undo();
+    s.migrate_3d_models_on_load();
+    let after = s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board);
+    let unresolved = s.engine.as_ref().unwrap().query("board.unresolved_wrl_references", &json!({})).unwrap()["count"].as_i64().unwrap();
+    assert_eq!(before == after, s.engine.as_ref().unwrap().can_undo() == undo_before, "a change of the board is one history step and no change leaves the history alone");
+    assert_eq!(s.ui.toasts.iter().any(|toast| toast.title == "3D models"), unresolved > 0, "the notice shows exactly when models stay unresolved");
+}
+
+#[test]
 fn a_project_installed_after_a_non_kicad_schematic_import_shows_the_empty_drawing_sheet_and_leaves_the_save_to_write_it() {
     let Some((directory, mut s)) = project_copy("empty-sheet") else { return };
     let full = s.sheets.as_ref().expect("the schematic opens").drawing_sheet.items.len();
@@ -2121,6 +2136,23 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
     assert!(!edited.stroke_external && !edited.stroke_header_separator);
     assert_eq!(edited.border_stroke.width, -1);
     assert!(edited.stroke_rows, "the separators stay on");
+}
+
+#[test]
+fn ctrl_enter_in_a_table_cell_types_the_line_break_that_the_table_keeps_as_a_new_line() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    s.palette.form.as_mut().and_then(|form| form.table.as_mut()).expect("the grid is loaded").cells[1] = rune::TextEdit::new("two");
+    super::palette::form_table::insert_line_break(&mut s, 1);
+    s.palette.form.as_mut().and_then(|form| form.table.as_mut()).unwrap().cells[1].insert("lines");
+    assert_eq!(s.palette.form.as_ref().and_then(|form| form.table.as_ref()).unwrap().cells[1].text, "two\\nlines");
+    form::apply(&mut s);
+    let text = s.engine.as_ref().unwrap().design().pcb().drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.cells[1].textbox.text.text.clone()) } else { None }).unwrap();
+    assert_eq!(text, "two\nlines");
 }
 
 #[test]
@@ -2455,6 +2487,48 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
     assert_eq!(lit(&s), 0, "the dialog takes the brightening away when it closes");
     let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
     assert!(patterns.iter().any(|entry| entry.pattern == proposed && entry.netclass == "Power"));
+}
+
+#[test]
+fn board_assign_netclass_selects_the_nets_of_the_selection_lists_the_matches_and_assigns_the_class() {
+    use kelvin_engine::pcb::track::BoardTrack;
+    let Some(mut s) = board() else { return };
+    s.run(Action::BoardAssignNetclass);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No nets selected."));
+    let call = kelvin_engine::core::Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }) };
+    s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    let (track, net) = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        board
+            .tracks
+            .iter()
+            .find_map(|track| match track {
+                BoardTrack::Track(track) => usize::try_from(track.net).ok().map(|code| (track.uuid, board.nets[code].clone())).filter(|(_, name)| !name.is_empty() && !name.starts_with("Net-(")),
+                BoardTrack::Via(_) => None,
+            })
+            .expect("the board has a track on a named net")
+    };
+    s.selected = std::iter::once(track).collect();
+    s.run(Action::BoardAssignNetclass);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a labeled net");
+    assert_eq!(form.values().get("pattern"), Some(&json!(net)));
+    assert_eq!(form.values().get("netclass"), Some(&json!("Power")));
+    assert!(form.messages.iter().any(|(_, name)| *name == net) && form.pool.len() > 3);
+    let on_net = s.selected.len();
+    assert!(on_net > 1, "every item of the net is selected, not only the track");
+    let form = s.palette.form.as_mut().unwrap();
+    form.fill("pattern", "no_such_net_*");
+    form::changed(&mut s, "pattern");
+    assert!(s.selected.is_empty(), "no match, nothing is selected");
+    let form = s.palette.form.as_mut().unwrap();
+    form.fill("pattern", &net);
+    form::changed(&mut s, "pattern");
+    assert_eq!(s.selected.len(), on_net);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
+    assert!(patterns.iter().any(|entry| entry.pattern == net && entry.netclass == "Power"));
 }
 
 #[test]
@@ -2888,4 +2962,22 @@ fn the_fields_button_of_the_board_footprint_dialog_edits_the_fields_of_the_footp
     assert_eq!(args(&s)["x"], json!(100_000_000), "the dialog comes back with the typed value");
     s.engine.as_mut().unwrap().undo().unwrap();
     assert_eq!(fields(&s), before, "one undo restores the fields");
+}
+
+#[test]
+fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint_editor() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    let (name, id) = {
+        let footprint = s.selected_footprint().expect("U1 is selected");
+        (footprint.fpid.format(), footprint.uuid.to_string())
+    };
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == "Edit Footprint").expect("the dialog has an Edit Footprint button");
+    (button.press)(&mut s);
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.name == "footprint.load_from_board"), "the button runs the action of the footprint editor");
+    form::apply(&mut s);
+    assert!(s.engine.as_ref().unwrap().design().document(&name).is_ok(), "the footprint of the board is a document of the footprint editor");
+    let again = s.engine.as_ref().unwrap().design().pcb().footprints.iter().any(|footprint| footprint.uuid.to_string() == id);
+    assert!(again, "the footprint stays on the board until the editor saves it back");
 }

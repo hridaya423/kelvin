@@ -694,7 +694,7 @@ fn compare_results(kicad: &SimResults, kelvin: &SimResults, unrepeatable: &BTree
 pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let ngspice = ngspice();
-    println!("ngspice: {}", ngspice.executable.display());
+    println!("ngspice: {}", ngspice.library.display());
     let mut gate_failed = false;
 
     let (mut passed, mut failed, mut points) = (0, 0, 0);

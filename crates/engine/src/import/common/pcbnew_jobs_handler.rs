@@ -22,6 +22,7 @@ use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
 use super::super::{allegro, altium, cadstar, eagle, easyeda, easyedapro, fabmaster, geda_pcb, kicad_legacy, pads, pcad};
+use super::layer_mapping::LayerMapping;
 use super::render_cache::fill_footprint_render_caches;
 use super::string_utils::replace_illegal_file_name_chars;
 use super::wx_log::WxLog;
@@ -31,6 +32,7 @@ pub struct ImportPlugin {
     pub name: &'static str,
     pub can_read_board: fn(&Path) -> bool,
     pub load_board: fn(&Path, &mut WxLog) -> Result<Board, LoadError>,
+    pub load_board_mapped: Option<fn(&Path, &mut WxLog, &mut LayerMapping) -> Result<Board, LoadError>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,84 +58,98 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "Legacy",
         can_read_board: kicad_legacy::board::can_read_board,
         load_board: |path, log| kicad_legacy::board::load_board_file(path, log).map_err(LoadError::Io),
+        load_board_mapped: None,
     },
     ImportPlugin {
         format: ImportFormat::Auto,
         name: "Allegro",
         can_read_board: allegro::can_read_board,
         load_board: |path, log| allegro::load_board_file(path, log).map_err(LoadError::Io),
+        load_board_mapped: Some(|path, log, mapping| allegro::load_board_file_mapped(path, log, mapping).map_err(LoadError::Io)),
     },
     ImportPlugin {
         format: ImportFormat::Auto,
         name: "Altium Circuit Maker",
         can_read_board: altium::circuit_maker::can_read_board,
         load_board: |path, log| altium::circuit_maker::load_board_for_job(path, log).map_err(LoadError::Io),
+        load_board_mapped: Some(|path, log, mapping| altium::circuit_maker::load_board_in_project(path, &[], log, mapping).map_err(LoadError::Io)),
     },
     ImportPlugin {
         format: ImportFormat::Auto,
         name: "Altium Circuit Studio",
         can_read_board: altium::circuit_studio::can_read_board,
         load_board: |path, log| altium::circuit_studio::load_board_for_job(path, log).map_err(LoadError::Io),
+        load_board_mapped: Some(|path, log, mapping| altium::circuit_studio::load_board_in_project(path, &[], log, mapping).map_err(LoadError::Io)),
     },
     ImportPlugin {
         format: ImportFormat::Altium,
         name: "Altium Designer",
         can_read_board: altium::designer::can_read_board,
         load_board: |path, log| altium::designer::load_board_for_job(path, log).map_err(LoadError::Io),
+        load_board_mapped: Some(|path, log, mapping| altium::designer::load_board_in_project(path, &[], log, mapping).map_err(LoadError::Io)),
     },
     ImportPlugin {
         format: ImportFormat::Cadstar,
         name: cadstar::pcb_io::FORMAT_NAME,
         can_read_board: cadstar::pcb_io::can_read_board,
         load_board: |path, log| cadstar::pcb_io::load_board(path, log).map_err(LoadError::Io),
+        load_board_mapped: Some(|path, log, mapping| cadstar::pcb_io::load_board_mapped(path, log, mapping).map_err(LoadError::Io)),
     },
     ImportPlugin {
         format: ImportFormat::Eagle,
         name: "Eagle",
         can_read_board: eagle::pcb_io_eagle::can_read_board,
         load_board: |path, log| eagle::pcb_io_eagle::load_board(path, log).map_err(LoadError::Io),
+        load_board_mapped: None,
     },
     ImportPlugin {
         format: ImportFormat::Auto,
         name: "EasyEDA / JLCEDA Std",
         can_read_board: easyeda::pcb::can_read_board,
         load_board: |path, log| easyeda::pcb::load_board_for_job(path, log).map_err(LoadError::Io),
+        load_board_mapped: None,
     },
     ImportPlugin {
         format: ImportFormat::Auto,
         name: "EasyEDA / JLCEDA Pro",
         can_read_board: easyedapro::pcb::can_read_board,
         load_board: easyedapro::pcb::load_board_for_job,
+        load_board_mapped: None,
     },
     ImportPlugin {
         format: ImportFormat::Fabmaster,
         name: "Fabmaster",
         can_read_board: fabmaster::can_read_board,
         load_board: |path, log| fabmaster::load_board(path, log).map_err(LoadError::Io),
+        load_board_mapped: None,
     },
     ImportPlugin {
         format: ImportFormat::Auto,
         name: "gEDA / Lepton EDA",
         can_read_board: geda_pcb::can_read_board,
         load_board: |path, log| geda_pcb::load_board_file(path, log).map_err(LoadError::Io),
+        load_board_mapped: None,
     },
     ImportPlugin {
         format: ImportFormat::Pcad,
         name: "P-Cad",
         can_read_board: pcad::can_read_board,
         load_board: |path, log| pcad::load_board_file(path, log).map_err(LoadError::Io),
+        load_board_mapped: None,
     },
     ImportPlugin {
         format: ImportFormat::Solidworks,
         name: "Solidworks PCB",
         can_read_board: altium::solidworks::can_read_board,
         load_board: |path, log| altium::solidworks::load_board_for_job(path, log).map_err(LoadError::Io),
+        load_board_mapped: Some(|path, log, mapping| altium::solidworks::load_board_in_project(path, &[], log, mapping).map_err(LoadError::Io)),
     },
     ImportPlugin {
         format: ImportFormat::PadsAscii,
         name: "PADS",
         can_read_board: pads::pcb_io_pads::can_read_board,
         load_board: |path, log| pads::pcb_io_pads::load_board(path, log).map_err(LoadError::Io),
+        load_board_mapped: None,
     },
 ];
 

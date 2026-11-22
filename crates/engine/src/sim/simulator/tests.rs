@@ -448,3 +448,16 @@ fn the_csv_export_writes_nan_for_a_trace_with_fewer_rows_than_the_first() {
     assert_eq!(lines[1], "0;1;5;");
     assert_eq!(lines[2], "1;2;nan;", "{text}");
 }
+
+#[test]
+fn the_vectors_of_a_run_come_in_the_order_of_the_ngspice_library_as_kicad_lists_them() {
+    let Some(results) = ngspice_run(".title divider
+V1 in 0 dc 1
+R1 in out 1k
+R2 out mid 1k
+R3 mid 0 1k
+.op
+.end
+") else { return };
+    assert_eq!(results.all_vectors(), ["v1#branch", "mid", "out", "in"]);
+}

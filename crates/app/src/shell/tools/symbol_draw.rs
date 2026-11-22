@@ -24,6 +24,7 @@ pub enum Kind {
     Rectangle,
     Circle,
     Arc,
+    Bezier,
     Polyline,
     Polygon,
     Text,
@@ -38,6 +39,7 @@ impl Kind {
             Kind::Rectangle => Action::SymbolRectangle,
             Kind::Circle => Action::SymbolCircle,
             Kind::Arc => Action::SymbolArc,
+            Kind::Bezier => Action::DrawBezier,
             Kind::Polyline => Action::SymbolLines,
             Kind::Polygon => Action::SymbolPolygon,
             Kind::Text => Action::PlaceText,
@@ -51,6 +53,7 @@ impl Kind {
             Kind::Pin | Kind::Text | Kind::Anchor => Some(1),
             Kind::Rectangle | Kind::Circle | Kind::TextBox => Some(2),
             Kind::Arc => Some(3),
+            Kind::Bezier => Some(4),
             Kind::Polyline | Kind::Polygon => None,
         }
     }
@@ -98,6 +101,10 @@ impl Draw {
             (Kind::Arc, 0) => "click the start",
             (Kind::Arc, 1) => "click a point on the arc",
             (Kind::Arc, _) => "click the end",
+            (Kind::Bezier, 0) => "click the start",
+            (Kind::Bezier, 1) => "click the first control point",
+            (Kind::Bezier, 2) => "click the second control point",
+            (Kind::Bezier, _) => "click the end",
             (Kind::Polyline | Kind::Polygon, 0) => "click the first point",
             (Kind::Polyline | Kind::Polygon, _) => "click the next point; double-click or press Enter to end",
         }
@@ -241,6 +248,7 @@ pub(super) fn commit(s: &mut State, kind: Kind, mut points: Vec<V2>) {
                 Kind::Rectangle => "rectangle",
                 Kind::Circle => "circle",
                 Kind::Arc => "arc",
+                Kind::Bezier => "bezier",
                 _ => "polyline",
             };
             let stroke_width = i64::from(s.ui.symbol_editor.defaults_line_width) * 25_400;
@@ -298,7 +306,7 @@ fn preview(s: &State, draw: &Draw, cursor: V2) -> Shape {
         (Kind::Arc, [start, mid]) => {
             shape = shape.stroke_with(arc(*start, *mid, cursor).into_iter().map(world).collect::<Vec<_>>(), false, width, LineCap::Round, color);
         }
-        (Kind::Arc | Kind::Polyline | Kind::Polygon, [_, ..]) => {
+        (Kind::Arc | Kind::Bezier | Kind::Polyline | Kind::Polygon, [_, ..]) => {
             for pair in points.windows(2) {
                 shape = line(shape, pair[0], pair[1]);
             }

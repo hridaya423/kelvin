@@ -2,6 +2,7 @@ import re
 import uuid
 import math
 
+from kipy.errors import ApiError
 from kipy.proto.board import board_types_pb2 as proto
 from kipy.proto.common.commands import editor_commands_pb2 as editor_commands
 from kipy.proto.common.types import base_types_pb2 as base
@@ -239,6 +240,42 @@ class BOARD_ITEM(EDA_ITEM):
         setattr(self._proto, self._layer_field, layer_to_proto(layer))
         self._touch()
 
+    def _on_server(self, send):
+        board = self._board
+        kiid = self.m_Uuid.AsString()
+        if board is None or board._session is None or not kiid or isinstance(self._parent, FOOTPRINT):
+            return False
+        board._flush()
+        try:
+            packed = send(board._session, kiid)
+        except ApiError:
+            return False
+        board._edited = True
+        self._proto.CopyFrom(Session.unpack(packed))
+        self._adopt_server_state()
+        board._refresh()
+        return True
+
+    def _adopt_server_state(self):
+        pass
+
+    def Rotate(self, centre, angle):
+        degrees = angle.AsDegrees()
+        if degrees == 0:
+            return
+        if not self._on_server(lambda session, kiid: session.rotate_items([kiid], (centre.x, centre.y), degrees).moved_items[0].item):
+            raise NotImplementedError(f"{self._class_name}.Rotate needs an item of a board that is not inside a footprint")
+
+    def Flip(self, centre, direction):
+        left_right = direction == C.FLIP_DIRECTION_LEFT_RIGHT
+        position = self.GetPosition()
+        if not self._on_server(lambda session, kiid: session.flip_items([base.KIID(value=kiid)], left_right).flipped_items[0].item):
+            raise NotImplementedError(f"{self._class_name}.Flip needs an item of a board that is not inside a footprint")
+        if left_right:
+            self.Move(VECTOR2I(2 * (centre.x - position.x), 0))
+        else:
+            self.Move(VECTOR2I(0, 2 * (centre.y - position.y)))
+
     def GetLayerName(self):
         if self._board is not None:
             return self._board.GetLayerName(self.GetLayer())
@@ -291,6 +328,10 @@ class BOARD_ITEM(EDA_ITEM):
         return self.GetPosition()
 
     def Move(self, offset):
+        if offset.x == 0 and offset.y == 0:
+            return
+        if self._on_server(lambda session, kiid: session.move_items([kiid], offset.x, offset.y).moved_items[0].item):
+            return
         self.SetPosition(self.GetPosition() + offset)
 
     def GetParentFootprint(self):
@@ -736,16 +777,14 @@ class PAD(BOARD_CONNECTED_ITEM):
         return {proto.DrillShape.DS_CIRCLE: C.PAD_DRILL_SHAPE_CIRCLE, proto.DrillShape.DS_OBLONG: C.PAD_DRILL_SHAPE_OBLONG}.get(self._proto.pad_stack.drill.shape, C.PAD_DRILL_SHAPE_UNDEFINED)
 
     def MergePrimitivesAsPolygon(self, *arguments):
+        target = next(argument for argument in arguments if hasattr(argument, "_outlines"))
+        numbers = [argument for argument in arguments if not hasattr(argument, "_outlines")]
+        layer = numbers[0] if numbers else C.F_Cu
+        error_outside = len(numbers) > 1 and numbers[1] == C.ERROR_OUTSIDE
+        merged = self._board._session.merge_primitives(self.m_Uuid.AsString(), layer_to_proto(layer), error_outside)
         from ._shape import SHAPE_POLY_SET
 
-        target = arguments[-1]
-        entry = self._entry(arguments[0] if len(arguments) > 1 else None)
-        if entry is None:
-            return
-        for shape in entry.custom_shapes:
-            if shape.shape.WhichOneof("geometry") == "polygon":
-                merged = SHAPE_POLY_SET._from_message(shape.shape.polygon.polygons)
-                target._outlines.extend(merged._outlines)
+        target._outlines[:] = SHAPE_POLY_SET._from_message(merged.polygons)._outlines
 
     def GetNumber(self):
         return self._proto.number

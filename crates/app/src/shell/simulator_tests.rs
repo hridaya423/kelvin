@@ -61,13 +61,13 @@ fn a_run_that_cannot_plot_reports_its_cause_once_and_keeps_the_ngspice_log() {
 fn a_path_that_names_no_file_shows_the_missing_program_state_and_a_real_path_clears_it() {
     let Some((directory, mut s)) = demo_copy("missing") else { return };
     s.open_simulator();
-    sim(&mut s).path_input = rune::TextEdit::new("D:/kelvin/tmp/no-such-ngspice.exe");
+    sim(&mut s).path_input = rune::TextEdit::new("D:/kelvin/tmp/no-such-ngspice.dll");
     s.simulator_use_path();
     s.simulator_run();
     let simulator = s.simulator.as_ref().unwrap();
-    assert_eq!(simulator.missing.as_deref(), Some("'D:/kelvin/tmp/no-such-ngspice.exe' is not a file."));
+    assert_eq!(simulator.missing.as_deref(), Some("'D:/kelvin/tmp/no-such-ngspice.dll' is not a file."));
     assert!(simulator.run.is_none());
-    let real = kelvin_engine::sim::simulator::ngspice::Ngspice::locate().unwrap().executable().display().to_string();
+    let real = kelvin_engine::sim::simulator::ngspice::Ngspice::locate().unwrap().library().display().to_string();
     sim(&mut s).path_input = rune::TextEdit::new(&real);
     s.simulator_use_path();
     assert!(s.simulator.as_ref().unwrap().missing.is_none());
@@ -777,7 +777,7 @@ fn schematic_copy(name: &str) -> Option<(PathBuf, State)> {
 fn the_signal_menu_and_the_user_signal_scenes_do_not_panic_when_ngspice_is_not_found() {
     let Some((directory, mut s)) = schematic_copy("nongspice") else { return };
     s.open_simulator();
-    sim(&mut s).path_input = rune::TextEdit::new("D:/kelvin/tmp/no-such-ngspice.exe");
+    sim(&mut s).path_input = rune::TextEdit::new("D:/kelvin/tmp/no-such-ngspice.dll");
     s.simulator_use_path();
     sim(&mut s).command = rune::TextEdit::new(".tran 1u 10m");
     s.simulator_run();

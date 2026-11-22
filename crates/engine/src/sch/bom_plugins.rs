@@ -28,6 +28,9 @@ pub fn user_plugins_path() -> Option<PathBuf> {
 }
 
 pub fn stock_plugins_path() -> Option<PathBuf> {
+    if let Some(installed) = crate::project::paths::process_sources(crate::project::paths::get_stock_plugins_path).filter(|path| path.is_dir()) {
+        return Some(installed);
+    }
     if cfg!(windows) {
         let cli = PathBuf::from(std::env::var_os("KICAD_CLI")?);
         Some(cli.parent()?.join("scripting").join("plugins"))

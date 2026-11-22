@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::geom::stl_unordered_map::{fnv1a_append_bytes, StlUnorderedMap};
 use crate::import::common::board::set_layer_name;
+use crate::import::common::layer_mapping::{all_layers_mask, InputLayerDesc, LayerMapping};
 use crate::pcb::board::Board;
 use crate::pcb::layer::*;
 
@@ -270,6 +271,10 @@ pub fn set_user_defined_layer_count(board: &mut Board, count: i32) {
     board.enabled_layers = enabled;
 }
 
+fn optional_layer(name: String, auto_map_layer: PcbLayerId) -> InputLayerDesc {
+    InputLayerDesc { name, permitted_layers: all_layers_mask(), auto_map_layer, required: false }
+}
+
 pub struct LayerMapper {
     lists: Vec<Vec<String>>,
     list_by_key: HashMap<u32, usize>,
@@ -282,6 +287,7 @@ pub struct LayerMapper {
     user_layers_used: i32,
     user_defined_layer_count: i32,
     unmapped_layer: PcbLayerId,
+    pub layer_mapping: LayerMapping,
 }
 
 impl LayerMapper {
@@ -298,6 +304,7 @@ impl LayerMapper {
             user_layers_used: 0,
             user_defined_layer_count: 4,
             unmapped_layer: CMTS_USER,
+            layer_mapping: LayerMapping::default(),
         }
     }
 
@@ -326,9 +333,9 @@ impl LayerMapper {
         let etch_layers = self.lists[etch_list].clone();
         let cu_count = etch_layers.len();
         board.set_copper_layer_count(cu_count as i32);
-        let mut input_layers: Vec<(String, PcbLayerId)> = Vec::new();
+        let mut input_layers: Vec<InputLayerDesc> = Vec::new();
         for (index, name) in etch_layers.iter().enumerate() {
-            input_layers.push((name.clone(), nth_copper_layer(index, cu_count)));
+            input_layers.push(InputLayerDesc { name: name.clone(), permitted_layers: Lset::all_cu(), auto_map_layer: nth_copper_layer(index, cu_count), required: true });
         }
         let mut next_auto_user = 0;
         let class_lists: Vec<(u8, usize)> = self.class_lists.iter().map(|(code, index)| (*code, *index)).collect();
@@ -345,20 +352,20 @@ impl LayerMapper {
                 if !layer_name.is_empty() {
                     name = layer_name.clone();
                 }
-                input_layers.push((name.clone(), nth_user_layer(next_auto_user)));
+                input_layers.push(optional_layer(name.clone(), nth_user_layer(next_auto_user)));
                 next_auto_user += 1;
                 self.custom_dialog_names.push((info, name));
             }
         }
         for (name, layer) in self.mapped_optional.clone() {
-            input_layers.push((name, layer));
+            input_layers.push(optional_layer(name, layer));
         }
         for (info, layer) in static_layer_infos() {
-            input_layers.push((layer_info_display_name(info), layer));
+            input_layers.push(optional_layer(layer_info_display_name(info), layer));
         }
         let mut resolved: BTreeMap<Vec<u16>, (String, PcbLayerId)> = BTreeMap::new();
-        for (name, layer) in &input_layers {
-            resolved.entry(name.encode_utf16().collect()).or_insert_with(|| (name.clone(), *layer));
+        for (name, layer) in self.layer_mapping.handle(&input_layers) {
+            resolved.entry(name.encode_utf16().collect()).or_insert_with(|| (name.clone(), layer));
         }
         let lookup = |name: &str| resolved.get(&name.encode_utf16().collect::<Vec<u16>>()).map(|(_, layer)| *layer);
         for (index, name) in etch_layers.iter().enumerate() {

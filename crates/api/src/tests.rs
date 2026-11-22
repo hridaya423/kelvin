@@ -2,6 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::Engine;
+use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::shape::ShapeType;
 use prost::Message;
 
 use crate::kiapi::board::commands as bc;
@@ -100,5 +103,73 @@ fn save_document_of_a_board_that_is_not_open_is_a_bad_request_and_writes_nothing
     assert_eq!(status_of(&response), ApiStatusCode::AsBadRequest as i32);
     assert_eq!(response.status.expect("a status").error_message, "the requested document other.kicad_pcb is not open");
     assert_eq!(fs::read_to_string(&board_file).expect("the board file is read"), before);
+    let _ = fs::remove_dir_all(&directory);
+}
+
+fn first_footprint_arc(server: &ApiServer) -> (kelvin_engine::kiid::Kiid, kelvin_engine::kiid::Kiid, V2) {
+    let (_, board) = server.engine.design().board.as_ref().expect("the server holds a board");
+    board
+        .footprints
+        .iter()
+        .find_map(|footprint| {
+            footprint.drawings.iter().find_map(|drawing| match drawing {
+                Drawing::Shape(shape) if shape.base.shape == ShapeType::Arc => Some((footprint.uuid, shape.uuid, shape.base.arc_center)),
+                _ => None,
+            })
+        })
+        .expect("pic_programmer has a footprint with an arc")
+}
+
+fn footprint_arc_center(server: &ApiServer, footprint_id: kelvin_engine::kiid::Kiid, shape_id: kelvin_engine::kiid::Kiid) -> V2 {
+    let (_, board) = server.engine.design().board.as_ref().expect("the server holds a board");
+    let footprint = board.footprints.iter().find(|footprint| footprint.uuid == footprint_id).expect("the footprint stays");
+    footprint
+        .drawings
+        .iter()
+        .find_map(|drawing| match drawing {
+            Drawing::Shape(shape) if shape.uuid == shape_id => Some(shape.base.arc_center),
+            _ => None,
+        })
+        .expect("the arc stays")
+}
+
+#[test]
+fn kelvin_move_items_moves_the_stored_arc_centre_by_the_exact_vector() {
+    let directory = pic_programmer_copy("kelvin-move-items");
+    let mut server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
+    let (footprint_id, shape_id, before) = first_footprint_arc(&server);
+    let header = Some(ct::ItemHeader { document: Some(board_document("pic_programmer.kicad_pcb")), container: None, field_mask: None });
+    let delta = V2::new(1_234_567, -765_431);
+    let request = bc::KelvinMoveItems {
+        header: header.clone(),
+        items: vec![ct::Kiid { value: footprint_id.to_string() }],
+        delta: Some(ct::Vector2 { x_nm: i64::from(delta.x), y_nm: i64::from(delta.y) }),
+    };
+    let response = send(&mut server, &request);
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    assert_eq!(footprint_arc_center(&server, footprint_id, shape_id), before + delta);
+    let rotate = bc::KelvinRotateItems {
+        header,
+        items: vec![ct::Kiid { value: footprint_id.to_string() }],
+        center: None,
+        angle: Some(ct::Angle { value_degrees: 90.0 }),
+        set_orientation: false,
+    };
+    assert_eq!(status_of(&send(&mut server, &rotate)), ApiStatusCode::AsOk as i32);
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn kelvin_get_arc_centers_answers_the_stored_centre_of_each_arc_shape() {
+    let directory = pic_programmer_copy("kelvin-arc-centers");
+    let mut server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
+    let (_, shape_id, center) = first_footprint_arc(&server);
+    let header = Some(ct::ItemHeader { document: Some(board_document("pic_programmer.kicad_pcb")), container: None, field_mask: None });
+    let response = send(&mut server, &bc::KelvinGetArcCenters { header });
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    let answer = unpack_any::<bc::KelvinArcCentersResponse>(&response.message.expect("the response has a message")).expect("an arc centre response");
+    let found = answer.arcs.iter().find(|arc| arc.id.as_ref().is_some_and(|id| id.value == shape_id.to_string())).expect("the arc is listed");
+    let stored = found.center.as_ref().expect("the arc has a centre");
+    assert_eq!((stored.x_nm, stored.y_nm), (i64::from(center.x), i64::from(center.y)));
     let _ = fs::remove_dir_all(&directory);
 }

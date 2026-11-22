@@ -37,6 +37,35 @@ pub static MIGRATE_3D_MODELS: Dialog = Dialog {
     closed: no_close,
 };
 
+pub fn unresolved_notice(count: i64) -> String {
+    if count == 1 {
+        format!("{count} WRL 3D model could not be matched to an equivalent STEP model. Tools, Migrate 3D Models lets you choose it.")
+    } else {
+        format!("{count} WRL 3D models could not be matched to equivalent STEP models. Tools, Migrate 3D Models lets you choose them.")
+    }
+}
+
+pub fn after_load(s: &mut State) {
+    if crate::dialogs::session_only() {
+        return;
+    }
+    s.migrate_3d_models_on_load();
+}
+
+impl State {
+    pub(crate) fn migrate_3d_models_on_load(&mut self) {
+        if self.engine.as_ref().is_none_or(|engine| engine.design().board.is_none()) {
+            return;
+        }
+        self.engine_call(kelvin_engine::core::Call { command: "board.auto_migrate_3d_models".into(), args: json!({}) });
+        let Some(engine) = self.engine.as_ref() else { return };
+        let count = engine.query("board.unresolved_wrl_references", &json!({})).ok().and_then(|found| found["count"].as_i64()).unwrap_or(0);
+        if count > 0 {
+            self.toast("3D models", unresolved_notice(count), false);
+        }
+    }
+}
+
 struct Plan {
     title: String,
     lines: Vec<String>,

@@ -159,7 +159,7 @@ fn net_names_take_the_schematic_case_in_a_project_and_keep_the_file_case_alone()
     let schematic = directory.join("altium_import_netname.SchDoc");
     let has = |nets: &[String], name: &str| nets.iter().any(|net| net == name);
 
-    let in_project = crate::import::altium::circuit_studio::load_board_in_project(&board, &[schematic], &mut WxLog::default()).expect("the board loads");
+    let in_project = crate::import::altium::circuit_studio::load_board_in_project(&board, &[schematic], &mut WxLog::default(), &mut crate::import::common::layer_mapping::LayerMapping::default()).expect("the board loads");
     for name in ["all_low_letter", "UperCamelCase", "lowerCamelCase", "ALL_BIG_LETTER", "GND"] {
         assert!(has(&in_project.nets, name), "{name}");
     }

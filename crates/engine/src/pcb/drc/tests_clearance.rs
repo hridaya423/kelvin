@@ -566,3 +566,29 @@ fn every_provider_with_progress_ends_the_run_at_a_cancel_and_finishes_when_the_r
         assert!(outcome(&ProgressReporter::new(1)), "{provider} finishes with a free reporter");
     }
 }
+
+#[test]
+fn the_mask_bridge_sweep_reports_its_progress_item_by_item() {
+    use super::edge_clearance::ALL_BASIC_ITEMS;
+    use super::provider::{DrcRun, RunOptions};
+    use crate::pcb::item::PCB_ZONE_T;
+    use crate::pcb::layer::{Lset, B_CU, B_MASK, F_CU, F_MASK};
+    use crate::progress_reporter::ProgressReporter;
+    let mut drc = qa_board("multinetclasses_drc");
+    fill_zones(&mut drc);
+    let board = drc.expr_board();
+    let engine = drc.engine(&board);
+    let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: true };
+    let reporter = ProgressReporter::new(1);
+    let caches = DrcCaches::generate(&engine, &board);
+    let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: Some(&reporter), cancelled: false };
+    let types: Vec<i32> = ALL_BASIC_ITEMS.iter().copied().filter(|&ty| ty != PCB_ZONE_T).collect();
+    let mut count = 0;
+    run.for_each_geometry_item(&types, Lset::of(&[F_MASK, B_MASK, F_CU, B_CU]), |_| {
+        count += 1;
+        true
+    });
+    assert!(super::solder_mask::run(&mut run));
+    let last = ((count - 1) as f64 / count as f64 * 1000.0) as i32;
+    assert_eq!(reporter.fraction(), Some(f64::from(last) / 1000.0));
+}

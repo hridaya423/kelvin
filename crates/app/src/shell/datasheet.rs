@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::field::FieldId;
-use kelvin_engine::sch::netlist::base::field_text;
+use kelvin_engine::sch::connectivity::design::Design as TextResolver;
 
 use super::{State, View};
 
@@ -65,10 +65,16 @@ impl State {
             }
             View::Symbol => self.symbol_editor.fields.iter().find(|row| row.name == "Datasheet").map(|row| row.text.clone()),
             View::Schematic => {
-                let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+                let design = self.engine.as_ref()?.design();
+                let schematic = design.schematic.as_ref()?;
                 let sheets = self.sheets.as_ref()?;
+                let screen = schematic.hierarchy[sheets.current].screen;
+                let resolver = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());
                 sheets.screen(schematic).items.iter().find_map(|item| match item {
-                    SchItem::Symbol(symbol) if self.selected.contains(&symbol.uuid) => Some(field_text(symbol, FieldId::Datasheet).to_owned()),
+                    SchItem::Symbol(symbol) if self.selected.contains(&symbol.uuid) => {
+                        let field = symbol.fields.iter().find(|field| field.id == FieldId::Datasheet)?;
+                        Some(resolver.symbol_field_text(screen, symbol, field, sheets.current))
+                    }
                     _ => None,
                 })
             }

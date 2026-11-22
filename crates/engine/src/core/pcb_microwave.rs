@@ -24,15 +24,15 @@ use super::pcb_item::{BoardItem, move_footprint};
 use super::pcb_text::graphics_defaults;
 use super::CommandError;
 
-const TRACK_WIDTH: ArgDef = ArgDef::new("track_width", ArgKind::Integer, "The width of the pads in nm; the width of the default net class when it is not given.");
+const TRACK_WIDTH: ArgDef = ArgDef::new("track_width", ArgKind::Integer, "The width of the pads in nm; the current track width of the router when it is not given (the width of the default net class when the router takes the one of the net class).");
 
 pub(super) const ADD_GAP: CommandDef = CommandDef {
     name: "board.add_microwave_gap",
     title: "Add microwave gap",
     description: "Adds the footprint `muwave_gap` that Draw Microwave Gaps places: two square pads with the gap between them, \
-                  centred on `at`. The `size` of the gap is the width of the default net class when it is not given.",
+                  centred on `at`. The `size` of the gap is the current track width of the router when it is not given.",
     args: &[
-        ArgDef::new("at", ArgKind::Point, "The position of the footprint.").required(),
+        ArgDef::new("at", ArgKind::Point, "The position of the footprint; the origin when it is not given.").default("[0, 0]"),
         ArgDef::new("size", ArgKind::Integer, "The size of the gap in nm."),
         TRACK_WIDTH,
     ],
@@ -46,7 +46,7 @@ pub(super) const ADD_STUB: CommandDef = CommandDef {
     description: "Adds the footprint `muwave_stub` that Draw Microwave Stubs places: a square pad and a pad of the stub `size` \
                   beside it, on `at`.",
     args: &[
-        ArgDef::new("at", ArgKind::Point, "The position of the footprint.").required(),
+        ArgDef::new("at", ArgKind::Point, "The position of the footprint; the origin when it is not given.").default("[0, 0]"),
         ArgDef::new("size", ArgKind::Integer, "The size of the stub in nm."),
         TRACK_WIDTH,
     ],
@@ -60,7 +60,7 @@ pub(super) const ADD_STUB_ARC: CommandDef = CommandDef {
     description: "Adds the footprint `muwave_arcstub` that Draw Microwave Arc Stubs places: one custom pad with a fan of the given \
                   `radius` and `angle` in degrees (a negative angle counts as its absolute value, an angle over 180 as 180).",
     args: &[
-        ArgDef::new("at", ArgKind::Point, "The position of the footprint.").required(),
+        ArgDef::new("at", ArgKind::Point, "The position of the footprint; the origin when it is not given.").default("[0, 0]"),
         ArgDef::new("radius", ArgKind::Integer, "The radius of the arc stub in nm."),
         ArgDef::new("angle", ArgKind::Number, "The angle of the fan in degrees.").default("0"),
         TRACK_WIDTH,
@@ -76,7 +76,7 @@ pub(super) const ADD_POLYGON: CommandDef = CommandDef {
                   (`Unit=`, `XScale=`, `YScale=` and the normalised points between `$COORD` and `$ENDCOORD`). The size of the \
                   shape comes from the scales of the file, as in KiCad, whose size fields do not take part.",
     args: &[
-        ArgDef::new("at", ArgKind::Point, "The position of the footprint.").required(),
+        ArgDef::new("at", ArgKind::Point, "The position of the footprint; the origin when it is not given.").default("[0, 0]"),
         ArgDef::new("file", ArgKind::Text, "The path of the shape description file.").required(),
         ArgDef::new("shape", ArgKind::Text, "Normal, symmetrical or mirrored.").default("\"normal\"").values(&["normal", "symmetrical", "mirrored"]),
         TRACK_WIDTH,
@@ -259,6 +259,9 @@ fn to_i32(value: i64) -> Result<i32, CommandError> {
 
 fn track_width(commit: &Commit, args: &Args) -> i32 {
     if let Some(width) = args.opt_int("track_width").and_then(|width| i32::try_from(width).ok()) {
+        return width;
+    }
+    if let Some(width) = commit.current_track_width() {
         return width;
     }
     let default = commit.design().net_settings.as_ref().and_then(|settings| settings.classes.iter().find(|class| class.is_default())).and_then(|class| class.track_width);

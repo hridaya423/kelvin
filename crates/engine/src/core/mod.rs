@@ -31,6 +31,7 @@ mod pcb_select_unconnected;
 mod pcb_append;
 mod pcb_repair;
 mod pcb_microwave;
+mod pcb_style;
 mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
@@ -141,10 +142,12 @@ pub mod sch_clipboard;
 pub mod sch_bom;
 pub mod sch_connection;
 pub mod sch_move_to_sheet;
+pub mod pcb_netclass_assign;
 pub mod sch_netclass_assign;
 pub mod sch_net_navigator;
 pub mod sch_copy_text;
 pub mod sch_create;
+pub mod sch_label_orientation;
 pub mod sch_cvpcb;
 pub mod sch_delete;
 pub mod sch_drag;
@@ -200,6 +203,8 @@ mod vcs;
 mod project_import_altium_tests;
 #[cfg(test)]
 mod project_import_settings_tests;
+#[cfg(test)]
+mod project_import_layers_tests;
 #[cfg(test)]
 mod pcb_connectivity_tests;
 #[cfg(test)]
@@ -1018,7 +1023,8 @@ impl Engine {
     }
 
     fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone());
+        let current_track_width = self.route_sizes().chosen_track_width();
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width);
         for (index, call) in calls.iter().enumerate() {
             let result = match typed_items::run(&mut commit, &call.command, &call.args) {
                 Some(result) => result,

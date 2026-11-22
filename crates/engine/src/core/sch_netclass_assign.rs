@@ -61,8 +61,11 @@ fn netclass_assignment(engine: &Engine, args: &Args) -> Result<Value, CommandErr
         }
         proposed = pattern_for_set(&patterns);
     }
+    Ok(assignment_answer(engine, args, patterns, proposed, candidates(&graph)))
+}
+
+pub(super) fn assignment_answer(engine: &Engine, args: &Args, patterns: BTreeSet<String>, proposed: String, candidates: BTreeSet<String>) -> Value {
     let pattern = args.opt_text("pattern").map(str::to_string).unwrap_or(proposed.clone());
-    let candidates = candidates(&graph);
     let matching: Vec<&String> = if pattern.is_empty() {
         Vec::new()
     } else {
@@ -76,7 +79,7 @@ fn netclass_assignment(engine: &Engine, args: &Args) -> Result<Value, CommandErr
         named.sort();
         netclasses.extend(named);
     }
-    Ok(json!({ "patterns": patterns, "pattern": proposed, "netclasses": netclasses, "candidates": candidates, "matching": matching }))
+    json!({ "patterns": patterns, "pattern": proposed, "netclasses": netclasses, "candidates": candidates, "matching": matching })
 }
 
 pub(super) fn graph_id(graph: &ConnectionGraph, screen: &crate::sch::screen::Screen, screen_index: usize, node: Node) -> Option<ItemId> {
@@ -145,7 +148,7 @@ fn common_prefix(set: &[String]) -> String {
     prefix.into_iter().collect()
 }
 
-fn pattern_for_set(net_names: &BTreeSet<String>) -> String {
+pub(super) fn pattern_for_set(net_names: &BTreeSet<String>) -> String {
     if net_names.len() <= 1 {
         return net_names.iter().next().cloned().unwrap_or_default();
     }

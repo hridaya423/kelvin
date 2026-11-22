@@ -28,10 +28,10 @@ A `done` row is without a KiCad oracle when its oracle column starts with `none`
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 43 | 127 | 88.2 % | 94.1 % | 88.4 % |
-| Actions: PCB editor and footprint editor | 362 | 603 | 84.4 % | 89.3 % | 84.5 % |
-| Actions: schematic editor, symbol editor and simulator | 227 | 346 | 77.5 % | 86.7 % | 83.7 % |
-| Actions: shared framework | 211 | 281 | 48.4 % | 64.6 % | 56.9 % |
-| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 94.8 % | 97.4 % | 94.4 % |
+| Actions: PCB editor and footprint editor | 362 | 603 | 84.9 % | 89.6 % | 85.4 % |
+| Actions: schematic editor, symbol editor and simulator | 227 | 346 | 77.7 % | 86.8 % | 84.1 % |
+| Actions: shared framework | 211 | 281 | 49.5 % | 65.3 % | 57.3 % |
+| Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 90.3 % | 95.1 % | 89.5 % |
 | Design rule checks | 186 | 275 | 94.5 % | 97.3 % | 96.8 % |
 | Electrical rule checks | 80 | 136 | 99.3 % | 99.6 % | 98.8 % |
 | File formats, importers, exporters, plotters, netlists | 108 | 722 | 93.6 % | 96.1 % | 84.3 % |

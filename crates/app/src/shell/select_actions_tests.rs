@@ -45,6 +45,24 @@ fn grid_reset_origin_puts_the_grid_origin_of_the_board_back_to_zero() {
 }
 
 #[test]
+fn the_footprint_editor_keeps_its_own_grid_origin_which_set_and_reset_change() {
+    let Some(mut s) = board_state() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_none() {
+        return;
+    }
+    let origin = |s: &State| s.footprint_editor.board.as_ref().unwrap().design.grid_origin;
+    super::tools::start_grid_origin(&mut s);
+    assert!(s.tools.active.is_some(), "the set tool starts in the footprint editor");
+    super::tools::grid_origin_click(&mut s, kelvin_engine::geom::V2::new(1_500_000, 2_500_000));
+    assert_eq!((origin(&s).x, origin(&s).y), (1_500_000, 2_500_000), "the click snaps to the grid, as the board tool does");
+    assert_eq!(super::tools::editor(&s).grid_origin(&s).x, 1_500_000, "the snapper takes the grid from the new origin");
+    s.run(Action::GridResetOrigin);
+    assert_eq!((origin(&s).x, origin(&s).y), (0, 0));
+}
+
+#[test]
 fn undo_takes_back_an_engine_edit_and_redo_puts_it_again() {
     let Some(mut s) = board_state() else { return };
     let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin.x;
@@ -198,7 +216,10 @@ fn revert_asks_for_a_second_press_then_reloads_the_saved_project_and_any_other_c
 #[test]
 fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_reports_a_missing_one() {
     use super::datasheet::Document;
+    use kelvin_engine::core::Call;
+    use kelvin_engine::sch::field::FieldId;
     use kelvin_engine::sch::screen::SchItem;
+    use serde_json::json;
     let Some(mut s) = board_state() else { return };
     s.set_view(View::Schematic);
     let symbol = {
@@ -211,6 +232,20 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
     assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined." || reason.starts_with("Document not found")), "a symbol with no datasheet reports it");
     s.run(Action::ShowDatasheet);
     assert!(s.ui.toasts.iter().any(|t| t.title == "Show Datasheet"), "the report shows as a toast");
+    let reference = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen
+            .items
+            .iter()
+            .find_map(|item| match item {
+                SchItem::Symbol(sym) if sym.uuid == symbol => sym.fields.iter().find(|field| field.id == FieldId::Reference).map(|field| field.text.text.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": reference, "field": "Datasheet", "value": "https://example.com/${REFERENCE}.pdf" }] }) });
+    assert!(matches!(s.datasheet(), Some(Ok(Document::Url(url))) if url == format!("https://example.com/{reference}.pdf")), "a text variable of the field resolves with the symbol of the field");
 
     s.set_view(View::Symbol);
     s.symbol_editor.fields = vec![super::symbol_editor::FieldRow { name: "Datasheet".into(), text: "https://example.com/r.pdf".into(), visible: false }];

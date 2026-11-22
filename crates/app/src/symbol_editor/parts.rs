@@ -16,6 +16,7 @@ pub struct Part {
     pub id: Kiid,
     pub label: String,
     pub field: Option<String>,
+    pub shape: bool,
     pub handles: Vec<Handle>,
     pub anchors: Vec<Anchor>,
 }
@@ -77,11 +78,11 @@ pub fn parts(symbol: &LibSymbol, drawn: &[PartHandles]) -> Vec<Part> {
             let part = d.part as usize;
             if let Some(item) = symbol.items.get(part) {
                 let (label, anchors) = item_part(item);
-                return Some(Part { id: item.uuid(), label, field: None, handles: d.handles.clone(), anchors });
+                return Some(Part { id: item.uuid(), label, field: None, shape: matches!(item, LibItem::Shape(_)), handles: d.handles.clone(), anchors });
             }
             let field = symbol.fields.get(part.checked_sub(count)?)?;
             let name = field.display_name();
-            Some(Part { id: field_id(&name), label: format!("Field {name}"), anchors: vec![anchor(field.text.pos, PT_END)], field: Some(name), handles: d.handles.clone() })
+            Some(Part { id: field_id(&name), label: format!("Field {name}"), anchors: vec![anchor(field.text.pos, PT_END)], field: Some(name), shape: false, handles: d.handles.clone() })
         })
         .collect()
 }

@@ -1270,6 +1270,7 @@ impl State {
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
             Action::ToggleLayers => self.ui.layers_open = !self.ui.layers_open,
             Action::ToggleInspector => self.ui.inspector_open = !self.ui.inspector_open,
+            Action::Properties if self.ui.view == View::Symbol => crate::dialogs::sch::lib_shape_properties::open(self),
             Action::Properties => {
                 let dialog = self.doc.selection.as_ref().and_then(|selection| selection.actions.iter().copied().find(|action| action.is_properties_dialog()));
                 if let Some(action) = dialog {
@@ -3088,6 +3089,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);
         s.symbol_editor.actions_open = true;
+    }),
+    ("lib-shape-properties", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+        let shape = s.symbol_editor.parts.iter().find(|part| part.shape).map(|part| part.id);
+        s.set_selection(shape.into_iter().collect());
+        s.run(Action::Properties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill_length("stroke_width", 250_000);
+            form.choose("fill", "color");
+            form.fill("fill_color", "#c8e0ff");
+        }
     }),
     ("draw-menu", palette::scenes::draw_menu),
     ("tune-menu", palette::scenes::tune_menu),

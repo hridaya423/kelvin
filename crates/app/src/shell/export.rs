@@ -33,6 +33,17 @@ const HYPERLYNX: ExportSpec = ExportSpec {
     choices: &[],
 };
 
+const SPECCTRA_DSN: ExportSpec = ExportSpec {
+    shown: always,
+    job: None,
+    query: "board.export_specctra_dsn",
+    files: &[("dsn", "text")],
+    initial: &[],
+    about: "Writes the board as a Specctra DSN file for an external autorouter such as Freerouting: the layers, the outline, the rules, the footprints, the nets and the wires that exist.",
+    labels: &[],
+    choices: &[],
+};
+
 fn vrml_shown(values: &Value, name: &str) -> bool {
     !matches!(name, "models_dir" | "relative_paths") || values["copy_models"].as_bool().unwrap_or(true)
 }
@@ -62,6 +73,7 @@ fn spec_of(action: Action) -> Option<&'static ExportSpec> {
         Action::ExportIdf => Some(&IDF),
         Action::ExportHyperlynx => Some(&HYPERLYNX),
         Action::ExportVrml => Some(&VRML),
+        Action::ExportSpecctraDsn => Some(&SPECCTRA_DSN),
         _ => None,
     }
 }

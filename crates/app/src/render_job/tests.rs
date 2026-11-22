@@ -35,6 +35,19 @@ fn the_dialog_opens_on_the_defaults_of_the_job_and_the_size_of_an_unset_job_is_f
 }
 
 #[test]
+fn ok_without_a_change_of_the_size_leaves_the_size_of_an_unset_job_unset_in_the_job() {
+    let mut s = opened();
+    assert_eq!((render(&s).width, render(&s).height), (0, 0));
+    s.render_job_ok();
+    assert_eq!((render(&s).width, render(&s).height), (0, 0), "the job file keeps the size of KiCad's unset job");
+    let index = s.manager.editor.as_ref().map_or(0, |editor| editor.jobset.jobs.len() - 1);
+    s.render_job_open(index);
+    form(&mut s).fields[HEIGHT].replace_text("720");
+    s.render_job_ok();
+    assert_eq!((render(&s).width, render(&s).height), (0, 720), "a field that the person changed is written, the other stays unset");
+}
+
+#[test]
 fn ok_writes_every_control_into_the_job_and_marks_the_quality_as_job_settings() {
     let mut s = opened();
     let form = form(&mut s);

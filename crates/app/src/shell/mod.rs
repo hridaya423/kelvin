@@ -3,6 +3,7 @@ mod drawing_sheet_editor;
 mod export;
 mod board_files;
 mod board_outputs;
+pub mod job_specs;
 pub mod scene_dir;
 mod netlist;
 mod fab_board;
@@ -154,6 +155,8 @@ mod plot_tests;
 mod plot_board_tests;
 #[cfg(test)]
 mod output_actions_tests;
+#[cfg(test)]
+mod menu_reach_tests;
 #[cfg(test)]
 mod netlist_tests;
 #[cfg(test)]
@@ -973,6 +976,9 @@ impl State {
         if probe {
             self.cross_probe(false);
         }
+        if view == View::Schematic {
+            self.restore_remote_panel();
+        }
     }
 
     fn go_to_selected_sheet(&mut self) {
@@ -1321,7 +1327,7 @@ impl State {
             }
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
-            Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml | Action::ExportSpecctraDsn => self.export_board(a),
             Action::GenerateGerbers => self.generate_gerbers(),
             Action::GenerateDrill | Action::GeneratePosition => self.fab_board(a),
             Action::GenerateD356 | Action::GenerateReport | Action::GeneratePcbBom | Action::ExportGencad | Action::ExportCmp => self.board_outputs(a),
@@ -1329,6 +1335,7 @@ impl State {
             Action::ExportStep => self.export_3d_model(),
             Action::CollectModels => self.collect_3d_models(),
             Action::Plot => self.plot(),
+            Action::Print => self.print(),
             Action::GenerateBom => self.generate_bom(),
             Action::ExportNetlist => self.export_netlist(),
             Action::GenerateBomLegacy => self.open_bom_dialog(),

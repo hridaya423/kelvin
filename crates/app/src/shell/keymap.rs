@@ -1,6 +1,7 @@
 pub mod editor;
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use kelvin_engine::action::hotkey_store::HotkeyStore;
 use kelvin_engine::action::hotkeys_basic::*;
@@ -308,6 +309,7 @@ pub enum Action {
     V3dShowLayersManager,
     ExportIdf,
     ExportHyperlynx,
+    ExportSpecctraDsn,
     ExportVrml,
     GenerateGerbers,
     GenerateDrill,
@@ -322,6 +324,7 @@ pub enum Action {
     ExportStep,
     CollectModels,
     Plot,
+    Print,
     ImportNonKicadSchematic,
     GenerateBom,
     ExportNetlist,
@@ -1081,6 +1084,7 @@ const ROWS: &[Row] = &[
     Row(Action::V3dShowLayersManager, "3DViewer.Control.showLayersManager", "", "3D", Scope::Viewer3d, ""),
     Row(Action::ExportIdf, "pcbnew.EditorControl.exportIDF", "", "Export", Scope::Board, ""),
     Row(Action::ExportHyperlynx, "pcbnew.EditorControl.exportHyperlynx", "", "Export", Scope::Board, ""),
+    Row(Action::ExportSpecctraDsn, "pcbnew.EditorControl.exportSpecctraDSN", "", "Export", Scope::Board, ""),
     Row(Action::ExportVrml, "pcbnew.EditorControl.exportVRML", "", "Export", Scope::Board, ""),
     Row(Action::GenerateGerbers, "pcbnew.EditorControl.generateGerbers", "", "Export", Scope::Board, ""),
     Row(Action::GenerateDrill, "pcbnew.EditorControl.generateDrillFiles", "", "Export", Scope::Board, ""),
@@ -1095,6 +1099,7 @@ const ROWS: &[Row] = &[
     Row(Action::ExportStep, "pcbnew.EditorControl.exportSTEP", "", "Export", Scope::Board, ""),
     Row(Action::CollectModels, "pcbnew.EditorControl.collect3DModels", "", "Tools", Scope::Board, ""),
     Row(Action::Plot, "common.Control.plot", "", "File", Scope::Everywhere, ""),
+    Row(Action::Print, "common.Control.print", "", "File", Scope::Everywhere, "mod+p"),
     Row(Action::GenerateBom, "eeschema.EditorControl.generateBOM", "", "Tools", Scope::Schematic, ""),
     Row(Action::ExportNetlist, "eeschema.EditorControl.exportNetlist", "", "Tools", Scope::Schematic, ""),
     Row(Action::GenerateBomLegacy, "eeschema.EditorControl.generateBOMLegacy", "", "Tools", Scope::Schematic, ""),
@@ -1275,9 +1280,9 @@ pub fn kicad_chord(code: i32) -> Option<String> {
     Some(chord)
 }
 
-fn kicad_hotkeys() -> HashMap<&'static str, (i32, i32)> {
+fn kicad_hotkeys(settings_dir: Option<&Path>) -> HashMap<&'static str, (i32, i32)> {
     let mut bound = default_bindings();
-    if let Some(dir) = user_settings_dir() {
+    if let Some(dir) = settings_dir {
         read_hot_key_config_into_actions(&dir.join("user.hotkeys"), &mut bound);
     }
     let store = HotkeyStore::init(bound, false);
@@ -1303,7 +1308,11 @@ pub struct Keymap {
 
 impl Keymap {
     pub fn new(preset: Preset) -> Keymap {
-        let kicad = (preset == Preset::KiCad).then(kicad_hotkeys);
+        Keymap::in_settings_dir(preset, user_settings_dir().as_deref())
+    }
+
+    pub fn in_settings_dir(preset: Preset, settings_dir: Option<&Path>) -> Keymap {
+        let kicad = (preset == Preset::KiCad).then(|| kicad_hotkeys(settings_dir));
         let binds = ROWS
             .iter()
             .map(|&Row(action, id, label, group, scope, spec)| {

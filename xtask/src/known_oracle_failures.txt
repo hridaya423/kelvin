@@ -26,3 +26,21 @@ netlist cadstar qa/data/pcbnew/issue24543/issue24543.kicad_sch
 netlist cadstar qa/data/pcbnew/issue24544/issue24544.kicad_sch
 netlist allegro qa/data/pcbnew/issue24543/issue24543.kicad_sch
 netlist allegro qa/data/pcbnew/issue24544/issue24544.kicad_sch
+fab-oracle-empty microwave/drill-gerber
+fab-export jetson-agx-thor-baseboard ipc2581-default
+fab-export jetson-agx-thor-baseboard ipc2581-b-inch-p3-bom
+fab-export jetson-agx-thor-baseboard ipc2581-compress
+fab-export tinytapeout-demo odb-default
+fab-export tinytapeout-demo odb-none-inch-p4
+fab-export tinytapeout-demo odb-tgz
+fab-export-empty qa-pcbnew_custom_pads drill-gerber
+fab-export-empty qa-pcbnew_issue25089_odb_circles drill-gerber
+fab-export-empty qa-pcbnew_issue25089_odb_circle_edge_cases drill-gerber
+fab-export-empty qa-pcbnew_variant_test_variant_test drill-gerber
+fab-export-empty qa-pcbnew_ipc2581_dielectric-sublayer drill-gerber
+fab-export-empty qa-pcbnew_ipc2581_edgecuts-circles-only drill-gerber
+fab-export-empty qa-pcbnew_ipc2581_filled-silk-circle drill-gerber
+fab-export-empty qa-pcbnew_ipc2581_textbox-border drill-gerber
+fab-export-empty qa-pcbnew_ipc2581_thirty-copper-layers drill-gerber
+fab-export-empty qa-pcbnew_ipc2581_whitespace-text drill-gerber
+fab-export-empty microwave drill-gerber

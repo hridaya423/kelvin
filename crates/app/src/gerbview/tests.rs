@@ -200,7 +200,8 @@ fn show_source_names_why_it_cannot_show_the_file_and_starts_the_editor_that_it_i
     s.open_gerber_list(vec![plot.clone()], Kind::Gerber);
     finish_loading(&mut s);
     s.launch_source("", &plot);
-    assert!(toast_detail(&s, "No text editor").contains("EDITOR"));
+    assert_eq!(s.manager.prompt, Some(crate::project_manager::Prompt::ChooseEditor { files: vec![plot.clone()] }), "no editor: the choice of an editor opens first, then the file");
+    s.manager.prompt = None;
     s.launch_source("kelvin-editor", &plot.with_file_name("gone.gbr"));
     assert!(toast_detail(&s, "Show Source").contains("gone.gbr' not found"));
     s.launch_source("kelvin-no-such-editor --wait", &plot);

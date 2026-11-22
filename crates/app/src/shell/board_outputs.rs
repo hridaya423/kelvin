@@ -96,7 +96,7 @@ const GENCAD_JOB: JobSpec = JobSpec {
     extras: None,
 };
 
-const GENCAD: ExportSpec = ExportSpec {
+pub(super) const GENCAD: ExportSpec = ExportSpec {
     shown: always,
     job: Some(&GENCAD_JOB),
     query: "",

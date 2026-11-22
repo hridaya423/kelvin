@@ -199,8 +199,7 @@ fn add_field(s: &mut State) {
     let Some(id) = s.palette.form.as_ref().and_then(|form| form.ids.first().cloned()) else { return };
     let known = s.palette.form.as_ref().map_or(0, |form| form.pool.len());
     s.engine_call(Call { command: "symbol.field_add".into(), args: json!({ "id": id }) });
-    let added = Kiid::parse(&id).and_then(|id| selected_rows(s, id).get(known).and_then(|row| row["name"].as_str().map(str::to_owned)));
-    reload(s, added.as_deref());
+    reload(s, Some(&format!("Field{known}")));
 }
 
 fn delete_field(s: &mut State) {

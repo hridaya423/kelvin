@@ -41,50 +41,59 @@ fn drawing_copper(edit: &mut TeardropEdit, board: &Board, footprint: Option<&Foo
 }
 
 fn collect(commit: &Commit, board: &Board, max_error: i32) -> TeardropEdit {
-    let mut edit = TeardropEdit::default();
+    let mut items = Vec::new();
     for (doc, before, after) in commit.touched() {
         if doc != DocId::Board {
             continue;
         }
         for item in [before, after] {
-            let Some(Item::Board(item)) = item else { continue };
-            match &item {
-                BoardItem::Footprint(footprint) => {
-                    for pad in &footprint.pads {
-                        edit.pads_and_vias.insert(pad.uuid);
-                        let layers = copper_layers(board, pad.padstack.layer_set);
-                        edit.copper.push(DirtyCopper { bbox: pad_bbox(pad, max_error), net: pad.net, layers });
-                    }
-                    for drawing in &footprint.drawings {
-                        drawing_copper(&mut edit, board, Some(footprint), drawing);
-                    }
-                    for field in &footprint.fields {
-                        let layers = copper_layers(board, Lset::of(&[field.text.layer]));
-                        if !layers.is_empty() {
-                            edit.copper.push(DirtyCopper { bbox: text_bbox(board, Some(footprint), &field.text), net: 0, layers });
-                        }
-                    }
-                }
-                BoardItem::Track(BoardTrack::Track(track)) => {
-                    edit.tracks.insert(track.uuid);
-                    edit.copper.push(DirtyCopper { bbox: track.bounding_box(board), net: track.net, layers: vec![track.layer] });
-                    edit.pads_and_vias.extend(commit.track_links(&track.uuid));
-                }
-                BoardItem::Track(BoardTrack::Via(via)) => {
-                    edit.pads_and_vias.insert(via.uuid);
-                    let board_copper = Lset::all_cu_mask(board.copper_layer_count);
-                    let layers: Vec<PcbLayerId> = board_copper.cu_stack().into_iter().filter(|layer| via.is_on_layer(*layer, board)).collect();
-                    edit.copper.push(DirtyCopper { bbox: via.bounding_box(), net: via.net, layers });
-                }
-                BoardItem::Drawing(drawing) => drawing_copper(&mut edit, board, None, drawing),
-                _ => {}
+            if let Some(Item::Board(item)) = item {
+                items.push(item);
             }
+        }
+    }
+    teardrop_edit(board, &items, |track| commit.track_links(track).copied().collect(), max_error)
+}
+
+pub fn teardrop_edit(board: &Board, items: &[BoardItem], track_links: impl Fn(&Kiid) -> Vec<Kiid>, max_error: i32) -> TeardropEdit {
+    let mut edit = TeardropEdit::default();
+    for item in items {
+        match item {
+            BoardItem::Footprint(footprint) => {
+                for pad in &footprint.pads {
+                    edit.pads_and_vias.insert(pad.uuid);
+                    let layers = copper_layers(board, pad.padstack.layer_set);
+                    edit.copper.push(DirtyCopper { bbox: pad_bbox(pad, max_error), net: pad.net, layers });
+                }
+                for drawing in &footprint.drawings {
+                    drawing_copper(&mut edit, board, Some(footprint), drawing);
+                }
+                for field in &footprint.fields {
+                    let layers = copper_layers(board, Lset::of(&[field.text.layer]));
+                    if !layers.is_empty() {
+                        edit.copper.push(DirtyCopper { bbox: text_bbox(board, Some(footprint), &field.text), net: 0, layers });
+                    }
+                }
+            }
+            BoardItem::Track(BoardTrack::Track(track)) => {
+                edit.tracks.insert(track.uuid);
+                edit.copper.push(DirtyCopper { bbox: track.bounding_box(board), net: track.net, layers: vec![track.layer] });
+                edit.pads_and_vias.extend(track_links(&track.uuid));
+            }
+            BoardItem::Track(BoardTrack::Via(via)) => {
+                edit.pads_and_vias.insert(via.uuid);
+                let board_copper = Lset::all_cu_mask(board.copper_layer_count);
+                let layers: Vec<PcbLayerId> = board_copper.cu_stack().into_iter().filter(|layer| via.is_on_layer(*layer, board)).collect();
+                edit.copper.push(DirtyCopper { bbox: via.bounding_box(), net: via.net, layers });
+            }
+            BoardItem::Drawing(drawing) => drawing_copper(&mut edit, board, None, drawing),
+            _ => {}
         }
     }
     edit
 }
 
-fn teardrops_possible(board: &Board, anchored: bool, track_enabled: bool) -> bool {
+pub fn teardrops_possible(board: &Board, anchored: bool, track_enabled: bool) -> bool {
     anchored
         || track_enabled
         || board.footprints.iter().flat_map(|footprint| &footprint.pads).any(|pad| pad.teardrop.enabled)

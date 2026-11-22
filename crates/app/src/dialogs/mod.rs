@@ -116,7 +116,7 @@ impl Dialog {
     }
 
     pub fn of_command(command: &str) -> Option<&'static Dialog> {
-        pcb::DIALOGS.iter().chain(&sch::DIALOGS).copied().find(|d| d.command == command)
+        pcb::DIALOGS.iter().chain(sch::DIALOGS).copied().find(|d| d.command == command)
     }
 }
 

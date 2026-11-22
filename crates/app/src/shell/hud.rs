@@ -3,6 +3,7 @@ use rune_kit::glyphs;
 
 use super::chrome::{caps, pill};
 use super::keymap::Action;
+use kelvin_engine::geom::V2;
 use super::model::length;
 use super::{State, View, icons, viewer3d};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -87,6 +88,21 @@ fn live(label: &str, sizing: &str, value: &LiveText, c: &Colors) -> El {
         .child(text(sizing.to_owned()).live_text(value).font(ty::FIGURE).color(c.ink))
 }
 
+fn cursor_sizing(s: &State) -> &'static str {
+    let polar = match s.ui.view {
+        View::Board => s.ui.pcbnew.editing_polar_coords,
+        View::Footprint => s.ui.footprint_editor.editing_polar_coords,
+        _ => false,
+    };
+    if polar {
+        "X 00000.000  Y 00000.000  mil  r 00000.000  theta -000.000"
+    } else if s.local_origin() != V2::ZERO {
+        "X 00000.000  Y 00000.000  mil  dx 00000.000  dy 00000.000"
+    } else {
+        "X 00000.000  Y 00000.000  mil"
+    }
+}
+
 pub fn status(s: &State) -> El {
     let c = &s.theme.c;
     let (grid, unit) = length(s.grid(), s.doc.cursor.units);
@@ -111,7 +127,7 @@ pub fn status(s: &State) -> El {
                 .child(el().size(10.0, 10.0).radius(3.0).fill(s.layer_color(s.doc.active_layer)))
                 .child(text(active).font(ty::LABEL).color(c.ink))
         }))
-        .children(drawn.then(|| text("X 00000.000  Y 00000.000  mil").live_text(&s.cursor).font(ty::FIGURE).color(c.ink)));
+        .children(drawn.then(|| text(cursor_sizing(s)).live_text(&s.cursor).font(ty::FIGURE).color(c.ink)));
     let sheet = match (s.ui.view, &s.sheets) {
         (View::Schematic, Some(sheets)) => Some(format!("Page {} of {}", sheets.entries[sheets.current].page, sheets.entries.len())),
         _ => None,

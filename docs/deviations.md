@@ -49,7 +49,7 @@ No entry yet.
 - Why: the exact port would read memory that it does not own, in a checker that a person runs on a symbol that is half drawn.
 - Test: `a_power_symbol_without_pins_reports_the_pin_count_and_does_not_read_a_missing_pin` (`crates/engine/src/sch/symbol_editor/tests.rs`).
 - Outputs: the messages for every symbol that has a pin are the messages of KiCad, in KiCad's order. For a power symbol without pins the output is the messages before the read, which is what KiCad prints before it fails.
-- Decided: proposed 2026-11-22 by lane schematic (the entry stood in `docs/progress/symbol-editor.md` as a note).
+- Decided: 2026-11-22 06:05, the orchestrator.
 
 ### Simulator: Save Plot Data with traces of unequal length
 
@@ -61,7 +61,7 @@ No entry yet.
 - Why: the exact port would end the program and leave a part of the file.
 - Test: `the_csv_export_writes_nan_for_a_trace_with_fewer_rows_than_the_first` (`crates/engine/src/sim/simulator/tests.rs`).
 - Outputs: every plot whose traces have equal length gives the file of KiCad (separator `;`, line end `\r\n`, `%g` numbers). The corpus has no plot with unequal traces.
-- Decided: proposed 2026-11-22 by lane schematic (a decision of `docs/progress/sim.md`).
+- Decided: 2026-11-22 06:05, the orchestrator.
 
 ## Lane checks
 
@@ -95,15 +95,27 @@ No entry yet.
 
 ### Import of a PADS Logic schematic with the extension `.asc`
 
-- Lane: shell (the file detection is in the engine; lane interchange owns the importers)
+- Lane: shell (the detection is in `crates/engine/src/import/schematic_format.rs`; the routing is in the app; lane interchange owns the importers)
 - Reason class: loses work (the person cannot import the file by its type)
-- KiCad source: `eeschema/sch_io/sch_io_mgr.cpp`, `SCH_IO_MGR::GuessPluginTypeFromSchPath` (line 195); `eeschema/sch_io/ltspice/sch_io_ltspice.h` line 49 and `eeschema/sch_io/pads/sch_io_pads.h` line 49 (both plugins take the extension `asc`)
-- KiCad does: the search asks the LTspice plugin before the PADS plugin, and the LTspice plugin accepts every `.asc` file. A PADS Logic file with that extension goes to the LTspice reader.
-- Kelvin does: `guess_schematic_file_type` (`crates/engine/src/import/schematic_format.rs`) keeps KiCad's order, but a file that the PADS reader's own content check accepts is taken as PADS Logic.
-- Why: with the exact port a PADS Logic schematic named `.asc` does not import.
-- Test: `a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_ltspice` (`crates/app/src/shell/dialog_tests.rs`).
-- Outputs: an LTspice file and a PADS file with another extension take the same reader as in KiCad. No written file differs.
+- KiCad source: `eeschema/sch_io/sch_io_mgr.cpp`, `SCH_IO_MGR::GuessPluginTypeFromSchPath` (lines 194 to 218); `eeschema/sch_io/sch_io.cpp` line 45 (`SCH_IO::CanReadSchematicFile` checks the extension only); `eeschema/sch_io/ltspice/sch_io_ltspice.h` line 48 and `eeschema/sch_io/pads/sch_io_pads.h` line 49 (both plugins take the extension `asc`)
+- KiCad does: the search asks the LTspice plugin before the PADS plugin, and the LTspice plugin accepts every `.asc` file by its extension. A PADS Logic file with that extension goes to the LTspice reader.
+- Kelvin does: `guess_schematic_file_type` keeps KiCad's order and answers LTspice for such a file. `import_file` (`crates/app/src/shell/import.rs`, the line that sets `kind`) then asks the PADS reader's own content check (`pads_can_read`) and, when it accepts the file, imports it as PADS Logic.
+- Why: with the exact port a PADS Logic schematic named `.asc` does not import, and the person has no other way to name its type.
+- Test: `a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_ltspice` (`crates/app/src/shell/dialog_tests.rs`): the guess stays LTspice, the import of the PADS file succeeds, the import of an LTspice file takes the LTspice route.
+- Outputs: an LTspice file and a PADS file with another extension take the same reader as in KiCad. The project that the import writes is what the PADS reader writes for the file. No settings file differs.
 - Decided: 2026-11-19, the orchestrator (`docs/handoff.md`).
+
+### Help and Getting Started: the page opens online with no local file search
+
+- Lane: shell
+- Reason class: cannot exist outside KiCad (the help files are part of KiCad's installation; Kelvin has none, and Rune at the pinned revision gives no locale name)
+- KiCad source: `common/tool/common_control.cpp`, `COMMON_CONTROL::ShowHelp` (lines 294 to 364)
+- KiCad does: it searches the installation for the local help file (`SearchHelpFileFullPath`) and opens it; when it finds none, it asks in a dialog whether to open `https://go.kicad.org/docs/<version>/<language>/<name>/`, with the language from the locale of the program.
+- Kelvin does: `address` and `open_help` (`crates/app/src/shell/web_help.rs`) open the online page of the open editor at once, with the language `en`. The version is `10.0`.
+- Why: a local file search finds nothing, because Kelvin ships no documentation, and a question whose only useful answer is yes only delays the page. The language `en` is the one language that every page of the site has.
+- Test: `help_and_getting_started_open_the_documentation_page_of_the_open_editor_and_the_help_menu_runs_them` (`crates/app/src/shell/view_action_tests.rs`).
+- Outputs: no file, number or order. The page is the one that KiCad opens for an installation without local help and the English locale.
+- Decided: not yet. The orchestrator named the case on 2026-11-22 05:39; lane shell writes it for the check.
 
 ## Lane views
 
@@ -140,6 +152,5 @@ These are not choices of Kelvin. KiCad orders some results by the heap addresses
 | DRC marker items of the length, skew, via count and uncoupled diff pair checks (`POINTER_ORDERED_ITEMS` in `xtask/src/drc.rs`) | `pcbnew/drc/drc_test_provider_matched_length.cpp` lines 338 and 382 (`std::set<BOARD_CONNECTED_ITEM*>`); `drc_test_provider_diff_pair_coupling.cpp` lines 272 and 584 | which item a marker names first. Kelvin orders these sets by the order of the file. | a second run of the KiCad program on `demos/vme-wren` (2026-11-18, `D:/kelvin/tmp/wrenrun-run2.json`) named different items in four of the six uncoupled diff pair markers. Length, skew and via count have no run of their own (listed under `## For the orchestrator`). The gate compares the four types by item count |
 | The length of a `fromTo()` rule (`# path-chosen: <rule>` in the fixture header of `drc-rules`) | `pcbnew/connectivity/from_to_cache.cpp` lines 76 to 206 (`uniquePathBetweenNodes` takes the first path in `CN_ITEM::m_connected` order); `connectivity_items.h` line 243 (`std::lower_bound` on `CN_ITEM*`) | the path, and so the length in the message of the marker. Kelvin keeps the connected items in the order of creation. | three runs of the KiCad program on `demos/vme-wren` (2026-11-18) gave 16.2388, 16.2388 and 16.2074 mm for `length_DDR_CMD_IC13_To_IC5` and 17.5883, 17.5883 and 17.6196 mm for a second net; the fixture `nets` gave 25.2856 to 25.3813 mm over its runs. The gate masks `actual N mm` of the listed rules in both reports and compares the rule, the items and the count; `pair_run_variance` (`xtask/src/drc.rs`) pairs an extra marker with a missing one through the runs in `D:/kelvin/oracle/drc-runs/` |
 | The crossing marker of `TestBoardOutlinesGraphicItems` (open Edge.Cuts shapes) | `pcbnew/convert_shape_list_to_polygon.cpp` line 1217 (`std::set<PCB_SHAPE*> openShapes`) and line 693 | which shape of the chain a crossing marker names, and the gap in its message. Kelvin takes the shape that comes first in the file. | three runs of the KiCad program on `qa/data/pcbnew/issue24078` (2026-11-18, `D:/kelvin/tmp/outline24078`) named each of the three curves once (`4f2a43e9` with a gap, `78b64bdc` and `95a055db` without); stored in `D:/kelvin/oracle/drc-runs/qa/data/pcbnew/issue24078/issue24078/`; `pair_run_variance` pairs the markers |
-| Netlist `kicadsexpr` of `nested_groups` | `eeschema/netlist_exporters/netlist_exporter_xml.cpp` lines 738 to 752 (`for( EDA_ITEM* member : group->GetItems() )`); the members are `std::unordered_set` of pointers (`eeschema/sch_group.cpp` lines 55 to 65, `GetSchItems`) | the order of the members of a group | lane schematic ran `kicad-cli` six times on one copy and got one output, equal to Kelvin's, where the first oracle file held another order (`docs/progress/lane-schematic.md`, item 3 of the round on `Connection graph`). The saved copy of the first oracle file (`old-oracle.net`) is not on disk any more, so the two-run proof of rule 28 (f) is not repeatable now; `netlist-compare`: 239 equal, 0 different since the oracle was made again. |
 
 The owner lanes complete this table (source lines, the name of each proof) in their ledger slice for this file.

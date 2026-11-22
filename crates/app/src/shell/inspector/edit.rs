@@ -68,6 +68,7 @@ impl State {
         let units = match self.doc.cursor.units {
             Units::Mm => EdaUnits::Mm,
             Units::Mil => EdaUnits::Mils,
+            Units::Inch => EdaUnits::Inch,
         };
         Doc { schematic: self.ui.view == View::Schematic, units }
     }

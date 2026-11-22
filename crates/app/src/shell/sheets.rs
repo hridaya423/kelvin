@@ -475,4 +475,5 @@ pub fn scene_inside(s: &mut State, cell: bool) {
         s.set_selection(std::iter::once(id).collect());
         s.zoom_to_selection(false);
     }
+    s.ui.toasts.clear();
 }

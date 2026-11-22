@@ -167,10 +167,18 @@ pub(crate) mod fakes {
         super::dying::hangs()
     }
 
+    #[cfg(windows)]
     pub(crate) fn writes_then_exits_with(path: &Path, code: i32) -> Command {
         use std::os::windows::process::CommandExt;
         let mut command = Command::new("cmd");
         command.raw_arg(format!("/C echo cut>{} & exit {code}", path.display()));
+        command
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn writes_then_exits_with(path: &Path, code: i32) -> Command {
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(format!("echo cut > '{}'; exit {code}", path.display()));
         command
     }
 

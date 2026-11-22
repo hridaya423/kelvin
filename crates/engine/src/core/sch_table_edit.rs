@@ -38,7 +38,7 @@ pub(super) const EDIT_TABLE: CommandDef = CommandDef {
         ArgDef::new("separators_color", ArgKind::Text, "The color of the lines between cells as #rrggbb, #rrggbbaa or default."),
         ArgDef::new("cells", ArgKind::Texts, "The text of each cell, row by row."),
     ],
-    kicad_actions: &["eeschema.TableEditor.editTable"],
+    kicad_actions: &["pcbnew.TableEditor.editTable"],
     run: edit_table,
 };
 

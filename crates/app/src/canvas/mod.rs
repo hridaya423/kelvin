@@ -1,14 +1,15 @@
 mod compositor;
 mod timer;
+mod wheel;
 
 use kelvin_engine::geom::V2;
 use kelvin_render::{Camera, Scene};
 use rune::{Drag, El, MagnifyEvent, Phase, PointerButton, Spring, Tx, WheelEvent};
 
 pub use compositor::{CanvasCompositor, slot_rect};
+pub use wheel::{DragAction, Gesture, Scroll, ZoomController, modifier_held};
 
 pub const CANVAS_MARK: u32 = 0x6B76;
-const ZOOM_PER_POINT: f64 = 0.004;
 const MIN_POINTS_PER_NM: f64 = 1e-7;
 const MAX_POINTS_PER_NM: f64 = 20.0;
 const COAST_SECONDS: f64 = 0.3;
@@ -45,6 +46,8 @@ pub struct Canvas {
     coasted_at: f64,
     flight: Option<Flight>,
     fit: Option<(V2, V2, Insets)>,
+    wheel: Option<(f64, bool)>,
+    zoom_drag: Option<f64>,
 }
 
 pub type Insets = [f64; 4];
@@ -63,6 +66,8 @@ impl Canvas {
             coasted_at: 0.0,
             flight: None,
             fit: None,
+            wheel: None,
+            zoom_drag: None,
         }
     }
 
@@ -138,9 +143,31 @@ impl Canvas {
         self.center = [fixed[0] - offset[0] / self.points_per_nm, fixed[1] - offset[1] / self.points_per_nm];
     }
 
+    pub fn zoom_by_rotation(&mut self, point: [f64; 2], rotation: i32, controller: ZoomController, clock: f64) {
+        let previous = self.wheel.map(|(at, positive)| (((clock - at) * 1000.0) as i64, positive));
+        self.wheel = Some((clock, rotation > 0));
+        self.zoom_about(point, controller.scale_for_rotation(rotation, previous));
+    }
+
     pub fn pan_by(&mut self, dx: f64, dy: f64) {
         self.flight = None;
         self.center = [self.center[0] - self.mirror_x() * dx / self.points_per_nm, self.center[1] - dy / self.points_per_nm];
+    }
+
+    pub fn zoom_drag(&mut self, drag: &Drag, zoom_speed: f64) {
+        match drag.phase {
+            Phase::Down => {
+                self.flight = None;
+                self.zoom_drag = Some(1.0);
+            }
+            Phase::Move => {
+                let Some(applied) = self.zoom_drag else { return };
+                let wanted = (-f64::from(drag.dy) * zoom_speed * 0.001).exp();
+                self.zoom_about([f64::from(drag.start_x), f64::from(drag.start_y)], wanted / applied);
+                self.zoom_drag = Some(wanted);
+            }
+            Phase::Up => self.zoom_drag = None,
+        }
     }
 
     pub fn drag(&mut self, drag: &Drag, clock: f64) {
@@ -219,16 +246,23 @@ pub fn fit_scale(min: V2, max: V2, viewport: [f64; 2], margin: f64) -> f64 {
 }
 
 pub fn slot<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], primary: fn(&mut S, &Drag, &mut Tx)) -> El {
+    slot_scrolling(index, access, primary, |_| Scroll::MOUSE)
+}
+
+pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], primary: fn(&mut S, &Drag, &mut Tx), scroll: fn(&S) -> Scroll) -> El {
     rune::effect(CANVAS_MARK + index as u32)
         .w_full()
         .h_full()
         .pointer_buttons([PointerButton::Middle])
         .on_wheel(move |s: &mut S, e: WheelEvent, tx: &mut Tx| {
-            let canvas = &mut access(s)[index];
-            if e.precise && !e.mods.cmd {
-                canvas.pan_by(f64::from(e.dx), f64::from(e.dy));
-            } else {
-                canvas.zoom_about([f64::from(e.x), f64::from(e.y)], (f64::from(e.dy) * ZOOM_PER_POINT).exp());
+            let settings = scroll(s);
+            let controller = settings.zoom;
+            for gesture in settings.gestures(&e) {
+                let canvas = &mut access(s)[index];
+                match gesture {
+                    Gesture::Zoom(rotation) => canvas.zoom_by_rotation([f64::from(e.x), f64::from(e.y)], rotation, controller, tx.clock()),
+                    Gesture::Pan(dx, dy) => canvas.pan_by(dx, dy),
+                }
             }
             tx.live_only();
             true
@@ -240,7 +274,12 @@ pub fn slot<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], prima
         })
         .on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
             if tx.button() == PointerButton::Middle {
-                access(s)[index].drag(d, tx.clock());
+                let settings = scroll(s);
+                match settings.middle_drag {
+                    DragAction::Pan => access(s)[index].drag(d, tx.clock()),
+                    DragAction::Zoom => access(s)[index].zoom_drag(d, settings.zoom_speed),
+                    DragAction::Nothing => {}
+                }
                 tx.live_only();
             } else {
                 primary(s, d, tx);

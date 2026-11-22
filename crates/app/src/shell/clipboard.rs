@@ -5,7 +5,8 @@ use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::layer::PcbLayerId;
 
-use super::palette::form::current_document;
+use super::palette::form::{Form, current_document};
+use crate::dialogs::pcb::paste_special::PASTE_SPECIAL;
 use super::{State, View, tools};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,13 +15,17 @@ pub enum Clip {
     CopyAt { at: V2, clear: bool },
     Cut,
     Paste,
+    PasteSpecial,
     CopyAsText,
     SheetImage,
 }
 
 impl State {
     pub fn request_clipboard(&mut self, clip: Clip) {
-        if matches!(self.ui.view, View::Board | View::Schematic | View::Footprint) || (clip == Clip::CopyAsText && self.ui.view == View::Symbol) {
+        if clip == Clip::PasteSpecial && !matches!(self.ui.view, View::Board | View::Schematic) {
+            return;
+        }
+        if matches!(self.ui.view, View::Board | View::Schematic | View::Footprint | View::Symbol) && (self.ui.view != View::Symbol || matches!(clip, Clip::Copy | Clip::Cut | Clip::Paste | Clip::CopyAsText)) {
             self.clipboard = Some(clip);
         }
     }
@@ -48,6 +53,7 @@ impl State {
                 }
             }
             Clip::SheetImage => self.copy_sheet_image(tx),
+            Clip::PasteSpecial => tx.read_clipboard(|s: &mut State, content, _| s.open_paste_special(content.text(), content.image().map(|image| kelvin_engine::sch::items::base64_encode(image.png())))),
             Clip::Paste => tx.read_clipboard(|s: &mut State, content, _| s.paste_content(content.text(), content.image().map(|image| kelvin_engine::sch::items::base64_encode(image.png())))),
         }
         true
@@ -65,6 +71,9 @@ impl State {
     }
 
     pub(super) fn selection_text_at(&mut self, reference: Option<V2>) -> Option<String> {
+        if self.ui.view == View::Symbol {
+            return self.symbol_items_text();
+        }
         let ids: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
         if ids.is_empty() {
             return None;
@@ -110,13 +119,43 @@ impl State {
         self.paste_content(text, None);
     }
 
-    pub(super) fn paste_content(&mut self, text: &str, image: Option<String>) {
+    pub(super) fn open_paste_special(&mut self, text: &str, image: Option<String>) {
         if text.is_empty() && image.is_none() {
+            return;
+        }
+        self.paste_special = Some((text.to_owned(), image));
+        self.ui.palette_open = true;
+        if let Some(form) = Form::of_dialog(self, &PASTE_SPECIAL) {
+            crate::dialogs::show(self, &PASTE_SPECIAL, form);
+        }
+    }
+
+    pub(crate) fn paste_special_apply(&mut self, options: &serde_json::Value) {
+        if let Some((text, image)) = self.paste_special.take() {
+            self.paste_with(&text, image, Some(options));
+        }
+    }
+
+    pub(super) fn paste_content(&mut self, text: &str, image: Option<String>) {
+        self.paste_with(text, image, None);
+    }
+
+    fn paste_with(&mut self, text: &str, image: Option<String>, options: Option<&serde_json::Value>) {
+        if text.is_empty() && image.is_none() {
+            return;
+        }
+        if self.ui.view == View::Symbol {
+            self.symbol_paste(text);
             return;
         }
         let footprint = self.ui.view == View::Footprint;
         let Some(document) = (if footprint { self.footprint_editor.open.clone() } else { current_document(self) }) else { return };
         let mut args = json!({ "document": document, "text": text });
+        if let Some(options) = options.and_then(serde_json::Value::as_object) {
+            for (name, value) in options {
+                args[name] = value.clone();
+            }
+        }
         if let Some(image) = image.filter(|_| self.ui.view == View::Board) {
             args["image"] = json!(image);
         }
@@ -124,6 +163,10 @@ impl State {
             && let Some(row) = self.doc.layer(self.doc.active_layer)
         {
             args["layer"] = json!(if footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() });
+        }
+        let cells = self.ui.view == View::Board && !self.selected.is_empty() && self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(_, board)| self.selected.iter().all(|id| tools::cell_of(board, *id).is_some()));
+        if cells {
+            args["ids"] = json!(self.selected.iter().map(ToString::to_string).collect::<Vec<_>>());
         }
         let pointer = tools::pointer_snapped(self);
         if let Some(at) = pointer {
@@ -135,7 +178,7 @@ impl State {
         let added: std::collections::HashSet<_> = std::mem::take(&mut self.last_added).into_iter().collect();
         if !added.is_empty() {
             self.set_selection(added);
-            if let Some(at) = pointer {
+            if let Some(at) = pointer.filter(|_| !cells) {
                 tools::carry_pasted(self, call, at);
             }
         }

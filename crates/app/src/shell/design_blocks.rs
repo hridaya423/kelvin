@@ -132,15 +132,33 @@ fn place(s: &mut State, sheet: bool) {
 }
 
 fn linked_group(s: &State) -> Option<Kiid> {
+    if s.ui.view == View::Schematic {
+        return linked_sheet_group(s);
+    }
     let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
     let [only] = s.shown_selection()[..] else { return None };
     board.groups.iter().find(|group| group.uuid == only && group.lib_id.is_some()).map(|group| group.uuid)
 }
 
-fn place_linked(s: &mut State) {
+fn linked_sheet_group(s: &State) -> Option<Kiid> {
+    use kelvin_engine::sch::screen::SchItem;
+    let group = s.selected_group()?;
+    let design = s.engine.as_ref()?.design();
+    let (doc, _) = design.find_one(group).ok()?;
+    design.screen(doc).items.iter().find_map(|item| match item {
+        SchItem::Group(found) if found.uuid == group && found.design_block.is_some() => Some(group),
+        _ => None,
+    })
+}
+
+pub(super) fn place_linked(s: &mut State) {
     let Some(group) = linked_group(s) else { return };
     tools::selection_tool(s);
-    tools::start_board_block(s, group.to_string(), true);
+    if s.ui.view == View::Schematic {
+        tools::start_linked_sheet_block(s, group.to_string());
+    } else {
+        tools::start_board_block(s, group.to_string(), true);
+    }
 }
 
 fn save_to_linked(s: &mut State) {
@@ -307,6 +325,7 @@ fn actions(s: &State, panel: &Panel) -> El {
         } else {
             vec![
                 pair(button(s, "place", "Place", placeable, |s| place(s, false)), button(s, "place-sheet", "Place as sheet", placeable, |s| place(s, true))),
+                sized_button(s, "place-linked", "Place linked", linked, WIDE_W, place_linked),
                 pair(button(s, "save-sheet", "Save sheet", true, |s| save(s, "design_block.save_sheet")), button(s, "save-selection", "Save selection", selected, |s| save(s, "design_block.save_selection"))),
                 sized_button(s, "update-sheet", "Update from current sheet", chosen, WIDE_W, |s| update(s, "design_block.update_from_sheet")),
                 sized_button(s, "update-selection", "Update from selection", chosen && selected, WIDE_W, |s| update(s, "design_block.update_from_selection")),

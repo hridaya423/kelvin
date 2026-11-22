@@ -37,6 +37,51 @@ pub struct Move {
     drop: Option<(Kiid, [V2; 2])>,
     individually: Option<Individually>,
     pub(super) shades: Vec<Vec<V2>>,
+    axis: AxisLock,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Axis {
+    #[default]
+    Free,
+    Horizontal,
+    Vertical,
+}
+
+#[derive(Clone, Copy, Default)]
+struct AxisLock {
+    axis: Axis,
+    last: Option<(i8, i8, bool)>,
+}
+
+impl AxisLock {
+    fn arrow(&mut self, dx: i8, dy: i8, fast: bool) {
+        let (wanted, opposite) = if dy == 0 { (Axis::Horizontal, (-dx, 0)) } else { (Axis::Vertical, (0, -dy)) };
+        if !fast {
+            self.axis = match (self.axis == wanted, self.last) {
+                (true, Some((last_dx, last_dy, false))) if (last_dx, last_dy) == opposite => Axis::Free,
+                _ => wanted,
+            };
+        }
+        self.last = Some((dx, dy, fast));
+    }
+}
+
+#[cfg(test)]
+pub fn shown(s: &State) -> V2 {
+    match &s.tools.active {
+        Some(Active::Move(m)) => m.shown,
+        _ => V2::ZERO,
+    }
+}
+
+pub fn arrow(s: &mut State, dx: i8, dy: i8, fast: bool) {
+    if s.ui.view != View::Schematic {
+        return;
+    }
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.axis.arrow(dx, dy, fast);
+    }
 }
 
 enum Placing {
@@ -140,6 +185,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         drop: None,
         individually: None,
         shades: Vec::new(),
+        axis: AxisLock::default(),
     }));
 }
 
@@ -172,6 +218,7 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         drop: None,
         individually: None,
         shades: Vec::new(),
+        axis: AxisLock::default(),
     }));
     true
 }
@@ -207,6 +254,7 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
         drop: None,
         individually: None,
         shades: Vec::new(),
+        axis: AxisLock::default(),
     }));
 }
 
@@ -290,6 +338,7 @@ fn next_item(s: &mut State, m: Move) {
         drop: None,
         individually: Some(each),
         shades: Vec::new(),
+        axis: AxisLock::default(),
     }));
     if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
         moved(s, point, Mods::default());
@@ -324,7 +373,7 @@ pub fn keep_connections(s: &mut State) {
 fn sheet_snap(s: &State, at: V2, mods: Mods, moving: &HashSet<Kiid>) -> Option<(V2, Option<Anchor>)> {
     let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return None };
     let skip: Vec<String> = moving.iter().map(Kiid::to_string).collect();
-    let args = json!({ "document": document, "at": [i64::from(at.x) * 100, i64::from(at.y) * 100], "snap_to_grid": !mods.cmd && super::grid_snapping(s), "skip": skip });
+    let args = grid::with_sheet_grids(s, json!({ "document": document, "at": [i64::from(at.x) * 100, i64::from(at.y) * 100], "snap_to_grid": !mods.cmd && super::grid_snapping(s), "skip": skip }));
     let reply = engine.query("grid.snap", &args).ok()?;
     let [x, y] = [0, 1].map(|k| reply["at"][k].as_i64().unwrap_or(0) as i32 / 100);
     let pos = V2::new(x, y);
@@ -351,6 +400,12 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let sheet = if s.ui.view == View::Schematic { sheet_snap(s, at, mods, &moving) } else { None };
     let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
     let Some(Active::Move(m)) = &mut s.tools.active else { return false };
+    let previous = m.origin + m.shown;
+    let cursor = match m.axis.axis {
+        Axis::Free => cursor,
+        Axis::Horizontal => V2::new(cursor.x, previous.y),
+        Axis::Vertical => V2::new(previous.x, cursor.y),
+    };
     m.snapper = snapper;
     m.cursor = Some((cursor, anchor));
     m.eat_first_up = false;

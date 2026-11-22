@@ -54,12 +54,14 @@ pub enum Kind {
     RuleArea,
     Image,
     ClassLabel,
+    Import,
 }
 
 pub struct Placing {
     pub lib_id: String,
     pub unit_of: Option<Kiid>,
     pub block: bool,
+    pub linked: bool,
     pub angle: i32,
     pub mirror: &'static str,
 }
@@ -90,6 +92,7 @@ impl Kind {
             Kind::RuleArea => Action::DrawRuleArea,
             Kind::Image => Action::PlaceImage,
             Kind::ClassLabel => Action::PlaceClassLabel,
+            Kind::Import => Action::ImportSheetGraphics,
         }
     }
 
@@ -105,7 +108,7 @@ impl Kind {
     fn grid(self) -> &'static str {
         match self {
             Kind::Wire | Kind::Bus | Kind::Junction => "wires",
-            Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::TextBox | Kind::Table | Kind::RuleArea | Kind::Image => "graphics",
+            Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::TextBox | Kind::Table | Kind::RuleArea | Kind::Image | Kind::Import => "graphics",
             Kind::Text => "text",
             Kind::BusEntry => "wires",
             _ => "connectable",
@@ -190,6 +193,9 @@ impl Draw {
         if let Some(placing) = &self.placing {
             if placing.unit_of.is_some() {
                 return format!("click to place the next unit of {}", placing.lib_id);
+            }
+            if placing.linked {
+                return "click to place another copy of the design block that the group links to".to_owned();
             }
             if placing.block {
                 return format!("click to place the design block {}", placing.lib_id);
@@ -386,7 +392,7 @@ pub fn start(s: &mut State, kind: Kind) {
 fn snap(s: &State, kind: Kind, point: [f32; 2], mods: Mods) -> (V2, bool) {
     let at = world(s, point);
     let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return (at, false) };
-    let reply = engine.query("grid.snap", &json!({ "document": document, "at": nm(at), "grid": kind.grid(), "snap_to_grid": !mods.cmd && super::grid_snapping(s) }));
+    let reply = engine.query("grid.snap", &grid::with_sheet_grids(s, json!({ "document": document, "at": nm(at), "grid": kind.grid(), "snap_to_grid": !mods.cmd && super::grid_snapping(s) })));
     let Ok(reply) = reply else { return (at, false) };
     let [x, y] = [0, 1].map(|k| reply["at"][k].as_i64().unwrap_or(0) as i32 / 100);
     let anchored = reply["snapped_to"] == "anchor";
@@ -516,13 +522,22 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
 
 impl Draw {
     pub fn stages(&self) -> bool {
-        matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel)
+        matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel | Kind::Import)
     }
 }
 
 pub fn stage(s: &mut State, call: Call) {
     remember(s, &call);
     if let Some(d) = draw(s) {
+        d.staged = Some(call);
+    }
+    ghost(s);
+}
+
+pub fn stage_import(s: &mut State, call: Call, at: V2) {
+    start(s, Kind::Import);
+    if let Some(d) = draw(s) {
+        d.cursor = Some((at, false));
         d.staged = Some(call);
     }
     ghost(s);
@@ -602,6 +617,11 @@ fn staged_at(call: &Call, at: V2) -> Call {
 fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let Some(document) = sheet_of(s).0 else { return };
     if let Some(call) = draw(s).and_then(|d| d.staged.take()) {
+        if kind == Kind::Import {
+            s.tools.active = None;
+            s.finish_sheet_import(staged_at(&call, at));
+            return;
+        }
         s.engine_call(staged_at(&call, at));
         super::super::sheet_sync::placed(s);
         return;
@@ -778,6 +798,9 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
     let annotate = s.ui.eeschema.annotation_automatic;
     let placing = draw(s)?.placing.as_ref()?;
+    if placing.linked {
+        return Some(Call { command: "design_block.place_linked".into(), args: json!({ "group": placing.lib_id, "at": nm(at) }) });
+    }
     if placing.block {
         return Some(Call { command: "design_block.place".into(), args: json!({ "block": placing.lib_id, "document": document, "at": nm(at) }) });
     }
@@ -860,19 +883,26 @@ pub fn start_block(s: &mut State, block: String, sheet: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, block: true, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, block: true, linked: false, angle: 0, mirror: "none" });
+}
+
+pub fn start_linked_block(s: &mut State, group: String) {
+    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
+        return;
+    }
+    start_with(s, Kind::Symbol, Placing { lib_id: group, unit_of: None, block: true, linked: true, angle: 0, mirror: "none" });
 }
 
 pub fn start_next_unit(s: &mut State) {
     let Some((id, lib_id)) = selected_symbol(s) else { return };
-    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), block: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, block: false, angle: 0, mirror: "none" });
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 fn start_with(s: &mut State, kind: Kind, placing: Placing) {
@@ -1138,8 +1168,12 @@ pub fn cancel(s: &mut State) {
     match draw(s) {
         Some(d) if d.drawing() => {
             let staged = d.staged.take().is_some();
+            let import = d.kind == Kind::Import;
             d.segments.clear();
             d.corners.clear();
+            if import {
+                s.tools.active = None;
+            }
             if staged {
                 s.rebuild_sheet();
             }
@@ -1709,6 +1743,17 @@ mod tests {
         finish_corners(&mut s, &mut rune::Tx::default());
         assert_eq!(counts(&s).1, before.1 + 1);
         assert!(s.tools.active.is_none());
+        let group = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Group(group) if group.design_block.is_some() => Some(group.uuid),
+            _ => None,
+        });
+        s.set_selection([group.expect("the placed block sits in a linked group")].into_iter().collect());
+        let symbols = counts(&s).0;
+        crate::shell::design_blocks::place_linked(&mut s);
+        assert_eq!(place_call(&mut s, v(1_200_000, 1_200_000)).map(|call| call.command), Some("design_block.place_linked".to_owned()));
+        place(&mut s, Kind::Symbol, v(1_200_000, 1_200_000), &mut rune::Tx::default());
+        assert!(s.tools.active.is_none());
+        assert_eq!(counts(&s).0, symbols + 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1749,6 +1794,38 @@ mod tests {
         assert_ne!(wires(&s), wires_before);
         s.history_apply(false).unwrap();
         assert_eq!(wires(&s), wires_before);
+    }
+
+    #[test]
+    fn an_arrow_key_in_a_move_locks_the_axis_until_the_opposite_arrow_key_frees_it() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        }) else { return };
+        let place = |s: &State| items(s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.position),
+            _ => None,
+        }).unwrap();
+        let before = place(&s);
+        let shown = |s: &State| crate::shell::tools::edit::shown(s);
+        s.set_selection([id].into_iter().collect());
+        s.ui.pointer = Some([100.0, 100.0]);
+        s.run(Action::Move);
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        s.run(Action::CursorStep(1, 0, false));
+        let locked = shown(&s);
+        assert_ne!(locked.x, 0, "the arrow key moves along x");
+        let [x, y] = s.ui.pointer.unwrap();
+        crate::shell::tools::edit::moved(&mut s, [x + 40.0, y + 200.0], rune::Mods::default());
+        assert_eq!(shown(&s).y, locked.y, "the horizontal lock keeps y");
+        s.run(Action::CursorStep(-1, 0, false));
+        let [x, y] = s.ui.pointer.unwrap();
+        crate::shell::tools::edit::moved(&mut s, [x, y + 200.0], rune::Mods::default());
+        assert_ne!(shown(&s).y, locked.y, "the opposite arrow key frees the axis");
+        crate::shell::tools::edit::cancel(&mut s);
+        assert_eq!(place(&s), before);
     }
 
     #[test]
@@ -1929,6 +2006,40 @@ mod tests {
         assert!(d.undo_last_segment());
         assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)]);
         assert!(!d.undo_last_segment());
+    }
+
+    #[test]
+    fn imported_graphics_follow_the_cursor_a_click_places_them_in_one_step_and_escape_drops_them() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let dir = std::env::temp_dir().join(format!("kelvin-import-follow-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let svg = dir.join("box.svg");
+        std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/><circle cx="10" cy="5" r="3" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
+        let shapes = |s: &State| items(s).iter().filter(|item| matches!(item, SchItem::Shape(_))).count();
+        let before = shapes(&s);
+        let start = |s: &mut State| {
+            s.run(Action::ImportSheetGraphics);
+            s.palette.form.as_mut().expect("the import dialog opens").fill("file", &svg.to_string_lossy());
+            crate::shell::palette::form::apply(s);
+            assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
+        };
+        start(&mut s);
+        assert!(draw(&mut s).is_some_and(|d| d.kind() == Kind::Import && d.drawing() && d.hint().contains("Esc")), "the items wait for the click");
+        assert_eq!(shapes(&s), before, "nothing is in the schematic yet");
+        put_cursor(&mut s, v(300_000, 200_000));
+        place(&mut s, Kind::Import, v(500_000, 400_000), &mut rune::Tx::default());
+        assert_eq!(shapes(&s), before + 2, "the rectangle and the circle");
+        assert!(s.tools.active.is_none(), "one click ends the tool");
+        assert_eq!(s.selected.len(), 2, "the imported items stay selected");
+        let moved = items(&s).into_iter().filter_map(|item| if let SchItem::Shape(shape) = item { Some(kelvin_engine::sch::bbox::shape_bbox(&shape)) } else { None }).any(|bounds| bounds.x() >= 500_000 && bounds.y() >= 400_000);
+        assert!(moved, "the items sit at the place of the click");
+        s.engine.as_mut().unwrap().undo().unwrap();
+        assert_eq!(shapes(&s), before, "one undo step takes them away");
+        start(&mut s);
+        cancel(&mut s);
+        assert!(s.tools.active.is_none() && shapes(&s) == before, "Esc drops the staged items and ends the tool");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

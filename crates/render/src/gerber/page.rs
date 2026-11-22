@@ -19,10 +19,13 @@ pub struct SheetVars {
     pub project: ProjectVars,
     pub properties: HashMap<String, String>,
     pub file_name: String,
+    pub variant_name: String,
+    pub variant_description: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageLook {
+    pub sheet: Option<std::sync::Arc<DrawingSheet>>,
     pub info: PageInfo,
     pub vars: SheetVars,
     pub iu_per_mm: f64,
@@ -75,13 +78,22 @@ impl Page {
         context.default_pen_width = DRAWING_SHEET_LINE_WIDTH;
         context.kicad_version = Some("10.0.8".to_string());
         context.clock = Clock::utc_now();
-        let sheet = DrawingSheet::default_sheet();
+        let fallback;
+        let sheet = match &look.sheet {
+            Some(sheet) => sheet.as_ref(),
+            None => {
+                fallback = DrawingSheet::default_sheet();
+                &fallback
+            }
+        };
         context.file_name = look.vars.file_name.clone();
+        context.variant_name = look.vars.variant_name.clone();
+        context.variant_description = look.vars.variant_description.clone();
         context.project = look.vars.project.clone();
         context.properties = look.vars.properties.clone();
         let items = build_draw_items(&sheet, &look.info, &look.vars.title_block, &context);
         let ds_look = DsLook { background: Color4d::BLACK, line: color(look.line), page_limits: color(look.limits_color), default_font: "KiCad Font".to_owned() };
-        let handles = insert_drawing_sheet_items_mirrored(scene, &mut self.layers, &items, &sheet, &ds_look, look.mirrored.then_some(width));
+        let handles = insert_drawing_sheet_items_mirrored(scene, &mut self.layers, &items, sheet, &ds_look, look.mirrored.then_some(width));
         self.handles.extend(handles.into_iter().map(|h| h.handle));
         if !look.limits {
             return;
@@ -111,7 +123,7 @@ mod tests {
     use super::*;
 
     fn look(limits: bool, mirrored: bool) -> PageLook {
-        PageLook { info: PageInfo::standard(PageSizeType::A4, false), vars: SheetVars::default(), iu_per_mm: IU_PER_MM, limits, mirrored, line: [1.0; 4], limits_color: [0.5, 0.5, 0.5, 1.0] }
+        PageLook { sheet: None, info: PageInfo::standard(PageSizeType::A4, false), vars: SheetVars::default(), iu_per_mm: IU_PER_MM, limits, mirrored, line: [1.0; 4], limits_color: [0.5, 0.5, 0.5, 1.0] }
     }
 
     fn extent(page: &Page, scene: &Scene) -> (V2, V2) {

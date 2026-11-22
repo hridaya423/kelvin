@@ -13,7 +13,8 @@ use crate::pcb::board::Board;
 use crate::pcb::text_cross_refs::convert_cross_references_to_kiids;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CRTYD, B_FAB, B_SILKS, DWGS_USER, EDGE_CUTS, F_CRTYD, F_CU, F_FAB, F_SILKS, LayerType, PcbLayerId};
-use crate::pcb::text::{HAlign, Text, VAlign};
+use crate::pcb::text::{EdaText, HAlign, Text, VAlign};
+use crate::pcb::trigo::EdaAngle;
 use crate::pcb::textbox::TextBox;
 use crate::pcb::units::mm_to_iu;
 use crate::project::Project;
@@ -22,10 +23,16 @@ use crate::settings::params::{ParamScaled, Spec};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_draw::{drawing_layer, line_thickness, point};
-use super::pcb_item::BoardItem;
+use super::pcb_draw::{DOCUMENT, add_drawing, drawing_layer, line_thickness, point, target_board};
 use super::CommandError;
+
+const SIZE: ArgDef = ArgDef::new("size", ArgKind::Point, "The character width and height in nanometres; the layer's default when it is not given.");
+const THICKNESS: ArgDef = ArgDef::new("thickness", ArgKind::Integer, "The pen width in nanometres; the layer's default when it is not given.");
+const BOLD: ArgDef = ArgDef::new("bold", ArgKind::Bool, "Bold; derived from the thickness when it is not given.");
+const ITALIC: ArgDef = ArgDef::new("italic", ArgKind::Bool, "Italic; the layer's default when it is not given.");
+const ANGLE: ArgDef = ArgDef::new("angle", ArgKind::Number, "The text angle in degrees; 0 when it is not given.");
+const LOCKED: ArgDef = ArgDef::new("locked", ArgKind::Bool, "Locked; false when it is not given.");
+const BORDER: ArgDef = ArgDef::new("border", ArgKind::Bool, "Draw the border of the box; the default of a new box when it is not given.");
 
 pub(super) const ADD_TEXT: CommandDef = CommandDef {
     name: "board.add_text",
@@ -39,6 +46,13 @@ pub(super) const ADD_TEXT: CommandDef = CommandDef {
         ArgDef::new("layer", ArgKind::Text, "The layer of the text: a layer name of the board, such as F.SilkS.").required(),
         ArgDef::new("at", ArgKind::Point, "The text position, [x, y] in nanometres.").required(),
         ArgDef::new("text", ArgKind::Text, "The text; a line break starts a new line.").required(),
+        SIZE,
+        THICKNESS,
+        BOLD,
+        ITALIC,
+        ANGLE,
+        LOCKED,
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.text"],
     run: add_text,
@@ -53,6 +67,14 @@ pub(super) const ADD_TEXT_BOX: CommandDef = CommandDef {
         ArgDef::new("start", ArgKind::Point, "One corner, [x, y] in nanometres.").required(),
         ArgDef::new("end", ArgKind::Point, "The opposite corner, [x, y] in nanometres.").required(),
         ArgDef::new("text", ArgKind::Text, "The text; a line break starts a new line.").default("\"\""),
+        SIZE,
+        THICKNESS,
+        BOLD,
+        ITALIC,
+        ANGLE,
+        LOCKED,
+        BORDER,
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.textbox"],
     run: add_text_box,
@@ -127,6 +149,32 @@ fn no_printable_chars(text: &str) -> bool {
     text.trim_matches([' ', '\t', '\n', '\r', '\u{b}', '\u{c}']).is_empty()
 }
 
+fn text_options(base: &mut EdaText, args: &Args) -> Result<(), CommandError> {
+    if let Some([x, y]) = args.opt_point("size") {
+        if x <= 0 || y <= 0 {
+            return Err(CommandError::argument("size", "a text size is positive".to_string()));
+        }
+        base.set_text_size(V2::new(x.min(i64::from(i32::MAX)) as i32, y.min(i64::from(i32::MAX)) as i32));
+    }
+    if let Some(thickness) = args.opt_int("thickness") {
+        if thickness < 0 {
+            return Err(CommandError::argument("thickness", "a pen width is not negative".to_string()));
+        }
+        base.stroke_width = thickness.min(i64::from(i32::MAX)) as i32;
+    }
+    if let Some(bold) = args.opt_bool("bold") {
+        base.bold = bold;
+    }
+    if let Some(italic) = args.opt_bool("italic") {
+        base.italic = italic;
+    }
+    if let Some(angle) = args.opt_number("angle") {
+        base.set_text_angle(EdaAngle(angle).normalize());
+    }
+    base.stroke_width = clamp_text_pen_size(base.stroke_width, base.size);
+    Ok(())
+}
+
 fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let layer = drawing_layer(commit, args)?;
     let at = point(args, "at")?;
@@ -134,7 +182,7 @@ fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if no_printable_chars(&input) {
         return Err(CommandError::argument("text", "a text with no printable character is not placed".to_string()));
     }
-    let board = commit.design().pcb();
+    let board = &*target_board(commit.design(), args)?;
     let defaults = text_defaults(commit.project(), layer);
     let mut text = Text::new_on_board();
     text.layer = layer;
@@ -150,8 +198,9 @@ fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     base.v_align = VAlign::Bottom;
     base.pos = at;
     base.text = escape_string(&convert_cross_references_to_kiids(board, &input), EscapeContext::QuotedStr);
-    base.stroke_width = clamp_text_pen_size(base.stroke_width, base.size);
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Text(text))))
+    text_options(base, args)?;
+    text.locked = args.opt_bool("locked").unwrap_or(false);
+    add_drawing(commit, args, Drawing::Text(text))
 }
 
 fn add_text_box(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -160,7 +209,7 @@ fn add_text_box(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if start == end {
         return Err(CommandError::argument("end", "a text box with equal corners is not drawn".to_string()));
     }
-    let board = commit.design().pcb();
+    let board = &*target_board(commit.design(), args)?;
     let defaults = text_defaults(commit.project(), layer);
     let mut text_box = TextBox::default();
     text_box.layer = layer;
@@ -178,6 +227,10 @@ fn add_text_box(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     base.v_align = VAlign::Top;
     let input = args.text("text").replace(char::from(13), "");
     base.text = escape_string(&convert_cross_references_to_kiids(board, &input), EscapeContext::QuotedStr);
-    base.stroke_width = clamp_text_pen_size(base.stroke_width, base.size);
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::TextBox(text_box))))
+    text_options(base, args)?;
+    text_box.locked = args.opt_bool("locked").unwrap_or(false);
+    if let Some(border) = args.opt_bool("border") {
+        text_box.border_enabled = border;
+    }
+    add_drawing(commit, args, Drawing::TextBox(text_box))
 }

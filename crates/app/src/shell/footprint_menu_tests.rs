@@ -119,7 +119,7 @@ fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in
 
     select(&mut s, &[zone]);
     let zone_menu = entries(&rows(&s));
-    assert_eq!(zone_menu[9], "Shape Modification [Simplify Polygons | - | Create Corner | Chamfer Corner]");
+    assert_eq!(zone_menu[9], "Shape Modification [Simplify Polygons | - | Create Corner | Chamfer Corner | Edit Corners...]");
     assert_eq!(zone_menu[11], "Create from Selection [Create Polygon from Selection... | Create Rule Area from Selection... | Create Lines from Selection... | - | Create Array...]");
 
 }

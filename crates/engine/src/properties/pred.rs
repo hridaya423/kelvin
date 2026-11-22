@@ -18,6 +18,7 @@ pub(crate) fn shape_type(item: &ItemRef) -> Option<i32> {
         ItemRef::PcbTextBox(t) => Some(t.shape.shape as i32),
         ItemRef::PcbTableCell(c) => Some(c.textbox.shape.shape as i32),
         ItemRef::SchShape(s) => Some(s.kind as i32),
+        ItemRef::SchTextBox(_) => Some(RECTANGLE),
         _ => None,
     }
 }

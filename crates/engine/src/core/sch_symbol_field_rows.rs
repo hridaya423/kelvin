@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_properties.cpp (OnAddField, OnDeleteField, TransferDataFromWindow for new and deleted fields), with OnAddField and OnDeleteField of eeschema/dialogs/dialog_sheet_properties.cpp and eeschema/dialogs/dialog_label_properties.cpp.
+// Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_properties.cpp (OnAddField, OnDeleteField, TransferDataFromWindow for new and deleted fields), with OnAddField, OnDeleteField, OnMoveUp and OnMoveDown of eeschema/dialogs/dialog_sheet_properties.cpp and eeschema/dialogs/dialog_label_properties.cpp (WX_GRID::OnMoveRowUp and OnMoveRowDown of common/widgets/wx_grid.cpp).
 
 use crate::kiid::Kiid;
 use crate::sch::field::{Field, FieldId, FieldParent, GLOBALLABEL_MANDATORY_FIELDS, MANDATORY_FIELDS, SHEET_MANDATORY_FIELDS, field_names_are_duplicates, field_names_are_duplicates_in, is_netclass_label_field_name};
@@ -48,6 +48,19 @@ pub(super) const SYMBOL_FIELD_DELETE: CommandDef = CommandDef {
     ],
     kicad_actions: &[],
     run: symbol_field_delete,
+};
+
+pub(super) const SYMBOL_FIELD_MOVE: CommandDef = CommandDef {
+    name: "symbol.field_move",
+    title: "Move a field of one sheet or label up or down",
+    description: "Swaps a user field of one sheet or label with the field above or below it, as the Move Up and Move                   Down buttons of KiCad's Sheet Properties and Label Properties dialogs do. As in KiCad, the first                   row after the mandatory fields cannot move up, the last row cannot move down, and a mandatory                   field cannot move. A symbol has no such buttons and refuses.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The sheet or label.").required(),
+        ArgDef::new("field", ArgKind::Text, "The field name.").required(),
+        ArgDef::new("direction", ArgKind::Text, "Up or down.").values(&["up", "down"]).required(),
+    ],
+    kicad_actions: &[],
+    run: symbol_field_move,
 };
 
 enum Owner {
@@ -214,6 +227,29 @@ fn symbol_field_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     commit.modify(doc, id, |item| {
         if let Some(fields) = fields_mut(item) {
             fields.remove(row);
+        }
+    })
+}
+
+fn symbol_field_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let (doc, owner) = owner_of(commit, id)?;
+    if matches!(owner, Owner::Symbol(_)) {
+        return Err(CommandError::argument("id", "a symbol has no Move Up and Move Down for its fields".to_string()));
+    }
+    let name = args.text("field");
+    let Some(row) = owner.row_of(name) else {
+        return Err(CommandError::argument("field", format!("{id} has no field named {name:?}")));
+    };
+    let (mandatory, count) = (owner.mandatory_count(), owner.fields().len());
+    let to = match args.text("direction") {
+        "up" if row > mandatory => row - 1,
+        "down" if row >= mandatory && row + 1 < count => row + 1,
+        direction => return Err(CommandError::argument("field", format!("the field {name:?} cannot move {direction}"))),
+    };
+    commit.modify(doc, id, |item| {
+        if let Some(fields) = fields_mut(item) {
+            fields.swap(row, to);
         }
     })
 }

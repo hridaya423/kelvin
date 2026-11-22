@@ -53,6 +53,8 @@ mod pcb_autoroute_tests;
 mod pcb_courtyard_conflicts;
 #[cfg(test)]
 mod pcb_courtyard_conflicts_tests;
+#[cfg(test)]
+mod pcb_multichannel_tests;
 mod pcb_clipboard;
 mod pcb_outset;
 mod pcb_convert;
@@ -110,6 +112,10 @@ mod pcb_table_edit;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_cleanup_graphics;
+mod pcb_multichannel;
+mod pcb_multichannel_areas;
+mod pcb_multichannel_copy;
+mod pcb_multichannel_generate;
 mod pcb_cleanup_tracks;
 mod pcb_associations;
 mod pcb_reannotate;

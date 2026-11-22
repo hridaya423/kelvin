@@ -1038,19 +1038,19 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     let custom = cursors(&s);
     s.preferences_toggle(0, 14);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
-    s.preferences_page(5);
-    s.preferences_toggle(5, 4);
-    s.preferences_pick(5, 1, 2);
-    s.preferences.as_mut().unwrap().edits[5][17] = rune::TextEdit::new("200");
-    s.preferences_edited(5, 17);
-    s.preferences.as_mut().unwrap().edits[5][17] = rune::TextEdit::new("wide");
-    s.preferences_edited(5, 17);
+    s.preferences_page(6);
+    s.preferences_toggle(6, 4);
+    s.preferences_pick(6, 1, 2);
+    s.preferences.as_mut().unwrap().edits[6][17] = rune::TextEdit::new("200");
+    s.preferences_edited(6, 17);
+    s.preferences.as_mut().unwrap().edits[6][17] = rune::TextEdit::new("wide");
+    s.preferences_edited(6, 17);
     let note = s.preferences.as_ref().unwrap().invalid_message();
     assert!(note.contains("Schematic Editor: Editing Options"), "the note names the page: {note}");
     s.preferences_ok();
     assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
-    s.preferences.as_mut().unwrap().edits[5][17] = rune::TextEdit::new("200");
-    s.preferences_edited(5, 17);
+    s.preferences.as_mut().unwrap().edits[6][17] = rune::TextEdit::new("200");
+    s.preferences_edited(6, 17);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
@@ -1061,7 +1061,7 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
     let mut s = State::blank();
     s.open_preferences();
-    let page = 14;
+    let page = 15;
     let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
     let before = values(&s);
     assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
@@ -1083,19 +1083,19 @@ fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_t
     assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
     s.run(Action::GerbSketchFlashed);
     s.open_preferences();
-    s.preferences_page(15);
+    s.preferences_page(16);
     assert_eq!(s.preferences.as_ref().unwrap().sketch, [false, true, true], "the page starts from the drawing modes of the view");
-    s.preferences_toggle(15, 3);
-    s.preferences_toggle(15, 1);
-    s.preferences_toggle(15, 2);
-    s.preferences.as_mut().unwrap().edits[15][6] = rune::TextEdit::new("1.5");
-    s.preferences_edited(15, 6);
-    assert_eq!(s.preferences.as_ref().unwrap().edits[15][6].text, "1", "the opacity stays between 0 and 1");
-    s.preferences.as_mut().unwrap().edits[15][6] = rune::TextEdit::new("0.35");
-    s.preferences_edited(15, 6);
+    s.preferences_toggle(16, 3);
+    s.preferences_toggle(16, 1);
+    s.preferences_toggle(16, 2);
+    s.preferences.as_mut().unwrap().edits[16][6] = rune::TextEdit::new("1.5");
+    s.preferences_edited(16, 6);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[16][6].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[16][6] = rune::TextEdit::new("0.35");
+    s.preferences_edited(16, 6);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
-    s.preferences_name(15, 7, "A3");
-    s.preferences_toggle(15, 4);
+    s.preferences_name(16, 7, "A3");
+    s.preferences_toggle(16, 4);
     s.preferences_ok();
     assert!(!s.gerbview.display.lines_fill && s.gerbview.display.flashed_items_fill && s.gerbview.display.polygons_fill, "the row Sketch lines sketches the lines and leaves the two other drawing modes");
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
@@ -1120,6 +1120,24 @@ fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defau
     s.preferences_pick(1, 13, 307);
     s.preferences_preset(1, mouse);
     assert_eq!(input(&s), (0, 308, 306, false, false, false), "no key zooms, Ctrl pans left/right, Shift pans up/down, horizontal panning off");
+}
+
+#[test]
+fn the_zoom_speed_of_the_mouse_page_is_greyed_while_automatic_is_on() {
+    use crate::preferences::pages::{PAGES, Row};
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(1);
+    let rows = PAGES[1].rows;
+    let automatic = rows.iter().position(|row| matches!(row, Row::Check(_, "input.zoom_speed_auto"))).expect("the page has the Automatic box");
+    let speed = rows.iter().position(|row| matches!(row, Row::Number { path: "input.zoom_speed", .. })).expect("the page has the Zoom speed field");
+    let greyed = |s: &State| s.preferences.as_ref().unwrap().greyed(1, speed);
+    let before = greyed(&s);
+    s.preferences_toggle(1, automatic);
+    assert_ne!(greyed(&s), before, "the Automatic box switches the field");
+    s.preferences_toggle(1, automatic);
+    assert_eq!(greyed(&s), before);
+    assert!(!s.preferences.as_ref().unwrap().greyed(1, automatic), "no other row is greyed by it");
 }
 
 #[test]
@@ -1200,19 +1218,19 @@ The list of the shop.
 fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(6);
+    s.preferences_page(7);
     let actions = |s: &State| {
         let e = &s.ui.eeschema;
         (e.simulator_mouse_wheel_actions_vertical_unmodified, e.simulator_mouse_wheel_actions_vertical_with_ctrl, e.simulator_mouse_wheel_actions_vertical_with_shift, e.simulator_mouse_wheel_actions_vertical_with_alt, e.simulator_mouse_wheel_actions_horizontal)
     };
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
-    s.preferences_preset(6, 8);
-    s.preferences_pick(6, 4, 6);
+    s.preferences_preset(7, 8);
+    s.preferences_pick(7, 4, 6);
     s.preferences_ok();
     assert_eq!(actions(&s), (3, 4, 1, 6, 1), "the trackpad defaults, then Alt set to Zoom vertically");
     s.open_preferences();
-    s.preferences_page(6);
-    s.preferences_preset(6, 7);
+    s.preferences_page(7);
+    s.preferences_preset(7, 7);
     s.preferences_ok();
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
 }
@@ -1221,19 +1239,19 @@ fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_
 fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(8);
-    s.preferences_pick(8, 4, 4);
-    s.preferences_toggle(8, 2);
-    s.preferences_pick(8, 19, 1);
-    s.preferences_toggle(8, 11);
     s.preferences_page(9);
-    s.preferences_pick(9, 1, 2);
-    s.preferences_toggle(9, 3);
-    s.preferences_page(13);
+    s.preferences_pick(9, 4, 4);
+    s.preferences_toggle(9, 2);
+    s.preferences_pick(9, 19, 1);
+    s.preferences_toggle(9, 11);
+    s.preferences_page(10);
+    s.preferences_pick(10, 1, 2);
+    s.preferences_toggle(10, 3);
+    s.preferences_page(14);
     assert!(s.preferences.as_ref().unwrap().reveal, "a page chosen from the list is scrolled into view");
-    s.preferences_toggle(13, 1);
-    s.preferences.as_mut().unwrap().edits[13][3] = rune::TextEdit::new("C:/Python/python.exe");
-    s.preferences_edited(13, 3);
+    s.preferences_toggle(14, 1);
+    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("C:/Python/python.exe");
+    s.preferences_edited(14, 3);
     let preferences = s.preferences.as_ref().unwrap();
     let pcbnew = &preferences.pcbnew.values;
     assert_eq!((pcbnew.pcb_display_track_clearance_mode, pcbnew.pcb_display_pad_numbers), (4, false));
@@ -1247,12 +1265,12 @@ fn symbol_editor_preferences_reach_the_session_on_ok() {
     let mut s = State::blank();
     let (hidden, types, length) = (s.ui.symbol_editor.show_hidden_lib_pins, s.ui.symbol_editor.show_pin_electrical_type, s.ui.symbol_editor.defaults_pin_length);
     s.open_preferences();
-    s.preferences_page(2);
-    s.preferences_toggle(2, 1);
-    s.preferences_toggle(2, 3);
     s.preferences_page(3);
-    s.preferences.as_mut().unwrap().edits[3][3] = rune::TextEdit::new("150");
-    s.preferences_edited(3, 3);
+    s.preferences_toggle(3, 1);
+    s.preferences_toggle(3, 3);
+    s.preferences_page(4);
+    s.preferences.as_mut().unwrap().edits[4][3] = rune::TextEdit::new("150");
+    s.preferences_edited(4, 3);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     let settings = &s.ui.symbol_editor;
@@ -1266,17 +1284,17 @@ fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
     let mut s = State::blank();
     s.open_preferences();
     let zones = s.viewer3d.cfg.render_show_zones;
-    s.preferences_page(10);
-    s.preferences_toggle(10, 3);
-    s.preferences.as_mut().unwrap().edits[10][9] = rune::TextEdit::new("9");
-    s.preferences_edited(10, 9);
-    s.preferences_page(12);
-    s.preferences.as_mut().unwrap().edits[12][8] = rune::TextEdit::new("12.5");
-    s.preferences_edited(12, 8);
-    s.preferences.as_mut().unwrap().edits[12][22] = rune::TextEdit::new("-45");
-    s.preferences_edited(12, 22);
     s.preferences_page(11);
-    s.press_preference_swatch(11, 5);
+    s.preferences_toggle(11, 3);
+    s.preferences.as_mut().unwrap().edits[11][9] = rune::TextEdit::new("9");
+    s.preferences_edited(11, 9);
+    s.preferences_page(13);
+    s.preferences.as_mut().unwrap().edits[13][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(13, 8);
+    s.preferences.as_mut().unwrap().edits[13][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(13, 22);
+    s.preferences_page(12);
+    s.press_preference_swatch(12, 5);
     assert!(s.ui.layer_picker.is_some());
     s.apply_preference_color();
     s.preferences_ok();
@@ -1413,6 +1431,22 @@ fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_
     assert_eq!(footer(&s), "missing New library identifier");
     fill(&mut s, "new_lib_id", "Device:R_Small");
     assert_eq!(args(&s)["new_lib_id"], json!("Device:R_Small"));
+}
+
+#[test]
+fn update_symbols_reports_in_its_panel_and_stays_open_as_kicads_dialog_does() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
+    assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    choose(&mut s, "scope", "reference");
+    fill(&mut s, "reference", "NOSUCH*");
+    form::apply(&mut s);
+    let form = s.palette.form.as_ref().expect("the dialog stays open after Update");
+    assert_eq!(form.messages, vec![("error".to_owned(), "*** No symbols matching criteria found ***".to_owned())]);
+    fill(&mut s, "reference", "R1");
+    form::apply(&mut s);
+    let messages = &s.palette.form.as_ref().unwrap().messages;
+    assert!(messages.len() == 1 && messages[0].1.starts_with("Update symbol R1 from") && messages[0].1.ends_with(": OK"), "one message names the symbol: {messages:?}");
 }
 
 #[test]
@@ -3009,4 +3043,78 @@ fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint
     assert_eq!((s.ui.view, s.footprint_editor.open.as_deref()), (View::Footprint, Some(name.as_str())), "the button runs the action of the footprint editor, which shows the footprint of the board");
     let again = s.engine.as_ref().unwrap().design().pcb().footprints.iter().any(|footprint| footprint.uuid.to_string() == id);
     assert!(again, "the footprint stays on the board until the editor saves it back");
+}
+
+#[test]
+fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats_the_layout_of_the_selected_area() {
+    let source = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
+    if !source.is_dir() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("kelvin-repeat-layout-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["issue21184.kicad_pcb", "issue21184.kicad_pro", "issue21184.kicad_sch", "Test.kicad_sch"] {
+        std::fs::copy(source.join(name), dir.join(name)).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&dir.join("issue21184.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    let zone = |s: &State, name: &str| s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|zone| zone.is_rule_area && zone.name == name).unwrap().clone();
+    let vias = |s: &State, name: &str| {
+        let outline = &zone(s, name).outline[0].points;
+        let (x, y) = (outline.iter().map(|p| p.x).min().unwrap()..=outline.iter().map(|p| p.x).max().unwrap(), outline.iter().map(|p| p.y).min().unwrap()..=outline.iter().map(|p| p.y).max().unwrap());
+        s.engine.as_ref().unwrap().design().pcb().tracks.iter().filter(|track| matches!(track, kelvin_engine::pcb::track::BoardTrack::Via(via) if x.contains(&via.pos.x) && y.contains(&via.pos.y))).count()
+    };
+
+    s.set_selection(Default::default());
+    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.repeatLayout").is_some(), "without a reference area the action says why it cannot run");
+
+    let reference = zone(&s, "Test1");
+    s.set_selection([reference.uuid].into_iter().collect());
+    s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!(form.name, "board.repeat_layout");
+    let row = form.fields.iter().find(|field| field.def.name == "area_0").expect("a row for the target area");
+    assert_eq!(row.source.as_ref().map(|source| source.label.as_str()), Some("Test2: OK"));
+    assert!(matches!(row.input, Input::Toggle(Some(true))), "a compatible area is ticked");
+    let (reference_vias, target_vias) = (vias(&s, "Test1"), vias(&s, "Test2"));
+    assert!(reference_vias > 0);
+
+    form::apply(&mut s);
+    assert_eq!(vias(&s, "Test2"), reference_vias, "the target holds the vias of the reference instead of its own ({target_vias})");
+    assert_eq!(vias(&s, "Test1"), reference_vias, "the reference keeps its vias");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_generate_rule_areas_dialog_lists_the_sheets_and_generates_the_ticked_ones() {
+    let source = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
+    if !source.is_dir() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("kelvin-generate-rule-areas-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["issue21184.kicad_pcb", "issue21184.kicad_pro", "issue21184.kicad_sch", "Test.kicad_sch"] {
+        std::fs::copy(source.join(name), dir.join(name)).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&dir.join("issue21184.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.generatePlacementRuleAreas").is_none());
+    s.run(Action::Command("pcbnew.Multichannel.generatePlacementRuleAreas"));
+    let form = s.palette.form.as_mut().expect("the dialog opens");
+    assert_eq!(form.name, "board.generate_rule_areas");
+    let labels: Vec<String> = form.fields.iter().filter_map(|field| field.source.as_ref().map(|source| source.label.clone())).collect();
+    assert!(labels.iter().any(|label| label.starts_with("/Test1/") && label.ends_with("has a rule area")), "{labels:?}");
+    for field in form.fields.iter_mut().filter(|field| field.source.as_ref().is_some_and(|source| source.value == "/Test1/")) {
+        field.input = Input::Toggle(Some(true));
+    }
+    form.fields.iter_mut().find(|field| field.def.name == "replace_existing").unwrap().input = Input::Toggle(Some(true));
+    form::apply(&mut s);
+    let zones = &s.engine.as_ref().unwrap().design().pcb().zones;
+    assert!(zones.iter().any(|zone| zone.name == "auto-placement-area-/Test1/"), "the ticked sheet gets its generated area");
+    assert!(!zones.iter().any(|zone| zone.name == "Test1"), "replace existing removes the old area");
+    let _ = std::fs::remove_dir_all(&dir);
 }

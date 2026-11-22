@@ -380,6 +380,7 @@ pub enum Pick {
     CancelTool,
     Layer(crate::shell::layers_panel::layer_menu::LayerPick),
     ZoomPreset(usize),
+    SelectSheetOnBoard(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -680,6 +681,12 @@ fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
         .collect()
 }
 
+pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2]) {
+    let item = |label: &str, action: Action| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(action)), disabled: None, checked: None };
+    let rows = vec![item("Expand All", Action::ExpandAll), item("Collapse All", Action::CollapseAll)];
+    s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
+}
+
 fn zoom_rows(s: &State) -> Vec<Row> {
     let zoom = s.gerber_zoom_indicator();
     s.gerber_zoom_factors()
@@ -751,6 +758,8 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.symbol_editor.actions_open = false;
     match choice {
         Pick::Run(Target::Command(a)) => s.run(*a),
+        Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
+        Pick::Run(Target::Engine("design_block.place_linked")) if s.ui.view == View::Schematic => super::super::design_blocks::place_linked(s),
         Pick::Run(Target::Engine(name)) => {
             s.ui.palette_open = true;
             open_form(s, name);
@@ -768,6 +777,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::CancelTool => tools::cancel(s),
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
         Pick::ZoomPreset(index) => s.zoom_gerber_preset(*index),
+        Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
     }
 }
 

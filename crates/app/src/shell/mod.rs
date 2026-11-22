@@ -1345,6 +1345,18 @@ impl State {
                     self.local_origins[self.ui.view.canvas()] = at;
                 }
             }
+            Action::GridFast1 | Action::GridFast2 | Action::GridFastCycle => {
+                let index = if matches!(self.ui.view, View::Board | View::Footprint) { BOARD } else { SHEET };
+                let grid = if index == BOARD { &self.ui.pcbnew.base.window.inner.grid } else { &self.ui.eeschema.base.window.inner.grid };
+                let (first, second) = (grid.fast_grid_1.max(0) as usize, grid.fast_grid_2.max(0) as usize);
+                let target = match a {
+                    Action::GridFast1 => first,
+                    Action::GridFast2 => second,
+                    _ if self.ui.grid[index] == first => second,
+                    _ => first,
+                };
+                self.ui.grid[index] = target.min(self.ui.grids[index].len() - 1);
+            }
             Action::GridNext | Action::GridPrev => {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };

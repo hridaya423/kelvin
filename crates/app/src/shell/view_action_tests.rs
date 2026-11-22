@@ -112,3 +112,25 @@ fn the_zoom_tool_zooms_to_the_dragged_rectangle_and_escape_ends_it() {
     let (_, after) = s.canvases[BOARD].destination();
     assert!(after > before * 2.0, "a rectangle of a sixth of the view zooms in: {before} to {after}");
 }
+
+#[test]
+fn the_fast_grid_actions_select_the_two_grids_of_the_settings_and_the_cycle_alternates_between_them() {
+    let mut s = State::blank();
+    s.set_view(View::Board);
+    s.ui.pcbnew.base.window.inner.grid.fast_grid_1 = 3;
+    s.ui.pcbnew.base.window.inner.grid.fast_grid_2 = 6;
+    s.run(Action::GridFast2);
+    assert_eq!(s.ui.grid[BOARD], 6);
+    s.run(Action::GridFast1);
+    assert_eq!(s.ui.grid[BOARD], 3);
+    s.run(Action::GridFastCycle);
+    assert_eq!(s.ui.grid[BOARD], 6, "from the first fast grid the cycle goes to the second");
+    s.run(Action::GridFastCycle);
+    assert_eq!(s.ui.grid[BOARD], 3);
+    s.ui.grid[BOARD] = 9;
+    s.run(Action::GridFastCycle);
+    assert_eq!(s.ui.grid[BOARD], 3, "from any other grid the cycle goes to the first");
+    s.ui.pcbnew.base.window.inner.grid.fast_grid_1 = 999;
+    s.run(Action::GridFast1);
+    assert_eq!(s.ui.grid[BOARD], s.ui.grids[BOARD].len() - 1, "an index past the list takes the last grid");
+}

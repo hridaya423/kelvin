@@ -463,7 +463,7 @@ impl State {
         }
     }
 
-    fn apply_symbol_call(&mut self, command: &str, args: serde_json::Value) -> Result<(), String> {
+    pub(crate) fn apply_symbol_call(&mut self, command: &str, args: serde_json::Value) -> Result<(), String> {
         self.apply_symbol_batch(vec![Call { command: command.to_owned(), args }])
     }
 

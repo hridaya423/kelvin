@@ -59,3 +59,13 @@ fn zoom_fit_objects_frames_the_objects_of_the_schematic_and_not_its_page() {
     assert!((hi.x - lo.x) < page.x || (hi.y - lo.y) < page.y, "the objects fill less than the page: {lo:?} {hi:?} against {page:?}");
     s.run(Action::ZoomFitObjects);
 }
+
+#[test]
+fn a_menu_entry_without_a_command_is_listed_disabled_with_its_reason() {
+    use super::palette::Target;
+    let s = State::blank();
+    let hits: Vec<_> = super::palette::menubar::groups(&s, "Donate").into_iter().flat_map(|group| group.hits).collect();
+    let donate = hits.iter().find(|hit| matches!(hit.target, Target::Menu("common.SuiteControl.donate"))).expect("the Help menu lists Donate");
+    assert_eq!(donate.disabled, Some("Kelvin does not have this command yet."));
+    assert_eq!(donate.meta, "Kelvin does not have this command yet.", "the row shows why it does nothing");
+}

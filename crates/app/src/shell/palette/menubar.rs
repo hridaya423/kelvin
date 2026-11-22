@@ -894,7 +894,6 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
         let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
         let disabled = disabled(s, &target);
         let meta = match (&target, disabled) {
-            (Target::Menu(_), _) => String::new(),
             (_, Some(reason)) => reason.to_owned(),
             (Target::Command(action), None) if CHECKS.contains(&name) => checked(s, *action).map_or_else(String::new, |on| if on { "On" } else { "Off" }.to_owned()),
             (_, None) => String::new(),

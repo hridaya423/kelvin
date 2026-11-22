@@ -15,6 +15,7 @@ mod job_run;
 mod plot;
 mod plot_board;
 mod print_board;
+mod print_sch;
 mod agent;
 mod attach;
 mod checks;
@@ -1535,6 +1536,7 @@ impl State {
                 canvas.jump_to(([canvas.center[0] + dx, canvas.center[1] + dy], canvas.points_per_nm));
             }
             Action::CursorStep(dx, dy, fast) if self.ui.view != View::Board3d => {
+                tools::arrow_key(self, dx, dy, fast);
                 let step = self.grid() as f64 * if fast { 10.0 } else { 1.0 };
                 let [width, height] = self.canvases[view].viewport();
                 let point = self.ui.pointer.unwrap_or([width as f32 / 2.0, height as f32 / 2.0]);
@@ -3513,6 +3515,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-schematic-current", plot::scenes::current),
     ("plot-board", plot_board::scenes::open),
     ("print-board", print_board::scenes::open),
+    ("print-schematic", print_sch::scenes::open),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),

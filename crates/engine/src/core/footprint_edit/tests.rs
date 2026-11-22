@@ -693,3 +693,29 @@ fn cleanup_graphics_of_a_library_footprint_removes_redundant_shapes_and_merges_t
     engine.undo().unwrap();
     assert_eq!(engine.design().render(doc(&engine, "Test:R")), opened, "one undo takes the whole cleanup back");
 }
+
+#[test]
+fn a_text_a_text_box_and_a_table_go_into_the_open_footprint_and_edit_table_sets_the_cells_of_the_table_in_it() {
+    let (mut engine, library) = project("fp-table");
+    let dir = library;
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let before = engine.design().render(doc(&engine, "Test:R"));
+    apply(&mut engine, "board.add_text", json!({ "document": "Test:R", "layer": "F.SilkS", "at": [1_000_000, 2_000_000], "text": "HELLO" }));
+    apply(&mut engine, "board.add_text_box", json!({ "document": "Test:R", "layer": "F.Fab", "start": [0, 0], "end": [5_000_000, 3_000_000], "text": "box" }));
+    apply(&mut engine, "board.add_table", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [0, 6_000_000], "end": [30_000_000, 12_000_000] }));
+    let drawings = footprint(&engine, "Test:R").drawings.clone();
+    let table = drawings.iter().find_map(|drawing| if let crate::pcb::item::Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).expect("the table is in the footprint");
+    assert!(drawings.iter().any(|drawing| matches!(drawing, crate::pcb::item::Drawing::Text(text) if text.base.text == "HELLO")));
+    assert!(drawings.iter().any(|drawing| matches!(drawing, crate::pcb::item::Drawing::TextBox(_))));
+    assert!(engine.design().board.is_none(), "nothing went onto a board");
+    let cells: Vec<String> = (0..table.cells.len()).map(|at| format!("c{at}")).collect();
+    apply(&mut engine, "board.edit_table", json!({ "id": table.uuid.to_string(), "cells": cells }));
+    let edited = footprint(&engine, "Test:R").drawings.iter().find_map(|drawing| if let crate::pcb::item::Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).unwrap();
+    assert_eq!(edited.cells[0].textbox.text.text, "c0");
+    assert_eq!(edited.cells[1].textbox.text.text, "c1");
+    for _ in 0..4 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(doc(&engine, "Test:R")), before, "four steps, four undos");
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}

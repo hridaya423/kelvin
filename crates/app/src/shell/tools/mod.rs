@@ -674,6 +674,10 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
 }
 
+pub fn arrow_key(s: &mut State, dx: i8, dy: i8, fast: bool) {
+    edit::arrow(s, dx, dy, fast);
+}
+
 pub fn start_linked_sheet_block(s: &mut State, group: String) {
     sheet_draw::start_linked_block(s, group);
 }

@@ -58,6 +58,7 @@ impl State {
         self.selection_order.extend(added);
         self.emphasize();
         self.doc.selection = self.describe_selection();
+        super::net_navigator::follow(self);
     }
 
     pub fn focus_on_items(&mut self, items: Vec<Kiid>) {

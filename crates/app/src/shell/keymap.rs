@@ -1266,6 +1266,10 @@ fn kicad_hotkeys() -> HashMap<&'static str, (i32, i32)> {
     if let Some(dir) = user_settings_dir() {
         read_hot_key_config_into_actions(&dir.join("user.hotkeys"), &mut bound);
     }
+    kicad_hotkeys_of(bound)
+}
+
+pub(super) fn kicad_hotkeys_of(bound: Vec<kelvin_engine::action::BoundAction<'static>>) -> HashMap<&'static str, (i32, i32)> {
     let store = HotkeyStore::init(bound, false);
     let mut keys = HashMap::new();
     for hotkey in store.get_sections().iter().flat_map(|section| &section.hot_keys) {
@@ -1289,7 +1293,10 @@ pub struct Keymap {
 
 impl Keymap {
     pub fn new(preset: Preset) -> Keymap {
-        let kicad = (preset == Preset::KiCad).then(kicad_hotkeys);
+        Keymap::with_hotkeys(preset, (preset == Preset::KiCad).then(kicad_hotkeys))
+    }
+
+    pub(super) fn with_hotkeys(preset: Preset, kicad: Option<HashMap<&'static str, (i32, i32)>>) -> Keymap {
         let binds = ROWS
             .iter()
             .map(|&Row(action, id, label, group, scope, spec)| {

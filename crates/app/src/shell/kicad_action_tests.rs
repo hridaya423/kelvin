@@ -119,3 +119,45 @@ fn the_key_of_an_action_that_needs_a_selection_toasts_the_reason_and_the_key_of_
     press(&mut s, "mod+e");
     assert!(s.palette.form.as_ref().is_some_and(|form| form.name == "footprint.load_from_board"), "Ctrl+E with a footprint selected edits it in the footprint editor");
 }
+
+fn page() -> super::keymap::editor::Editor {
+    use kelvin_engine::action::default_bindings;
+    use kelvin_engine::action::hotkey_store::HotkeyStore;
+    let mut editor = super::keymap::editor::Editor { store: HotkeyStore::init(default_bindings(), true), filter: rune::TextEdit::new(""), shown: Vec::new(), selected: None, capture: None, conflict: None, notice: None };
+    editor.update_shown_items();
+    editor
+}
+
+fn page_row(editor: &super::keymap::editor::Editor, name: &str) -> (usize, usize) {
+    for (i, section) in editor.store.get_sections().iter().enumerate() {
+        for (j, hotkey) in section.hot_keys.iter().enumerate() {
+            if editor.store.actions[hotkey.actions[0]].action.name == name {
+                return (i, j);
+            }
+        }
+    }
+    panic!("{name} is not on the Hotkeys page");
+}
+
+#[test]
+fn the_hotkeys_page_shows_the_key_of_each_action_and_a_changed_key_moves_the_action_of_the_kicad_preset() {
+    use kelvin_engine::action::{default_bindings, hotkeys_basic::{key_code_from_key_name, key_name_from_key_code, read_hot_key_config_into_actions}};
+    let mut editor = page();
+    for id in SHARED_WITH_THE_BOARD_EDITOR {
+        let key = find_action(id).unwrap().get_default_hot_key();
+        assert_eq!(editor.columns(page_row(&editor, id))[1], key_name_from_key_code(key), "{id}");
+    }
+    let flip = page_row(&editor, "pcbnew.InteractiveEdit.flip");
+    editor.edit_item(flip, key_code_from_key_name("Shift+Q"), false);
+    editor.accept_conflict();
+    assert_eq!(editor.columns(flip)[1], "Shift+Q");
+    let file = std::env::temp_dir().join(format!("kelvin-flip-hotkey-{}.hotkeys", std::process::id()));
+    editor.write(&file).unwrap();
+    let mut bound = default_bindings();
+    read_hot_key_config_into_actions(&file, &mut bound);
+    std::fs::remove_file(&file).unwrap();
+    let keymap = Keymap::with_hotkeys(Preset::KiCad, Some(super::keymap::kicad_hotkeys_of(bound)));
+    let reached = |chord: &str| -> Vec<&str> { keymap.actions(&event(chord), &Tx::default(), Area::Board).into_iter().map(|action| keymap.binding(action).id).collect() };
+    assert!(reached("shift+q").contains(&"pcbnew.InteractiveEdit.flip"), "the new key runs Flip");
+    assert!(!reached("f").contains(&"pcbnew.InteractiveEdit.flip"), "the old key does not");
+}

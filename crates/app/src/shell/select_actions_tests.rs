@@ -43,3 +43,43 @@ fn grid_reset_origin_puts_the_grid_origin_of_the_board_back_to_zero() {
     s.run(Action::GridResetOrigin);
     assert_eq!((origin(&s).x, origin(&s).y), (0, 0));
 }
+
+#[test]
+fn undo_takes_back_an_engine_edit_and_redo_puts_it_again() {
+    let Some(mut s) = board_state() else { return };
+    let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin.x;
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [3_000_000, 0] }) });
+    assert_eq!(origin(&s), 3_000_000);
+    s.run(Action::Undo);
+    assert_eq!(origin(&s), 0, "undo takes the origin back");
+    s.run(Action::Redo);
+    assert_eq!(origin(&s), 3_000_000, "redo sets it again");
+}
+
+#[test]
+fn the_view_switch_actions_show_the_schematic_and_the_board() {
+    let Some(mut s) = board_state() else { return };
+    s.run(Action::ViewSchematic);
+    assert_eq!(s.ui.view, View::Schematic);
+    s.run(Action::ViewBoard);
+    assert_eq!(s.ui.view, View::Board);
+}
+
+#[test]
+fn select_all_in_the_schematic_selects_the_items_of_the_sheet() {
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    s.run(Action::SelectAll);
+    let shown = s.sheets.as_ref().unwrap().items.len();
+    assert!(shown > 0 && !s.selected.is_empty(), "the sheet has items and they are selected");
+    s.run(Action::UnselectAll);
+    assert!(s.selected.is_empty());
+}
+
+#[test]
+fn find_in_the_symbol_editor_opens_the_palette_in_the_search_mode() {
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Symbol);
+    s.run(Action::Find);
+    assert!(s.ui.palette_open && s.ui.query.text == "@", "the palette opens with the search scope");
+}

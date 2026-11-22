@@ -1,5 +1,4 @@
 // Port of KiCad 10.0.8 kicad/dialogs/dialog_destination.cpp (TransferDataToWindow, TransferDataFromWindow, onOutputPathBrowseClicked) and the destination part of kicad/dialogs/panel_jobset.cpp (OnAddDestinationClick, RemoveDestination).
-// Forced by Rune: the path chosen in the browse dialog is shortened to ${KIPRJMOD} only; KiCad shortens with every local variable and asks for a relative path.
 
 mod view;
 

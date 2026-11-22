@@ -157,6 +157,8 @@ mod net_navigator_tests;
 #[cfg(test)]
 mod sch_highlight_tests;
 #[cfg(test)]
+mod drag_setting_tests;
+#[cfg(test)]
 mod sch_display_flag_tests;
 #[cfg(test)]
 mod sheet_zoom_tests;

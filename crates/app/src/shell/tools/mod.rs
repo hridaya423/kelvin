@@ -51,7 +51,7 @@ mod reference;
 mod measure;
 mod probe;
 mod route;
-mod select;
+pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;
 mod sheet_draw;

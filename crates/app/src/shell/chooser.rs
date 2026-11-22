@@ -6,7 +6,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::library::search::{SearchHit, search};
 use kelvin_engine::library::{LibraryKind, LibraryManager};
 use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
-use kelvin_render::library::{footprint_preview, schematic_preview, symbol_preview};
+use kelvin_render::library::{board_preview, footprint_preview, schematic_preview, symbol_preview};
 use rune::{Cursor, El, Key, TextEdit, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 use serde_json::json;
@@ -226,12 +226,15 @@ fn toggle_library(s: &mut State, nickname: &str) {
 pub(super) fn draw_block_preview(s: &mut State, block: Option<String>) -> bool {
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
     let appearance = &s.ui.eeschema;
-    let file = block
-        .zip(s.engine.as_ref())
-        .and_then(|(block, engine)| engine.query("design_block.info", &json!({ "block": block })).ok())
-        .and_then(|info| info["schematic_file"].as_str().map(std::path::PathBuf::from));
+    let on_board = s.ui.view == View::Board;
+    let info = block.zip(s.engine.as_ref()).and_then(|(block, engine)| engine.query("design_block.info", &json!({ "block": block })).ok());
+    let file = info.as_ref().and_then(|info| info[if on_board { "board_file" } else { "schematic_file" }].as_str().map(std::path::PathBuf::from));
+    let size = (PREVIEW_W as u32, PREVIEW_H as u32);
     let shown = file.and_then(|file| {
-        schematic_preview(&file, (PREVIEW_W as u32, PREVIEW_H as u32), |render| {
+        if on_board {
+            return board_preview(&file, size);
+        }
+        schematic_preview(&file, size, |render| {
             render.apply_appearance(appearance);
             render.layer_colors = colors.into_iter().collect();
         })

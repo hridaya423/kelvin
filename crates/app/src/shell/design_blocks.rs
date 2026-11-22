@@ -87,7 +87,8 @@ pub fn reload(s: &mut State) {
 }
 
 fn draw_preview(s: &mut State, id: Option<String>) {
-    let wanted = id.filter(|id| s.design_blocks.as_ref().is_some_and(|panel| panel.blocks.iter().any(|block| &block.id == id && block.has_schematic)));
+    let on_board = s.ui.view == View::Board;
+    let wanted = id.filter(|id| s.design_blocks.as_ref().is_some_and(|panel| panel.blocks.iter().any(|block| &block.id == id && if on_board { block.has_board } else { block.has_schematic })));
     let drawn = super::chooser::draw_block_preview(s, wanted);
     if let Some(panel) = s.design_blocks.as_mut() {
         panel.drawn = drawn;
@@ -241,7 +242,7 @@ fn detail(s: &State, panel: &Panel) -> Option<El> {
             .py(8.0)
             .gap(2.0)
             .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-            .children(block.has_schematic.then(|| {
+            .children((if s.ui.view == View::Board { block.has_board } else { block.has_schematic }).then(|| {
                 el().key("design-block-preview")
                     .w_full()
                     .h(PREVIEW_H)
@@ -374,6 +375,12 @@ pub fn board_scene(s: &mut State) {
     select(s, "Blocks:Programmer");
 }
 
+pub fn board_ghost_scene(s: &mut State) {
+    board_scene(s);
+    place(s, false);
+    super::tools::move_board_block(s, [640.0, 420.0]);
+}
+
 #[cfg(test)]
 mod tests {
     use kelvin_engine::core::Call;
@@ -468,13 +475,18 @@ mod tests {
         assert_eq!(names(panel), ["Corner"]);
         assert!(panel.blocks[0].has_board);
         select(&mut s, "Blocks:Corner");
+        assert!(s.design_blocks.as_ref().unwrap().drawn, "the panel previews the layout of the block");
         place(&mut s, false);
         assert!(s.tools.active.is_some(), "Place starts the board tool");
         let texts = |s: &State| s.engine.as_ref().unwrap().design().pcb().drawings.len();
         let before = texts(&s);
+        assert!(tools::overlay(&s).is_empty(), "the ghost waits for the pointer");
+        tools::move_board_block(&mut s, [300.0, 300.0]);
+        assert_eq!(tools::overlay(&s).len(), 1, "the boxes of the block follow the pointer");
         tools::place_board_block(&mut s, kelvin_engine::geom::V2::new(50_000_000, 40_000_000));
         assert!(s.tools.active.is_none(), "one click ends the tool");
         assert_eq!(texts(&s), before + 1, "the copy has the block's text");
+        assert_eq!(s.selected.len(), 1, "the placed items are selected");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

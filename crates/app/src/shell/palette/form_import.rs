@@ -25,11 +25,24 @@ pub struct ImportDraft {
     pub texts: usize,
     pub measured: String,
     pub browse: Option<PathBuf>,
+    pub extensions: &'static [&'static str],
 }
 
 impl ImportDraft {
     pub fn new(dir: PathBuf, active_layer: String) -> ImportDraft {
-        ImportDraft { dir, active_layer, native: None, shapes: 0, texts: 0, measured: String::new(), browse: None }
+        ImportDraft { dir, active_layer, native: None, shapes: 0, texts: 0, measured: String::new(), browse: None, extensions: &["svg", "dxf"] }
+    }
+
+    pub fn for_sheet_files(dir: PathBuf) -> ImportDraft {
+        ImportDraft { extensions: &["kicad_sch"], ..ImportDraft::new(dir, String::new()) }
+    }
+
+    pub fn imports_graphics(&self) -> bool {
+        self.extensions.contains(&"svg")
+    }
+
+    pub fn lists(&self, path: &Path) -> bool {
+        path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| self.extensions.iter().any(|listed| extension.eq_ignore_ascii_case(listed)))
     }
 
     fn resolve(&self, file: &str) -> PathBuf {
@@ -193,6 +206,11 @@ fn choose(s: &mut State, file: String) {
     super::form::check(s);
 }
 
+pub fn show_browse(form: &mut Form) {
+    let Some(draft) = form.import.as_mut() else { return };
+    draft.browse = Some(draft.dir.clone());
+}
+
 fn toggle_browse(s: &mut State) {
     with_form(s, |form| {
         let file = text_of(form, "file");
@@ -212,11 +230,7 @@ fn open_folder(s: &mut State, dir: PathBuf) {
     });
 }
 
-fn is_drawing(path: &Path) -> bool {
-    path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| extension.eq_ignore_ascii_case("svg") || extension.eq_ignore_ascii_case("dxf"))
-}
-
-fn entries(dir: &Path) -> Option<Vec<(PathBuf, bool)>> {
+fn entries(dir: &Path, draft: &ImportDraft) -> Option<Vec<(PathBuf, bool)>> {
     let mut found: Vec<(PathBuf, bool)> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(Result::ok)
@@ -224,7 +238,7 @@ fn entries(dir: &Path) -> Option<Vec<(PathBuf, bool)>> {
         .filter_map(|entry| {
             let path = entry.path();
             let folder = path.is_dir();
-            (folder || is_drawing(&path)).then_some((path, folder))
+            (folder || draft.lists(&path)).then_some((path, folder))
         })
         .collect();
     found.sort_by_key(|(path, folder)| (!*folder, path.file_name().map(|name| name.to_string_lossy().to_lowercase())));
@@ -253,9 +267,10 @@ fn browse_panel(form: &Form, dir: &Path, c: &Colors) -> El {
         let parent = parent.to_path_buf();
         rows.push(entry_row("import-up".into(), "\u{2191} Up one folder".into(), true, c).on_press(move |s: &mut State| open_folder(s, parent.clone())));
     }
-    match entries(dir) {
+    let kinds = if form.import.as_ref().is_some_and(|draft| draft.imports_graphics()) { "SVG or DXF" } else { "schematic" };
+    match form.import.as_ref().and_then(|draft| entries(dir, draft)) {
         None => rows.push(el().h(26.0).px(8.0).items_center().child(text("This folder cannot be read.").font(ty::LABEL).color(c.error))),
-        Some(found) if found.is_empty() => rows.push(el().h(26.0).px(8.0).items_center().child(text("No folders and no SVG or DXF files here.").font(ty::LABEL).color(c.ink_muted))),
+        Some(found) if found.is_empty() => rows.push(el().h(26.0).px(8.0).items_center().child(text(format!("No folders and no {kinds} files here.")).font(ty::LABEL).color(c.ink_muted))),
         Some(found) => {
             let shown = |path: &Path| form.import.as_ref().map_or_else(|| path.to_string_lossy().into_owned(), |draft| draft.shown_path(path));
             for (at, (path, folder)) in found.into_iter().enumerate() {
@@ -314,7 +329,15 @@ pub fn file_row(form: &Form, index: usize, c: &Colors) -> Option<El> {
     let recents = (!files.is_empty()).then(|| {
         row().gap(6.0).items_center().flex_wrap().child(text("Recent").font(ty::LABEL).color(c.ink_muted)).children(files.iter().enumerate().map(|(at, file)| recent_chip(at, file, c)))
     });
-    let label = row().w(DIALOG_LABEL_W).h(FIELD_H).items_center().help(field.def.description).child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap());
     let body = col().gap(6.0).grow(1.0).min_w(0.0).child(input).children(status).children(recents).children(draft.browse.as_ref().map(|dir| browse_panel(form, dir, c)));
+    if form.dialog.is_none() {
+        let head = row()
+            .gap(6.0)
+            .items_center()
+            .child(text(field.label).font(ty::LABEL_STRONG).color(c.ink))
+            .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
+        return Some(col().key("field-file").gap(6.0).w_full().child(head).child(body));
+    }
+    let label = row().w(DIALOG_LABEL_W).h(FIELD_H).items_center().help(field.def.description).child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap());
     Some(col().key("field-file").w_full().child(row().gap(12.0).items_start().child(label).child(body)))
 }

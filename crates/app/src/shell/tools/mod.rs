@@ -266,7 +266,8 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
-        Some(Active::Block(_) | Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
+        Some(Active::Block(_)) => block::moved(s, point, tx.mods()),
+        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -395,6 +396,10 @@ pub fn courtyard_shades(s: &State) -> usize {
 #[cfg(test)]
 pub fn place_board_block(s: &mut State, at: V2) {
     block::place_at(s, at);
+}
+
+pub fn move_board_block(s: &mut State, point: [f32; 2]) -> bool {
+    block::moved(s, point, Mods::default())
 }
 
 pub fn start_board_block(s: &mut State, id: String, linked: bool) {
@@ -550,6 +555,10 @@ pub fn sheet_drawing_kind(s: &State) -> Option<SheetDrawKind> {
         Some(Active::SheetDraw(d)) => Some(d.kind()),
         _ => None,
     }
+}
+
+pub fn sheet_form_scene(s: &mut State, browse: bool) {
+    sheet_draw::scene_sheet_form(s, browse);
 }
 
 pub fn sheet_draw_scene(s: &mut State, kind: SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -804,7 +813,8 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
-        Some(Active::Block(_) | Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Block(b)) => block::overlay(s, b),
+        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }

@@ -24,6 +24,7 @@ pub type Names = &'static [(&'static str, &'static str)];
 
 pub enum Row {
     Group(&'static str),
+    Note(&'static str),
     Check(&'static str, &'static str),
     Sketch(&'static str, usize),
     Inverted(&'static str, &'static str),
@@ -167,7 +168,7 @@ static PCB_EDITING: [Row; 22] = [
     Row::Check("Keep KiCad layer names when importing", "import.keep_kicad_layer_names"),
 ];
 
-static SCH_DISPLAY: [Row; 28] = [
+static SCH_DISPLAY: [Row; 29] = [
     Row::Group("Cross-probing"),
     Row::Check("Select/highlight objects corresponding to PCB selection", "cross_probing.on_selection"),
     Row::Check("Center view on cross-probed items", "cross_probing.center_on_items"),
@@ -191,6 +192,7 @@ static SCH_DISPLAY: [Row; 28] = [
     Row::Check("Draw selected child items", "selection.draw_selected_children"),
     Row::Check("Fill selected shapes", "selection.fill_shapes"),
     whole("Selection thickness", "selection.thickness", "px"),
+    Row::Note("(selection color can be edited in the \"Colors\" page)"),
     whole("Net collision marker width", "selection.drag_net_collision_width", "px"),
     whole("Highlight thickness", "selection.highlight_thickness", "px"),
     Row::Check("Highlight netclass colors", "selection.highlight_netclass_colors"),
@@ -469,7 +471,7 @@ pub static PAGES: [Page; 18] = [
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) => None,
+            Row::Group(_) | Row::Note(_) => None,
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),

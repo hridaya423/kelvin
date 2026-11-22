@@ -114,3 +114,12 @@ fn the_symbol_chooser_group_writes_the_footprint_preview_and_the_rescue_switch()
     let text = s.preferences.as_ref().unwrap().json(File::Eeschema, "drawing.line_mode").and_then(Value::as_i64);
     assert_eq!(text, Some(1), "an untouched setting keeps its default");
 }
+
+#[test]
+fn the_selection_group_of_the_display_options_notes_where_the_selection_color_lives() {
+    let display = PAGES.iter().find(|page| page.group == "Schematic Editor" && page.title == "Display Options").expect("the page exists");
+    let thickness = display.rows.iter().position(|row| label_of(row) == Some("Selection thickness")).expect("the row exists");
+    let Row::Note(note) = &display.rows[thickness + 1] else { panic!("the note follows the thickness") };
+    assert_eq!(*note, "(selection color can be edited in the \"Colors\" page)");
+    assert_eq!(display.rows[thickness + 1].label(), None, "a note is no setting");
+}

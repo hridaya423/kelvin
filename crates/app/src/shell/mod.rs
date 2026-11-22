@@ -363,6 +363,7 @@ pub struct State {
     pub lib_properties: Option<Box<crate::lib_properties::LibProperties>>,
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
+    pub empty_drawing_sheet_pending: bool,
     pub kept_form: Option<Box<palette::form::Form>>,
     pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
@@ -562,6 +563,7 @@ impl State {
             lib_properties: None,
             pad_table: None,
             fp_fields: None,
+            empty_drawing_sheet_pending: false,
             kept_form: None,
             lib_links: None,
             lib_fields: None,
@@ -618,7 +620,15 @@ impl State {
         self.install(open::open(path, self.look(), None).unwrap());
     }
 
-    pub(crate) fn install(&mut self, opened: Opened) {
+    pub(crate) fn install(&mut self, mut opened: Opened) {
+        if std::mem::take(&mut self.empty_drawing_sheet_pending) {
+            opened.engine.use_empty_drawing_sheet();
+            let colors = self.look();
+            if let Some(sheets) = opened.sheets.as_mut() {
+                sheets.set_drawing_sheet(kelvin_engine::project::drawing_sheet::DrawingSheet::empty_sheet());
+                opened.sheet_scene = Some(sheets.build(opened.engine.design(), colors.sheet_colors, &colors.eeschema));
+            }
+        }
         eprintln!(
             "kelvin: {} opened: engine {:.0} ms, first sheet scene {:.0} ms, board scene {:.0} ms",
             opened.doc.project, opened.parse_ms, opened.scene_ms, opened.board_ms

@@ -866,6 +866,7 @@ fn eeschema_editorcontrol_importnonkicadschematic_opens_its_form_and_replaces_th
         let wrote = import_file(&mut s, source);
         assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{source:?}: {wrote}");
         assert!(s.pending.is_some(), "the project reloads after the import");
+        assert!(s.empty_drawing_sheet_pending && !each.join("empty.kicad_wks").exists(), "{source:?}: the empty drawing sheet is in memory, and no file is written before a save");
         assert_ne!(std::fs::read_to_string(each.join("pic_programmer.kicad_sch")).unwrap(), before, "{source:?} replaces the schematic");
         let _ = std::fs::remove_dir_all(&each);
     }

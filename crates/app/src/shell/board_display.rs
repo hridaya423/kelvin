@@ -109,9 +109,10 @@ impl State {
 
     pub fn refresh_net_colors(&mut self) {
         let (Some(pcb), Some(engine)) = (self.pcb.as_mut(), self.engine.as_ref()) else { return };
+        let Some((_, board)) = engine.design().board.as_ref() else { return };
         let mode = self.appearance.net_color_mode;
         let colors = if mode == ratsnest::NetColorMode::Off { HashMap::new() } else { net_colors(engine) };
-        pcb.set_net_colors(&mut self.canvases[BOARD].scene, mode, colors);
+        pcb.set_net_colors(&mut self.canvases[BOARD].scene, board, mode, colors);
     }
 
     pub fn cycle_net_color_mode(&mut self) {
@@ -284,8 +285,18 @@ impl State {
     }
 
     pub fn net_colors_scene(&mut self) {
-        const PALETTE: [&str; 6] = ["rgb(230, 60, 60)", "rgb(60, 180, 90)", "rgb(70, 130, 240)", "rgb(240, 180, 40)", "rgb(190, 90, 220)", "rgb(40, 200, 210)"];
         self.ratsnest_scene(false);
+        self.assign_net_colors();
+    }
+
+    pub fn net_colors_all_scene(&mut self) {
+        self.set_view(View::Board);
+        self.appearance.net_color_mode = ratsnest::NetColorMode::All;
+        self.assign_net_colors();
+    }
+
+    fn assign_net_colors(&mut self) {
+        const PALETTE: [&str; 6] = ["rgb(230, 60, 60)", "rgb(60, 180, 90)", "rgb(70, 130, 240)", "rgb(240, 180, 40)", "rgb(190, 90, 220)", "rgb(40, 200, 210)"];
         let colors: serde_json::Map<String, serde_json::Value> =
             self.doc.nets.iter().filter(|net| net.code > 0 && !net.name.is_empty()).enumerate().map(|(at, net)| (net.name.clone(), PALETTE[at % PALETTE.len()].into())).collect();
         if let Some(project) = self.engine.as_mut().and_then(|engine| engine.project.as_mut()) {

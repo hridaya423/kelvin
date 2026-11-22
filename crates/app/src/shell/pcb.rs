@@ -225,18 +225,39 @@ impl Pcb {
         layer
     }
 
-    pub fn set_net_colors(&mut self, scene: &mut Scene, mode: NetColorMode, colors: HashMap<i32, [f32; 4]>) {
+    pub fn set_net_colors(&mut self, scene: &mut Scene, board: &Board, mode: NetColorMode, colors: HashMap<i32, [f32; 4]>) {
         if mode == self.net_color_mode && colors == self.net_colors {
             return;
         }
         self.net_color_mode = mode;
         self.net_colors = colors;
+        let all = mode == NetColorMode::All;
+        let items: HashMap<i32, Color4d> = if all { self.net_colors.iter().map(|(&net, c)| (net, Color4d::new(f64::from(c[0]), f64::from(c[1]), f64::from(c[2]), f64::from(c[3])))).collect() } else { HashMap::new() };
+        self.with(scene, |b, inputs| b.set_net_colors(board, inputs, &items));
+        self.style_view_layers(scene);
+        scene.build_hit_index();
         self.draw_ratsnest(scene);
     }
 
     #[cfg(test)]
     pub fn high_contrast_layer(&self) -> i32 {
         self.builder.view().active_layer
+    }
+
+    #[cfg(test)]
+    pub fn net_painted(&self) -> Vec<(i32, [f32; 3])> {
+        let mut painted: Vec<(i32, [f32; 3])> = self
+            .builder
+            .layers()
+            .filter(|(_, paint, _)| paint.net_color != 0)
+            .map(|(_, paint, _)| {
+                let c = self.builder.settings().get_color(paint);
+                (i32::from(paint.net_color), [c.r as f32, c.g as f32, c.b as f32])
+            })
+            .collect();
+        painted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        painted.dedup();
+        painted
     }
 
     #[cfg(test)]

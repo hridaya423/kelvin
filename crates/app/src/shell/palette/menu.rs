@@ -945,7 +945,6 @@ mod tests {
                 Kind::SizeCard => format!("menu:Track and Via Sizes@{}", entry.order),
                 Kind::DiffPairCard => format!("menu:Differential Pair Dimensions@{}", entry.order),
                 Kind::ViaSizeCard => format!("menu:Select Via Size@{}", entry.order),
-                _ => panic!("an entry of the board menu is an action, a separator or a submenu"),
             })
             .collect()
     }

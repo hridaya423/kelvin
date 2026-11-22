@@ -747,6 +747,15 @@ const CHECKS: &[&str] = &[
     "3DViewer.Control.show1mmGrid",
     "3DViewer.Control.showLayersManager",
     "3DViewer.Control.toggleRaytacing",
+    "gerbview.Control.flashedDisplayOutlines",
+    "gerbview.Control.linesDisplayOutlines",
+    "gerbview.Control.polygonsDisplayOutlines",
+    "gerbview.Control.dcodeDisplay",
+    "gerbview.Control.negativeObjectDisplay",
+    "gerbview.Control.toggleForceOpacityMode",
+    "gerbview.Control.toggleXORMode",
+    "gerbview.Control.flipGerberView",
+    "gerbview.Control.toggleLayerManager",
     "common.Control.showProperties",
     "common.Control.showLibraryTree",
     "common.Interactive.search",
@@ -861,11 +870,66 @@ pub const VIEWER3D: &[Menu] = &[
     HELP,
 ];
 
+pub const GERBVIEW: &[Menu] = &[
+    Menu(
+        "File",
+        &[
+            A("gerbview.Control.openAutodetected"),
+            A("gerbview.Control.openGerber"),
+            A("gerbview.Control.openDrillFile"),
+            A("gerbview.Control.openJobFile"),
+            A("gerbview.Control.openZipFile"),
+            Sep,
+            A("gerbview.Control.clearAllLayers"),
+            A("gerbview.Control.reloadAllLayers"),
+            Sep,
+            A("gerbview.Control.exportToPcbnew"),
+            Sep,
+            A("common.Control.print"),
+            Sep,
+            Close,
+        ],
+    ),
+    Menu(
+        "View",
+        &[
+            A("common.Control.zoomInCenter"),
+            A("common.Control.zoomOutCenter"),
+            A("common.Control.zoomFitScreen"),
+            A("common.Control.zoomTool"),
+            A("common.Control.zoomRedraw"),
+            Sep,
+            A("common.Control.toggleGrid"),
+            A("common.Control.togglePolarCoords"),
+            S("Units", &[A("common.Control.imperialUnits"), A("common.Control.mils"), A("common.Control.metricUnits")]),
+            Sep,
+            A("gerbview.Control.flashedDisplayOutlines"),
+            A("gerbview.Control.linesDisplayOutlines"),
+            A("gerbview.Control.polygonsDisplayOutlines"),
+            A("gerbview.Control.dcodeDisplay"),
+            A("gerbview.Control.negativeObjectDisplay"),
+            A("gerbview.Control.toggleForceOpacityMode"),
+            A("gerbview.Control.toggleXORMode"),
+            A("common.Control.highContrastMode"),
+            A("gerbview.Control.flipGerberView"),
+            Sep,
+            A("gerbview.Control.toggleLayerManager"),
+        ],
+    ),
+    Menu(
+        "Tools",
+        &[A("gerbview.Inspection.showDCodes"), A("gerbview.Inspection.showSource"), A("common.Interactive.measureTool"), Sep, A("gerbview.Control.clearLayer")],
+    ),
+    Menu("Preferences", &[A("common.SuiteControl.openPreferences"), Sep, Language]),
+    HELP,
+];
+
 pub fn bar(s: &State) -> &'static [Menu] {
     match s.ui.view {
         View::Schematic => SCHEMATIC,
         View::Board3d => VIEWER3D,
-        View::Board | View::Gerber => BOARD,
+        View::Board => BOARD,
+        View::Gerber => GERBVIEW,
         View::Footprint => FOOTPRINT,
         View::Symbol => SYMBOL,
     }
@@ -932,7 +996,7 @@ mod tests {
     #[test]
     fn every_check_item_is_on_a_menu_bar() {
         let mut all = Vec::new();
-        for bar in [BOARD, SCHEMATIC, VIEWER3D, FOOTPRINT, SYMBOL] {
+        for bar in [BOARD, SCHEMATIC, VIEWER3D, GERBVIEW, FOOTPRINT, SYMBOL] {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
         }
         let missing: Vec<_> = CHECKS.iter().filter(|name| !all.contains(name)).collect();
@@ -941,7 +1005,7 @@ mod tests {
 
     #[test]
     fn every_menu_item_is_a_kicad_action() {
-        for bar in [BOARD, SCHEMATIC, VIEWER3D, FOOTPRINT, SYMBOL] {
+        for bar in [BOARD, SCHEMATIC, VIEWER3D, GERBVIEW, FOOTPRINT, SYMBOL] {
             let mut all = Vec::new();
             for menu in bar {
                 names(menu.1, &mut all);
@@ -955,5 +1019,134 @@ mod tests {
             all.len()
         };
         assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (159, 126, 83, 71));
+    }
+}
+
+#[cfg(test)]
+mod gerber_menu_tests {
+    use super::*;
+
+    const FROM_THE_MENU_BAR: [(&str, &[&str]); 5] = [
+        (
+            "File",
+            &[
+                "gerbview.Control.openAutodetected",
+                "gerbview.Control.openGerber",
+                "gerbview.Control.openDrillFile",
+                "gerbview.Control.openJobFile",
+                "gerbview.Control.openZipFile",
+                "gerbview.Control.clearAllLayers",
+                "gerbview.Control.reloadAllLayers",
+                "gerbview.Control.exportToPcbnew",
+                "common.Control.print",
+            ],
+        ),
+        (
+            "View",
+            &[
+                "common.Control.zoomInCenter",
+                "common.Control.zoomOutCenter",
+                "common.Control.zoomFitScreen",
+                "common.Control.zoomTool",
+                "common.Control.zoomRedraw",
+                "common.Control.toggleGrid",
+                "common.Control.togglePolarCoords",
+                "common.Control.imperialUnits",
+                "common.Control.mils",
+                "common.Control.metricUnits",
+                "gerbview.Control.flashedDisplayOutlines",
+                "gerbview.Control.linesDisplayOutlines",
+                "gerbview.Control.polygonsDisplayOutlines",
+                "gerbview.Control.dcodeDisplay",
+                "gerbview.Control.negativeObjectDisplay",
+                "gerbview.Control.toggleForceOpacityMode",
+                "gerbview.Control.toggleXORMode",
+                "common.Control.highContrastMode",
+                "gerbview.Control.flipGerberView",
+                "gerbview.Control.toggleLayerManager",
+            ],
+        ),
+        ("Tools", &["gerbview.Inspection.showDCodes", "gerbview.Inspection.showSource", "common.Interactive.measureTool", "gerbview.Control.clearLayer"]),
+        ("Preferences", &["common.SuiteControl.openPreferences"]),
+        (
+            "Help",
+            &[
+                "common.SuiteControl.help",
+                "common.SuiteControl.gettingStarted",
+                "common.SuiteControl.listHotKeys",
+                "common.SuiteControl.getInvolved",
+                "common.SuiteControl.donate",
+                "common.SuiteControl.reportBug",
+                "common.SuiteControl.about",
+            ],
+        ),
+    ];
+
+    fn names(items: &'static [Item], out: &mut Vec<&'static str>) {
+        for item in items {
+            match *item {
+                A(name) | L(name, _) => out.push(name),
+                S(_, sub) => names(sub, out),
+                Sep | Close | Language | ViewAsPng => {}
+            }
+        }
+    }
+
+    #[test]
+    fn the_gerber_viewer_has_the_menus_of_its_own_menu_bar_and_no_entry_of_the_board_editor() {
+        let titles: Vec<&str> = GERBVIEW.iter().map(|menu| menu.0).collect();
+        assert_eq!(titles, FROM_THE_MENU_BAR.map(|(title, _)| title), "the menus of gerbview/menubar.cpp, then Help");
+        for (menu, (title, expected)) in GERBVIEW.iter().zip(FROM_THE_MENU_BAR) {
+            let mut listed = Vec::new();
+            names(menu.1, &mut listed);
+            assert_eq!(listed, expected, "the entries of the menu {title}");
+        }
+        let mut s = State::blank();
+        s.ui.view = View::Gerber;
+        let shown = |s: &State| {
+            let mut all = Vec::new();
+            bar(s).iter().for_each(|menu| names(menu.1, &mut all));
+            all
+        };
+        let mut viewer = Vec::new();
+        GERBVIEW.iter().for_each(|menu| names(menu.1, &mut viewer));
+        assert_eq!(shown(&s), viewer, "the Gerber view shows the menu bar of the viewer");
+        assert!(viewer.iter().all(|name| !name.starts_with("pcbnew.")), "no entry of the board editor");
+        s.ui.view = View::Board;
+        assert_ne!(shown(&s), viewer);
+    }
+
+    #[test]
+    fn each_entry_of_the_gerber_viewer_runs_a_command_and_the_inert_entries_are_common_actions_of_other_streams() {
+        let mut s = State::blank();
+        s.ui.view = View::Gerber;
+        let inert: Vec<&str> = groups(&s, "")
+            .into_iter()
+            .flat_map(|group| group.hits)
+            .filter_map(|hit| match hit.target {
+                Target::Menu(name) if name.contains('.') => Some(name),
+                _ => None,
+            })
+            .collect();
+        let gerber_own: Vec<&&str> = inert.iter().filter(|name| name.starts_with("gerbview.")).collect();
+        assert!(gerber_own.is_empty(), "entries of the viewer that no command runs: {gerber_own:?}");
+        assert_eq!(
+            inert,
+            [
+                "common.Control.print",
+                "common.Control.zoomTool",
+                "common.Control.toggleGrid",
+                "common.Control.togglePolarCoords",
+                "common.Control.imperialUnits",
+                "common.Control.mils",
+                "common.Control.metricUnits",
+                "common.SuiteControl.help",
+                "common.SuiteControl.gettingStarted",
+                "common.SuiteControl.getInvolved",
+                "common.SuiteControl.donate",
+                "common.SuiteControl.reportBug",
+            ],
+            "the common actions that no stream has wired yet"
+        );
     }
 }

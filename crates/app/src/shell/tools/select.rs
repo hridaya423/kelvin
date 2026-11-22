@@ -300,7 +300,11 @@ pub fn apply(s: &mut State, ids: &[Kiid], mods: Modifiers) {
             selection.insert(id);
         }
     }
+    let changed = s.selected != selection;
     s.set_selection(selection);
+    if changed {
+        s.stage_inspector();
+    }
     s.probe_other = true;
 }
 
@@ -327,7 +331,11 @@ fn select_multiple(s: &mut State, area: &Area, mods: Modifiers) {
             selection.insert(id);
         }
     }
+    let changed = s.selected != selection;
     s.set_selection(selection);
+    if changed {
+        s.stage_inspector();
+    }
     s.probe_other = true;
 }
 

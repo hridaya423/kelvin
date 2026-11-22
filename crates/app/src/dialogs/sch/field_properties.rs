@@ -65,7 +65,7 @@ pub static FIELD_PROPERTIES: Dialog = Dialog {
     closed: no_close,
 };
 
-fn color_text(color: Color) -> String {
+pub(super) fn color_text(color: Color) -> String {
     if color == Color::UNSPECIFIED {
         return "default".to_owned();
     }

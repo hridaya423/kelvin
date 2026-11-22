@@ -150,3 +150,47 @@ fn the_table_goes_to_a_csv_file_with_quotes_where_a_field_needs_them() {
     assert_eq!(lines.len(), 6);
     std::fs::remove_dir_all(&directory).unwrap();
 }
+
+#[test]
+fn edit_table_sets_the_cell_texts_and_the_lines_as_the_table_properties_dialog_does() {
+    let (mut engine, before) = lettered_table("sch-table-edit");
+    assert_eq!((before.border_stroke.width, before.stroke_external), (0, true));
+    let cells: Vec<String> = (0..16).map(|at| format!("t{at}")).collect();
+    engine
+        .apply_batch(&[call("table.edit", json!({ "ids": ids(&before, &[5]), "cells": cells, "external_border": false, "header_border": false, "row_lines": true, "separators_width": 300_000, "separators_style": "dash", "border_color": "#ff0000" }))])
+        .unwrap();
+    let after = tables(&engine).pop().unwrap();
+    assert_eq!(texts(&after)[..3], ["t0", "t1", "t2"]);
+    assert_eq!((after.border_stroke.width, after.stroke_external, after.stroke_header_separator), (-1, false, false), "no border line is -1");
+    assert_eq!((after.separators_stroke.width, after.separators_stroke.style, after.stroke_rows), (300_000, crate::sch::common::LineStyle::Dash, true));
+    assert_eq!(after.border_stroke.color.r, 1.0);
+    engine.undo().unwrap();
+    assert_eq!(tables(&engine).pop().unwrap(), before);
+    let error = engine.apply_batch(&[call("table.edit", json!({ "ids": ids(&before, &[0]), "cells": ["only one"] }))]).unwrap_err().to_string();
+    assert!(error.contains("16 texts are needed"), "{error}");
+    run(&mut engine, "table.merge_cells", &before, &[0, 1]).unwrap();
+    let merged = tables(&engine).pop().unwrap();
+    let cells: Vec<String> = (0..16).map(|at| format!("t{at}")).collect();
+    engine.apply_batch(&[call("table.edit", json!({ "ids": ids(&merged, &[0]), "cells": cells }))]).unwrap();
+    assert_eq!(texts(&tables(&engine).pop().unwrap())[..3], ["t0", "", "t2"], "a covered cell keeps no text");
+}
+
+#[test]
+fn a_cross_reference_of_a_cell_is_stored_with_the_symbol_id_and_shown_with_the_reference_again() {
+    let (_dir, mut engine) = project("sch-table-cross");
+    engine
+        .apply_batch(&[
+            call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000] })),
+            call("table.add", json!({ "document": "p.kicad_sch", "start": [60_000_000, 0], "end": [140_000_000, 12_000_000] })),
+        ])
+        .unwrap();
+    let table = tables(&engine).pop().unwrap();
+    let mut cells = vec![String::new(); table.cells.len()];
+    let doc = engine.design().documents()[0];
+    let reference = root_items(&engine).iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(super::sch_create::shown_reference(engine.design(), doc, symbol)) } else { None }).unwrap();
+    cells[0] = format!("v=${{{reference}:VALUE}}");
+    engine.apply_batch(&[call("table.edit", json!({ "ids": ids(&table, &[0]), "cells": cells }))]).unwrap();
+    let stored = texts(&tables(&engine).pop().unwrap())[0].clone();
+    assert!(stored.starts_with("v=${/") && stored.ends_with(":VALUE}"), "{stored}");
+    assert_eq!(super::sch_properties::convert_kiids_to_refs(engine.design(), &stored), format!("v=${{{reference}:VALUE}}"));
+}

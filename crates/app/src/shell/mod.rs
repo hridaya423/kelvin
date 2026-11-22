@@ -320,6 +320,7 @@ pub struct State {
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
+    pub selection_order: Vec<Kiid>,
     pub net: Option<i32>,
     pub also_nets: Vec<i32>,
     pub last_net: Option<i32>,
@@ -366,6 +367,7 @@ pub struct State {
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
     pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
+    pub syntax_help: Option<Box<crate::syntax_help::SyntaxHelp>>,
     pub image_converter: Option<Box<crate::image_converter::ImageConverter>>,
     pub image_converter_settings: crate::image_converter::Settings,
     pub image_converter_history: Vec<String>,
@@ -517,6 +519,7 @@ impl State {
             canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
+            selection_order: Vec::new(),
             net: None,
             also_nets: Vec::new(),
             last_net: None,
@@ -563,6 +566,7 @@ impl State {
             assign: None,
             footprint_cache: None,
             board_statistics: None,
+            syntax_help: None,
             image_converter: None,
             image_converter_settings: crate::image_converter::Settings::default(),
             image_converter_history: Vec::new(),
@@ -1482,6 +1486,7 @@ impl State {
             Action::InspectConstraints => self.inspect_constraints(),
             Action::DiffFootprint => self.diff_selected_footprint(),
             Action::BoardStatistics => self.open_board_statistics(),
+            Action::ShowBusSyntaxHelp => self.show_bus_syntax_help(),
             Action::ConvertImage => self.open_image_converter(),
             Action::PluginContentManager => self.open_pcm(),
             Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
@@ -1642,7 +1647,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1873,6 +1878,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| simulator_over))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.syntax_help.as_ref().map(|p| crate::syntax_help::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.image_converter.as_ref().map(|p| crate::image_converter::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pcm.as_ref().map(|p| crate::pcm_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.remote_symbols.as_ref().map(|p| crate::remote_symbols::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2380,9 +2386,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
+    ("route-sizes-walk", |s| tools::sizes_scene(s, "walk")),
     ("route-via-layer", tools::via_scene),
+    ("break-track-locked", tools::break_scene),
+    ("inspect-pick-clearance", tools::inspect_pick_scene),
     ("layer-pair", |s| tools::pair_scene(s, "open")),
     ("layer-pair-inner", |s| tools::pair_scene(s, "inner")),
+    ("layer-pair-presets", |s| tools::pair_scene(s, "presets")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("route-drag-footprint", |s| tools::route_scene(s, "drag-footprint")),
@@ -2704,6 +2714,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-sync", sheet_sync::scene),
     ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
     ("table-cell-selected", |s| sheets::scene_inside(s, true)),
+    ("sch-table-properties", |s| {
+        sheets::scene_inside(s, true);
+        s.item_action(model::ItemAction::TableProperties);
+    }),
     ("table-cell-selected-notes", |s| {
         sheets::scene_inside(s, true);
         for title in ["Add sheet", "Add sheet pin", "Add table"] {
@@ -3012,6 +3026,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sim-model-editor-ibis", crate::sim_model_dialog::scenes::ibis),
     ("sim-model-editor-embedded", crate::sim_model_dialog::scenes::embedded),
     ("configure-paths-error", crate::configure_paths::scenes::error),
+    ("syntax-help-bus", crate::syntax_help::scenes::bus),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("image-converter", crate::image_converter::scenes::open),
@@ -3126,6 +3141,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("export-empty", export::scenes::empty),
     ("export-failed", export::scenes::failed),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
+    ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
     ("rule-editor-hole-size", crate::setup::rule_editor::scenes::hole_size),

@@ -253,6 +253,70 @@ pub(super) fn convert_refs_to_kiids(design: &Design, source: &str) -> String {
     out
 }
 
+pub fn convert_kiids_to_refs(design: &Design, source: &str) -> String {
+    let chars: Vec<char> = source.chars().collect();
+    let len = chars.len();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < len {
+        if chars[i] == '\\' && i + 2 < len && chars[i + 2] == '{' && (chars[i + 1] == '$' || chars[i + 1] == '@') {
+            out.extend(&chars[i..i + 3]);
+            i += 3;
+            let mut depth = 1;
+            while i < len && depth > 0 {
+                if chars[i] == '{' {
+                    depth += 1;
+                } else if chars[i] == '}' {
+                    depth -= 1;
+                }
+                out.push(chars[i]);
+                i += 1;
+            }
+            continue;
+        }
+        if chars[i] == '$' && i + 1 < len && chars[i + 1] == '{' {
+            i += 2;
+            let start = i;
+            while i < len && chars[i] != '}' {
+                i += 1;
+            }
+            let mut token: String = chars[start..i].iter().collect();
+            if let Some((path, remainder)) = token.split_once(':') {
+                if let Some(reference) = symbol_reference_of_path(design, path) {
+                    token = format!("{reference}:{remainder}");
+                }
+            }
+            out.push_str("${");
+            out.push_str(&token);
+            out.push('}');
+            i += 1;
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn symbol_reference_of_path(design: &Design, text: &str) -> Option<String> {
+    let schematic = design.schematic();
+    let path = crate::sch::common::KiidPath::parse(text);
+    let (&uuid, parent) = path.0.split_last()?;
+    let holds = |sheet: usize| schematic.screens[schematic.hierarchy[sheet].screen].screen.items.iter().any(|item| matches!(item, SchItem::Symbol(symbol) if symbol.uuid == uuid));
+    let sheet = (0..schematic.hierarchy.len())
+        .find(|&sheet| !parent.is_empty() && schematic.hierarchy[sheet].path.0 == parent && holds(sheet))
+        .or_else(|| (0..schematic.hierarchy.len()).find(|&sheet| holds(sheet)))?;
+    let screen = schematic.hierarchy[sheet].screen;
+    let symbol = schematic.screens[screen].screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) if symbol.uuid == uuid => Some(symbol),
+        _ => None,
+    })?;
+    let mut resolver = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());
+    resolver.subpart_id_separator = design.annotation.subpart_id_separator;
+    resolver.subpart_first_id = design.annotation.subpart_first_id;
+    Some(resolver.symbol_ref(screen, symbol, sheet, true))
+}
+
 fn symbol_path_of_reference(design: &Design, reference: &str) -> Option<crate::sch::common::KiidPath> {
     let schematic = design.schematic();
     let mut resolver = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());

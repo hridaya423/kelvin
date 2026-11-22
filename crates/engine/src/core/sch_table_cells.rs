@@ -110,7 +110,7 @@ pub(super) const EXPORT_TABLE_CSV: CommandDef = CommandDef {
     run: export_table_csv,
 };
 
-fn selected_table(commit: &Commit, args: &Args) -> Result<(DocId, Table, Vec<usize>), CommandError> {
+pub(super) fn selected_table(commit: &Commit, args: &Args) -> Result<(DocId, Table, Vec<usize>), CommandError> {
     let design = commit.design();
     let ids = args.ids("ids");
     let not_cells = || CommandError::argument("ids", "select cells of a table".to_string());

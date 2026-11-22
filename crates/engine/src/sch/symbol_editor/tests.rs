@@ -145,3 +145,12 @@ fn checker_messages_follow_kicad_order_and_markup() {
         ]
     );
 }
+
+#[test]
+fn a_power_symbol_without_pins_reports_the_pin_count_and_does_not_read_a_missing_pin() {
+    let mut symbol = LibSymbol::new("PWR");
+    symbol.power = crate::sch::lib_symbol::PowerKind::Global;
+    let messages = check(&symbol);
+    assert!(messages.contains(&"<b>A Power Symbol should have only one pin</b><br><br>".to_string()), "{messages:?}");
+    assert!(!messages.iter().any(|message| message.contains("Suspicious Power Symbol")), "{messages:?}");
+}

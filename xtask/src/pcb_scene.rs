@@ -37,6 +37,7 @@ const PLOTTER_CIRCLE_BUGS: [PlotterCircleBug; 2] = [
     PlotterCircleBug { board: "tinytapeout-demo", layer: "F.SilkS", centre_mm: (100.42, 86.60), radius_mm: 0.78 },
 ];
 
+const SHORT_PICTURE_FLOOR_PX: usize = 10_000;
 const PITCH_UM: f64 = 25.0;
 const ORACLE_SCALE: usize = 2;
 const SMALL_FRAME_PX: usize = 1024;
@@ -324,7 +325,27 @@ fn write_diff(ours: &Raster, theirs: &Raster, out: &Path) {
     encoder.write_header().and_then(|mut w| w.write_image_data(&pixels)).expect("write diff png");
 }
 
+fn is_short_picture(score: &Score) -> bool {
+    score.theirs * 2 < score.ours && score.ours > SHORT_PICTURE_FLOOR_PX
+}
+
 fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profile: &Path) -> Result<Score, String> {
+    let first = compare_layer_once(board, layer, svg_path, work, profile, false)?;
+    if !is_short_picture(&first) {
+        return Ok(first);
+    }
+    let second = compare_layer_once(board, layer, svg_path, work, profile, true)?;
+    let moved = first.theirs.abs_diff(second.theirs) * 100 > first.theirs.max(second.theirs);
+    if is_short_picture(&second) && moved {
+        return Err(format!(
+            "oracle picture short and unstable (the browser raster of a large SVG is cut): KiCad {} px then {} px, ours {} px; not scored",
+            first.theirs, second.theirs, second.ours
+        ));
+    }
+    Ok(second)
+}
+
+fn compare_layer_once(board: &Path, layer: &str, svg_path: &Path, work: &Path, profile: &Path, fresh: bool) -> Result<Score, String> {
     let stem = file_stem(layer);
     let ours_path = work.join(format!("{stem}.ours.png"));
     let started = std::time::Instant::now();
@@ -333,7 +354,7 @@ fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profil
     let page = work.join(format!("{stem}.html"));
     let html = svg_page(&svg, &frame).ok_or("svg has no root element")?;
     let theirs_path = work.join(format!("{stem}.kicad.x{}.png", oracle_scale(frame.size)));
-    if !theirs_path.exists() || fs::read_to_string(&page).ok().as_deref() != Some(html.as_str()) {
+    if fresh || !theirs_path.exists() || fs::read_to_string(&page).ok().as_deref() != Some(html.as_str()) {
         fs::write(&page, &html).map_err(|e| e.to_string())?;
         if !screenshot(&page, frame.size, &theirs_path, profile) {
             return Err("edge screenshot failed".into());
@@ -432,6 +453,15 @@ mod tests {
 
     use super::*;
     use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn a_picture_of_the_oracle_with_less_than_half_of_our_ink_on_a_heavy_layer_is_short() {
+        let score = |ours, theirs| Score { matched: 0.0, iou: 0.0, ours, theirs, region_px: 0, region_at_mm: (0.0, 0.0) };
+        assert!(is_short_picture(&score(5_116_176, 1_623_693)), "vme-wren F.Cu of the first run of 2026-11-22");
+        assert!(!is_short_picture(&score(5_116_176, 5_128_488)), "the second run of the same layer");
+        assert!(!is_short_picture(&score(0, 32)), "microwave F.SilkS: KiCad has more ink than we have");
+        assert!(!is_short_picture(&score(800, 100)), "a light layer is not judged by the ratio");
+    }
 
     #[test]
     fn an_oracle_export_that_ends_early_or_leaves_too_few_svg_files_publishes_nothing() {

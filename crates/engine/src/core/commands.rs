@@ -109,6 +109,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_table_cells::MERGE_CELLS,
     super::sch_table_cells::UNMERGE_CELLS,
     super::sch_table_cells::EXPORT_TABLE_CSV,
+    super::sch_table_edit::EDIT_TABLE,
     super::sch_place::RULE_AREA_ADD,
     super::sch_place::IMAGE_ADD,
     sch_annotate::ANNOTATE,

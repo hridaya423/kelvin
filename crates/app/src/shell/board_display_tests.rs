@@ -144,8 +144,8 @@ fn ok_in_the_preferences_applies_the_pcb_display_options_to_the_open_board() {
     let Some(mut s) = board() else { return };
     let base = primitives(&s);
     s.open_preferences();
-    s.preferences_page(8);
-    s.preferences_toggle(8, 2);
+    s.preferences_page(9);
+    s.preferences_toggle(9, 2);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert!(!s.ui.pcbnew.pcb_display_pad_numbers);

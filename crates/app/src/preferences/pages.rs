@@ -128,6 +128,16 @@ const TRACKPAD_DEFAULTS: &[(&str, i64)] = &[
     ("input.horizontal_pan", 1),
 ];
 
+static SPACEMOUSE: [Row; 7] = [
+    Row::Group("Pan and Rotate"),
+    ranged_whole("Rotation speed", "spacemouse.rotate_speed", "", 1.0, 10.0),
+    Row::Check("Reverse rotation direction", "spacemouse.reverse_rotate"),
+    ranged_whole("Pan speed", "spacemouse.pan_speed", "", 1.0, 10.0),
+    Row::Check("Reverse vertical pan direction", "spacemouse.reverse_pan_y"),
+    Row::Check("Reverse horizontal pan direction", "spacemouse.reverse_pan_x"),
+    Row::Check("Reverse zoom direction", "spacemouse.reverse_zoom"),
+];
+
 static MOUSE: [Row; 21] = [
     Row::Group("Pan and Zoom"),
     Row::Check("Center and warp cursor on zoom", "input.center_on_zoom"),
@@ -481,9 +491,10 @@ static MAINTENANCE: [Row; 6] = [
     Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
 ];
 
-pub static PAGES: [Page; 18] = [
+pub static PAGES: [Page; 19] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
+    Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
     Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
     Page { group: "Symbol Editor", title: "Editing Options", file: File::SymbolEditor, rows: &SYM_EDITING },
     Page { group: "Schematic Editor", title: "Display Options", file: File::Eeschema, rows: &SCH_DISPLAY },

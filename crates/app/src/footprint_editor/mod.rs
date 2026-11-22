@@ -51,6 +51,7 @@ pub struct FootprintEditor {
     pub pcb: Option<Pcb>,
     pub export_requested: bool,
     pub open_footprint: Option<Kiid>,
+    pub grid_origin: kelvin_engine::geom::V2,
 }
 
 impl State {
@@ -272,7 +273,8 @@ impl State {
         };
         let design = engine.design();
         let original = design.library_footprint(doc).on_disk.as_ref().map(|(_, saved)| saved);
-        let board = holder_board(design.footprint(doc), original, &design.footprint_editor.settings);
+        let mut board = holder_board(design.footprint(doc), original, &design.footprint_editor.settings);
+        board.design.grid_origin = self.footprint_editor.grid_origin;
         let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), display: self.footprint_display_options(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, ..ViewOptions::default() };
         let canvas = &mut self.canvases[FOOTPRINT];
         let (pcb, scene) = Pcb::new(&board, view, canvas.viewport(), FIT_MARGIN);

@@ -146,6 +146,7 @@ pub mod sch_netclass_assign;
 pub mod sch_net_navigator;
 pub mod sch_copy_text;
 pub mod sch_create;
+pub mod sch_label_orientation;
 pub mod sch_cvpcb;
 pub mod sch_delete;
 pub mod sch_drag;

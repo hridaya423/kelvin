@@ -310,6 +310,7 @@ pub fn view(s: &State, sel: &Selection, rows: usize) -> El {
         .key("inspector")
         .w(WIDTH)
         .shrink()
+        .instant_changes()
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
         .child(face(col(), "inspector-face").shrink().child(title(s, sel, c)).children(list).children(actions))

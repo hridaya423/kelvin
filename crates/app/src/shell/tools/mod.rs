@@ -954,6 +954,10 @@ pub fn select_same_sheet(s: &mut State) {
     select::select_same_sheet(s);
 }
 
+pub fn select_sheet_on_board(s: &mut State, path: &str) {
+    select::select_sheet_on_board(s, path);
+}
+
 pub fn select_unconnected(s: &mut State) {
     unconnected::select(s);
 }

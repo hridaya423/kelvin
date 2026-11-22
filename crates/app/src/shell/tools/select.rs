@@ -472,6 +472,18 @@ pub fn select_same_sheet(s: &mut State) {
     }
 }
 
+pub fn select_sheet_on_board(s: &mut State, path: &str) {
+    let Some(engine) = s.engine.as_ref() else { return };
+    if engine.design().board.is_none() {
+        return;
+    }
+    let sheet = path[1..].find('/').map_or("/", |end| &path[end + 1..]);
+    let Ok(answer) = engine.query("board.select_sheet", &serde_json::json!({ "sheet": sheet })) else { return };
+    let ids: HashSet<Kiid> = answer["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
+    s.set_view(View::Board);
+    s.set_selection(ids);
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
     let Some(lasso) = &s.tools.select.lasso else { return Vec::new() };
     let c = &s.theme.c;

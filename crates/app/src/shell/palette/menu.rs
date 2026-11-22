@@ -380,6 +380,7 @@ pub enum Pick {
     CancelTool,
     Layer(crate::shell::layers_panel::layer_menu::LayerPick),
     ZoomPreset(usize),
+    SelectSheetOnBoard(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -769,6 +770,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::CancelTool => tools::cancel(s),
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
         Pick::ZoomPreset(index) => s.zoom_gerber_preset(*index),
+        Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
     }
 }
 

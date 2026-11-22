@@ -32,7 +32,7 @@ pub(super) const EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
                   each argument that is set is applied to every visited item that has the property: layer, line width, text width, \
                   text height, thickness (or auto thickness), bold, italic, font, keep upright (footprint text) and visible (fields). \
                   With action defaults, each item takes the text size, thickness, italic, keep upright and line width that the \
-                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Not ported: text boxes' text size, table cells, \
+                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Not ported: table cells, \
                   barcodes, and the dimension defaults of the board setup.",
     args: &[
         ArgDef::new("references", ArgKind::Bool, SCOPE).default("true"),
@@ -216,7 +216,7 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
         std::collections::HashMap::new()
     };
     for visit in &visits {
-        let text = matches!(visit.kind, Kind::Field | Kind::Text | Kind::Dimension);
+        let text = matches!(visit.kind, Kind::Field | Kind::Text | Kind::TextBox | Kind::Dimension);
         let in_footprint = visit.footprint.is_some();
         if specified {
             if let Some(name) = args.opt_text("layer") {
@@ -264,7 +264,7 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
         } else {
             let defaults = text_defaults(commit.project(), visit.layer);
             let back = is_back_layer(commit.design().pcb(), visit.layer);
-            if matches!(visit.kind, Kind::Field | Kind::Text | Kind::Dimension) {
+            if matches!(visit.kind, Kind::Field | Kind::Text | Kind::TextBox | Kind::Dimension) {
                 set(commit, visit.id, "Width", json!(defaults.size.x))?;
                 set(commit, visit.id, "Height", json!(defaults.size.y))?;
             }

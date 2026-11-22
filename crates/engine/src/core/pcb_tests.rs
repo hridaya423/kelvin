@@ -1187,6 +1187,21 @@ fn edit_text_and_graphics_sets_values_by_scope_and_filter_and_falls_back_to_the_
 }
 
 #[test]
+fn edit_text_and_graphics_sets_and_resets_the_text_size_of_a_text_box() {
+    let text_box = "(gr_text_box \"T\" (start 0 0) (end 10 5) (layer \"F.SilkS\") (effects (font (size 2 2) (thickness 0.3))) (stroke (width 0.2) (type solid)) (uuid \"cccccccc-0000-4000-8000-000000000041\"))";
+    let mut engine = board("global-edit-box", &footprint(""));
+    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text_box }))]).unwrap();
+    let size = |engine: &Engine| match &engine.design().pcb().drawings[0] {
+        Drawing::TextBox(text_box) => text_box.text.size,
+        other => panic!("not a text box: {other:?}"),
+    };
+    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "references": false, "values": false, "other_fields": false, "text_width": 1_500_000, "text_height": 1_800_000 }))]).unwrap();
+    assert_eq!(size(&engine), V2::new(1_500_000, 1_800_000), "the text box takes the text size");
+    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "action": "defaults", "references": false, "values": false, "other_fields": false }))]).unwrap();
+    assert_eq!(size(&engine), V2::new(1_000_000, 1_000_000), "the text box takes the silk default size of the board setup");
+}
+
+#[test]
 fn edit_text_and_graphics_centers_the_text_of_a_footprint_on_the_footprint() {
     let pad = format!("(pad \"1\" smd rect (at -2 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
     let mut engine = board("global-edit-center", &footprint(&pad));

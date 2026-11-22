@@ -216,6 +216,18 @@ impl State {
         super::tools::set_angle_snap_mode(self, mode);
     }
 
+    pub fn cycle_arc_edit_mode(&mut self) {
+        if self.ui.view != View::Board {
+            return;
+        }
+        self.ui.pcbnew.editing_arc_edit_mode = match self.ui.pcbnew.editing_arc_edit_mode {
+            0 => 2,
+            2 => 1,
+            _ => 0,
+        };
+        save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
+    }
+
     pub fn snap_all_layers(&self) -> bool {
         if self.ui.view == View::Footprint { self.ui.footprint_editor.editing_magnetic_all_layers } else { self.ui.pcbnew.editing_magnetic_all_layers }
     }

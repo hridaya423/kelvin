@@ -237,6 +237,8 @@ mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
+mod pcb_embedded_tests;
+#[cfg(test)]
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
 mod pcb_clipboard_tests;

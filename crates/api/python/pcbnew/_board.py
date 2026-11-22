@@ -283,10 +283,10 @@ class BOARD(items.BOARD_ITEM):
         self._plot_params = options
 
     def GetNetsByName(self):
-        return NETNAMES_MAP(self._nets())
+        return NETNAMES_MAP(sorted(self._nets().items(), key=lambda pair: pair[0]))
 
     def GetNetsByNetcode(self):
-        return {net.GetNetCode(): net for net in self._nets().values()}
+        return dict(sorted(((net.GetNetCode(), net) for net in self._nets().values()), key=lambda pair: pair[0]))
 
     def GetNetCount(self):
         return len(self._nets())

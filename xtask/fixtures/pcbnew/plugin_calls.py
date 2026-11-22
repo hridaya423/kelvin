@@ -223,6 +223,10 @@ def round_tracks():
 
     def run(scaling, native, netclass):
         board = pcbnew.LoadBoard(BOARD_PATH)
+        only = [int(code) for code in os.environ.get("KELVIN_PLUGIN_NETCODES", "").split(",") if code]
+        if only:
+            every = board.GetNetsByNetcode()
+            board.GetNetsByNetcode = lambda: {code: every[code] for code in only}
         RoundTracks.addIntermediateTracks(Host(board), scaling, netclass, native, False, False, "")
         return track_state(board)
 

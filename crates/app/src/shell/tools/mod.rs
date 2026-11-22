@@ -6,7 +6,7 @@
 mod autoroute_card;
 pub mod edit_keys;
 mod block;
-mod board;
+pub(crate) mod board;
 mod clarify;
 mod courtyard;
 pub use courtyard::scene as courtyard_scene;

@@ -23,6 +23,7 @@ const ROW_H: f32 = space::ROW_H;
 const RULE_H: f32 = 9.0;
 
 mod edit;
+mod board_tools;
 
 type Condition = fn(&State) -> bool;
 
@@ -181,18 +182,21 @@ fn tool_active(s: &State) -> bool {
 }
 
 fn board_menu() -> Vec<Entry> {
-    use Kind::*;
     let mut e = Vec::new();
-    add(&mut e, Submenu("Select", &SELECT_MENU), not_empty, -1);
-    add(&mut e, CancelTool, tool_active, 1);
-    add(&mut e, Separator, always, 1000);
-    add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 1);
-    add(&mut e, Separator, have_highlight, 1);
-    add(&mut e, Separator, always, 1);
-    add(&mut e, Separator, always, 1000);
-    add(&mut e, Grid, always, 1000);
-    for entry in edit::tool_entries() {
-        add_entry(&mut e, entry);
+    for entries in [
+        board_tools::selection_tool_entries(),
+        edit::tool_entries(),
+        board_tools::pad_tool_entries(),
+        board_tools::point_editor_entries(),
+        board_tools::board_editor_control_entries(),
+        board_tools::inspection_entries(),
+        board_tools::align_entries(),
+        board_tools::convert_entries(),
+        board_tools::generator_entries(),
+    ] {
+        for entry in entries {
+            add_entry(&mut e, entry);
+        }
     }
     e
 }
@@ -616,8 +620,10 @@ mod tests {
             .map(|entry| match entry.kind {
                 Kind::Action(name) => format!("{name}@{}", entry.order),
                 Kind::Separator => format!("-@{}", entry.order),
-                Kind::Menu(title, _) => format!("menu:{title}@{}", entry.order),
-                _ => panic!("an entry of the edit menu is an action, a separator or a submenu"),
+                Kind::Menu(title, _) | Kind::Submenu(title, _) => format!("menu:{title}@{}", entry.order),
+                Kind::CancelTool => format!("common.Interactive.cancel@{}", entry.order),
+                Kind::Grid => format!("menu:Grid@{}", entry.order),
+                _ => panic!("an entry of the board menu is an action, a separator or a submenu"),
             })
             .collect()
     }
@@ -642,6 +648,66 @@ mod tests {
         assert_eq!(nested("Position").unwrap(), position);
         assert_eq!(nested("Shape Modification").unwrap(), shape);
         assert_eq!(nested("Attributes").unwrap(), attributes);
+    }
+
+    fn find_menu(entries: &[Entry], title: &str) -> Option<Vec<Entry>> {
+        entries.iter().find_map(|entry| match entry.kind {
+            Kind::Menu(name, builder) if name == title => Some(builder()),
+            Kind::Menu(_, builder) => find_menu(&builder(), title),
+            _ => None,
+        })
+    }
+
+    fn class_tokens(file: &str, class: &str, titles: &[(&str, &str)]) -> Vec<String> {
+        crate::shell::kicad_menu_source::class_menu(file, class)
+            .into_iter()
+            .map(|id| match id.strip_prefix("menu:") {
+                Some(name) => format!("menu:{}@-1", titles.iter().find(|(class, _)| *class == name).unwrap().1),
+                None if id.is_empty() => "-@-1".to_owned(),
+                None => format!("{id}@-1"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_whole_context_menu_of_the_board_is_what_the_tools_of_kicad_add_to_the_selection_tool_in_their_order() {
+        use crate::shell::kicad_menu_source::{available, conditional_menu};
+        if !available() {
+            return;
+        }
+        let selection = conditional_menu("pcbnew/tools/pcb_selection_tool.cpp", "bool PCB_SELECTION_TOOL::Init()", "void PCB_SELECTION_TOOL::Reset", "menu.", &[("selectMenu", "Select")]);
+        let standard = conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]);
+        let mut kicad: Vec<String> = selection;
+        kicad.extend(standard);
+        assert_eq!(tokens(&board_tools::selection_tool_entries()), kicad, "selection tool");
+
+        let pad = conditional_menu("pcbnew/tools/pad_tool.cpp", "menu.AddSeparator( 400 )", "auto& ctxMenu = m_menu->GetMenu();", "menu.", &[]);
+        assert_eq!(tokens(&board_tools::pad_tool_entries()), pad, "pad tool");
+        let point = conditional_menu("pcbnew/tools/pcb_point_editor.cpp", "bool PCB_POINT_EDITOR::Init()", "std::shared_ptr<EDIT_POINTS> PCB_POINT_EDITOR::makePoints", "menu.", &[]);
+        assert_eq!(tokens(&board_tools::point_editor_entries()), point, "point editor");
+        let control = conditional_menu("pcbnew/tools/board_editor_control.cpp", "// Add \"Get and Place Footprint\" when Selection tool", "DRAWING_TOOL* drawingTool", "menu.", &[("lockMenu", "Locking"), ("zoneMenu", "Zones")]);
+        assert_eq!(tokens(&board_tools::board_editor_control_entries()), control, "board editor control");
+        let inspection = conditional_menu("pcbnew/tools/board_inspection_tool.cpp", "CONDITIONAL_MENU& menu = selectionTool->GetToolMenu().GetMenu();", "return true;", "menu.", &[("netSubMenu", "Net Inspection Tools")]);
+        assert_eq!(tokens(&board_tools::inspection_entries()), inspection, "inspection");
+        let align = conditional_menu("pcbnew/tools/align_distribute_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("m_placementMenu", "Align/Distribute")]);
+        assert_eq!(tokens(&board_tools::align_entries()), align, "align");
+        let convert = conditional_menu("pcbnew/tools/convert_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("m_menu", "Create from Selection")]);
+        assert_eq!(tokens(&board_tools::convert_entries()), convert, "convert");
+        let generator = conditional_menu("pcbnew/tools/generator_tool.cpp", "CONDITIONAL_MENU& menu = toolMenu.GetMenu();", "ROUTER_TOOL* routerTool", "menu.", &[]);
+        assert_eq!(tokens(&board_tools::generator_entries()), generator, "generator");
+
+        let all = board_menu();
+        let titles = [("ZONE_PRIORITY_CONTEXT_MENU", "Zone Priority")];
+        let files = "pcbnew/tools/board_editor_control.cpp";
+        let locking = conditional_menu(files, "class LOCK_CONTEXT_MENU", "ACTION_MENU* create() const override", "", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Locking").unwrap()), locking, "locking submenu");
+        assert_eq!(tokens(&find_menu(&all, "Zones").unwrap()), class_tokens(files, "class ZONE_CONTEXT_MENU", &titles), "zones submenu");
+        assert_eq!(tokens(&find_menu(&all, "Zone Priority").unwrap()), class_tokens(files, "class ZONE_PRIORITY_CONTEXT_MENU", &titles), "zone priority submenu");
+        assert_eq!(tokens(&find_menu(&all, "Net Inspection Tools").unwrap()), class_tokens("pcbnew/tools/board_inspection_tool.cpp", "class NET_CONTEXT_MENU", &titles), "net submenu");
+        let placement = conditional_menu("pcbnew/tools/align_distribute_tool.cpp", "m_placementMenu = new CONDITIONAL_MENU", "CONDITIONAL_MENU& selToolMenu", "m_placementMenu->", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Align/Distribute").unwrap()), placement, "align submenu");
+        let create = conditional_menu("pcbnew/tools/convert_tool.cpp", "m_menu->AddItem( PCB_ACTIONS::convertToPoly", "CONDITIONAL_MENU& selToolMenu", "m_menu->", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Create from Selection").unwrap()), create, "convert submenu");
     }
 
     #[test]

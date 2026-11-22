@@ -47,9 +47,16 @@ pub(super) fn class_menu(file: &str, class: &str) -> Vec<String> {
                 return Some(String::new());
             }
             let argument = line.strip_prefix("Add( ")?.split(" )").next()?;
-            Some(ids.get(argument).unwrap_or_else(|| panic!("no action named {argument}")).clone())
+            if let Some(class) = argument.strip_prefix("new ") {
+                return Some(format!("menu:{}", class.trim_end_matches("()")));
+            }
+            Some(action_id(&ids, argument))
         })
         .collect()
+}
+
+fn action_id(ids: &HashMap<String, String>, identifier: &str) -> String {
+    ids.get(identifier).or_else(|| ids.get(&identifier.replace("PCB_ACTIONS::", "ACTIONS::"))).unwrap_or_else(|| panic!("no action named {identifier}")).clone()
 }
 
 fn split_arguments(body: &str) -> Vec<String> {
@@ -84,12 +91,13 @@ pub(super) fn conditional_menu(file: &str, from: &str, until: &str, receiver: &s
         let Some(at) = statement.find(receiver).filter(|&at| at == 0 || !statement.as_bytes()[at - 1].is_ascii_alphanumeric()) else { continue };
         let call = &statement[at + receiver.len()..];
         let Some(open) = call.find('(') else { continue };
-        let (verb, rest) = (&call[..open], call[open + 1..].trim_end().strip_suffix(')').unwrap_or_else(|| panic!("{statement}")));
+        let verb = call[..open].rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default();
+        let rest = call[open + 1..].trim_end().strip_suffix(')').unwrap_or_else(|| panic!("{statement}"));
         let arguments = split_arguments(rest);
         let order = |at: usize| arguments.get(at).filter(|text| !text.is_empty()).cloned().unwrap_or_else(|| "-1".to_owned());
         match verb {
             "AddItem" | "AddCheckItem" => {
-                let id = ids.get(arguments[0].as_str()).unwrap_or_else(|| panic!("no action named {}", arguments[0]));
+                let id = action_id(&ids, &arguments[0]);
                 tokens.push(format!("{id}@{}", order(2)));
             }
             "AddMenu" => {

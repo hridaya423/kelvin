@@ -689,6 +689,18 @@ pub mod scenes {
         }
     }
 
+    pub fn context_zone(s: &mut State) {
+        s.set_view(super::super::View::Board);
+        let zone = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.zones.first().map(|z| z.uuid)));
+        if let Some(zone) = zone {
+            s.set_selection([zone].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 60.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Zones", .. }));
+        }
+    }
+
     pub fn route_menu(s: &mut State) {
         super::super::tools::route_scene(s, "head");
         super::menu::open(s, [720.0, 300.0]);

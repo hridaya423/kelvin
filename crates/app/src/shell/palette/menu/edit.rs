@@ -13,13 +13,13 @@ use super::{Condition, Entry, Kind, always, board_has_items, board_properties, m
 use crate::shell::{State, View};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Part {
-    kind: i32,
-    shape: Option<ShapeType>,
+pub(super) struct Part {
+    pub(super) kind: i32,
+    pub(super) shape: Option<ShapeType>,
 }
 
 #[derive(Clone, Copy)]
-enum Locate {
+pub(super) enum Locate {
     Kind(i32),
     Shape(ShapeType),
 }
@@ -33,12 +33,12 @@ impl Locate {
     }
 }
 
-use Locate::{Kind as K, Shape as S};
+pub(super) use Locate::{Kind as K, Shape as S};
 
-const PAD_TYPES: [Locate; 1] = [K(PCB_PAD_T)];
+pub(super) const PAD_TYPES: [Locate; 1] = [K(PCB_PAD_T)];
 const FOOTPRINT_TYPES: [Locate; 1] = [K(PCB_FOOTPRINT_T)];
 const TRACK_TYPES: [Locate; 3] = [K(PCB_TRACE_T), K(PCB_ARC_T), K(PCB_VIA_T)];
-const CONNECTED_TYPES: [Locate; 5] = [K(PCB_TRACE_T), K(PCB_ARC_T), K(PCB_VIA_T), K(PCB_PAD_T), K(PCB_ZONE_T)];
+pub(super) const CONNECTED_TYPES: [Locate; 5] = [K(PCB_TRACE_T), K(PCB_ARC_T), K(PCB_VIA_T), K(PCB_PAD_T), K(PCB_ZONE_T)];
 const ROUTABLE_TYPES: [Locate; 5] = [K(PCB_TRACE_T), K(PCB_ARC_T), K(PCB_VIA_T), K(PCB_PAD_T), K(PCB_FOOTPRINT_T)];
 const DRAGGABLE_TYPES: [Locate; 4] = [K(PCB_TRACE_T), K(PCB_VIA_T), K(PCB_FOOTPRINT_T), K(PCB_ARC_T)];
 const FILLET_CHAMFER_TYPES: [Locate; 3] = [S(ShapeType::Poly), S(ShapeType::Rectangle), S(ShapeType::Segment)];
@@ -80,14 +80,14 @@ fn push(entries: &mut Vec<Entry>, kind: Kind, condition: Condition, order: i32) 
     entries.push(Entry { kind, condition, order });
 }
 
-fn board_of(s: &State) -> Option<&Board> {
+pub(super) fn board_of(s: &State) -> Option<&Board> {
     if s.ui.view != View::Board {
         return None;
     }
     s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board)
 }
 
-fn parts(s: &State) -> Vec<Part> {
+pub(super) fn parts(s: &State) -> Vec<Part> {
     let Some(board) = board_of(s) else { return Vec::new() };
     let wanted: HashSet<Kiid> = s.shown_selection().into_iter().collect();
     item::all_items(board)
@@ -97,24 +97,24 @@ fn parts(s: &State) -> Vec<Part> {
         .collect()
 }
 
-fn only_types(s: &State, types: &[Locate]) -> bool {
+pub(super) fn only_types(s: &State, types: &[Locate]) -> bool {
     let found = parts(s);
     !found.is_empty() && found.len() == s.shown_selection().len() && found.iter().all(|part| types.iter().any(|locate| locate.matches(*part)))
 }
 
-fn has_types(s: &State, types: &[Locate]) -> bool {
+pub(super) fn has_types(s: &State, types: &[Locate]) -> bool {
     parts(s).iter().any(|part| types.iter().any(|locate| locate.matches(*part)))
 }
 
-fn count(s: &State, n: usize) -> bool {
+pub(super) fn count(s: &State, n: usize) -> bool {
     s.shown_selection().len() == n
 }
 
-fn not_moving(s: &State) -> bool {
+pub(super) fn not_moving(s: &State) -> bool {
     !tool_active(s)
 }
 
-fn in_footprint_editor(s: &State) -> bool {
+pub(super) fn in_footprint_editor(s: &State) -> bool {
     s.ui.view == View::Footprint
 }
 
@@ -126,7 +126,7 @@ fn is_routable(s: &State) -> bool {
     not_empty(s) && has_types(s, &ROUTABLE_TYPES) && not_moving(s) && !in_footprint_editor(s)
 }
 
-fn never(_: &State) -> bool {
+pub(super) fn never(_: &State) -> bool {
     false
 }
 
@@ -200,7 +200,7 @@ fn two_selected(s: &State) -> bool {
     count(s, 2)
 }
 
-fn only_fillet_chamfer(s: &State) -> bool {
+pub(super) fn only_fillet_chamfer(s: &State) -> bool {
     only_types(s, &FILLET_CHAMFER_TYPES)
 }
 
@@ -396,6 +396,19 @@ mod tests {
                         count += 1;
                     }
                 }
+                Kind::Submenu(title, names) => {
+                    let inner: Vec<String> = names.iter().map(|name| if name.is_empty() { "-".to_owned() } else { name.rsplit('.').next().unwrap().to_owned() }).collect();
+                    out.push(format!("{title}[{}]", inner.join(" ")));
+                    count += 1;
+                }
+                Kind::CancelTool => {
+                    out.push("cancel".to_owned());
+                    count += 1;
+                }
+                Kind::Grid => {
+                    out.push("Grid".to_owned());
+                    count += 1;
+                }
                 Kind::Separator => {
                     if count > 0 {
                         out.push("-".to_owned());
@@ -412,22 +425,24 @@ mod tests {
     }
 
     fn menu_of(s: &State) -> String {
-        let mut resolved = Vec::new();
-        for entry in tool_entries() {
-            add_entry(&mut resolved, entry);
-        }
-        declared(s, &resolved).join(" ")
+        declared(s, &super::super::board_menu()).join(" ")
     }
 
-    const POSITION: &str = "Position[moveExact positionRelative interactiveOffsetTool]";
+    const SELECT: &str = "Select[FilterSelection - SelectConnection SelectNet SelectSameSheet SelectOnSchematic SelectUnconnected GrabUnconnected] -";
+    const POSITION: &str = "Position[moveExact positionRelative interactiveOffsetTool] Locking[lock toggleLock]";
+    const NETS: &str = "Net Inspection Tools[showNet hideNet - highlightNetSelection clearHighlight]";
+    const ROUTED: &str = "move moveWithReference RouteSelected RouteSelectedFromEnd unrouteSelected unrouteSegment Autoroute";
+    const ROTATED: &str = "rotateCcw rotateCw flip";
+    const MIRRORED: &str = "mirrorHoriontally mirrorVertically";
 
-    fn expected(first: &str, middle: &str, copy_as_text: bool) -> String {
+    fn whole(middle: &str, copy_as_text: bool, pad_tool: bool) -> String {
         let text = if copy_as_text { " copyAsText" } else { "" };
-        format!("{first}{middle} {POSITION} - cut copy copyWithReference{text} paste pasteSpecial duplicate delete - selectAll unselectAll")
+        let pads = if pad_tool { " CopyPadSettings ApplyPadSettings PushPadSettings -" } else { "" };
+        format!("{SELECT} {middle} cut copy copyWithReference{text} paste pasteSpecial duplicate delete - selectAll unselectAll -{pads} Grid")
     }
 
     #[test]
-    fn the_edit_menu_of_the_board_shows_for_each_kind_of_item_the_entries_of_kicad_in_its_order() {
+    fn the_context_menu_of_the_board_shows_for_each_kind_of_item_the_entries_of_kicad_in_its_order() {
         if !Path::new(PIC).is_file() {
             return;
         }
@@ -442,46 +457,53 @@ mod tests {
         let zone = board.zones[0].uuid;
         let texts: Vec<_> = board.drawings.iter().filter_map(|d| matches!(d, Drawing::Text(_)).then(|| d.uuid())).collect();
         let line = board.drawings.iter().find_map(|d| matches!(d, Drawing::Shape(shape) if shape.base.shape == ShapeType::Segment).then(|| d.uuid())).unwrap();
+        let mut check = |ids: Vec<Kiid>, expected: String, name: &str| {
+            s.set_selection(ids.into_iter().collect());
+            assert_eq!(menu_of(&s), expected, "{name}");
+        };
 
-        let routed = "move moveWithReference RouteSelected RouteSelectedFromEnd unrouteSelected unrouteSegment Autoroute";
-        let track_menu = expected(routed, " BreakTrack Drag45Degree DragFreeAngle filletTracks rotateCcw rotateCw flip mirrorHoriontally mirrorVertically properties assignNetclass -", false);
-        for (name, id) in [("track", track), ("via", via)] {
-            s.set_selection([id].into_iter().collect());
-            assert_eq!(menu_of(&s), track_menu, "{name}");
-        }
-
-        s.set_selection([pad].into_iter().collect());
-        assert_eq!(menu_of(&s), expected(routed, " rotateCcw rotateCw flip properties assignNetclass -", false), "pad");
-
-        s.set_selection([footprint_id].into_iter().collect());
-        assert_eq!(
-            menu_of(&s),
-            expected(routed, " Drag45Degree rotateCcw rotateCw flip properties - EditFpInFpEditor updateFootprint changeFootprint Attributes[toggleExcludeFromBOM toggleExcludeFromPosFiles] -", false),
-            "footprint"
+        let track_middle = format!("{ROUTED} BreakTrack Drag45Degree DragFreeAngle filletTracks {ROTATED} {MIRRORED} properties assignNetclass - {POSITION} {NETS}");
+        check(vec![track], whole(&format!("{track_middle} Create from Selection[convertToPoly convertToZone convertToKeepout - convertToArc - createArray] -"), false, false), "track");
+        check(vec![via], whole(&format!("{track_middle} Create from Selection[convertToPoly convertToZone convertToKeepout - createArray] -"), false, false), "via");
+        check(vec![pad], whole(&format!("{ROUTED} {ROTATED} properties assignNetclass - {POSITION} {NETS} Create from Selection[outsetItems - createArray] -"), false, true), "pad");
+        check(
+            vec![footprint_id],
+            whole(&format!("{ROUTED} Drag45Degree {ROTATED} properties - EditFpInFpEditor updateFootprint changeFootprint Attributes[toggleExcludeFromBOM toggleExcludeFromPosFiles] - {POSITION} Create from Selection[createArray] -"), false, false),
+            "footprint",
         );
-
-        s.set_selection([zone].into_iter().collect());
-        assert_eq!(
-            menu_of(&s),
-            expected("move moveWithReference", " rotateCcw rotateCw flip mirrorHoriontally mirrorVertically properties assignNetclass - Shape Modification[simplifyPolygons - addCorner chamferCorner editVertices]", false),
-            "zone"
+        check(
+            vec![zone],
+            whole(
+                &format!(
+                    "move moveWithReference {ROTATED} {MIRRORED} properties assignNetclass - Shape Modification[simplifyPolygons - addCorner chamferCorner editVertices] {POSITION} Zones[zoneFill zoneFillAll zoneUnfill zoneUnfillAll - zoneMerge zoneDuplicate zoneCutout similarZone - Zone Priority[zonePriorityMoveToTop zonePriorityRaise zonePriorityLower zonePriorityMoveToBottom] - zonesManager] {NETS} Create from Selection[convertToPoly convertToZone convertToKeepout convertToLines - convertToTracks - createArray] -"
+                ),
+                false,
+                false,
+            ),
+            "zone",
         );
-
-        s.set_selection([texts[0]].into_iter().collect());
-        assert_eq!(menu_of(&s), expected("move moveWithReference", " rotateCcw rotateCw flip mirrorHoriontally mirrorVertically properties -", true), "text");
-
-        s.set_selection([line].into_iter().collect());
-        assert_eq!(
-            menu_of(&s),
-            expected("move moveWithReference", " rotateCcw rotateCw flip mirrorHoriontally mirrorVertically properties - Shape Modification[healShapes - filletLines chamferLines dogboneCorners - addCorner]", false),
-            "shape"
+        check(
+            vec![texts[0]],
+            whole(&format!("move moveWithReference {ROTATED} {MIRRORED} properties - {POSITION} Create from Selection[convertToPoly convertToZone convertToKeepout - createArray] -"), true, false),
+            "text",
         );
+        check(
+            vec![line],
+            whole(
+                &format!("move moveWithReference {ROTATED} {MIRRORED} properties - Shape Modification[healShapes - filletLines chamferLines dogboneCorners - addCorner] {POSITION} Create from Selection[convertToPoly convertToZone convertToKeepout outsetItems - convertToTracks convertToArc - createArray] -"),
+                false,
+                false,
+            ),
+            "shape",
+        );
+        let two = format!("move moveWithReference moveIndividually {ROTATED} {MIRRORED} swap InspectClearance - {POSITION} Align/Distribute[alignLeft alignCenterX alignRight - alignTop alignCenterY alignBottom] Create from Selection[convertToPoly convertToZone convertToKeepout - createArray] -");
+        check(vec![texts[0], texts[1]], whole(&two, true, false), "two texts");
+        let three = format!("move moveWithReference moveIndividually {ROTATED} {MIRRORED} swap - {POSITION} Align/Distribute[alignLeft alignCenterX alignRight - alignTop alignCenterY alignBottom - distributeHorizontallyCenters distributeHorizontallyGaps distributeVerticallyCenters distributeVerticallyGaps] Create from Selection[convertToPoly convertToZone convertToKeepout - createArray] -");
+        check(vec![texts[0], texts[1], texts[2]], whole(&three, true, false), "three texts");
+        check(Vec::new(), "FindMove - paste pasteSpecial - selectAll unselectAll - Grid".to_owned(), "nothing selected");
 
         let kinds: HashMap<Kiid, i32> = item::all_items(&board).into_iter().map(|id| (id.uuid(&board), id.kicad_type(&board))).collect();
         assert!(group_mirrorable(&board, &kinds, &[texts[0], texts[1]], 0), "a group of texts mirrors");
         assert!(!group_mirrorable(&board, &kinds, &[texts[0], footprint_id], 0), "a group with a footprint does not mirror");
-
-        s.set_selection(HashSet::new());
-        assert_eq!(menu_of(&s), "paste pasteSpecial - selectAll unselectAll", "nothing selected");
     }
 }

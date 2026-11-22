@@ -16,7 +16,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::Design;
-use super::pcb_draw::{DOCUMENT, add_drawing, drawing_layer_of, line_thickness, point};
+use super::pcb_draw::{DOCUMENT, add_drawing, drawing_layer_of, line_thickness, point, target_board};
 use super::pcb_text::{is_back_layer, text_defaults};
 use super::CommandError;
 
@@ -82,7 +82,7 @@ fn build_table(design: &Design, project: Option<&Project>, args: &Args) -> Resul
         }
     }
     let mut table = empty_table(col_count, line_thickness(project, layer), layer);
-    let mirrored = is_back_layer(design.pcb(), layer);
+    let mirrored = is_back_layer(&*target_board(design, args)?, layer);
     for col in 0..col_count as usize {
         table.set_col_width(col, cell_size.x);
     }

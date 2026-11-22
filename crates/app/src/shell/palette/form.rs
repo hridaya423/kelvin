@@ -421,6 +421,7 @@ impl Form {
                 let prefill = match (def.name, field.kind(), field.holds_ids()) {
                     (_, Some("array"), true) => selected.join(", "),
                     (_, Some("string"), _) if field.schema.get("format").is_some() && selected.len() == 1 => selected[0].clone(),
+                    ("document", Some("string"), _) if command.name.starts_with("board.add_") => s.footprint_editor.open.clone().filter(|_| s.ui.view == View::Footprint).unwrap_or_default(),
                     ("document", Some("string"), _) => current_document(s).unwrap_or_default(),
                     ("library", Some("string"), _) if open_symbol.is_some() => open_symbol.map_or("", |(nickname, _)| nickname).to_owned(),
                     ("symbol", Some("string"), _) if open_symbol.is_some() => open_symbol.map_or("", |(_, name)| name).to_owned(),

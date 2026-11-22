@@ -20,7 +20,7 @@ pub enum Clip {
 
 impl State {
     pub fn request_clipboard(&mut self, clip: Clip) {
-        if matches!(self.ui.view, View::Board | View::Schematic | View::Footprint) || (clip == Clip::CopyAsText && self.ui.view == View::Symbol) {
+        if matches!(self.ui.view, View::Board | View::Schematic | View::Footprint | View::Symbol) && (self.ui.view != View::Symbol || matches!(clip, Clip::Copy | Clip::Cut | Clip::Paste | Clip::CopyAsText)) {
             self.clipboard = Some(clip);
         }
     }
@@ -65,6 +65,9 @@ impl State {
     }
 
     pub(super) fn selection_text_at(&mut self, reference: Option<V2>) -> Option<String> {
+        if self.ui.view == View::Symbol {
+            return self.symbol_items_text();
+        }
         let ids: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
         if ids.is_empty() {
             return None;
@@ -108,6 +111,10 @@ impl State {
 
     pub(super) fn paste_text(&mut self, text: &str) {
         if text.is_empty() {
+            return;
+        }
+        if self.ui.view == View::Symbol {
+            self.symbol_paste(text);
             return;
         }
         let footprint = self.ui.view == View::Footprint;

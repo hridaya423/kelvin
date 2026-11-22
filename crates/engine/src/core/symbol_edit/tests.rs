@@ -845,3 +845,43 @@ fn the_simulation_model_editor_of_a_library_symbol_reads_its_fields_and_writes_h
     engine.undo().unwrap();
     assert!(lib_fields(&engine, "R").iter().all(|(name, _, _)| !name.starts_with("Sim.")));
 }
+
+#[test]
+fn an_existing_library_file_is_added_to_the_project_table_and_a_known_name_is_refused() {
+    let path = project("add");
+    let dir = path.parent().unwrap().to_path_buf();
+    std::fs::write(dir.join("Extra.kicad_sym"), "(kicad_symbol_lib\n\t(version 20251024)\n\t(generator \"kicad_symbol_editor\")\n\t(generator_version \"10.0\")\n)\n").unwrap();
+    let mut engine = Engine::open(&path).unwrap();
+    assert!(engine.design().library_manager.row(crate::library::LibraryKind::Symbol, "Extra").is_err());
+    apply(&mut engine, "symbol_library.add", json!({ "path": "Extra.kicad_sym" }));
+    let table = std::fs::read_to_string(dir.join("sym-lib-table")).unwrap();
+    assert!(table.contains("(name \"Extra\")") && table.contains("${KIPRJMOD}/Extra.kicad_sym"), "{table}");
+    assert!(engine.design().library_manager.row(crate::library::LibraryKind::Symbol, "Extra").is_ok());
+    let again = engine.apply_batch(&[call("symbol_library.add", json!({ "path": "Extra.kicad_sym" }))]).unwrap_err().to_string();
+    assert!(again.contains("Library 'Extra' already exists."), "{again}");
+    std::fs::write(dir.join("Bad.kicad_sym"), "not a library").unwrap();
+    let bad = engine.apply_batch(&[call("symbol_library.add", json!({ "path": "Bad.kicad_sym" }))]).unwrap_err().to_string();
+    assert!(bad.contains("Could not open the library file."), "{bad}");
+    let wrong = engine.apply_batch(&[call("symbol_library.add", json!({ "path": "Extra.lib" }))]).unwrap_err().to_string();
+    assert!(wrong.contains(".kicad_sym"), "{wrong}");
+}
+
+#[test]
+fn a_pinned_library_is_listed_in_the_project_file_until_it_is_unpinned() {
+    let path = project("pin");
+    let mut engine = Engine::open(&path).unwrap();
+    let pinned = |engine: &Engine| engine.project.as_ref().unwrap().file.pinned_symbol_libs();
+    assert!(pinned(&engine).is_empty());
+    apply(&mut engine, "library.set_pinned", json!({ "kind": "symbol", "nickname": "Lib", "pinned": true }));
+    apply(&mut engine, "library.set_pinned", json!({ "kind": "symbol", "nickname": "Lib", "pinned": true }));
+    assert_eq!(pinned(&engine), ["Lib"]);
+    apply(&mut engine, "library.set_pinned", json!({ "kind": "footprint", "nickname": "Pretty", "pinned": true }));
+    assert_eq!(engine.project.as_ref().unwrap().file.pinned_footprint_libs(), ["Pretty"]);
+    engine.save().unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("pinned_symbol_libs") && saved.contains("\"Lib\""), "{saved}");
+    apply(&mut engine, "library.set_pinned", json!({ "kind": "symbol", "nickname": "Lib", "pinned": false }));
+    assert!(pinned(&engine).is_empty());
+    engine.undo().unwrap();
+    assert_eq!(pinned(&engine), ["Lib"]);
+}

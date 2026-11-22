@@ -516,6 +516,8 @@ pub const SYMBOL: &[Menu] = &[
         &[
             A("common.Control.newLibrary"),
             A("common.Control.addLibrary"),
+            A("common.Control.pinLibrary"),
+            A("common.Control.unpinLibrary"),
             A("eeschema.SymbolLibraryControl.saveLibraryAs"),
             A("eeschema.SymbolLibraryControl.newSymbol"),
             A("eeschema.EditorControl.editLibSymbolWithSymbolEditor"),
@@ -569,6 +571,8 @@ pub const SYMBOL: &[Menu] = &[
         "View",
         &[
             S("Panels", &[A("common.Control.showProperties"), A("common.Control.showLibraryTree")]),
+            A("common.Control.hideLibraryTree"),
+            A("common.Control.libraryTreeSearch"),
             Sep,
             A("common.Control.showSymbolBrowser"),
             Sep,
@@ -795,6 +799,7 @@ fn checked(s: &State, action: Action) -> Option<bool> {
         Action::SymbolShowElectricalTypes => Some(!s.symbol_editor.hide_electrical_types),
         Action::SymbolShowPinNumbers => Some(s.symbol_editor.pin_numbers_forced),
         Action::SymbolSyncedPins => Some(s.synced_pins_on()),
+        Action::LibraryTreeToggle => Some(s.ui.library_tree_open),
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
         _ => s.checked(action),
@@ -949,6 +954,6 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (159, 126, 83, 67));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (159, 126, 83, 71));
     }
 }

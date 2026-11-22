@@ -76,6 +76,12 @@ mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;
 #[cfg(test)]
+mod drill_origin_tests;
+#[cfg(test)]
+mod unconnected_tests;
+#[cfg(test)]
+mod inline_drag_tests;
+#[cfg(test)]
 mod placed_item_tests;
 #[cfg(test)]
 mod footprint_clipboard_tests;
@@ -95,6 +101,8 @@ mod layer_switch_tests;
 mod layer_presets_tests;
 #[cfg(test)]
 mod net_highlight_tests;
+#[cfg(test)]
+mod layer_view_tests;
 #[cfg(test)]
 mod net_color_tests;
 #[cfg(test)]
@@ -131,6 +139,9 @@ mod design_blocks;
 mod board_strip;
 mod board_display;
 mod sheet_pin;
+mod sheet_sync;
+#[cfg(test)]
+mod sheet_sync_tests;
 mod sheet_strip;
 mod sheets;
 mod stage;
@@ -245,6 +256,7 @@ pub struct Ui {
     pub panels: bool,
     pub layers_open: bool,
     pub inspector_open: bool,
+    pub library_tree_open: bool,
     pub focus_properties: bool,
     pub checks_open: bool,
     pub hierarchy_open: bool,
@@ -313,6 +325,7 @@ pub struct State {
     pub chooser: Option<chooser::Chooser>,
     pub design_blocks: Option<Box<design_blocks::Panel>>,
     pub sheet_pin: Option<sheet_pin::Prompt>,
+    pub sheet_sync: Option<sheet_sync::Dialog>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: Box<viewer3d::Viewer3d>,
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
@@ -441,6 +454,7 @@ impl State {
                 panels: true,
                 layers_open: true,
                 inspector_open: true,
+                library_tree_open: true,
                 focus_properties: false,
                 checks_open: true,
                 hierarchy_open: true,
@@ -504,6 +518,7 @@ impl State {
             chooser: None,
             design_blocks: None,
             sheet_pin: None,
+            sheet_sync: None,
             ds: None,
             viewer3d: Box::default(),
             rule_editor: None,
@@ -1117,12 +1132,21 @@ impl State {
             Action::SymbolPreviousSymbol => self.step_symbol(-1),
             Action::SymbolNextSymbol => self.step_symbol(1),
             Action::SymbolSyncedPins => self.symbol_editor.synced_pins = Some(!self.synced_pins_on()),
+            Action::LibraryTreeToggle | Action::LibraryTreeHide => self.ui.library_tree_open = !self.ui.library_tree_open,
+            Action::LibraryTreeSearch => {
+                self.ui.library_tree_open = true;
+                self.symbol_editor.focus = true;
+            }
+            Action::LibraryPin => self.symbol_pin_library(true),
+            Action::LibraryUnpin => self.symbol_pin_library(false),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
             Action::ExportFootprint if self.ui.view == View::Footprint => self.footprint_editor.export_requested = true,
             Action::InsertFootprint if self.ui.view == View::Footprint => self.save_footprint_to_board(true),
             Action::ImportSheetGraphics => self.open_sheet_import(),
+            Action::SyncSheetPins => sheet_sync::open_selected(self),
+            Action::SyncAllSheetsPins => sheet_sync::open_all(self),
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
             Action::EditLibSymbol => self.edit_library_symbol(),
@@ -1134,6 +1158,9 @@ impl State {
             Action::SelectRect => tools::set_lasso_mode(self, false),
             Action::SelectLasso => tools::set_lasso_mode(self, true),
             Action::SelectNet => tools::select_net(self),
+            Action::DeselectNet => tools::deselect_net(self),
+            Action::SelectUnconnected => tools::select_unconnected(self),
+            Action::GrabUnconnected => tools::grab_unconnected(self),
             Action::SelectionFilter => tools::toggle_filter(self),
             Action::Move => tools::start_move(self),
             Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
@@ -1176,6 +1203,9 @@ impl State {
             Action::SheetUndoSegment => self.run(Action::Delete),
             Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
             Action::AnnotateAuto => self.ui.annotate_auto = !self.ui.annotate_auto,
+            Action::DrillOrigin => tools::start_drill_origin(self),
+            Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
+            Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
                     Action::LineModeFree => 0,
@@ -1364,6 +1394,12 @@ impl State {
             Action::SimTune => tools::start_tune(self),
             Action::SimNewTab => self.simulator_analysis_open(true),
             Action::SimEditAnalysis => self.simulator_analysis_open(false),
+            Action::SimSaveWorkbook => self.simulator_save_workbook(),
+            Action::SimSaveWorkbookAs => {
+                if let Some(simulator) = self.simulator.as_mut() {
+                    simulator.save_as_requested = true;
+                }
+            }
             Action::VersionControl | Action::LocalHistory | Action::RestoreLocalHistory => self.vcs_toggle(crate::vcs::Section::Changes),
             Action::SwitchKeymap => {
                 let preset = if self.keymap.preset == Preset::Kelvin { Preset::KiCad } else { Preset::Kelvin };
@@ -1455,6 +1491,7 @@ impl State {
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
+            Action::FindNextMarker => crate::dialogs::sch::find::next_marker(self),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
             Action::ShowCalculator => {
@@ -1549,7 +1586,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -1626,10 +1663,10 @@ fn left(s: &State, room: f32) -> Option<El> {
         return (s.gerbview.loaded() > 0).then(|| if s.ui.layers_open { gerbview::panel(s, room) } else { gerbview::collapsed(s) });
     }
     if s.ui.view == View::Footprint {
-        return s.engine.is_some().then(|| footprint_editor::panel(s, room));
+        return (s.engine.is_some() && s.ui.library_tree_open).then(|| footprint_editor::panel(s, room));
     }
     if s.ui.view == View::Symbol {
-        return s.engine.is_some().then(|| symbol_editor::panel(s, room));
+        return (s.engine.is_some() && s.ui.library_tree_open).then(|| symbol_editor::panel(s, room));
     }
     if !matches!(s.opening, Opening::Ready) {
         return None;
@@ -1737,6 +1774,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
         .children(chooser::view(s, window_h))
         .children(sheet_pin::view(s, window_h))
+        .children(sheet_sync::view(s, window_h))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| !simulator_over))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
@@ -2027,6 +2065,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("net-colors", |s| s.net_colors_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
+    ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
@@ -2100,6 +2139,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             bar.replace = TextEdit::new("BAT54");
             bar.replacing = true;
             bar.more = true;
+        }
+        find_bar::search(s, true);
+    }),
+    ("find-regex", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("BAT[0-9]+");
+            bar.options.regex = true;
         }
         find_bar::search(s, true);
     }),
@@ -2554,6 +2602,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-drag", tools::drag_scene),
     ("sheet-tool-drop", tools::drop_scene),
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
+    ("sheet-sync", sheet_sync::scene),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),

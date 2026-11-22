@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use kelvin_engine::core::DocId;
-use rune::TextEdit;
+use rune::{FileDialogOptions, TextEdit, Tx};
 use serde_json::{Value, json};
 
 use super::plot::{Look, Margins};
@@ -113,6 +113,9 @@ impl State {
     }
 
     fn workbook_file(&self) -> Option<PathBuf> {
+        if let Some(file) = self.simulator.as_ref().and_then(|simulator| simulator.workbook.clone()) {
+            return Some(file);
+        }
         let engine = self.engine.as_ref()?;
         engine.design().schematic.as_ref()?;
         Some(engine.design().file(DocId::Screen(0)).with_extension("wbk"))
@@ -149,6 +152,32 @@ impl State {
             Ok(()) => self.toast(TITLE, format!("Saved the workbook {}", file.display()), false),
             Err(error) => self.toast(TITLE, error, false),
         }
+    }
+
+    pub fn simulator_workbook_to(&mut self, file: PathBuf) {
+        let file = if file.extension().is_none() { file.with_extension("wbk") } else { file };
+        sim(self).workbook = Some(file);
+        self.simulator_save_workbook();
+    }
+
+    pub fn simulator_save_workbook_as(&mut self, tx: &mut Tx) {
+        let Some(current) = self.workbook_file() else { return };
+        let options = FileDialogOptions { title: "Save Workbook As".into(), directory: current.parent().map(PathBuf::from), file_name: current.file_name().map(|name| name.to_string_lossy().into_owned()), ..Default::default() }.filter("Workbook files", &["wbk"]);
+        tx.save_file(options, |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result
+                && s.simulator.is_some()
+            {
+                s.simulator_workbook_to(path);
+            }
+        });
+    }
+
+    pub fn take_workbook_save_as(&mut self, tx: &mut Tx) -> bool {
+        if !self.simulator.as_mut().is_some_and(|simulator| std::mem::take(&mut simulator.save_as_requested)) {
+            return false;
+        }
+        self.simulator_save_workbook_as(tx);
+        true
     }
 
     pub fn simulator_open_workbook(&mut self) {

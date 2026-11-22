@@ -47,13 +47,13 @@ No entry yet.
 
 - Lane: checks
 - Reason class: loses work (the person loses what they typed when they click another rule)
-- KiCad source: `pcbnew/drc/rule_editor/dialog_drc_rule_editor.cpp`, `RuleTreeItemSelectionChanged`, lines 369 to 420
-- KiCad does: each change of the selected tree item builds a new `PANEL_DRC_RULE_EDITOR` and fills it from the stored rule data (`SetContentPanel`, `TransferDataToWindow`). The values that were typed into the panel before the change and not saved are gone.
+- KiCad source: `pcbnew/drc/rule_editor/dialog_drc_rule_editor.cpp`, `RuleTreeItemSelectionChanged`, lines 369 to 420 and its three calls of `SetControlsEnabled( true )` (lines 607, 927, 934); `common/dialogs/rule_editor_dialog_base.cpp`, `onRuleTreeItemSelectionChanged` (lines 604 to 631), `SetContentPanel` (lines 388 to 397), `SetControlsEnabled` (lines 459 to 480); `pcbnew/drc/rule_editor/panel_drc_rule_editor.cpp`, `~PANEL_DRC_RULE_EDITOR` (lines 242 to 248)
+- KiCad does: each change of the selected tree item builds a new `PANEL_DRC_RULE_EDITOR` and fills it from the stored rule data (`SetContentPanel`, `TransferDataToWindow`). The handler has no veto and no prompt. `SetControlsEnabled( false )`, which would disable the tree and the filter, has no caller in the dialog (the only three calls pass `true`), so the tree stays enabled while a rule has an unsaved edit. `SetContentPanel` destroys the old panel and the destructor stores nothing. The only marks are the " *" that `SetModified` appends to the text of the tree item and the enabled Save button. The values that were typed into the panel before the change and not saved are gone.
 - Kelvin does: `select_rule_target` (`crates/app/src/setup/rule_editor/mod.rs`) keeps one draft per rule in `RuleEditor::drafts` until Save or Close. The tree marks a rule with an unsaved draft with an accent dot. Close asks about the rules with drafts ("Save Changes?"), and Yes applies the drafts.
 - Why: the person who edits three rules in a row and saves at the end would lose the first two edits in the exact port, with no warning.
 - Test: `an_unsaved_edit_of_a_rule_survives_a_change_of_the_selected_rule` (`crates/app/src/setup/rule_editor/tests.rs`).
 - Outputs: the rule file that Save writes holds what the person saved, as in KiCad. No other file, number or order depends on the drafts.
-- Decided: proposed by lane checks on 2026-11-22 (`docs/progress/drc-rule-editor.md`, section "Slice 2 decisions"); the orchestrator decides.
+- Decided: 2026-11-22 06:05, the orchestrator, on the condition that KiCad has no guard; lane checks read the path on 2026-11-22 and found none (lines above).
 
 ## Lane output
 

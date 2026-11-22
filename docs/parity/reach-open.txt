@@ -107,12 +107,14 @@ symbol|hotkey|eeschema.InteractiveDrawing.placeDesignBlock	eeschema/tools/sch_ac
 symbol|hotkey|eeschema.InteractiveDrawing.placeJunction	eeschema/tools/sch_actions.cpp:529
 symbol|hotkey|eeschema.InteractiveDrawing.placeNoConnect	eeschema/tools/sch_actions.cpp:518
 symbol|hotkey|eeschema.InteractiveDrawing.placePowerSymbol	eeschema/tools/sch_actions.cpp:480
+symbol|hotkey|eeschema.InteractiveDrawing.placeSchematicText	eeschema/tools/sch_actions.cpp:658
 symbol|hotkey|eeschema.InteractiveDrawing.placeSymbol	eeschema/tools/sch_actions.cpp:460
 symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_actions.cpp:1495
 symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.drawLines	eeschema/tools/sch_actions.cpp:1518
 symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_actions.cpp:1483
 symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.switchPosture	eeschema/tools/sch_actions.cpp:1537
 symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.undoLastSegment	eeschema/tools/sch_actions.cpp:1529
+symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.unfoldBus	eeschema/tools/sch_actions.cpp:1506
 symbol|hotkey|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_actions.cpp:863
 symbol|hotkey|eeschema.InteractiveEdit.editFootprint	eeschema/tools/sch_actions.cpp:855
 symbol|hotkey|eeschema.InteractiveEdit.editReference	eeschema/tools/sch_actions.cpp:839

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode};
 use std::time::Duration;
 use std::{env, fs};
 
@@ -384,19 +384,20 @@ fn compare_page(label: &str, ours: &Expected, theirs: &SvgContent, prefix_only: 
     }
 }
 
-fn run_with_output(command: &mut Command, limit: Duration) -> bool {
-    command.stdout(Stdio::null()).stderr(Stdio::null());
-    crate::run_with_timeout(command, limit)
+const ORACLE_LIMIT: Duration = Duration::from_secs(1800);
+
+fn kicad_oracle(command: &mut Command, limit: Duration, first_output: &Path) -> Result<(), String> {
+    crate::oracle_run::produce(command, limit, first_output)
 }
 
 fn work_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("drawing-sheet")
 }
 
-fn export_schematics(work: &Path, source: &SheetSource, specs: &[PageSpec]) -> bool {
+fn export_schematics(work: &Path, source: &SheetSource, specs: &[PageSpec]) -> Result<(), String> {
     let svg_dir = work.join("svg");
-    if svg_dir.join("root.svg").exists() {
-        return true;
+    if crate::oracle_run::stored(&svg_dir.join("root.svg")) {
+        return Ok(());
     }
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).expect("create work directory");
@@ -417,7 +418,7 @@ fn export_schematics(work: &Path, source: &SheetSource, specs: &[PageSpec]) -> b
         command.arg("--drawing-sheet").arg(&local);
     }
     command.arg("--output").arg(&svg_dir).arg(work.join("root.kicad_sch"));
-    run_with_output(&mut command, Duration::from_secs(1800)) && svg_dir.exists()
+    kicad_oracle(&mut command, ORACLE_LIMIT, &svg_dir.join("root.svg"))
 }
 
 fn context_for(index: usize, count: usize) -> SheetContext {
@@ -451,8 +452,8 @@ pub fn compare() -> ExitCode {
             continue;
         }
         let work = root.join(format!("sch-{number:02}"));
-        if !export_schematics(&work, source, &specs) {
-            println!("{:<70} kicad-cli failed", source.label);
+        if let Err(error) = export_schematics(&work, source, &specs) {
+            println!("{:<70} FAIL {error}", source.label);
             failed = true;
             continue;
         }
@@ -577,7 +578,7 @@ fn compare_boards(root: &Path) -> bool {
             let svg_dir = work.join("svg");
             let label = format!("{name} {}{}", spec.kind, if spec.portrait { " portrait" } else { "" });
             let block = title_block_for(number + 1, spec);
-            if !svg_dir.join("board-F_Cu.svg").exists() {
+            if !crate::oracle_run::stored(&svg_dir.join("board-F_Cu.svg")) {
                 let _ = fs::remove_dir_all(&work);
                 fs::create_dir_all(&work).expect("create work directory");
                 fs::write(work.join("board.kicad_pcb"), board_text(spec, &block)).expect("write board");
@@ -588,8 +589,8 @@ fn compare_boards(root: &Path) -> bool {
                     command.arg("--drawing-sheet").arg(work.join("sheet.kicad_wks"));
                 }
                 command.arg("--output").arg(&svg_dir).arg(work.join("board.kicad_pcb"));
-                if !run_with_output(&mut command, Duration::from_secs(1800)) {
-                    tally.failures.push(format!("{label}: kicad-cli failed"));
+                if let Err(error) = kicad_oracle(&mut command, ORACLE_LIMIT, &svg_dir.join("board-F_Cu.svg")) {
+                    tally.failures.push(format!("{label}: {error}"));
                     continue;
                 }
             }
@@ -621,4 +622,30 @@ fn compare_boards(root: &Path) -> bool {
         ok &= tally.failures.is_empty();
     }
     ok
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::Duration;
+
+    use crate::oracle_run::{fakes, stored};
+
+    #[test]
+    fn the_drawing_sheet_gate_fails_when_the_oracle_run_ends_early() {
+        let work = fakes::scratch("drawing-sheet");
+        let output = work.join("root.svg");
+        let call = |command: &mut Command, limit: Duration, output: &Path| kicad_oracle(command, limit, output);
+        let error = call(&mut fakes::writes_then_exits_with(&output, 3), Duration::from_secs(20), &output).expect_err("a run that ends with exit code 3 fails");
+        assert!(error.contains("ended with exit code 3"), "{error}");
+        assert!(!output.exists() && !stored(&output), "the cut output is not kept as an oracle");
+        let error = call(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
+        assert!(error.contains("stopped at the time limit"), "{error}");
+        let error = call(&mut fakes::exits_with(0), Duration::from_secs(20), &output).expect_err("a run that writes no output fails");
+        assert!(error.contains("missing"), "{error}");
+        call(&mut fakes::writes_and_ends(&output), Duration::from_secs(20), &output).expect("a complete run succeeds");
+        assert!(stored(&output));
+    }
 }

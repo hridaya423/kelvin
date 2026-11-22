@@ -181,3 +181,26 @@ fn the_options_of_the_other_pcb_export_jobs_carry_the_labels_and_the_sections_of
     assert_eq!((section_of("export_board_body"), section_of("export_tracks"), section_of("use_drill_origin"), section_of("subst_models")), (Some("Board Options"), Some("Conductor Options"), Some("Coordinates"), Some("Other Options")));
     assert_eq!(shape(&s, "export_inner_copper").0, "Export inner conductor layers");
 }
+
+#[test]
+fn the_options_of_the_schematic_jobs_carry_the_labels_and_the_sections_of_their_dialogs() {
+    let mut s = gerber_options();
+    for job_type in ["sch_export_plot_pdf", "sch_export_plot_svg", "sch_export_bom", "sch_export_netlist"] {
+        jobset::add(&mut s, job_type);
+    }
+    let shape = |s: &State, key: &str| jobset::option_shape(s, key).expect("the job has the option");
+    let section_of = |s: &State, key: &str| jobset::option_order(s).iter().find(|(name, _)| name == key).map(|(_, section)| *section).expect("the job has the option");
+    jobset::select(&mut s, 5);
+    assert_eq!((section_of(&s, "format"), section_of(&s, "min_pen_width"), section_of(&s, "pdf_metadata")), (Some("Output Format"), Some("Options"), Some("PDF Options")));
+    assert_eq!(shape(&s, "page_size").2, ["Schematic size", "A4", "A"]);
+    assert_eq!(shape(&s, "use_background_color").0, "Plot background color");
+    assert_eq!(shape(&s, "min_pen_width").0, "Minimum line width");
+    jobset::select(&mut s, 6);
+    assert_eq!(section_of(&s, "pdf_metadata"), Some("Other options"));
+    jobset::select(&mut s, 7);
+    assert_eq!((section_of(&s, "fields_ordered"), section_of(&s, "keep_tabs")), (Some("Edit"), Some("Export")));
+    assert_eq!(shape(&s, "ref_range_delimiter").0, "Range delimiter");
+    jobset::select(&mut s, 8);
+    assert_eq!(shape(&s, "format").2, ["KiCad", "XML", "Allegro", "PADS", "CadStar", "OrcadPCB2", "SPICE", "SPICE Model"]);
+    assert_eq!((section_of(&s, "spice.save_all_events"), shape(&s, "spice.save_all_dissipations").0), (Some("SPICE Options"), "Save all power dissipations".to_owned()));
+}

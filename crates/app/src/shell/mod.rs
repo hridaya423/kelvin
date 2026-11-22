@@ -2920,6 +2920,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_selection(std::iter::once(id).collect());
         s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
     }),
+    ("footprint-dimensions", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        let call = |command: &str, args: serde_json::Value| kelvin_engine::core::Call { command: command.into(), args };
+        s.engine_call(call("board.add_dimension_aligned", serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-2_540_000, 0], "end": [2_540_000, 0], "height": 4_500_000 })));
+        s.engine_call(call("board.add_dimension_radial", serde_json::json!({ "document": document, "layer": "F.Fab", "center": [0, 0], "end": [2_540_000, 2_540_000] })));
+        s.engine_call(call("board.add_point", serde_json::json!({ "document": document, "layer": "F.Fab", "at": [0, -3_000_000] })));
+    }),
     ("footprint-text-table", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);

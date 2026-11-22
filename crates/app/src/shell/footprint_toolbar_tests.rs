@@ -70,15 +70,8 @@ const KICAD_TOOLBAR: [&str; 51] = [
     "pcbnew.ModuleEditor.saveFootprintToBoard",
 ];
 
-const NOT_DRAWN_YET: [&str; 10] = [
+const NOT_DRAWN_YET: [&str; 3] = [
     "pcbnew.InteractiveDrawing.ruleArea",
-    "pcbnew.InteractiveDrawing.orthogonalDimension",
-    "pcbnew.InteractiveDrawing.alignedDimension",
-    "pcbnew.InteractiveDrawing.centerDimension",
-    "pcbnew.InteractiveDrawing.radialDimension",
-    "pcbnew.InteractiveDrawing.leader",
-    "pcbnew.InteractiveDrawing.placePoint",
-    "common.Control.gridSetOrigin",
     "common.Interactive.group",
     "common.Interactive.ungroup",
 ];

@@ -107,7 +107,7 @@ fn the_lasso_mode_selects_the_footprints_inside_a_polygon_of_the_board_and_nothi
 
 #[test]
 fn the_settings_actions_open_the_preferences_the_path_table_and_the_two_library_tables() {
-    use kelvin_engine::library::LibraryKind;
+    use crate::library_tables::TableKind;
     let mut s = State::blank();
     s.run(Action::OpenPreferences);
     assert!(s.preferences.is_some());
@@ -116,9 +116,11 @@ fn the_settings_actions_open_the_preferences_the_path_table_and_the_two_library_
     assert!(s.configure_paths.is_some());
     s.configure_paths = None;
     s.run(Action::ManageSymbolLibraries);
-    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(LibraryKind::Symbol));
+    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(TableKind::Symbol));
     s.run(Action::ManageFootprintLibraries);
-    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(LibraryKind::Footprint));
+    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(TableKind::Footprint));
+    s.run(Action::ManageDesignBlockLibraries);
+    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(TableKind::DesignBlock));
 }
 
 #[test]

@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::library::migrate::{migrate_footprint_library, migrate_symbol_library};
+use kelvin_engine::design_block::library::TABLE_FILE_NAME as DESIGN_BLOCK_TABLE_FILE_NAME;
 use kelvin_engine::library::{LibraryKind, TABLE_ROW_TYPE};
 use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::project::env_vars::{stock_data_dir, versioned_env_var_name};
@@ -28,6 +29,22 @@ pub const URI: usize = 1;
 pub const FORMAT: usize = 2;
 pub const OPTIONS: usize = 3;
 pub const DESCRIPTION: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableKind {
+    Symbol,
+    Footprint,
+    DesignBlock,
+}
+
+impl From<LibraryKind> for TableKind {
+    fn from(kind: LibraryKind) -> TableKind {
+        match kind {
+            LibraryKind::Symbol => TableKind::Symbol,
+            LibraryKind::Footprint => TableKind::Footprint,
+        }
+    }
+}
 
 pub struct Entry {
     pub cells: [TextEdit; 5],
@@ -53,7 +70,7 @@ pub struct Migration {
 }
 
 pub struct LibraryTables {
-    pub kind: LibraryKind,
+    pub kind: TableKind,
     pub tab: usize,
     pub sides: Vec<Option<Side>>,
     pub nested: Vec<String>,
@@ -71,8 +88,9 @@ pub struct LibraryTables {
 impl LibraryTables {
     pub fn title(&self) -> &'static str {
         match self.kind {
-            LibraryKind::Symbol => "Manage Symbol Libraries",
-            LibraryKind::Footprint => "Manage Footprint Libraries",
+            TableKind::Symbol => "Manage Symbol Libraries",
+            TableKind::Footprint => "Manage Footprint Libraries",
+            TableKind::DesignBlock => "Manage Design Block Libraries",
         }
     }
 
@@ -88,17 +106,19 @@ impl LibraryTables {
     }
 }
 
-fn file_name(kind: LibraryKind) -> &'static str {
+fn file_name(kind: TableKind) -> &'static str {
     match kind {
-        LibraryKind::Symbol => "sym-lib-table",
-        LibraryKind::Footprint => "fp-lib-table",
+        TableKind::Symbol => "sym-lib-table",
+        TableKind::Footprint => "fp-lib-table",
+        TableKind::DesignBlock => DESIGN_BLOCK_TABLE_FILE_NAME,
     }
 }
 
-fn table_type(kind: LibraryKind) -> LibraryTableType {
+fn table_type(kind: TableKind) -> LibraryTableType {
     match kind {
-        LibraryKind::Symbol => LibraryTableType::Symbol,
-        LibraryKind::Footprint => LibraryTableType::Footprint,
+        TableKind::Symbol => LibraryTableType::Symbol,
+        TableKind::Footprint => LibraryTableType::Footprint,
+        TableKind::DesignBlock => LibraryTableType::DesignBlock,
     }
 }
 
@@ -115,19 +135,19 @@ fn row_of(entry: &Entry) -> LibraryTableRow {
     LibraryTableRow { nickname: cell(NICKNAME), library_type: cell(FORMAT), uri: cell(URI), options: cell(OPTIONS), description: cell(DESCRIPTION), disabled: !entry.enabled, hidden: !entry.visible }
 }
 
-fn stock_rows(kind: LibraryKind) -> Vec<LibraryTableRow> {
+fn stock_rows(kind: TableKind) -> Vec<LibraryTableRow> {
     let path = stock_data_dir().map(|stock| stock.join("template").join(file_name(kind)));
     path.and_then(|path| LibraryTable::read(&path, table_type(kind)).ok()).map(|table| table.rows).unwrap_or_default()
 }
 
-fn global_side(kind: LibraryKind) -> Side {
+fn global_side(kind: TableKind) -> Side {
     let path = user_settings_dir().map(|dir| dir.join(file_name(kind)));
     let user = path.as_ref().filter(|path| !session_only() && path.is_file()).and_then(|path| LibraryTable::read(path, table_type(kind)).ok());
     let rows = user.map(|table| table.rows).unwrap_or_else(|| stock_rows(kind));
     Side { path, entries: rows.iter().map(entry_of).collect(), before: rows }
 }
 
-fn project_side(s: &State, kind: LibraryKind) -> Option<Side> {
+fn project_side(s: &State, kind: TableKind) -> Option<Side> {
     let project = s.engine.as_ref()?.project.as_ref()?;
     let path = project.path.parent()?.join(file_name(kind));
     let rows = LibraryTable::read(&path, table_type(kind)).map(|table| table.rows).unwrap_or_default();
@@ -166,7 +186,11 @@ pub(crate) fn variables_of(text: &str, names: &mut BTreeSet<String>) {
 }
 
 fn substitutions(s: &State, tables: &LibraryTables) -> Vec<(String, String)> {
-    let mut names = BTreeSet::from(["KIPRJMOD".to_owned(), versioned_env_var_name(if tables.kind == LibraryKind::Symbol { "SYMBOL_DIR" } else { "FOOTPRINT_DIR" })]);
+    let mut names = BTreeSet::from(["KIPRJMOD".to_owned(), versioned_env_var_name(match tables.kind {
+        TableKind::Symbol => "SYMBOL_DIR",
+        TableKind::Footprint => "FOOTPRINT_DIR",
+        TableKind::DesignBlock => "DESIGN_BLOCK_DIR",
+    })]);
     for side in tables.sides.iter().flatten() {
         for entry in &side.entries {
             variables_of(&entry.cells[URI].text, &mut names);
@@ -203,7 +227,8 @@ fn illegal_character(nickname: &str) -> Option<char> {
 }
 
 impl State {
-    pub fn open_library_tables(&mut self, kind: LibraryKind) {
+    pub fn open_library_tables(&mut self, kind: impl Into<TableKind>) {
+        let kind = kind.into();
         let mut tables = LibraryTables {
             kind,
             tab: 0,
@@ -346,8 +371,9 @@ impl State {
         let entry = tables.side()?.entries.get(row)?;
         let old = PathBuf::from(environment(self).expand(entry.cells[URI].text.trim(), false));
         let new = match tables.kind {
-            LibraryKind::Symbol => old.with_extension("kicad_sym"),
-            LibraryKind::Footprint => old.with_file_name(format!("{}.pretty", old.file_stem()?.to_string_lossy())),
+            TableKind::Symbol => old.with_extension("kicad_sym"),
+            TableKind::Footprint => old.with_file_name(format!("{}.pretty", old.file_stem()?.to_string_lossy())),
+            TableKind::DesignBlock => return None,
         };
         Some((old, new))
     }
@@ -358,7 +384,7 @@ impl State {
         let row = tables.selected.filter(|row| tables.side().is_some_and(|side| *row < side.entries.len()));
         let entry = row.and_then(|row| tables.side().map(|side| &side.entries[row]));
         let format = entry.map(|entry| entry.cells[FORMAT].text.trim().to_owned()).unwrap_or_default();
-        let live = [TABLE_ROW_TYPE, "KiCad"].contains(&format.as_str()) || (kind == LibraryKind::Symbol && ["Database", "HTTP"].contains(&format.as_str()));
+        let live = [TABLE_ROW_TYPE, "KiCad"].contains(&format.as_str()) || kind == TableKind::DesignBlock || (kind == TableKind::Symbol && ["Database", "HTTP"].contains(&format.as_str()));
         let (Some(row), Some(entry), false) = (row, entry, live) else {
             tables.migration = None;
             tables.status = Some("Select one or more rows containing libraries to save as current KiCad format.".to_owned());
@@ -366,8 +392,8 @@ impl State {
         };
         let nickname = entry.cells[NICKNAME].text.trim().to_owned();
         let question = match kind {
-            LibraryKind::Symbol => format!("Save '{nickname}' as current KiCad format (*.kicad_sym) and replace legacy entry in table?"),
-            LibraryKind::Footprint => format!("Save '{nickname}' as current KiCad format and replace entry in table?"),
+            TableKind::Symbol => format!("Save '{nickname}' as current KiCad format (*.kicad_sym) and replace legacy entry in table?"),
+            TableKind::Footprint | TableKind::DesignBlock => format!("Save '{nickname}' as current KiCad format and replace entry in table?"),
         };
         tables.status = None;
         tables.migration = Some(Migration { row, asking: Asking::Replace, question });
@@ -415,8 +441,8 @@ impl State {
             }
             if new.exists() {
                 let question = match tables.kind {
-                    LibraryKind::Symbol => format!("File '{}' already exists. Do you want overwrite this file?", new.display()),
-                    LibraryKind::Footprint => format!("Folder '{}' already exists. Do you want overwrite any existing footprints?", new.display()),
+                    TableKind::Symbol => format!("File '{}' already exists. Do you want overwrite this file?", new.display()),
+                    TableKind::Footprint | TableKind::DesignBlock => format!("Folder '{}' already exists. Do you want overwrite any existing footprints?", new.display()),
                 };
                 tables.migration = Some(Migration { row: migration.row, asking: Asking::Overwrite, question });
                 return;
@@ -424,8 +450,8 @@ impl State {
         }
         let tables = panel(self);
         let migrated = match tables.kind {
-            LibraryKind::Symbol => migrate_symbol_library(&old, &new),
-            LibraryKind::Footprint => migrate_footprint_library(&old, &new),
+            TableKind::Symbol => migrate_symbol_library(&old, &new),
+            TableKind::Footprint | TableKind::DesignBlock => migrate_footprint_library(&old, &new),
         };
         let uri = shortened(&new.to_string_lossy().replace('\\', "/"), &tables.substitutions);
         let tab = tables.tab;
@@ -433,13 +459,13 @@ impl State {
             if let Some(entry) = tables.sides[tab].as_mut().and_then(|side| side.entries.get_mut(migration.row)) {
                 entry.cells[URI] = TextEdit::new(uri);
                 entry.cells[FORMAT] = TextEdit::new("KiCad");
-                if tables.kind == LibraryKind::Symbol {
+                if tables.kind == TableKind::Symbol {
                     entry.cells[OPTIONS] = TextEdit::new("");
                 }
             }
             tables.status = migrated.messages.first().cloned();
         } else {
-            let what = if tables.kind == LibraryKind::Symbol { "symbol" } else { "footprint" };
+            let what = if tables.kind == TableKind::Symbol { "symbol" } else { "footprint" };
             tables.status = Some(format!("Failed to save {what} library file '{}'. {}", new.display(), migrated.messages.join(" ")));
         }
     }

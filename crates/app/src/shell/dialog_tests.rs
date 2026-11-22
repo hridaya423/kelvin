@@ -1333,6 +1333,36 @@ fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table(
 }
 
 #[test]
+fn manage_design_block_libraries_edits_the_design_block_table_of_the_project() {
+    use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
+    let Some((directory, mut s)) = project_copy("design-block-tables") else { return };
+    std::fs::write(directory.join("design-block-lib-table"), "(design_block_lib_table
+	(version 7)
+	(lib (name \"Blocks\") (type \"KiCad\") (uri \"${KIPRJMOD}/Blocks.kicad_blocks\") (options \"\") (descr \"\"))
+)
+").unwrap();
+    s.run(Action::ManageDesignBlockLibraries);
+    assert_eq!(s.library_tables.as_ref().unwrap().title(), "Manage Design Block Libraries");
+    s.library_tables_tab(1);
+    let first = s.library_tables.as_ref().unwrap().side().unwrap().entries.len();
+    s.library_tables_add();
+    let added = s.library_tables.as_ref().unwrap().side().unwrap().entries.len() - 1;
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("Extra"));
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/extra.kicad_blocks"));
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::FORMAT).clone_from(&rune::TextEdit::new("KiCad"));
+    s.library_tables_select(added);
+    s.library_tables_migrate();
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Select one or more rows containing libraries to save as current KiCad format."));
+    s.library_tables_ok();
+    assert!(s.library_tables.is_none(), "{:?}", s.library_tables.as_ref().and_then(|t| t.status.clone()));
+    let written = LibraryTable::read(&directory.join("design-block-lib-table"), LibraryTableType::DesignBlock).expect("OK writes the design block table of the project");
+    assert_eq!(written.rows.len(), first + 1);
+    let blocks = written.row("Extra").expect("the new row is written");
+    assert_eq!((blocks.uri.as_str(), blocks.library_type.as_str()), ("${KIPRJMOD}/extra.kicad_blocks", "KiCad"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn configure_paths_check_the_rows_and_ok_keeps_only_what_differs_from_the_defaults() {
     let mut s = State::blank();
     s.open_configure_paths();

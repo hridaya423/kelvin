@@ -3033,6 +3033,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gerber-export", |s| s.run(Action::GerbExportToPcbnew)),
     ("gerber-export-stored", gerbview::export::stored_choice_scene),
     ("gerber-draw-params", gerbview::draw_params_scene),
+    ("gerber-print", gerbview::print_scene),
     ("gerber-export-pick", |s| {
         s.run(Action::GerbExportToPcbnew);
         gerbview::pick_first_export_layer(s);

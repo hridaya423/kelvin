@@ -371,3 +371,8 @@ pub(crate) fn run_logged(command: &mut Command, log: &Path, limit: Duration) -> 
 pub(crate) fn is_known_failure(gate: &str, file: &str) -> bool {
     KNOWN_FAILURES.lines().any(|line| line.strip_prefix(gate).and_then(|rest| rest.strip_prefix(' ')) == Some(file))
 }
+
+pub(crate) fn run_oracle_writing(command: &mut Command, limit: Duration, output: &Path) -> Result<(), String> {
+    run_oracle(command, limit, &[0])?;
+    non_empty_output(output)
+}

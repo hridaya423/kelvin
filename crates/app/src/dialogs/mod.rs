@@ -33,6 +33,7 @@ pub enum Picker {
     Footprints(&'static str),
     References,
     Generators(&'static str),
+    Lengths(&'static [i32]),
 }
 
 #[derive(Clone, Copy)]

@@ -237,10 +237,10 @@ fn a_clone_copies_a_repository_into_a_new_directory() {
     let temp = Temp::new();
     let (_, work, _) = tracked(&temp);
     let target = temp.path().join("deep").join("copy");
-    clone_repository(temp.path().join("remote.git").to_str().unwrap(), &target, LIMIT).unwrap();
+    clone_repository(temp.path().join("remote.git").to_str().unwrap(), &target, LIMIT, None).unwrap();
     assert_eq!(head(&target), head(&work));
     assert_eq!(std::fs::read_to_string(target.join("shared.txt")).unwrap().replace("\r\n", "\n"), "s\n");
-    let error = clone_repository(temp.path().join("missing.git").to_str().unwrap(), &temp.path().join("never"), LIMIT).unwrap_err();
+    let error = clone_repository(temp.path().join("missing.git").to_str().unwrap(), &temp.path().join("never"), LIMIT, None).unwrap_err();
     assert!(error.starts_with("Could not clone repository '"), "{error}");
 }
 

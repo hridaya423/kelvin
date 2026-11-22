@@ -89,6 +89,8 @@ mod pcb_unused_pad_layers;
 mod pcb_footprint_properties;
 mod pcb_collect_models;
 mod pcb_migrate_3d;
+#[cfg(test)]
+mod project_import_sheet_tests;
 mod sch_back_annotate;
 mod sch_back_annotate_nets;
 mod pcb_footprint_models;
@@ -301,7 +303,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -484,6 +486,8 @@ struct Entry {
     pickers: Vec<Picker>,
 }
 
+const EMPTY_DRAWING_SHEET_FILE: &str = "empty.kicad_wks";
+
 #[derive(Debug)]
 pub struct Engine {
     design: Design,
@@ -498,6 +502,7 @@ pub struct Engine {
     load_errors: Vec<String>,
     drc_rules_modified: bool,
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
+    empty_drawing_sheet_pending: bool,
 }
 
 impl Engine {
@@ -515,6 +520,7 @@ impl Engine {
             load_errors: Vec::new(),
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
+            empty_drawing_sheet_pending: false,
         }
     }
 
@@ -590,6 +596,7 @@ impl Engine {
             load_errors,
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
+            empty_drawing_sheet_pending: false,
         })
     }
 
@@ -779,8 +786,25 @@ impl Engine {
         Ok(written)
     }
 
+    pub fn use_empty_drawing_sheet(&mut self) {
+        self.design.drawing_sheet = crate::project::drawing_sheet::DrawingSheet::empty_sheet();
+        self.empty_drawing_sheet_pending = true;
+        self.project_modified = true;
+    }
+
     pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
         let mut written = None;
+        if self.empty_drawing_sheet_pending
+            && let Some(project) = &mut self.project
+        {
+            let sheet = self.design.dir.join(EMPTY_DRAWING_SHEET_FILE);
+            if !sheet.exists() {
+                write_replacing(&sheet, crate::project::drawing_sheet::EMPTY_DRAWING_SHEET).map_err(|error| SaveError { path: sheet.clone(), error })?;
+            }
+            project.file.set("schematic.page_layout_descr_file", json!(EMPTY_DRAWING_SHEET_FILE));
+            project.schematic_drawing_sheet_file = Some(sheet);
+            self.empty_drawing_sheet_pending = false;
+        }
         if self.project_modified
             && let Some(project) = &mut self.project
         {
@@ -1082,6 +1106,7 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
         load_errors: Vec::new(),
         drc_rules_modified: false,
         autoplace_hooks: Default::default(),
+        empty_drawing_sheet_pending: false,
     })
 }
 

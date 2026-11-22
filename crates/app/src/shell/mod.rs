@@ -10,6 +10,7 @@ mod fab_board;
 mod export_3d;
 mod bom;
 mod import;
+mod import_board;
 mod job_run;
 mod plot;
 mod plot_board;
@@ -72,13 +73,16 @@ mod probe;
 mod props;
 mod chooser;
 mod append_board;
-mod migrate_3d_models;
 mod autoplace;
 mod kicad_action;
 mod repair_board;
 mod clipboard;
 mod sheet_image;
 mod import_sheet;
+#[cfg(test)]
+mod find_board_tests;
+#[cfg(test)]
+mod import_board_tests;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
@@ -98,7 +102,6 @@ mod delete_tool_tests;
 #[cfg(test)]
 mod append_board_tests;
 #[cfg(test)]
-mod migrate_3d_models_tests;
 #[cfg(test)]
 mod autoplace_tests;
 #[cfg(test)]
@@ -389,6 +392,7 @@ pub struct State {
     pub lib_properties: Option<Box<crate::lib_properties::LibProperties>>,
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
+    pub empty_drawing_sheet_pending: bool,
     pub kept_form: Option<Box<palette::form::Form>>,
     pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
@@ -589,6 +593,7 @@ impl State {
             lib_properties: None,
             pad_table: None,
             fp_fields: None,
+            empty_drawing_sheet_pending: false,
             kept_form: None,
             lib_links: None,
             lib_fields: None,
@@ -646,7 +651,15 @@ impl State {
         self.install(open::open(path, self.look(), None).unwrap());
     }
 
-    pub(crate) fn install(&mut self, opened: Opened) {
+    pub(crate) fn install(&mut self, mut opened: Opened) {
+        if std::mem::take(&mut self.empty_drawing_sheet_pending) {
+            opened.engine.use_empty_drawing_sheet();
+            let colors = self.look();
+            if let Some(sheets) = opened.sheets.as_mut() {
+                sheets.set_drawing_sheet(kelvin_engine::project::drawing_sheet::DrawingSheet::empty_sheet());
+                opened.sheet_scene = Some(sheets.build(opened.engine.design(), colors.sheet_colors, &colors.eeschema));
+            }
+        }
         eprintln!(
             "kelvin: {} opened: engine {:.0} ms, first sheet scene {:.0} ms, board scene {:.0} ms",
             opened.doc.project, opened.parse_ms, opened.scene_ms, opened.board_ms
@@ -1184,7 +1197,7 @@ impl State {
             Action::AppendBoard => self.request_append_board(),
             Action::RepairBoard => self.repair_board(),
             Action::RepairFootprint => self.repair_footprint(),
-            Action::Migrate3DModels => self.migrate_3d_models(),
+            Action::Migrate3DModels => crate::dialogs::open(self, &crate::dialogs::pcb::MIGRATE_3D_MODELS),
             Action::AutoplaceSelected => self.autoplace(true),
             Action::AutoplaceOffboard => self.autoplace(false),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
@@ -1373,6 +1386,7 @@ impl State {
             Action::ExportNetlist => self.export_netlist(),
             Action::GenerateBomLegacy => self.open_bom_dialog(),
             Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
+            Action::OpenNonKicadBoard => self.open_non_kicad_board(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
@@ -1389,7 +1403,6 @@ impl State {
             Action::HelpOnline | Action::GettingStarted => self.open_help(a),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
-            Action::DeleteTool => tools::start_delete_tool(self),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
             Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
             Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
@@ -2325,6 +2338,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("update-footprints", |s| dialog_scene(s, Action::UpdateFootprints, &[], &[])),
+    ("migrate-3d-models", |s| dialog_scene(s, Action::Migrate3DModels, &[], &[])),
     ("update-footprints-report", |s| {
         dialog_scene(s, Action::UpdateFootprints, &[], &[]);
         palette::form::apply(s);
@@ -2458,6 +2472,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::FootprintChecker);
     }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
+    ("outset-presets", |s| {
+        dialog_scene(s, Action::OutsetItems, &[], &["round_to_grid"]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.picker = form.fields.iter().position(|f| f.def.name == "outset");
+        }
+    }),
     ("outset-layer", |s| {
         dialog_scene(s, Action::OutsetItems, &[], &[]);
         if let Some(form) = s.palette.form.as_mut() {
@@ -3320,15 +3340,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-schematic-current", plot::scenes::current),
     ("plot-board", plot_board::scenes::open),
     ("plot-board-pdf", plot_board::scenes::pdf),
+    ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),
     ("plot-board-drc", plot_board::scenes::drc),
     ("plot-board-mask", plot_board::scenes::mask),
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
-    ("import-non-kicad-unsupported", import::scenes::unsupported),
     ("import-non-kicad-report", import::scenes::report),
     ("import-non-kicad-done", import::scenes::done),
+    ("import-non-kicad-board", import_board::scenes::open),
+    ("import-non-kicad-board-ready", import_board::scenes::eagle),
     ("drill-files", fab_board::scenes::drill),
     ("drill-files-gerber", fab_board::scenes::drill_gerber),
     ("placement-files", fab_board::scenes::position),

@@ -4,7 +4,7 @@ use rune::{Key, KeyEvent, Mods, Tx};
 
 use super::keymap::{Area, Keymap, Preset};
 
-const SYMBOL_EDITOR_HOTKEYS: &[&str] = &[
+pub(in crate::shell) const SYMBOL_EDITOR_HOTKEYS: &[&str] = &[
     "common.Control.cursorClick",
     "common.Control.cursorDblClick",
     "common.Control.cursorDown",

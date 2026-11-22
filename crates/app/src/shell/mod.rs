@@ -51,6 +51,8 @@ mod editing_options_tests;
 #[cfg(test)]
 mod symbol_keys_tests;
 #[cfg(test)]
+mod symbol_menu_tests;
+#[cfg(test)]
 mod stackup_tests;
 #[cfg(test)]
 mod tool_events_tests;
@@ -2640,6 +2642,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("hotkeys-capture", palette::hotkeys::scene_capture),
     ("hotkeys-changed", palette::hotkeys::scene_changed),
     ("context-menu", palette::scenes::context_menu),
+    ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("draw-menu", palette::scenes::draw_menu),
     ("draw-zone-cutout", |s| tools::draw_scene(s, "zone-cutout", "started")),
     ("draw-zone-cutout-commit", |s| tools::draw_scene(s, "zone-cutout", "commit")),

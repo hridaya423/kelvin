@@ -473,11 +473,16 @@ impl Pcb {
         self.nets.get(&code)?.iter().filter_map(|&item| box_of(scene, self.builder.handles(item))).reduce(join)
     }
 
-    pub fn emphasize(&mut self, scene: &mut Scene, selected: &HashSet<Kiid>, net: Option<i32>) {
+    #[cfg(test)]
+    pub fn highlighted_count(&self) -> usize {
+        self.highlighted.len()
+    }
+
+    pub fn emphasize(&mut self, scene: &mut Scene, selected: &HashSet<Kiid>, nets: &[i32]) {
         let mut lit: Vec<(ItemId, Emphasis)> = self.picked(selected).map(|item| (item, Emphasis::Highlight)).collect();
-        if let Some(code) = net {
+        for code in nets {
             let picked: HashSet<ItemId> = lit.iter().map(|&(item, _)| item).collect();
-            let on_net = self.nets.get(&code).into_iter().flatten().copied().filter(|item| !picked.contains(item));
+            let on_net = self.nets.get(code).into_iter().flatten().copied().filter(|item| !picked.contains(item));
             lit.extend(on_net.map(|item| (item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight })));
         }
         let any = !lit.is_empty();

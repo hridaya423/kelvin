@@ -985,13 +985,14 @@ pub fn close(s: &mut State) {
     }
 }
 
-pub(super) fn changed(s: &mut State, name: &'static str) {
+pub(crate) fn changed(s: &mut State, name: &'static str) {
     if let Some(form) = s.palette.form.as_mut()
         && let Some(dialog) = form.dialog
     {
         (dialog.changed)(form, name);
     }
     check(s);
+    crate::dialogs::sch::assign_netclass::sync_highlight(s);
 }
 
 
@@ -1297,7 +1298,7 @@ fn footer(form: &Form, c: &Colors) -> El {
             },
             c.ink_muted,
         ),
-        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
+        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.command == "netclass.assign") && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.apply.is_empty()) => (String::new(), c.ink),
         Outcome::Preview(_) if form.dialog.is_some_and(|d| kelvin_engine::core::find_query(d.command).is_some()) => {

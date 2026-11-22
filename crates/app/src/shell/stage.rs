@@ -61,13 +61,14 @@ impl State {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
         }
         if let Some(pcb) = self.pcb.as_mut() {
-            pcb.emphasize(&mut self.canvases[BOARD].scene, &self.selected, self.net);
+            let nets: Vec<i32> = self.net.into_iter().chain(self.also_nets.iter().copied()).collect();
+            pcb.emphasize(&mut self.canvases[BOARD].scene, &self.selected, &nets);
         }
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
         let fe = &mut self.footprint_editor;
         if let Some(pcb) = fe.pcb.as_mut() {
-            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &self.selected, None);
+            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &self.selected, &[]);
         }
     }
 
@@ -82,6 +83,7 @@ impl State {
     fn apply_net(&mut self, net: Option<i32>) {
         let changed = net != self.net;
         self.net = net;
+        self.also_nets.clear();
         if changed {
             self.cross_probe_net();
         }
@@ -112,9 +114,9 @@ impl State {
         };
         match nets.first() {
             Some(&net) => {
-                if self.net != Some(net) {
-                    self.set_net(Some(net));
-                }
+                self.set_net(Some(net));
+                self.also_nets = nets.iter().copied().skip(1).collect();
+                self.emphasize();
             }
             None => {
                 if let Some(point) = self.ui.pointer {

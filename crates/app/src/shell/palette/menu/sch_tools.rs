@@ -237,6 +237,13 @@ fn sheet_idle(s: &State) -> bool {
     sheet_selection(s) && idle(s)
 }
 
+fn sheet_has_undefined_pins(s: &State) -> bool {
+    let (Some(design), Some(sheets)) = (s.engine.as_ref().map(|engine| engine.design()), s.sheets.as_ref()) else { return false };
+    let selection = s.shown_selection();
+    let (Some(schematic), [id]) = (design.schematic.as_ref(), selection.as_slice()) else { return false };
+    crate::shell::sheets::sheet_has_undefined_pins(schematic, sheets, *id)
+}
+
 fn cross_probing_idle(s: &State) -> bool {
     not_empty(s) && has(s, &[Ty(St::Symbol), Ty(St::Sheet)]) && editing_schematic(s) && idle(s)
 }
@@ -510,7 +517,7 @@ pub(super) fn edit_entries() -> Vec<Entry> {
     push(&mut e, Action("eeschema.InteractiveEdit.changeSymbols"), multiple_symbols, 200);
     push(&mut e, Action("eeschema.InteractiveEdit.updateSymbols"), multiple_symbols, 200);
     push(&mut e, Submenu("Change To", change_to_entries), to_change, 200);
-    push(&mut e, Action("eeschema.InteractiveEdit.cleanupSheetPins"), never, 250);
+    push(&mut e, Action("eeschema.InteractiveEdit.cleanupSheetPins"), sheet_has_undefined_pins, 250);
     push(&mut e, Separator, always, 300);
     push(&mut e, Action("common.Interactive.cut"), idle_selection, 300);
     push(&mut e, Action("common.Interactive.copy"), idle_selection, 300);

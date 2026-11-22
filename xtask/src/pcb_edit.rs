@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime};
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::connectivity::{differences, differences_either_way, edges_of, expected_edges, ignored};
 use crate::core::{Rng, hash, random_calls};
-use crate::oracle_run::json_output;
+use crate::oracle_run::{KICAD_BOARD_LOAD_CRASH_EXIT_CODE, json_output};
 use crate::pcb::{KICAD, Oracle, Outcome, check_with, mask_new_uuids, run_silently, uuids};
 
 const BOARDS: [&str; 30] = [
@@ -57,7 +57,43 @@ struct Tally {
     unconnected_equal: usize,
     unconnected_different: Vec<String>,
     kicad_failed: Vec<String>,
+    known: BTreeMap<(&'static str, &'static str), usize>,
     errors: Vec<String>,
+}
+
+struct Known {
+    board: &'static str,
+    edit: Option<&'static str>,
+    reason: &'static str,
+}
+
+const ANCHORS_AFTER_A_MOVED_ZONE: &str = "KiCad's editor keeps outline anchors for a zone that an edit re-added (CN_LIST::Add), its loader gives a zone layer none (CN_CONNECTIVITY_ALGO::Build), so a kept ratsnest edge that ends on the moved zone cannot equal a reload; a fresh build of the saved board agrees with kicad-cli (docs/progress/pcb-edit.md, test a_zone_moved_by_an_edit_keeps_anchors_that_a_load_does_not_give)";
+
+const KNOWN_UNCONNECTED: [Known; 5] = [
+    Known { board: "issue25521_zone_names", edit: None, reason: ANCHORS_AFTER_A_MOVED_ZONE },
+    Known { board: "pic_programmer", edit: Some("item.move"), reason: ANCHORS_AFTER_A_MOVED_ZONE },
+    Known { board: "teardrop_arc_anchor", edit: None, reason: "KiCad's own order dependence of the teardrop anchors, not a Kelvin defect (docs/progress/pcb-edit.md, checked 2026-11-19)" },
+    Known { board: "diff_pair_uncoupled_tuning_drc", edit: Some("board_item.flip"), reason: LONE_MEMBER_FLIP },
+    Known { board: "drc_skew", edit: Some("board_item.flip"), reason: LONE_MEMBER_FLIP },
+];
+
+const LONE_MEMBER_FLIP: &str = "a flip of a lone member of a tuning pattern: KiCad's loader gives the generator the layer of its first member, taken from an unordered_set, so the re-save is not deterministic; its GUI cannot make the state (FilterCollectorForHierarchy promotes the member to its pattern)";
+
+const KNOWN_DRC_CRASHES: [Known; 1] = [Known {
+    board: "issue24853",
+    edit: None,
+    reason: "kicad-cli pcb drc ends with exit code 0xC0000005 on this board after some edits; not tied to one command, repeats at each run (sequence 272 of seed 1: 3 of 3 runs), and the unedited board does not crash",
+}];
+
+fn known_case(list: &'static [Known], board: &str, sequence: &[Vec<Call>]) -> Option<(&'static str, &'static str)> {
+    list.iter()
+        .find(|case| board.contains(case.board) && case.edit.is_none_or(|edit| sequence.iter().flatten().any(|call| call.command == edit)))
+        .map(|case| (case.board, case.reason))
+}
+
+fn known_crash(list: &'static [Known], board: &str, sequence: &[Vec<Call>], failure: &str) -> Option<(&'static str, &'static str)> {
+    let crashed = failure.starts_with("kicad-cli pcb drc") && failure.contains(&format!("exit code {KICAD_BOARD_LOAD_CRASH_EXIT_CODE}"));
+    known_case(list, board, sequence).filter(|_| crashed)
 }
 
 impl Tally {
@@ -269,11 +305,13 @@ fn run_oracle(args: &[&str], oracle: Oracle) -> ExitCode {
     let mut numbers = Vec::new();
     let mut drc_every = 1;
     let mut board_part = None;
+    let mut only_sequence = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match *arg {
             "--drc-every" => drc_every = rest.next().and_then(|value| value.parse().ok()).expect("--drc-every takes a number"),
             "--board" => board_part = Some(*rest.next().expect("--board takes a part of a board path")),
+            "--sequence" => only_sequence = rest.next().and_then(|value| value.parse::<usize>().ok()),
             other => numbers.push(other.parse::<u64>().expect("seed and count are numbers")),
         }
     }
@@ -330,6 +368,11 @@ fn run_oracle(args: &[&str], oracle: Oracle) -> ExitCode {
                 break;
             }
             let number = tally.sequences;
+            if only_sequence.is_some_and(|only| only != number) {
+                tally.sequences += 1;
+                skipped += 1;
+                continue;
+            }
             let mut rng = Rng::new(seed ^ hash(relative) ^ ((number as u64) << 24));
             let sequence = random_sequence(&mut engine, &mut rng);
             tally.sequences += 1;
@@ -337,12 +380,18 @@ fn run_oracle(args: &[&str], oracle: Oracle) -> ExitCode {
             let (unconnected, upgraded) = check_saved(&engine, &board, number % drc_every == 0, oracle);
             match unconnected {
                 Some(Ok((lines, _))) if lines.is_empty() => tally.unconnected_equal += 1,
+                Some(Ok((_, _))) if known_case(&KNOWN_UNCONNECTED, relative, &sequence).is_some() => {
+                    *tally.known.entry(known_case(&KNOWN_UNCONNECTED, relative, &sequence).expect("a known case")).or_default() += 1;
+                }
                 Some(Ok((lines, fresh))) => tally.unconnected_different.push(format!(
                     "{name}: {} differences ({fresh} for a fresh build of the saved board), the first {}; {sequence:?}",
                     lines.len(),
                     lines.iter().take(4).cloned().collect::<Vec<_>>().join(" | ")
                 )),
-                Some(Err(e)) => tally.kicad_failed.push(format!("{name}: {e}; {sequence:?}")),
+                Some(Err(e)) => match known_crash(&KNOWN_DRC_CRASHES, relative, &sequence, &e) {
+                    Some(known) => *tally.known.entry(known).or_default() += 1,
+                    None => tally.kicad_failed.push(format!("{name}: {e}; {sequence:?}")),
+                },
                 None => {}
             }
             match upgraded {
@@ -365,7 +414,7 @@ fn run_oracle(args: &[&str], oracle: Oracle) -> ExitCode {
         println!("{relative}: {} sequences so far, {:.0} s", tally.sequences - skipped, started.elapsed().as_secs_f64());
     }
     println!(
-        "pcb-edit-oracle: sequences {}, files equal {}, equal after KiCad's reload order {}, equal after a reload {}, tuning patterns on mixed layers {}, different {}; unconnected equal {}, different {}; kicad-cli failures {}; errors {}",
+        "pcb-edit-oracle: sequences {}, files equal {}, equal after KiCad's reload order {}, equal after a reload {}, tuning patterns on mixed layers {}, different {}; unconnected equal {}, different {}; kicad-cli failures {}; known {}; errors {}",
         tally.sequences - skipped,
         tally.equal,
         tally.reload_order,
@@ -375,8 +424,12 @@ fn run_oracle(args: &[&str], oracle: Oracle) -> ExitCode {
         tally.unconnected_equal,
         tally.unconnected_different.len(),
         tally.kicad_failed.len(),
+        tally.known.values().sum::<usize>(),
         tally.errors.len()
     );
+    for ((board, reason), count) in &tally.known {
+        println!("KNOWN {count} on {board}: {reason}");
+    }
     for line in &tally.reloaded {
         println!("RELOADED {line}");
     }
@@ -631,5 +684,25 @@ mod tests {
         tally.kicad_failed.push("a dead oracle".to_string());
         assert!(!tally.clean(), "a sequence that KiCad did not judge fails the gate");
         let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_known_case_needs_its_board_and_its_edit_and_a_crash_needs_the_exit_code_of_the_crash() {
+        let call = |command: &str| vec![Call { command: command.to_string(), args: json!({}) }];
+        let moved = [call("item.move")];
+        let zones = "qa/data/pcbnew/issue25521_zone_names.kicad_pcb";
+        assert!(known_case(&KNOWN_UNCONNECTED, zones, &moved).is_some());
+        assert!(known_case(&KNOWN_UNCONNECTED, zones, &[call("board_item.rotate")]).is_some(), "a known board without an edit condition");
+        let pic = "demos/pic_programmer/pic_programmer.kicad_pcb";
+        assert!(known_case(&KNOWN_UNCONNECTED, pic, &moved).is_some());
+        assert!(known_case(&KNOWN_UNCONNECTED, pic, &[call("board_item.rotate")]).is_none(), "another edit on a known board is not known");
+        assert!(known_case(&KNOWN_UNCONNECTED, "qa/data/pcbnew/other.kicad_pcb", &moved).is_none(), "another board is not known");
+        let board = "qa/data/pcbnew/issue24853/issue24853.kicad_pcb";
+        let crash = format!("kicad-cli pcb drc ended with exit code {KICAD_BOARD_LOAD_CRASH_EXIT_CODE}, the gate expects [0]");
+        assert!(known_crash(&KNOWN_DRC_CRASHES, board, &moved, &crash).is_some());
+        assert!(known_crash(&KNOWN_DRC_CRASHES, board, &moved, "kicad-cli pcb drc ended with exit code 1, the gate expects [0]").is_none());
+        assert!(known_crash(&KNOWN_DRC_CRASHES, board, &moved, "kicad-cli pcb drc stopped at the time limit of 900 s").is_none());
+        assert!(known_crash(&KNOWN_DRC_CRASHES, board, &moved, &crash.replace("pcb drc", "pcb upgrade")).is_none());
+        assert!(known_crash(&KNOWN_DRC_CRASHES, "qa/data/pcbnew/other.kicad_pcb", &moved, &crash).is_none());
     }
 }

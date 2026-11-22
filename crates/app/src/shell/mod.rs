@@ -74,6 +74,9 @@ mod pcb;
 mod ratsnest;
 mod probe;
 mod sync_selection;
+mod kiway;
+#[cfg(test)]
+mod kiway_tests;
 #[cfg(test)]
 mod sync_selection_tests;
 mod props;

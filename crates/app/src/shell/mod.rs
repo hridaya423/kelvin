@@ -188,6 +188,8 @@ mod plugin_runner;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
+mod cross_probing_tests;
+#[cfg(test)]
 mod footprint_to_board_tests;
 #[cfg(test)]
 mod plot_tests;
@@ -1051,11 +1053,15 @@ impl State {
         self.ui.view = view;
         self.ui.marquee = None;
         self.doc.selection = None;
-        let probe = std::mem::take(&mut self.probe_other);
+        let marked = std::mem::take(&mut self.probe_other);
+        let probe = marked && (!matches!(view, View::Schematic | View::Board) || self.cross_probing().cross_probing_on_selection);
         if probe && view == View::Schematic {
             self.go_to_selected_sheet();
         }
-        let ids = std::mem::take(&mut self.selected);
+        let mut ids = std::mem::take(&mut self.selected);
+        if marked && !probe {
+            ids.clear();
+        }
         self.set_selection(ids);
         if probe {
             self.cross_probe(false);

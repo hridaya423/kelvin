@@ -392,6 +392,9 @@ impl State {
     }
 
     pub(super) fn cross_probe_net(&mut self) {
+        if !self.ui.eeschema.base.params.cross_probing_auto_highlight {
+            return;
+        }
         let name = self.net.and_then(|code| self.doc.nets.iter().find(|n| n.code == code)).map(|n| n.name.clone()).unwrap_or_default();
         self.highlight_schematic_net(&name);
     }

@@ -691,6 +691,13 @@ fn the_fields_grid_of_a_sheet_and_of_a_global_label_edits_each_field_and_adds_a_
     (dialog.buttons.iter().find(|button| button.label == "Delete Field").unwrap().press)(&mut s);
     assert_eq!(item_fields(&s, sheet).len(), 2, "Delete Field takes it away");
     s.palette.form = None;
+    assert!(s.doc.selection.as_ref().unwrap().actions.contains(&super::super::model::ItemAction::PageNumber));
+    s.item_action(super::super::model::ItemAction::PageNumber);
+    s.palette.form.as_mut().expect("the page number form opens").fill("page", "7");
+    super::super::palette::form::apply(&mut s);
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    let pages: Vec<String> = schematic.hierarchy.iter().map(|path| path.page_number.clone()).collect();
+    assert!(pages.contains(&"7".to_owned()), "{pages:?}");
     let label = global_label(&s);
     select(&mut s, &[label]);
     edit_field(&mut s, "Intersheetrefs", "${INTERSHEET_REFS} x");

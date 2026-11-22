@@ -22,6 +22,8 @@ const CHAR_W: f32 = 7.4;
 const ROW_H: f32 = space::ROW_H;
 const RULE_H: f32 = 9.0;
 
+mod edit;
+
 type Condition = fn(&State) -> bool;
 
 #[derive(Clone, Copy)]
@@ -33,6 +35,7 @@ enum Kind {
     CornerModes,
     SizeCard,
     Submenu(&'static str, &'static [&'static str]),
+    Menu(&'static str, fn() -> Vec<Entry>),
 }
 
 #[derive(Clone, Copy)]
@@ -188,27 +191,9 @@ fn board_menu() -> Vec<Entry> {
     add(&mut e, Separator, always, 1);
     add(&mut e, Separator, always, 1000);
     add(&mut e, Grid, always, 1000);
-    for (name, condition) in [
-        ("pcbnew.InteractiveMove.move", not_empty as Condition),
-        ("pcbnew.InteractiveEdit.moveIndividually", more_than_one),
-        ("pcbnew.InteractiveEdit.rotateCcw", not_empty),
-        ("pcbnew.InteractiveEdit.rotateCw", not_empty),
-        ("pcbnew.InteractiveEdit.flip", not_empty),
-        ("pcbnew.InteractiveEdit.mirrorHoriontally", not_empty),
-        ("pcbnew.InteractiveEdit.mirrorVertically", not_empty),
-        ("pcbnew.InteractiveEdit.swap", more_than_one),
-        ("pcbnew.InteractiveEdit.properties", board_properties),
-    ] {
-        add(&mut e, Action(name), condition, -1);
+    for entry in edit::tool_entries() {
+        add_entry(&mut e, entry);
     }
-    add(&mut e, Separator, always, -1);
-    add(&mut e, Separator, always, 100);
-    add(&mut e, Separator, always, 150);
-    add(&mut e, Action("common.Interactive.paste"), always, 150);
-    add(&mut e, Action("common.Interactive.duplicate"), not_empty, 150);
-    add(&mut e, Action("common.Interactive.delete"), not_empty, 150);
-    add(&mut e, Separator, always, 150);
-    add(&mut e, Action("common.Interactive.selectAll"), board_has_items, 150);
     e
 }
 
@@ -377,6 +362,18 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                 rows.push(Row::Submenu { title, rows: rows_of });
                 count += 1;
             }
+            Kind::Menu(title, entries) => {
+                let mut resolved = Vec::new();
+                for entry in entries() {
+                    add_entry(&mut resolved, entry);
+                }
+                let rows_of = evaluate(s, &resolved);
+                if rows_of.is_empty() {
+                    continue;
+                }
+                rows.push(Row::Submenu { title, rows: rows_of });
+                count += 1;
+            }
             Kind::Grid => {
                 rows.push(Row::Submenu { title: "Grid", rows: grid_rows(s) });
                 count += 1;
@@ -396,13 +393,22 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
 }
 
 #[cfg(test)]
-pub(crate) fn context_menu_actions(schematic: bool) -> Vec<&'static str> {
+fn action_names(entries: &[Entry]) -> Vec<&'static str> {
+    entries
+        .iter()
+        .flat_map(|entry| match entry.kind {
+            Kind::Action(name) => vec![name],
+            Kind::Submenu(_, names) => names.iter().copied().filter(|name| !name.is_empty()).collect(),
+            Kind::Menu(_, entries) => action_names(&entries()),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn context_menu_actions(s: &State, schematic: bool) -> Vec<&'static str> {
     let sets = if schematic { vec![schematic_menu()] } else { vec![board_menu(), router_menu(), draw_menu()] };
-    sets.iter().flatten().flat_map(|entry| match entry.kind {
-        Kind::Action(name) => vec![name],
-        Kind::Submenu(_, names) => names.iter().copied().filter(|name| !name.is_empty()).collect(),
-        _ => Vec::new(),
-    }).collect()
+    sets.iter().flat_map(|entries| action_names(entries)).filter(|name| target_of(s, name).is_some()).collect()
 }
 
 pub fn rows(s: &State) -> Vec<Row> {
@@ -602,6 +608,40 @@ mod tests {
         let labels: Vec<String> = select.iter().map(|row| match row { Row::Item { label, .. } => label.clone(), _ => String::new() }).collect();
         let expected: Vec<String> = SELECT_MENU.iter().map(|name| if name.is_empty() { String::new() } else { find_action(name).unwrap().get_menu_label().to_owned() }).collect();
         assert_eq!(labels, expected, "every entry of the menu runs a command");
+    }
+
+    fn tokens(entries: &[Entry]) -> Vec<String> {
+        entries
+            .iter()
+            .map(|entry| match entry.kind {
+                Kind::Action(name) => format!("{name}@{}", entry.order),
+                Kind::Separator => format!("-@{}", entry.order),
+                Kind::Menu(title, _) => format!("menu:{title}@{}", entry.order),
+                _ => panic!("an entry of the edit menu is an action, a separator or a submenu"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_entries_of_the_edit_menu_of_the_board_are_the_entries_of_edit_tool_cpp_in_its_order() {
+        use crate::shell::kicad_menu_source::{available, conditional_menu};
+        if !available() {
+            return;
+        }
+        let file = "pcbnew/tools/edit_tool.cpp";
+        let menus = [("gateSwapSubMenu", "Swap Gate Nets..."), ("fpAttributesMenu", "Attributes"), ("shapeModificationSubMenu", "Shape Modification"), ("positioningToolsSubMenu", "Position")];
+        let menu = conditional_menu(file, "CONDITIONAL_MENU& menu = m_selectionTool->GetToolMenu().GetMenu();", "// clang-format on", "menu.", &menus);
+        assert_eq!(tokens(&edit::tool_entries()), menu);
+        let position = conditional_menu(file, "makePositioningToolsMenu( TOOL_INTERACTIVE* aTool )", "return menu;", "menu->", &menus);
+        let shape = conditional_menu(file, "makeShapeModificationMenu( TOOL_INTERACTIVE* aTool )", "return menu;", "menu->", &menus);
+        let attributes = conditional_menu(file, "fpAttributesMenu->SetUntranslatedTitle", "auto positioningToolsCondition", "fpAttributesMenu->", &menus);
+        let nested = |title: &str| edit::tool_entries().into_iter().find_map(|entry| match entry.kind {
+            Kind::Menu(name, entries) if name == title => Some(tokens(&entries())),
+            _ => None,
+        });
+        assert_eq!(nested("Position").unwrap(), position);
+        assert_eq!(nested("Shape Modification").unwrap(), shape);
+        assert_eq!(nested("Attributes").unwrap(), attributes);
     }
 
     #[test]

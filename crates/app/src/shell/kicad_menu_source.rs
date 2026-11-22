@@ -51,3 +51,58 @@ pub(super) fn class_menu(file: &str, class: &str) -> Vec<String> {
         })
         .collect()
 }
+
+fn split_arguments(body: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let (mut depth, mut current) = (0i32, String::new());
+    for c in body.chars() {
+        match c {
+            '(' | '{' | '[' => depth += 1,
+            ')' | '}' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(std::mem::take(&mut current).trim().to_owned());
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    parts.push(current.trim().to_owned());
+    parts
+}
+
+pub(super) fn conditional_menu(file: &str, from: &str, until: &str, receiver: &str, menus: &[(&str, &str)]) -> Vec<String> {
+    let text = read(file);
+    let start = text.find(from).unwrap_or_else(|| panic!("{from} in {file}"));
+    let body = &text[start..];
+    let body = &body[..body.find(until).unwrap_or_else(|| panic!("{until} in {file}"))];
+    let ids = action_ids();
+    let mut tokens = Vec::new();
+    for statement in body.split(';') {
+        let statement = statement.lines().filter(|line| !line.trim().starts_with("//")).collect::<Vec<_>>().join(" ");
+        let statement = statement.trim();
+        let Some(at) = statement.find(receiver).filter(|&at| at == 0 || !statement.as_bytes()[at - 1].is_ascii_alphanumeric()) else { continue };
+        let call = &statement[at + receiver.len()..];
+        let Some(open) = call.find('(') else { continue };
+        let (verb, rest) = (&call[..open], call[open + 1..].trim_end().strip_suffix(')').unwrap_or_else(|| panic!("{statement}")));
+        let arguments = split_arguments(rest);
+        let order = |at: usize| arguments.get(at).filter(|text| !text.is_empty()).cloned().unwrap_or_else(|| "-1".to_owned());
+        match verb {
+            "AddItem" | "AddCheckItem" => {
+                let id = ids.get(arguments[0].as_str()).unwrap_or_else(|| panic!("no action named {}", arguments[0]));
+                tokens.push(format!("{id}@{}", order(2)));
+            }
+            "AddMenu" => {
+                let variable = arguments[0].trim_end_matches(".get()");
+                let title = menus.iter().find(|(name, _)| *name == variable).unwrap_or_else(|| panic!("no menu named {variable}")).1;
+                tokens.push(format!("menu:{title}@{}", order(2)));
+            }
+            "AddSeparator" => {
+                let order = if arguments[0].chars().all(|c| c.is_ascii_digit()) && !arguments[0].is_empty() { arguments[0].clone() } else { order(1) };
+                tokens.push(format!("-@{order}"));
+            }
+            _ => {}
+        }
+    }
+    tokens
+}

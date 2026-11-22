@@ -677,6 +677,18 @@ pub mod scenes {
         }
     }
 
+    pub fn context_footprint(s: &mut State) {
+        s.set_view(super::super::View::Board);
+        let footprint = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.footprints.iter().find(|f| !f.pads.is_empty()).map(|f| f.uuid)));
+        if let Some(footprint) = footprint {
+            s.set_selection([footprint].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 120.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Position", .. }));
+        }
+    }
+
     pub fn route_menu(s: &mut State) {
         super::super::tools::route_scene(s, "head");
         super::menu::open(s, [720.0, 300.0]);

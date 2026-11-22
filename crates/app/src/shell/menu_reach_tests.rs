@@ -84,8 +84,8 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
             }
         }
         let context: BTreeSet<String> = match view {
-            View::Board => super::palette::menu::context_menu_actions(false).into_iter().map(str::to_owned).collect(),
-            View::Schematic => super::palette::menu::context_menu_actions(true).into_iter().map(str::to_owned).collect(),
+            View::Board => super::palette::menu::context_menu_actions(&s, false).into_iter().map(str::to_owned).collect(),
+            View::Schematic => super::palette::menu::context_menu_actions(&s, true).into_iter().map(str::to_owned).collect(),
             _ => BTreeSet::new(),
         };
         let hotkey: BTreeSet<String> = s.keymap.binds.iter().filter(|bind| bind.scope.applies(area) && !s.keymap.caps(bind.action).is_empty()).map(|bind| bind.id.to_owned()).collect();

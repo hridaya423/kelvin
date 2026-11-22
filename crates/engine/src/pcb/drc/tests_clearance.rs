@@ -508,7 +508,7 @@ fn the_track_width_via_diameter_courtyard_hole_to_hole_annular_width_and_edge_cl
 }
 
 #[test]
-fn the_connectivity_library_parity_disallow_silk_zone_connections_solder_mask_matched_length_misc_and_physical_clearance_providers_end_the_run_at_a_cancel() {
+fn the_connectivity_library_parity_disallow_silk_zone_connections_connection_width_solder_mask_matched_length_misc_and_physical_clearance_providers_end_the_run_at_a_cancel() {
     use super::provider::{DrcRun, RunOptions};
     use crate::progress_reporter::ProgressReporter;
     let mut drc = qa_board("multinetclasses_drc");
@@ -526,20 +526,20 @@ fn the_connectivity_library_parity_disallow_silk_zone_connections_solder_mask_ma
         let mask = super::solder_mask::run(&mut run);
         let matched = super::matched_length::run(&mut run);
         let misc = super::misc::run(&mut run);
-        let (thermal, physical) = {
+        let (thermal, physical, width) = {
             let mut keepout = qa_board("keepout_no_clearance/keepout_no_clearance");
             fill_zones(&mut keepout);
             let keepout_board = keepout.expr_board();
             let keepout_engine = keepout.engine(&keepout_board);
             let caches = DrcCaches::generate(&keepout_engine, &keepout_board);
             let mut keepout_run = DrcRun { engine: &keepout_engine, board: &keepout_board, caches, state: &keepout.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
-            (super::zone_connections::run(&mut keepout_run), super::physical_clearance::run(&mut keepout_run))
+            (super::zone_connections::run(&mut keepout_run), super::physical_clearance::run(&mut keepout_run), super::connection_width::run(&mut keepout_run))
         };
-        ([connectivity, parity, disallow, silk, thermal, mask, matched, misc, physical], run.violations.len())
+        ([connectivity, parity, disallow, silk, thermal, width, mask, matched, misc, physical], run.violations.len())
     };
     let cancelled = ProgressReporter::new(1);
     cancelled.cancel();
-    assert_eq!(outcome(&cancelled).0, [false; 9]);
+    assert_eq!(outcome(&cancelled).0, [false; 10]);
     let free = outcome(&ProgressReporter::new(1));
-    assert_eq!(free.0, [true; 9], "a reporter that is not cancelled lets every provider finish");
+    assert_eq!(free.0, [true; 10], "a reporter that is not cancelled lets every provider finish");
 }

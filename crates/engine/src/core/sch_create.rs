@@ -164,10 +164,9 @@ pub(super) const NO_CONNECT_ADD: CommandDef = CommandDef {
 pub(super) const SHEET_ADD: CommandDef = CommandDef {
     name: "sheet.add",
     title: "Add sheet",
-    description: "Adds a hierarchical sheet. A file that does not exist becomes a new, empty schematic file; a file that the \
-                  schematic holds is shared; a schematic file that exists and that the schematic does not hold is loaded \
-                  as the contents of the sheet (a file with sheets is refused). The sheet takes the next free page number \
-                  unless `page` is set.",
+    description: "Adds a hierarchical sheet. A new file name makes an empty schematic; a file that the schematic holds is shared; \
+                  any other schematic file is loaded into the sheet (a file with sheets is refused). The page is the next free \
+                  number unless `page` is set.",
     args: &[
         DOCUMENT.required(),
         ArgDef::new("name", ArgKind::Text, "The sheet name.").required(),

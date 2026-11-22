@@ -148,6 +148,25 @@ fn board_variants_follow_kicad() {
 }
 
 #[test]
+fn the_board_footprint_dialog_command_writes_dnp_and_the_exclusions_to_the_current_variant_and_keeps_the_base_flags() {
+    let (mut engine, _dir) = open("fp-dialog");
+    let fp = engine.design().pcb().footprints[0].uuid.to_string();
+    let flags = |engine: &Engine, variant: &str| {
+        let footprint = &engine.design().pcb().footprints[0];
+        (footprint.dnp_for_variant(variant), footprint.excluded_from_bom_for_variant(variant), footprint.excluded_from_pos_files_for_variant(variant))
+    };
+    let base = flags(&engine, "");
+    apply(&mut engine, "variant.add", json!({ "editor": "board", "name": "Fresh" }));
+    assert_eq!(engine.design().pcb().current_variant, "Fresh");
+    apply(&mut engine, "board.set_footprint_properties", json!({ "selection": [fp], "dnp": !base.0, "exclude_from_bom": !base.1, "exclude_from_position_files": !base.2 }));
+    assert_eq!(flags(&engine, "Fresh"), (!base.0, !base.1, !base.2), "the current variant holds the values of the dialog");
+    assert_eq!(flags(&engine, ""), base, "the base flags stay as they were");
+    apply(&mut engine, "variant.set_current", json!({ "editor": "board", "name": "" }));
+    apply(&mut engine, "board.set_footprint_properties", json!({ "selection": [fp], "dnp": !base.0 }));
+    assert_eq!((flags(&engine, "").0, flags(&engine, "Fresh").0), (!base.0, !base.0), "without a current variant the base flags change and the variant keeps its own");
+}
+
+#[test]
 fn attribute_toggles_change_the_current_variant() {
     let (mut engine, _dir) = open("toggle");
     let r1 = symbol_id(&engine, "R1");

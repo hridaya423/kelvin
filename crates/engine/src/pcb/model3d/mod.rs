@@ -14,6 +14,7 @@ pub mod s3d_model;
 pub mod sg;
 mod sg_cache;
 pub mod step;
+pub mod migrate;
 mod substitution;
 #[cfg(test)]
 mod tests;

@@ -92,6 +92,26 @@ impl FilenameResolver {
         })
     }
 
+    pub fn search_directories(&self) -> Vec<String> {
+        self.paths.iter().filter(|path| !path.path_exp.is_empty()).map(|path| path.path_exp.clone()).collect()
+    }
+
+    pub fn shorten_path(&self, full_path: &str) -> String {
+        for path in self.paths.iter().filter(|path| !path.path_exp.is_empty()) {
+            let is_variable = path.alias.starts_with("${") || path.alias.starts_with("$(");
+            let directory = if is_variable { self.expand(&path.alias) } else { path.path_exp.clone() };
+            if directory.is_empty() {
+                continue;
+            }
+            let prefix = format!("{}{}", directory.trim_end_matches(['/', '\\']), std::path::MAIN_SEPARATOR);
+            if let Some(rest) = full_path.strip_prefix(&prefix) {
+                let relative = forward_slashes(rest);
+                return if is_variable { format!("{}/{relative}", path.alias) } else { format!("${{{}}}/{relative}", path.alias) };
+            }
+        }
+        forward_slashes(full_path)
+    }
+
     fn resolve_unexpanded_alias(&self, file_name: &str) -> Option<PathBuf> {
         let brace = file_name.starts_with("${");
         let alias_end = file_name.find(if brace { '}' } else { ')' })?;
@@ -114,6 +134,10 @@ impl FilenameResolver {
             .find(|full| full.is_file())
             .map(|full| normalize(&full))
     }
+}
+
+fn forward_slashes(path: &str) -> String {
+    if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() }
 }
 
 fn kicad_paths(environment: &Environment) -> Vec<String> {

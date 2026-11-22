@@ -65,6 +65,7 @@ pub struct Session {
     pub recent: Vec<Target>,
     pub spare: TextEdit,
     pub list_orders: std::collections::HashMap<&'static str, Vec<String>>,
+    pub recent_lengths: std::collections::HashMap<&'static str, Vec<i32>>,
     pub hotkeys: Option<super::keymap::editor::Editor>,
     pub about: Option<about::About>,
     pub menu: Option<menu::Menu>,

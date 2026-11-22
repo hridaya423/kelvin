@@ -130,8 +130,8 @@ No entry yet.
 - Kelvin does: `saved_footprint` (`crates/engine/src/import/common/pcbnew_jobs_handler.rs`) flips a back-side footprint about its position with the flip context of an empty board (the layer map of a board with two copper layers), as `FOOTPRINT::Flip` would with a board. `convert_library` writes the result like any other footprint.
 - Why: the exact port is a process that ends without a message and without the library. The person loses the whole conversion, also the footprints of the front side.
 - Test: `a_footprint_on_the_back_side_is_saved_on_the_front_side_where_kicad_crashes_in_the_flip` (`crates/engine/src/import/common/pcbnew_jobs_handler_tests.rs`). The gate `import-compare` names the 4 crashes in the constant `KICAD_CRASHES` (`xtask/src/import_compare.rs`) and fails on a crash outside the list.
-- Outputs: a front-side footprint is equal to KiCad's (Python route of rule 28 (b): 22 of 22, 22 of 22 and 18 of 18 files equal on the three libraries that KiCad's Python can enumerate). A back-side footprint has no KiCad output to differ from. A library that KiCad converts without a crash is equal as before.
-- Decided: 2026-11-22, pending: written under rule 37 by lane interchange; the orchestrator confirms in the next verdict.
+- Outputs: a front-side footprint is equal to KiCad's (Python route of rule 28 (b): 22 of 22, 22 of 22 and 18 of 18 files equal on the three libraries that KiCad's Python can enumerate). A back-side footprint has no KiCad output to differ from: KiCad writes no file for these 4 libraries, so no file can differ. A library that KiCad converts without a crash is equal as before.
+- Decided: 2026-11-22 11:41, the orchestrator.
 
 ### Local history: the swap of the trimmed history folder
 
@@ -141,9 +141,9 @@ No entry yet.
 - KiCad does: the result of both `wxRenameFile` calls is ignored. When the second call fails after the first succeeded, the project has no `.history` folder and the next call removes `.history_old`, which holds the whole history. When the first call fails (a file of the folder is open, a common case on Windows), the second call and the removal run anyway.
 - Kelvin does: `enforce_size_limit` (`crates/engine/src/vcs/history_limit.rs`) stops with `false` when the first rename fails and removes only the trim folder. When the second rename fails it renames the old folder back, then removes the trim folder. `recover_interrupted_swap` runs at the start of each call: a missing `.history` with a present `.history_old` is restored, and leftovers are removed only when `.history` exists.
 - Why: with the exact port a failed rename in the swap can delete the history that the size limit was meant to keep small. The history is the person's only copy of earlier saves.
-- Test: `a_leftover_old_folder_that_cannot_be_removed_leaves_the_history_whole_and_the_next_call_removes_it` and `an_interrupted_swap_that_lost_the_history_folder_is_restored_from_the_old_one` (`crates/engine/src/vcs/tests_savers.rs`). The rollback after a failed second rename has no test: no stable way exists to make only that rename fail.
+- Test: `a_leftover_old_folder_that_cannot_be_removed_leaves_the_history_whole_and_the_next_call_removes_it` and `an_interrupted_swap_that_lost_the_history_folder_is_restored_from_the_old_one` (`crates/engine/src/vcs/tests_savers.rs`). The rollback after a failed second rename has no test: the trim folder exists only inside `enforce_size_limit`, between `rebuild` and the second `rename`, so a test cannot make only that rename fail without a new abstraction (a hook between the two renames), which the code rules refuse for one test.
 - Outputs: when the swap succeeds, the trimmed history is the one that KiCad writes (`cargo xtask vcs` 21 of 21 against real `git`). No other file differs.
-- Decided: 2026-11-22, pending: written under rule 37 by lane interchange; the orchestrator confirms in the next verdict.
+- Decided: 2026-11-22 11:41, the orchestrator; the `Test:` line says why the rollback has no test.
 
 ## Lane plugins
 

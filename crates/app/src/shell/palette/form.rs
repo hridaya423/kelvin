@@ -563,6 +563,18 @@ impl Form {
                             })
                             .collect();
                     }
+                    Picker::Lengths(presets) => {
+                        let mut values: Vec<i32> = presets.iter().copied().chain(s.palette.recent_lengths.get(control.def.name).into_iter().flatten().copied()).collect();
+                        values.sort_unstable();
+                        values.dedup();
+                        field.picks = values
+                            .into_iter()
+                            .map(|nm| {
+                                let value = exact_length(i64::from(nm), units);
+                                Pick { label: value.clone(), value, color: None }
+                            })
+                            .collect();
+                    }
                     Picker::Font(none) => {
                         field.pick_empty = none;
                         field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { label: value.clone(), value, color: None }).collect();
@@ -884,6 +896,9 @@ pub fn apply(s: &mut State) {
     }
     let target = super::Target::Engine(form.name);
     let modeless = form.dialog.is_some_and(|d| d.modeless);
+    if call.command == "board_item.outset" {
+        crate::dialogs::pcb::outset::save_recent_values(s, &call.args);
+    }
     if !modeless {
         crate::dialogs::remember(s);
         s.palette.form = None;

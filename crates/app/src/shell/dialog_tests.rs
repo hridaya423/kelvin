@@ -136,6 +136,40 @@ fn outset_offers_the_board_layers_and_layer_default_sets_the_width_of_the_chosen
     assert_eq!(args(&s)["width"], json!(silk), "Layer Default takes the line width of the layer from the board setup");
 }
 
+fn select_first_pad(s: &mut State) {
+    select_footprints(s, &["U1"]);
+    let pad = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|f| f.reference() == "U1")).and_then(|f| f.pads.first().map(|pad| pad.uuid));
+    s.selected = pad.into_iter().collect();
+}
+
+#[test]
+fn outset_lists_the_presets_of_kicad_and_adds_the_values_of_an_applied_dialog_to_each_list() {
+    let Some(mut s) = board() else { return };
+    select_first_pad(&mut s);
+    let picks = |s: &State, name: &str| s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == name).unwrap().picks.iter().map(|pick| pick.value.clone()).collect::<Vec<_>>();
+    crate::dialogs::open(&mut s, &OUTSET);
+    assert_eq!(picks(&s, "outset"), ["0.1", "0.11", "0.15", "0.25", "0.26", "0.5", "1", "2"]);
+    assert_eq!(picks(&s, "width"), ["0.05", "0.1", "0.12", "0.15", "0.2"]);
+    assert_eq!(picks(&s, "grid_size"), ["0.01"]);
+    fill(&mut s, "outset", "0.3");
+    fill(&mut s, "width", "0.12");
+    toggle(&mut s, "round_to_grid", true);
+    fill(&mut s, "grid_size", "0.05");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "the dialog applied");
+    select_first_pad(&mut s);
+    crate::dialogs::open(&mut s, &OUTSET);
+    assert_eq!(picks(&s, "outset"), ["0.1", "0.11", "0.15", "0.25", "0.26", "0.3", "0.5", "1", "2"]);
+    assert_eq!(picks(&s, "width"), ["0.05", "0.1", "0.12", "0.15", "0.2"], "a value that is a preset is listed once");
+    assert_eq!(picks(&s, "grid_size"), ["0.01", "0.05"]);
+    form::close(&mut s);
+    crate::dialogs::open(&mut s, &OUTSET);
+    fill(&mut s, "outset", "0.7");
+    form::close(&mut s);
+    crate::dialogs::open(&mut s, &OUTSET);
+    assert!(!picks(&s, "outset").contains(&"0.7".to_owned()), "a cancelled dialog adds nothing");
+}
+
 #[test]
 fn a_save_keeps_the_other_dialogs_and_replaces_the_controls_it_names() {
     let mut controls = json!({ "Create Array": { "nx": 3 }, "Move Item|pcb_editor": { "x": 1, "__geometry": { "w": 300 } } });
@@ -1762,6 +1796,55 @@ fn the_board_footprint_dialog_loads_the_footprint_and_ok_sets_the_values_in_one_
     let footprint = board.footprints.iter().find(|footprint| footprint.uuid.to_string() == id).unwrap();
     assert_eq!((footprint.pos.x, footprint.layer.name().as_str(), footprint.clearance), (100_000_000, "B.Cu", Some(300_000)));
     assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
+}
+
+#[test]
+fn the_board_footprint_dialog_sets_dnp_for_the_current_variant_and_leaves_the_base_flag() {
+    use kelvin_engine::core::Call;
+    let Some(mut s) = board() else { return };
+    s.engine_call(Call { command: "variant.add".into(), args: json!({ "editor": "board", "name": "Fresh" }) });
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    assert_eq!(args(&s)["dnp"], json!(false));
+    toggle(&mut s, "dnp", true);
+    let sent = args(&s);
+    s.engine_call(Call { command: "board.set_footprint_properties".into(), args: sent });
+    let id = s.palette.form.as_ref().map(|form| form.ids[0].clone()).expect("the dialog stays open on the footprint");
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let footprint = board.footprints.iter().find(|footprint| footprint.uuid.to_string() == id).unwrap();
+    assert!(footprint.dnp_for_variant("Fresh") && !footprint.dnp_for_variant(""), "the variant holds the flag, the base footprint does not");
+    form::close(&mut s);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    assert_eq!(args(&s)["dnp"], json!(true), "the dialog loads the value of the current variant");
+}
+
+#[test]
+fn the_board_footprint_dialog_shows_the_jumper_groups_of_the_footprint_as_kicad_words_them() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    assert_eq!(s.palette.form.as_ref().unwrap().details.as_ref().expect("the dialog lists the jumper groups").members(), ("none".to_owned(), 0));
+    let mut footprint = kelvin_engine::pcb::footprint::Footprint::new();
+    footprint.duplicate_pad_numbers_are_jumpers = true;
+    footprint.jumper_pad_groups = vec![["2".to_owned(), "1".to_owned()].into_iter().collect(), ["3".to_owned()].into_iter().collect()];
+    assert_eq!(crate::dialogs::pcb::board_footprint_properties::jumper_groups_text(&footprint), "all pads with duplicate numbers;  (1, 2);  (3)");
+    footprint.duplicate_pad_numbers_are_jumpers = false;
+    footprint.jumper_pad_groups.truncate(1);
+    assert_eq!(crate::dialogs::pcb::board_footprint_properties::jumper_groups_text(&footprint), "(1, 2)");
+}
+
+#[test]
+fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_the_folder_and_the_automatic_flag() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Migrate3dModels);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!(form.dialog.expect("a dialog form").apply, "Replace Models");
+    assert!(form.details.is_some(), "the dialog lists the missing models");
+    assert_eq!(args(&s), json!({ "automatic": true }));
+    fill(&mut s, "choice", "a.wrl\tC:/m/a.step");
+    fill(&mut s, "search_directory", "C:/m");
+    toggle(&mut s, "automatic", false);
+    assert_eq!(args(&s), json!({ "automatic": false, "search_directories": ["C:/m"], "replacements": [{ "from": "a.wrl", "to": "C:/m/a.step" }] }));
 }
 
 #[test]

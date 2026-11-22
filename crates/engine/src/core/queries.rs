@@ -506,6 +506,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::design_block::LIST,
     super::design_block::INFO,
     super::design_block::LAYOUT,
+    super::pcb_migrate_3d::MIGRATE_3D_MODELS,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

@@ -16,12 +16,12 @@ pub fn is_wrl_extension(file_name: &str) -> bool {
     matches!(file_name.rsplit('.').next().map(str::to_ascii_lowercase).as_deref(), Some("wrl" | "wrz"))
 }
 
-fn has_step_extension(path: &str) -> bool {
+pub(super) fn has_step_extension(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     STEP_SUFFIXES.iter().any(|suffix| lower.len() > suffix.len() && lower.ends_with(suffix))
 }
 
-fn normalize_stem(name: &str) -> String {
+pub(super) fn normalize_stem(name: &str) -> String {
     let mut stem = name.to_string();
     for suffix in STRIPPED_SUFFIXES {
         if stem.len() > suffix.len() && stem.to_ascii_lowercase().ends_with(suffix) {
@@ -32,17 +32,17 @@ fn normalize_stem(name: &str) -> String {
     stem.to_lowercase().replace(['-', ' '], "_")
 }
 
-fn full_name(path: &str) -> &str {
+pub(super) fn full_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-fn parent_dir_name(path: &str) -> &str {
+pub(super) fn parent_dir_name(path: &str) -> &str {
     let mut parts = path.split(['/', '\\']).collect::<Vec<_>>();
     parts.pop();
     parts.into_iter().rev().find(|part| !part.is_empty()).unwrap_or("")
 }
 
-fn collect_files(directory: &Path, visited: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>) {
+pub(super) fn collect_files(directory: &Path, visited: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>) {
     let Ok(canonical) = fs::canonicalize(directory) else { return };
     if !visited.insert(canonical) {
         return;
@@ -60,7 +60,7 @@ fn collect_files(directory: &Path, visited: &mut HashSet<PathBuf>, files: &mut V
     }
 }
 
-fn scan_directories(project_path: &str, search_directories: &[String]) -> Vec<PathBuf> {
+pub(super) fn scan_directories(project_path: &str, search_directories: &[String]) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     let mut result = Vec::new();
     let project_models = if project_path.is_empty() { None } else { Some(Path::new(project_path).join("3dshapes").to_string_lossy().into_owned()) };

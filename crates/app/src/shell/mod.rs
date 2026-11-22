@@ -1334,7 +1334,6 @@ impl State {
             Action::HelpOnline | Action::GettingStarted => self.open_help(a),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
-            Action::DeleteTool => tools::start_delete_tool(self),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
             Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
             Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
@@ -1527,6 +1526,7 @@ impl State {
             Action::EditTracksAndVias => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS),
             Action::EditTeardrops => crate::dialogs::open(self, &crate::dialogs::pcb::TEARDROPS),
             Action::RemoveUnusedPads => crate::dialogs::open(self, &crate::dialogs::pcb::UNUSED_PADS),
+            Action::Migrate3dModels => crate::dialogs::open(self, &crate::dialogs::pcb::MIGRATE_3D_MODELS),
             Action::UpdateFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_FOOTPRINTS),
             Action::ChangeFootprints => crate::dialogs::open(self, &crate::dialogs::pcb::CHANGE_FOOTPRINTS),
             Action::FilterSelectedItems => crate::dialogs::open(self, &crate::dialogs::pcb::FILTER_SELECTION),
@@ -2171,6 +2171,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("update-footprints", |s| dialog_scene(s, Action::UpdateFootprints, &[], &[])),
+    ("migrate-3d-models", |s| dialog_scene(s, Action::Migrate3dModels, &[], &[])),
     ("update-footprints-report", |s| {
         dialog_scene(s, Action::UpdateFootprints, &[], &[]);
         palette::form::apply(s);
@@ -2304,6 +2305,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::FootprintChecker);
     }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
+    ("outset-presets", |s| {
+        dialog_scene(s, Action::OutsetItems, &[], &["round_to_grid"]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.picker = form.fields.iter().position(|f| f.def.name == "outset");
+        }
+    }),
     ("outset-layer", |s| {
         dialog_scene(s, Action::OutsetItems, &[], &[]);
         if let Some(form) = s.palette.form.as_mut() {

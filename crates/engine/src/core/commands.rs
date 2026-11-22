@@ -120,6 +120,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_justify::TEXT_JUSTIFY,
     sch_global_edit::SCH_EDIT_TEXT_AND_GRAPHICS,
     sch_increment::TEXT_INCREMENT,
+    super::sch_bus_migration::BUS_MIGRATION_APPLY,
     sch_clipboard::CLIPBOARD_PASTE,
     sch_clipboard::ITEM_DUPLICATE,
     sch_align::ITEM_ALIGN,

@@ -124,6 +124,16 @@ mod tests {
     }
 
     #[test]
+    fn select_all_takes_every_part_of_the_symbol_and_unselect_all_clears_them() {
+        let Some(mut s) = open_resistor() else { return };
+        s.run(Action::SelectAll);
+        assert_eq!(labels(&s).len(), s.symbol_editor.parts.len());
+        assert!(labels(&s).iter().any(|l| l == "Pin 1") && labels(&s).iter().any(|l| l == "Rectangle"));
+        s.run(Action::UnselectAll);
+        assert!(s.shown_selection().is_empty());
+    }
+
+    #[test]
     fn a_move_commits_lib_item_move_and_undo_puts_the_pin_back() {
         let Some(mut s) = open_resistor() else { return };
         let on_pin = screen(&s, V2::new(0, -32_000));

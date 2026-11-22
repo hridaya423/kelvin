@@ -121,6 +121,10 @@ impl Canvas {
         self.points_per_nm = points_per_nm;
     }
 
+    pub fn destination(&self) -> ([f64; 2], f64) {
+        self.flight.map_or((self.center, self.points_per_nm), |flight| flight.to)
+    }
+
     pub fn fly_to(&mut self, (center, points_per_nm): ([f64; 2], f64), spring: Spring) {
         self.velocity = [0.0; 2];
         self.flight = Some(Flight { spring, from: (self.center, self.points_per_nm), to: (center, points_per_nm), started: None });

@@ -121,16 +121,31 @@ fn copy_board(board: &Path, work: &Path) -> PathBuf {
     target
 }
 
-fn kicad_svgs(board: &Path, out: &Path) -> bool {
+fn kicad_svgs(board: &Path, out: &Path) -> Result<(), String> {
     if out.exists() {
-        return true;
+        return Ok(());
     }
     let partial = out.with_extension(format!("partial-{}", std::process::id()));
     let _ = fs::remove_dir_all(&partial);
     let mut command = crate::kicad_cli::command();
     command.args(["pcb", "export", "svg", "--mode-multi", "--black-and-white", "--exclude-drawing-sheet"]);
     command.args(["--page-size-mode", "1", "--drill-shape-opt", "0", "--layers", &LAYERS.join(","), "--output"]).arg(&partial).arg(board);
-    super::run_with_timeout(quiet(&mut command), Duration::from_secs(600)) && partial.exists() && fs::rename(&partial, out).is_ok()
+    export_svgs(quiet(&mut command), Duration::from_secs(600), &partial, out)
+}
+
+fn export_svgs(command: &mut Command, limit: Duration, partial: &Path, out: &Path) -> Result<(), String> {
+    let ended = crate::oracle_run::run_oracle(command, limit, &[0]).and_then(|()| whole_svgs(partial));
+    if ended.is_err() {
+        let _ = fs::remove_dir_all(partial);
+    }
+    ended?;
+    fs::rename(partial, out).map_err(|e| format!("cannot publish {}: {e}", out.display()))
+}
+
+fn whole_svgs(folder: &Path) -> Result<(), String> {
+    let svgs = fs::read_dir(folder).map_err(|e| format!("the SVG folder {} is missing: {e}", folder.display()))?;
+    let layers = svgs.flatten().filter(|entry| entry.metadata().is_ok_and(|meta| meta.len() > 0)).count();
+    if layers < LAYERS.len() { Err(format!("{layers} of {} SVG files were written", LAYERS.len())) } else { Ok(()) }
 }
 
 fn snap(board: &Path, layer: &str, out: &Path) -> Option<Frame> {
@@ -359,8 +374,8 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         let work = run.join(&name);
         let board = copy_board(&source, &work);
         let svg_dir = oracle.join(&name).join("svg");
-        if !kicad_svgs(&board, &svg_dir) {
-            println!("FAIL {name}: kicad-cli svg export failed");
+        if let Err(reason) = kicad_svgs(&board, &svg_dir) {
+            println!("FAIL {name}: the SVG export of the oracle failed: {reason}");
             failed.push(name);
             continue;
         }
@@ -404,5 +419,33 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     }
     let _ = fs::remove_dir_all(&profile);
     println!("pcb-scene-compare: {passed} passed, {} failed; images under {}", failed.len(), run.display());
+    if passed + failed.len() == 0 {
+        println!("FAIL no layer was compared: the filter names no board of the gate");
+        return ExitCode::FAILURE;
+    }
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn an_oracle_export_that_ends_early_or_leaves_too_few_svg_files_publishes_nothing() {
+        let folder = std::env::temp_dir().join(format!("pcb-scene-run-{}", std::process::id()));
+        let (partial, out) = (folder.join("partial"), folder.join("svg"));
+        let limit = Duration::from_secs(20);
+        fs::create_dir_all(&partial).unwrap();
+        assert!(export_svgs(&mut exits_with(2), limit, &partial, &out).unwrap_err().contains("exit code 2"));
+        fs::create_dir_all(&partial).unwrap();
+        assert!(export_svgs(&mut hangs(), Duration::from_millis(800), &partial, &out).unwrap_err().contains("time limit"));
+        fs::create_dir_all(&partial).unwrap();
+        fs::write(partial.join("one.svg"), "<svg/>").unwrap();
+        assert!(export_svgs(&mut exits_with(0), limit, &partial, &out).unwrap_err().contains("1 of 7"));
+        assert!(!out.exists() && !partial.exists(), "nothing is published and the partial folder is removed");
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

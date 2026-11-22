@@ -106,23 +106,21 @@ fn copy_project(board: &Path, dir: &Path) -> PathBuf {
     dir.join(board.file_name().expect("a board has a name"))
 }
 
-fn kicad_cli(args: &[&str], file: &Path) -> bool {
+fn kicad_cli(args: &[&str], file: &Path) -> Result<(), String> {
     let mut command = crate::kicad_cli::command();
     command.args(args).arg(file).stdout(Stdio::null()).stderr(Stdio::null());
-    super::run_with_timeout(&mut command, CLI_TIMEOUT)
+    crate::oracle_run::run_oracle(&mut command, CLI_TIMEOUT, &[0])
 }
 
 type DrcCounts = (BTreeMap<String, usize>, usize, usize);
 
-fn drc(board: &Path) -> Option<DrcCounts> {
+fn drc(board: &Path) -> Result<DrcCounts, String> {
     let out = board.with_extension("drc.json");
     let _ = fs::remove_file(&out);
     let output = out.to_string_lossy().to_string();
     let args = ["pcb", "drc", "--format", "json", "--severity-all", "--refill-zones", "--output", output.as_str()];
-    if !kicad_cli(&args, board) {
-        return None;
-    }
-    drc_counts(&out)
+    kicad_cli(&args, board)?;
+    drc_counts(&out).ok_or_else(|| format!("the report {} is missing or cut", out.display()))
 }
 
 fn drc_counts(report: &Path) -> Option<DrcCounts> {
@@ -184,20 +182,20 @@ fn trial(source: &Path, dir: &Path, connection: &Connection, before: &DrcCounts)
     let mut problems = Vec::new();
     let mut pour_splits = 0;
     let upgraded = copy_project(&board, &dir.join("upgrade"));
-    if !kicad_cli(&["pcb", "upgrade", "--force"], &upgraded) {
-        problems.push("kicad-cli pcb upgrade failed".to_string());
+    if let Err(reason) = kicad_cli(&["pcb", "upgrade", "--force"], &upgraded) {
+        problems.push(format!("kicad-cli pcb upgrade failed: {reason}"));
     } else if lf(&upgraded).is_none() || lf(&upgraded) != lf(&board) {
         problems.push("kicad-cli pcb upgrade --force changes the saved file".to_string());
     }
     match drc(&board) {
-        Some(after) => {
+        Ok(after) => {
             problems.extend(added(&before.0, &after.0).into_iter().map(|added| format!("added {added}")));
             if after.1 > before.1 {
                 problems.push(format!("added unconnected +{}", after.1 - before.1));
             }
             pour_splits = after.2.saturating_sub(before.2);
         }
-        None => problems.push("kicad-cli pcb drc failed".to_string()),
+        Err(reason) => problems.push(format!("kicad-cli pcb drc failed: {reason}")),
     }
     if problems.is_empty() { Trial::Completed { millis, pour_splits } } else { Trial::Broken(problems.join(", ")) }
 }
@@ -206,13 +204,13 @@ fn lf(path: &Path) -> Option<String> {
     fs::read_to_string(path).map(|text| text.replace("\r\n", "\n")).ok()
 }
 
-fn base(source: &Path, dir: &Path) -> Option<PathBuf> {
+fn base(source: &Path, dir: &Path) -> Result<PathBuf, String> {
     let board = dir.join(source.file_name().expect("a board has a name"));
     if board.exists() {
-        return Some(board);
+        return Ok(board);
     }
     let copy = copy_project(source, dir);
-    if kicad_cli(&["pcb", "upgrade", "--force"], &copy) { Some(copy) } else { None }
+    kicad_cli(&["pcb", "upgrade", "--force"], &copy).map(|()| copy)
 }
 
 pub fn route_oracle(args: &[&str]) -> ExitCode {
@@ -222,20 +220,29 @@ pub fn route_oracle(args: &[&str]) -> ExitCode {
     let root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("router-board");
     let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let (mut attempted, mut completed, mut failed, mut broken, mut split_pours) = (0, 0, Vec::new(), Vec::new(), 0);
+    let mut oracle_failed: Vec<String> = Vec::new();
 
     for name in BOARDS {
         let demo = demos.join(name);
         let stem = demo.file_stem().expect("a board has a name").to_string_lossy().replace(' ', "_");
-        let Some(source) = base(&demo, &root.join(&stem).join("base")) else {
-            println!("{name}: kicad-cli pcb upgrade failed on the original board");
-            continue;
+        let source = match base(&demo, &root.join(&stem).join("base")) {
+            Ok(source) => source,
+            Err(reason) => {
+                println!("ORACLE FAILED {name}: the upgrade of the original board failed: {reason}");
+                oracle_failed.push(name.to_string());
+                continue;
+            }
         };
         let before_dir = root.join(&stem).join("before");
         let before_report = before_dir.join(source.file_name().expect("a board has a name")).with_extension("drc.json");
-        let before = drc_counts(&before_report).or_else(|| drc(&copy_project(&source, &before_dir)));
-        let Some(before) = before else {
-            println!("{name}: kicad-cli pcb drc failed on the original board");
-            continue;
+        let before = drc_counts(&before_report).map_or_else(|| drc(&copy_project(&source, &before_dir)), Ok);
+        let before = match before {
+            Ok(before) => before,
+            Err(reason) => {
+                println!("ORACLE FAILED {name}: the check of the original board failed: {reason}");
+                oracle_failed.push(name.to_string());
+                continue;
+            }
         };
         let board = match kelvin_engine::pcb::parse_board(&fs::read_to_string(&source).expect("read the board")) {
             Ok(board) => board,
@@ -273,9 +280,30 @@ pub fn route_oracle(args: &[&str]) -> ExitCode {
         }
     }
 
-    println!("attempted {attempted}, completed {completed}, failed {}, broken (added violation, undo, save or upgrade) {}, pour splits (a zone of the board cut into islands by the new copper, which KiCad's refill reports as a missing connection of the zone with itself) {split_pours}", failed.len(), broken.len());
+    println!("attempted {attempted}, completed {completed}, failed {}, broken (added violation, undo, save or upgrade) {}, oracle failed (the oracle did not end with exit code 0 or left no whole report) {}, pour splits (a zone of the board cut into islands by the new copper, which KiCad's refill reports as a missing connection of the zone with itself) {split_pours}", failed.len(), broken.len(), oracle_failed.len());
     for line in failed.iter().take(10) {
         println!("  failure: {line}");
     }
-    if broken.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if broken.is_empty() && oracle_failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use crate::oracle_run::dying::{exits_with, hangs};
+    use crate::oracle_run::run_oracle;
+
+    #[test]
+    fn an_oracle_run_of_the_router_gate_that_ends_early_is_a_named_failure_and_not_a_pass() {
+        let limit = Duration::from_secs(20);
+        assert!(run_oracle(&mut exits_with(1), limit, &[0]).unwrap_err().contains("exit code 1"));
+        assert!(run_oracle(&mut hangs(), Duration::from_millis(800), &[0]).unwrap_err().contains("time limit"));
+        let folder = std::env::temp_dir().join(format!("router-run-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let cut = folder.join("board.drc.json");
+        std::fs::write(&cut, "{\"violations\": [").unwrap();
+        assert!(super::drc_counts(&cut).is_none(), "a cut report gives no counts");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }

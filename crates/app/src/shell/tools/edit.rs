@@ -17,7 +17,7 @@ use super::super::palette::form::sheet_of;
 use super::super::{State, View};
 use super::grid::{self, Anchor, Snapper};
 use super::select::{self, Modifiers};
-use super::{Active, editor, per_point, screen, world};
+use super::{Active, editor, per_point, pick, screen, world};
 
 const GRIP_MARGIN: f64 = 20.0;
 
@@ -35,7 +35,14 @@ pub struct Move {
     keep_connections: bool,
     placing: Option<String>,
     drop: Option<(Kiid, [V2; 2])>,
+    individually: Option<Individually>,
     pub(super) shades: Vec<Vec<V2>>,
+}
+
+struct Individually {
+    items: Vec<Kiid>,
+    index: usize,
+    started: bool,
 }
 
 pub fn grips(s: &State, point: [f32; 2]) -> bool {
@@ -61,6 +68,29 @@ pub fn hovers(s: &State, point: [f32; 2]) -> bool {
 }
 
 pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
+    begin(s, point, from_drag, None);
+}
+
+pub fn start_with_reference(s: &mut State, point: [f32; 2], reference: V2, hover: bool) {
+    begin(s, point, false, Some(reference));
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.hover = hover;
+    }
+}
+
+pub fn start_individually(s: &mut State, point: [f32; 2]) {
+    let items = editor(s).moving(s).ids;
+    if items.len() < 2 {
+        return;
+    }
+    s.set_selection([items[0]].into_iter().collect());
+    begin(s, point, false, None);
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.individually = Some(Individually { items, index: 0, started: false });
+    }
+}
+
+fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>) {
     let hover = s.shown_selection().is_empty();
     if hover {
         select::select_point_where(s, point, Modifiers::default(), |s, c| !from_drag || drag_candidate(s, c));
@@ -87,7 +117,7 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
     s.set_selection(moving.ids.iter().copied().collect());
     let mouse = world(s, point);
     let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
-    let origin = drag_origin(s, &moving.handles, &set, mouse);
+    let origin = reference.unwrap_or_else(|| drag_origin(s, &moving.handles, &set, mouse));
     s.tools.active = Some(Active::Move(Move {
         ids: moving.ids,
         moving: set,
@@ -102,6 +132,7 @@ pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
         keep_connections: false,
         placing: None,
         drop: None,
+        individually: None,
         shades: Vec::new(),
     }));
 }
@@ -133,6 +164,7 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         keep_connections: false,
         placing: Some(lib_id),
         drop: None,
+        individually: None,
         shades: Vec::new(),
     }));
     true
@@ -157,6 +189,79 @@ impl Move {
     pub fn keeps_connections(&self) -> bool {
         self.keep_connections
     }
+
+    pub fn individually(&self) -> bool {
+        self.individually.is_some()
+    }
+}
+
+pub fn individual_status(s: &State, m: &Move) -> String {
+    let Some(each) = &m.individually else { return String::new() };
+    format!(
+        "{} · item {} of {} · click to place it and take the next · {} skips it · Esc puts every item back",
+        s.keymap.binding(crate::shell::keymap::Action::MoveIndividually).name,
+        each.index + 1,
+        each.items.len(),
+        s.keymap.binding(crate::shell::keymap::Action::Skip).name,
+    )
+}
+
+pub fn skip(s: &mut State) {
+    if !matches!(&s.tools.active, Some(Active::Move(m)) if m.individually()) {
+        return;
+    }
+    let Some(Active::Move(m)) = s.tools.active.take() else { return };
+    restore(s, &m);
+    next_item(s, m);
+}
+
+fn next_item(s: &mut State, m: Move) {
+    let (cursor, Some(mut each)) = (m.cursor, m.individually) else { return };
+    each.index += 1;
+    let Some(&item) = each.items.get(each.index) else { return };
+    s.set_selection([item].into_iter().collect());
+    let moving = editor(s).moving(s);
+    let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
+    let Some(origin) = pick::position_of(s, item).or(cursor.map(|(at, _)| at)) else { return };
+    s.tools.active = Some(Active::Move(Move {
+        ids: moving.ids,
+        moving: set,
+        handles: moving.handles,
+        origin,
+        grip: V2::ZERO,
+        shown: V2::ZERO,
+        eat_first_up: false,
+        hover: false,
+        snapper: Snapper::default(),
+        cursor: None,
+        keep_connections: false,
+        placing: None,
+        drop: None,
+        individually: Some(each),
+        shades: Vec::new(),
+    }));
+    if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
+        moved(s, point, Mods::default());
+    }
+}
+
+fn commit_individually(s: &mut State, mut m: Move) {
+    if m.shown != V2::ZERO {
+        let (dx, dy) = offset(s, &m);
+        let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
+        let command = if s.ui.view == View::Footprint { "footprint_item.move" } else { "item.move" };
+        let started = m.individually.as_ref().is_some_and(|each| each.started);
+        match s.engine_apply_with(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) }, started) {
+            Ok(Some(_)) => {
+                if let Some(each) = &mut m.individually {
+                    each.started = true;
+                }
+            }
+            Ok(None) => {}
+            Err(error) => s.toast("Not done", error, false),
+        }
+    }
+    next_item(s, m);
 }
 
 pub fn keep_connections(s: &mut State) {
@@ -265,6 +370,9 @@ pub fn cancel(s: &mut State) {
         return;
     }
     restore(s, &m);
+    if m.individually.as_ref().is_some_and(|each| each.started) {
+        let _ = s.history_apply(false);
+    }
     if m.hover {
         s.set_selection(HashSet::new());
     }
@@ -306,6 +414,10 @@ pub(super) fn commit(s: &mut State) {
     }
     if !m.keep_connections {
         restore(s, &m);
+    }
+    if m.individually.is_some() {
+        commit_individually(s, m);
+        return;
     }
     if m.shown != V2::ZERO {
         let (dx, dy) = offset(s, &m);
@@ -368,6 +480,24 @@ pub fn drop_scene(s: &mut State) {
     s.ui.pointer = Some(screen(s, start));
     s.run(crate::shell::keymap::Action::Move);
     moved(s, screen(s, V2::new((body[0].x + body[1].x) / 2, (body[0].y + body[1].y) / 2)), Mods::default());
+}
+
+pub fn individually_scene(s: &mut State) {
+    s.set_view(View::Board);
+    let Some(mut footprints) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b.footprints.iter().map(|f| (f.pads.len(), f.uuid, f.pos)).collect::<Vec<_>>()) else { return };
+    footprints.sort_by_key(|&(pads, ..)| std::cmp::Reverse(pads));
+    footprints.truncate(3);
+    s.set_selection(footprints.iter().map(|&(_, id, _)| id).collect());
+    let Some(&(_, _, at)) = footprints.first() else { return };
+    start_individually(s, screen(s, at));
+    for by in [V2::new(6_000_000, 4_000_000), V2::new(-8_000_000, 14_000_000)] {
+        let Some(Active::Move(m)) = &s.tools.active else { return };
+        let Some(&(_, _, from)) = footprints.iter().find(|&&(_, id, _)| id == m.ids[0]) else { return };
+        moved(s, screen(s, from + by), Mods::default());
+        if by.x > 0 {
+            commit(s);
+        }
+    }
 }
 
 #[cfg(test)]

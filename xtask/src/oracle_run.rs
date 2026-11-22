@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -25,6 +25,15 @@ pub(crate) fn child_process_line() -> String {
     )
 }
 
+pub(crate) fn count_child_end(status: Option<std::process::ExitStatus>) {
+    let counter = match status {
+        Some(status) if status.success() => &ENDED_WITH_ZERO,
+        Some(_) => &ENDED_WITH_OTHER,
+        None => &STOPPED_AT_LIMIT,
+    };
+    counter.fetch_add(1, Ordering::Relaxed);
+}
+
 pub(crate) fn run_child(command: &mut Command, limit: Duration) -> Result<i32, String> {
     let mut child = command.spawn().map_err(|e| {
         ENDED_WITH_OTHER.fetch_add(1, Ordering::Relaxed);
@@ -34,16 +43,14 @@ pub(crate) fn run_child(command: &mut Command, limit: Duration) -> Result<i32, S
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let code = status.code().unwrap_or(-1);
-                let counter = if code == 0 { &ENDED_WITH_ZERO } else { &ENDED_WITH_OTHER };
-                counter.fetch_add(1, Ordering::Relaxed);
-                return Ok(code);
+                count_child_end(Some(status));
+                return Ok(status.code().unwrap_or(-1));
             }
             Ok(None) if started.elapsed() < limit => thread::sleep(Duration::from_millis(200)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                STOPPED_AT_LIMIT.fetch_add(1, Ordering::Relaxed);
+                count_child_end(None);
                 return Err(format!("stopped at the time limit of {} s", limit.as_secs()));
             }
         }
@@ -160,10 +167,18 @@ pub(crate) mod fakes {
         super::dying::hangs()
     }
 
+    #[cfg(windows)]
     pub(crate) fn writes_then_exits_with(path: &Path, code: i32) -> Command {
         use std::os::windows::process::CommandExt;
         let mut command = Command::new("cmd");
         command.raw_arg(format!("/C echo cut>{} & exit {code}", path.display()));
+        command
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn writes_then_exits_with(path: &Path, code: i32) -> Command {
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(format!("echo cut > '{}'; exit {code}", path.display()));
         command
     }
 
@@ -332,4 +347,27 @@ mod oracle_for_tests {
         assert_eq!(oracle_for("board refusal", &refusal, &mut fakes::exits_with(3), limit, true), Ok(refusal.clone()), "the exit code is the result of a refusal case");
         let _ = fs::remove_dir_all(&work);
     }
+}
+
+pub(crate) const KICAD_BOARD_LOAD_CRASH_EXIT_CODE: i32 = 0xC000_0005_u32 as i32;
+
+pub(crate) const KICAD_FOOTPRINT_UPGRADE_REFUSES_EXIT_CODE: i32 = 2;
+
+const KNOWN_FAILURES: &str = include_str!("known_oracle_failures.txt");
+
+pub(crate) fn run_logged(command: &mut Command, log: &Path, limit: Duration) -> Result<String, String> {
+    let file = fs::File::create(log).map_err(|e| format!("could not make the log {}: {e}", log.display()))?;
+    let copy = file.try_clone().map_err(|e| format!("could not share the log {}: {e}", log.display()))?;
+    command.stdin(Stdio::null()).stdout(file).stderr(copy);
+    let ended = run_child(command, limit);
+    let text = fs::read(log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+    let _ = fs::remove_file(log);
+    match ended? {
+        0 => Ok(text),
+        code => Err(format!("ended with exit code {code}: {}", text.trim())),
+    }
+}
+
+pub(crate) fn is_known_failure(gate: &str, file: &str) -> bool {
+    KNOWN_FAILURES.lines().any(|line| line.strip_prefix(gate).and_then(|rest| rest.strip_prefix(' ')) == Some(file))
 }

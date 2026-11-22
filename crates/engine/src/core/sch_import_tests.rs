@@ -224,3 +224,27 @@ fn copy_as_text_joins_the_shown_texts_in_order() {
     let expected = format!("hello p\nNET1\n{}", rows.join("\n").trim());
     assert_eq!(text["text"], json!(expected));
 }
+
+#[test]
+fn drawing_a_sheet_loads_an_existing_file_and_takes_the_typed_page_number() {
+    let (dir, mut engine) = project("draw-existing");
+    std::fs::write(
+        dir.join("g.kicad_sch"),
+        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+         (uuid \"eeeeeeee-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) \
+         (label \"G\" (at 10.16 10.16 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"eeeeeeee-0000-4000-8000-000000000011\")) \
+         (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
+    )
+    .unwrap();
+    let args = |page: &str| json!({ "document": "p.kicad_sch", "name": "G", "file": "g.kicad_sch", "page": page, "at": [25_400_000, 25_400_000], "size": [25_400_000, 12_700_000] });
+    let refused = engine.apply_batch(&[call("sheet.add", args("7-A"))]).unwrap_err();
+    assert!(refused.error.to_string().contains("not a letter or a digit"), "{}", refused.error);
+    engine.apply_batch(&[call("sheet.add", args("7A"))]).unwrap();
+    let design = engine.design();
+    assert_eq!(design.schematic().hierarchy.len(), 2);
+    let sheet = root_items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).unwrap();
+    assert_eq!(sheet.instances[0].page_number, "7A");
+    let loaded = design.schematic().screens.iter().find(|screen| screen.file.ends_with("g.kicad_sch")).expect("the file is a screen of the schematic");
+    assert!(loaded.screen.items.iter().any(|item| matches!(item, SchItem::Label(_))), "the labels of the file are the contents of the sheet");
+    unique_ids(&engine);
+}

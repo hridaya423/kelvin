@@ -1,7 +1,9 @@
 mod annotate;
+pub mod bus_migration;
 pub mod assign_netclass;
 mod change_symbols;
 mod edit_text_and_graphics;
+pub mod field_properties;
 pub mod find;
 mod import_graphics;
 mod increment;
@@ -12,13 +14,15 @@ use super::{Dialog, Values};
 use crate::shell::palette::form::Form;
 
 pub use annotate::ANNOTATE;
+pub use bus_migration::MIGRATE_BUSES;
 pub use assign_netclass::ASSIGN_NETCLASS;
 pub use change_symbols::{CHANGE_SYMBOLS, UPDATE_SYMBOLS};
 pub use edit_text_and_graphics::SCH_EDIT_TEXT_AND_GRAPHICS;
+pub use field_properties::FIELD_PROPERTIES;
 pub use import_graphics::{IMPORT_GRAPHICS, LIB_IMPORT_GRAPHICS};
 pub use increment::INCREMENT;
 
-pub static DIALOGS: [&Dialog; 8] = [&IMPORT_GRAPHICS, &LIB_IMPORT_GRAPHICS, &ANNOTATE, &INCREMENT, &UPDATE_SYMBOLS, &CHANGE_SYMBOLS, &ASSIGN_NETCLASS, &SCH_EDIT_TEXT_AND_GRAPHICS];
+pub static DIALOGS: [&Dialog; 10] = [&IMPORT_GRAPHICS, &LIB_IMPORT_GRAPHICS, &ANNOTATE, &INCREMENT, &UPDATE_SYMBOLS, &CHANGE_SYMBOLS, &ASSIGN_NETCLASS, &SCH_EDIT_TEXT_AND_GRAPHICS, &FIELD_PROPERTIES, &MIGRATE_BUSES];
 
 fn text<'a>(values: &'a Values, name: &str) -> &'a str {
     values.get(name).and_then(Value::as_str).unwrap_or_default()

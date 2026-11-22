@@ -70,6 +70,28 @@ fn highlight_net_takes_the_net_of_the_selected_item() {
 }
 
 #[test]
+fn highlight_net_lights_every_net_of_a_selection_of_several_nets() {
+    let Some(mut s) = opened() else { return };
+    let pads: Vec<(kelvin_engine::kiid::Kiid, i32)> = {
+        let (_, board) = s.engine.as_ref().unwrap().design().board.as_ref().unwrap();
+        let mut seen = HashSet::new();
+        board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| pad.net > 0 && seen.insert(pad.net)).take(2).map(|pad| (pad.uuid, pad.net)).collect()
+    };
+    let [(first, a), (second, b)] = pads[..] else { panic!("the board has two nets") };
+    s.set_selection(HashSet::from([first, second]));
+    s.run(Action::HighlightNetSelection);
+    let (low, high) = (a.min(b), a.max(b));
+    assert_eq!((s.net, s.also_nets.clone()), (Some(low), vec![high]), "the lowest net is the one of the toggles and the other is lit with it");
+    let lit = |s: &State| s.pcb.as_ref().unwrap().highlighted_count();
+    let both = lit(&s);
+    s.set_selection(HashSet::from([first]));
+    s.run(Action::HighlightNetSelection);
+    assert!(s.also_nets.is_empty() && lit(&s) < both, "one net lights fewer items than two");
+    s.run(Action::ToggleNetHighlight);
+    assert_eq!(s.net, None);
+}
+
+#[test]
 fn show_ratsnest_flips_the_setting_and_the_flags_of_the_items_and_keeps_the_ratsnest_layer_for_the_local_ratsnest() {
     use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
     let Some(mut s) = unrouted() else { return };

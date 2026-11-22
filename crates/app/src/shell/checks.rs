@@ -1,4 +1,4 @@
-mod edit;
+pub(in crate::shell) mod edit;
 mod inspect;
 mod run;
 

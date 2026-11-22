@@ -215,3 +215,55 @@ fn the_rows_of_a_page_have_a_header_for_each_run_of_a_rule() {
     assert_eq!(s.checks.page_ids().len(), markers);
     let _ = fs::remove_dir_all(dir);
 }
+
+fn entry_of_the_inspect_menu(s: &State) -> Action {
+    let hits: Vec<_> = super::super::super::palette::menubar::groups(s, "Exclude Marker").into_iter().flat_map(|group| group.hits).collect();
+    let entry = hits.iter().find(|hit| hit.label.contains("Exclude Marker")).unwrap_or_else(|| panic!("the Inspect menu lists Exclude Marker: {:?}", hits.iter().map(|hit| &hit.label).collect::<Vec<_>>()));
+    match entry.target {
+        super::super::super::palette::Target::Command(action) => action,
+        _ => panic!("the entry resolves to no command: {}", entry.label),
+    }
+}
+
+#[test]
+fn common_checker_excludemarker_runs_on_the_selected_drc_marker_in_the_board_editor() {
+    let (mut s, dir) = opened("exclude-entry-board");
+    s.set_view(View::Board);
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    let action = entry_of_the_inspect_menu(&s);
+    assert_eq!(action, Action::ExcludeMarker);
+    assert_eq!(s.keymap.binding(action).id, "common.Checker.excludeMarker");
+    s.ui.selected_violation = None;
+    assert!(super::super::super::palette::disabled(&s, &super::super::super::palette::Target::Command(action)).is_some(), "no marker is selected");
+    let before = counts(&s);
+    s.run(action);
+    assert_eq!(counts(&s), before, "no marker is selected: nothing changes");
+    let id = first(&s);
+    s.ui.selected_violation = Some(id);
+    s.run(action);
+    let after = counts(&s);
+    assert_eq!(after[2], before[2] + 1);
+    assert_eq!(after[0] + after[1] + 1, before[0] + before[1]);
+    assert!(s.checks.drc.as_ref().unwrap().markers.markers.iter().any(|m| m.node.is_excluded()));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn common_checker_excludemarker_runs_on_the_selected_erc_marker_in_the_schematic_editor() {
+    let (mut s, dir) = opened("exclude-entry-sheet");
+    s.set_view(View::Schematic);
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let action = entry_of_the_inspect_menu(&s);
+    assert_eq!(action, Action::ExcludeMarker);
+    let before = counts(&s);
+    let id = first(&s);
+    s.ui.selected_violation = Some(id);
+    s.run(action);
+    let after = counts(&s);
+    assert_eq!(after[2], before[2] + 1);
+    assert_eq!(after[0] + after[1] + 1, before[0] + before[1]);
+    assert!(s.checks.erc.as_ref().unwrap().markers.markers.iter().any(|m| m.node.is_excluded()));
+    let _ = fs::remove_dir_all(dir);
+}

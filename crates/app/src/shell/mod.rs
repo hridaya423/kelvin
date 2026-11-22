@@ -1083,6 +1083,7 @@ impl State {
             Action::CancelCheck => self.cancel_check(),
             Action::PrevMarker => self.step_marker(false),
             Action::NextMarker => self.step_marker(true),
+            Action::ExcludeMarker => checks::edit::exclude_selected(self),
             Action::HighlightNet => self.highlight_net_under_pointer(),
             Action::ClearHighlight => self.clear_highlight(),
             Action::HighlightNetSelection => self.highlight_net_selection(),

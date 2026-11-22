@@ -22,6 +22,8 @@ use super::stage::{notice, slot};
 use super::{FOOTPRINT, List, State, View};
 use crate::theme::{motion, radius, space, text as ty};
 
+mod libraries;
+
 pub const WIDTH: f32 = 300.0;
 const TREE: &str = "fp-tree";
 
@@ -43,6 +45,8 @@ impl TreeRow {
 #[derive(Default)]
 pub struct FootprintEditor {
     pub filter: TextEdit,
+    pub focus: bool,
+    pub pinned: Vec<String>,
     pub expanded: Vec<String>,
     pub rows: Vec<TreeRow>,
     pub open: Option<String>,
@@ -113,13 +117,14 @@ impl State {
         let Some(engine) = &self.engine else { return };
         let libraries = engine.libraries();
         let fe = &mut self.footprint_editor;
+        fe.pinned = engine.project.as_ref().map(|project| project.file.pinned_footprint_libs()).unwrap_or_default();
         let filter = fe.filter.text.trim();
         if !filter.is_empty() {
             fe.rows = filtered_rows(libraries, filter);
             return;
         }
         let mut nicknames: Vec<&String> = libraries.chooser_rows(LibraryKind::Footprint).map(|library| &library.nickname).collect();
-        nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
+        nicknames.sort_by(|a, b| fe.pinned.contains(*b).cmp(&fe.pinned.contains(*a)).then_with(|| str_num_cmp_ignore_case(a, b)));
         let mut rows = Vec::new();
         for nickname in nicknames {
             rows.push(TreeRow::Library { nickname: nickname.clone(), matches: None });
@@ -288,6 +293,9 @@ impl State {
 
     pub fn reveal_footprint(&mut self, tx: &mut Tx) {
         let fe = &mut self.footprint_editor;
+        if std::mem::take(&mut fe.focus) {
+            tx.focus_when_shown("fp-filter", false);
+        }
         if std::mem::take(&mut fe.reveal)
             && let Some(lib_id) = &fe.open
         {
@@ -361,6 +369,7 @@ fn tree_row(s: &State, i: usize) -> El {
     match entry {
         TreeRow::Library { nickname, matches } => {
             let open = matches.is_some() || fe.expanded.contains(nickname);
+            let pinned = fe.pinned.contains(nickname);
             let toggled = nickname.clone();
             let chevron = icon(&glyphs::CHEVRON_DOWN, 14.0).color(c.ink_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(motion::FAST);
             let menu_of = nickname.clone();
@@ -369,10 +378,11 @@ fn tree_row(s: &State, i: usize) -> El {
                 .on_press(move |s: &mut State| s.toggle_footprint_library(toggled.clone()))
                 .on_secondary_press(move |s: &mut State, at, _| {
                     let file = s.footprint_library_file(&menu_of, None);
-                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file)
+                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file, Some((LibraryKind::Footprint, menu_of.clone())))
                 })
                 .child(el().size(16.0, 16.0).center().child(chevron))
                 .child(el().grow(1.0).min_w(0.0).child(text(nickname.clone()).font(ty::LABEL).color(c.ink).truncate()))
+                .children(pinned.then(|| text("Pinned").font(ty::MICRO).color(c.ink_muted)))
                 .children(matches.map(|n| text(n.to_string()).font(ty::FIGURE).color(c.ink_muted)))
         }
         TreeRow::Footprint { nickname, name } => {
@@ -385,7 +395,7 @@ fn tree_row(s: &State, i: usize) -> El {
                 .on_press(move |s: &mut State| s.open_library_footprint(lib_id.clone(), false))
                 .on_secondary_press(move |s: &mut State, at, _| {
                     let file = s.footprint_library_file(&menu_of.0, Some(&menu_of.1));
-                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file)
+                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file, Some((LibraryKind::Footprint, menu_of.0.clone())))
                 })
                 .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate()))
         }
@@ -437,7 +447,7 @@ pub fn panel(s: &State, room: f32) -> El {
         .px(12.0)
         .items_center()
         .gap(8.0)
-        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], None))
+        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], None, None))
         .child(text("Footprint libraries").font(ty::LABEL_STRONG).color(c.ink))
         .child(spacer())
         .child(text(libraries.to_string()).font(ty::FIGURE).color(c.ink_muted));

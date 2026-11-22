@@ -73,6 +73,7 @@ pub(super) const SYMBOL_LIBRARY_CREATE: CommandDef = CommandDef {
                   writes the file and the table row; undo before the save takes the library back.",
     args: &[
         ArgDef::new("path", ArgKind::Text, "The new .kicad_sym file, absolute or relative to the project directory.").required(),
+        ArgDef::new("table", ArgKind::Text, "The table that gets the row.").default("\"project\"").values(&["project", "global"]),
     ],
     kicad_actions: &["common.Control.newLibrary"],
     run: symbol_library_create,
@@ -244,16 +245,23 @@ fn symbol_library_create(commit: &mut Commit, args: &Args) -> Result<(), Command
     if design.library(&nickname).is_some() || design.library_manager.row(LibraryKind::Symbol, &nickname).is_ok() {
         return Err(CommandError::Refused(format!("Library '{nickname}' already exists.")));
     }
-    let Some(project) = commit.project() else {
-        return Err(CommandError::Refused("a new library goes into the project's library table; open a project".to_string()));
+    let table = if args.text("table") == "global" {
+        design
+            .library_manager
+            .global_table_file(LibraryKind::Symbol)
+            .ok_or_else(|| CommandError::argument("table", "the global table needs the user's settings directory".to_string()))?
+    } else {
+        let Some(project) = commit.project() else {
+            return Err(CommandError::Refused("a new library goes into the project's library table; open a project".to_string()));
+        };
+        project.path.with_file_name("sym-lib-table")
     };
-    let table = project.path.with_file_name("sym-lib-table");
     let lib = SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: crate::sch::GENERATOR_VERSION.to_string(), symbols: Vec::new() };
     commit.new_library(&nickname, file, lib, Some(table));
     Ok(())
 }
 
-fn normalize_path(file: &Path, project_dir: &Path) -> String {
+pub(in crate::core) fn normalize_path(file: &Path, project_dir: &Path) -> String {
     match file.parent().and_then(|dir| dir.strip_prefix(project_dir).ok()) {
         Some(relative) => {
             let mut path = "${KIPRJMOD}/".to_string();

@@ -152,3 +152,29 @@ fn a_cursor_near_the_horizontal_line_of_a_snapped_anchor_snaps_to_that_line() {
     assert_ne!(shifted.y, anchor.y, "shift turns the snap off");
     assert!(!snapper.lines.has_complete_snap_line(), "and ends the snap line");
 }
+
+#[test]
+fn a_mouse_drag_in_the_schematic_keeps_the_wires_attached_unless_the_option_drag_is_move_is_on() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board() else { return };
+    s.set_view(super::View::Schematic);
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    let symbol = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        s.sheets.as_ref().unwrap().screen(schematic).items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        })
+    };
+    let symbol = symbol.expect("the schematic has a symbol");
+    let mut started = |s: &mut State| {
+        s.set_selection([symbol].into_iter().collect());
+        super::tools::cancel(s);
+        s.set_selection([symbol].into_iter().collect());
+        super::tools::edit_start(s, [600.0, 400.0], true);
+        super::tools::move_keeps_connections(s)
+    };
+    assert_eq!(started(&mut s), Some(true), "stock: a drag is the Drag (G) action");
+    s.ui.eeschema.input_drag_is_move = true;
+    assert_eq!(started(&mut s), Some(false), "with Mouse drag performs Drag off a drag is a move");
+}

@@ -3,3 +3,5 @@
 docs/parity.md merge=ours
 docs/parity/reach-*open.txt merge=lineset
 docs/parity/[0-9][0-9]-*.md merge=ledger
+*_tests.rs merge=union
+tests.rs merge=union

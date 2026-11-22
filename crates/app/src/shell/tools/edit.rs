@@ -89,6 +89,7 @@ enum Placing {
     Footprint(String),
     Command(Call),
     Paste(Call),
+    Duplicate(Call, Vec<Kiid>),
     Symbol(Call),
 }
 
@@ -118,6 +119,14 @@ pub fn hovers(s: &State, point: [f32; 2]) -> bool {
             .kept
             .iter()
             .any(|c| drag_candidate(s, c))
+}
+
+pub fn unselected_under(s: &State, point: [f32; 2]) -> Option<Kiid> {
+    if s.shown_selection().is_empty() {
+        return None;
+    }
+    let found = editor(s).point(s, world(s, point), select::ACCURACY_PIXELS * per_point(s), Modifiers::default());
+    found.kept.iter().find(|c| drag_candidate(s, c)).map(|c| c.id).filter(|id| !s.selected.contains(id))
 }
 
 pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
@@ -182,7 +191,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         hover,
         snapper: Snapper::default(),
         cursor: None,
-        keep_connections: false,
+        keep_connections: from_drag && s.ui.view == View::Schematic && !s.ui.eeschema.input_drag_is_move,
         placing: None,
         drop: None,
         individually: None,
@@ -234,6 +243,31 @@ pub fn carry_placed(s: &mut State, call: Call) {
 
 pub fn carry_pasted(s: &mut State, call: Call, at: V2) {
     carry(s, Placing::Paste(call), at);
+}
+
+pub fn duplicate(s: &mut State) {
+    if s.tools.active.is_some() || !matches!(s.ui.view, View::Board | View::Footprint | View::Schematic) {
+        return;
+    }
+    let originals = s.shown_selection();
+    if originals.is_empty() {
+        return;
+    }
+    let command = match s.ui.view {
+        View::Footprint => "footprint_item.duplicate",
+        View::Schematic => "item.duplicate",
+        _ => "board_item.duplicate",
+    };
+    let call = Call { command: command.into(), args: json!({ "ids": originals.iter().map(Kiid::to_string).collect::<Vec<_>>() }) };
+    s.engine_call(call.clone());
+    let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
+    if added.is_empty() {
+        return;
+    }
+    s.set_selection(added);
+    if let Some(at) = super::pointer_snapped(s) {
+        carry(s, if s.ui.view == View::Schematic { Placing::Paste(call) } else { Placing::Duplicate(call, originals) }, at);
+    }
 }
 
 pub fn carry_symbol_item(s: &mut State, call: Call, at: V2) {
@@ -292,6 +326,10 @@ impl Move {
 
     pub fn pasting(&self) -> bool {
         matches!(self.placing, Some(Placing::Paste(_)))
+    }
+
+    pub fn duplicating(&self) -> bool {
+        matches!(self.placing, Some(Placing::Duplicate(..)))
     }
 
     pub fn keeps_connections(&self) -> bool {
@@ -372,6 +410,14 @@ fn commit_individually(s: &mut State, mut m: Move) {
         }
     }
     next_item(s, m);
+}
+
+#[cfg(test)]
+pub fn keeps_connections(s: &State) -> Option<bool> {
+    match &s.tools.active {
+        Some(Active::Move(m)) => Some(m.keep_connections),
+        _ => None,
+    }
 }
 
 pub fn keep_connections(s: &mut State) {
@@ -492,6 +538,9 @@ pub fn cancel(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     if let Some(placing) = &m.placing {
         put_back(s);
+        if let Placing::Duplicate(_, originals) = placing {
+            s.set_selection(originals.iter().copied().collect());
+        }
         if matches!(placing, Placing::Footprint(_)) {
             super::footprint_place::wait(s);
         }
@@ -563,6 +612,15 @@ pub(super) fn commit(s: &mut State) {
                 if again {
                     super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
                 }
+            }
+            Placing::Duplicate(call, _) => {
+                let (dx, dy) = offset(s, &m);
+                let mut call = call.clone();
+                call.args["dx"] = json!(dx);
+                call.args["dy"] = json!(dy);
+                s.engine_call(call);
+                let added = std::mem::take(&mut s.last_added).into_iter().collect();
+                s.set_selection(added);
             }
             Placing::Paste(call) => {
                 let mut call = call.clone();
@@ -771,5 +829,38 @@ mod tests {
         assert!((diagonal.x - diagonal.y).abs() < (off_diagonal.x - off_diagonal.y).abs(), "45 degrees pulls the footprint onto the diagonal: {off_diagonal:?} to {diagonal:?}");
         let far = measure(&mut s, Action::BoardLineMode90, [200.0, far_off], Mods::default());
         assert_ne!(far.y, 0, "far from every line the footprint is free: {far:?}");
+    }
+
+    #[test]
+    fn allow_free_pads_lets_the_move_tool_carry_one_pad_without_its_footprint() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let first = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints[0].clone();
+        let before = first(&s);
+        let pad = before.pads[0].clone();
+        let carry = |s: &mut State| {
+            s.set_selection([pad.uuid].into_iter().collect());
+            let from = screen(s, pad.pos);
+            s.ui.pointer = Some(from);
+            s.run(Action::Move);
+            moved(s, [from[0] + 60.0, from[1]], Mods::default());
+            commit(s);
+        };
+        carry(&mut s);
+        let promoted = first(&s);
+        assert_ne!(promoted.pos, before.pos, "the footprint moves when free pads are off");
+        s.run(Action::Undo);
+        assert_eq!(first(&s).pos, before.pos);
+        s.ui.pcbnew.editing_allow_free_pads = true;
+        carry(&mut s);
+        let after = first(&s);
+        assert_eq!(after.pos, before.pos, "the footprint stays when free pads are on");
+        assert_ne!(after.pads[0].pos, before.pads[0].pos, "the pad moved");
+        assert_eq!(after.pads[1].pos, before.pads[1].pos, "the other pads stay");
     }
 }

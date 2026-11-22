@@ -61,6 +61,7 @@ pub struct RouteStep {
     pub layer: String,
     pub start: [i32; 2],
     pub end: [i32; 2],
+    pub placing_via: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }

@@ -505,6 +505,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_find::FIND_FOOTPRINT,
     super::footprint_edit::EXPORT_FOOTPRINTS,
     super::footprint_edit::NEW,
+    super::footprint_edit::LIBRARY_ADD,
+    super::footprint_edit::LIBRARY_CREATE,
     super::footprint_edit::EDIT,
     super::footprint_edit::CLOSE,
     super::footprint_edit::SAVE_AS,
@@ -676,9 +678,22 @@ fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 fn item_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    for (doc, id) in commit.expand_groups(args.ids("ids"))? {
+    let (pads, others): (Vec<Kiid>, Vec<Kiid>) = args.ids("ids").iter().partition(|&&id| pcb_item::pad_owner(commit.design(), id).is_some());
+    for (doc, id) in commit.expand_groups(&others)? {
         let delta = commit.design().offset(doc, args.int("dx"), args.int("dy"))?;
         commit.modify(doc, id, |item| item.move_by(delta))?;
+    }
+    for pad in pads {
+        let owner = pcb_item::pad_owner(commit.design(), pad).expect("a pad has an owner");
+        if others.contains(&owner) {
+            continue;
+        }
+        let delta = commit.design().offset(DocId::Board, args.int("dx"), args.int("dy"))?;
+        commit.modify(DocId::Board, owner, |item| {
+            if let Item::Board(BoardItem::Footprint(footprint)) = item {
+                pcb_item::move_pad(footprint, pad, delta);
+            }
+        })?;
     }
     Ok(())
 }

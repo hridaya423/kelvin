@@ -8,7 +8,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::project::drawing_sheet::{DrawingSheet, DsItem, DsItemKind, Xy};
 use kelvin_render::sch::{DsLayers, insert_drawing_sheet_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Shape};
-use rune::{Cursor, Drag, Phase, TextEdit, Tx};
+use rune::{Cursor, Drag, El, Phase, TextEdit, Tx};
 use serde_json::{Value, json};
 
 use super::{Action, DRAG_SLOP, SHEET, State, apply, call, editor, engine, rebuild, scene, select};
@@ -120,6 +120,35 @@ fn grid(s: &State) -> i32 {
     (grids().get(index).copied().unwrap_or(500_000) / 100) as i32
 }
 
+pub fn cursor_overlay(s: &State) -> Option<El> {
+    let cursor = &s.ui.pl_editor.base.window.inner.cursor;
+    let tool_runs = s.ds.as_ref().is_some_and(|ed| ed.tools.tool.is_some());
+    let viewport = s.canvases[SHEET].viewport();
+    if !(cursor.always_show_cursor || tool_runs) || viewport[0] <= 0.0 {
+        return None;
+    }
+    let at = screen(s, snap(s, s.ui.pointer?));
+    Some(crate::shell::tools::cursor_view::paint(cursor.cross_hair_mode, viewport, [at[0] as f32, at[1] as f32], s.theme.c.ink, tool_runs))
+}
+
+pub fn grid_overlay(s: &State) -> Option<El> {
+    let settings = &s.ui.pl_editor.base.window.inner.grid;
+    let canvas = &s.canvases[SHEET];
+    let viewport = canvas.viewport();
+    if !settings.show || viewport[0] <= 0.0 {
+        return None;
+    }
+    let o = screen(s, V2::ZERO);
+    let lattice = crate::shell::tools::grid_view::Lattice {
+        viewport,
+        o: [o[0] as f32, o[1] as f32],
+        per: (canvas.points_per_nm, canvas.points_per_nm),
+        size: f64::from(grid(s)),
+        origin: (0.0, 0.0),
+    };
+    crate::shell::tools::grid_view::paint(settings, &lattice, s.theme.c.ink.alpha(0.28))
+}
+
 pub fn grid_label(s: &State) -> String {
     format!("{:.2} mm", f64::from(grid(s)) / IU_PER_MM)
 }
@@ -141,9 +170,15 @@ fn screen(s: &State, at: V2) -> [f64; 2] {
     [(f64::from(at.x) - canvas.center[0]) * canvas.points_per_nm + w / 2.0, (f64::from(at.y) - canvas.center[1]) * canvas.points_per_nm + h / 2.0]
 }
 
-fn snap(s: &State, point: [f32; 2]) -> V2 {
+pub fn snap(s: &State, point: [f32; 2]) -> V2 {
     let w = world(s, point);
-    let step = if s.ds.as_ref().is_some_and(|ed| ed.tools.free) { IU_PER_UM } else { grid(s) };
+    let window = &s.ui.pl_editor.base.window.inner.grid;
+    let snapping = match window.snap {
+        0 => true,
+        1 => window.show,
+        _ => false,
+    };
+    let step = if !snapping || s.ds.as_ref().is_some_and(|ed| ed.tools.free) { IU_PER_UM } else { grid(s) };
     let on = |v: f64| ((v / f64::from(step)).round() * f64::from(step)) as i32;
     V2::new(on(w[0]), on(w[1]))
 }

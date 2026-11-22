@@ -821,6 +821,8 @@ fn copy_paste_and_duplicate_in_the_symbol_editor_add_the_items_and_leave_them_se
     assert!(s.symbol_editor.parts.iter().any(|part| part.label.starts_with("Pin 3")), "the duplicate takes the number after the highest");
     s.symbol_paste("plain words");
     assert_eq!(parts(&s), before + 3, "text that is no symbol becomes a graphic text");
+    s.run(crate::shell::keymap::Action::Command("common.Interactive.duplicate"));
+    assert_eq!(parts(&s), before + 4, "the duplicate action of Ctrl+D duplicates the selected item");
 }
 
 #[test]
@@ -837,14 +839,14 @@ fn expand_all_opens_every_library_of_the_tree_and_collapse_all_closes_them() {
     s.run(crate::shell::keymap::Action::CollapseAll);
     assert_eq!(s.symbol_editor.rows.len(), libraries, "only the library rows stay");
     assert!(s.symbol_editor.expanded.is_empty());
-    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], None);
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], None, None);
     assert_eq!(s.palette.menu.as_ref().map(|menu| menu.rows.len()), Some(2), "the right-click menu of the tree offers both");
     let file = s.symbol_library_file("pic_programmer").expect("the project library has a file");
-    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], Some(file.clone()));
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], Some(file.clone()), None);
     assert_eq!(s.palette.menu.as_ref().map(|menu| menu.rows.len()), Some(2), "without the advanced keys the library row adds nothing");
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("EnableLibWithText=1
 EnableLibDir=1");
-    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], Some(file));
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], Some(file), None);
     let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| match row { crate::shell::palette::menu::Row::Item { label, .. } => Some(label.clone()), _ => None }).collect();
     assert_eq!(labels, ["Edit in a Text Editor...", "Open in file explorer...", "Expand All", "Collapse All"]);
 }
@@ -913,7 +915,7 @@ fn a_file_chosen_for_new_library_creates_it_and_one_chosen_for_add_library_fills
     let dir = s.engine.as_ref().unwrap().design().dir.clone();
     let tables = |s: &State| s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { nickname, .. } if nickname == "ChosenNew")).count();
     assert_eq!(tables(&s), 0);
-    s.library_file_chosen(true, dir.join("ChosenNew"), &mut rune::Tx::default());
+    s.new_symbol_library_in(&dir.join("ChosenNew"), "project");
     assert!(s.engine.as_ref().unwrap().design().library("ChosenNew").is_some(), "a name without extension becomes a .kicad_sym library");
     s.engine.as_mut().unwrap().undo().unwrap();
     s.library_file_chosen(false, dir.join("some.kicad_sym"), &mut rune::Tx::default());
@@ -930,4 +932,15 @@ fn a_dropped_library_file_opens_the_add_library_form_with_its_path() {
     let form = s.palette.form.as_ref().expect("the add form opens");
     assert_eq!(form.name, "symbol_library.add");
     assert_eq!(form.call().args["path"].as_str(), Some("C:/kelvin-build/tmp-schematic/dropped.kicad_sym"));
+}
+
+#[test]
+fn a_new_symbol_library_asks_for_the_table_when_the_user_table_exists() {
+    let Some(mut s) = editor() else { return };
+    let dir = s.engine.as_ref().unwrap().design().dir.clone();
+    let has_global = s.engine.as_ref().unwrap().design().library_manager.global_table_file(kelvin_engine::library::LibraryKind::Symbol).is_some();
+    s.library_file_chosen(true, dir.join("AskedNew"), &mut rune::Tx::default());
+    assert_eq!(s.confirm.is_open(), has_global, "the question opens exactly when a user table exists");
+    let created = s.engine.as_ref().unwrap().design().library("AskedNew").is_some();
+    assert_eq!(created, !has_global, "without a user table the library goes into the project table at once");
 }

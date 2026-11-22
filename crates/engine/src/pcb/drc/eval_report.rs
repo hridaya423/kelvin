@@ -5,7 +5,8 @@ use crate::libeval::drc_rule::{DrcConstraintType, ZoneConnection};
 use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::properties::units::message_text_from_value;
 
-use super::engine::{escape_html, DrcEngine, EngineConstraint};
+use super::engine::{DrcEngine, EngineConstraint};
+use crate::font::strings::escape_html;
 
 pub fn print_zone_connection(connection: ZoneConnection) -> &'static str {
     match connection {

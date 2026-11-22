@@ -1398,6 +1398,23 @@ fn manage_design_block_libraries_edits_the_design_block_table_of_the_project() {
 }
 
 #[test]
+fn configure_paths_lists_the_variables_that_the_library_tables_use() {
+    let Some((directory, mut s)) = project_copy("configure-paths-tables") else { return };
+    std::fs::write(directory.join("fp-lib-table"), "(fp_lib_table
+	(version 7)
+	(lib (name \"Found\") (type \"KiCad\") (uri \"${KELVIN_FOUND_LIBS}/found.pretty\") (options \"\") (descr \"\"))
+	(lib (name \"Own\") (type \"KiCad\") (uri \"${KIPRJMOD}/own.pretty\") (options \"\") (descr \"\"))
+)
+").unwrap();
+    s.open_configure_paths();
+    let rows = &s.configure_paths.as_ref().unwrap().rows;
+    let found = rows.iter().find(|row| row.name.text == "KELVIN_FOUND_LIBS").expect("a variable of a library table is listed");
+    assert!(!found.external && !found.immutable && found.value.text.is_empty());
+    assert!(rows.iter().all(|row| row.name.text != "KIPRJMOD"), "the project variable is not listed");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn configure_paths_check_the_rows_and_ok_keeps_only_what_differs_from_the_defaults() {
     let mut s = State::blank();
     s.open_configure_paths();
@@ -1625,8 +1642,12 @@ fn the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_
 #[test]
 fn the_text_dialog_centers_footprint_text_only_when_it_sets_specified_values() {
     use super::palette::form::Form;
-    let Some(s) = board() else { return };
+    let Some(mut s) = board() else { return };
     let dialog = &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS;
+    s.set_selection(Default::default());
+    s.run(Action::EditTextAndGraphics);
+    assert!(s.palette.form.is_some(), "the dialog opens without a selection, as KiCad's does");
+    s.palette.form = None;
     let form = Form::of_dialog(&s, dialog).expect("the form");
     assert!(form.fields.iter().any(|f| f.def.name == "center_on_footprint"));
     let mut values = serde_json::Map::new();
@@ -2064,6 +2085,33 @@ fn the_pad_dialog_loads_the_pad_and_sends_back_values_that_change_nothing() {
     let pad = |board: &kelvin_engine::pcb::board::Board| board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.uuid.to_string() == id).cloned().unwrap();
     assert_eq!(pad(&before), pad(&after), "the loaded values give the same pad back: {sent:?}");
     assert!(!s.engine.as_ref().unwrap().can_undo(), "a form that changes nothing makes no undo step");
+}
+
+#[test]
+fn the_pad_dialog_shows_a_pad_of_a_back_footprint_as_seen_from_the_front() {
+    use super::model::ItemAction;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "pad", false);
+    s.item_action(ItemAction::PadProperties);
+    let id = args(&s)["selection"][0].as_str().unwrap().to_owned();
+    let find = |s: &State| {
+        let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+        let footprint = board.footprints.iter().find(|f| f.pads.iter().any(|p| p.uuid.to_string() == id)).cloned().unwrap();
+        let pad = footprint.pads.iter().find(|p| p.uuid.to_string() == id).cloned().unwrap();
+        (footprint, pad)
+    };
+    let (footprint, front_pad) = find(&s);
+    let shown_before = args(&s);
+    s.engine_call(kelvin_engine::core::Call { command: "board_item.flip".into(), args: serde_json::json!({ "ids": [footprint.uuid.to_string()] }) });
+    let (flipped, back_pad) = find(&s);
+    assert!(flipped.is_flipped() && back_pad != front_pad, "the footprint is on the back now");
+    s.item_action(ItemAction::PadProperties);
+    let shown_after = args(&s);
+    for name in ["orientation", "size_x", "size_y", "offset_y", "copper_smd", "copper_through", "copper_npth"] {
+        assert_eq!(shown_before.get(name), shown_after.get(name), "{name} is shown as for a footprint on the front");
+    }
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_pad_properties".into(), args: shown_after });
+    assert_eq!(find(&s).1, back_pad, "the loaded values give the same pad back");
 }
 
 #[test]

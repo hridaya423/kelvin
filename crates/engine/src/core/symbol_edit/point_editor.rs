@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use crate::geom::V2;
+use crate::sch::common::unescape_string;
 use crate::sch::lib_symbol::LibItem;
 use crate::sch::point_editor;
 
@@ -11,15 +13,16 @@ use super::super::commit::Commit;
 use super::super::pcb_corner::{arc_mode, edited_handle};
 use super::super::queries::QueryDef;
 use super::super::sch_create::point_iu;
+use super::super::sch_draw::text_box_min_size_shown;
 use super::super::sch_point_editor::{ARC_MODE, LINE, POINT, TO, edit_points_value};
 use super::super::{CommandError, Engine};
 use super::{Edit, LIBRARY, SYMBOL, item_index, symbol_in};
 
-const ID: ArgDef = ArgDef::new("id", ArgKind::Id, "A graphic shape of the symbol, as lib_symbol.items lists it.").required();
+const ID: ArgDef = ArgDef::new("id", ArgKind::Id, "A graphic shape or a text box of the symbol, as lib_symbol.items lists it.").required();
 
 pub(in crate::core) const LIB_SHAPE_EDIT_POINTS: QueryDef = QueryDef {
     name: "lib_shape.edit_points",
-    title: "Edit points of a symbol shape",
+    title: "Edit points of a symbol shape or text box",
     description: "The handles of KiCad's point editor on a rectangle, circle, arc, Bezier curve or polyline of a library \
                   symbol: the points, and the sides, each with its two points and the centre that lib_shape.move_point \
                   moves, in nanometres. An indicator side has no centre.",
@@ -44,7 +47,8 @@ fn lib_shape_edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandE
     let id = args.id("id");
     match &symbol.items[item_index(symbol, id, "id")?] {
         LibItem::Shape(shape) => Ok(edit_points_value(&point_editor::edit_points(shape))),
-        _ => Err(CommandError::argument("id", format!("{id} is not a shape"))),
+        LibItem::TextBox(text_box) => Ok(edit_points_value(&point_editor::text_box_points(text_box))),
+        _ => Err(CommandError::argument("id", format!("{id} is not a shape or a text box"))),
     }
 }
 
@@ -54,10 +58,15 @@ fn lib_shape_move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandE
     let index = item_index(&edit.symbol, id, "id")?;
     let to = point_iu("to", args.point("to"))?;
     let edited = edited_handle(args)?;
-    let LibItem::Shape(shape) = &mut edit.symbol.items[index] else {
-        return Err(CommandError::argument("id", format!("{id} is not a shape")));
+    let moved = match &mut edit.symbol.items[index] {
+        LibItem::Shape(shape) => point_editor::move_point(shape, edited, to, arc_mode(args.text("arc_mode"))),
+        LibItem::TextBox(text_box) => {
+            let min_size = if text_box.text.text.is_empty() { V2::ZERO } else { text_box_min_size_shown(text_box, &unescape_string(&text_box.text.text)) };
+            point_editor::move_text_box_point(text_box, edited, to, min_size)
+        }
+        _ => return Err(CommandError::argument("id", format!("{id} is not a shape or a text box"))),
     };
-    if !point_editor::move_point(shape, edited, to, arc_mode(args.text("arc_mode"))) {
+    if !moved {
         return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}")));
     }
     edit.store(commit);

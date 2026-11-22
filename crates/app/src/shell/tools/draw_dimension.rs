@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::draw::{Draw, Kind, circle, halo_stroke, layer};
 use super::{canvas as view_canvas, editor, screen};
-use crate::shell::State;
+use crate::shell::{State, View};
 use crate::theme::text as ty;
 
 pub fn two_steps(kind: Kind) -> bool {
@@ -105,9 +105,14 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     let Some((name, _)) = layer(s, d) else { return out };
     let Some(mut args) = args(d) else { return out };
     args["layer"] = json!(name);
+    let footprint = s.ui.view == View::Footprint;
+    if footprint {
+        args["document"] = json!(s.footprint_editor.open);
+    }
     let Some(engine) = s.engine.as_ref() else { return out };
     let Ok(dimension) = engine.dimension_preview(command(d.kind), &args) else { return out };
-    let Some((_, board)) = engine.design().board.as_ref() else { return out };
+    let board = if footprint { s.footprint_editor.board.as_ref() } else { engine.design().board.as_ref().map(|(_, board)| board) };
+    let Some(board) = board else { return out };
     let c = &s.theme.c;
     let scale = view_canvas(s).points_per_nm as f32;
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));

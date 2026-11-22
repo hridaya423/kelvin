@@ -80,3 +80,36 @@ fn the_footprint_editor_action_toggles_the_view_and_edit_library_footprint_opens
     assert_eq!(s.ui.view, super::View::Footprint);
     assert_eq!(s.footprint_editor.open.as_deref(), Some(lib_id.as_str()), "the library footprint of the selected board footprint is open");
 }
+
+#[test]
+fn the_footprint_editor_places_a_point_and_the_five_dimensions_in_the_open_footprint() {
+    let Some(mut s) = footprint_editor() else { return };
+    let document = s.footprint_editor.open.clone().unwrap();
+    let before = drawings(&s).len();
+    let points = |s: &State| {
+        let engine = s.engine.as_ref().unwrap();
+        let doc = engine.design().document(&document).unwrap();
+        engine.design().footprint(doc).points.len()
+    };
+    let points_before = points(&s);
+    for (command, args) in [
+        ("board.add_point", json!({ "layer": "F.Fab", "at": [0, 0] })),
+        ("board.add_dimension_aligned", json!({ "layer": "F.Fab", "start": [0, 0], "end": [2_000_000, 0], "height": 500_000 })),
+        ("board.add_dimension_orthogonal", json!({ "layer": "F.Fab", "start": [0, 0], "end": [2_000_000, 1_000_000], "height": 500_000, "vertical": false })),
+        ("board.add_dimension_center", json!({ "layer": "F.Fab", "center": [0, 0], "end": [1_000_000, 0] })),
+        ("board.add_dimension_radial", json!({ "layer": "F.Fab", "center": [0, 0], "end": [1_000_000, 0] })),
+        ("board.add_dimension_leader", json!({ "layer": "F.Fab", "start": [0, 0], "end": [1_000_000, 1_000_000], "text": "L" })),
+    ] {
+        let mut args = args;
+        args["document"] = json!(document);
+        s.engine_call(kelvin_engine::core::Call { command: command.into(), args });
+    }
+    assert_eq!(points(&s), points_before + 1, "the point goes into the footprint");
+    let dimensions = drawings(&s).iter().filter(|drawing| matches!(drawing, kelvin_engine::pcb::item::Drawing::Dimension(_))).count();
+    assert_eq!(drawings(&s).len(), before + 5);
+    assert!(dimensions >= 5, "the five dimensions are in the footprint");
+    for action in [Action::DrawPoint, Action::DrawAlignedDimension, Action::DrawOrthogonalDimension, Action::DrawCenterDimension, Action::DrawRadialDimension, Action::DrawLeader] {
+        assert!(super::tools::draw_action(&mut s, action), "{action:?} starts in the footprint editor");
+        s.tools.active = None;
+    }
+}

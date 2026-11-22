@@ -89,6 +89,7 @@ mod pcb_unused_pad_layers;
 mod pcb_footprint_properties;
 mod pcb_collect_models;
 mod pcb_migrate_3d;
+mod sch_back_annotate;
 mod pcb_footprint_models;
 mod pcb_zone_edit;
 mod pcb_swap_layers;

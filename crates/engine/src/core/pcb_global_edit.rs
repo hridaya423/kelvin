@@ -32,7 +32,7 @@ pub(super) const EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
                   each argument that is set is applied to every visited item that has the property: layer, line width, text width, \
                   text height, thickness (or auto thickness), bold, italic, font, keep upright (footprint text) and visible (fields). \
                   With action defaults, each item takes the text size, thickness, italic, keep upright and line width that the \
-                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Not ported: table cells, \
+                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Table cells count as text. Not ported: \
                   barcodes, and the dimension defaults of the board setup.",
     args: &[
         ArgDef::new("references", ArgKind::Bool, SCOPE).default("true"),
@@ -116,6 +116,9 @@ fn collect(board: &crate::pcb::board::Board, args: &Args) -> Vec<Visit> {
             }
         }
         for drawing in &footprint.drawings {
+            if let (Drawing::Table(table), true) = (drawing, args.bool("footprint_text")) {
+                visits.extend(table.cells.iter().map(|cell| Visit { id: cell.textbox.uuid, kind: Kind::TextBox, layer: cell.textbox.layer, footprint: owner }));
+            }
             let Some(kind) = drawing_kind(drawing) else { continue };
             let text = drawing_text(drawing);
             let wanted = match kind {
@@ -129,6 +132,9 @@ fn collect(board: &crate::pcb::board::Board, args: &Args) -> Vec<Visit> {
         }
     }
     for drawing in &board.drawings {
+        if let (Drawing::Table(table), true) = (drawing, args.bool("board_text")) {
+            visits.extend(table.cells.iter().map(|cell| Visit { id: cell.textbox.uuid, kind: Kind::TextBox, layer: cell.textbox.layer, footprint: None }));
+        }
         let Some(kind) = drawing_kind(drawing) else { continue };
         let wanted = match kind {
             Kind::Text | Kind::TextBox => args.bool("board_text"),

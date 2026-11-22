@@ -1202,6 +1202,22 @@ fn edit_text_and_graphics_sets_and_resets_the_text_size_of_a_text_box() {
 }
 
 #[test]
+fn edit_text_and_graphics_sets_the_text_size_of_table_cells_with_the_board_text() {
+    let mut engine = board("global-edit-table", &footprint(""));
+    let mm = |value: i32| value * 1_000_000;
+    engine.apply_batch(&[call("board.add_table", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [mm(50), mm(12)] }))]).unwrap();
+    let sizes = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Table(table) => table.cells.iter().map(|cell| cell.textbox.text.size).collect::<Vec<_>>(),
+        other => panic!("not a table: {other:?}"),
+    };
+    let args = |board_text: bool| json!({ "references": false, "values": false, "other_fields": false, "board_text": board_text, "text_width": 1_400_000, "text_height": 1_600_000 });
+    engine.apply_batch(&[call("board.edit_text_and_graphics", args(false))]).unwrap();
+    assert!(sizes(&engine).iter().all(|size| *size != V2::new(1_400_000, 1_600_000)), "board text is out of the scope");
+    engine.apply_batch(&[call("board.edit_text_and_graphics", args(true))]).unwrap();
+    assert!(sizes(&engine).iter().all(|size| *size == V2::new(1_400_000, 1_600_000)), "{:?}", sizes(&engine));
+}
+
+#[test]
 fn edit_text_and_graphics_centers_the_text_of_a_footprint_on_the_footprint() {
     let pad = format!("(pad \"1\" smd rect (at -2 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
     let mut engine = board("global-edit-center", &footprint(&pad));

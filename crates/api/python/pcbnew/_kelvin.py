@@ -3,6 +3,7 @@
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
 from google.protobuf.any_pb2 import Any  # noqa: F401  (registers google/protobuf/any.proto)
 from kipy.proto.common.commands import editor_commands_pb2  # noqa: F401
+from kipy.proto.board import board_types_pb2  # noqa: F401
 from kipy.proto.common.types import base_types_pb2  # noqa: F401
 
 _FILE = "kelvin/board_extension.proto"
@@ -30,7 +31,7 @@ def _build():
         proto = descriptor_pb2.FileDescriptorProto()
         proto.name, proto.package, proto.syntax = _FILE, _PACKAGE, "proto3"
         proto.dependency.extend(
-            ["common/types/base_types.proto", "common/commands/editor_commands.proto", "google/protobuf/any.proto"]
+            ["common/types/base_types.proto", "common/commands/editor_commands.proto", "google/protobuf/any.proto", "board/board_types.proto"]
         )
         request = proto.message_type.add()
         request.name = "KelvinMoveItems"
@@ -44,6 +45,27 @@ def _build():
         _field(rotate, "center", 3, _MESSAGE, ".kiapi.common.types.Vector2")
         _field(rotate, "angle", 4, _MESSAGE, ".kiapi.common.types.Angle")
         _field(rotate, "set_orientation", 5, _BOOL, "")
+        arcs = proto.message_type.add()
+        arcs.name = "KelvinGetArcCenters"
+        _field(arcs, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        arc_center = proto.message_type.add()
+        arc_center.name = "KelvinArcCenter"
+        _field(arc_center, "id", 1, _MESSAGE, ".kiapi.common.types.KIID")
+        _field(arc_center, "center", 2, _MESSAGE, ".kiapi.common.types.Vector2")
+        arcs_response = proto.message_type.add()
+        arcs_response.name = "KelvinArcCentersResponse"
+        _field(arcs_response, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        _field(arcs_response, "arcs", 2, _MESSAGE, f".{_PACKAGE}.KelvinArcCenter", _REPEATED)
+        merge = proto.message_type.add()
+        merge.name = "KelvinMergePrimitives"
+        _field(merge, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        _field(merge, "pad", 2, _MESSAGE, ".kiapi.common.types.KIID")
+        _field(merge, "layer", 3, _ENUM, ".kiapi.board.types.BoardLayer")
+        _field(merge, "error_outside", 4, _BOOL, "")
+        merged = proto.message_type.add()
+        merged.name = "KelvinMergePrimitivesResponse"
+        _field(merged, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        _field(merged, "merged", 2, _MESSAGE, ".kiapi.common.types.PolySet")
         result = proto.message_type.add()
         result.name = "KelvinItemMoveResult"
         _field(result, "status", 1, _MESSAGE, ".kiapi.common.commands.ItemStatus")
@@ -54,8 +76,8 @@ def _build():
         _field(response, "status", 2, _ENUM, ".kiapi.common.types.ItemRequestStatus")
         _field(response, "moved_items", 3, _MESSAGE, f".{_PACKAGE}.KelvinItemMoveResult", _REPEATED)
         pool.Add(proto)
-    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems")
+    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse")
     return [message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{_PACKAGE}.{name}")) for name in names]
 
 
-KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems = _build()
+KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse = _build()

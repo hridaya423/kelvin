@@ -777,16 +777,14 @@ class PAD(BOARD_CONNECTED_ITEM):
         return {proto.DrillShape.DS_CIRCLE: C.PAD_DRILL_SHAPE_CIRCLE, proto.DrillShape.DS_OBLONG: C.PAD_DRILL_SHAPE_OBLONG}.get(self._proto.pad_stack.drill.shape, C.PAD_DRILL_SHAPE_UNDEFINED)
 
     def MergePrimitivesAsPolygon(self, *arguments):
+        target = next(argument for argument in arguments if hasattr(argument, "_outlines"))
+        numbers = [argument for argument in arguments if not hasattr(argument, "_outlines")]
+        layer = numbers[0] if numbers else C.F_Cu
+        error_outside = len(numbers) > 1 and numbers[1] == C.ERROR_OUTSIDE
+        merged = self._board._session.merge_primitives(self.m_Uuid.AsString(), layer_to_proto(layer), error_outside)
         from ._shape import SHAPE_POLY_SET
 
-        target = arguments[-1]
-        entry = self._entry(arguments[0] if len(arguments) > 1 else None)
-        if entry is None:
-            return
-        for shape in entry.custom_shapes:
-            if shape.shape.WhichOneof("geometry") == "polygon":
-                merged = SHAPE_POLY_SET._from_message(shape.shape.polygon.polygons)
-                target._outlines.extend(merged._outlines)
+        target._outlines[:] = SHAPE_POLY_SET._from_message(merged.polygons)._outlines
 
     def GetNumber(self):
         return self._proto.number

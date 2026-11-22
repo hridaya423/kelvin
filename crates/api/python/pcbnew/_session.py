@@ -164,6 +164,21 @@ class Session:
         command.set_orientation = set_orientation
         return self.send(command, KelvinMoveItemsResponse)
 
+    def merge_primitives(self, pad_id, layer, error_outside):
+        from ._kelvin import KelvinMergePrimitives, KelvinMergePrimitivesResponse
+
+        command = KelvinMergePrimitives()
+        command.pad.value = pad_id
+        command.layer = layer
+        command.error_outside = error_outside
+        return self.send(command, KelvinMergePrimitivesResponse).merged
+
+    def arc_centers(self):
+        from ._kelvin import KelvinArcCentersResponse, KelvinGetArcCenters
+
+        response = self.send(KelvinGetArcCenters(), KelvinArcCentersResponse)
+        return {arc.id.value: (arc.center.x_nm, arc.center.y_nm) for arc in response.arcs}
+
     def flip_items(self, ids, left_right):
         from kipy.proto.board import board_commands_pb2
 

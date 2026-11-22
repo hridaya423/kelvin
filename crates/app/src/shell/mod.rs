@@ -1263,6 +1263,7 @@ impl State {
             Action::ZoomTool => tools::start_zoom_area(self),
             Action::GridResetOrigin => tools::reset_grid_origin(self),
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
+            Action::MagneticSnapActiveLayer | Action::MagneticSnapAllLayers | Action::MagneticSnapToggle => self.change_snap_mode(a),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {

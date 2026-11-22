@@ -245,3 +245,24 @@ fn a_dropped_board_file_appends_its_items_in_the_board_editor_and_other_editors_
     s.run(Action::Undo);
     assert_eq!(footprints(&s), before, "one undo takes the appended board back");
 }
+
+#[test]
+fn the_snap_actions_set_the_layer_scope_of_snapping_per_editor_and_the_toggle_flips_it() {
+    let Some(mut s) = board_state() else { return };
+    assert!(!s.ui.pcbnew.editing_magnetic_all_layers, "KiCad snaps to the active layer by default");
+    s.run(Action::MagneticSnapAllLayers);
+    assert!(s.ui.pcbnew.editing_magnetic_all_layers);
+    assert!(s.ui.toasts.iter().any(|t| t.title == "Object Snapping" && t.detail == "All Layers"));
+    s.run(Action::MagneticSnapToggle);
+    assert!(!s.ui.pcbnew.editing_magnetic_all_layers);
+    s.run(Action::MagneticSnapToggle);
+    s.run(Action::MagneticSnapActiveLayer);
+    assert!(!s.ui.pcbnew.editing_magnetic_all_layers);
+    s.show_footprint_editor();
+    s.run(Action::MagneticSnapToggle);
+    assert!(s.ui.footprint_editor.editing_magnetic_all_layers && !s.ui.pcbnew.editing_magnetic_all_layers, "the footprint editor keeps its own flag");
+    s.ui.common.input_hotkey_feedback = false;
+    s.ui.toasts.clear();
+    s.run(Action::MagneticSnapToggle);
+    assert!(s.ui.toasts.is_empty(), "no popup when the feedback setting is off");
+}

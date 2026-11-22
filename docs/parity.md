@@ -28,7 +28,7 @@ A `done` row is without a KiCad oracle when its oracle column starts with `none`
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 43 | 127 | 87.4 % | 93.7 % | 86.0 % |
-| Actions: PCB editor and footprint editor | 362 | 603 | 80.1 % | 85.2 % | 79.6 % |
+| Actions: PCB editor and footprint editor | 362 | 603 | 80.1 % | 85.4 % | 79.6 % |
 | Actions: schematic editor, symbol editor and simulator | 227 | 346 | 73.4 % | 83.8 % | 80.2 % |
 | Actions: shared framework | 191 | 227 | 57.7 % | 67.2 % | 60.2 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 91.0 % | 95.5 % | 90.3 % |

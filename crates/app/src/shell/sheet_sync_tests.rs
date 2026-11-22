@@ -109,7 +109,12 @@ fn the_sync_dialog_lists_the_labels_and_the_pins_without_a_partner_and_its_butto
     sheet_sync::toggle_label(&mut s, 0);
     sheet_sync::toggle_label(&mut s, 1);
     sheet_sync::apply(&mut s, Change::AddSheetPins);
-    assert_eq!(pins(&s), vec![("STALE".to_owned(), "left"), ("CLK".to_owned(), "left"), ("DATA".to_owned(), "right")], "an output label gets its pin on the right edge");
+    assert_eq!(pins(&s).len(), 1, "the pins wait for the clicks of the placement tool");
+    sheet_sync::end_placement(&mut s);
+    s.tools.active = None;
+    add_pin(&mut s, sheet, "CLK", "input");
+    add_pin(&mut s, sheet, "DATA", "output");
+    sheet_sync::open(&mut s, &[sheet]);
     assert_eq!((page(&s).labels.len(), page(&s).pins.len(), page(&s).matched.len()), (0, 1, 2));
 
     sheet_sync::toggle_pin(&mut s, 0);
@@ -121,7 +126,11 @@ fn the_sync_dialog_lists_the_labels_and_the_pins_without_a_partner_and_its_butto
     sheet_sync::open(&mut s, &[sheet]);
     sheet_sync::toggle_pin(&mut s, 0);
     sheet_sync::apply(&mut s, Change::AddLabels);
-    assert!(label_texts(&s).contains(&"OUT".to_owned()), "the pin got a hierarchical label in the sheet's schematic");
+    assert!(!label_texts(&s).contains(&"OUT".to_owned()), "the labels wait for the clicks of the placement tool");
+    sheet_sync::end_placement(&mut s);
+    s.tools.active = None;
+    add_label(&mut s, "OUT", "output", 10_160_000);
+    sheet_sync::open(&mut s, &[sheet]);
     assert_eq!((page(&s).labels.len(), page(&s).pins.len(), page(&s).matched.len()), (0, 0, 3));
 
     add_label(&mut s, "EXTRA", "input", 12_700_000);

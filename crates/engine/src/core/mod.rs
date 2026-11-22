@@ -31,6 +31,7 @@ mod pcb_select_unconnected;
 mod pcb_append;
 mod pcb_repair;
 mod pcb_microwave;
+mod pcb_style;
 mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
@@ -86,9 +87,14 @@ mod pcb_track_via_net;
 mod pcb_track_via_properties;
 mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
+mod pcb_footprint_fields;
+#[cfg(test)]
+mod pcb_footprint_fields_tests;
 mod pcb_footprint_properties;
 mod pcb_collect_models;
 mod pcb_migrate_3d;
+#[cfg(test)]
+mod project_import_sheet_tests;
 mod sch_back_annotate;
 mod sch_back_annotate_nets;
 mod pcb_footprint_models;
@@ -99,6 +105,7 @@ mod pcb_track;
 mod pcb_point;
 mod pcb_table_create;
 mod pcb_table_cells;
+mod pcb_table_paste;
 mod pcb_table_edit;
 mod pcb_zone_create;
 mod pcb_zone_derived;
@@ -251,6 +258,8 @@ mod pcb_import_graphics_tests;
 #[cfg(test)]
 mod pcb_table_cells_tests;
 #[cfg(test)]
+mod pcb_table_paste_tests;
+#[cfg(test)]
 mod pcb_unroute_tests;
 #[cfg(test)]
 mod pcb_append_tests;
@@ -298,7 +307,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -481,6 +490,8 @@ struct Entry {
     pickers: Vec<Picker>,
 }
 
+const EMPTY_DRAWING_SHEET_FILE: &str = "empty.kicad_wks";
+
 #[derive(Debug)]
 pub struct Engine {
     design: Design,
@@ -495,6 +506,7 @@ pub struct Engine {
     load_errors: Vec<String>,
     drc_rules_modified: bool,
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
+    empty_drawing_sheet_pending: bool,
 }
 
 impl Engine {
@@ -512,6 +524,7 @@ impl Engine {
             load_errors: Vec::new(),
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
+            empty_drawing_sheet_pending: false,
         }
     }
 
@@ -587,6 +600,7 @@ impl Engine {
             load_errors,
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
+            empty_drawing_sheet_pending: false,
         })
     }
 
@@ -776,8 +790,25 @@ impl Engine {
         Ok(written)
     }
 
+    pub fn use_empty_drawing_sheet(&mut self) {
+        self.design.drawing_sheet = crate::project::drawing_sheet::DrawingSheet::empty_sheet();
+        self.empty_drawing_sheet_pending = true;
+        self.project_modified = true;
+    }
+
     pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
         let mut written = None;
+        if self.empty_drawing_sheet_pending
+            && let Some(project) = &mut self.project
+        {
+            let sheet = self.design.dir.join(EMPTY_DRAWING_SHEET_FILE);
+            if !sheet.exists() {
+                write_replacing(&sheet, crate::project::drawing_sheet::EMPTY_DRAWING_SHEET).map_err(|error| SaveError { path: sheet.clone(), error })?;
+            }
+            project.file.set("schematic.page_layout_descr_file", json!(EMPTY_DRAWING_SHEET_FILE));
+            project.schematic_drawing_sheet_file = Some(sheet);
+            self.empty_drawing_sheet_pending = false;
+        }
         if self.project_modified
             && let Some(project) = &mut self.project
         {
@@ -988,7 +1019,8 @@ impl Engine {
     }
 
     fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone());
+        let current_track_width = self.route_sizes().chosen_track_width();
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width);
         for (index, call) in calls.iter().enumerate() {
             let result = match typed_items::run(&mut commit, &call.command, &call.args) {
                 Some(result) => result,
@@ -1079,6 +1111,7 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
         load_errors: Vec::new(),
         drc_rules_modified: false,
         autoplace_hooks: Default::default(),
+        empty_drawing_sheet_pending: false,
     })
 }
 

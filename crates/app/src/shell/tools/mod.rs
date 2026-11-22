@@ -4,8 +4,9 @@
 // in the status bar (`EDA_DRAW_FRAME::PushTool`).
 
 mod autoroute_card;
+pub mod edit_keys;
 mod block;
-mod board;
+pub(crate) mod board;
 mod clarify;
 mod courtyard;
 pub use courtyard::scene as courtyard_scene;
@@ -35,7 +36,12 @@ mod delete_tool;
 mod highlight_net;
 mod local_ratsnest;
 mod meander;
+mod microwave_line;
 mod footprint_place;
+#[cfg(test)]
+mod microwave_tests;
+#[cfg(test)]
+mod paste_tests;
 pub mod pad_tool;
 mod pair_fixture;
 mod pick;
@@ -107,6 +113,7 @@ pub enum Active {
     SymbolDraw(symbol_draw::Draw),
     SheetDraw(sheet_draw::Draw),
     Measure(measure::Measure),
+    MicrowaveLine(microwave_line::Line),
     Move(edit::Move),
     Route(route::Route),
     Meander(meander::Meander),
@@ -233,6 +240,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::SymbolDraw(_)) => symbol_draw::primary(s, d, tx),
         Some(Active::SheetDraw(_)) => sheet_draw::primary(s, d, tx),
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
+        Some(Active::MicrowaveLine(_)) => microwave_line::primary(s, d, tx.mods()),
         Some(Active::Block(_)) => block::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
@@ -285,6 +293,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::SymbolDraw(_)) => symbol_draw::moved(s, point, tx.mods()),
         Some(Active::SheetDraw(_)) => sheet_draw::moved(s, point, tx.mods()),
         Some(Active::Measure(_)) => measure::moved(s, point, tx.mods()),
+        Some(Active::MicrowaveLine(_)) => microwave_line::moved(s, point, tx.mods()),
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
         Some(Active::Meander(_)) => meander::moved(s, point, tx.mods()),
@@ -313,6 +322,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::SymbolDraw(_)) => symbol_draw::cancel(s),
         Some(Active::SheetDraw(_)) => sheet_draw::cancel(s),
         Some(Active::Measure(m)) if m.measuring() => m.cancel(),
+        Some(Active::MicrowaveLine(_)) => microwave_line::cancel(s),
         Some(Active::Move(_)) => edit::cancel(s),
         Some(Active::Route(_)) => route::cancel(s),
         Some(Active::Meander(_)) => meander::cancel(s),
@@ -338,6 +348,10 @@ fn esc_clears_net_highlight(s: &State) -> bool {
         View::Schematic => s.ui.eeschema.input_esc_clears_net_highlight,
         _ => s.ui.pcbnew.editing_esc_clears_net_highlight,
     }
+}
+
+pub fn any_active(s: &State) -> bool {
+    s.tools.active.is_some()
 }
 
 pub fn moving(s: &State) -> bool {
@@ -378,6 +392,15 @@ pub fn start_measure(s: &mut State) {
         s.tools.select.cancel();
         s.tools.active = Some(Active::Measure(measure::Measure::default()));
     }
+}
+
+pub fn start_microwave_line(s: &mut State) {
+    microwave_line::start(s);
+}
+
+pub fn microwave_line_scene(s: &mut State, from: [f32; 2], to: [f32; 2]) {
+    microwave_line::click(s, from, Mods::default());
+    microwave_line::moved(s, to, Mods::default());
 }
 
 pub fn probing(s: &State) -> bool {
@@ -506,6 +529,14 @@ pub fn finish_zoom_area(s: &mut State, from: [f32; 2], to: [f32; 2]) {
     zoom_area::finish(s, from, to);
 }
 
+pub fn carry_placed(s: &mut State, call: kelvin_engine::core::Call) {
+    edit::carry_placed(s, call);
+}
+
+pub fn carry_pasted(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
+    edit::carry_pasted(s, call, at);
+}
+
 pub fn start_grid_origin(s: &mut State) {
     drill_origin::start(s, "grid");
 }
@@ -556,6 +587,10 @@ pub fn start_move_individually(s: &mut State) {
 
 pub fn skip(s: &mut State) {
     edit::skip(s);
+}
+
+pub fn skippable(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Move(m)) if m.individually())
 }
 
 pub fn start_reference(s: &mut State, copy: bool) {
@@ -722,6 +757,14 @@ pub fn finish_failed_autoroute(s: &mut State) {
 
 pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
+}
+
+pub fn sheet_pin_template_scene(s: &mut State) {
+    sheet_draw::scene_sheet_pin_template(s);
+}
+
+pub fn class_label_form_scene(s: &mut State) {
+    sheet_draw::scene_class_label_form(s);
 }
 
 pub fn label_staged_scene(s: &mut State) {
@@ -967,8 +1010,20 @@ pub fn grid_shown(s: &State) -> bool {
     grid_view::shown(s)
 }
 
+pub fn grid_snapping(s: &State) -> bool {
+    grid_view::snapping(s)
+}
+
 pub fn toggle_grid(s: &mut State) {
     grid_view::toggle(s);
+}
+
+pub fn grid_overridden(s: &State) -> bool {
+    grid_view::overridden(s)
+}
+
+pub fn toggle_grid_overrides(s: &mut State) {
+    grid_view::toggle_overrides(s);
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
@@ -976,6 +1031,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::SymbolDraw(d)) => symbol_draw::overlay(s, d),
         Some(Active::SheetDraw(d)) => sheet_draw::overlay(s, d),
         Some(Active::Measure(m)) => measure::overlay(s, m),
+        Some(Active::MicrowaveLine(line)) => microwave_line::overlay(s, line),
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
         Some(Active::Meander(m)) => meander::overlay(s, m),
@@ -1047,6 +1103,8 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
         Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
+        Some(Active::MicrowaveLine(line)) => return Some(microwave_line::status(line).to_owned()),
+        Some(Active::Move(m)) if m.pasting() => return Some("Paste · click to place · Esc cancels the paste".to_owned()),
         Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
         Some(Active::Move(m)) if m.individually() => return Some(edit::individual_status(s, m)),
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,
@@ -1078,7 +1136,10 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Route(r)) if r.routing() => format!("{name} · {}{}", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::Route(_)) => format!("{name} · {}{} · click a pad, via or track to start", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::SymbolDraw(d)) => format!("{name} · {}", d.hint()),
-        Some(Active::SheetDraw(d)) => format!("{name} · {}", d.hint()),
+        Some(Active::SheetDraw(d)) => match super::sheet_sync::template(s, true) {
+            Some((_, pin, _)) if sheet_drawing_kind(s) == Some(SheetDrawKind::SheetPin) => format!("{name} · click on the edge of the sheet to place {pin}"),
+            _ => format!("{name} · {}", d.hint()),
+        },
         _ => name,
     })
 }

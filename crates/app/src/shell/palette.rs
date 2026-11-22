@@ -67,6 +67,7 @@ pub struct Session {
     pub recent: Vec<Target>,
     pub spare: TextEdit,
     pub list_orders: std::collections::HashMap<&'static str, Vec<String>>,
+    pub recent_lengths: std::collections::HashMap<&'static str, Vec<i32>>,
     pub hotkeys: Option<super::keymap::editor::Editor>,
     pub about: Option<about::About>,
     pub menu: Option<menu::Menu>,
@@ -669,6 +670,60 @@ pub mod scenes {
     pub fn context_menu(s: &mut State) {
         select_first_component(s);
         super::menu::open(s, [720.0, 420.0]);
+    }
+
+    pub fn context_select(s: &mut State) {
+        s.set_view(super::super::View::Board);
+        let track = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.tracks.first().map(|track| track.uuid())));
+        if let Some(track) = track {
+            s.set_selection([track].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 300.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Select", .. }));
+        }
+    }
+
+    pub fn context_footprint(s: &mut State) {
+        s.set_view(super::super::View::Board);
+        let footprint = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.footprints.iter().find(|f| !f.pads.is_empty()).map(|f| f.uuid)));
+        if let Some(footprint) = footprint {
+            s.set_selection([footprint].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 120.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Position", .. }));
+        }
+    }
+
+    pub fn context_zone(s: &mut State) {
+        s.set_view(super::super::View::Board);
+        let zone = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.zones.first().map(|z| z.uuid)));
+        if let Some(zone) = zone {
+            s.set_selection([zone].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 60.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Zones", .. }));
+        }
+    }
+
+    pub fn context_symbol(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        let symbol = s.sheets.as_ref().zip(s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).and_then(|(sheets, schematic)| {
+            let screen = sheets.screen(schematic);
+            screen.items.iter().find_map(|item| match item {
+                kelvin_engine::sch::screen::SchItem::Symbol(symbol) if screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.power == kelvin_engine::sch::lib_symbol::PowerKind::Normal) => Some(symbol.uuid),
+                _ => None,
+            })
+        });
+        if let Some(symbol) = symbol {
+            s.set_selection([symbol].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 60.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Attributes", .. }));
+        }
     }
 
     pub fn symbol_context_menu(s: &mut State) {

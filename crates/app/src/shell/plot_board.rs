@@ -6,10 +6,11 @@ use kelvin_engine::core::setup::LAST_PLOT_PATH;
 use kelvin_engine::core::{ArgDef, ArgKind, Call, Engine};
 use kelvin_engine::jobs::{ExportPcbDxf, ExportPcbGerbers, ExportPcbPdf, ExportPcbPs, ExportPcbSvg, Job};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
-use kelvin_engine::pcb::plot::jobs::run as run_plot_job;
+use kelvin_engine::pcb::plot::jobs::run_with_text_mode;
 use kelvin_engine::pcb::plot::layers::{seq_stackup_for_plotting, ui_order};
 use kelvin_engine::pcb::plot::pcbplot::{build_plot_file_name, gerber_protel_extension};
 use kelvin_engine::pcb::plot::{FULL_DRILL_SHAPE, SMALL_DRILL_SHAPE};
+use kelvin_engine::plot::PlotTextMode;
 use rune::{El, col, el, row, text};
 use serde_json::{Map, Value, json};
 
@@ -19,7 +20,7 @@ use super::palette::hotkeys::button;
 use super::State;
 use crate::theme::{Colors, text as ty};
 
-const ARGS: [ArgDef; 35] = [
+const ARGS: [ArgDef; 38] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["gerber", "post", "svg", "dxf", "pdf"]).default("\"gerber\""),
     ArgDef::new("layers", ArgKind::Texts, "").required(),
     ArgDef::new("layers_to_include_on_all_layers", ArgKind::Texts, "Layers that print on every plotted layer, in this order"),
@@ -37,6 +38,7 @@ const ARGS: [ArgDef; 35] = [
     ArgDef::new("fit_page_to_board", ArgKind::Bool, "").default("false"),
     ArgDef::new("dxf_units", ArgKind::Text, "").values(&["in", "mm"]).default("\"in\""),
     ArgDef::new("polygon_mode", ArgKind::Bool, "Unchecked, graphic items plot as their center lines").default("true"),
+    ArgDef::new("dxf_stroke_font", ArgKind::Bool, "Check to use KiCad stroke font. Uncheck to plot single-line ASCII texts as editable text (using DXF font)").default("true"),
     ArgDef::new("single_file", ArgKind::Bool, "").default("false"),
     ArgDef::new("background_color", ArgKind::Text, "A CSS colour, such as #ffffff or rgba(255,255,255,1); transparent when it is left as it is").default("\"rgba(0,0,0,0)\""),
     ArgDef::new("pdf_metadata", ArgKind::Bool, "Document properties from the AUTHOR and SUBJECT text variables").default("true"),
@@ -55,9 +57,11 @@ const ARGS: [ArgDef; 35] = [
     ArgDef::new("disable_aperture_macros", ArgKind::Bool, "Use only for broken Gerber viewers").default("false"),
     ArgDef::new("gerber_precision", ArgKind::Text, "").values(&["5", "6"]).default("\"5\""),
     ArgDef::new("variant", ArgKind::Text, "None chosen plots the default variant."),
+    ArgDef::new("print_edges_on_all_pages", ArgKind::Bool, "").default("false"),
+    ArgDef::new("print_page_per_layer", ArgKind::Bool, "").default("true"),
 ];
 
-const JOB: JobSpec = JobSpec {
+pub(super) const JOB: JobSpec = JobSpec {
     title: "Plot",
     name: "pcb.plot",
     args: &ARGS,
@@ -78,7 +82,7 @@ const JOB: JobSpec = JobSpec {
     extras: Some(&EXTRAS),
 };
 
-const SPEC: ExportSpec = ExportSpec {
+pub(super) const SPEC: ExportSpec = ExportSpec {
     shown,
     job: Some(&JOB),
     query: "",
@@ -111,6 +115,7 @@ const SPEC: ExportSpec = ExportSpec {
         ("fit_page_to_board", "Fit page to board"),
         ("dxf_units", "Export units"),
         ("polygon_mode", "Plot graphic items using their contours"),
+        ("dxf_stroke_font", "Use KiCad font to plot text"),
         ("single_file", "Single document"),
         ("background_color", "Background Color"),
         ("pdf_metadata", "Generate metadata from AUTHOR and SUBJECT variables"),
@@ -144,6 +149,8 @@ pub(super) fn shown(values: &Value, name: &str) -> bool {
         "use_x2_format" | "include_netlist_attributes" | "use_protel_file_extension" | "create_gerber_job_file" | "disable_aperture_macros" | "gerber_precision" => format == "gerber",
         "svg_precision" | "fit_page_to_board" => format == "svg",
         "dxf_units" | "polygon_mode" => format == "dxf",
+        "dxf_stroke_font" => format == "dxf" && values["polygon_mode"].as_bool() != Some(true),
+        "print_edges_on_all_pages" | "print_page_per_layer" => false,
         "single_file" => is(&["pdf", "dxf"]),
         "pdf_metadata" | "front_fp_property_popups" | "back_fp_property_popups" => format == "pdf",
         "background_color" => format == "pdf" && values["black_and_white"].as_str() != Some("Black and white"),
@@ -311,7 +318,9 @@ fn job_settings(args: &Value) -> Value {
             settings.insert("use_global_settings".into(), json!(false));
         }
         _ => {
-            settings.insert("pdf_gen_mode".into(), json!(if single { "one-page-per-layer-one-file" } else { "all-layers-separate-files" }));
+            if !settings.contains_key("pdf_gen_mode") {
+                settings.insert("pdf_gen_mode".into(), json!(if single { "one-page-per-layer-one-file" } else { "all-layers-separate-files" }));
+            }
             settings.insert("single_document".into(), json!(single));
         }
     }
@@ -328,11 +337,16 @@ fn extension(format: &str) -> &'static str {
     }
 }
 
-fn single_file(args: &Value) -> bool {
-    args["single_file"].as_bool() == Some(true) && matches!(args["format"].as_str(), Some("pdf" | "dxf"))
+fn text_mode(args: &Value) -> PlotTextMode {
+    let editable_text = args["format"].as_str() == Some("dxf") && args["polygon_mode"].as_bool() != Some(true) && args["dxf_stroke_font"].as_bool() == Some(false);
+    if editable_text { PlotTextMode::Native } else { PlotTextMode::Default }
 }
 
-fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
+fn single_file(args: &Value) -> bool {
+    (args["single_file"].as_bool() == Some(true) || args["pdf_gen_mode"].as_str() == Some("all-layers-one-file")) && matches!(args["format"].as_str(), Some("pdf" | "dxf"))
+}
+
+pub(super) fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     let (board_path, _) = board_of(engine).ok_or("The project has no board.")?;
     let format = args["format"].as_str().unwrap_or("gerber");
     let settings = job_settings(args);
@@ -377,14 +391,15 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> 
     };
     let directory = directory.to_path_buf();
     let single = single_file(args);
+    let text_mode = text_mode(args);
     Ok(Box::new(move || {
         let started = job_run::started();
-        let outcome = run_plot_job(&job).ok_or("This format is not plotted here.")?;
+        let outcome = run_with_text_mode(&job, text_mode).ok_or("This format is not plotted here.")?;
         job_run::finish(outcome, &directory, started, single.then_some(output.as_path()))
     }))
 }
 
-fn preview(engine: &Engine, args: &Value) -> Vec<String> {
+pub(super) fn preview(engine: &Engine, args: &Value) -> Vec<String> {
     let Some((path, board)) = board_of(engine) else { return Vec::new() };
     let format = args["format"].as_str().unwrap_or("gerber");
     let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
@@ -407,7 +422,7 @@ fn preview(engine: &Engine, args: &Value) -> Vec<String> {
     files
 }
 
-fn board_defaults(form: &mut Form, engine: &Engine) {
+pub(super) fn board_defaults(form: &mut Form, engine: &Engine) {
     let Some((_, board)) = board_of(engine) else { return };
     let params = &board.plot_params;
     for (name, on) in [
@@ -489,6 +504,16 @@ pub mod scenes {
         if let Some(form) = s.palette.form.as_mut() {
             form.choose("format", "pdf");
             form.choose("black_and_white", "Color");
+        }
+        form::check(s);
+    }
+
+    pub fn dxf(s: &mut State) {
+        open(s);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("format", "dxf");
+            form.toggle("polygon_mode", false);
+            form.toggle("dxf_stroke_font", false);
         }
         form::check(s);
     }

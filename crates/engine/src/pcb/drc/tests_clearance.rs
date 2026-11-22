@@ -125,6 +125,30 @@ fn a_hole_clearance_marker_carries_the_two_points_of_the_shortest_path() {
 }
 
 #[test]
+fn the_markers_of_the_hole_annular_courtyard_edge_connection_and_silk_providers_carry_a_path() {
+    let mut apart = 0;
+    for (name, code) in [
+        ("issue22267", DrcCode::DrilledHolesTooClose),
+        ("issue24340/issue24340", DrcCode::AnnularWidth),
+        ("reverse_via", DrcCode::DrillOutOfRange),
+        ("drc_arc_arc_edge_clearance/drc_arc_arc_edge_clearance", DrcCode::EdgeClearance),
+        ("issue24264/issue24264", DrcCode::OverlappingFootprints),
+        ("connection_width_rules", DrcCode::ConnectionWidth),
+        ("issue11814", DrcCode::SilkClearance),
+    ] {
+        let mut drc = qa_board(name);
+        drc.design.min_through_drill = crate::pcb::units::mm_to_iu(5.0);
+        let violations = only(&mut drc, code);
+        assert!(!violations.is_empty(), "{name}");
+        for violation in &violations {
+            assert!(violation.path.is_some(), "{name}: {violation:?}");
+        }
+        apart += violations.iter().filter(|violation| violation.path.is_some_and(|(start, end)| start != end)).count();
+    }
+    assert!(apart > 0);
+}
+
+#[test]
 fn starved_thermal() {
     for (name, expected) in [("test_starved_thermal", 2), ("issue19090/issue19090", 0)] {
         let mut drc = qa_board(name);
@@ -508,37 +532,63 @@ fn the_track_width_via_diameter_courtyard_hole_to_hole_annular_width_and_edge_cl
 }
 
 #[test]
-fn the_connectivity_library_parity_disallow_silk_solder_mask_matched_length_misc_and_physical_clearance_providers_end_the_run_at_a_cancel() {
+fn every_provider_with_progress_ends_the_run_at_a_cancel_and_finishes_when_the_reporter_is_free() {
     use super::provider::{DrcRun, RunOptions};
+    use crate::progress_reporter::ProgressReporter;
+    type Provider = fn(&mut DrcRun) -> bool;
+    let providers: [(&str, &str, Provider); 11] = [
+        ("multinetclasses_drc", "connectivity", super::connectivity::run),
+        ("multinetclasses_drc", "library_parity", super::library_parity::run),
+        ("multinetclasses_drc", "disallow", super::disallow::run),
+        ("multinetclasses_drc", "silk_clearance", super::silk_clearance::run),
+        ("multinetclasses_drc", "solder_mask", super::solder_mask::run),
+        ("multinetclasses_drc", "matched_length", super::matched_length::run),
+        ("multinetclasses_drc", "misc", super::misc::run),
+        ("keepout_no_clearance/keepout_no_clearance", "zone_connections", super::zone_connections::run),
+        ("keepout_no_clearance/keepout_no_clearance", "connection_width", super::connection_width::run),
+        ("keepout_no_clearance/keepout_no_clearance", "sliver_checker", super::sliver_checker::run),
+        ("keepout_no_clearance/keepout_no_clearance", "physical_clearance", super::physical_clearance::run),
+    ];
+    for (name, provider, run_provider) in providers {
+        let mut drc = qa_board(name);
+        fill_zones(&mut drc);
+        let board = drc.expr_board();
+        let engine = drc.engine(&board);
+        let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: true };
+        let outcome = |reporter: &ProgressReporter| {
+            let caches = DrcCaches::generate(&engine, &board);
+            let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
+            run_provider(&mut run)
+        };
+        let cancelled = ProgressReporter::new(1);
+        cancelled.cancel();
+        assert!(!outcome(&cancelled), "{provider} ends the run at a cancel");
+        assert!(outcome(&ProgressReporter::new(1)), "{provider} finishes with a free reporter");
+    }
+}
+
+#[test]
+fn the_mask_bridge_sweep_reports_its_progress_item_by_item() {
+    use super::edge_clearance::ALL_BASIC_ITEMS;
+    use super::provider::{DrcRun, RunOptions};
+    use crate::pcb::item::PCB_ZONE_T;
+    use crate::pcb::layer::{Lset, B_CU, B_MASK, F_CU, F_MASK};
     use crate::progress_reporter::ProgressReporter;
     let mut drc = qa_board("multinetclasses_drc");
     fill_zones(&mut drc);
     let board = drc.expr_board();
     let engine = drc.engine(&board);
     let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: true };
-    let outcome = |reporter: &ProgressReporter| {
-        let caches = DrcCaches::generate(&engine, &board);
-        let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
-        let connectivity = super::connectivity::run(&mut run);
-        let parity = super::library_parity::run(&mut run);
-        let disallow = super::disallow::run(&mut run);
-        let silk = super::silk_clearance::run(&mut run);
-        let mask = super::solder_mask::run(&mut run);
-        let matched = super::matched_length::run(&mut run);
-        let misc = super::misc::run(&mut run);
-        let physical = {
-            let keepout = qa_board("keepout_no_clearance/keepout_no_clearance");
-            let keepout_board = keepout.expr_board();
-            let keepout_engine = keepout.engine(&keepout_board);
-            let caches = DrcCaches::generate(&keepout_engine, &keepout_board);
-            let mut physical_run = DrcRun { engine: &keepout_engine, board: &keepout_board, caches, state: &keepout.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
-            super::physical_clearance::run(&mut physical_run)
-        };
-        ([connectivity, parity, disallow, silk, mask, matched, misc, physical], run.violations.len())
-    };
-    let cancelled = ProgressReporter::new(1);
-    cancelled.cancel();
-    assert_eq!(outcome(&cancelled).0, [false; 8]);
-    let free = outcome(&ProgressReporter::new(1));
-    assert_eq!(free.0, [true; 8], "a reporter that is not cancelled lets every provider finish");
+    let reporter = ProgressReporter::new(1);
+    let caches = DrcCaches::generate(&engine, &board);
+    let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: Some(&reporter), cancelled: false };
+    let types: Vec<i32> = ALL_BASIC_ITEMS.iter().copied().filter(|&ty| ty != PCB_ZONE_T).collect();
+    let mut count = 0;
+    run.for_each_geometry_item(&types, Lset::of(&[F_MASK, B_MASK, F_CU, B_CU]), |_| {
+        count += 1;
+        true
+    });
+    assert!(super::solder_mask::run(&mut run));
+    let last = ((count - 1) as f64 / count as f64 * 1000.0) as i32;
+    assert_eq!(reporter.fraction(), Some(f64::from(last) / 1000.0));
 }

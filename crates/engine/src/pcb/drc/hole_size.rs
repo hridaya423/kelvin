@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_hole_size.cpp.
 
+use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
 use crate::properties::ItemRef;
 
@@ -37,6 +38,16 @@ pub fn run(run: &mut DrcRun) -> bool {
     true
 }
 
+fn pad_hole_radius_offset(drill: V2, along_x: bool) -> V2 {
+    if drill.x == drill.y {
+        drill.resize(drill.x / 2)
+    } else if along_x {
+        V2::new(drill.x / 2, 0)
+    } else {
+        V2::new(0, drill.y / 2)
+    }
+}
+
 fn check_pad_hole(run: &mut DrcRun, item: ItemId) {
     let ItemRef::Pad(pad) = item.view(run.board.board) else { unreachable!("a pad item is a pad") };
     let drill = pad.padstack.drill.size;
@@ -52,18 +63,22 @@ fn check_pad_hole(run: &mut DrcRun, item: ItemId) {
     let mut fail_min = false;
     let mut fail_max = false;
     let mut constraint_value = 0;
+    let mut point_b = pad.pos;
     if constraint.value.has_max() && hole_major > constraint.value.max() {
         fail_max = true;
         constraint_value = constraint.value.max();
+        point_b = pad.pos - pad_hole_radius_offset(drill, drill.x > drill.y);
     }
     if constraint.value.has_min() && hole_minor < constraint.value.min() {
         fail_min = true;
         constraint_value = constraint.value.min();
+        point_b = pad.pos - pad_hole_radius_offset(drill, drill.x < drill.y);
     }
     if !fail_min && !fail_max {
         return;
     }
     let mut violation = run.item(DrcCode::DrillOutOfRange, &[item], pad.pos, UNDEFINED_LAYER);
+    violation.path = Some((pad.pos, point_b));
     let mut name = constraint.name(run.engine);
     if fail_min {
         if constraint.parent_rule.is_some_and(|rule| run.engine.rules[rule].is_implicit()) {
@@ -110,6 +125,7 @@ fn check_via_hole(run: &mut DrcRun, item: ItemId, exceed_micro: bool, exceed_std
         return;
     }
     let mut violation = run.item(code, &[item], via.pos, UNDEFINED_LAYER);
+    violation.path = Some((via.pos, via.pos - V2::new(drill, drill).resize(drill / 2)));
     let mut name = constraint.name(run.engine);
     if fail_min {
         if constraint.implicit_min {

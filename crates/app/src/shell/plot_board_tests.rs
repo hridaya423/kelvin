@@ -162,3 +162,71 @@ fn the_pdf_background_colour_shows_for_a_colour_pdf_only_and_goes_to_the_plot() 
     assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "pdf")), "the PDF files are written");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_dxf_font_option_plots_single_line_text_as_editable_text_only_with_the_contour_option_off() {
+    let Some((directory, mut s)) = board_copy("dxf-font") else { return };
+    let mut editable_texts = |polygon_mode: bool, kicad_font: bool| -> usize {
+        s.plot_board();
+        let out = directory.join(format!("dxf-{polygon_mode}-{kicad_font}"));
+        let form = s.palette.form.as_mut().unwrap();
+        form.export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
+        form.choose("format", "dxf");
+        form.tick_all("layers", true);
+        form.toggle("polygon_mode", polygon_mode);
+        form.toggle("dxf_stroke_font", kicad_font);
+        let values = serde_json::Value::Object(form.values());
+        assert_eq!(plot_board::shown(&values, "dxf_stroke_font"), !polygon_mode, "the option is off while the contours are plotted, as in KiCad");
+        form::check(&mut s);
+        form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "the plot ran and closed the form");
+        std::fs::read_dir(&out).unwrap().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "dxf")).map(|e| String::from_utf8_lossy(&std::fs::read(e.path()).unwrap()).matches("AcDbText").count()).sum()
+    };
+    let stroke = editable_texts(false, true);
+    assert_eq!(editable_texts(true, false), stroke, "with the contours on, the option does not apply");
+    assert!(editable_texts(false, false) > stroke, "the DXF font writes the single-line texts as TEXT entities");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+fn pdf_pages(path: &Path) -> usize {
+    let bytes = std::fs::read(path).expect("the PDF file is written");
+    let text = String::from_utf8_lossy(&bytes);
+    text.match_indices("/Type /Page").filter(|(at, _)| !text[at + "/Type /Page".len()..].starts_with('s')).count()
+}
+
+fn tick_layers(s: &mut State, wanted: &[&str]) {
+    let form = s.palette.form.as_mut().unwrap();
+    form.tick_all("layers", false);
+    let at = form.fields.iter().position(|field| field.def.name == "layers").expect("the layer list");
+    for name in wanted {
+        let pick = form.fields[at].picks.iter().position(|pick| pick.value == *name).expect("the layer is in the list");
+        if let Input::Many(ticked) = &mut form.fields[at].input {
+            ticked[pick] = true;
+        }
+    }
+}
+
+#[test]
+fn the_board_print_dialog_lists_the_print_options_and_writes_one_page_per_layer_or_all_layers_on_one_page() {
+    let Some((directory, mut s)) = board_copy("print") else { return };
+    s.print_board();
+    s.palette.form.as_mut().unwrap().choose("black_and_white", "Color");
+    let form = s.palette.form.as_ref().unwrap();
+    let values = serde_json::Value::Object(form.values());
+    let mut shown: Vec<&str> = form.fields.iter().filter(|field| super::print_board::shown(&values, field.def.name)).map(|field| field.label).collect();
+    shown.sort_unstable();
+    assert_eq!(shown, ["Drill marks", "Include Layers", "Output mode", "Print background color", "Print board edges on all pages", "Print drawing sheet", "Print mirrored", "Print one page per layer"]);
+    for (name, one_page_per_layer, pages) in [("one-page", false, 1), ("per-layer", true, 3)] {
+        tick_layers(&mut s, &["F.Cu", "B.Cu", "Edge.Cuts"]);
+        let out = directory.join(name);
+        let form = s.palette.form.as_mut().unwrap();
+        form.export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
+        form.toggle("print_page_per_layer", one_page_per_layer);
+        form::check(&mut s);
+        form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "the print ran and closed the form");
+        assert_eq!(pdf_pages(&out.join("pic_programmer.pdf")), pages, "{name}");
+        s.print_board();
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}

@@ -163,6 +163,8 @@ pub const BOARD: &[Menu] = &[
                 &[
                     A("pcbnew.Control.zoneDisplayEnable"),
                     A("pcbnew.Control.zoneDisplayDisable"),
+                    A("pcbnew.Control.zoneDisplayOutlines"),
+                    A("pcbnew.Control.zoneDisplayTesselation"),
                     Sep,
                     A("pcbnew.Control.padDisplayMode"),
                     A("pcbnew.Control.viaDisplayMode"),
@@ -822,6 +824,7 @@ pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
         Action::ToggleGrid => Some(super::super::tools::grid_shown(s)),
+        Action::ToggleGridOverrides => Some(super::super::tools::grid_overridden(s)),
         Action::TogglePolarCoords => Some(match s.ui.view {
             View::Board => s.ui.pcbnew.editing_polar_coords,
             View::Footprint => s.ui.footprint_editor.editing_polar_coords,
@@ -966,6 +969,8 @@ fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
     }
 }
 
+const EXTRA_ZONE_DISPLAY_MODES: [&str; 2] = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"];
+
 fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<Hit>) {
     for item in items {
         if let S(title, sub) = item {
@@ -981,6 +986,9 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
             continue;
         }
         let Some((name, menu_label)) = label_of(item) else { continue };
+        if EXTRA_ZONE_DISPLAY_MODES.contains(&name) && !s.ui.advanced.extra_zone_display_modes {
+            continue;
+        }
         let label = format!("{path}{}", s.tr(menu_label));
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
         let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
@@ -1040,6 +1048,19 @@ mod tests {
     }
 
     #[test]
+    fn the_extra_zone_display_modes_are_on_the_drawing_mode_menu_only_with_the_advanced_setting() {
+        let mut s = State::blank();
+        s.set_view(View::Board);
+        let drawing_mode = |s: &State| groups(s, "Drawing Mode").into_iter().flat_map(|group| group.hits).map(|hit| hit.label).collect::<Vec<_>>();
+        let plain = drawing_mode(&s);
+        assert!(!plain.is_empty() && !plain.iter().any(|label| label.contains("Fracture") || label.contains("Triangulation")), "{plain:?}");
+        s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("ExtraZoneDisplayModes=1");
+        let extra = drawing_mode(&s);
+        assert_eq!(extra.len(), plain.len() + 2, "the two extra modes follow the filled and outline entries: {extra:?}");
+        assert!(extra.iter().any(|label| label.ends_with("Draw Zone Fill Fracture Borders")) && extra.iter().any(|label| label.ends_with("Draw Zone Fill Triangulation")));
+    }
+
+    #[test]
     fn every_check_item_is_on_a_menu_bar() {
         let mut all = Vec::new();
         for bar in [BOARD, SCHEMATIC, VIEWER3D, GERBVIEW, FOOTPRINT, SYMBOL] {
@@ -1064,7 +1085,7 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (159, 126, 83, 71));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (161, 126, 83, 71));
     }
 }
 
@@ -1176,14 +1197,10 @@ mod gerber_menu_tests {
             .collect();
         let gerber_own: Vec<&&str> = inert.iter().filter(|name| name.starts_with("gerbview.")).collect();
         assert!(gerber_own.is_empty(), "entries of the viewer that no command runs: {gerber_own:?}");
-        assert_eq!(
-            inert,
-            [
-                "common.SuiteControl.getInvolved",
-                "common.SuiteControl.donate",
-                "common.SuiteControl.reportBug",
-            ],
-            "the common actions that no stream has wired yet"
+        crate::shell::gap_list::check(
+            "entries of the menu bar of the Gerber viewer that no command runs (palette/menubar.rs)",
+            &["common.SuiteControl.getInvolved", "common.SuiteControl.donate", "common.SuiteControl.reportBug"],
+            &inert,
         );
     }
 }

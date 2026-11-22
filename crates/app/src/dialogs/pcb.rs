@@ -1,5 +1,5 @@
 mod associations;
-mod board_footprint_properties;
+pub(crate) mod board_footprint_properties;
 mod cleanup_graphics;
 mod cleanup_tracks;
 mod create_array;
@@ -18,7 +18,7 @@ pub mod group_properties;
 mod import_graphics;
 mod import_netlist;
 mod move_exact;
-mod outset;
+pub(crate) mod outset;
 mod pad_properties;
 mod pair_dimensions;
 mod position_relative;
@@ -31,6 +31,7 @@ mod swap_layers;
 mod table_properties;
 mod teardrops;
 mod tuning_settings;
+pub mod migrate_3d_models;
 mod unused_pads;
 mod update_pcb;
 pub mod zone_manager;
@@ -67,10 +68,11 @@ pub use renumber_pads::RENUMBER_PADS;
 pub use router_settings::{ROUTER_SETTINGS, fill as fill_router_settings};
 pub use rule_area_properties::RULE_AREA_PROPERTIES;
 pub use swap_layers::SWAP_LAYERS;
-pub use table_properties::TABLE_PROPERTIES;
+pub use table_properties::{TABLE_PROPERTIES, syntax_help as table_syntax_help};
 pub use track_via_properties::TRACK_VIA_PROPERTIES;
 pub use teardrops::TEARDROPS;
 pub use tuning_settings::{TUNING_SETTINGS, fill as fill_tuning_settings};
+pub use migrate_3d_models::MIGRATE_3D_MODELS;
 pub use unused_pads::UNUSED_PADS;
 pub use update_pcb::UPDATE_PCB;
 pub use zone_manager::{ZONE_MANAGER, pick as zone_manager_pick};
@@ -78,6 +80,48 @@ pub use zone_properties::{CONVERT_TO_COPPER_ZONE, CONVERT_TO_NON_COPPER_ZONE, CO
 #[cfg(test)]
 pub use zone_properties::properties_of;
 
-pub static DIALOGS: [&Dialog; 40] = [&GRID_ORIGIN, &TRACK_VIA_PROPERTIES, &MOVE_EXACT, &CREATE_ARRAY, &OUTSET, &PUSH_PAD, &UPDATE_PCB, &FOOTPRINT_PROPERTIES, &EDIT_TEXT_AND_GRAPHICS, &DELETE_ITEMS, &SWAP_LAYERS, &EDIT_TRACKS_AND_VIAS, &UNUSED_PADS, &COPPER_ZONE_PROPERTIES, &LEGACY_TEARDROP_PROPERTIES, &CONVERT_TO_COPPER_ZONE, &CONVERT_TO_NON_COPPER_ZONE, &FILTER_SELECTION, &NON_COPPER_ZONE_PROPERTIES, &BOARD_FOOTPRINT_PROPERTIES, &TEARDROPS, &BOARD_PAD_PROPERTIES, &FOOTPRINT_PAD_PROPERTIES, &RULE_AREA_PROPERTIES, &UPDATE_FOOTPRINTS, &CHANGE_FOOTPRINTS, &ZONE_MANAGER, &CLEANUP_GRAPHICS, &CLEANUP_TRACKS_AND_VIAS, &POSITION_RELATIVE, &IMPORT_GRAPHICS, &GENERATORS, &TABLE_PROPERTIES, &REANNOTATE, &FOOTPRINT_ASSOCIATIONS, &FOOTPRINT_CHECKER, &GET_FOOTPRINT, &RENUMBER_PADS, &GROUP_PROPERTIES, &IMPORT_NETLIST];
+pub static DIALOGS: &[&Dialog] = &[
+    &GRID_ORIGIN,
+    &MIGRATE_3D_MODELS,
+    &TRACK_VIA_PROPERTIES,
+    &MOVE_EXACT,
+    &CREATE_ARRAY,
+    &OUTSET,
+    &PUSH_PAD,
+    &UPDATE_PCB,
+    &FOOTPRINT_PROPERTIES,
+    &EDIT_TEXT_AND_GRAPHICS,
+    &DELETE_ITEMS,
+    &SWAP_LAYERS,
+    &EDIT_TRACKS_AND_VIAS,
+    &UNUSED_PADS,
+    &COPPER_ZONE_PROPERTIES,
+    &LEGACY_TEARDROP_PROPERTIES,
+    &CONVERT_TO_COPPER_ZONE,
+    &CONVERT_TO_NON_COPPER_ZONE,
+    &FILTER_SELECTION,
+    &NON_COPPER_ZONE_PROPERTIES,
+    &BOARD_FOOTPRINT_PROPERTIES,
+    &TEARDROPS,
+    &BOARD_PAD_PROPERTIES,
+    &FOOTPRINT_PAD_PROPERTIES,
+    &RULE_AREA_PROPERTIES,
+    &UPDATE_FOOTPRINTS,
+    &CHANGE_FOOTPRINTS,
+    &ZONE_MANAGER,
+    &CLEANUP_GRAPHICS,
+    &CLEANUP_TRACKS_AND_VIAS,
+    &POSITION_RELATIVE,
+    &IMPORT_GRAPHICS,
+    &GENERATORS,
+    &TABLE_PROPERTIES,
+    &REANNOTATE,
+    &FOOTPRINT_ASSOCIATIONS,
+    &FOOTPRINT_CHECKER,
+    &GET_FOOTPRINT,
+    &RENUMBER_PADS,
+    &GROUP_PROPERTIES,
+    &IMPORT_NETLIST,
+];
 const LENGTH: &str = "A length in nanometres.";
 const ANGLE: &str = "An angle in degrees.";

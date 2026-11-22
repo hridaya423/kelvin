@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::job_run;
 use super::keymap::Action;
-use super::palette::form::{ExportSpec, Form, JobSpec, always, no_preview, Runner, Task};
+use super::palette::form::{ExportSpec, Form, Input, JobOption, JobSpec, always, no_preview, Runner, Task};
 use super::State;
 
 const IPC_ARGS: [ArgDef; 10] = [
@@ -37,11 +37,11 @@ const IPC_JOB: JobSpec = JobSpec {
     opens: false,
     report: "",
     file: true,
-    options: super::fab_board::no_options,
+    options: ipc_options,
     verb: "Export",
     placeholder: "Path of the file to write",
     preview: no_preview,
-    suffix: |_| None,
+    suffix: ipc_suffix,
     asks_before_replacing: None,
     extras: None,
 };
@@ -51,7 +51,7 @@ pub(super) const IPC: ExportSpec = ExportSpec {
     job: Some(&IPC_JOB),
     query: "",
     files: &[],
-    initial: &[],
+    initial: &[("field_bom_map.dist", NOT_AVAILABLE)],
     about: "Writes the board as one IPC-2581 file for a fab that takes a single data package.",
     labels: &[
         ("units", "Units"),
@@ -111,6 +111,68 @@ fn board_of(engine: &Engine) -> Option<&Path> {
     engine.design().board.as_ref().map(|(path, _)| path.as_path())
 }
 
+const NO_FIELD: &str = "<none>";
+const NOT_AVAILABLE: &str = "N/A";
+const MFG_PN: &str = "field_bom_map.mfg_pn";
+const MFG: &str = "field_bom_map.mfg";
+const DIST_PN: &str = "field_bom_map.dist_pn";
+const DIST: &str = "field_bom_map.dist";
+const FIELD_CHOICES: [&str; 4] = ["field_bom_map.internal_id", MFG_PN, MFG, DIST_PN];
+const DISTRIBUTORS: [(&str, &str); 10] = [
+    ("DIGIKEY", "Digi-Key"),
+    ("DIGI-KEY", "Digi-Key"),
+    ("MOUSER", "Mouser"),
+    ("NEWARK", "Newark"),
+    ("RS COMPONENTS", "RS Components"),
+    ("FARNELL", "Farnell"),
+    ("ARROW", "Arrow"),
+    ("AVNET", "Avnet"),
+    ("TME", "TME"),
+    ("LCSC", "LCSC"),
+];
+
+fn ipc_options(engine: &Engine) -> Vec<JobOption> {
+    let names: std::collections::BTreeSet<String> = engine.design().board.as_ref().map(|(_, board)| board.footprints.iter().flat_map(|footprint| footprint.fields.iter().map(|field| field.name())).collect()).unwrap_or_default();
+    let values: Vec<String> = std::iter::once(NO_FIELD.to_owned()).chain(names).collect();
+    FIELD_CHOICES.iter().map(|arg| JobOption { arg, values: values.clone(), chosen: Some(0), follows: Vec::new(), ticked: None }).collect()
+}
+
+fn chosen_field(form: &Form, name: &str) -> Option<String> {
+    let field = form.fields.iter().find(|field| field.def.name == name)?;
+    let Input::Choice(Some(at)) = field.input else { return None };
+    field.choices().get(at).and_then(Value::as_str).map(str::to_owned).filter(|value| value != NO_FIELD)
+}
+
+pub(crate) fn ipc_changed(form: &mut Form, name: &str) {
+    if name == MFG_PN && chosen_field(form, MFG_PN).is_some() && chosen_field(form, MFG).is_none() {
+        if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == MFG) {
+            let guess = ["manufacturer", "mfg"].iter().find_map(|word| field.choices().iter().position(|choice| choice.as_str().is_some_and(|choice| choice.eq_ignore_ascii_case(word))));
+            if let Some(at) = guess {
+                field.input = Input::Choice(Some(at));
+            }
+        }
+    }
+    if name == DIST_PN {
+        let current = form.values().get(DIST).and_then(Value::as_str).unwrap_or_default().to_owned();
+        match chosen_field(form, DIST_PN) {
+            None => {
+                form.fill(DIST, NOT_AVAILABLE);
+            }
+            Some(part_number) if current == NOT_AVAILABLE => {
+                let upper = part_number.to_uppercase();
+                if let Some((_, distributor)) = DISTRIBUTORS.iter().find(|(word, _)| upper.contains(word)) {
+                    form.fill(DIST, distributor);
+                }
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+fn ipc_suffix(values: &Value) -> Option<&'static str> {
+    Some(if values["compress"].as_bool() == Some(true) { "zip" } else { "xml" })
+}
+
 fn ipc_file(engine: &Engine) -> Option<String> {
     Some(board_of(engine)?.with_extension("xml").to_string_lossy().into_owned())
 }
@@ -128,7 +190,21 @@ fn notice(engine: &Engine) -> Option<String> {
 fn run_ipc(engine: &Engine, args: &Value, file: &Path) -> Result<Task, String> {
     let board = board_of(engine).ok_or("The project has no board.")?;
     let mut job = ExportPcbIpc2581::default();
-    job.read_params(args).map_err(|error| error.to_string())?;
+    let mut args = args.clone();
+    let none = |args: &Value, name: &str| args[name].as_str().is_none_or(|value| value.is_empty() || value == NO_FIELD);
+    let (manufacturer_off, distributor_off) = (none(&args, MFG_PN), none(&args, DIST_PN) || args[DIST].as_str() == Some(NOT_AVAILABLE));
+    for name in FIELD_CHOICES {
+        if none(&args, name) {
+            args[name] = Value::String(String::new());
+        }
+    }
+    if manufacturer_off {
+        args[MFG] = Value::String(String::new());
+    }
+    if distributor_off {
+        args[DIST] = Value::String(String::new());
+    }
+    job.read_params(&args).map_err(|error| error.to_string())?;
     job.filename = board.to_string_lossy().into_owned();
     job.base.output_path = file.to_string_lossy().into_owned();
     let file = file.to_path_buf();

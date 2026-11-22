@@ -1,5 +1,4 @@
 // Port of KiCad 10.0.8 kicad/dialogs/dialog_destination.cpp (TransferDataToWindow, TransferDataFromWindow, onOutputPathBrowseClicked) and the destination part of kicad/dialogs/panel_jobset.cpp (OnAddDestinationClick, RemoveDestination).
-// Forced by Rune: the path chosen in the browse dialog is shortened to ${KIPRJMOD} only; KiCad shortens with every local variable and asks for a relative path.
 
 mod view;
 
@@ -11,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::jobs::jobset::{DestinationType, JobsetDestination};
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::project::env_paths::{make_relative_path, normalize_path_for_project};
 use rune::{FileDialogOptions, TextEdit, Tx};
 use rune_kit::Kit;
 
@@ -26,6 +26,7 @@ pub struct DestinationDialog {
     pub description: TextEdit,
     pub path: TextEdit,
     pub jobs: Vec<(String, String, bool)>,
+    pub relative: Option<String>,
     pub error: Option<String>,
     pub kit: Kit,
 }
@@ -48,7 +49,7 @@ impl DestinationDialog {
 }
 
 impl State {
-    fn destination_project_dir(&self) -> Option<PathBuf> {
+    pub(crate) fn destination_project_dir(&self) -> Option<PathBuf> {
         let from_files = self.manager.files.as_ref().and_then(|files| files.project.parent());
         from_files.or_else(|| self.manager.editor.as_ref().and_then(|editor| editor.path.parent())).map(Path::to_path_buf)
     }
@@ -77,7 +78,7 @@ impl State {
             })
             .collect();
         let description = if destination.description.is_empty() { default_description(destination.destination_type).to_owned() } else { destination.description.clone() };
-        let form = DestinationDialog { index, description: TextEdit::new(&description), path: TextEdit::new(&destination.output_path), jobs, destination, error: None, kit: kit(&self.theme.c) };
+        let form = DestinationDialog { index, description: TextEdit::new(&description), path: TextEdit::new(&destination.output_path), jobs, relative: None, destination, error: None, kit: kit(&self.theme.c) };
         self.destination_dialog = Some(Box::new(form));
         self.ui.palette_open = false;
     }
@@ -89,6 +90,7 @@ impl State {
     pub fn destination_set(&mut self, change: impl FnOnce(&mut DestinationDialog)) {
         let form = panel(self);
         form.error = None;
+        form.relative = None;
         change(form);
     }
 
@@ -115,18 +117,29 @@ impl State {
     }
 
     pub fn destination_choose_path(&mut self, path: &Path) {
-        let project = self.destination_project_dir();
+        let project = self.destination_project_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+        let environment = crate::library_tables::environment(self);
         let form = panel(self);
         let mut path = path.to_path_buf();
-        if form.destination.destination_type == DestinationType::Archive && path.extension().is_none() {
+        let folder = form.destination.destination_type == DestinationType::Folder;
+        if !folder && path.extension().is_none() {
             path.set_extension("zip");
         }
-        let shown = match project.as_ref().and_then(|root| path.strip_prefix(root).ok()) {
-            Some(relative) if relative.as_os_str().is_empty() => "${KIPRJMOD}".to_owned(),
-            Some(relative) => format!("${{KIPRJMOD}}/{}", relative.to_string_lossy()),
-            None => path.to_string_lossy().into_owned(),
-        };
-        form.path.replace_text(&shown.replace('\\', "/"));
+        let mut full = path.to_string_lossy().into_owned();
+        if folder && !full.ends_with(['/', '\\']) {
+            full.push(std::path::MAIN_SEPARATOR);
+        }
+        let short = normalize_path_for_project(&full, &environment, &project, false);
+        let parent = make_relative_path(&full, &project);
+        form.relative = (!project.is_empty() && short == full && parent != full).then_some(parent);
+        form.path.replace_text(&short);
+    }
+
+    pub fn destination_use_relative(&mut self, yes: bool) {
+        let form = panel(self);
+        if let Some(relative) = form.relative.take().filter(|_| yes) {
+            form.path.replace_text(&relative);
+        }
     }
 
     pub fn destination_ok(&mut self) {

@@ -347,6 +347,31 @@ mod tests {
     }
 
     #[test]
+    fn a_key_changed_on_the_hotkeys_page_reaches_the_row_of_the_edit_action() {
+        use crate::shell::keymap::{Keymap, Preset};
+        use rune::KeyPlatform;
+
+        let dir = std::env::temp_dir().join(format!("kelvin-hotkeys-rows-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut editor = defaults();
+        let row = at(&editor, "pcbnew.InteractiveEdit.rotateCcw");
+        assert_eq!(editor.columns(row)[1], "R", "the page shows the default key");
+        editor.edit_item(row, key_code_from_key_name("Alt+F7"), false);
+        editor.accept_conflict();
+        let sch = at(&editor, "eeschema.InteractiveEdit.autoplaceFields");
+        assert_eq!(editor.columns(sch)[1], "O");
+        editor.edit_item(sch, key_code_from_key_name("Alt+F8"), false);
+        editor.accept_conflict();
+        editor.write(&dir.join("user.hotkeys")).unwrap();
+        let keymap = Keymap::in_settings_dir(Preset::KiCad, Some(&dir));
+        let chord = |id: &str| keymap.binds.iter().find(|bind| bind.id == id).unwrap().keys.chords_on(KeyPlatform::Windows).first().map(ToString::to_string);
+        assert_eq!(chord("pcbnew.InteractiveEdit.rotateCcw").as_deref(), Some("alt+f7"));
+        assert_eq!(chord("eeschema.InteractiveEdit.autoplaceFields").as_deref(), Some("alt+f8"));
+        assert_eq!(chord("pcbnew.InteractiveEdit.flip").as_deref(), Some("f"), "the other keys stay");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn key_events_become_kicad_codes() {
         use rune::Mods;
         let ev = |key: Key, shift: bool, cmd: bool| KeyEvent { key, mods: Mods { shift, cmd, ..Mods::default() } };

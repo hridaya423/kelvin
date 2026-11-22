@@ -33,6 +33,8 @@ pub enum Picker {
     Footprints(&'static str),
     References,
     Generators(&'static str),
+    Lengths(&'static [i32]),
+    Colors(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -47,11 +49,12 @@ pub struct Control {
     pub source: Option<usize>,
     pub row: Option<usize>,
     pub zone: Option<usize>,
+    pub three_state: bool,
 }
 
 impl Control {
     pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
-        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None }
+        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None, three_state: false }
     }
 
     pub const fn help(self, help: &'static str) -> Control {
@@ -64,6 +67,10 @@ impl Control {
 
     pub const fn picker(self, picker: Picker) -> Control {
         Control { picker, ..self }
+    }
+
+    pub const fn three_state(self) -> Control {
+        Control { three_state: true, ..self }
     }
 
     pub const fn source(self, copper: usize) -> Control {

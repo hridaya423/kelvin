@@ -52,7 +52,11 @@ fn a_done_row_of_the_action_ledger_has_no_inert_entry_in_the_menu_bar_of_an_edit
 
 fn ids_of(s: &State, target: &Target) -> Vec<String> {
     match target {
-        Target::Command(action) => vec![s.keymap.binding(*action).id.to_owned()],
+        Target::Command(action) => {
+            let mut of_action = s.keymap.binds.iter().filter(|bind| bind.action == *action);
+            let in_view: Vec<String> = of_action.clone().filter(|bind| bind.scope.applies(s.area())).map(|bind| bind.id.to_owned()).collect();
+            if in_view.is_empty() { of_action.next().map(|bind| bind.id.to_owned()).into_iter().collect() } else { in_view }
+        }
         Target::Engine(name) => kelvin_engine::core::COMMANDS.iter().find(|def| def.name == *name).map(|def| def.kicad_actions.iter().map(|id| (*id).to_owned()).collect()).unwrap_or_default(),
         _ => Vec::new(),
     }
@@ -80,8 +84,8 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
             }
         }
         let context: BTreeSet<String> = match view {
-            View::Board => super::palette::menu::context_menu_actions(false).into_iter().map(str::to_owned).collect(),
-            View::Schematic => super::palette::menu::context_menu_actions(true).into_iter().map(str::to_owned).collect(),
+            View::Board => super::palette::menu::context_menu_actions(&s, false).into_iter().map(str::to_owned).collect(),
+            View::Schematic => super::palette::menu::context_menu_actions(&s, true).into_iter().map(str::to_owned).collect(),
             _ => BTreeSet::new(),
         };
         let hotkey: BTreeSet<String> = s.keymap.binds.iter().filter(|bind| bind.scope.applies(area) && !s.keymap.caps(bind.action).is_empty()).map(|bind| bind.id.to_owned()).collect();
@@ -90,7 +94,7 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
         let id_of = |action| s.keymap.binding(action).id.to_owned();
         let toolbar: BTreeSet<String> = match view {
             View::Board => super::board_strip::GROUPS.iter().flat_map(|group| group.iter().map(|action| id_of(*action))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
-            View::Footprint => super::board_strip::GROUPS[1].iter().map(|action| id_of(*action)).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
+            View::Footprint => super::board_strip::FOOTPRINT_GROUPS.iter().flat_map(|group| group.iter().map(|action| id_of(*action))).chain(super::board_strip::FLYOUT.iter().flat_map(|(_, ids)| ids.iter().map(|id| (*id).to_owned()))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             View::Schematic => super::sheet_strip::GROUPS.iter().flat_map(|group| group.iter().map(|kind: &SheetDrawKind| id_of(kind.action()))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             View::Symbol => super::symbol_editor::strip::KINDS.iter().map(|kind| id_of(kind.action())).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             _ => BTreeSet::new(),
@@ -140,6 +144,16 @@ fn lacking_ways() -> BTreeMap<String, String> {
             }
         }
     }
+    let page = super::keymap::editor::Editor::new();
+    for (id, per_editor) in kicad.as_object().expect("an object of action ids") {
+        if status.get(id).is_none_or(|status| status != "done") || EXCEPTIONS.iter().any(|(excepted, _)| excepted == id) {
+            continue;
+        }
+        let Some(source) = REACH_EDITORS.iter().find_map(|(editor, _)| per_editor.get(*editor).and_then(|ways| ways.get("hotkey")).and_then(|source| source.as_str())) else { continue };
+        if !page.store.actions.iter().any(|bound| bound.action.name == id.as_str() && bound.hot_key != 0) {
+            lacking.insert(format!("all|hotkeys page|{id}"), source.to_owned());
+        }
+    }
     lacking
 }
 
@@ -151,7 +165,9 @@ fn the_ways_that_kicad_gives_a_done_row_and_kelvin_lacks_are_the_ones_listed_in_
     let new: Vec<String> = found.difference(&baseline).map(|key| format!("{key} ({})", lacking[key])).collect();
     let closed: Vec<&String> = baseline.difference(&found).collect();
     assert!(new.is_empty(), "a row is `done` while Kelvin lacks the way that KiCad gives it: add the way, or set the row back to `partial` (editor|way|action, KiCad source):\n{}", new.join("\n"));
-    assert!(closed.is_empty(), "Kelvin has these ways now: delete the lines from docs/parity/reach-open.txt (run the ignored test write_the_reach_baseline):\n{}", closed.iter().map(|key| key.as_str()).collect::<Vec<_>>().join("\n"));
+    for key in closed {
+        super::gap_list::stale("docs/parity/reach-open.txt (run the ignored test write_the_reach_baseline)", key);
+    }
 }
 
 #[test]
@@ -159,4 +175,135 @@ fn the_ways_that_kicad_gives_a_done_row_and_kelvin_lacks_are_the_ones_listed_in_
 fn write_the_reach_baseline() {
     let text: String = lacking_ways().iter().map(|(key, source)| format!("{key}\t{source}\n")).collect();
     std::fs::write(baseline_path(), text).expect("write the baseline");
+}
+
+const PIC_PROJECT: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+fn menu_lines(s: &State, rows: &[super::palette::menu::Row], depth: usize, lines: &mut Vec<String>) {
+    use super::palette::menu::{Pick, Row};
+    for row in rows {
+        match row {
+            Row::Separator => lines.push(format!("{}---", "  ".repeat(depth))),
+            Row::Item { label, pick, disabled, .. } => {
+                let ids = match pick {
+                    Pick::Run(target) => ids_of(s, target).join(" "),
+                    Pick::CancelTool => "cancel tool".to_owned(),
+                    _ => String::new(),
+                };
+                lines.push(format!("{}{label} [{ids}]{}", "  ".repeat(depth), if disabled.is_some() { " (disabled)" } else { "" }));
+            }
+            Row::Submenu { title, rows } => {
+                lines.push(format!("{}{title} >", "  ".repeat(depth)));
+                menu_lines(s, rows, depth + 1, lines);
+            }
+        }
+    }
+}
+
+fn context_menus_of_kelvin() -> Option<BTreeMap<(&'static str, String), Vec<String>>> {
+    use std::collections::HashSet;
+    let path = std::path::Path::new(PIC_PROJECT);
+    if !path.is_file() {
+        return None;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).expect("the project opens"));
+    let mut found = BTreeMap::new();
+    for (editor, view) in [("board", View::Board), ("schematic", View::Schematic), ("footprint", View::Footprint)] {
+        s.set_view(view);
+        s.set_selection(HashSet::new());
+        let mut lines = Vec::new();
+        menu_lines(&s, &super::palette::menu::rows(&s), 0, &mut lines);
+        found.insert((editor, "(nothing selected)".to_owned()), lines);
+        let everything = super::tools::Area::Rect { lo: kelvin_engine::geom::V2::new(i32::MIN, i32::MIN), hi: kelvin_engine::geom::V2::new(i32::MAX, i32::MAX), touching: false };
+        let ids = super::tools::editor(&s).area(&s, &everything);
+        let mut seen = BTreeSet::new();
+        for id in ids {
+            let design = s.engine.as_ref().expect("a project is open").design();
+            let doc = if view == View::Schematic { (0..16).map(kelvin_engine::core::DocId::Screen).find(|doc| design.locate(*doc, id).is_some()) } else { Some(kelvin_engine::core::DocId::Board).filter(|doc| design.locate(*doc, id).is_some()) };
+            let Some(slot) = doc.and_then(|doc| design.locate(doc, id)) else { continue };
+            let kind = design.get(doc.expect("a document"), slot).kind();
+            if !seen.insert(kind) {
+                continue;
+            }
+            s.set_selection(HashSet::from([id]));
+            let mut lines = Vec::new();
+            menu_lines(&s, &super::palette::menu::rows(&s), 0, &mut lines);
+            found.insert((editor, kind.to_owned()), lines);
+        }
+    }
+    Some(found)
+}
+
+#[test]
+#[ignore]
+fn write_the_context_menus_of_kelvin_by_item_kind() {
+    let Some(found) = context_menus_of_kelvin() else { panic!("the pic_programmer project is not at {PIC_PROJECT}") };
+    let mut out = serde_json::Map::new();
+    for ((editor, kind), lines) in found {
+        out.entry(editor.to_owned()).or_insert_with(|| serde_json::Value::Object(serde_json::Map::new())).as_object_mut().expect("an object").insert(kind, serde_json::json!(lines));
+    }
+    std::fs::write("D:/kelvin/output-hold/kelvin-context.json", serde_json::to_string_pretty(&serde_json::Value::Object(out)).expect("json")).expect("write the file");
+}
+
+const CONTEXT_KINDS: [(&str, &str, &[&str]); 14] = [
+    ("board", "Footprint", &["footprint"]),
+    ("board", "Track", &["segment", "arc"]),
+    ("board", "Via", &["via"]),
+    ("board", "Zone", &["zone"]),
+    ("board", "Graphic shape", &["gr_line"]),
+    ("board", "Text", &["gr_text"]),
+    ("schematic", "Symbol", &["symbol"]),
+    ("schematic", "Wire or bus", &["wire"]),
+    ("schematic", "Label", &["label"]),
+    ("schematic", "Sheet", &["sheet"]),
+    ("schematic", "Junction", &["junction"]),
+    ("schematic", "Text", &["text"]),
+    ("schematic", "Graphic shape", &["polyline"]),
+    ("footprint", "Footprint", &["footprint"]),
+];
+
+fn context_baseline_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/parity/reach-context-open.txt")
+}
+
+fn lacking_in_context_menus() -> Option<BTreeMap<String, String>> {
+    let found = context_menus_of_kelvin()?;
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/parity");
+    let kicad: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join("kicad-context.json")).expect("the KiCad context file exists")).expect("the KiCad context file is JSON");
+    let status = ledger_status();
+    let mut lacking = BTreeMap::new();
+    for (editor, kind, kelvin_kinds) in CONTEXT_KINDS {
+        let Some(lines) = kelvin_kinds.iter().find_map(|name| found.get(&(editor, (*name).to_owned()))) else { continue };
+        let mine: BTreeSet<String> = lines.iter().filter_map(|line| line.rsplit_once('[')).flat_map(|(_, ids)| ids.split(']').next().unwrap_or("").split(' ').map(str::to_owned).collect::<Vec<_>>()).collect();
+        let tokens: Vec<&str> = kicad[editor]["kinds"][kind].as_array().map(|tokens| tokens.iter().filter_map(|token| token.as_str()).collect()).unwrap_or_default();
+        for entry in kicad[editor]["entries"].as_array().expect("an array of entries") {
+            let (Some(id), true) = (entry["action"].as_str(), entry["selection"].as_bool().unwrap_or(false)) else { continue };
+            let types: Vec<&str> = entry["types"].as_array().map(|types| types.iter().filter_map(|token| token.as_str()).collect()).unwrap_or_default();
+            if (!types.is_empty() && !types.iter().any(|token| tokens.contains(token))) || status.get(id).is_none_or(|status| status != "done") || mine.contains(id) {
+                continue;
+            }
+            lacking.insert(format!("{editor}|{kind}|{id}"), format!("{}:{}", entry["file"].as_str().unwrap_or(""), entry["line"]));
+        }
+    }
+    Some(lacking)
+}
+
+#[test]
+fn the_entries_of_a_context_menu_that_kicad_gives_an_item_kind_for_a_done_row_and_kelvin_lacks_are_the_ones_listed_in_the_baseline() {
+    let Some(lacking) = lacking_in_context_menus() else { return };
+    let baseline: BTreeSet<String> = std::fs::read_to_string(context_baseline_path()).expect("the baseline exists").lines().filter_map(|line| line.split('\t').next()).map(str::to_owned).filter(|line| !line.is_empty()).collect();
+    let found: BTreeSet<String> = lacking.keys().cloned().collect();
+    let new: Vec<String> = found.difference(&baseline).map(|key| format!("{key} ({})", lacking[key])).collect();
+    let closed: Vec<&String> = baseline.difference(&found).collect();
+    assert!(new.is_empty(), "a row is `done` while the context menu of an item kind lacks the entry that KiCad gives it: add the entry, or set the row back to `partial` (editor|kind|action, KiCad source):\n{}", new.join("\n"));
+    assert!(closed.is_empty(), "Kelvin has these context menu entries now: delete the lines from docs/parity/reach-context-open.txt (run the ignored test write_the_context_baseline):\n{}", closed.iter().map(|key| key.as_str()).collect::<Vec<_>>().join("\n"));
+}
+
+#[test]
+#[ignore]
+fn write_the_context_baseline() {
+    let lacking = lacking_in_context_menus().expect("the pic_programmer project is at its place");
+    let text: String = lacking.iter().map(|(key, source)| format!("{key}\t{source}\n")).collect();
+    std::fs::write(context_baseline_path(), text).expect("write the baseline");
 }

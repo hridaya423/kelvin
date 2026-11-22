@@ -185,6 +185,7 @@ pub fn run(run: &mut DrcRun) -> bool {
                 violation.set_error_detail(&detail);
             }
             violation.rule = run.violating_rule(&constraint);
+            violation.path = DrcRun::two_shape_path(pos, ref_shape, test_shape, actual);
             run.report_violation(violation);
             *collision = true;
         }

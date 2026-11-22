@@ -4,6 +4,7 @@
 pub mod color;
 pub mod kelvin;
 pub mod layers;
+mod page;
 pub mod paint;
 
 use std::collections::HashMap;
@@ -14,8 +15,10 @@ use kelvin_engine::settings::color4d::Color4d;
 
 pub use color::{HighContrastMode, ItemClass, Opacities, Paint, Palette, RenderSettings};
 pub use layers::Visibility;
+pub use page::BoardPage;
 pub use paint::{board_items, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
+use crate::gerber::Page;
 use crate::scene::{Corners, Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
 use paint::gal::Prim;
 use paint::{deps, view_scale, PaintState, Painter};
@@ -65,6 +68,8 @@ pub struct BoardScene {
     items: HashMap<ItemId, Entry>,
     owners: Vec<Option<ItemId>>,
     bounds: Option<(V2, V2)>,
+    board_page: BoardPage,
+    page: Page,
 }
 
 fn rgb(c: &Color4d) -> [f32; 3] {
@@ -162,6 +167,8 @@ impl BoardScene {
             items: HashMap::new(),
             owners: Vec::new(),
             bounds: None,
+            board_page: BoardPage::of(board),
+            page: Page::default(),
         };
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
@@ -293,6 +300,8 @@ impl BoardScene {
     }
 
     fn restyle(&mut self) {
+        let look = self.board_page.look(&self.view.visibility, self.view.display.show_page_limits, self.view.flipped, &self.settings);
+        self.page.update(&mut self.scene, look);
         let keys: Vec<((i32, Paint), LayerId)> = self.layers.iter().map(|(&k, &v)| (k, v)).collect();
         for &((view_layer, paint), id) in &keys {
             let style = self.style_for(view_layer, paint);
@@ -301,7 +310,7 @@ impl BoardScene {
         let order = layers::rendering_order(self.view.active_layer);
         let mut sorted = keys;
         sorted.sort_by_key(|&((l, p), id)| (std::cmp::Reverse(order.get(&l).copied().unwrap_or(i32::MAX)), p, id));
-        let ids: Vec<LayerId> = sorted.into_iter().map(|(_, id)| id).collect();
+        let ids: Vec<LayerId> = self.page.layers().into_iter().chain(sorted.into_iter().map(|(_, id)| id)).collect();
         self.scene.set_layer_order(&ids);
         self.scene.background = rgb(&self.settings.background);
     }

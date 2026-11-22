@@ -1,5 +1,4 @@
 // Port of KiCad 10.0.8 common/startwizard/startwizard.cpp (the welcome page, one page for each part that needs the user, Back, Next, Finish and Cancel with its question) and of the panels of common/dialogs/panel_startwizard_settings_base.cpp, panel_startwizard_libraries_base.cpp and panel_startwizard_privacy_base.cpp.
-// Forced by Kelvin: the privacy page does not show "Check for KiCad updates on startup", because Kelvin has no release feed; the choice stays on in the file. Next stays off while a path to import from holds no settings.
 
 mod view;
 

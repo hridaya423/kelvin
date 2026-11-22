@@ -25,7 +25,8 @@ pub fn face(e: El, key: &str) -> El {
 
 pub fn keycaps(c: &Colors, caps: &[String], ink: Color, fill: Color) -> El {
     row().gap(2.0).a11y_hidden().children(caps.iter().map(|k| {
-        el().min_w(18.0).h(18.0).px(5.0).center().radius(radius::KEYCAP).fill(fill).border(0.5, c.edge).child(text(k.clone()).font(ty::MICRO).color(ink))
+        let font = if k.chars().count() == 1 && !k.chars().all(char::is_alphanumeric) { ty::PUNCTUATION_CAP } else { ty::MICRO };
+        el().min_w(18.0).h(18.0).px(5.0).center().radius(radius::KEYCAP).fill(fill).border(0.5, c.edge).child(text(k.clone()).font(font).color(ink))
     }))
 }
 

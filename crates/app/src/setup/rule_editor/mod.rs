@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/rule_editor/dialog_drc_rule_editor.cpp and common/dialogs/rule_editor_dialog_base.cpp: the DRC rule editor dialog, its tree buttons, Save, Close, and the rule file written through the engine.
 
+mod bitmaps;
 mod draft;
 pub mod scenes;
 #[cfg(test)]
@@ -18,7 +19,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::drc::rule_editor::dialog_rules::rules_to_save;
 use kelvin_engine::pcb::drc::rule_editor::rule_saver::DrcRuleSaver;
 use kelvin_engine::pcb::drc::rule_editor::rule_tree::{RuleTree, Target, TreeRow, is_read_only};
-use rune::TextEdit;
+use rune::{ImageCache, TextEdit};
 use rune_kit::Kit;
 use serde_json::json;
 
@@ -57,6 +58,7 @@ pub struct RuleEditor {
     pub file: String,
     pub units: EdaUnits,
     pub kit: Kit,
+    pub images: ImageCache,
 }
 
 pub fn editor(s: &mut State) -> &mut RuleEditor {
@@ -147,6 +149,7 @@ impl State {
             file: rules["file"].as_str().unwrap_or_default().to_string(),
             units,
             kit: kit(&self.theme.c),
+            images: ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {}))),
         };
         editor.refresh_rows();
         self.ui.palette_open = false;
@@ -266,7 +269,8 @@ impl State {
         let mut node = rule.clone();
         apply_draft(draft, &mut node.data, &board, e.units);
         let rule_text = DrcRuleSaver::new().generate_rules_text(&rules_to_save(&[node]), Some(&board));
-        let ids = if rule_text.is_empty() {
+        let rule_text_is_empty = rule_text.is_empty();
+        let ids = if rule_text_is_empty {
             Some(HashSet::new())
         } else {
             let args = json!({ "index": 0, "text": format!("(version 1)
@@ -280,11 +284,16 @@ impl State {
             return;
         };
         editor(self).matches = Some(Matches::Count(ids.len()));
+        if rule_text_is_empty {
+            self.focus_on_items(Vec::new());
+            return;
+        }
         let any = !ids.is_empty();
-        self.set_selection(ids);
+        self.set_selection(ids.clone());
         if any {
             self.zoom_to_selection(true);
         }
+        self.focus_on_items(ids.into_iter().collect());
     }
 
     pub fn close_rule_editor(&mut self) {

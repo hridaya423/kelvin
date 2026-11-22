@@ -372,7 +372,7 @@ fn push_from_other(other: &Path, name: &str, text: &str, minute: i64) -> Result<
 fn clone(dir: &Path) -> Result<(), String> {
     let (origin, _, _) = world(dir)?;
     let url = path_text(&origin);
-    clone_repository(&url, &dir.join("deep").join("engine"), LIMIT)?;
+    clone_repository(&url, &dir.join("deep").join("engine"), LIMIT, None)?;
     git(dir, &["clone", "-q", &url, "plain"])?;
     configure(&dir.join("plain"))?;
     expect("the HEAD of a clone", head(&dir.join("deep").join("engine"))?, head(&dir.join("plain"))?)?;

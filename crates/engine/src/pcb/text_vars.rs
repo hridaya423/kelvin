@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 
-use crate::drawing_sheet::{Clock, ProjectVars, TitleBlock as SheetTitleBlock};
+use crate::drawing_sheet::{Clock, PageInfo as SheetPageInfo, PageSizeType as SheetPageSizeType, ProjectVars, TitleBlock as SheetTitleBlock};
 use crate::font::get_font;
 use crate::font::strings::{resolve_text_vars, restore_escaped_markers, unescape_string, ExpandFlags};
 use crate::kiid::Kiid;
@@ -88,7 +88,17 @@ impl Board {
         }
     }
 
-    pub(crate) fn sheet_title_block(&self) -> SheetTitleBlock {
+    pub fn sheet_page_info(&self) -> SheetPageInfo {
+        let page = &self.page;
+        let page_type = SheetPageSizeType::from_name(page.type_name()).expect("every board page type is a drawing sheet page type");
+        if page_type == SheetPageSizeType::User {
+            SheetPageInfo::new(page_type, false, (page.width_mils, page.height_mils))
+        } else {
+            SheetPageInfo::standard(page_type, page.portrait)
+        }
+    }
+
+    pub fn sheet_title_block(&self) -> SheetTitleBlock {
         let block = &self.title_block;
         SheetTitleBlock {
             title: block.title.clone(),

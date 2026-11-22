@@ -1,0 +1,185 @@
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use rune::{Key, KeyEvent, Mods, Tx};
+
+use super::*;
+
+fn press(s: &mut State, key: Key) {
+    on_key(s, &KeyEvent { key, mods: Mods::default() }, &mut Tx::default());
+}
+
+fn labels(s: &State) -> Vec<String> {
+    s.confirm.open.as_ref().expect("a dialog is open").buttons.iter().map(|(_, label)| label.clone()).collect()
+}
+
+fn answered<T: Copy + 'static>() -> (Rc<Cell<Option<T>>>, impl Fn(T) + 'static) {
+    let cell = Rc::new(Cell::new(None));
+    (cell.clone(), move |value| cell.set(Some(value)))
+}
+
+#[test]
+fn is_ok_asks_yes_or_no_with_yes_as_the_default_and_escape_as_no() {
+    for (key, expected) in [(Key::Enter, true), (Key::Escape, false)] {
+        let mut s = State::blank();
+        let (got, set) = answered();
+        is_ok(&mut s, "Delete it?", move |_, ok| set(ok));
+        assert_eq!(labels(&s), ["Yes", "No"]);
+        assert_eq!(s.confirm.open.as_ref().unwrap().default, Some(Reply::Ok));
+        assert_eq!(got.get(), None, "the answer waits for the user");
+        press(&mut s, key);
+        assert_eq!((got.get(), s.confirm.is_open()), (Some(expected), false));
+    }
+    let mut s = State::blank();
+    let (got, set) = answered();
+    is_ok(&mut s, "Delete it?", move |_, ok| set(ok));
+    answer(&mut s, Reply::Cancel);
+    assert_eq!(got.get(), Some(false), "the button No answers false");
+}
+
+#[test]
+fn the_message_kinds_have_one_ok_button_that_enter_and_escape_close() {
+    for key in [Key::Enter, Key::Escape] {
+        let mut s = State::blank();
+        display_error(&mut s, "It failed.");
+        assert_eq!(labels(&s), ["OK"]);
+        assert_eq!(s.confirm.open.as_ref().unwrap().title, "Error");
+        press(&mut s, key);
+        assert!(!s.confirm.is_open());
+    }
+    let mut s = State::blank();
+    display_error_message(&mut s, "It failed.", "Check the file.");
+    assert_eq!(s.confirm.open.as_ref().unwrap().extra.as_deref(), Some("Check the file."));
+    answer(&mut s, Reply::Ok);
+    display_info_message(&mut s, "Done.", "");
+    let dialog = s.confirm.open.as_ref().unwrap();
+    assert_eq!((dialog.title.as_str(), dialog.icon, dialog.extra.is_none()), ("Information", Icon::Information, true));
+}
+
+#[test]
+fn a_dialog_with_yes_and_no_and_no_cancel_ignores_escape() {
+    let mut s = State::blank();
+    let (got, set) = answered();
+    ask_override_lock(&mut s, "The file is locked.", move |_, open| set(open));
+    assert_eq!(labels(&s), ["Cancel", "Open Anyway"]);
+    press(&mut s, Key::Escape);
+    assert!(s.confirm.is_open() && got.get().is_none(), "Escape leaves the question open");
+    press(&mut s, Key::Enter);
+    assert_eq!(got.get(), Some(false), "the default is Cancel");
+    let (got, set) = answered();
+    ask_override_lock(&mut s, "The file is locked.", move |_, open| set(open));
+    answer(&mut s, Reply::No);
+    assert_eq!(got.get(), Some(true), "Open Anyway answers true");
+}
+
+#[test]
+fn revert_and_ok_or_cancel_use_their_labels_and_return_ok_only_for_the_first_button() {
+    let mut s = State::blank();
+    let (got, set) = answered();
+    confirm_revert(&mut s, "Revert the board?", move |_, ok| set(ok));
+    assert_eq!(labels(&s), ["Revert", "Cancel"]);
+    assert_eq!(s.confirm.open.as_ref().unwrap().extra.as_deref(), Some("Your current changes will be permanently lost."));
+    press(&mut s, Key::Escape);
+    assert_eq!(got.get(), Some(false));
+    let (got, set) = answered();
+    ok_or_cancel(&mut s, "Warning", "Go on?", "", "", "Stop", true, move |_, reply, all| set((reply, all)));
+    assert_eq!(labels(&s), ["OK", "Stop"]);
+    assert!(s.confirm.open.as_ref().unwrap().check.as_ref().unwrap().checked, "Apply to all starts on");
+    press(&mut s, Key::Enter);
+    assert_eq!(got.get(), Some((Reply::Ok, true)));
+}
+
+#[test]
+fn unsaved_changes_offer_save_discard_and_cancel_and_remember_apply_to_all() {
+    let mut s = State::blank();
+    let (got, set) = answered();
+    unsaved_changes(&mut s, "Save the board?", true, move |_, reply, all| set((reply, all)));
+    assert_eq!(labels(&s), ["Save", "Discard Changes", "Cancel"]);
+    assert_eq!(s.confirm.open.as_ref().unwrap().default, Some(Reply::Yes));
+    s.confirm.open.as_mut().unwrap().check.as_mut().unwrap().checked = true;
+    answer(&mut s, Reply::No);
+    assert_eq!(got.get(), Some((Reply::No, true)));
+    unsaved_changes(&mut s, "Save the next one?", true, |_, _, _| {});
+    assert!(s.confirm.open.as_ref().unwrap().check.as_ref().unwrap().checked, "the second dialog starts with the last choice");
+    press(&mut s, Key::Escape);
+    unsaved_changes(&mut s, "Save the next one?", false, |_, _, _| {});
+    assert!(s.confirm.open.as_ref().unwrap().check.is_none(), "no checkbox without the request");
+}
+
+#[test]
+fn handle_unsaved_changes_saves_discards_or_stops_and_keeps_the_last_response() {
+    for (reply, save_result, proceeds) in [(Reply::Yes, true, true), (Reply::Yes, false, false), (Reply::No, false, true), (Reply::Cancel, true, false)] {
+        let mut s = State::blank();
+        let saved = Rc::new(Cell::new(false));
+        let went = Rc::new(Cell::new(false));
+        let (saved_in, went_in) = (saved.clone(), went.clone());
+        handle_unsaved_changes(
+            &mut s,
+            "Save?",
+            move |_| {
+                saved_in.set(true);
+                save_result
+            },
+            move |_| went_in.set(true),
+        );
+        answer(&mut s, reply);
+        assert_eq!((saved.get(), went.get()), (reply == Reply::Yes, proceeds), "{reply:?} {save_result}");
+        assert_eq!(s.confirm.last_unsaved_changes_response(), Some(reply));
+    }
+}
+
+#[test]
+fn do_not_show_again_answers_with_the_remembered_reply_and_never_remembers_cancel() {
+    let mut s = State::blank();
+    let asked = |s: &mut State| {
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let log = got.clone();
+        show(
+            s,
+            Dialog::new("Warning", "Careful.", move |_, a| log.borrow_mut().push(a.reply))
+                .buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok))
+                .do_not_show_checkbox("move_footprint", 7),
+        );
+        got
+    };
+    asked(&mut s);
+    s.confirm.open.as_mut().unwrap().check.as_mut().unwrap().checked = true;
+    answer(&mut s, Reply::Cancel);
+    let again = asked(&mut s);
+    assert!(s.confirm.is_open() && again.borrow().is_empty(), "a Cancel is not stored");
+    s.confirm.open.as_mut().unwrap().check.as_mut().unwrap().checked = true;
+    answer(&mut s, Reply::Ok);
+    let third = asked(&mut s);
+    assert!(!s.confirm.is_open(), "the remembered answer skips the dialog");
+    assert_eq!(*third.borrow(), [Reply::Ok]);
+    let other_line = Rc::new(Cell::new(false));
+    let flag = other_line.clone();
+    show(&mut s, Dialog::new("Warning", "Careful.", move |_, _| flag.set(true)).do_not_show_checkbox("move_footprint", 8));
+    assert!(s.confirm.is_open() && !other_line.get(), "another line is another dialog");
+    answer(&mut s, Reply::Ok);
+    s.confirm.clear_do_not_show_again_dialogs();
+    asked(&mut s);
+    assert!(s.confirm.is_open(), "clearing the memory shows the dialog again");
+}
+
+#[test]
+fn select_single_option_returns_the_chosen_index_or_none() {
+    let mut s = State::blank();
+    let (got, set) = answered();
+    select_single_option(&mut s, "Pick", "Which one?", &["a", "b", "c"], move |_, choice| set(choice));
+    s.confirm.open.as_mut().unwrap().selected = 2;
+    press(&mut s, Key::Enter);
+    assert_eq!(got.get(), Some(Some(2)));
+    let (got, set) = answered();
+    select_single_option(&mut s, "Pick", "Which one?", &["a", "b", "c"], move |_, choice| set(choice));
+    press(&mut s, Key::Escape);
+    assert_eq!(got.get(), Some(None));
+}
+
+#[test]
+fn kidialog_kinds_get_their_default_captions() {
+    for (kind, caption) in [(Icon::None, "Message"), (Icon::Information, "Message"), (Icon::Question, "Question"), (Icon::Warning, "Warning"), (Icon::Error, "Error")] {
+        assert_eq!(Dialog::of_kind(kind, "x", "", |_, _| {}).title, caption);
+    }
+    assert_eq!(Dialog::of_kind(Icon::Error, "x", "Own", |_, _| {}).title, "Own");
+}

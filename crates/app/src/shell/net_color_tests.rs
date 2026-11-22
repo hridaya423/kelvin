@@ -68,3 +68,26 @@ fn in_the_mode_all_the_copper_of_a_net_with_a_colour_is_drawn_in_it_and_the_othe
     assert!(s.pcb.as_ref().unwrap().net_painted().iter().all(|(_, color)| *color != [1.0, 0.0, 0.0]), "off: the layer colour again");
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn while_a_net_is_highlighted_its_ratsnest_is_brighter_and_the_ratsnest_of_every_other_net_has_half_its_opacity() {
+    let Some(mut s) = unrouted() else { return };
+    let colored = |s: &super::State| s.pcb.as_ref().unwrap().ratsnest_colors();
+    let (net, code) = {
+        let pcb = s.pcb.as_ref().unwrap();
+        let net = s.doc.nets.iter().find(|net| net.code > 0 && pcb.has_unconnected(net.code)).expect("an unrouted net");
+        (net.name.clone(), net.code)
+    };
+    s.engine.as_mut().unwrap().project.as_mut().unwrap().file.set("net_settings.net_colors", json!({ net: "rgb(255, 0, 0)" }));
+    s.refresh_net_colors();
+    assert_eq!(colored(&s), [[1.0, 0.0, 0.0, 1.0]]);
+
+    s.set_net(Some(code));
+    let lit = colored(&s);
+    assert!(lit.contains(&[1.0, 0.8, 0.8, 0.9]), "the highlighted net: brighter by 0.8 and the opacity 1 / 2 + 0.4: {lit:?}");
+    let others = s.pcb.as_ref().unwrap().ratsnest_default_dimmed();
+    assert_eq!(others.0, others.1 / 2.0, "the lines of the other nets draw with half the opacity of the ratsnest colour (a net without a colour: {others:?})");
+
+    s.clear_highlight();
+    assert_eq!(colored(&s), [[1.0, 0.0, 0.0, 1.0]], "the highlight ends: the colour of the net is back");
+}

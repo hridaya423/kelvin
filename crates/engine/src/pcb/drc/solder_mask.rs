@@ -574,9 +574,13 @@ impl SolderMask<'_, '_> {
             items.push(item);
             true
         });
-        for item in items {
+        let count = items.len();
+        for (done, item) in items.into_iter().enumerate() {
             if self.run.is_error_limit_exceeded(DrcCode::SoldermaskBridge) {
                 break;
+            }
+            if !self.run.report_progress(done, count) {
+                return;
             }
             let bbox = board.bounding_box(item);
             let npth_no_copper = is_npth_pad_with_no_copper(board, item);
@@ -678,5 +682,5 @@ pub fn run(run: &mut DrcRun) -> bool {
         return false;
     }
     mask.test_mask_bridges();
-    true
+    !mask.run.cancelled
 }

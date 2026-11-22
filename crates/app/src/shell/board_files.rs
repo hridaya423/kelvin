@@ -5,11 +5,12 @@ use std::path::Path;
 use kelvin_engine::core::{ArgDef, ArgKind, Engine};
 use kelvin_engine::jobs::{ExportPcbIpc2581, ExportPcbOdb, Job};
 use kelvin_engine::pcb::export::jobs::run as run_export_job;
-use serde_json::Value;
+use kelvin_engine::core::Call;
+use serde_json::{Value, json};
 
 use super::job_run;
 use super::keymap::Action;
-use super::palette::form::{ExportSpec, Form, Input, JobOption, JobSpec, always, no_preview, Runner, Task};
+use super::palette::form::{ExportSpec, Extras, Form, Input, JobOption, JobSpec, always, no_preview, Runner, Task};
 use super::State;
 
 const IPC_ARGS: [ArgDef; 10] = [
@@ -43,8 +44,10 @@ const IPC_JOB: JobSpec = JobSpec {
     preview: no_preview,
     suffix: ipc_suffix,
     asks_before_replacing: None,
-    extras: None,
+    extras: Some(&IPC_EXTRAS),
 };
+
+static IPC_EXTRAS: Extras = Extras { remember: ipc_remember, movable: &[], below: |_, _| None };
 
 pub(super) const IPC: ExportSpec = ExportSpec {
     shown: always,
@@ -131,10 +134,45 @@ const DISTRIBUTORS: [(&str, &str); 10] = [
     ("LCSC", "LCSC"),
 ];
 
+fn saved(engine: &Engine, key: &str) -> String {
+    engine.project.as_ref().and_then(|project| project.file.get(&format!("board.ipc2581.{key}"))).and_then(Value::as_str).unwrap_or_default().to_owned()
+}
+
 fn ipc_options(engine: &Engine) -> Vec<JobOption> {
     let names: std::collections::BTreeSet<String> = engine.design().board.as_ref().map(|(_, board)| board.footprints.iter().flat_map(|footprint| footprint.fields.iter().map(|field| field.name())).collect()).unwrap_or_default();
     let values: Vec<String> = std::iter::once(NO_FIELD.to_owned()).chain(names).collect();
-    FIELD_CHOICES.iter().map(|arg| JobOption { arg, values: values.clone(), chosen: Some(0), follows: Vec::new(), ticked: None }).collect()
+    let position = |key: &str| values.iter().position(|value| *value == saved(engine, key)).filter(|_| !saved(engine, key).is_empty());
+    let manufacturer_part = position("mpn");
+    FIELD_CHOICES
+        .iter()
+        .map(|arg| {
+            let chosen = match *arg {
+                MFG_PN => manufacturer_part,
+                MFG => manufacturer_part.and(position("mfg")),
+                DIST_PN => position("distpn"),
+                _ => None,
+            };
+            JobOption { arg, values: values.clone(), chosen: Some(chosen.unwrap_or(0)), follows: Vec::new(), ticked: None }
+        })
+        .collect()
+}
+
+fn ipc_restore(engine: &Engine, form: &mut Form) {
+    let revision = Some(saved(engine, "bom_rev")).filter(|revision| !revision.is_empty()).unwrap_or_else(|| saved(engine, "sch_revision"));
+    form.fill("bom_rev", &revision);
+    if chosen_field(form, DIST_PN).is_some() {
+        form.fill(DIST, &saved(engine, "dist"));
+    }
+}
+
+fn ipc_remember(_: &Engine, values: &Value, _: &Path) -> Call {
+    let field = |name: &str| values[name].as_str().filter(|value| !value.is_empty() && *value != NO_FIELD).unwrap_or_default().to_owned();
+    let manufacturer_part = field(MFG_PN);
+    let manufacturer = if manufacturer_part.is_empty() { String::new() } else { field(MFG) };
+    let distributor_part = field(DIST_PN);
+    let distributor = values[DIST].as_str().filter(|value| !distributor_part.is_empty() && *value != NOT_AVAILABLE).unwrap_or_default();
+    let args = json!({ "internal_id": field("field_bom_map.internal_id"), "mpn": manufacturer_part, "mfg": manufacturer, "distpn": distributor_part, "dist": distributor, "bom_rev": values["bom_rev"].as_str().unwrap_or_default() });
+    Call { command: "project.set_ipc2581_bom".into(), args }
 }
 
 fn chosen_field(form: &Form, name: &str) -> Option<String> {
@@ -238,10 +276,15 @@ fn spec_of(action: Action) -> Option<&'static ExportSpec> {
 impl State {
     pub(super) fn board_files(&mut self, action: Action) {
         let Some(spec) = spec_of(action) else { return };
-        let Some(form) = Form::of_export(self, spec) else {
+        let Some(mut form) = Form::of_export(self, spec) else {
             self.toast(spec.job.map_or("Export", |job| job.title), "The project has no board.", false);
             return;
         };
+        if action == Action::ExportIpc2581
+            && let Some(engine) = self.engine.as_ref()
+        {
+            ipc_restore(engine, &mut form);
+        }
         self.ui.palette_open = true;
         self.palette.form = Some(form);
     }

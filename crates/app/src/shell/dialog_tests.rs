@@ -3076,6 +3076,19 @@ fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint
 }
 
 #[test]
+fn the_single_footprint_update_and_change_actions_open_the_exchange_dialogs_on_the_selection() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    for (action, title) in [("pcbnew.GlobalEdit.updateFootprint", "Update Footprints from Library"), ("pcbnew.GlobalEdit.changeFootprint", "Change Footprints")] {
+        s.run(Action::Command(action));
+        let form = s.palette.form.as_ref().expect("the dialog opens");
+        assert_eq!(form.dialog.map(|dialog| dialog.title), Some(title));
+        assert_eq!(args(&s)["match"].as_str(), Some("selected"));
+        s.palette.form = None;
+    }
+}
+
+#[test]
 fn the_update_and_change_buttons_of_the_footprint_dialog_open_those_dialogs_on_its_footprint() {
     let Some(mut s) = board() else { return };
     for (label, title) in [("Update Footprint from Library...", "Update Footprints from Library"), ("Change Footprint...", "Change Footprints")] {

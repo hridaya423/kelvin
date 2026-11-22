@@ -5,6 +5,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::item::Drawing;
 use serde_json::json;
 
+use super::keymap::Action;
 use super::palette;
 use super::tools;
 use super::{State, View};
@@ -109,6 +110,8 @@ impl State {
         match id {
             "pcbnew.InteractiveSelection.SelectConnection" => return self.select_connection(),
             "pcbnew.InteractiveEdit.deleteFull" => return self.delete_full(),
+            "pcbnew.GlobalEdit.updateFootprint" => return self.run(Action::UpdateFootprints),
+            "pcbnew.GlobalEdit.changeFootprint" => return self.run(Action::ChangeFootprints),
             _ => {}
         }
         if let Some(edit) = tools::edit_keys::of_id(id) {

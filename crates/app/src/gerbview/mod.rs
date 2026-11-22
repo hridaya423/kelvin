@@ -2,6 +2,7 @@
 
 mod display;
 mod draw_params;
+mod print;
 pub mod export;
 mod inspect;
 mod list;
@@ -35,6 +36,7 @@ use crate::theme::LayerPalette;
 use crate::theme::schematic::to_color4d;
 
 pub mod strip;
+pub mod zoom;
 pub use load::Kind;
 pub use measure::Measure;
 pub use inspect::right;
@@ -81,6 +83,7 @@ pub struct Gerbview {
     pub dcodes_open: bool,
     pub export: Option<export::Export>,
     pub draw_params: Option<draw_params::DrawParams>,
+    pub print: Option<print::Print>,
     pub export_copper: i32,
     pub stored_map: Option<(i32, Vec<i32>)>,
     pub mru: PathBuf,
@@ -118,6 +121,7 @@ impl Default for Gerbview {
             dcodes_open: false,
             export: None,
             draw_params: None,
+            print: None,
             export_copper: 2,
             stored_map: None,
             mru: PathBuf::new(),
@@ -648,6 +652,12 @@ impl State {
         self.show_gerbers();
     }
 
+    pub fn apply_gerbview_sketch(&mut self, fill: [bool; 3]) {
+        let display = &mut self.gerbview.display;
+        (display.flashed_items_fill, display.lines_fill, display.polygons_fill) = (fill[0], fill[1], fill[2]);
+        self.show_gerbers();
+    }
+
     pub fn show_gerber_file(&mut self, file: usize, visible: bool) {
         if let Some(f) = self.gerbview.files.get_mut(file) {
             f.visible = visible;
@@ -749,5 +759,12 @@ pub fn pick_first_export_layer(s: &mut State) {
     s.assign_known();
     if let Some(export) = s.gerbview.export.as_mut() {
         export.picking = Some(0);
+    }
+}
+
+pub fn print_scene(s: &mut State) {
+    s.open_gerber_print();
+    if let Some(print) = s.gerbview.print.as_mut() {
+        print.set_for_scene(1, "1.000000", true, false);
     }
 }

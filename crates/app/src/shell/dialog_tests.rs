@@ -136,6 +136,40 @@ fn outset_offers_the_board_layers_and_layer_default_sets_the_width_of_the_chosen
     assert_eq!(args(&s)["width"], json!(silk), "Layer Default takes the line width of the layer from the board setup");
 }
 
+fn select_first_pad(s: &mut State) {
+    select_footprints(s, &["U1"]);
+    let pad = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|f| f.reference() == "U1")).and_then(|f| f.pads.first().map(|pad| pad.uuid));
+    s.selected = pad.into_iter().collect();
+}
+
+#[test]
+fn outset_lists_the_presets_of_kicad_and_adds_the_values_of_an_applied_dialog_to_each_list() {
+    let Some(mut s) = board() else { return };
+    select_first_pad(&mut s);
+    let picks = |s: &State, name: &str| s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == name).unwrap().picks.iter().map(|pick| pick.value.clone()).collect::<Vec<_>>();
+    crate::dialogs::open(&mut s, &OUTSET);
+    assert_eq!(picks(&s, "outset"), ["0.1", "0.11", "0.15", "0.25", "0.26", "0.5", "1", "2"]);
+    assert_eq!(picks(&s, "width"), ["0.05", "0.1", "0.12", "0.15", "0.2"]);
+    assert_eq!(picks(&s, "grid_size"), ["0.01"]);
+    fill(&mut s, "outset", "0.3");
+    fill(&mut s, "width", "0.12");
+    toggle(&mut s, "round_to_grid", true);
+    fill(&mut s, "grid_size", "0.05");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "the dialog applied");
+    select_first_pad(&mut s);
+    crate::dialogs::open(&mut s, &OUTSET);
+    assert_eq!(picks(&s, "outset"), ["0.1", "0.11", "0.15", "0.25", "0.26", "0.3", "0.5", "1", "2"]);
+    assert_eq!(picks(&s, "width"), ["0.05", "0.1", "0.12", "0.15", "0.2"], "a value that is a preset is listed once");
+    assert_eq!(picks(&s, "grid_size"), ["0.01", "0.05"]);
+    form::close(&mut s);
+    crate::dialogs::open(&mut s, &OUTSET);
+    fill(&mut s, "outset", "0.7");
+    form::close(&mut s);
+    crate::dialogs::open(&mut s, &OUTSET);
+    assert!(!picks(&s, "outset").contains(&"0.7".to_owned()), "a cancelled dialog adds nothing");
+}
+
 #[test]
 fn a_save_keeps_the_other_dialogs_and_replaces_the_controls_it_names() {
     let mut controls = json!({ "Create Array": { "nx": 3 }, "Move Item|pcb_editor": { "x": 1, "__geometry": { "w": 300 } } });
@@ -804,7 +838,7 @@ fn import_file(s: &mut State, file: &Path) -> String {
 }
 
 #[test]
-fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_that_the_engine_reads() {
+fn eeschema_editorcontrol_importnonkicadschematic_opens_its_form_and_replaces_the_schematic_of_the_open_project_in_each_format_that_the_engine_reads() {
     let Some((directory, mut s)) = project_copy("formats") else { return };
     s.import_non_kicad_schematic();
     assert_eq!(s.palette.form.as_ref().expect("File > Import opens its form").name, "project.import_schematic");
@@ -814,9 +848,6 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
     assert!(refused.starts_with("No loader can read the specified file"), "{refused}");
     let own = import_file(&mut s, &directory.join("pic_programmer.kicad_sch"));
     assert!(own.starts_with("This is a KiCad schematic"), "{own}");
-    let geda = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/io/geda/bezier_test.sch");
-    let no_loader = if geda.exists() { import_file(&mut s, geda) } else { "Kelvin has no loader for gEDA schematics yet.".into() };
-    assert!(no_loader.starts_with("Kelvin has no loader for gEDA"), "{no_loader}");
     let before = std::fs::read_to_string(directory.join("pic_programmer.kicad_sch")).unwrap();
     let no_root = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/io/cadstar/issue14447_arc_connection.csa");
     if no_root.exists() {
@@ -828,12 +859,15 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         "D:/kelvin/ref/kicad/qa/data/eeschema/io/eagle/eagle-import-testfile.sch",
         cadstar,
         "D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue16903/hierarchical_schematic_top.SchDoc",
+        "D:/kelvin/ref/kicad/qa/data/eeschema/io/geda/bezier_test.sch",
     ];
     for source in sources.map(Path::new).iter().filter(|source| source.is_file()) {
         let (each, mut s) = project_copy("each").unwrap();
         let wrote = import_file(&mut s, source);
         assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{source:?}: {wrote}");
         assert!(s.pending.is_some(), "the project reloads after the import");
+        assert!(s.empty_drawing_sheet_pending, "{source:?}: the session holds the empty drawing sheet, which a save writes");
+        assert!(!each.join("empty.kicad_wks").exists(), "{source:?}: no drawing sheet file is written before a save");
         assert_ne!(std::fs::read_to_string(each.join("pic_programmer.kicad_sch")).unwrap(), before, "{source:?} replaces the schematic");
         let _ = std::fs::remove_dir_all(&each);
     }
@@ -863,7 +897,7 @@ fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_lts
     let ltspice_file = other.join("circuit.asc");
     std::fs::write(&ltspice_file, "Version 4\nSHEET 1 880 680\n").unwrap();
     let ltspice = import_file(&mut s, &ltspice_file);
-    assert!(ltspice.starts_with("Kelvin has no loader for LTspice"), "{ltspice}");
+    assert!(!ltspice.starts_with("Kelvin has no loader"), "{ltspice}");
     let _ = std::fs::remove_dir_all(&directory);
     let _ = std::fs::remove_dir_all(&other);
 }
@@ -1047,18 +1081,23 @@ fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_wi
 fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_the_view_on_ok() {
     let mut s = State::blank();
     assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
+    s.run(Action::GerbSketchFlashed);
     s.open_preferences();
     s.preferences_page(15);
+    assert_eq!(s.preferences.as_ref().unwrap().sketch, [false, true, true], "the page starts from the drawing modes of the view");
+    s.preferences_toggle(15, 3);
     s.preferences_toggle(15, 1);
     s.preferences_toggle(15, 2);
-    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("1.5");
-    s.preferences_edited(15, 3);
-    assert_eq!(s.preferences.as_ref().unwrap().edits[15][3].text, "1", "the opacity stays between 0 and 1");
-    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("0.35");
-    s.preferences_edited(15, 3);
+    s.preferences.as_mut().unwrap().edits[15][6] = rune::TextEdit::new("1.5");
+    s.preferences_edited(15, 6);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[15][6].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[15][6] = rune::TextEdit::new("0.35");
+    s.preferences_edited(15, 6);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
-    s.preferences_name(15, 4, "A3");
+    s.preferences_name(15, 7, "A3");
+    s.preferences_toggle(15, 4);
     s.preferences_ok();
+    assert!(!s.gerbview.display.lines_fill && s.gerbview.display.flashed_items_fill && s.gerbview.display.polygons_fill, "the row Sketch lines sketches the lines and leaves the two other drawing modes");
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
     assert_eq!(s.gerbview.opacity, 0.35);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::A3, "the page size pick is the text A3 in the settings and the view opens that sheet");
@@ -1787,6 +1826,69 @@ fn the_board_footprint_dialog_loads_the_footprint_and_ok_sets_the_values_in_one_
 }
 
 #[test]
+fn the_board_footprint_dialog_sets_dnp_for_the_current_variant_and_leaves_the_base_flag() {
+    use kelvin_engine::core::Call;
+    let Some(mut s) = board() else { return };
+    s.engine_call(Call { command: "variant.add".into(), args: json!({ "editor": "board", "name": "Fresh" }) });
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    assert_eq!(args(&s)["dnp"], json!(false));
+    toggle(&mut s, "dnp", true);
+    let sent = args(&s);
+    s.engine_call(Call { command: "board.set_footprint_properties".into(), args: sent });
+    let id = s.palette.form.as_ref().map(|form| form.ids[0].clone()).expect("the dialog stays open on the footprint");
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let footprint = board.footprints.iter().find(|footprint| footprint.uuid.to_string() == id).unwrap();
+    assert!(footprint.dnp_for_variant("Fresh") && !footprint.dnp_for_variant(""), "the variant holds the flag, the base footprint does not");
+    form::close(&mut s);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    assert_eq!(args(&s)["dnp"], json!(true), "the dialog loads the value of the current variant");
+}
+
+#[test]
+fn the_board_footprint_dialog_shows_the_jumper_groups_of_the_footprint_as_kicad_words_them() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    assert_eq!(s.palette.form.as_ref().unwrap().details.as_ref().expect("the dialog lists the jumper groups").members(), ("none".to_owned(), 0));
+    let mut footprint = kelvin_engine::pcb::footprint::Footprint::new();
+    footprint.duplicate_pad_numbers_are_jumpers = true;
+    footprint.jumper_pad_groups = vec![["2".to_owned(), "1".to_owned()].into_iter().collect(), ["3".to_owned()].into_iter().collect()];
+    assert_eq!(crate::dialogs::pcb::board_footprint_properties::jumper_groups_text(&footprint), "all pads with duplicate numbers;  (1, 2);  (3)");
+    footprint.duplicate_pad_numbers_are_jumpers = false;
+    footprint.jumper_pad_groups.truncate(1);
+    assert_eq!(crate::dialogs::pcb::board_footprint_properties::jumper_groups_text(&footprint), "(1, 2)");
+}
+
+#[test]
+fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_folder() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Migrate3DModels);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!(form.dialog.expect("a dialog form").apply, "Replace Models");
+    assert!(form.details.is_some(), "the dialog lists the missing models");
+    assert_eq!(args(&s), json!({}));
+    fill(&mut s, "choice", "a.wrl\tC:/m/a.step");
+    fill(&mut s, "search_directory", "C:/m");
+    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a.step" } }));
+}
+
+#[test]
+fn a_project_installed_after_a_non_kicad_schematic_import_shows_the_empty_drawing_sheet_and_leaves_the_save_to_write_it() {
+    let Some((directory, mut s)) = project_copy("empty-sheet") else { return };
+    let full = s.sheets.as_ref().expect("the schematic opens").drawing_sheet.items.len();
+    assert!(full > 0 && !s.engine.as_ref().unwrap().project_modified());
+    s.empty_drawing_sheet_pending = true;
+    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    assert!(!s.empty_drawing_sheet_pending);
+    assert!(s.sheets.as_ref().unwrap().drawing_sheet.items.len() < full, "the page shows the empty layout");
+    assert!(s.engine.as_ref().unwrap().project_modified() && !directory.join("empty.kicad_wks").exists());
+    s.engine.as_mut().unwrap().save().unwrap();
+    assert!(directory.join("empty.kicad_wks").is_file());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn the_teardrops_dialog_loads_the_board_setup_targets_shows_values_for_specified_and_turns_teardrops_on() {
     let Some(mut s) = board() else { return };
     select_footprints(&mut s, &["U1"]);
@@ -2019,6 +2121,22 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
     assert!(!edited.stroke_external && !edited.stroke_header_separator);
     assert_eq!(edited.border_stroke.width, -1);
     assert!(edited.stroke_rows, "the separators stay on");
+}
+
+#[test]
+fn the_syntax_help_button_of_the_table_properties_opens_the_pcb_text_help_and_keeps_the_dialog() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    let button = crate::dialogs::pcb::TABLE_PROPERTIES.buttons.iter().find(|button| button.label == "Syntax help").expect("the dialog has the link");
+    (button.press)(&mut s);
+    let help = s.syntax_help.as_ref().expect("the window opens");
+    assert_eq!(help.document.title(), "Syntax Help");
+    assert!(help.document.lines().iter().any(|line| matches!(line, crate::syntax_help::Line::Header("Footprint Cross-References", _))), "the board's own text help, with footprint cross-references");
+    assert!(s.palette.form.is_some(), "the dialog stays open under the modeless window");
 }
 
 #[test]

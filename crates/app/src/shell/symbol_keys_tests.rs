@@ -88,19 +88,17 @@ fn event_of(code: i32) -> KeyEvent {
 fn each_default_hotkey_of_an_action_that_the_symbol_editor_handles_runs_that_action_with_the_kicad_keys() {
     let keymap = Keymap::new(Preset::KiCad);
     let mut wrong = Vec::new();
-    let mut fixed = Vec::new();
     for &id in SYMBOL_EDITOR_HOTKEYS {
         let code = find_action(id).unwrap_or_else(|| panic!("{id} is an action of KiCad")).get_default_hot_key();
-        let ran = keymap.action(&event_of(code), &Tx::default(), Area::Symbol);
+        let ran = keymap.actions(&event_of(code), &Tx::default(), Area::Symbol).first().copied();
         let row = if id == "eeschema.InteractiveMove.move" { "pcbnew.InteractiveMove.move" } else { id };
         let expected = keymap.binds.iter().find(|b| b.id == row).map(|b| b.action);
         let works = expected.is_some() && ran == expected;
         match (works, UNBOUND.iter().any(|(name, _)| *name == id)) {
             (false, false) => wrong.push(format!("{id}: pressed {code:#x}, ran {ran:?}, wanted {expected:?}")),
-            (true, true) => fixed.push(id),
+            (true, true) => super::gap_list::stale("UNBOUND (shell/symbol_keys_tests.rs)", id),
             _ => {}
         }
     }
     assert!(wrong.is_empty(), "{} of {} keys run another action or none: {}", wrong.len(), SYMBOL_EDITOR_HOTKEYS.len(), wrong.join("; "));
-    assert!(fixed.is_empty(), "these keys work now, drop them from UNBOUND: {fixed:?}");
 }

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{ExitCode, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -46,6 +46,13 @@ fn read_text(path: &Path) -> String {
 
 const UNDEFINED_LAYER_ITEM: &str = "(layer \"UNDEFINED\")";
 
+const ORACLE_LIMIT: Duration = Duration::from_secs(600);
+
+fn run_step(mut command: Command, limit: Duration, output: &Path) -> Result<(), String> {
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    crate::oracle_run::run_oracle_writing(&mut command, limit, output)
+}
+
 fn fp_check(library: &Path, private: &Path) -> (usize, usize, Vec<String>) {
     let copy = private.join(library.file_name().expect("a library folder has a name"));
     let _ = fs::remove_dir_all(&copy);
@@ -57,8 +64,8 @@ fn fp_check(library: &Path, private: &Path) -> (usize, usize, Vec<String>) {
     let mut problems = Vec::new();
     let mut command = crate::kicad_cli::command();
     command.args(["fp", "upgrade", "--force"]).arg(&copy).stdout(Stdio::null()).stderr(Stdio::null());
-    if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {
-        problems.push("kicad-cli fp upgrade timed out".to_string());
+    if let Err(reason) = crate::oracle_run::run_oracle(&mut command, ORACLE_LIMIT, &[0]) {
+        problems.push(format!("kicad-cli fp upgrade: {reason}"));
     }
     let (mut read_back, mut normalized) = (0, 0);
     for file in &files {
@@ -85,9 +92,9 @@ fn board_difference(input: &Path, ours: &str, cache: &str, private: &Path) -> Op
     let theirs = private.join("oracle.kicad_pcb");
     let _ = fs::remove_file(&theirs);
     let mut command = crate::kicad_cli::command();
-    command.args(["pcb", "import", "--format", "eagle", "-o"]).arg(&theirs).arg(&copy).stdout(Stdio::null()).stderr(Stdio::null());
-    if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {
-        return Some("kicad-cli pcb import timed out".to_string());
+    command.args(["pcb", "import", "--format", "eagle", "-o"]).arg(&theirs).arg(&copy);
+    if let Err(reason) = run_step(command, ORACLE_LIMIT, &theirs) {
+        return Some(format!("kicad-cli pcb import: {reason}"));
     }
     let ours = ours.replace(&format!("(footprint \"{cache}:"), "(footprint \"");
     let (only_theirs, only_ours) = multiset_difference(&canonical_children(&read_text(&theirs)), &canonical_children(&ours));
@@ -119,10 +126,8 @@ fn parity_counts(board: &Path, private: &Path) -> Result<BTreeMap<String, usize>
     let _ = fs::remove_file(&out);
     let mut command = crate::kicad_cli::command();
     command.args(["pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]).arg(&out).arg(board);
-    command.stdout(Stdio::null()).stderr(Stdio::null());
-    if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {
-        return Err("kicad-cli pcb drc timed out".to_string());
-    }
+    run_step(command, ORACLE_LIMIT, &out).map_err(|reason| format!("kicad-cli pcb drc: {reason}"))?;
+    crate::oracle_run::json_output(&out).map_err(|reason| format!("kicad-cli pcb drc: {reason}"))?;
     let report: Value = serde_json::from_str(&read_text(&out)).map_err(|error| format!("the DRC report is not JSON: {error}"))?;
     let mut counts = BTreeMap::new();
     for list in ["violations", "schematic_parity", "unconnected_items"] {
@@ -265,5 +270,26 @@ pub fn project_compare(filter: Option<&str>) -> ExitCode {
         }
     }
     println!("import-eagle project: {passed} pass, {failed} failed");
+    println!("{}", crate::oracle_run::child_process_line());
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn a_step_that_ends_early_or_writes_nothing_is_a_named_failure() {
+        let folder = std::env::temp_dir().join(format!("import-eagle-project-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let output = folder.join("out.kicad_pcb");
+        let limit = Duration::from_millis(600);
+        assert!(run_step(hangs(), limit, &output).unwrap_err().contains("time limit"));
+        assert!(run_step(exits_with(1), Duration::from_secs(20), &output).unwrap_err().contains("exit code 1"));
+        assert!(run_step(exits_with(0), Duration::from_secs(20), &output).unwrap_err().contains("missing"));
+        fs::write(&output, "(kicad_pcb)").unwrap();
+        assert_eq!(run_step(exits_with(0), Duration::from_secs(20), &output), Ok(()));
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

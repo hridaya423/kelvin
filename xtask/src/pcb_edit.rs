@@ -381,6 +381,7 @@ fn run_oracle(args: &[&str], oracle: Oracle) -> ExitCode {
             match unconnected {
                 Some(Ok((lines, _))) if lines.is_empty() => tally.unconnected_equal += 1,
                 Some(Ok((_, _))) if known_case(&KNOWN_UNCONNECTED, relative, &sequence).is_some() => {
+                    eprintln!("known case: {name}");
                     *tally.known.entry(known_case(&KNOWN_UNCONNECTED, relative, &sequence).expect("a known case")).or_default() += 1;
                 }
                 Some(Ok((lines, fresh))) => tally.unconnected_different.push(format!(

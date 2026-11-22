@@ -71,6 +71,7 @@ fn field(p: &Preferences, (page, index): (usize, usize), unit: &'static str, wid
         .label("Value")
         .text_style(ty::LABEL)
         .height(28.0)
+        .disabled(p.greyed(page, index))
         .on_edit(move |s: &mut State| edit_of(s, page, index))
         .on_change(move |s: &mut State, _| s.preferences_edited(page, index))
         .build(&p.kit)

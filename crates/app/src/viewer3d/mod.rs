@@ -15,6 +15,7 @@ mod gpu;
 pub mod preview;
 mod raytrace;
 mod stage;
+pub mod strip;
 mod viewports;
 
 use std::path::{Path, PathBuf};

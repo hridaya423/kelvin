@@ -92,6 +92,7 @@ fn canvas() -> El {
             tx.live_only();
             moved
         })
+        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open(s, [at.x, at.y]))
         .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| {
             let native = s.viewer3d.native(e.x, e.y);
             s.viewer3d.camera.set_cur_mouse_position(native);

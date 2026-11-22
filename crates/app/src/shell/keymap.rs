@@ -539,6 +539,7 @@ pub enum Action {
 pub enum Scope {
     Everywhere,
     Board,
+    BoardOrGerber,
     Schematic,
     Sheet,
     Symbol,
@@ -564,6 +565,7 @@ impl Scope {
         match self {
             Scope::Everywhere => true,
             Scope::Board => area == Area::Board,
+            Scope::BoardOrGerber => matches!(area, Area::Board | Area::Gerber),
             Scope::Schematic => matches!(area, Area::Schematic | Area::Symbol),
             Scope::Sheet => area == Area::Schematic,
             Scope::Symbol => area == Area::Symbol,
@@ -870,8 +872,8 @@ const ROWS: &[Row] = &[
     Row(Action::GrabUnconnected, "pcbnew.InteractiveSelection.GrabUnconnected", "", "Select", Scope::Board, "shift+o"),
     Row(Action::SelectionFilter, "kelvin.Shell.selectionFilter", "Hide or show the selection filter", "Select", Scope::Everywhere, "alt+f"),
     Row(Action::Move, "pcbnew.InteractiveMove.move", "", "Edit", Scope::Everywhere, "m"),
-    Row(Action::HighContrastToggle, "common.Control.highContrastMode", "", "Layers", Scope::Board, ""),
-    Row(Action::HighContrastCycle, "common.Control.highContrastModeCycle", "", "Layers", Scope::Board, "h"),
+    Row(Action::HighContrastToggle, "common.Control.highContrastMode", "", "Layers", Scope::BoardOrGerber, ""),
+    Row(Action::HighContrastCycle, "common.Control.highContrastModeCycle", "", "Layers", Scope::BoardOrGerber, "h"),
     Row(Action::FlipBoard, "pcbnew.Control.flipBoard", "", "View", Scope::Board, ""),
     Row(Action::SketchPads, "pcbnew.Control.padDisplayMode", "", "View", Scope::Board, ""),
     Row(Action::SketchVias, "pcbnew.Control.viaDisplayMode", "", "View", Scope::Board, ""),

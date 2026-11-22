@@ -800,7 +800,7 @@ const CHECKS: &[&str] = &[
     "eeschema.SymbolLibraryControl.toggleSyncedPinsMode",
 ];
 
-fn checked(s: &State, action: Action) -> Option<bool> {
+pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
     match action {
         Action::ToggleInspector => Some(s.ui.inspector_open),
         Action::ToggleLayers => Some(s.ui.layers_open),
@@ -815,6 +815,7 @@ fn checked(s: &State, action: Action) -> Option<bool> {
         Action::SymbolShowPinNumbers => Some(s.symbol_editor.pin_numbers_forced),
         Action::SymbolSyncedPins => Some(s.synced_pins_on()),
         Action::LibraryTreeToggle => Some(s.ui.library_tree_open),
+        Action::HighContrastToggle if s.ui.view == View::Gerber => s.gerbview_checked(action),
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
         Action::ToggleGrid => Some(super::super::tools::grid_shown(s)),

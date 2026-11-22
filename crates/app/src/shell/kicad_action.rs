@@ -5,6 +5,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::item::Drawing;
 use serde_json::json;
 
+use super::keymap::Action;
 use super::palette;
 use super::tools;
 use super::{State, View};
@@ -65,7 +66,12 @@ fn family(s: &State) -> &'static str {
 fn form_command(s: &State, id: &str) -> Option<&'static str> {
     let footprint_view = s.ui.view == View::Footprint;
     let mut found = COMMANDS.iter().filter(|def| def.kicad_actions.contains(&id));
-    let preferred = found.clone().find(|def| def.name.starts_with("footprint") == footprint_view);
+    let of_view = |name: &str| match s.ui.view {
+        View::Footprint => name.starts_with("footprint"),
+        View::Board => name.starts_with("board"),
+        _ => !name.starts_with("board") && !name.starts_with("footprint"),
+    };
+    let preferred = found.clone().find(|def| of_view(def.name)).or_else(|| found.clone().find(|def| def.name.starts_with("footprint") == footprint_view));
     preferred.or_else(|| found.next()).map(|def| def.name)
 }
 
@@ -104,6 +110,8 @@ impl State {
         match id {
             "pcbnew.InteractiveSelection.SelectConnection" => return self.select_connection(),
             "pcbnew.InteractiveEdit.deleteFull" => return self.delete_full(),
+            "pcbnew.GlobalEdit.updateFootprint" => return self.run(Action::UpdateFootprints),
+            "pcbnew.GlobalEdit.changeFootprint" => return self.run(Action::ChangeFootprints),
             _ => {}
         }
         if let Some(edit) = tools::edit_keys::of_id(id) {

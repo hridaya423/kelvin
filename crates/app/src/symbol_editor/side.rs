@@ -96,6 +96,7 @@ fn selection(s: &State) -> Option<El> {
         [id] => s.symbol_editor.parts.iter().find(|p| p.id == *id).map(|p| p.label.clone()).unwrap_or_default(),
         many => format!("{} items selected", many.len()),
     };
+    let single_shape = matches!(shown.as_slice(), [id] if s.symbol_editor.parts.iter().any(|p| p.id == *id && p.shape));
     let hint = |name: &'static str, action: Action| {
         let caps: Vec<String> = s.keymap.caps(action).into_iter().map(|cap| if cap == "Delete" { "Del".to_owned() } else { cap }).collect();
         row().gap(5.0).items_center().child(text(name).font(ty::LABEL).color(c.ink_muted)).child(keycaps(c, &caps, c.ink_muted, c.ink.alpha(0.05)))
@@ -110,7 +111,8 @@ fn selection(s: &State) -> Option<El> {
             .radius(radius::ROW)
             .fill(c.accent_wash)
             .child(text(title).font(ty::LABEL_STRONG).color(c.ink).truncate())
-            .child(row().gap(12.0).child(hint("Move", Action::Move)).child(hint("Rotate", Action::Rotate)).child(hint("Delete", Action::Delete))),
+            .child(row().gap(12.0).child(hint("Move", Action::Move)).child(hint("Rotate", Action::Rotate)).child(hint("Delete", Action::Delete)))
+            .children(single_shape.then(|| hint("Properties", Action::Properties))),
     )
 }
 

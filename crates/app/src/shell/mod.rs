@@ -76,6 +76,9 @@ mod probe;
 mod props;
 mod chooser;
 mod append_board;
+mod board_save;
+#[cfg(test)]
+mod board_save_tests;
 mod autoplace;
 mod kicad_action;
 mod repair_board;
@@ -167,6 +170,7 @@ mod edit_key_tests;
 #[cfg(test)]
 mod kicad_menu_source;
 mod datasheet;
+mod library_open;
 mod web_help;
 mod language;
 mod plugin_directory;
@@ -388,6 +392,7 @@ pub struct State {
     clipboard: Option<clipboard::Clip>,
     paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
+    save_board_requested: Option<bool>,
     keep_view: Option<View>,
     first_frame: bool,
     pub palette: palette::Session,
@@ -598,6 +603,7 @@ impl State {
             clipboard: None,
             paste_special: None,
             append_board_requested: false,
+            save_board_requested: None,
             keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
@@ -1269,6 +1275,7 @@ impl State {
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
             Action::ToggleLayers => self.ui.layers_open = !self.ui.layers_open,
             Action::ToggleInspector => self.ui.inspector_open = !self.ui.inspector_open,
+            Action::Properties if self.ui.view == View::Symbol => crate::dialogs::sch::lib_shape_properties::open(self),
             Action::Properties => {
                 let dialog = self.doc.selection.as_ref().and_then(|selection| selection.actions.iter().copied().find(|action| action.is_properties_dialog()));
                 if let Some(action) = dialog {
@@ -1508,9 +1515,8 @@ impl State {
             Action::OpenNonKicadBoard => self.open_non_kicad_board(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
-                    (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
                     (View::Symbol, _) => self.symbol_editor.parts.iter().map(|p| p.id).collect(),
-                    (View::Board | View::Footprint, _) => {
+                    (View::Board | View::Footprint | View::Schematic, _) => {
                         let everything = tools::Area::Rect { lo: V2::new(i32::MIN, i32::MIN), hi: V2::new(i32::MAX, i32::MAX), touching: false };
                         tools::editor(self).area(self, &everything).into_iter().collect()
                     }
@@ -1545,8 +1551,12 @@ impl State {
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
+            Action::SaveAs => self.request_save_board(false),
+            Action::SaveCopy => self.request_save_board(true),
             Action::QuitEditor => self.quit_editor(),
             Action::SaveAll => self.save_all(),
+            Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
+            Action::ShowFootprintBrowser if self.engine.is_some() && self.ui.view != View::Footprint => self.show_footprint_editor(),
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
@@ -1993,7 +2003,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | tools::take_sheet_file(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -2052,7 +2062,7 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
         .px(12.0)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
-        .help(s.keymap.binding(action).name.clone())
+        .help(s.action_name(action))
         .help_keys(s.keymap.caps(action))
         .on_press(move |s: &mut State| s.run(action))
         .child(
@@ -2307,6 +2317,12 @@ fn zone_scene(s: &mut State, hatched: bool) {
     }
 }
 
+fn sch_selection_filter_scene(s: &mut State) {
+    s.set_view(View::Schematic);
+    s.tools.select.filter_open = true;
+    tools::turn_filter_off(s, &[tools::Row::Symbols, tools::Row::Text]);
+}
+
 fn filter_selection_scene(s: &mut State) {
     let ids: std::collections::HashSet<_> = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| {
         let track = board.tracks.iter().find_map(|item| match item {
@@ -2488,6 +2504,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/Sprache");
     }),
+    ("point-editor", tools::point_edit_scene),
     ("plugins-menu", |s| {
         s.refresh_plugins();
         s.ui.palette_open = true;
@@ -2538,6 +2555,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("zone-properties-hatched", |s| zone_scene(s, true)),
     ("convert-to-zone", convert_zone_scene),
     ("filter-selection", filter_selection_scene),
+    ("schematic-selection-filter", sch_selection_filter_scene),
     ("rule-area-properties", |s| rule_area_scene(s, false)),
     ("rule-area-properties-placement", |s| rule_area_scene(s, true)),
     ("board-footprint-properties", |s| {
@@ -2818,6 +2836,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.canvases[BOARD].fit(V2::ZERO, corner, insets);
     }),
     ("move-courtyard-conflict", tools::courtyard_scene),
+    ("move-ratsnest", |s| {
+        s.ui.view = View::Board;
+        s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });
+        while s.connecting.is_some() {
+            s.take_connected();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        tools::courtyard_scene(s);
+    }),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),
@@ -2913,6 +2940,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid)) else { return };
         s.set_selection(std::iter::once(id).collect());
         s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
+    }),
+    ("footprint-dimensions", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        let call = |command: &str, args: serde_json::Value| kelvin_engine::core::Call { command: command.into(), args };
+        s.engine_call(call("board.add_dimension_aligned", serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-2_540_000, 0], "end": [2_540_000, 0], "height": 4_500_000 })));
+        s.engine_call(call("board.add_dimension_radial", serde_json::json!({ "document": document, "layer": "F.Fab", "center": [0, 0], "end": [2_540_000, 2_540_000] })));
+        s.engine_call(call("board.add_point", serde_json::json!({ "document": document, "layer": "F.Fab", "at": [0, -3_000_000] })));
     }),
     ("footprint-text-table", |s| {
         s.show_footprint_editor();
@@ -3071,6 +3107,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);
         s.symbol_editor.actions_open = true;
+    }),
+    ("lib-shape-properties", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+        let shape = s.symbol_editor.parts.iter().find(|part| part.shape).map(|part| part.id);
+        s.set_selection(shape.into_iter().collect());
+        s.run(Action::Properties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill_length("stroke_width", 250_000);
+            form.choose("fill", "color");
+            form.fill("fill_color", "#c8e0ff");
+        }
     }),
     ("draw-menu", palette::scenes::draw_menu),
     ("tune-menu", palette::scenes::tune_menu),
@@ -3585,6 +3633,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-search", crate::preferences::scenes::search),
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
+    ("preferences-pcb-grids", crate::preferences::scenes::pcb_grids),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-plugins", crate::preferences::scenes::plugins),

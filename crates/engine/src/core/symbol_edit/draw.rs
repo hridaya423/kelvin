@@ -206,6 +206,27 @@ pub(in crate::core) const LIB_SHAPE_ADD: CommandDef = CommandDef {
     run: lib_shape_add,
 };
 
+pub(in crate::core) const LIB_SHAPE_SET: CommandDef = CommandDef {
+    name: "lib_shape.set",
+    title: "Edit symbol shape",
+    description: "Changes a rectangle, circle, arc, Bézier curve, or polyline of a library symbol with the values of the Shape Properties dialog of the symbol editor: the line width, style and colour, the fill and its colour, private, and the unit and body style that hold the shape (0 is common to all). An argument left out keeps its value.",
+    args: &[
+        LIBRARY,
+        SYMBOL,
+        ArgDef::new("id", ArgKind::Id, "The shape.").required(),
+        ArgDef::new("stroke_width", ArgKind::Integer, "The line width in nanometres; 0 takes the schematic's default."),
+        ArgDef::new("line_style", ArgKind::Text, "The line style.").values(&["default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"]),
+        ArgDef::new("line_color", ArgKind::Text, "#rrggbb or #rrggbbaa, or default."),
+        ArgDef::new("fill", ArgKind::Text, "The fill: none, the line colour, the body background colour, or a colour.").values(&["none", "outline", "background", "color"]),
+        ArgDef::new("fill_color", ArgKind::Text, "#rrggbb or #rrggbbaa, or default."),
+        ArgDef::new("private", ArgKind::Bool, "Draws the shape in the symbol editor only."),
+        ArgDef::new("unit", ArgKind::Integer, "The unit, from 1; 0 is common to all units."),
+        ArgDef::new("body_style", ArgKind::Integer, "The body style, from 1; 0 is common to all body styles."),
+    ],
+    kicad_actions: &["eeschema.InteractiveEdit.properties"],
+    run: lib_shape_set,
+};
+
 const TEXT_ARGS_SIZE: ArgDef = ArgDef::new("size", ArgKind::Integer, "The text height and width in nanometres, from 0.01 mm to 1000 mm.").default("1270000");
 
 pub(in crate::core) const LIB_TEXT_ADD: CommandDef = CommandDef {
@@ -477,6 +498,52 @@ fn lib_shape_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     shape.fill.kind = fill(args);
     (shape.unit, shape.body_style) = placement(args, edit.symbol.unit_count, edit.symbol.body_style_count())?;
     edit.symbol.items.push(LibItem::Shape(shape));
+    edit.store(commit);
+    Ok(())
+}
+
+fn lib_shape_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let mut edit = Edit::open_drawing(commit, args)?;
+    let id = args.id("id");
+    let index = item_index(&edit.symbol, id, "id")?;
+    let (unit_count, body_style_count) = (edit.symbol.unit_count, edit.symbol.body_style_count());
+    let LibItem::Shape(shape) = &mut edit.symbol.items[index] else {
+        return Err(CommandError::argument("id", format!("{id} is not a shape")));
+    };
+    if let Some(width) = args.opt_int("stroke_width") {
+        if width < 0 {
+            return Err(CommandError::argument("stroke_width", "the width is negative".to_string()));
+        }
+        shape.stroke.width = to_iu("stroke_width", width)?;
+    }
+    if let Some(style) = args.opt_text("line_style") {
+        shape.stroke.style = line_style(style);
+    }
+    if let Some(color) = crate::core::sch_global_edit::parse_color(args, "line_color")? {
+        shape.stroke.color = color;
+    }
+    if let Some(kind) = args.opt_text("fill") {
+        shape.fill.kind = match kind {
+            "outline" => FillType::Outline,
+            "background" => FillType::Background,
+            "color" => FillType::Color,
+            _ => FillType::None,
+        };
+    }
+    if let Some(color) = crate::core::sch_global_edit::parse_color(args, "fill_color")? {
+        shape.fill.color = color;
+    }
+    if let Some(private) = args.opt_bool("private") {
+        shape.private = private;
+    }
+    for (name, count, slot) in [("unit", unit_count, &mut shape.unit), ("body_style", body_style_count, &mut shape.body_style)] {
+        if let Some(value) = args.opt_int(name) {
+            match i32::try_from(value) {
+                Ok(value) if (0..=count).contains(&value) => *slot = value,
+                _ => return Err(CommandError::argument(name, format!("{value} is outside 0 to {count}"))),
+            }
+        }
+    }
     edit.store(commit);
     Ok(())
 }

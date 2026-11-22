@@ -924,3 +924,22 @@ fn copied_symbol_items_paste_with_new_ids_on_the_shown_unit_and_a_duplicate_numb
     let reread = engine.query("lib_symbol.text", &json!({ "library": "Lib", "symbol": "U" })).unwrap()["text"].as_str().unwrap().to_owned();
     assert!(reread.contains("VCC rail"));
 }
+
+#[test]
+fn a_shape_of_a_symbol_takes_the_values_of_the_shape_properties_dialog_and_keeps_the_rest() {
+    let mut engine = Engine::open(&project("shape-set")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U", "unit_count": 2, "units_interchangeable": false }));
+    apply(&mut engine, "lib_shape.add", json!({ "library": "Lib", "symbol": "U", "kind": "rectangle", "points": [[-254000, -508000], [254000, 508000]], "unit": 0 }));
+    let id = items(&engine, "U")["items"].as_array().unwrap().iter().find(|item| item["kind"] == "shape").unwrap()["id"].as_str().unwrap().to_owned();
+    let text = |engine: &Engine| crate::sch::write_symbol_lib(&engine.design().library_view("Lib").unwrap());
+    apply(&mut engine, "lib_shape.set", json!({ "library": "Lib", "symbol": "U", "id": id, "stroke_width": 254000, "line_style": "dash", "line_color": "#ff0000", "fill": "color", "fill_color": "#00ff00", "private": true, "unit": 2 }));
+    let written = text(&engine);
+    assert!(written.contains("(width 0.254)") && written.contains("(type dash)") && written.contains("(color 255 0 0 1)"), "{written}");
+    assert!(written.contains("(fill") && written.contains("(type color)") && written.contains("(color 0 255 0 1)"), "{written}");
+    assert!(written.contains("private"), "{written}");
+    assert!(written.contains("\"U_2_1\""), "the shape belongs to unit 2 now: {written}");
+    apply(&mut engine, "lib_shape.set", json!({ "library": "Lib", "symbol": "U", "id": id, "fill": "none" }));
+    let kept = text(&engine);
+    assert!(kept.contains("(type dash)") && kept.contains("private") && kept.contains("(type none)"), "an argument left out keeps its value: {kept}");
+    assert!(refused(&mut engine, "lib_shape.set", json!({ "library": "Lib", "symbol": "U", "id": id, "unit": 3 })).contains("outside 0 to 2"));
+}

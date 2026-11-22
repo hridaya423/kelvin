@@ -215,7 +215,7 @@ fn the_board_print_dialog_lists_the_print_options_and_writes_one_page_per_layer_
     let values = serde_json::Value::Object(form.values());
     let mut shown: Vec<&str> = form.fields.iter().filter(|field| super::print_board::shown(&values, field.def.name)).map(|field| field.label).collect();
     shown.sort_unstable();
-    assert_eq!(shown, ["Drill marks", "Include Layers", "Output mode", "Print background color", "Print board edges on all pages", "Print drawing sheet", "Print mirrored", "Print one page per layer"]);
+    assert_eq!(shown, ["Drill marks", "Include Layers", "Output mode", "Print background color", "Print board edges on all pages", "Print drawing sheet", "Print mirrored", "Print one page per layer", "Use a different color theme for printing"]);
     for (name, one_page_per_layer, pages) in [("one-page", false, 1), ("per-layer", true, 3)] {
         tick_layers(&mut s, &["F.Cu", "B.Cu", "Edge.Cuts"]);
         let out = directory.join(name);
@@ -228,5 +228,14 @@ fn the_board_print_dialog_lists_the_print_options_and_writes_one_page_per_layer_
         assert_eq!(pdf_pages(&out.join("pic_programmer.pdf")), pages, "{name}");
         s.print_board();
     }
+    tick_layers(&mut s, &["F.Cu", "B.Cu", "Edge.Cuts"]);
+    let themed = directory.join("themed");
+    let form = s.palette.form.as_mut().unwrap();
+    form.export.as_mut().unwrap().path = rune::TextEdit::new(themed.to_string_lossy().as_ref());
+    form.toggle("print_page_per_layer", false);
+    form.choose("color_theme", "KiCad Classic");
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert_ne!(std::fs::read(themed.join("pic_programmer.pdf")).unwrap(), std::fs::read(directory.join("one-page").join("pic_programmer.pdf")).unwrap(), "the color theme for printing changes the file");
     let _ = std::fs::remove_dir_all(&directory);
 }

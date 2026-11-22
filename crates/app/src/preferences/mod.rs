@@ -130,6 +130,20 @@ impl Preferences {
         }
     }
 
+    pub fn grid_names(&self, file: File) -> Vec<String> {
+        let grids = match file {
+            File::Pcbnew => &self.pcbnew.values.base.window.inner.grid.grids,
+            File::Eeschema => &self.eeschema.values.base.window.inner.grid.grids,
+            File::SymbolEditor => &self.symbol_editor.values.base.window.inner.grid.grids,
+            File::Gerbview => &self.gerbview.values.base.window.inner.grid.grids,
+            _ => return Vec::new(),
+        };
+        grids.iter().map(|grid| {
+            let size = if grid.x == grid.y { grid.x.clone() } else { format!("{} x {}", grid.x, grid.y) };
+            if grid.name.is_empty() { size } else { format!("{}: {size}", grid.name) }
+        }).collect()
+    }
+
     pub fn greyed(&self, page: usize, index: usize) -> bool {
         let file = PAGES[page].file;
         match &PAGES[page].rows[index] {
@@ -301,7 +315,7 @@ impl State {
     pub fn preferences_pick(&mut self, page: usize, row: usize, value: i64) {
         let preferences = panel(self);
         let file = PAGES[page].file;
-        let Row::Pick(_, path, _) = &PAGES[page].rows[row] else { return };
+        let (Row::Pick(_, path, _) | Row::Grid(_, path)) = &PAGES[page].rows[row] else { return };
         let as_flag = matches!(preferences.json(file, path), Some(Value::Bool(_)));
         preferences.put(file, path, if as_flag { Value::Bool(value != 0) } else { Value::from(value) });
     }

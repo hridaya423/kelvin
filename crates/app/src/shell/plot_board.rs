@@ -20,7 +20,7 @@ use super::palette::hotkeys::button;
 use super::State;
 use crate::theme::{Colors, text as ty};
 
-const ARGS: [ArgDef; 38] = [
+const ARGS: [ArgDef; 39] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["gerber", "post", "svg", "dxf", "pdf"]).default("\"gerber\""),
     ArgDef::new("layers", ArgKind::Texts, "").required(),
     ArgDef::new("layers_to_include_on_all_layers", ArgKind::Texts, "Layers that print on every plotted layer, in this order"),
@@ -59,6 +59,7 @@ const ARGS: [ArgDef; 38] = [
     ArgDef::new("variant", ArgKind::Text, "None chosen plots the default variant."),
     ArgDef::new("print_edges_on_all_pages", ArgKind::Bool, "").default("false"),
     ArgDef::new("print_page_per_layer", ArgKind::Bool, "").default("true"),
+    ArgDef::new("color_theme", ArgKind::Text, ""),
 ];
 
 pub(super) const JOB: JobSpec = JobSpec {
@@ -150,7 +151,7 @@ pub(super) fn shown(values: &Value, name: &str) -> bool {
         "svg_precision" | "fit_page_to_board" => format == "svg",
         "dxf_units" | "polygon_mode" => format == "dxf",
         "dxf_stroke_font" => format == "dxf" && values["polygon_mode"].as_bool() != Some(true),
-        "print_edges_on_all_pages" | "print_page_per_layer" => false,
+        "print_edges_on_all_pages" | "print_page_per_layer" | "color_theme" => false,
         "single_file" => is(&["pdf", "dxf"]),
         "pdf_metadata" | "front_fp_property_popups" | "back_fp_property_popups" => format == "pdf",
         "background_color" => format == "pdf" && values["black_and_white"].as_str() != Some("Black and white"),
@@ -167,7 +168,7 @@ fn plot_layers(board: &kelvin_engine::pcb::board::Board) -> Vec<PcbLayerId> {
     ui_order(board.enabled_layers)
 }
 
-fn options(engine: &Engine) -> Vec<JobOption> {
+pub(super) fn options(engine: &Engine) -> Vec<JobOption> {
     let Some((_, board)) = board_of(engine) else { return Vec::new() };
     let layers = plot_layers(board);
     let ticked = layers.iter().map(|layer| board.plot_params.layer_selection.contains(*layer)).collect();

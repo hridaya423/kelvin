@@ -2140,6 +2140,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         find_bar::search(s, true);
     }),
+    ("find-regex", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("BAT[0-9]+");
+            bar.options.regex = true;
+        }
+        find_bar::search(s, true);
+    }),
     ("get-footprint", |s| {
         s.set_view(View::Board);
         s.run(Action::GetAndMoveFootprint);

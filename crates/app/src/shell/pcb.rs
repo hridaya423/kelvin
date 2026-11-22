@@ -233,6 +233,11 @@ impl Pcb {
     }
 
     #[cfg(test)]
+    pub fn high_contrast_layer(&self) -> i32 {
+        self.builder.view().active_layer
+    }
+
+    #[cfg(test)]
     pub fn ratsnest_colors(&self) -> Vec<[f32; 4]> {
         let mut colors: Vec<[f32; 4]> = self.colored.iter().filter(|(layer, _)| self.ratsnest_shapes.iter().any(|(_, used)| used == layer)).map(|&(_, color)| color).collect();
         colors.dedup();

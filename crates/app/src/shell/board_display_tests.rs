@@ -231,3 +231,34 @@ fn the_board_draws_the_drawing_sheet_that_the_project_names_with_the_file_name_v
     assert!(variable + 100 < primitives(&default), "the sheet of the project replaces the default sheet: {variable} against {}", primitives(&default));
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn the_pcb_editing_page_has_the_row_always_show_selected_ratsnest_and_its_ok_reaches_the_footprint_drag() {
+    use crate::preferences::pages::{PAGES, Row};
+    let mut s = State::blank();
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_footprint, "KiCad shows the module ratsnest by default");
+    let page = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Editing Options").expect("the page exists");
+    let row = PAGES[page].rows.iter().position(|row| matches!(row, Row::Check("Always show selected ratsnest", "pcb_display.ratsnest_footprint"))).expect("the row exists");
+    s.open_preferences();
+    s.preferences_page(page);
+    s.preferences_toggle(page, row);
+    s.preferences_ok();
+    assert!(!s.ui.pcbnew.pcb_display_ratsnest_footprint);
+}
+
+#[test]
+fn the_ratsnest_thickness_of_the_preferences_is_the_line_width_in_pixels_at_every_zoom() {
+    let Some(mut s) = board() else { return };
+    s.ui.pcbnew.pcb_display_ratsnest_thickness = 4.0;
+    s.apply_board_display();
+    let pcb = s.pcb.as_mut().unwrap();
+    let narrow = pcb.ratsnest_width();
+    assert!(narrow > 0);
+    let scene = &mut s.canvases[BOARD].scene;
+    let zoom = pcb.builder_zoom();
+    pcb.set_zoom(scene, zoom * 2.0);
+    assert!((pcb.ratsnest_width() * 2 - narrow).abs() <= 1, "twice the zoom halves the width in board units: {} against {narrow}", pcb.ratsnest_width());
+    s.ui.pcbnew.pcb_display_ratsnest_thickness = 8.0;
+    s.apply_board_display();
+    assert!((s.pcb.as_ref().unwrap().ratsnest_width() - narrow).abs() <= 1, "twice the thickness at twice the zoom is the first width again");
+}

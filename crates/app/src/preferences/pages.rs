@@ -143,7 +143,7 @@ static MOUSE: [Row; 21] = [
     Row::Preset("Reset to Trackpad Defaults", TRACKPAD_DEFAULTS),
 ];
 
-static PCB_EDITING: [Row; 22] = [
+static PCB_EDITING: [Row; 23] = [
     Row::Group("Editing Options"),
     Row::Flag("Constrain actions to H, V, 45 degrees", "editing.pcb_angle_snap_mode", 1),
     real("Step for rotate commands", "editing.rotation_angle", "deg", 0.1),
@@ -158,6 +158,7 @@ static PCB_EDITING: [Row; 22] = [
     Row::Pick("Snap to tracks and vias", "editing.magnetic_tracks", MAGNETIC),
     Row::Pick("Snap to graphics", "editing.magnetic_graphics", &[(1, "Always"), (0, "Never")]),
     Row::Group("Ratsnest"),
+    Row::Check("Always show selected ratsnest", "pcb_display.ratsnest_footprint"),
     Row::Check("Show ratsnest with curved lines", "pcb_display.ratsnest_curved"),
     real("Ratsnest line thickness", "pcb_display.ratsnest_thickness", "px", 1.0),
     Row::Group("Miscellaneous"),

@@ -50,6 +50,7 @@ impl State {
             use_via_color_for_normal_th_padstacks: p.pcb_display_pad_use_via_color_for_normal_th_padstacks,
             zone_display: self.appearance.zone_display,
             show_page_limits: p.pcb_display_show_page_borders,
+            ratsnest_thickness: p.pcb_display_ratsnest_thickness,
             printing: false,
             plotting: false,
         }

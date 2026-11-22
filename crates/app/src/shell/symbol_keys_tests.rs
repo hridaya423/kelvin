@@ -91,7 +91,7 @@ fn each_default_hotkey_of_an_action_that_the_symbol_editor_handles_runs_that_act
     let mut fixed = Vec::new();
     for &id in SYMBOL_EDITOR_HOTKEYS {
         let code = find_action(id).unwrap_or_else(|| panic!("{id} is an action of KiCad")).get_default_hot_key();
-        let ran = keymap.action(&event_of(code), &Tx::default(), Area::Symbol);
+        let ran = keymap.actions(&event_of(code), &Tx::default(), Area::Symbol).first().copied();
         let row = if id == "eeschema.InteractiveMove.move" { "pcbnew.InteractiveMove.move" } else { id };
         let expected = keymap.binds.iter().find(|b| b.id == row).map(|b| b.action);
         let works = expected.is_some() && ran == expected;

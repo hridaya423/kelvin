@@ -172,6 +172,8 @@ mod net_navigator_tests;
 #[cfg(test)]
 mod sch_highlight_tests;
 #[cfg(test)]
+mod sch_display_flag_tests;
+#[cfg(test)]
 mod sheet_zoom_tests;
 #[cfg(test)]
 mod view_action_tests;
@@ -1915,7 +1917,7 @@ impl State {
             (Some(p), opening) if matches!(opening, Opening::Ready) || self.ui.view == View::Gerber => {
                 let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
                 let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
-                let shown = if self.ui.view == View::Board { self.board_origin_transforms() } else { origin::OriginTransforms { origin: V2::ZERO, invert_x: false, invert_y: false } };
+                let shown = self.display_origin_transforms();
                 let [shown_x, shown_y] = shown.to_display_abs([w[0] * unit_nm * mirror, w[1] * unit_nm]);
                 let (x, unit) = length(shown_x.round() as i64, units);
                 let y = length(shown_y.round() as i64, units).0;

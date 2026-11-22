@@ -15,7 +15,60 @@ const RIGHT_PANEL: f32 = 320.0;
 fn right_panel(s: &State) -> f32 {
     if s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded) { crate::simulator::DOCK_W } else { RIGHT_PANEL }
 }
-const FULL_WIDTH: f32 = 780.0;
+const FULL_WIDTH: f32 = 820.0;
+const MORE: &str = "sch-tool-more";
+
+pub(super) const SHEET_FLYOUT: [(&str, &[&str]); 9] = [
+    (
+        "File",
+        &["common.Control.new", "common.Control.open", "common.Control.save", "eeschema.EditorControl.schematicSetup", "common.Control.pageSettings", "common.Control.print", "common.Control.plot"],
+    ),
+    ("Edit", &["common.Interactive.paste", "common.Interactive.undo", "common.Interactive.redo", "common.Interactive.find", "common.Interactive.findAndReplace"]),
+    ("Zoom", &["common.Control.zoomRedraw", "common.Control.zoomInCenter", "common.Control.zoomOutCenter", "common.Control.zoomFitScreen", "common.Control.zoomFitObjects", "common.Control.zoomTool"]),
+    ("Navigate", &["eeschema.NavigateTool.back", "eeschema.NavigateTool.up", "eeschema.NavigateTool.forward", "eeschema.EditorTool.showHierarchy"]),
+    (
+        "Transform",
+        &["eeschema.InteractiveEdit.rotateCCW", "eeschema.InteractiveEdit.rotateCW", "eeschema.InteractiveEdit.mirrorV", "eeschema.InteractiveEdit.mirrorH", "common.Interactive.group", "common.Interactive.ungroup"],
+    ),
+    (
+        "Place",
+        &["eeschema.InteractiveDrawing.syncAllSheetsPins", "eeschema.EditorControl.highlightNetTool", "common.Interactive.deleteTool", "common.Interactive.selectSetRect", "common.Interactive.selectSetLasso"],
+    ),
+    (
+        "Grid",
+        &[
+            "common.Control.toggleGrid",
+            "common.Control.editGrids",
+            "common.Control.toggleGridOverrides",
+            "common.Control.metricUnits",
+            "common.Control.imperialUnits",
+            "common.Control.mils",
+            "common.Control.cursorSmallCrosshairs",
+            "common.Control.cursorFullCrosshairs",
+            "common.Control.cursor45Crosshairs",
+            "eeschema.EditorControl.lineModeFree",
+            "eeschema.EditorControl.lineModeOrthonal",
+            "eeschema.EditorControl.lineMode45",
+        ],
+    ),
+    ("Display", &["eeschema.EditorControl.showHiddenPins", "common.Control.showProperties", "common.Control.toggleBoundingBoxes"]),
+    (
+        "Editors",
+        &[
+            "eeschema.EditorControl.annotateAutomatically",
+            "eeschema.EditorControl.annotate",
+            "eeschema.InspectionTool.runERC",
+            "eeschema.EditorControl.showSimulator",
+            "eeschema.EditorControl.assignFootprints",
+            "eeschema.EditorControl.editSymbolFields",
+            "eeschema.EditorControl.generateBOM",
+            "common.Control.showSymbolEditor",
+            "common.Control.showSymbolBrowser",
+            "common.Control.showFootprintEditor",
+            "eeschema.EditorControl.showPcbNew",
+        ],
+    ),
+];
 
 pub(super) const GROUPS: [&[DrawKind]; 4] = [
     &[DrawKind::Symbol, DrawKind::Power],
@@ -78,6 +131,15 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
         items.push((true, el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge)));
         items.extend(group.iter().map(|&kind| (false, button(kind))));
     }
+    let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
+    items.push((true, el().key("sch-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge)));
+    items.push((
+        false,
+        icon_button(c, MORE.into(), &icons::MORE, BUTTON, open)
+            .label("More tools")
+            .help("More tools")
+            .on_press(|s: &mut State| super::palette::menu::toggle_flyout(s, MORE, &SHEET_FLYOUT[..])),
+    ));
     let room = window_w - LEFT_PANEL - right_panel(s);
     if room >= FULL_WIDTH {
         return Some(pill(c).key("sch-tools").px(4.0).gap(2.0).children(items.into_iter().map(|(_, item)| item)));

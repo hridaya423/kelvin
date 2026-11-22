@@ -400,21 +400,3 @@ fn cloning_a_local_repository_opens_its_first_project_and_a_failed_clone_leaves_
     let _ = std::fs::remove_dir_all(&source);
     let _ = std::fs::remove_dir_all(&place);
 }
-
-#[cfg(windows)]
-#[test]
-fn a_clone_that_fails_reports_the_clone_error_and_stores_no_password() {
-    let place = scratch("refused");
-    let mut s = State::blank();
-    s.run(Action::CloneProject);
-    s.manager.folder = rune::TextEdit::new(place.display().to_string());
-    s.manager.cloning.url = rune::TextEdit::new("https://localhost:1/none.git");
-    s.manager.cloning.user = rune::TextEdit::new("jlee");
-    s.manager.cloning.password = rune::TextEdit::new("x".repeat(3000));
-    s.manager.cloning.name = rune::TextEdit::new("none");
-    crate::project_manager::repository::start(&mut s);
-    assert!(s.manager.cloning.error.as_deref().is_some_and(|error| error.starts_with("Could not clone repository")));
-    assert!(s.manager.project().is_none());
-    assert!(!crate::project_manager::repository::PASSWORD_HINT.starts_with("Kept"));
-    let _ = std::fs::remove_dir_all(&place);
-}

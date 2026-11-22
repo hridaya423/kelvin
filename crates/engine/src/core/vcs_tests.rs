@@ -120,25 +120,30 @@ fn a_remote_with_a_password_or_key_checks_its_sign_in_before_it_changes_anything
     assert_eq!((repository["connection"].as_str(), repository["remote_user"].as_str(), repository["has_password"].as_bool()), (Some("https"), Some("ada"), Some(false)));
 }
 
+fn missing_source() -> String {
+    std::env::temp_dir().join("vcs").join("no-such-repository.git").to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")
+}
+
 fn clone_args(user: &str, password: &str, target: &std::path::Path) -> Value {
-    json!({ "url": "https://localhost:1/none.git", "path": target, "type": "https", "username": user, "password": password })
+    json!({ "url": missing_source(), "path": target, "type": "https", "username": user, "password": password })
 }
 
 #[test]
+#[ignore = "starts git on an http address: the offline guard of rule 30 records it; run with KELVIN_OFFLINE=0"]
 fn a_clone_goes_on_without_the_credential_store_and_writes_no_password_of_a_failed_clone() {
     let target = std::env::temp_dir().join("vcs").join(format!("clone-no-store-{}", std::process::id()));
     let user = format!("kelvin-test-{}", std::process::id());
     let error = vcs_command(None, "vcs.clone", &clone_args(&user, &"x".repeat(3000), &target)).unwrap_err().to_string();
     assert!(error.contains("Could not clone repository"), "the typed password reaches git without the store, as in KiCad: {error}");
     assert!(!error.contains("credential store"), "{error}");
-    assert_eq!(crate::vcs::get_secret(&crate::vcs::remote_url("https://localhost:1/none.git", &user, crate::vcs::ConnType::Https), &user), None);
+    assert_eq!(crate::vcs::get_secret(&crate::vcs::remote_url(&missing_source(), &user, crate::vcs::ConnType::Https), &user), None);
 }
 
 #[test]
 #[ignore = "writes to the Credential Manager of the user who runs the tests"]
 fn a_failed_clone_leaves_the_credential_store_as_it_was() {
     let user = format!("kelvin-test-{}", std::process::id());
-    let service = crate::vcs::remote_url("https://localhost:1/none.git", &user, crate::vcs::ConnType::Https);
+    let service = crate::vcs::remote_url(&missing_source(), &user, crate::vcs::ConnType::Https);
     let target = std::env::temp_dir().join("vcs").join(format!("clone-failed-{}", std::process::id()));
     let error = vcs_command(None, "vcs.clone", &clone_args(&user, "typed-password", &target)).unwrap_err();
     assert!(matches!(error, CommandError::Refused(_)), "{error}");

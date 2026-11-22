@@ -1290,6 +1290,7 @@ impl State {
             Action::GroupLeave => self.leave_group(true),
             Action::ClearSelection => tools::cancel(self),
             Action::Measure => tools::start_measure(self),
+            Action::DrawMicrowaveLine => tools::start_microwave_line(self),
             Action::SelectionTool => tools::selection_tool(self),
             Action::SelectRect => tools::set_lasso_mode(self, false),
             Action::SelectLasso => tools::set_lasso_mode(self, true),
@@ -2637,6 +2638,32 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("long-command-form", |s| {
         palette::open_form(s, "board_defaults.set");
         s.ui.palette_open = true;
+    }),
+    ("paste-carry", |s| {
+        s.ui.view = View::Board;
+        select_footprints(s, &["U1"]);
+        let reference = s.engine.as_ref().and_then(|engine| engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == "U1").map(|footprint| footprint.pos));
+        if let Some(text) = s.selection_text_at(reference) {
+            s.ui.pointer = Some([900.0, 520.0]);
+            s.paste_text(&text);
+            tools::moved(s, [900.0, 520.0], &mut Tx::default());
+        }
+    }),
+    ("microwave-line-preview", |s| {
+        s.ui.view = View::Board;
+        tools::start_microwave_line(s);
+        tools::microwave_line_scene(s, [600.0, 430.0], [860.0, 380.0]);
+    }),
+    ("microwave-gap-carry", |s| {
+        s.ui.palette_open = true;
+        palette::open_form(s, "board.add_microwave_gap");
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("size", "2000000");
+            form.fill("track_width", "1500000");
+        }
+        palette::form::check(s);
+        palette::form::apply(s);
+        tools::moved(s, [720.0, 380.0], &mut Tx::default());
     }),
     ("draw-import-form", |s| tools::import_scene(s, "form")),
     ("draw-import-dxf", |s| tools::import_scene(s, "dxf")),

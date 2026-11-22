@@ -1183,8 +1183,8 @@ mod tests {
             ("pcbnew.MicrowaveTool.createStub", "board.add_microwave_stub", "size"),
             ("pcbnew.MicrowaveTool.createStubArc", "board.add_microwave_stub_arc", "angle"),
             ("pcbnew.MicrowaveTool.createFunctionShape", "board.add_microwave_polygon", "file"),
-            ("pcbnew.MicrowaveTool.createLine", "board.add_microwave_inductor", "length"),
         ];
+        assert!(matches!(target_of(&s, "pcbnew.MicrowaveTool.createLine"), Some(Target::Command(Action::DrawMicrowaveLine))), "Draw Microwave Lines starts the two-click tool");
         for (action, command, field) in entries {
             let Some(Target::Engine(name)) = target_of(&s, action) else { panic!("{action} has no command in the board editor") };
             assert_eq!(name, command);

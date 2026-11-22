@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::fs;
 
 use crate::fab_export::{compare_file, files_under, oracle_root, TIMEOUT};
@@ -44,7 +44,11 @@ fn run_oracle(library: &Path, name: &str, case: &Case) -> Result<PathBuf, String
     let out = oracle_root().join("fp-svg").join(name).join(case.name);
     let mut command = crate::kicad_cli::command();
     command.args(arguments(case, library, &out));
-    oracle_for(&format!("{name} {}", case.name), &out, &mut command, TIMEOUT, false)
+    oracle_with(name, case, &mut command)
+}
+
+fn oracle_with(name: &str, case: &Case, command: &mut Command) -> Result<PathBuf, String> {
+    oracle_for(&format!("{name} {}", case.name), &oracle_root().join("fp-svg").join(name).join(case.name), command, TIMEOUT, false)
 }
 
 pub fn compare(args: &[&str]) -> ExitCode {
@@ -102,4 +106,24 @@ pub fn compare(args: &[&str]) -> ExitCode {
     println!("\nfp-svg: equal files {equal}, different files {different}, kicad failed {kicad_failed}");
     println!("{}", child_process_line());
     if different == 0 && kicad_failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+    use crate::oracle_run::fakes;
+
+    #[test]
+    fn the_footprint_svg_gate_fails_when_the_oracle_run_ends_early() {
+        let name = format!("end-test-{}", std::process::id());
+        let case = &CASES[0];
+        let error = oracle_with(&name, case, &mut fakes::exits_with(3)).expect_err("exit code 3 fails the case");
+        assert!(error.contains("ended with exit code 3"), "{error}");
+        let error = oracle_with(&name, case, &mut fakes::exits_with(0)).expect_err("the recorded failure is not run again");
+        assert!(error.contains("ended early before"), "{error}");
+        fs::remove_file(oracle_root().join("fp-svg").join(&name).join(case.name).join(".failed")).expect("delete the record");
+        let error = oracle_with(&name, case, &mut fakes::exits_with(0)).expect_err("exit code 0 without a file fails");
+        assert!(error.contains("wrote no file"), "{error}");
+        let _ = fs::remove_dir_all(oracle_root().join("fp-svg").join(&name));
+    }
 }

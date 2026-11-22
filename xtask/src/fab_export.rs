@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -235,11 +235,15 @@ fn oracle_dir(board: &Board, case: &Case) -> PathBuf {
 }
 
 fn run_oracle(board: &Board, case: &Case) -> Result<PathBuf, String> {
-    let out = oracle_dir(board, case);
     let input = input_of(board, case);
+    let out = oracle_dir(board, case);
     let mut command = crate::kicad_cli::command();
     command.args(arguments(case, &out, &input));
-    oracle_for(&format!("{} {}-{}", board.key, case.command, case.name), &out, &mut command, TIMEOUT, case.expect != Expect::Output)
+    oracle_with(board, case, &mut command)
+}
+
+fn oracle_with(board: &Board, case: &Case, command: &mut Command) -> Result<PathBuf, String> {
+    oracle_for(&format!("{} {}-{}", board.key, case.command, case.name), &oracle_dir(board, case), command, TIMEOUT, case.expect != Expect::Output)
 }
 
 pub(crate) fn oracle_exit_code(dir: &Path) -> Option<i32> {
@@ -759,5 +763,27 @@ pub fn print_normalized(file: &str) -> ExitCode {
             eprintln!("{file}: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+    use crate::oracle_run::fakes;
+
+    #[test]
+    fn the_fab_export_gate_fails_when_the_oracle_run_ends_early() {
+        let board = Board { key: format!("end-test-{}", std::process::id()), source: PathBuf::from("end-test.kicad_pcb") };
+        let output = CASES.iter().find(|case| case.expect == Expect::Output).expect("a case expects output");
+        let refusal = CASES.iter().find(|case| case.expect == Expect::Refusal).expect("a case expects a refusal");
+        let error = oracle_with(&board, output, &mut fakes::exits_with(3)).expect_err("exit code 3 fails a case that expects output");
+        assert!(error.contains("ended with exit code 3"), "{error}");
+        let error = oracle_with(&board, output, &mut fakes::exits_with(0)).expect_err("the recorded failure is not run again");
+        assert!(error.contains("ended early before"), "{error}");
+        fs::remove_file(oracle_dir(&board, output).join(".failed")).expect("delete the record");
+        let error = oracle_with(&board, output, &mut fakes::exits_with(0)).expect_err("exit code 0 without a file fails");
+        assert!(error.contains("wrote no file"), "{error}");
+        assert!(oracle_with(&board, refusal, &mut fakes::exits_with(1)).is_ok(), "the exit code is the result of a refusal case");
+        let _ = fs::remove_dir_all(oracle_root().join("fab-export").join(&board.key));
     }
 }

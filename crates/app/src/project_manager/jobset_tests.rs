@@ -98,3 +98,13 @@ fn a_list_of_names_is_typed_as_words_between_commas_and_the_format_of_a_schemati
     jobset::select(&mut s, plot);
     assert_eq!(jobset::option_shape(&s, "format").map(|shape| shape.1), Some("fixed"));
 }
+
+#[test]
+fn the_folder_of_the_jobset_scene_goes_with_the_state_that_holds_it() {
+    let mut s = State::blank();
+    jobset::scene(&mut s);
+    let folder = s.manager.editor.as_ref().unwrap().path.parent().unwrap().to_path_buf();
+    assert!(folder.is_dir());
+    drop(s);
+    assert!(!folder.exists(), "{} stays after the scene", folder.display());
+}

@@ -6,26 +6,19 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::project_op;
 use kelvin_engine::project::create::{new_project_file, overwritten_files};
 use kelvin_engine::project::env_vars::Environment;
-use kelvin_engine::project::history::ManagerSettings;
 use kelvin_engine::project::template::TemplateFolders;
-use rune::{Cursor, El, GrowthSpec, ScrollSpec, TextEdit, col, el, icon, row, spacer, text, text_input};
+use rune::{Cursor, El, TextEdit, col, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 use serde_json::json;
 
 use super::{Pane, Prompt, default_folder};
-use crate::shell::chrome::{face, glide, hovered};
-use crate::shell::{List, State};
+use crate::shell::State;
+use crate::shell::chrome::face;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-pub const LIST_W: f32 = 232.0;
-
 pub fn load_templates(s: &mut State) {
-    let folders = TemplateFolders::resolve(&Environment::from_process());
-    s.manager.templates = folders.templates(None);
-    let settings = ManagerSettings::load();
-    let last = PathBuf::from(&settings.settings.values.template_last_used);
-    let last = s.manager.templates.iter().position(|t| !last.as_os_str().is_empty() && t.base_path == last);
-    s.manager.template = last.or_else(|| s.manager.templates.iter().position(|t| t.title == "default")).or((!s.manager.templates.is_empty()).then_some(0));
+    s.manager.template_folders = TemplateFolders::resolve(&Environment::from_process());
+    super::template_list::load(s);
     if s.manager.folder.text.is_empty() {
         s.manager.folder = TextEdit::new(default_folder(s).display().to_string());
     }
@@ -59,6 +52,7 @@ pub fn create(s: &mut State, overwrite: bool) {
     let args = json!({ "template": template.base_path, "path": file, "create_folder": false, "overwrite": true });
     match project_op("project.from_template", &args) {
         Ok(_) => {
+            super::template_list::remember(s, &template.base_path);
             s.manager.prompt = None;
             s.manager.form_error = None;
             s.manager.name = TextEdit::new("");
@@ -66,29 +60,6 @@ pub fn create(s: &mut State, overwrite: bool) {
         }
         Err(error) => s.manager.form_error = Some(error.to_string()),
     }
-}
-
-fn template_row(s: &State, i: usize, c: &Colors) -> El {
-    let t = &s.manager.templates[i];
-    let on = s.manager.template == Some(i);
-    row().key(format!("template-{i}"))
-        .h(space::ROW_H)
-        .px(space::ROW_PAD)
-        .gap(8.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(if on { c.active } else { rune::Color::TRANSPARENT })
-        .cursor(Cursor::Pointer)
-        .role("option")
-        .label(t.title.clone())
-        .help(t.title.clone())
-        .on_press(move |s: &mut State| {
-            s.manager.template = Some(i);
-            s.manager.form_error = None;
-        })
-        .on_double_press(|s: &mut State| create(s, false))
-        .child(icon(&glyphs::FOLDER, 14.0).color(if on { c.ink } else { c.ink_muted }))
-        .child(text(t.title.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate().shrink())
 }
 
 fn details(s: &State, c: &Colors) -> El {
@@ -146,23 +117,6 @@ fn location(s: &State, c: &Colors) -> El {
 
 pub fn pane(s: &State, height: f32) -> El {
     let c = &s.theme.c;
-    let count = s.manager.templates.len();
-    let rows = col().key("templates").growth(GrowthSpec::default()).virtual_rows(
-        count,
-        space::ROW_H,
-        |_: &State, i| format!("template-{i}").into(),
-        |s: &State, i| template_row(s, i, &s.theme.c),
-    );
-    let list = col()
-        .key("template-list")
-        .w(LIST_W)
-        .h_full()
-        .padding(4.0)
-        .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
-        .role("listbox")
-        .label("Templates")
-        .child(glide(List::Templates, hovered(s, List::Templates), space::ROW_H, count, [rows], c))
-        .scroll(ScrollSpec { stick_bottom: false });
     let name = text_input(&s.manager.name, ty::BODY)
         .key("project-name")
         .label("Project name")
@@ -211,7 +165,7 @@ pub fn pane(s: &State, height: f32) -> El {
                 .child(spacer())
                 .child(button("create-project", "Create", true, c).on_press(|s: &mut State| create(s, false))),
         );
-    face(row(), "pane-new").key("pane-new").h(height).child(list).child(form)
+    face(row(), "pane-new").key("pane-new").h(height).child(super::template_list::column(s)).child(form)
 }
 
 pub fn select_template(s: &mut State, title: &str) {

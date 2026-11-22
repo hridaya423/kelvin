@@ -361,6 +361,154 @@ for name, net in nets[:SAMPLE]:
     call(f"board.FindNet({name})", lambda: board.FindNet(str(name)))
 
 
+import hashlib
+
+VOLATILE_PREFIXES = ("%TF.GenerationSoftware", "%TF.CreationDate", "G04 #@! TF.GenerationSoftware", "G04 #@! TF.CreationDate", "G04 Created by KiCad")
+BOARD_FOLDER = os.path.dirname(os.path.abspath(BOARD_PATH))
+
+
+def relative(path):
+    return os.path.relpath(path, BOARD_FOLDER).replace("\\", "/") if path else path
+
+
+def plot_file_state(path):
+    if not os.path.isfile(path):
+        return None
+    with open(path, "rb") as handle:
+        lines = handle.read().decode("utf-8").replace("\r\n", "\n").split("\n")
+    kept = [line for line in lines if not line.startswith(VOLATILE_PREFIXES)]
+    return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
+
+
+controller = pcbnew.PLOT_CONTROLLER(board)
+call("plotctl.new.GetLayer", lambda: controller.GetLayer())
+call("plotctl.new.IsPlotOpen", lambda: controller.IsPlotOpen())
+call("plotctl.new.GetPlotFileName", lambda: controller.GetPlotFileName())
+call("plotctl.new.GetPlotDirName", lambda: controller.GetPlotDirName())
+call("plotctl.new.GetColorMode", lambda: controller.GetColorMode())
+call("plotctl.new.PlotLayer", lambda: controller.PlotLayer())
+call("plotctl.new.options.GetFormat", lambda: controller.GetPlotOptions().GetFormat())
+call("plotctl.new.options.GetUseGerberProtelExtensions", lambda: controller.GetPlotOptions().GetUseGerberProtelExtensions())
+call("plotctl.new.options.GetOutputDirectory", lambda: controller.GetPlotOptions().GetOutputDirectory())
+call("plotctl.SetLayer", lambda: (controller.SetLayer(pcbnew.B_Cu), controller.GetLayer())[1])
+
+PLOT_LAYERS = (
+    (pcbnew.F_Cu, "F_Cu"),
+    (pcbnew.B_Cu, "B_Cu"),
+    (pcbnew.F_SilkS, "F_SilkS"),
+    (pcbnew.B_Mask, "B_Mask"),
+    (pcbnew.F_Paste, "F_Paste"),
+    (pcbnew.Edge_Cuts, "Edge_Cuts"),
+)
+
+
+def plot_one(layer, suffix, configure=None, directory="plots"):
+    plotter = pcbnew.PLOT_CONTROLLER(board)
+    options = plotter.GetPlotOptions()
+    options.SetOutputDirectory(directory)
+    if configure:
+        configure(options)
+    plotter.SetLayer(layer)
+    opened = plotter.OpenPlotfile(suffix, pcbnew.PLOT_FORMAT_GERBER, "sheet")
+    state = [opened, plotter.IsPlotOpen(), relative(plotter.GetPlotFileName()), relative(plotter.GetPlotDirName())]
+    state.append(plotter.PlotLayer())
+    plotter.ClosePlot()
+    state.append(plotter.IsPlotOpen())
+    state.append(plot_file_state(plotter.GetPlotFileName()))
+    return ["T"] + state
+
+
+for layer, suffix in PLOT_LAYERS:
+    call(f"plotctl.gerber.{suffix}", lambda: plot_one(layer, suffix))
+call("plotctl.gerber.protel.F_Cu", lambda: plot_one(pcbnew.F_Cu, "F_Cu", lambda options: options.SetUseGerberProtelExtensions(True), "protel"))
+call("plotctl.gerber.protel.B_SilkS", lambda: plot_one(pcbnew.B_SilkS, "B_SilkS", lambda options: options.SetUseGerberProtelExtensions(True), "protel"))
+call("plotctl.gerber.protel.Edge_Cuts", lambda: plot_one(pcbnew.Edge_Cuts, "Edge", lambda options: options.SetUseGerberProtelExtensions(True), "protel"))
+call("plotctl.gerber.no_x2", lambda: plot_one(pcbnew.F_Cu, "nox2", lambda options: options.SetUseGerberAttributes(False), "variants"))
+call("plotctl.gerber.no_netlist", lambda: plot_one(pcbnew.F_Cu, "nonet", lambda options: options.SetIncludeGerberNetlistInfo(False), "variants"))
+call("plotctl.gerber.no_refs", lambda: plot_one(pcbnew.F_SilkS, "norefs", lambda options: options.SetPlotReference(False), "variants"))
+call("plotctl.gerber.no_values", lambda: plot_one(pcbnew.F_SilkS, "novalues", lambda options: options.SetPlotValue(False), "variants"))
+call("plotctl.gerber.precision5", lambda: plot_one(pcbnew.F_Cu, "p5", lambda options: options.SetGerberPrecision(5), "variants"))
+call("plotctl.gerber.no_macros", lambda: plot_one(pcbnew.F_Cu, "nomacro", lambda options: options.SetDisableGerberMacros(True), "variants"))
+call("plotctl.gerber.subtract_mask", lambda: plot_one(pcbnew.F_SilkS, "submask", lambda options: options.SetSubtractMaskFromSilk(True), "variants"))
+call("plotctl.gerber.suffix_sanitized", lambda: plot_one(pcbnew.F_Cu, "  a/b.c:d  ", None, "variants"))
+call("plotctl.gerber.empty_suffix", lambda: plot_one(pcbnew.F_Cu, "", None, "variants"))
+call("plotctl.gerber.no_directory", lambda: plot_one(pcbnew.F_Cu, "rootdir", None, ""))
+
+import re
+
+VOLATILE_PATTERN = re.compile(r"(date|CreationDate|GenerationSoftware|DRILL file|Created by|Created on|KiCad)", re.IGNORECASE)
+
+
+def text_digest(path):
+    with open(path, "rb") as handle:
+        lines = handle.read().decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
+    kept = [line for line in lines if not VOLATILE_PATTERN.search(line)]
+    return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
+
+
+def directory_state(directory):
+    full = os.path.join(BOARD_FOLDER, directory)
+    if not os.path.isdir(full):
+        return None
+    return ["D"] + [[name, text_digest(os.path.join(full, name))] for name in sorted(os.listdir(full))]
+
+
+def drill_run(label, make_writer, generate_drill=True, generate_map=False):
+    directory = os.path.join("drill", label)
+    writer = make_writer()
+    os.makedirs(os.path.join(BOARD_FOLDER, directory), exist_ok=True)
+    arguments = (generate_drill, generate_map, False) if isinstance(writer, pcbnew.GERBER_WRITER) else (generate_drill, generate_map)
+    result = writer.CreateDrillandMapFilesSet(os.path.join(BOARD_FOLDER, directory), *arguments)
+    return ["T", result, directory_state(directory)]
+
+
+def excellon(metric=True, zeros=None, mirror=False, minimal=False, merge=False, route=None, map_format=None):
+    def make():
+        writer = pcbnew.EXCELLON_WRITER(board)
+        if map_format is not None:
+            writer.SetMapFileFormat(map_format)
+        if route is not None:
+            writer.SetRouteModeForOvalHoles(route)
+        writer.SetOptions(mirror, minimal, pcbnew.VECTOR2I(0, 0), merge)
+        writer.SetFormat(metric, pcbnew.EXCELLON_WRITER.DECIMAL_FORMAT if zeros is None else zeros, 3, 3)
+        return writer
+
+    return make
+
+
+call("drill.constants", lambda: [pcbnew.GENDRILL_WRITER_BASE.DECIMAL_FORMAT, pcbnew.GENDRILL_WRITER_BASE.SUPPRESS_LEADING, pcbnew.GENDRILL_WRITER_BASE.SUPPRESS_TRAILING, pcbnew.GENDRILL_WRITER_BASE.KEEP_ZEROS, pcbnew.GENDRILL_WRITER_BASE.PTH_FILE, pcbnew.GENDRILL_WRITER_BASE.NPTH_FILE, pcbnew.GENDRILL_WRITER_BASE.MIXED_FILE])
+call("drill.excellon.GetDrillFileExt", lambda: pcbnew.EXCELLON_WRITER(board).GetDrillFileExt())
+call("drill.gerber.GetDrillFileExt", lambda: pcbnew.GERBER_WRITER(board).GetDrillFileExt())
+call("drill.excellon.GetOffset", lambda: pcbnew.EXCELLON_WRITER(board).GetOffset())
+call("drill.excellon.GetOffset.set", lambda: (lambda writer: (writer.SetOptions(False, False, pcbnew.VECTOR2I(100, 200), False), writer.GetOffset())[1])(pcbnew.EXCELLON_WRITER(board)))
+call("drill.excellon.default", lambda: drill_run("default", excellon()))
+call("drill.excellon.merged", lambda: drill_run("merged", excellon(merge=True)))
+call("drill.excellon.mirror", lambda: drill_run("mirror", excellon(mirror=True)))
+call("drill.excellon.minimal", lambda: drill_run("minimal", excellon(minimal=True)))
+call("drill.excellon.inch", lambda: drill_run("inch", excellon(metric=False)))
+call("drill.excellon.suppress_leading", lambda: drill_run("leading", excellon(zeros=pcbnew.EXCELLON_WRITER.SUPPRESS_LEADING)))
+call("drill.excellon.suppress_trailing", lambda: drill_run("trailing", excellon(zeros=pcbnew.EXCELLON_WRITER.SUPPRESS_TRAILING)))
+call("drill.excellon.keep_zeros", lambda: drill_run("keep", excellon(zeros=pcbnew.EXCELLON_WRITER.KEEP_ZEROS)))
+call("drill.excellon.alternate_oval", lambda: drill_run("alternate", excellon(route=False)))
+call("drill.excellon.map_gerber", lambda: drill_run("map_gerber", excellon(map_format=pcbnew.PLOT_FORMAT_GERBER), True, True))
+call("drill.excellon.map_only", lambda: drill_run("map_only", excellon(map_format=pcbnew.PLOT_FORMAT_GERBER), False, True))
+call("drill.excellon.nothing", lambda: drill_run("nothing", excellon(), False, False))
+call("drill.gerber.precision6", lambda: drill_run("gerber_p6", lambda: (lambda writer: (writer.SetFormat(6), writer)[1])(pcbnew.GERBER_WRITER(board))))
+call("drill.gerber.precision5", lambda: drill_run("gerber_p5", lambda: (lambda writer: (writer.SetFormat(5), writer)[1])(pcbnew.GERBER_WRITER(board))))
+call("drill.gerber.tenting_missing_argument", lambda: pcbnew.GERBER_WRITER(board).CreateDrillandMapFilesSet(BOARD_FOLDER, True, False))
+call("drill.gerber.map", lambda: drill_run("gerber_map", lambda: (lambda writer: (writer.SetMapFileFormat(pcbnew.PLOT_FORMAT_GERBER), writer.SetFormat(6), writer)[2])(pcbnew.GERBER_WRITER(board)), True, True))
+
+
+def report_state():
+    path = os.path.join(BOARD_FOLDER, "drill", "report.rpt")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    writer = excellon()()
+    result = writer.GenDrillReportFile(path)
+    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
+
+
+call("drill.excellon.GenDrillReportFile", report_state)
+
 EDIT_PATH = os.path.join(os.path.dirname(BOARD_PATH), "edited.kicad_pcb")
 
 

@@ -74,25 +74,31 @@ fn move_cursor(s: &mut State, down: bool, symbols: bool) {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Pane {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pane {
     Library,
     Symbols,
     Footprints,
 }
 
-fn change_focus(s: &State, tx: &mut Tx, from: Pane, right: bool) {
-    let Some(a) = assign(s) else { return };
+pub fn pane_after(from: Pane, right: bool) -> Pane {
     let order = [Pane::Library, Pane::Symbols, Pane::Footprints];
     let at = order.iter().position(|pane| *pane == from).unwrap_or(0);
-    let to = order[if right { (at + 1) % order.len() } else { (at + order.len() - 1) % order.len() }];
-    let key = match to {
+    order[if right { (at + 1) % order.len() } else { (at + order.len() - 1) % order.len() }]
+}
+
+pub fn pane_focus_key(a: &Assign, pane: Pane) -> Option<String> {
+    match pane {
         Pane::Library if a.library.is_empty() => a.libraries.first().map(|(name, _)| format!("fp-library-{name}")),
         Pane::Library => Some(format!("fp-library-{}", a.library)),
         Pane::Symbols => Some(symbol_row_key(a, a.cursor)),
         Pane::Footprints => Some(candidate_row_key(a, a.chosen)),
-    };
-    if let Some(key) = key {
+    }
+}
+
+fn change_focus(s: &State, tx: &mut Tx, from: Pane, right: bool) {
+    let Some(a) = assign(s) else { return };
+    if let Some(key) = pane_focus_key(a, pane_after(from, right)) {
         tx.focus_when_shown(key, false);
     }
 }

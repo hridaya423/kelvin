@@ -30,6 +30,7 @@ pub struct Options {
     pub match_case: bool,
     pub whole_word: bool,
     pub wildcards: bool,
+    pub regex: bool,
     pub wrap: bool,
     pub references: bool,
     pub values: bool,
@@ -42,7 +43,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { match_case: false, whole_word: false, wildcards: false, wrap: true, references: true, values: true, nets: true, texts: true, hidden: false, pins: false, sheet_only: false }
+        Options { match_case: false, whole_word: false, wildcards: false, regex: false, wrap: true, references: true, values: true, nets: true, texts: true, hidden: false, pins: false, sheet_only: false }
     }
 }
 
@@ -66,6 +67,8 @@ impl FindBar {
             "whole_word"
         } else if o.wildcards {
             "wildcard"
+        } else if o.regex {
+            "regex"
         } else {
             "plain"
         };
@@ -84,7 +87,7 @@ pub fn open(s: &mut State) {
     let mut options = Options::default();
     let text = if schematic(s) {
         let kept = find::bar_settings(s);
-        options = Options { match_case: kept.match_case, whole_word: kept.whole_word, wildcards: kept.wildcards, hidden: kept.hidden, pins: kept.pins, sheet_only: kept.sheet_only, references: kept.references, ..options };
+        options = Options { match_case: kept.match_case, whole_word: kept.whole_word, wildcards: kept.wildcards, regex: kept.regex, hidden: kept.hidden, pins: kept.pins, sheet_only: kept.sheet_only, references: kept.references, ..options };
         kept.find
     } else {
         s.find.pcb.text.clone()
@@ -110,7 +113,7 @@ pub fn close(s: &mut State) {
 
 fn schematic_query(bar: &FindBar) -> find::Bar {
     let o = bar.options;
-    find::Bar { find: bar.text().to_owned(), match_case: o.match_case, whole_word: o.whole_word, wildcards: o.wildcards, hidden: o.hidden, pins: o.pins, sheet_only: o.sheet_only, references: o.references }
+    find::Bar { find: bar.text().to_owned(), match_case: o.match_case, whole_word: o.whole_word, wildcards: o.wildcards, regex: o.regex, hidden: o.hidden, pins: o.pins, sheet_only: o.sheet_only, references: o.references }
 }
 
 pub fn replace(s: &mut State, all: bool) {
@@ -298,8 +301,23 @@ pub fn view(s: &State) -> Option<El> {
         .child(icon_button("find-previous", "Find previous", &glyphs::CHEVRON_UP, c).on_press(|s: &mut State| search(s, false)))
         .child(icon_button("find-next", "Find next", &glyphs::CHEVRON_DOWN, c).on_press(|s: &mut State| search(s, true)))
         .child(chip("find-case", "Aa", o.match_case, c, |o| o.match_case = !o.match_case))
-        .child(chip("find-word", "Word", o.whole_word, c, |o| o.whole_word = !o.whole_word))
-        .child(chip("find-wild", "*?", o.wildcards, c, |o| o.wildcards = !o.wildcards))
+        .child(chip("find-word", "Word", o.whole_word, c, |o| {
+            o.whole_word = !o.whole_word;
+            o.wildcards &= !o.whole_word;
+            o.regex &= !o.whole_word;
+        }))
+        .child(chip("find-wild", "*?", o.wildcards, c, |o| {
+            o.wildcards = !o.wildcards;
+            o.whole_word &= !o.wildcards;
+            o.regex &= !o.wildcards;
+        }))
+        .children(sheet.then(|| {
+            chip("find-regex", ".*", o.regex, c, |o| {
+                o.regex = !o.regex;
+                o.whole_word &= !o.regex;
+                o.wildcards &= !o.regex;
+            })
+        }))
         .child(
             row().key("find-more")
                 .h(24.0)

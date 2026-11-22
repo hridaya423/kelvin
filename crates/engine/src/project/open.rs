@@ -150,7 +150,8 @@ impl Project {
         stock_dir: Option<PathBuf>,
     ) -> Result<Project, ProjectError> {
         let text = read_text(project_file)?;
-        let file = ProjectFile::parse(&text).map_err(|error| ProjectError::ProjectFile { path: project_file.to_path_buf(), error })?;
+        let mut file = ProjectFile::parse(&text).map_err(|error| ProjectError::ProjectFile { path: project_file.to_path_buf(), error })?;
+        file.migrate();
         let dir = project_file.parent().unwrap_or(Path::new("")).to_path_buf();
         let name = project_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
 

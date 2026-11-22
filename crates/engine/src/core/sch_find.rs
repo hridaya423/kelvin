@@ -29,10 +29,10 @@ use super::sch_annotate::update_all_screen_references;
 use super::sch_create::{screen_document, sheet_paths};
 use super::{CommandError, Engine, sch_item};
 
-const MODES: &[&str] = &["plain", "whole_word", "wildcard"];
+const MODES: &[&str] = &["plain", "whole_word", "wildcard", "regex"];
 const FIND: ArgDef = ArgDef::new("find", ArgKind::Text, "The text to find.").required();
 const MODE: ArgDef =
-    ArgDef::new("mode", ArgKind::Text, "How the text matches: anywhere, as a whole word, or as a wildcard pattern of the whole text with * and ?.")
+    ArgDef::new("mode", ArgKind::Text, "How the text matches: anywhere, as a whole word, as a wildcard pattern of the whole text with * and ?, or as a regular expression.")
         .values(MODES)
         .default("\"plain\"");
 const MATCH_CASE: ArgDef = ArgDef::new("match_case", ArgKind::Bool, "Match upper and lower case exactly.").default("false");
@@ -111,6 +111,7 @@ enum Mode {
     Plain,
     WholeWord,
     Wildcard,
+    Regex,
 }
 
 struct Search {
@@ -132,6 +133,7 @@ impl Search {
         let mode = match args.text("mode") {
             "whole_word" => Mode::WholeWord,
             "wildcard" => Mode::Wildcard,
+            "regex" => Mode::Regex,
             _ => Mode::Plain,
         };
         Ok(Search {
@@ -166,10 +168,19 @@ impl Search {
                 false
             }
             Mode::Wildcard => wildcard_matches(&text, &pattern),
+            Mode::Regex => regex_of(&pattern.iter().collect::<String>(), self.match_case).is_some_and(|regex| regex.is_match(&text.iter().collect::<String>())),
         }
     }
 
     fn replace_in(&self, text: &mut String, find: &str, replacement: &str) -> bool {
+        if self.mode == Mode::Regex {
+            let Some(regex) = regex_of(find, self.match_case) else { return false };
+            if !regex.is_match(text) {
+                return false;
+            }
+            *text = regex.replace_all(text, |captures: &regex::Captures| expand_replacement(replacement, captures)).into_owned();
+            return true;
+        }
         let original: Vec<char> = text.chars().collect();
         let (folded, pattern) = (self.folded(text), self.folded(find));
         let mut result = String::new();
@@ -199,6 +210,27 @@ impl Search {
     }
 }
 
+fn regex_of(pattern: &str, match_case: bool) -> Option<regex::Regex> {
+    regex::RegexBuilder::new(pattern).case_insensitive(!match_case).build().ok()
+}
+
+fn expand_replacement(replacement: &str, captures: &regex::Captures) -> String {
+    let mut out = String::new();
+    let mut chars = replacement.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '&' => out.push_str(captures.get(0).map_or("", |whole| whole.as_str())),
+            '\\' => match chars.next() {
+                Some(digit) if digit.is_ascii_digit() => out.push_str(captures.get(digit as usize - '0' as usize).map_or("", |group| group.as_str())),
+                Some(other) => out.push(other),
+                None => out.push('\\'),
+            },
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 fn upper(text: &str) -> Vec<char> {
     text.chars()
         .map(|c| {
@@ -226,6 +258,7 @@ pub(super) fn text_matches(text: &str, find: &str, match_case: bool, mode: &str)
     let mode = match mode {
         "whole_word" => Mode::WholeWord,
         "wildcard" => Mode::Wildcard,
+        "regex" => Mode::Regex,
         _ => Mode::Plain,
     };
     Search { find: find.to_string(), replace: String::new(), match_case, mode, all_fields: false, all_pins: false, replace_references: false }.matches(text)

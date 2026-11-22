@@ -1,5 +1,6 @@
-import uuid
 import os
+import tempfile
+import uuid
 
 from kipy.proto.board import board_commands_pb2 as board_commands
 from kipy.proto.common.commands import editor_commands_pb2 as editor_commands
@@ -7,6 +8,7 @@ from kipy.proto.common.types import KiCadObjectType as KOT
 
 from . import _constants as C
 from . import _items as items
+from . import _session as _session_module
 from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
 from ._lset import LSET
@@ -438,6 +440,17 @@ class BOARD(items.BOARD_ITEM):
     def Refresh(self):
         self._flush()
 
+    def _export_path(self):
+        self._flush()
+        filename = self._session.filename
+        if not getattr(self, "_edited", False):
+            return filename
+        folder = tempfile.mkdtemp(prefix="pcbnew-export-")
+        _session_module._folders.append(folder)
+        path = os.path.join(folder, os.path.basename(filename))
+        self._session.save_as(path)
+        return path
+
     def _flush(self):
         session = self._session
         if session is None:
@@ -449,6 +462,7 @@ class BOARD(items.BOARD_ITEM):
         if not (created or removed or changed or title_block):
             return
         self._added, self._removed, self._changed, self._title_block_dirty = [], [], {}, False
+        self._edited = True
         if title_block is not None:
             session.set_title_block(title_block)
         if changed:

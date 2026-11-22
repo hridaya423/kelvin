@@ -48,3 +48,28 @@ fn a_microwave_footprint_follows_the_cursor_a_click_places_it_and_the_form_asks_
     assert_eq!(footprints(&s).len(), before + 1, "Esc puts the carried gap back");
     assert!(s.tools.active.is_none(), "Esc ends the tool");
 }
+
+#[test]
+fn draw_microwave_lines_takes_two_clicks_and_asks_for_the_inductor_between_them_then_starts_again() {
+    let path = std::path::Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+    s.ui.view = View::Board;
+    let before = footprints(&s).len();
+    s.run(crate::shell::keymap::Action::DrawMicrowaveLine);
+    assert!(matches!(s.tools.active, Some(Active::MicrowaveLine(_))), "the entry starts the tool");
+    let click = |s: &mut State, x: f32, y: f32| super::microwave_line::click(s, [x, y], Mods::default());
+    click(&mut s, 700.0, 400.0);
+    assert!(s.palette.form.is_none(), "the first click only sets the start");
+    super::microwave_line::moved(&mut s, [860.0, 400.0], Mods::default());
+    click(&mut s, 860.0, 400.0);
+    let form = s.palette.form.as_ref().expect("the second click opens the form of the inductor");
+    assert_eq!(form.name, "board.add_microwave_inductor");
+    assert!(matches!(s.tools.active, Some(Active::MicrowaveLine(ref line)) if !line.started()), "the tool starts again");
+    super::cancel(&mut s);
+    assert!(s.tools.active.is_none(), "Esc with no start set ends the tool");
+    assert_eq!(footprints(&s).len(), before);
+}

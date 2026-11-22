@@ -35,6 +35,7 @@ mod delete_tool;
 mod highlight_net;
 mod local_ratsnest;
 mod meander;
+mod microwave_line;
 mod footprint_place;
 #[cfg(test)]
 mod microwave_tests;
@@ -111,6 +112,7 @@ pub enum Active {
     SymbolDraw(symbol_draw::Draw),
     SheetDraw(sheet_draw::Draw),
     Measure(measure::Measure),
+    MicrowaveLine(microwave_line::Line),
     Move(edit::Move),
     Route(route::Route),
     Meander(meander::Meander),
@@ -237,6 +239,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::SymbolDraw(_)) => symbol_draw::primary(s, d, tx),
         Some(Active::SheetDraw(_)) => sheet_draw::primary(s, d, tx),
         Some(Active::Measure(_)) => measure::primary(s, d, tx.mods()),
+        Some(Active::MicrowaveLine(_)) => microwave_line::primary(s, d, tx.mods()),
         Some(Active::Block(_)) => block::primary(s, d, tx.mods()),
         Some(Active::Move(_)) => edit::primary(s, d, tx.mods()),
         Some(Active::Route(_)) => route::primary(s, d, tx.mods()),
@@ -289,6 +292,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::SymbolDraw(_)) => symbol_draw::moved(s, point, tx.mods()),
         Some(Active::SheetDraw(_)) => sheet_draw::moved(s, point, tx.mods()),
         Some(Active::Measure(_)) => measure::moved(s, point, tx.mods()),
+        Some(Active::MicrowaveLine(_)) => microwave_line::moved(s, point, tx.mods()),
         Some(Active::Move(_)) => edit::moved(s, point, tx.mods()),
         Some(Active::Route(_)) => route::moved(s, point, tx.mods()),
         Some(Active::Meander(_)) => meander::moved(s, point, tx.mods()),
@@ -317,6 +321,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::SymbolDraw(_)) => symbol_draw::cancel(s),
         Some(Active::SheetDraw(_)) => sheet_draw::cancel(s),
         Some(Active::Measure(m)) if m.measuring() => m.cancel(),
+        Some(Active::MicrowaveLine(_)) => microwave_line::cancel(s),
         Some(Active::Move(_)) => edit::cancel(s),
         Some(Active::Route(_)) => route::cancel(s),
         Some(Active::Meander(_)) => meander::cancel(s),
@@ -382,6 +387,15 @@ pub fn start_measure(s: &mut State) {
         s.tools.select.cancel();
         s.tools.active = Some(Active::Measure(measure::Measure::default()));
     }
+}
+
+pub fn start_microwave_line(s: &mut State) {
+    microwave_line::start(s);
+}
+
+pub fn microwave_line_scene(s: &mut State, from: [f32; 2], to: [f32; 2]) {
+    microwave_line::click(s, from, Mods::default());
+    microwave_line::moved(s, to, Mods::default());
 }
 
 pub fn probing(s: &State) -> bool {
@@ -992,6 +1006,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::SymbolDraw(d)) => symbol_draw::overlay(s, d),
         Some(Active::SheetDraw(d)) => sheet_draw::overlay(s, d),
         Some(Active::Measure(m)) => measure::overlay(s, m),
+        Some(Active::MicrowaveLine(line)) => microwave_line::overlay(s, line),
         Some(Active::Move(m)) => edit::overlay(s, m),
         Some(Active::Route(r)) => route::overlay(s, r),
         Some(Active::Meander(m)) => meander::overlay(s, m),
@@ -1063,6 +1078,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
         Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
+        Some(Active::MicrowaveLine(line)) => return Some(microwave_line::status(line).to_owned()),
         Some(Active::Move(m)) if m.pasting() => return Some("Paste · click to place · Esc cancels the paste".to_owned()),
         Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
         Some(Active::Move(m)) if m.individually() => return Some(edit::individual_status(s, m)),

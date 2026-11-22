@@ -531,6 +531,18 @@ pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
 }
 
+pub fn cycle_arc_edit_mode(s: &mut State) {
+    point_edit::cycle_arc_edit_mode(s);
+}
+
+pub fn sheet_point_edit_scene(s: &mut State) {
+    point_edit::sheet_scene(s);
+}
+
+pub fn symbol_point_edit_scene(s: &mut State) {
+    point_edit::symbol_scene(s);
+}
+
 pub fn point_edit_scene(s: &mut State) {
     point_edit::scene(s);
 }

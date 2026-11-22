@@ -1862,6 +1862,7 @@ impl State {
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::ReplaceAll => crate::dialogs::sch::find::replace_all(self),
+            Action::CycleArcEditMode => tools::cycle_arc_edit_mode(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
             Action::FindNextMarker => crate::dialogs::sch::find::next_marker(self),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
@@ -2506,6 +2507,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("sheet-point-editor", tools::sheet_point_edit_scene),
+    ("symbol-point-editor", tools::symbol_point_edit_scene),
     ("plugins-menu", |s| {
         s.refresh_plugins();
         s.ui.palette_open = true;

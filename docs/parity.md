@@ -14,16 +14,16 @@ State of the row files on 2026-11-22, computed by `cargo xtask parity 2026-11-22
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | engine | 1515 | 3245 | 88.6 % | 92.7 % | 88.4 % |
-| app | 848 | 2075 | 61.3 % | 74.6 % | 59.9 % |
-| **both** | 2363 | 5320 | 78.0 % | 85.6 % | 78.2 % |
+| app | 848 | 2075 | 62.2 % | 75.2 % | 60.0 % |
+| **both** | 2363 | 5320 | 78.3 % | 85.9 % | 78.2 % |
 
 A `done` row is without a KiCad oracle when its oracle column starts with `none` or its note starts with `No KiCad oracle: `; `cargo xtask parity-without-oracle` prints those rows.
 
 | Surface | Weighted done | Done with a KiCad oracle | Done without a KiCad oracle | `done` rows without | Their weight |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | engine | 88.6 % | 68.0 % | 20.6 % | 348 | 669 |
-| app | 61.3 % | 11.4 % | 49.9 % | 394 | 1035 |
-| **both** | 78.0 % | 45.9 % | 32.0 % | 742 | 1704 |
+| app | 62.2 % | 12.3 % | 49.9 % | 394 | 1035 |
+| **both** | 78.3 % | 46.3 % | 32.0 % | 742 | 1704 |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -38,8 +38,8 @@ A `done` row is without a KiCad oracle when its oracle column starts with `none`
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 100.0 % | 100.0 % | 100.0 % |
 | Dialogs and panels | 266 | 785 | 54.1 % | 70.3 % | 47.0 % |
-| Other programs and services | 203 | 683 | 75.0 % | 84.8 % | 75.9 % |
-| Core libraries and engines | 155 | 711 | 74.7 % | 85.3 % | 72.9 % |
+| Other programs and services | 203 | 683 | 75.0 % | 85.0 % | 75.9 % |
+| Core libraries and engines | 155 | 711 | 77.5 % | 86.7 % | 73.5 % |
 <!-- weighted:end -->
 
 - **Weight scale.** S = 1, M = 3, L = 8, XL = 20. The weight is a rough measure of the work to port the row, not of its value to a user.

@@ -1,7 +1,7 @@
 | class | present | in KiCad | not yet present |
 | --- | --- | --- | --- |
 | ARC_MID | 0 | 4 | 4 methods |
-| ActionPlugin | 0 | 8 | 8 methods |
+| ActionPlugin | 8 | 8 | none |
 | BASE_SET | 0 | 0 | none |
 | BOARD | 32 | 214 | 182 methods |
 | BOARD_CONNECTED_ITEM | 7 | 37 | 30 methods |
@@ -43,8 +43,8 @@
 | FP_CACHE_ENTRY | 0 | 3 | 3 methods |
 | FP_UNIT_INFO | 0 | 2 | 2 methods |
 | FilePlugin | 0 | 0 | none |
-| FootprintWizardParameter | 0 | 9 | 9 methods |
-| FootprintWizardPlugin | 0 | 29 | 29 methods |
+| FootprintWizardParameter | 9 | 9 | none |
+| FootprintWizardPlugin | 29 | 29 | none |
 | GAL_SET | 0 | 4 | 4 methods |
 | GENDRILL_WRITER_BASE | 0 | 14 | 14 methods |
 | GENERATORS | 0 | 22 | 22 methods |
@@ -65,7 +65,7 @@
 | KIID_PATH | 0 | 3 | 3 methods |
 | KIID_VECT_LIST | 0 | 22 | 22 methods |
 | KI_PARAM_ERROR | 0 | 1 | 1 methods |
-| KiCadPlugin | 0 | 3 | 3 methods |
+| KiCadPlugin | 3 | 3 | none |
 | LAYER | 0 | 9 | 9 methods |
 | LAYERS_CHECKED | 0 | 2 | 2 methods |
 | LIB_ID | 3 | 21 | 18 methods |
@@ -120,11 +120,11 @@
 | PTR_LAYER_CACHE_KEY | 0 | 2 | 2 methods |
 | PTR_PTR_CACHE_KEY | 0 | 2 | 2 methods |
 | PTR_PTR_LAYER_CACHE_KEY | 0 | 3 | 3 methods |
-| PYTHON_ACTION_PLUGINS | 0 | 2 | 2 methods |
-| PYTHON_FOOTPRINT_WIZARD_LIST | 0 | 2 | 2 methods |
+| PYTHON_ACTION_PLUGINS | 2 | 2 | none |
+| PYTHON_FOOTPRINT_WIZARD_LIST | 2 | 2 | none |
 | RN_DYNAMIC_LINE | 0 | 3 | 3 methods |
 | SEG | 0 | 33 | 33 methods |
-| SETTINGS_MANAGER | 0 | 41 | 41 methods |
+| SETTINGS_MANAGER | 1 | 41 | 40 methods |
 | SHAPE | 0 | 22 | 22 methods |
 | SHAPE_ARC | 0 | 26 | 26 methods |
 | SHAPE_BASE | 0 | 5 | 5 methods |
@@ -180,7 +180,8 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 41 of 180, class members 366 of 4077, functions 33 of 193, integers 870 of 870
+coverage: classes 49 of 180, class members 420 of 4077, functions 41 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
+- `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list
 - `PCB_VIA.GetWidth()`: called without a layer, `pcb_track.cpp:387` asserts `PCB_VIA::GetWidth called without a layer argument`; the call list uses `GetWidth(F_Cu)`

@@ -1,5 +1,15 @@
+from . import plugins as _plugins
 from ._constants import *
 from ._geometry import *
 from ._items import *
 from ._lset import LSEQ, LSET
 from ._board import *
+from .plugins import *
+
+_PLUGIN_GLOBALS = ("NOT_LOADED_WIZARDS", "PLUGIN_DIRECTORIES_SEARCH", "FULL_BACK_TRACE")
+
+
+def __getattr__(name):
+    if name in _PLUGIN_GLOBALS:
+        return getattr(_plugins, name)
+    raise AttributeError(f"module 'pcbnew' has no attribute '{name}'")

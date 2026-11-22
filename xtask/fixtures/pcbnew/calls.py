@@ -503,4 +503,186 @@ if text is not None:
     if found:
         call("edit.reloaded.text.GetText", lambda: found[0].GetText())
 
+import shutil
+import tempfile
+
+
+class SampleAction(pcbnew.ActionPlugin):
+    def defaults(self):
+        self.name = "Sample action"
+        self.category = "Sample category"
+        self.description = "Sample description"
+        self.show_toolbar_button = True
+        self.icon_file_name = "light.png"
+        self.dark_icon_file_name = "dark.png"
+
+    def Run(self):
+        return "ran"
+
+
+class PlainAction(pcbnew.ActionPlugin):
+    pass
+
+
+action = SampleAction()
+plain = PlainAction()
+for getter in ("GetName", "GetCategoryName", "GetDescription", "GetShowToolbarButton", "GetClassName", "Run"):
+    call(f"plugin.action.{getter}", lambda: getattr(action, getter)())
+call("plugin.action.GetIconFileName.light", lambda: action.GetIconFileName(False))
+call("plugin.action.GetIconFileName.dark", lambda: action.GetIconFileName(True))
+call("plugin.action.plain.GetName", lambda: plain.GetName())
+call("plugin.action.plain.GetCategoryName", lambda: plain.GetCategoryName())
+call("plugin.action.plain.GetIconFileName.dark", lambda: plain.GetIconFileName(True))
+call("plugin.is_kicad_plugin", lambda: isinstance(action, pcbnew.KiCadPlugin))
+call("plugin.file_plugin.is_kicad_plugin", lambda: isinstance(pcbnew.FilePlugin(), pcbnew.KiCadPlugin))
+call("plugin.uUnits", lambda: list(pcbnew.uUnits))
+call("plugin.uNumeric", lambda: list(pcbnew.uNumeric))
+
+PARAMETER_CASES = [
+    ("mm", "1.5"),
+    ("mm", "1,5"),
+    ("mils", "10"),
+    ("integer", "7"),
+    ("float", "2.25"),
+    ("bool", "yes"),
+    ("bool", "off"),
+    ("string", "text"),
+    ("degrees", "45"),
+    ("percent", "50"),
+    (["a", "b", "c"], "b"),
+    (["a", "b", "c"], "z"),
+]
+for index, (units, default) in enumerate(PARAMETER_CASES):
+
+    def parameter_state(units=units, default=default):
+        parameter = pcbnew.FootprintWizardParameter("Page", "Name", units, default, hint="hint", designator="D")
+        before = [parameter.units, parameter.raw_value, parameter.default, str(parameter)]
+        try:
+            converted = parameter.value
+        except Exception as error:
+            converted = type(error).__name__
+        parameter.SetValue("")
+        parameter.SetValue("3")
+        after = [parameter.raw_value, str(parameter)]
+        parameter.DefaultValue()
+        return ["T", before, repr(converted), after, parameter.raw_value]
+
+    call(f"plugin.parameter.{index}.{units if isinstance(units, str) else 'list'}", parameter_state)
+
+
+def check_state(units, value, **limits):
+    parameter = pcbnew.FootprintWizardParameter("Page", "Name", units, value, **limits)
+    parameter.ClearErrors()
+    parameter.Check()
+    return list(parameter.error_list)
+
+
+call("plugin.check.integer_multiple", lambda: check_state("integer", "7", multiple=2))
+call("plugin.check.integer_text", lambda: check_state("integer", "x"))
+call("plugin.check.mm_minimum", lambda: check_state("mm", "1", min_value=2))
+call("plugin.check.mm_maximum", lambda: check_state("mm", "9", max_value=2))
+call("plugin.check.bool_bad", lambda: check_state("bool", "maybe"))
+call("plugin.check.unknown_units", lambda: check_state("furlong", "1"))
+
+
+class SampleWizard(pcbnew.FootprintWizardPlugin):
+    def defaults(self):
+        pcbnew.FootprintWizardPlugin.defaults(self)
+        self.name = "Sample wizard"
+        self.description = "Sample wizard description"
+        self.image = "sample.png"
+        self.AddParam("Pads", "count", "integer", 4, multiple=2, min_value=2, max_value=40, designator="n")
+        self.AddParam("Pads", "pitch", "mm", 1.27, hint="pad pitch", designator="p")
+        self.AddParam("Body", "width", "mils", 300)
+        self.AddParam("Body", "bold", "bool", "yes")
+        self.AddParam("Body", "label", "string", "abc")
+        self.AddParam("Body", "style", "round,square", "square")
+
+    def GetValue(self):
+        return "value"
+
+    def BuildFootprint(self):
+        self.module = "built"
+        self.buildmessages = "built message"
+
+
+wizard = SampleWizard()
+for getter in ("GetName", "GetDescription", "GetImage", "GetReferencePrefix", "GetValue", "GetNumParameterPages", "GetBuildMessages", "Show"):
+    call(f"plugin.wizard.{getter}", lambda: getattr(wizard, getter)())
+call("plugin.wizard.pages", lambda: wizard.pages)
+call("plugin.wizard.parameters", lambda: wizard.parameters)
+call("plugin.wizard.values", lambda: wizard.values)
+for page_index in range(2):
+    for getter in ("GetParameterPageName", "GetParameterNames", "GetParameterValues", "GetParameterTypes", "GetParameterHints", "GetParameterDesignators", "GetParameterErrors"):
+        call(f"plugin.wizard.page{page_index}.{getter}", lambda: getattr(wizard, getter)(page_index))
+call("plugin.wizard.AddParam.duplicate", lambda: (wizard.AddParam("Pads", "count", "integer", 9), len(wizard.params))[1])
+call("plugin.wizard.GetParam.missing", lambda: wizard.GetParam("Pads", "missing"))
+call("plugin.wizard.GetParam.name", lambda: wizard.GetParam("Pads", "count").name)
+call("plugin.wizard.SetParameterValues", lambda: wizard.SetParameterValues(0, ["8", "2,54", "extra"]))
+call("plugin.wizard.parameters.after_set", lambda: wizard.parameters)
+call("plugin.wizard.CheckParam", lambda: wizard.CheckParam("Pads", "count", min_value=10))
+call("plugin.wizard.GetParameterErrors.after_check", lambda: wizard.GetParameterErrors(0))
+call("plugin.wizard.AnyErrors", lambda: wizard.AnyErrors())
+call("plugin.wizard.Show.with_errors", lambda: wizard.Show())
+call("plugin.wizard.ResetWizard", lambda: wizard.ResetWizard())
+call("plugin.wizard.GetParameterValues.after_reset", lambda: wizard.GetParameterValues(0))
+call("plugin.wizard.GetFootprint", lambda: wizard.GetFootprint())
+call("plugin.wizard.GetBuildMessages.after_build", lambda: wizard.GetBuildMessages())
+call("plugin.wizard.base.GetValue", lambda: pcbnew.FootprintWizardPlugin().GetValue())
+call("plugin.wizard.register", lambda: wizard.register())
+call("plugin.wizard.deregister", lambda: wizard.deregister())
+
+PLUGIN_ROOT = tempfile.mkdtemp(prefix="plugins-", dir=os.environ.get("TMP"))
+GOOD_PLUGIN = """import pcbnew
+
+
+class LoadedAction(pcbnew.ActionPlugin):
+    def defaults(self):
+        self.name = "Loaded action"
+        self.category = "Loaded"
+
+    def Run(self):
+        return "loaded run"
+
+
+INSTANCE = LoadedAction()
+"""
+os.makedirs(os.path.join(PLUGIN_ROOT, "plugins", "package_plugin"))
+os.makedirs(os.path.join(PLUGIN_ROOT, "plugins", "not_a_package"))
+for relative, text in (
+    ("plugins/good_plugin.py", GOOD_PLUGIN),
+    ("plugins/broken_plugin.py", "def broken(:\n"),
+    ("plugins/raising_plugin.py", "raise ValueError('raised on import')\n"),
+    ("plugins/ignored.txt", "text"),
+    ("plugins/package_plugin/__init__.py", GOOD_PLUGIN),
+    ("plugins/not_a_package/module.py", ""),
+):
+    with open(os.path.join(PLUGIN_ROOT, relative), "w", newline="\n") as handle:
+        handle.write(text)
+
+
+def plugin_lines(text):
+    return sorted(line.replace(PLUGIN_ROOT, "<root>").replace("\\", "/") for line in text.split("\n") if PLUGIN_ROOT in line)
+
+
+def in_root(path):
+    return path.replace(PLUGIN_ROOT, "<root>").replace("\\", "/")
+
+
+call("plugin.LoadPlugins", lambda: pcbnew.LoadPlugins(PLUGIN_ROOT.replace("\\", "/")))
+call("plugin.KICAD_PLUGINS.names", lambda: sorted(pcbnew.KICAD_PLUGINS))
+call("plugin.KICAD_PLUGINS.entry_keys", lambda: sorted(pcbnew.KICAD_PLUGINS["good_plugin"]))
+call("plugin.KICAD_PLUGINS.filename", lambda: in_root(pcbnew.KICAD_PLUGINS["good_plugin"]["filename"]))
+call("plugin.KICAD_PLUGINS.package_filename", lambda: in_root(pcbnew.KICAD_PLUGINS["package_plugin"]["filename"]))
+call("plugin.KICAD_PLUGINS.dependencies", lambda: sorted(pcbnew.KICAD_PLUGINS["package_plugin"]["dependencies"]))
+call("plugin.loaded.GetName", lambda: pcbnew.KICAD_PLUGINS["good_plugin"]["ModuleName"].INSTANCE.GetName())
+call("plugin.loaded.Run", lambda: pcbnew.KICAD_PLUGINS["good_plugin"]["ModuleName"].INSTANCE.Run())
+call("plugin.GetUnLoadableWizards", lambda: plugin_lines(pcbnew.GetUnLoadableWizards()))
+call("plugin.GetWizardsSearchPaths", lambda: plugin_lines(pcbnew.GetWizardsSearchPaths()))
+call("plugin.GetWizardsBackTrace", lambda: sorted(line.strip() for line in pcbnew.GetWizardsBackTrace().split("\n") if line.startswith(("SyntaxError", "ValueError"))))
+call("plugin.NOT_LOADED_WIZARDS.attribute", lambda: plugin_lines(pcbnew.NOT_LOADED_WIZARDS))
+call("plugin.LoadPlugins.second_run", lambda: (pcbnew.LoadPlugins(PLUGIN_ROOT.replace("\\", "/")), sorted(pcbnew.KICAD_PLUGINS))[1])
+call("plugin.SETTINGS_MANAGER.GetUserSettingsPath.type", lambda: type(pcbnew.SETTINGS_MANAGER.GetUserSettingsPath()).__name__)
+shutil.rmtree(PLUGIN_ROOT, ignore_errors=True)
+
 print("DONE", len(results), flush=True)

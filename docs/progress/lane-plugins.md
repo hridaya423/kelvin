@@ -17,6 +17,16 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Reports
 
+### Report 3 (2026-11-22 00:07 by `date`): action plugin and footprint wizard classes
+
+- Line on the tested head, `interf_u` and `pic_programmer`, both sides complete (exit code 0, `DONE`, equal counts): `pcbnew-compare: 3668 calls, 3668 equal, 0 different, 0 missing`.
+- New in the package: `plugins.py` (the Python code of KiCad's `kicadplugins.i`: `KiCadPlugin`, `FilePlugin`, `ActionPlugin`, `FootprintWizardParameter`, `FootprintWizardPlugin`, `LoadPluginModule`, `LoadPlugins`, `KICAD_PLUGINS`, the three search and error strings, the unit names), `_settings.py` (`SETTINGS_MANAGER.GetUserSettingsPath`: `KICAD_CONFIG_HOME` or the platform folder, plus `10.0`). The two registries `PYTHON_ACTION_PLUGINS` and `PYTHON_FOOTPRINT_WIZARD_LIST` are C++ classes in KiCad. In the package they are Python classes with a `registered` list, so that the runner of scope 2 can find the plugins.
+- New calls in `calls.py`: the getters of an action plugin; twelve parameter conversions (mm, mils, integer, float, bool, string, degrees, percent, list); six checks; a wizard with two pages (values, errors, `Show`, reset, build); `LoadPlugins` on a scratch folder with a good module, a package, a syntax error, an import error, a folder without `__init__.py` and a text file (`KICAD_PLUGINS`, the unloadable list, the search paths, the back trace).
+- Oracle finding: `ActionPlugin.register()` and `deregister()` open a wx assert dialog in headless KiCad (`action_plugin.cpp:163`, `PgmOrNull()` in `register_action()`). A probe froze until the timeout. `calls.py` holds no such call and no plugin module that calls `register()`. The coverage table names them with the reason. `GetPluginPath()` needs `register()`, so it is not compared. The package's own registry works (checked by hand: register, path, deregister).
+- Oracle finding kept: `FootprintWizardParameter` with a list as units raises `AttributeError` in KiCad (`units.lower()`). The package raises the same error. The call list compares the error.
+- Coverage by class: classes 49 of 180, class members 420 of 4,077, functions 41 of 193, integers 870 of 870.
+- Next: the plot and export classes (`PLOT_CONTROLLER`, `PCB_PLOT_PARAMS`, `EXCELLON_WRITER`, `GERBER_WRITER`), then the five plugins.
+
 ### Report 2 (2026-11-21 23:55 by `date`): cure of the gate, edit calls
 
 - Cure of the two faults of the verdict. `calls.py` sorts the nets by `str(key)` on both sides, so the oracle ends with exit code 0. `compare.py` reads the exit code and the `DONE` line of each side. A side that ends without `DONE`, with a nonzero exit code, or after a timeout is printed and counts as `different`. A call that only Kelvin's side ran is `different` (`only kelvin`). The two `DONE` counts must be equal. `compare.py --self-check` (it also runs at the start of every run) feeds fake outputs to these three cases and fails if one passes.

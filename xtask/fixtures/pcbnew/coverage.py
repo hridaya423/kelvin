@@ -22,6 +22,7 @@ def inherited(name, classes):
 
 
 ASSERT_CALLS = [
+    ("ActionPlugin.register() and ActionPlugin.deregister()", "headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list"),
     ("PCB_VIA.GetWidth()", "called without a layer, `pcb_track.cpp:387` asserts `PCB_VIA::GetWidth called without a layer argument`; the call list uses `GetWidth(F_Cu)`"),
 ]
 

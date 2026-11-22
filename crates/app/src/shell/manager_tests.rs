@@ -418,3 +418,33 @@ fn a_password_that_the_credential_store_refuses_is_reported_and_the_field_does_n
     assert!(!crate::project_manager::repository::PASSWORD_HINT.starts_with("Kept"));
     let _ = std::fs::remove_dir_all(&place);
 }
+
+#[test]
+fn a_run_keeps_the_result_and_the_messages_of_each_job_for_the_log_of_its_destination() {
+    let directory = std::env::temp_dir().join(format!("kelvin-run-log-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
+    let write = |command: &str| {
+        let job = serde_json::json!({ "id": "say", "type": "special_execute", "description": "", "settings": { "command": command, "ignore_exit_code": false, "record_output": true } });
+        let jobset = serde_json::json!({ "jobs": [job], "meta": { "version": 1 }, "outputs": [{ "id": "dest", "type": "folder", "description": "", "only": [], "settings": { "output_path": "out/" } }] });
+        std::fs::write(directory.join("run.kicad_jobset"), jobset.to_string()).unwrap();
+    };
+    let mut s = State::blank();
+    s.manager.files = Some(Files::load(&directory.join("demo.kicad_pro")));
+    let path = directory.join("run.kicad_jobset");
+    write("echo hello jobset");
+    pick(&mut s, &TreePick::RunJobs(path.clone()));
+    let [(logged, destination)] = s.manager.run_logs.as_slice() else { panic!("one destination ran") };
+    assert_eq!((logged, destination.id.as_str(), destination.jobs.len()), (&path, "dest", 1));
+    assert!(destination.jobs[0].success && destination.jobs[0].id == "say");
+    write("exit 3");
+    pick(&mut s, &TreePick::RunJobs(path.clone()));
+    let [(_, destination)] = s.manager.run_logs.as_slice() else { panic!("the run replaces the log of its destination") };
+    assert!(!destination.jobs[0].success, "the failed job is marked");
+    crate::project_manager::jobset::open(&mut s, &path);
+    crate::project_manager::jobset::toggle_log(&mut s, "dest");
+    let editor = s.manager.editor.as_ref().expect("the jobset is open");
+    assert!(editor.log.is_some());
+    let _ = std::fs::remove_dir_all(&directory);
+}

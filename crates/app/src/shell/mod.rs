@@ -2629,6 +2629,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-jobset", |s| crate::project_manager::scene(s, "jobset")),
     ("manager-jobset-drill", |s| crate::project_manager::scene(s, "jobset-drill")),
     ("manager-jobset-pos", |s| crate::project_manager::scene(s, "jobset-pos")),
+    ("manager-jobset-log", |s| crate::project_manager::scene(s, "jobset-log")),
     ("manager-tree-jobs", |s| crate::project_manager::scene(s, "tree-jobs")),
     ("manager-tree-editor", |s| crate::project_manager::scene(s, "tree-editor")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),

@@ -26,6 +26,7 @@ pub struct Editor {
     pub error: Option<String>,
     selected: Option<usize>,
     options: Vec<OptionField>,
+    pub log: Option<(String, usize)>,
 }
 
 struct OptionField {
@@ -93,7 +94,7 @@ fn load(s: &mut State, path: &Path) {
     match loaded {
         Ok((_, jobset)) => {
             let saved = jobset.to_text();
-            s.manager.editor = Some(Box::new(Editor { path: path.to_path_buf(), jobset, saved, adding: false, adding_destination: false, error: None, selected: None, options: Vec::new() }));
+            s.manager.editor = Some(Box::new(Editor { path: path.to_path_buf(), jobset, saved, adding: false, adding_destination: false, error: None, selected: None, options: Vec::new(), log: None }));
             s.manager.pane = Pane::Jobset;
         }
         Err(error) => s.toast("Jobset", format!("Cannot open {}: {error}", file_name(path)), false),
@@ -422,7 +423,72 @@ fn section(title: &str, count: usize, c: &Colors) -> El {
     row().h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink)).child(text(count.to_string()).font(ty::FIGURE).color(c.ink_muted))
 }
 
-fn destination_row(i: usize, jobset: &Jobset, c: &Colors) -> El {
+fn source_of(job_type: &str) -> &'static str {
+    if job_type.starts_with("pcb_") {
+        "PCB"
+    } else if job_type.starts_with("sch_") {
+        "SCH"
+    } else {
+        ""
+    }
+}
+
+pub(crate) fn toggle_log(s: &mut State, destination: &str) {
+    edit(s, |editor| editor.log = if editor.log.as_ref().is_some_and(|(open, _)| open == destination) { None } else { Some((destination.to_owned(), 0)) });
+}
+
+pub(crate) fn select_log_job(s: &mut State, index: usize) {
+    edit(s, |editor| {
+        if let Some((_, job)) = editor.log.as_mut() {
+            *job = index;
+        }
+    });
+}
+
+fn log_panel(s: &State, editor: &Editor, destination: &kelvin_engine::jobs::jobset::JobsetDestination, selected: usize, c: &Colors) -> Option<El> {
+    let log = s.manager.run_logs.iter().find(|(path, kept)| *path == editor.path && kept.id == destination.id).map(|(_, kept)| kept)?;
+    let jobs = editor.jobset.jobs_for_destination(destination);
+    let name = if destination.description.is_empty() { destination.output_path.clone() } else { destination.description.clone() };
+    let rows = jobs.iter().enumerate().map(|(k, job)| {
+        let result = log.jobs.iter().find(|entry| entry.id == job.id);
+        let glyph = match result {
+            Some(entry) if entry.success => Some((&glyphs::CHECK, c.accent)),
+            Some(_) => Some((&glyphs::CLOSE, c.error)),
+            None => None,
+        };
+        let description = if job.description.is_empty() { job.job.default_description() } else { job.description.clone() };
+        row().key(format!("jobset-log-job-{k}"))
+            .h(space::ROW_H)
+            .px(space::ROW_PAD)
+            .gap(10.0)
+            .items_center()
+            .radius(radius::ROW)
+            .hover(c.hover)
+            .fill(if k == selected { c.active } else { rune::Color::TRANSPARENT })
+            .cursor(Cursor::Pointer)
+            .role("listitem")
+            .label(description.clone())
+            .on_press(move |s: &mut State| select_log_job(s, k))
+            .child(el().w(16.0).children(glyph.map(|(glyph, color)| icon(glyph, 14.0).color(color))))
+            .child(text(format!("{}", k + 1)).font(ty::FIGURE).color(c.ink_muted).w(20.0))
+            .child(text(description).font(ty::LABEL).color(c.ink).truncate())
+            .child(spacer())
+            .child(text(source_of(&job.job_type)).font(ty::MICRO).color(c.ink_muted))
+    });
+    let messages = jobs.get(selected).and_then(|job| log.jobs.iter().find(|entry| entry.id == job.id)).map(|entry| entry.messages.as_str()).filter(|messages| !messages.is_empty()).unwrap_or("No output messages");
+    Some(
+        col().key("jobset-log")
+            .px(space::ROW_PAD)
+            .pt(8.0)
+            .pb(8.0)
+            .gap(4.0)
+            .child(text(format!("Destination: {name}")).font(ty::LABEL_STRONG).color(c.ink))
+            .children(rows)
+            .child(col().key("jobset-log-messages").padding(8.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).h(120.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).child(text(messages.to_owned()).font(ty::MONO).color(c.ink).wrap())),
+    )
+}
+
+fn destination_row(i: usize, jobset: &Jobset, logged: bool, c: &Colors) -> El {
     let destination = &jobset.destinations[i];
     let count = jobset.jobs_for_destination(destination).len();
     let kind = match destination.destination_type {
@@ -438,6 +504,10 @@ fn destination_row(i: usize, jobset: &Jobset, c: &Colors) -> El {
         .items_center()
         .child(col().shrink().child(text(name).font(ty::LABEL_STRONG).color(c.ink).truncate()).child(text(format!("{kind}: {} ({} {})", destination.output_path, count, if count == 1 { "job" } else { "jobs" })).font(ty::MICRO).color(c.ink_muted).truncate()))
         .child(spacer())
+        .children(logged.then(|| button(&format!("jobset-destination-log-{i}"), "Log", false, c).on_press({
+            let id = id.clone();
+            move |s: &mut State| toggle_log(s, &id)
+        })))
         .child(icon_button(format!("jobset-destination-edit-{i}"), &glyphs::FILE_CODE, "Edit the destination", true, c).on_press(move |s: &mut State| s.destination_edit(i)))
         .child(icon_button(format!("jobset-destination-remove-{i}"), &glyphs::CLOSE, "Remove the destination", true, c).on_press(move |s: &mut State| remove_destination(s, i)))
         .child(button(&format!("jobset-generate-{i}"), "Generate", false, c).on_press(move |s: &mut State| run(s, Some(id.clone()))))
@@ -494,7 +564,12 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
     });
     let empty = (count == 0).then(|| col().px(space::ROW_PAD).py(8.0).child(text("This jobset has no job. Press Add job to choose one.").font(ty::LABEL).color(c.ink_muted)));
     let types = editor.adding.then(|| col().key("jobset-types").px(4.0).py(4.0).gap(1.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).children(REGISTERED_TYPES.iter().map(|job_type| type_row(job_type, c))));
-    let destinations = (0..editor.jobset.destinations.len()).map(|i| destination_row(i, &editor.jobset, c));
+    let destinations = (0..editor.jobset.destinations.len()).flat_map(|i| {
+        let destination = &editor.jobset.destinations[i];
+        let logged = s.manager.run_logs.iter().any(|(path, kept)| *path == editor.path && kept.id == destination.id);
+        let panel = editor.log.as_ref().filter(|(open, _)| *open == destination.id).and_then(|(_, selected)| log_panel(s, editor, destination, *selected, c));
+        std::iter::once(destination_row(i, &editor.jobset, logged, c)).chain(panel)
+    });
     let destination_types = editor.adding_destination.then(|| {
         col().key("jobset-destination-types").px(4.0).py(4.0).gap(1.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).children([DestinationType::Folder, DestinationType::Archive].map(|kind| {
             let name = crate::destination_dialog::default_description(kind);
@@ -542,6 +617,23 @@ pub fn scene(s: &mut State) {
 pub fn scene_job(s: &mut State, index: usize) {
     scene(s);
     select(s, index);
+}
+
+pub fn scene_log(s: &mut State) {
+    use kelvin_cli::cli::jobset_run::{DestinationRunLog, JobRunLog};
+    scene(s);
+    let Some(editor) = s.manager.editor.as_ref() else { return };
+    let destination = editor.jobset.destinations[0].clone();
+    let path = editor.path.clone();
+    let results = [(true, ""), (true, "Wrote 3 drill files."), (false, "Cannot open the board file for the footprint positions."), (true, "")];
+    let jobs = editor.jobset.jobs_for_destination(&destination).iter().zip(results).map(|(job, (success, messages))| JobRunLog { id: job.id.clone(), success, messages: messages.to_owned() }).collect();
+    s.manager.run_logs.push((path, DestinationRunLog { id: destination.id.clone(), jobs }));
+    edit(s, |editor| {
+        editor.selected = None;
+        editor.options.clear();
+    });
+    toggle_log(s, &destination.id);
+    select_log_job(s, 2);
 }
 
 pub fn scene_unsaved(s: &mut State) {

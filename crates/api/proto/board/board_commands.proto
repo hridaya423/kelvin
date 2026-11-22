@@ -504,6 +504,22 @@ message KelvinMoveItems
   kiapi.common.types.Vector2 delta = 3;
 }
 
+// Kelvin extension, not in KiCad: turns top-level board items, as the Rotate method of the item does in KiCad
+// (about center), or, with set_orientation, sets the orientation of footprints as FOOTPRINT::SetOrientation does
+// (angle is the new orientation).  Returns KelvinMoveItemsResponse.
+message KelvinRotateItems
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  repeated kiapi.common.types.KIID items = 2;
+
+  kiapi.common.types.Vector2 center = 3;
+
+  kiapi.common.types.Angle angle = 4;
+
+  bool set_orientation = 5;
+}
+
 message KelvinItemMoveResult
 {
   kiapi.common.commands.ItemStatus status = 1;

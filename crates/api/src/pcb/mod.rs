@@ -105,6 +105,7 @@ impl PcbHandler {
             "kiapi.common.commands.SetCurrentVariant" => run(request, |_, request| self.handle_set_current_variant(engine, &request)),
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
             "kiapi.board.commands.KelvinMoveItems" => run(request, |client, request| self.handle_move_items(engine, client, &request)),
+            "kiapi.board.commands.KelvinRotateItems" => run(request, |client, request| self.handle_rotate_items(engine, client, &request)),
             "kiapi.board.commands.GetConnectedItems" => {
                 run(request, |_, request: bc::GetConnectedItems| self.handle_get_connected_items(engine, &request))
             }

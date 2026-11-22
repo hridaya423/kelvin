@@ -532,6 +532,20 @@ if footprint is not None:
     call("edit.fp.SetOrientationDegrees", lambda: footprint.SetOrientationDegrees(90))
     call("edit.fp.after_turn.GetOrientationDegrees", lambda: footprint.GetOrientationDegrees())
     call("edit.fp.after_turn.pads", lambda: pad_state(footprint))
+    call("edit.fp.Rotate", lambda: footprint.Rotate(pcbnew.VECTOR2I(start.x + 3000000, start.y + 1000000), pcbnew.EDA_ANGLE(30, pcbnew.DEGREES_T)))
+    for label in ("GetPosition", "GetOrientationDegrees"):
+        call(f"edit.fp.after_rotate.{label}", lambda: getattr(footprint, label)())
+    call("edit.fp.after_rotate.pads", lambda: pad_state(footprint))
+    call("edit.fp.after_rotate.GetBoundingBox", lambda: footprint.GetBoundingBox(False))
+    call("edit.fp.Flip.top_bottom", lambda: footprint.Flip(pcbnew.VECTOR2I(start.x + 2000000, start.y + 5000000), pcbnew.FLIP_DIRECTION_TOP_BOTTOM))
+    for label in ("GetPosition", "GetOrientationDegrees", "GetLayer", "IsFlipped"):
+        call(f"edit.fp.after_flip.{label}", lambda: getattr(footprint, label)())
+    call("edit.fp.after_flip.pads", lambda: pad_state(footprint))
+    call("edit.fp.after_flip.GetBoundingBox", lambda: footprint.GetBoundingBox(False))
+    call("edit.fp.Flip.left_right", lambda: footprint.Flip(pcbnew.VECTOR2I(start.x - 1000000, start.y), pcbnew.FLIP_DIRECTION_LEFT_RIGHT))
+    for label in ("GetPosition", "GetOrientationDegrees", "GetLayer", "IsFlipped"):
+        call(f"edit.fp.after_flip_lr.{label}", lambda: getattr(footprint, label)())
+    call("edit.fp.after_flip_lr.pads", lambda: pad_state(footprint))
     call("edit.fp.SetReference", lambda: footprint.SetReference("ZZ99"))
     call("edit.fp.SetValue", lambda: footprint.SetValue("123k"))
     call("edit.fp.GetReference", lambda: footprint.GetReference())

@@ -153,6 +153,29 @@ class Session:
         command.delta.x_nm, command.delta.y_nm = dx, dy
         return self.send(command, KelvinMoveItemsResponse)
 
+    def rotate_items(self, ids, center, degrees, set_orientation=False):
+        from ._kelvin import KelvinMoveItemsResponse, KelvinRotateItems
+
+        command = KelvinRotateItems()
+        for kiid in ids:
+            command.items.add().value = kiid
+        command.center.x_nm, command.center.y_nm = center
+        command.angle.value_degrees = degrees
+        command.set_orientation = set_orientation
+        return self.send(command, KelvinMoveItemsResponse)
+
+    def flip_items(self, ids, left_right):
+        from kipy.proto.board import board_commands_pb2
+
+        command = board_commands_pb2.FlipItems()
+        command.items.extend(ids)
+        command.direction = (
+            board_commands_pb2.BoardFlipDirection.BFD_LEFT_RIGHT
+            if left_right
+            else board_commands_pb2.BoardFlipDirection.BFD_TOP_BOTTOM
+        )
+        return self.send(command, board_commands_pb2.FlipItemsResponse)
+
     def update_items(self, messages):
         self._commit(editor_commands_pb2.UpdateItems, editor_commands_pb2.UpdateItemsResponse, messages)
 

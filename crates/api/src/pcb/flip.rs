@@ -6,9 +6,9 @@ use kelvin_engine::core::pcb_transform::{flip_item, normalize_item, refusal, Fli
 use kelvin_engine::core::{DocId, Engine, Item};
 use kelvin_engine::geom::shape::FlipDirection;
 use kelvin_engine::kiid::Kiid;
-use serde_json::json;
 
-use super::commit::{call, item_status};
+use super::commit::item_status;
+use super::move_items::stage_replacement;
 use super::{board, resolve_item, ItemRef, PcbHandler};
 use crate::board::BoardCtx;
 use crate::kiapi::board::commands as bc;
@@ -38,12 +38,12 @@ impl PcbHandler {
         if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
             return Err(unhandled());
         }
-        let (name, direction) = match request.direction() {
-            bc::BoardFlipDirection::BfdLeftRight => ("left_right", FlipDirection::LeftRight),
-            bc::BoardFlipDirection::BfdUnknown | bc::BoardFlipDirection::BfdTopBottom => ("top_bottom", FlipDirection::TopBottom),
+        let direction = match request.direction() {
+            bc::BoardFlipDirection::BfdLeftRight => FlipDirection::LeftRight,
+            bc::BoardFlipDirection::BfdUnknown | bc::BoardFlipDirection::BfdTopBottom => FlipDirection::TopBottom,
         };
         let mut response = bc::FlipItemsResponse { header: request.header.clone(), status: ct::ItemRequestStatus::IrsOk as i32, flipped_items: Vec::new() };
-        let mut flips = Vec::new();
+        let mut flips: Vec<BoardItem> = Vec::new();
         {
             let (_, board) = board(engine);
             let context = FlipContext::new(board);
@@ -78,11 +78,15 @@ impl PcbHandler {
                     status: Some(item_status(cmd::ItemStatusCode::IscOk, "")),
                     item: Some(item_ref(&flipped).pack(&ctx)),
                 });
-                flips.push(call("board_item.flip", json!({ "ids": [uuid.to_string()], "direction": name, "center": [centre.x, centre.y] })));
+                flips.push(flipped);
             }
         }
         if !flips.is_empty() {
-            self.commits.current(client).calls.extend(flips);
+            let (_, board) = board(engine);
+            let pending = self.commits.current(client);
+            for item in flips {
+                stage_replacement(pending, board, item);
+            }
             if !self.commits.is_active(client) {
                 self.commits.push(engine, client, "Flipped items via API")?;
             }

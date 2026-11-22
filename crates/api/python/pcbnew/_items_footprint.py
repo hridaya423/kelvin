@@ -1,5 +1,6 @@
 from ._items import *
 from kipy.errors import ApiError
+from ._transform import rotate_point
 
 
 ZONE_CONNECTION_FROM_PROTO = {
@@ -188,8 +189,10 @@ class FOOTPRINT(BOARD_ITEM):
         self.SetOrientationDegrees(angle.AsDegrees() if hasattr(angle, "AsDegrees") else angle * 0.1)
 
     def SetOrientationDegrees(self, degrees):
-        old = self._proto.orientation.value_degrees
         requested = float(degrees)
+        if self._on_server(lambda session, kiid: session.rotate_items([kiid], (0, 0), requested, True).moved_items[0].item):
+            return
+        old = self._proto.orientation.value_degrees
         new = normalize_degrees_180(requested)
         change = requested - old
         x, y = self._proto.position.x_nm, self._proto.position.y_nm
@@ -198,19 +201,18 @@ class FOOTPRINT(BOARD_ITEM):
         self._touch()
         self._apply()
 
-    def _move_on_server(self, dx, dy):
+    def _on_server(self, send):
         board = self._board
         kiid = self.m_Uuid.AsString()
         if board is None or board._session is None or not kiid:
             return False
         board._flush()
         try:
-            response = board._session.move_items([kiid], dx, dy)
+            packed = send(board._session, kiid)
         except ApiError:
             return False
         board._edited = True
-        message = Session.unpack(response.moved_items[0].item)
-        self._proto.CopyFrom(message)
+        self._proto.CopyFrom(Session.unpack(packed))
         self._load_children()
         board._refresh()
         return True
@@ -218,7 +220,7 @@ class FOOTPRINT(BOARD_ITEM):
     def SetPosition(self, position):
         dx = position.x - self._proto.position.x_nm
         dy = position.y - self._proto.position.y_nm
-        if self._move_on_server(dx, dy):
+        if self._on_server(lambda session, kiid: session.move_items([kiid], dx, dy).moved_items[0].item):
             return
         self._transform_children(lambda message: move_message(message, dx, dy))
         set_vector(self._proto.position, position)
@@ -226,6 +228,31 @@ class FOOTPRINT(BOARD_ITEM):
         self._apply()
 
     SetPos = SetPosition
+
+    def Rotate(self, centre, angle):
+        degrees = angle.AsDegrees()
+        if degrees == 0:
+            return
+        if self._on_server(lambda session, kiid: session.rotate_items([kiid], (centre.x, centre.y), degrees).moved_items[0].item):
+            return
+        orientation = self._proto.orientation.value_degrees
+        x, y = rotate_point(self._proto.position.x_nm, self._proto.position.y_nm, centre.x, centre.y, degrees)
+        self.SetPosition(VECTOR2I(x, y))
+        self.SetOrientationDegrees(orientation + degrees)
+
+    def Flip(self, centre, direction):
+        left_right = direction == C.FLIP_DIRECTION_LEFT_RIGHT
+        position = self.GetPosition()
+        if not self._on_server(lambda session, kiid: session.flip_items([base.KIID(value=kiid)], left_right).flipped_items[0].item):
+            raise NotImplementedError("FOOTPRINT.Flip needs a footprint of a board")
+        if left_right:
+            self.SetPosition(VECTOR2I(2 * centre.x - position.x, position.y))
+        else:
+            self.SetPosition(VECTOR2I(position.x, 2 * centre.y - position.y))
+
+    def SetLayerAndFlip(self, layer):
+        if layer != self.GetLayer():
+            self.Flip(self.GetPosition(), C.FLIP_DIRECTION_LEFT_RIGHT)
 
     def _apply(self):
         if self._board is not None:

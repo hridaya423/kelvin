@@ -143,6 +143,11 @@ fn search_schematic(s: &mut State, forward: bool) {
     }
 }
 
+pub fn next_on_board(s: &mut State, forward: bool) {
+    open(s);
+    search(s, forward);
+}
+
 pub fn search(s: &mut State, forward: bool) {
     let Some(bar) = s.find_bar.as_ref() else { return };
     if bar.text().is_empty() {

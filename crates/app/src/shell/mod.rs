@@ -71,6 +71,8 @@ mod clipboard;
 mod sheet_image;
 mod import_sheet;
 #[cfg(test)]
+mod find_board_tests;
+#[cfg(test)]
 mod import_board_tests;
 #[cfg(test)]
 mod clipboard_tests;
@@ -1510,6 +1512,8 @@ impl State {
             Action::SymbolExportView => self.export_symbol_view(),
             Action::SymbolExportSvg => self.symbol_editor.svg_requested = true,
             Action::FindAndReplace => find_bar::open_replacing(self),
+            Action::FindNext if self.ui.view == View::Board => find_bar::next_on_board(self, true),
+            Action::FindPrevious if self.ui.view == View::Board => find_bar::next_on_board(self, false),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
@@ -3029,6 +3033,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-schematic-current", plot::scenes::current),
     ("plot-board", plot_board::scenes::open),
     ("plot-board-pdf", plot_board::scenes::pdf),
+    ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),
     ("plot-board-drc", plot_board::scenes::drc),
     ("plot-board-mask", plot_board::scenes::mask),

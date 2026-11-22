@@ -41,7 +41,7 @@ const IPC_JOB: JobSpec = JobSpec {
     verb: "Export",
     placeholder: "Path of the file to write",
     preview: no_preview,
-    suffix: |_| None,
+    suffix: ipc_suffix,
     asks_before_replacing: None,
     extras: None,
 };
@@ -109,6 +109,10 @@ const ODB: ExportSpec = ExportSpec {
 
 fn board_of(engine: &Engine) -> Option<&Path> {
     engine.design().board.as_ref().map(|(path, _)| path.as_path())
+}
+
+fn ipc_suffix(values: &Value) -> Option<&'static str> {
+    Some(if values["compress"].as_bool() == Some(true) { "zip" } else { "xml" })
 }
 
 fn ipc_file(engine: &Engine) -> Option<String> {

@@ -21,7 +21,7 @@ const FLAGS: [(&str, &str, bool); 8] = [
 ];
 
 fn failure(code: i32, message: String) -> Outcome {
-    Outcome { code, stdout: String::new(), stderr: format!("{message}\n") }
+    Outcome { code, stderr: format!("{message}\n"), ..Outcome::default() }
 }
 
 pub fn run(args: &[String]) -> Outcome {
@@ -59,9 +59,9 @@ pub fn run(args: &[String]) -> Outcome {
     }
     if !dry_run && engine.modified().contains(&DocId::Board) {
         if let Err(error) = std::fs::write(board, engine.design().render(DocId::Board)) {
-            return Outcome { code: 1, stdout, stderr: format!("{board}: {error}\n") };
+            return Outcome { code: 1, stdout, stderr: format!("{board}: {error}\n"), ..Outcome::default() };
         }
         stdout.push_str(&format!("Saved {board}\n"));
     }
-    Outcome { code: i32::from(errors), stdout, stderr: String::new() }
+    Outcome { code: i32::from(errors), stdout, ..Outcome::default() }
 }

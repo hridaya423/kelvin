@@ -14,6 +14,7 @@ mod import_board;
 mod job_run;
 mod plot;
 mod plot_board;
+mod print_board;
 mod agent;
 mod attach;
 mod checks;
@@ -2915,6 +2916,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-jobset", |s| crate::project_manager::scene(s, "jobset")),
     ("manager-jobset-drill", |s| crate::project_manager::scene(s, "jobset-drill")),
     ("manager-jobset-pos", |s| crate::project_manager::scene(s, "jobset-pos")),
+    ("manager-jobset-log", |s| crate::project_manager::scene(s, "jobset-log")),
     ("manager-tree-jobs", |s| crate::project_manager::scene(s, "tree-jobs")),
     ("manager-tree-editor", |s| crate::project_manager::scene(s, "tree-editor")),
     ("manager-locked", |s| crate::project_manager::scene(s, "locked")),
@@ -3351,6 +3353,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pcm-repositories", crate::pcm_dialog::scenes::repositories),
     ("destination-folder", crate::destination_dialog::scenes::folder),
     ("destination-archive", crate::destination_dialog::scenes::archive),
+    ("destination-relative", crate::destination_dialog::scenes::relative),
     ("job-copy-files", crate::job_settings::scenes::copy),
     ("job-execute", crate::job_settings::scenes::execute),
     ("check-job-drc", crate::check_job::scenes::drc),
@@ -3427,6 +3430,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-schematic", plot::scenes::open),
     ("plot-schematic-current", plot::scenes::current),
     ("plot-board", plot_board::scenes::open),
+    ("print-board", print_board::scenes::open),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),

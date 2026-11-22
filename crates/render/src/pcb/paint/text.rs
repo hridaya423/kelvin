@@ -4,6 +4,7 @@
 // FOOTPRINT and BOARD text variable resolvers.
 
 use kelvin_engine::font::attributes::{HAlign as FHAlign, Metrics, TextAttributes, VAlign as FVAlign};
+use kelvin_engine::font::fontconfig::{FindResult, find_font};
 use kelvin_engine::font::geometry::Angle;
 use kelvin_engine::font::strings::resolve_text_vars;
 use kelvin_engine::font::{get_font, Glyph};
@@ -475,6 +476,9 @@ impl Painter<'_> {
     fn cached_glyphs(&self, base: &EdaText, shown: &str) -> Option<Vec<ShapePolySet>> {
         let cache = base.render_cache.as_ref()?;
         if !base.is_outline_font() || cache.text != shown {
+            return None;
+        }
+        if !self.st.board.embedded_fonts && find_font(&base.font_name, base.bold, base.italic, &[]).is_none_or(|found| found.result != FindResult::Ok) {
             return None;
         }
         Some(

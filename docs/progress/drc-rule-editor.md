@@ -168,3 +168,12 @@ Snapshots at fd65f905 (release app, 1440 x 900, `pic_programmer` copy), judged b
 
 The footer fault is corrected: Show Matches uses the Outline variant, Close stays Ghost. Snapshot `D:/kelvin/snaps/checks/r11-rule-editor-matches-outline.png` (`pic_programmer`, 1440 x 900), judged: the bordered Show Matches (240) button is distinct from Close and Save.
 
+
+
+## Lane checks, audit of 2026-11-21 (order of 22:43)
+
+App tests (`crates/app/src/setup/rule_editor/tests.rs`, run with the app test command of lane rule 6 and the filter `rule_editor::tests`, 4 passed on `be77860c`): `every_panel_kind_saves_the_values_that_were_typed_and_reads_them_back_from_the_rules_file` (11 panel kinds: the typed values are saved, the file holds the rule, a reopened dialog reads the same values), `a_custom_rule_is_saved_as_typed_and_a_rule_with_a_condition_keeps_its_condition`, `a_value_that_is_not_a_number_is_refused_with_a_message_and_nothing_is_written`, `the_tree_adds_copies_removes_and_filters_rules_and_close_asks_about_unsaved_edits`.
+
+Snapshots (kelvin-app debug at `16c39655`, 1440 x 900, `pic_programmer` copy, scenes `rule-editor-new-<kind>`), judged by eye: `D:/kelvin/snaps/checks/audit/re-new-{clearance,width,diff-pair,via-style,length,matched-length,orientation,permitted-layers,vias-under-smd,text-height,custom}.png`. Each panel shows KiCad's field names with the units text, the condition rows and the layer choice. Faults against `docs/design-bar.md`: a new rule is not scrolled into view in the tree (the `matched-length`, `via-style` and `text-height` shots show the selected rule outside the list), and the layer choice of the longer panels sits at the edge of the scroll area. Both are polish items.
+
+Ledger: `done` 12 overlay panel rows, the base panel row, the bool input row (dead in KiCad) and the row `Rule editor dialog`. Open, with sizes in the rows: the condition group, condition row and object selector panels (1. [M] the net, net class and area selectors), the bitmap panel (1. [M] the bitmaps), the panel `Drc rule editor` (1. [S] the syntax help window).

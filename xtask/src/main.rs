@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{env, fs, thread};
 
 use kelvin_engine::sexpr::{self, FormatMode};
@@ -84,6 +84,7 @@ mod text_vars;
 mod sync;
 mod zones;
 mod api;
+mod oracle_run;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -120,7 +121,7 @@ fn network_check() -> ExitCode {
 fn main() -> ExitCode {
     keep_kicad_cli_out_of_the_user_settings();
     let code = run();
-    report_child_ends();
+    eprintln!("{}", oracle_run::child_process_line());
     for path in PRIVATE_WORK.lock().expect("the work list is not poisoned").drain(..) {
         let _ = fs::remove_dir_all(path);
     }
@@ -325,17 +326,18 @@ fn oracle(kind: &str) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
     let extension = if kind == "drc" { "kicad_pcb" } else { "kicad_sch" };
     let pending = Mutex::new(corpus(&[extension]));
-    let (stored, failed) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let (stored, failed, refused) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
     thread::scope(|scope| {
         for worker in 0..8 {
-            let (pending, stored, failed, out_root, ref_root) = (&pending, &stored, &failed, &out_root, &ref_root);
+            let (pending, stored, failed, refused, out_root, ref_root) = (&pending, &stored, &failed, &refused, &out_root, &ref_root);
             scope.spawn(move || {
                 loop {
                     let Some(path) = pending.lock().expect("no worker panics while it holds the lock").pop() else { return };
                     let relative = path.strip_prefix(ref_root).expect("corpus files are under the reference root");
                     let out = out_root.join(kind).join(relative).with_extension("json");
                     if out.exists() || run_kicad_check(kind, &path, &out, &out_root.join(format!("work-{kind}-{}{worker}", std::process::id()))) {
-                        stored.fetch_add(1, Ordering::Relaxed);
+                        let counter = if kind == "erc" && oracle_run::kicad_refuses(&path) { refused } else { stored };
+                        counter.fetch_add(1, Ordering::Relaxed);
                     } else {
                         failed.fetch_add(1, Ordering::Relaxed);
                         println!("FAIL {}", path.display());
@@ -344,8 +346,9 @@ fn oracle(kind: &str) -> ExitCode {
             });
         }
     });
-    println!("stored: {}, failed: {} under {}", stored.into_inner(), failed.into_inner(), out_root.join(kind).display());
-    ExitCode::SUCCESS
+    let failed = failed.into_inner();
+    println!("stored: {}, refused by KiCad as expected (exit code 3): {}, failed: {failed} under {}", stored.into_inner(), refused.into_inner(), out_root.join(kind).display());
+    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 fn run_kicad_check(kind: &str, design: &Path, out: &Path, work: &Path) -> bool {
@@ -368,13 +371,27 @@ fn run_kicad_check(kind: &str, design: &Path, out: &Path, work: &Path) -> bool {
     }
     command.arg(work.join(design.file_name().expect("a design file has a name")));
     command.stdout(Stdio::null()).stderr(Stdio::null());
-    let finished = run_with_timeout(&mut command, Duration::from_secs(900));
-    let published = finished && report.exists();
-    if published {
-        publish_copy(&report, out);
-    }
+    let stored = if oracle_run::kicad_refuses(design) {
+        oracle_run::run_oracle(&mut command, Duration::from_secs(900), &[oracle_run::KICAD_REFUSES_EXIT_CODE])
+    } else {
+        store_oracle_report(&mut command, Duration::from_secs(900), &report, out)
+    };
+    let published = match stored {
+        Ok(()) => true,
+        Err(reason) => {
+            eprintln!("FAIL {}: {reason}", design.display());
+            false
+        }
+    };
     let _ = fs::remove_dir_all(work);
     published
+}
+
+pub(crate) fn store_oracle_report(command: &mut Command, limit: Duration, report: &Path, out: &Path) -> Result<(), String> {
+    oracle_run::run_oracle(command, limit, &[0])?;
+    oracle_run::json_output(report)?;
+    publish_copy(report, out);
+    Ok(())
 }
 
 fn tmp_root() -> PathBuf {
@@ -392,42 +409,38 @@ fn publish_copy(report: &Path, to: &Path) {
     fs::rename(&temporary, to).expect("publish the cache file");
 }
 
-static CHILDREN_WITH_EXIT_CODE_ZERO: AtomicUsize = AtomicUsize::new(0);
-static CHILDREN_WITH_ANOTHER_EXIT_CODE: AtomicUsize = AtomicUsize::new(0);
-static CHILDREN_STOPPED_AT_THE_LIMIT: AtomicUsize = AtomicUsize::new(0);
-
-fn count_child_end(status: Option<std::process::ExitStatus>) {
-    let counter = match status {
-        Some(status) if status.success() => &CHILDREN_WITH_EXIT_CODE_ZERO,
-        Some(_) => &CHILDREN_WITH_ANOTHER_EXIT_CODE,
-        None => &CHILDREN_STOPPED_AT_THE_LIMIT,
-    };
-    counter.fetch_add(1, Ordering::Relaxed);
-}
-
-fn report_child_ends() {
-    let [zero, other, limit] = [&CHILDREN_WITH_EXIT_CODE_ZERO, &CHILDREN_WITH_ANOTHER_EXIT_CODE, &CHILDREN_STOPPED_AT_THE_LIMIT].map(|counter| counter.load(Ordering::Relaxed));
-    if zero + other + limit > 0 {
-        eprintln!("child processes: {zero} ended with exit code 0, {other} with another exit code, {limit} stopped at the time limit");
-    }
-}
+pub(crate) use oracle_run::count_child_end;
 
 fn run_with_timeout(command: &mut Command, limit: Duration) -> bool {
-    let Ok(mut child) = command.spawn() else { return false };
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                count_child_end(Some(status));
-                return true;
-            }
-            Ok(None) if started.elapsed() < limit => thread::sleep(Duration::from_millis(200)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                count_child_end(None);
-                return false;
-            }
-        }
+    oracle_run::run_child(command, limit).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::oracle_run::dying::{exits_with, hangs};
+    use super::*;
+
+    #[test]
+    fn a_stored_oracle_is_published_only_when_the_process_ended_as_expected_and_the_report_is_whole() {
+        let folder = env::temp_dir().join(format!("oracle-store-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let (report, out) = (folder.join("report.json"), folder.join("kept").join("oracle.json"));
+        let limit = Duration::from_secs(20);
+
+        assert!(store_oracle_report(&mut exits_with(0), limit, &report, &out).unwrap_err().contains("missing"));
+        fs::write(&report, "{\"violations\": []}").unwrap();
+        assert!(store_oracle_report(&mut exits_with(2), limit, &report, &out).unwrap_err().contains("exit code 2"));
+        assert!(store_oracle_report(&mut hangs(), Duration::from_millis(800), &report, &out).unwrap_err().contains("time limit"));
+        fs::write(&report, "{\"violations\": [").unwrap();
+        assert!(store_oracle_report(&mut exits_with(0), limit, &report, &out).unwrap_err().contains("cut"));
+        assert!(!out.exists(), "nothing is published while the run failed");
+
+        fs::write(&report, "{\"violations\": []}").unwrap();
+        store_oracle_report(&mut exits_with(0), limit, &report, &out).unwrap();
+        assert!(out.is_file());
+        let _ = fs::remove_dir_all(&folder);
     }
 }

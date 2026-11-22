@@ -243,6 +243,23 @@ pub fn exclude(s: &mut State, id: u32, comment: &str) {
     apply(s, vec![exclude_call(s.checks.shown, &subject.key, comment)]);
 }
 
+fn checker_of_view(s: &State) -> Checker {
+    if s.ui.view == View::Board { Checker::Design } else { Checker::Electrical }
+}
+
+pub fn can_exclude_selected(s: &State) -> bool {
+    s.checks.shown == checker_of_view(s) && s.ui.selected_violation.and_then(|id| s.checks.subject(id)).is_some_and(|subject| !subject.excluded)
+}
+
+pub fn exclude_selected(s: &mut State) {
+    if !can_exclude_selected(s) {
+        return;
+    }
+    if let Some(id) = s.ui.selected_violation {
+        exclude(s, id, "");
+    }
+}
+
 fn include(s: &mut State, id: u32) {
     let Some(subject) = s.checks.subject(id) else { return };
     apply(s, vec![include_call(s.checks.shown, &subject.key)]);

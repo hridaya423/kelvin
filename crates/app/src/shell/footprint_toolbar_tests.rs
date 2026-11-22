@@ -129,8 +129,7 @@ fn every_toolbar_action_of_the_footprint_editor_has_a_button_in_the_strip_or_an_
             lacking.push(id);
         }
     }
-    let new: Vec<&str> = lacking.into_iter().filter(|id| !NOT_IN_KELVIN.contains(id)).collect();
-    assert_eq!(new, Vec::<&str>::new(), "no button and no flyout entry, and the gap is not recorded");
+    super::gap_list::check("NOT_IN_KELVIN (shell/footprint_toolbar_tests.rs)", &NOT_IN_KELVIN, &lacking);
     for (label, pick, _) in items(&rows) {
         assert!(matches!(pick, Pick::Run(Target::Command(_) | Target::Engine(_))), "{label} runs a command");
     }
@@ -192,8 +191,8 @@ fn a_tool_of_the_footprint_editor_starts_or_its_entry_says_why_not() {
     }
     let rows = flyout_rows(&s, &FLYOUT);
     let recorded: Vec<&str> = NOT_DRAWN_YET.iter().map(|id| find_action(id).unwrap().get_menu_label()).collect();
-    let unrecorded: Vec<&str> = items(&rows).into_iter().filter(|(label, _, disabled)| disabled.is_some_and(|reason| reason.contains("footprint editor does not")) && !recorded.contains(label)).map(|(label, _, _)| label).collect();
-    assert_eq!(unrecorded, Vec::<&str>::new(), "an entry that the footprint editor cannot run says so, and its gap is recorded");
+    let found: Vec<&str> = items(&rows).into_iter().filter(|(_, _, disabled)| disabled.is_some_and(|reason| reason.contains("footprint editor does not"))).map(|(label, _, _)| label).collect();
+    super::gap_list::check("NOT_DRAWN_YET (shell/footprint_toolbar_tests.rs)", &recorded, &found);
 }
 
 #[test]

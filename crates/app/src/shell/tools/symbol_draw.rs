@@ -325,6 +325,19 @@ fn preview(s: &State, draw: &Draw, cursor: V2) -> Shape {
     shape
 }
 
+pub fn scene_text_follows(s: &mut State) {
+    s.show_symbol_editor();
+    s.open_library_symbol("Device:R".into(), true);
+    start(s, Kind::Text);
+    s.tools.active = Some(Active::SymbolDraw(Draw::rigged(Kind::Text, vec![V2::new(5_080, 5_080)], V2::new(5_080, 5_080))));
+    finish(s, &mut Tx::default());
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("text", "Rsense");
+    }
+    super::super::palette::form::apply(s);
+    super::edit::moved(s, screen(s, V2::new(7_620, -2_540)), rune::Mods::default());
+}
+
 pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
     let Some((cursor, anchor)) = draw.cursor else { return Vec::new() };
     let c = &s.theme.c;

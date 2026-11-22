@@ -76,6 +76,9 @@ mod probe;
 mod props;
 mod chooser;
 mod append_board;
+mod board_save;
+#[cfg(test)]
+mod board_save_tests;
 mod autoplace;
 mod kicad_action;
 mod repair_board;
@@ -389,6 +392,7 @@ pub struct State {
     clipboard: Option<clipboard::Clip>,
     paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
+    save_board_requested: Option<bool>,
     keep_view: Option<View>,
     first_frame: bool,
     pub palette: palette::Session,
@@ -599,6 +603,7 @@ impl State {
             clipboard: None,
             paste_special: None,
             append_board_requested: false,
+            save_board_requested: None,
             keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
@@ -1544,6 +1549,8 @@ impl State {
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
+            Action::SaveAs => self.request_save_board(false),
+            Action::SaveCopy => self.request_save_board(true),
             Action::QuitEditor => self.quit_editor(),
             Action::SaveAll => self.save_all(),
             Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
@@ -1994,7 +2001,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);

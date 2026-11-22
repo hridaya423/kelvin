@@ -1230,6 +1230,9 @@ impl State {
             Action::SelectRect => tools::set_lasso_mode(self, false),
             Action::SelectLasso => tools::set_lasso_mode(self, true),
             Action::SelectNet => tools::select_net(self),
+            Action::SelectConnection => tools::select_connection(self),
+            Action::SelectNode => tools::select_node(self),
+            Action::SelectSameSheet => tools::select_same_sheet(self),
             Action::DeselectNet => tools::deselect_net(self),
             Action::SelectUnconnected => tools::select_unconnected(self),
             Action::GrabUnconnected => tools::grab_unconnected(self),
@@ -1284,6 +1287,7 @@ impl State {
             Action::ZoomTool => tools::start_zoom_area(self),
             Action::GridResetOrigin => tools::reset_grid_origin(self),
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
+            Action::MagneticSnapActiveLayer | Action::MagneticSnapAllLayers | Action::MagneticSnapToggle => self.change_snap_mode(a),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
@@ -1415,8 +1419,7 @@ impl State {
             Action::ToggleGrid => tools::toggle_grid(self),
             Action::GridFast1 | Action::GridFast2 | Action::GridFastCycle => {
                 let index = if matches!(self.ui.view, View::Board | View::Footprint) { BOARD } else { SHEET };
-                let grid = if index == BOARD { &self.ui.pcbnew.base.window.inner.grid } else { &self.ui.eeschema.base.window.inner.grid };
-                let (first, second) = (grid.fast_grid_1.max(0) as usize, grid.fast_grid_2.max(0) as usize);
+                let (first, second) = tools::window(self).map_or((0, 0), |window| (window.grid.fast_grid_1.max(0) as usize, window.grid.fast_grid_2.max(0) as usize));
                 let target = match a {
                     Action::GridFast1 => first,
                     Action::GridFast2 => second,

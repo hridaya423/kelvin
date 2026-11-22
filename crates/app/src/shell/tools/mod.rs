@@ -884,6 +884,18 @@ pub fn select_net(s: &mut State) {
     select::select_net(s);
 }
 
+pub fn select_node(s: &mut State) {
+    select::select_node(s);
+}
+
+pub fn select_connection(s: &mut State) {
+    select::select_connection(s);
+}
+
+pub fn select_same_sheet(s: &mut State) {
+    select::select_same_sheet(s);
+}
+
 pub fn select_unconnected(s: &mut State) {
     unconnected::select(s);
 }
@@ -924,20 +936,16 @@ pub fn cursor(s: &State) -> Option<El> {
     cursor_view::view(s)
 }
 
-pub fn cursor_mode(s: &State) -> Option<i32> {
-    cursor_view::mode(s)
-}
-
-pub fn cursor_always_shown(s: &State) -> bool {
-    cursor_view::always_shown(s)
-}
-
 pub fn set_cursor_mode(s: &mut State, mode: i32) {
     cursor_view::set_mode(s, mode);
 }
 
 pub fn toggle_cursor(s: &mut State) {
     cursor_view::toggle_always(s);
+}
+
+pub fn window(s: &State) -> Option<&kelvin_engine::settings::app_settings::WindowSettings> {
+    grid_view::window(s)
 }
 
 pub fn grid_shown(s: &State) -> bool {

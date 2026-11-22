@@ -214,6 +214,28 @@ impl State {
         super::tools::set_angle_snap_mode(self, mode);
     }
 
+    pub fn snap_all_layers(&self) -> bool {
+        if self.ui.view == View::Footprint { self.ui.footprint_editor.editing_magnetic_all_layers } else { self.ui.pcbnew.editing_magnetic_all_layers }
+    }
+
+    pub fn change_snap_mode(&mut self, action: Action) {
+        let all = match action {
+            Action::MagneticSnapActiveLayer => false,
+            Action::MagneticSnapAllLayers => true,
+            _ => !self.snap_all_layers(),
+        };
+        if self.ui.view == View::Footprint {
+            self.ui.footprint_editor.editing_magnetic_all_layers = all;
+            save_app_settings(new_footprint_editor_settings, &self.ui.footprint_editor);
+        } else {
+            self.ui.pcbnew.editing_magnetic_all_layers = all;
+            save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
+        }
+        if self.ui.common.input_hotkey_feedback {
+            self.toast("Object Snapping", if all { "All Layers" } else { "Active Layer" }, false);
+        }
+    }
+
     pub fn board_display_checked(&self, action: Action) -> Option<bool> {
         let p = &self.ui.pcbnew;
         let f = &self.ui.footprint_editor;

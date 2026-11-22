@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_table_properties.cpp (TransferDataFromWindow).
 
 use crate::kiid::Kiid;
+use crate::pcb::footprint_editor::holder_board;
 use crate::pcb::item::Drawing;
 use crate::pcb::shape::{LineStyle, Stroke};
 use crate::pcb::table::Table;
@@ -9,7 +10,8 @@ use crate::pcb::text_cross_refs::convert_cross_references_to_kiids;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::{Design, DocId, Item};
+use super::footprint_edit::{child_document, modify_footprint};
 use super::pcb_draw::line_thickness;
 use super::pcb_item::BoardItem;
 use super::pcb_property::layer_by_name;
@@ -70,18 +72,35 @@ fn stroke_of(on: bool, width: Option<i64>, style: Option<&str>, current: &Stroke
     Ok(stroke)
 }
 
-fn table_of(design: &super::design::Design, id: Kiid) -> Result<&Table, CommandError> {
-    design.pcb().drawings.iter().find_map(|drawing| match drawing {
+fn table_in(drawings: &[Drawing], id: Kiid) -> Option<&Table> {
+    drawings.iter().find_map(|drawing| match drawing {
         Drawing::Table(table) if table.uuid == id => Some(table),
         _ => None,
-    }).ok_or_else(|| CommandError::argument("id", format!("{id} is not a table of the board")))
+    })
+}
+
+fn table_of(design: &Design, id: Kiid) -> Result<(Option<DocId>, &Table), CommandError> {
+    if let Some(table) = design.board.as_ref().and_then(|_| table_in(&design.pcb().drawings, id)) {
+        return Ok((None, table));
+    }
+    let not_found = || CommandError::argument("id", format!("{id} is not a table of the board or of an open footprint"));
+    let doc = child_document(design, id).map_err(|_| not_found())?;
+    table_in(&design.footprint(doc).drawings, id).map(|table| (Some(doc), table)).ok_or_else(not_found)
 }
 
 fn edit_table(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let design = commit.design();
-    let board = design.pcb();
-    let current = table_of(design, id)?.clone();
+    let (holder_doc, current) = table_of(design, id)?;
+    let current = current.clone();
+    let holder;
+    let board = match holder_doc {
+        Some(doc) => {
+            holder = holder_board(design.footprint(doc), None, &design.footprint_editor.settings);
+            &holder
+        }
+        None => design.pcb(),
+    };
     let layer = match args.opt_text("layer") {
         Some(name) => layer_by_name(board, name).filter(|&layer| board.enabled_layers.contains(layer)).ok_or_else(|| CommandError::argument("layer", format!("{name:?} is not an enabled layer of the board")))?,
         None => current.layer,
@@ -114,8 +133,7 @@ fn edit_table(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let border = stroke_of(external || header, args.opt_int("border_width"), args.opt_text("border_style"), &current.border_stroke, default_width)?;
     let separators = stroke_of(row_lines || column_lines, args.opt_int("separators_width"), args.opt_text("separators_style"), &current.separators_stroke, default_width)?;
     let locked = args.opt_bool("locked").unwrap_or(current.locked);
-    commit.modify(DocId::Board, id, |item| {
-        let Item::Board(BoardItem::Drawing(Drawing::Table(table))) = item else { return };
+    let apply = move |table: &mut Table| {
         for (at, cell) in table.cells.iter_mut().enumerate() {
             if let Some(texts) = &texts {
                 cell.textbox.text.text.clone_from(&texts[at]);
@@ -131,5 +149,22 @@ fn edit_table(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         table.stroke_rows = row_lines;
         table.stroke_columns = column_lines;
         table.separators_stroke = separators;
-    })
+    };
+    match holder_doc {
+        None => commit.modify(DocId::Board, id, |item| {
+            if let Item::Board(BoardItem::Drawing(Drawing::Table(table))) = item {
+                apply(table);
+            }
+        }),
+        Some(doc) => modify_footprint(commit, doc, |footprint| {
+            for drawing in &mut footprint.drawings {
+                if let Drawing::Table(table) = drawing
+                    && table.uuid == id
+                {
+                    apply(table);
+                }
+            }
+            Ok(())
+        }),
+    }
 }

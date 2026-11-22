@@ -103,6 +103,14 @@ fn stage(options: &Options) -> Result<(), String> {
     if !missing.is_empty() {
         println!("stock folders not in the source: {}", missing.join(", "));
     }
+    let plugin_source = options.stock_source.parent().and_then(Path::parent).map(|root| root.join("bin").join("scripting")).filter(|path| path.is_dir());
+    match plugin_source {
+        Some(source) if cfg!(windows) => {
+            let bytes = copy_tree(&source, &bin.join("scripting")).map_err(io("scripting plugins"))?;
+            println!("plugins beside the programs: {} MB", bytes / 1_000_000);
+        }
+        _ => println!("plugins beside the programs: none"),
+    }
     match &options.ngspice {
         Some(executable) => {
             let destination = options.folder.join("ngspice").join("bin");
@@ -177,7 +185,7 @@ pub fn check(folder: &str) -> ExitCode {
     let mut failed = false;
     for ((name, _), answer) in calls.iter().zip(&answers).skip(1) {
         let text = answer["result"]["content"][0]["text"].as_str().unwrap_or("");
-        let inside = text.replace('\\', "/").contains(&folder.to_string_lossy().replace('\\', "/"));
+        let inside = text.replace('\\', "/").replace("//", "/").contains(&folder.to_string_lossy().replace('\\', "/"));
         let error = answer["error"].is_object() || answer["result"]["isError"].as_bool().unwrap_or(false);
         let verdict = if error { "failed" } else if *name == "sim_ngspice" { if inside { "found in the package" } else { "not in the package" } } else if inside { "libraries in the package" } else { "libraries not in the package" };
         println!("{name}: {verdict} ({} bytes){}", text.len(), if error { format!(": {answer}") } else { String::new() });

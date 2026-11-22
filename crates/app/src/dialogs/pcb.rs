@@ -42,7 +42,7 @@ use super::Dialog;
 
 pub use associations::FOOTPRINT_ASSOCIATIONS;
 pub use board_footprint_properties::BOARD_FOOTPRINT_PROPERTIES;
-pub use cleanup_graphics::CLEANUP_GRAPHICS;
+pub use cleanup_graphics::{CLEANUP_GRAPHICS, CLEANUP_GRAPHICS_FOOTPRINT};
 pub use cleanup_tracks::CLEANUP_TRACKS_AND_VIAS;
 pub use create_array::CREATE_ARRAY;
 pub use delete_items::DELETE_ITEMS;
@@ -113,6 +113,7 @@ pub static DIALOGS: &[&Dialog] = &[
     &CHANGE_FOOTPRINTS,
     &ZONE_MANAGER,
     &CLEANUP_GRAPHICS,
+    &CLEANUP_GRAPHICS_FOOTPRINT,
     &CLEANUP_TRACKS_AND_VIAS,
     &POSITION_RELATIVE,
     &IMPORT_GRAPHICS,

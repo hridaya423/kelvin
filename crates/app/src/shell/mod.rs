@@ -15,6 +15,7 @@ mod job_run;
 mod plot;
 mod plot_board;
 mod print_board;
+mod print_sch;
 mod agent;
 mod attach;
 mod checks;
@@ -197,6 +198,7 @@ mod route_autoroute_tests;
 mod design_blocks;
 mod board_strip;
 mod board_display;
+pub mod origin;
 mod sheet_pin;
 mod sheet_sync;
 #[cfg(test)]
@@ -391,7 +393,7 @@ pub struct State {
     pub appearance: layers_panel::Appearance,
     pub setup: Option<Box<crate::setup::Dialog>>,
     pub manager: crate::project_manager::Manager,
-    pub gerbview: gerbview::Gerbview,
+    pub gerbview: Box<gerbview::Gerbview>,
     pub footprint_editor: Box<footprint_editor::FootprintEditor>,
     pub symbol_editor: symbol_editor::SymbolEditor,
     pub chooser: Option<chooser::Chooser>,
@@ -599,7 +601,7 @@ impl State {
             appearance: layers_panel::Appearance::default(),
             setup: None,
             manager: crate::project_manager::Manager::default(),
-            gerbview: gerbview::Gerbview::default(),
+            gerbview: Box::default(),
             footprint_editor: Box::default(),
             symbol_editor: symbol_editor::SymbolEditor::default(),
             chooser: None,
@@ -886,10 +888,11 @@ impl State {
 
     fn rebuild_board(&mut self) {
         let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+        let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
         let active_layer = i32::from(self.doc.active_layer.0);
-        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), ..ViewOptions::default() };
+        let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
         let canvas = &mut self.canvases[BOARD];
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
@@ -1738,6 +1741,7 @@ impl State {
                     palette::form::apply(self);
                 }
             }
+            Action::CleanupGraphics if self.ui.view == View::Footprint => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS_FOOTPRINT),
             Action::CleanupGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_GRAPHICS),
             Action::CleanupTracks => crate::dialogs::open(self, &crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS),
             Action::OutsetItems => crate::dialogs::open(self, &crate::dialogs::pcb::OUTSET),
@@ -1796,8 +1800,10 @@ impl State {
             (Some(p), opening) if matches!(opening, Opening::Ready) || self.ui.view == View::Gerber => {
                 let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
                 let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
-                let (x, unit) = length((w[0] * unit_nm * mirror).round() as i64, units);
-                let y = length((w[1] * unit_nm).round() as i64, units).0;
+                let shown = if self.ui.view == View::Board { self.board_origin_transforms() } else { origin::OriginTransforms { origin: V2::ZERO, invert_x: false, invert_y: false } };
+                let [shown_x, shown_y] = shown.to_display_abs([w[0] * unit_nm * mirror, w[1] * unit_nm]);
+                let (x, unit) = length(shown_x.round() as i64, units);
+                let y = length(shown_y.round() as i64, units).0;
                 let origin = self.local_origins[index];
                 let polar = match self.ui.view {
                     View::Board => self.ui.pcbnew.editing_polar_coords,
@@ -1805,12 +1811,12 @@ impl State {
                     _ => false,
                 };
                 if polar {
-                    let (dx, dy) = ((w[0] - f64::from(origin.x)) * unit_nm * mirror, (w[1] - f64::from(origin.y)) * unit_nm);
+                    let [dx, dy] = shown.to_display_rel([(w[0] - f64::from(origin.x)) * unit_nm * mirror, (w[1] - f64::from(origin.y)) * unit_nm]);
                     let theta = (-dy).atan2(dx).to_degrees();
                     format!("X {x}  Y {y}  {unit}  r {}  theta {theta:.3}", length(dx.hypot(dy).round() as i64, units).0)
                 } else if origin != V2::ZERO {
-                    let (dx, dy) = ((w[0] * unit_nm - f64::from(origin.x) * unit_nm).round() as i64, (w[1] * unit_nm - f64::from(origin.y) * unit_nm).round() as i64);
-                    format!("X {x}  Y {y}  {unit}  dx {}  dy {}", length(dx * mirror as i64, units).0, length(dy, units).0)
+                    let [dx, dy] = shown.to_display_rel([(w[0] * unit_nm - f64::from(origin.x) * unit_nm) * mirror, w[1] * unit_nm - f64::from(origin.y) * unit_nm]);
+                    format!("X {x}  Y {y}  {unit}  dx {}  dy {}", length(dx.round() as i64, units).0, length(dy.round() as i64, units).0)
                 } else {
                     format!("X {x}  Y {y}  {unit}")
                 }
@@ -2345,6 +2351,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/Sprache");
     }),
+    ("plugins-menu", |s| {
+        s.refresh_plugins();
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new("/Nudge");
+    }),
+    ("plugins-run", |s| {
+        s.refresh_plugins();
+        s.run_plugin(0);
+    }),
     ("palette-empty", |s| s.ui.palette_open = true),
     ("palette-commands", |s| {
         s.set_view(View::Schematic);
@@ -2584,6 +2599,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         palette::form::check(s);
     }),
+    ("update-symbols-messages", |s| {
+        sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("scope", "reference");
+            form.fill("reference", "R1*");
+        }
+        palette::form::apply(s);
+    }),
     ("change-symbols", |s| sch_dialog_scene(s, Action::ChangeSymbols, &[("reference", "R*"), ("new_lib_id", "Device:R_Small")], &[])),
     ("annotate-messages", |s| {
         sch_dialog_scene(s, Action::Annotate, &[], &[]);
@@ -2602,8 +2625,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
     ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),
-    ("sheet-import-graphics", |s| import_sheet::scene(s, false)),
-    ("sheet-import-graphics-placed", |s| import_sheet::scene(s, true)),
+    ("sheet-import-graphics", |s| import_sheet::scene(s, "form")),
+    ("sheet-import-graphics-placed", |s| import_sheet::scene(s, "placed")),
+    ("sheet-import-graphics-follow", |s| import_sheet::scene(s, "follow")),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
     ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),
@@ -2621,6 +2645,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("board-display-origin", |s| {
+        s.ui.view = View::Board;
+        s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
+        s.ui.pcbnew.pcb_display_origin_mode = 2;
+        s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+        s.ui.pointer = Some([700.0, 400.0]);
+        s.update_readouts();
+    }),
     ("board-page-limits", |s| {
         s.ui.view = View::Board;
         let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
@@ -2718,6 +2750,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
+    ("table-cells-selected", tools::table_cells_scene),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;
         s.ui.palette_open = true;
@@ -3482,6 +3515,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-schematic-current", plot::scenes::current),
     ("plot-board", plot_board::scenes::open),
     ("print-board", print_board::scenes::open),
+    ("print-schematic", print_sch::scenes::open),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),
@@ -3598,6 +3632,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-table-edited", crate::pad_table::scenes::edited),
     ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
     ("footprint-fields", crate::fp_fields::scenes::open),
+    ("footprint-cleanup-graphics", crate::fp_fields::scenes::cleanup),
     ("board-footprint-fields", |s| board_fields_scene(s, false)),
     ("board-footprint-fields-edited", |s| board_fields_scene(s, true)),
     ("footprint-fields-edited", crate::fp_fields::scenes::edited),

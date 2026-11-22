@@ -156,6 +156,11 @@ fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally, oracle: Or
     let upgraded = out.join(format!("{name}.kicad_mod"));
     non_empty_output(&upgraded)?;
     let theirs = read(&upgraded)?;
+    let exported = engine.query("footprint.export_file", &json!({ "document": document })).map_err(|e| format!("does not export: {e:?}"))?;
+    if exported["text"].as_str() != Some(theirs.as_str()) && ours == theirs {
+        tally.different.push(format!("{name}: the text of Export Current Footprint is not the file that KiCad writes"));
+        return Ok(());
+    }
     if ours == theirs {
         tally.equal += 1;
         return Ok(());

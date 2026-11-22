@@ -60,3 +60,25 @@ fn the_export_action_asks_for_a_file_in_the_footprint_editor_only() {
     s.run(Action::ExportFootprint);
     assert!(!s.footprint_editor.export_requested, "the board view has no footprint to export");
 }
+
+#[test]
+fn the_export_dialog_opens_in_the_folder_of_the_last_export_and_in_the_project_folder_before_any() {
+    let Some((mut s, _)) = loaded() else { return };
+    let project = s.engine.as_ref().unwrap().project.as_ref().unwrap().path.parent().map(std::path::Path::to_path_buf);
+    s.ui.footprint_editor.system_last_import_export_path.clear();
+    assert_eq!(s.footprint_export_directory(), project, "no export yet: the project folder");
+    let file = std::path::Path::new("C:/kelvin-build/tmp-board/export-here/R.kicad_mod");
+    s.remember_footprint_export_directory(file);
+    assert_eq!(s.footprint_export_directory(), Some(std::path::PathBuf::from("C:/kelvin-build/tmp-board/export-here")), "the folder of the last export");
+}
+
+#[test]
+fn the_export_dialog_opens_in_the_folder_of_the_last_import_before_the_first_export() {
+    let Some((mut s, _)) = loaded() else { return };
+    s.ui.footprint_editor.system_last_import_export_path.clear();
+    s.ui.footprint_editor.base.window.inner.mru_path.clear();
+    s.remember_footprint_import_directory(Path::new("C:/kelvin-build/tmp-board/import-here/R.kicad_mod"));
+    assert_eq!(s.footprint_export_directory(), Some(std::path::PathBuf::from("C:/kelvin-build/tmp-board/import-here")), "the folder of the last import");
+    s.remember_footprint_export_directory(Path::new("C:/kelvin-build/tmp-board/export-here/R.kicad_mod"));
+    assert_eq!(s.footprint_export_directory(), Some(std::path::PathBuf::from("C:/kelvin-build/tmp-board/export-here")), "a later export wins");
+}

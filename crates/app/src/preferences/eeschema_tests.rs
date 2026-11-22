@@ -114,3 +114,28 @@ fn the_symbol_chooser_group_writes_the_footprint_preview_and_the_rescue_switch()
     let text = s.preferences.as_ref().unwrap().json(File::Eeschema, "drawing.line_mode").and_then(Value::as_i64);
     assert_eq!(text, Some(1), "an untouched setting keeps its default");
 }
+
+#[test]
+fn the_grid_and_cursor_rows_of_the_gal_panel_are_on_the_display_page_of_each_editor_and_write_the_file_of_that_editor() {
+    let mut s = State::blank();
+    s.open_preferences();
+    for (group, file) in [("PCB Editor", File::Pcbnew), ("Schematic Editor", File::Eeschema), ("Symbol Editor", File::SymbolEditor), ("Gerber Viewer", File::Gerbview)] {
+        let page = PAGES.iter().position(|page| page.group == group && page.title == "Display Options").unwrap_or_else(|| panic!("{group} has a Display Options page"));
+        let row_of = |path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, p, _) | Row::Check(_, p) | Row::Number { path: p, .. } if *p == path)).unwrap_or_else(|| panic!("{group}: no row for {path}"));
+        s.preferences_page(page);
+        s.preferences_pick(page, row_of("window.grid.style"), 2);
+        s.preferences_pick(page, row_of("window.grid.snap"), 1);
+        s.preferences_pick(page, row_of("window.cursor.cross_hair_mode"), 2);
+        let preferences = s.preferences.as_ref().unwrap();
+        let doc = match file {
+            File::Pcbnew => &preferences.pcbnew.doc,
+            File::Eeschema => &preferences.eeschema.doc,
+            File::SymbolEditor => &preferences.symbol_editor.doc,
+            _ => &preferences.gerbview.doc,
+        };
+        let numbers: Vec<_> = ["window.grid.style", "window.grid.snap", "window.cursor.cross_hair_mode"].iter().map(|path| doc.get_json(path).and_then(|value| value.as_i64())).collect();
+        assert_eq!(numbers, [Some(2), Some(1), Some(2)], "{group}: style small crosses, snap when the grid shows, 45 degree crosshairs");
+        let thickness = &PAGES[page].rows[row_of("window.grid.line_width")];
+        assert!(matches!(thickness, Row::Number { range: Some((0.5, 10.0)), .. }), "{group}: the thickness runs from 0.5 to 10 as the list of KiCad does");
+    }
+}

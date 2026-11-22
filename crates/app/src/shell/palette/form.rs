@@ -918,14 +918,28 @@ pub fn apply(s: &mut State) {
     }
     s.palette.remember(target);
     let placed = (s.ui.view == View::Board).then(|| placed_kind(&call.command)).flatten().map(|shows_layer| (shows_layer, call.args["layer"].as_str().map(str::to_owned)));
+    let carried = call.clone();
+    let was_placed = placed.is_some();
+    if call.command == "footprint.import"
+        && let Some(file) = call.args["file"].as_str()
+    {
+        s.remember_footprint_import_directory(std::path::Path::new(file));
+    }
     s.engine_call(call);
     if let Some((shows_layer, layer)) = placed {
         select_placed(s, shows_layer.then_some(layer).flatten());
+    }
+    if was_placed && carries_with_cursor(&carried.command) && s.ui.view == View::Board {
+        crate::shell::tools::carry_placed(s, carried);
     }
     if modeless {
         record_messages(s);
         check(s);
     }
+}
+
+fn carries_with_cursor(command: &str) -> bool {
+    matches!(command, "board.add_microwave_gap" | "board.add_microwave_stub" | "board.add_microwave_stub_arc" | "board.add_microwave_polygon")
 }
 
 fn placed_kind(command: &str) -> Option<bool> {
@@ -1015,6 +1029,9 @@ pub(crate) fn changed(s: &mut State, name: &'static str) {
         && let Some(dialog) = form.dialog
     {
         (dialog.changed)(form, name);
+    }
+    if let Some(form) = s.palette.form.as_mut().filter(|form| form.name == "pcb.export_ipc2581") {
+        crate::shell::board_files::ipc_changed(form, name);
     }
     check(s);
     crate::dialogs::sch::assign_netclass::sync_highlight(s);

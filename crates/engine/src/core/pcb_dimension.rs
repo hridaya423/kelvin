@@ -104,16 +104,16 @@ pub(super) const ADD_DIMENSION_LEADER: CommandDef = CommandDef {
     run: add_leader,
 };
 
-struct MeasurementDefaults {
-    units_mode: i32,
-    units_format: i32,
-    precision: i32,
-    suppress_zeroes: bool,
-    text_position: i32,
-    keep_text_aligned: bool,
+pub(super) struct MeasurementDefaults {
+    pub(super) units_mode: i32,
+    pub(super) units_format: i32,
+    pub(super) precision: i32,
+    pub(super) suppress_zeroes: bool,
+    pub(super) text_position: i32,
+    pub(super) keep_text_aligned: bool,
 }
 
-fn measurement_defaults(project: Option<&Project>) -> MeasurementDefaults {
+pub(super) fn measurement_defaults(project: Option<&Project>) -> MeasurementDefaults {
     let settings = project.and_then(|project| project.file.get("board.design_settings"));
     let enumeration = |path: &str, default: i32, min: i32, max: i32| {
         let mut value = default;

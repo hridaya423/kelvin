@@ -46,7 +46,7 @@ fn typed_text(ev: &KeyEvent) -> Option<&str> {
     }
 }
 
-fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+pub(crate) fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match &ev.key {
         Key::Up => s.pad_table_step(-1, 0, tx),
         Key::Down => s.pad_table_step(1, 0, tx),
@@ -56,6 +56,10 @@ fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             let (row, column) = table(s).active;
             s.pad_table_begin(row, column, None, tx);
         }
+        Key::Text(t) if (ev.mods.cmd || ev.mods.ctrl) && !ev.mods.alt && matches!(t.as_str(), "c" | "x" | "v") => match t.as_str() {
+            "v" => s.pad_table_paste(tx),
+            other => s.pad_table_copy(tx, other == "x"),
+        },
         _ => match typed_text(ev) {
             Some(" ") => {
                 let (row, column) = table(s).active;

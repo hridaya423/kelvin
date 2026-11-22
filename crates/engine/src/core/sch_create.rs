@@ -131,6 +131,8 @@ pub(super) const LABEL_ADD: CommandDef = CommandDef {
             .values(&["input", "output", "bidirectional", "tri_state", "passive", "dot", "round", "diamond", "rectangle"]),
         ArgDef::new("bold", ArgKind::Bool, "Bold text; a netclass flag takes none.").default("false"),
         ArgDef::new("italic", ArgKind::Bool, "Italic text; a netclass flag takes none.").default("false"),
+        ArgDef::new("component_class", ArgKind::Text, "The value of the Component Class field of a netclass flag."),
+        ArgDef::new("show_intersheet_refs", ArgKind::Bool, "Whether the Intersheet References field of a global label shows; without it the schematic setting decides."),
         NEW_ID,
     ],
     kicad_actions: &[
@@ -706,7 +708,7 @@ fn label_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         LabelKind::Global => {
             label.shape = args.opt_text("shape").map_or(LabelShape::Input, parse_shape);
             for field in label.fields.iter_mut().filter(|field| field.id == FieldId::IntersheetRefs) {
-                field.text.visible = design.drawing.intersheets_ref_show;
+                field.text.visible = args.opt_bool("show_intersheet_refs").unwrap_or(design.drawing.intersheets_ref_show);
             }
         }
         LabelKind::Hierarchical => label.shape = args.opt_text("shape").map_or(LabelShape::Input, parse_shape),
@@ -717,6 +719,9 @@ fn label_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             netclass.text.pos = position;
             label.fields.push(netclass);
             let mut component_class = Field::new(FieldId::User, "Component Class", label.next_field_ordinal());
+            if let Some(class) = args.opt_text("component_class") {
+                component_class.set_text(class);
+            }
             component_class.text.italic = true;
             component_class.text.pos = position;
             label.fields.push(component_class);

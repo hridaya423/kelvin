@@ -670,8 +670,8 @@ fn missing(s: &State, c: &Colors, problem: &str, w: f32, h: f32) -> El {
     let reason = (problem != NOT_FOUND).then(|| text(problem.to_owned()).font(ty::LABEL).color(c.error).wrap());
     let path = TextInput::new(&simulator.path_input)
         .width(None)
-        .label("Path of ngspice")
-        .placeholder("Path of ngspice, such as C:/Spice64/bin/ngspice_con.exe")
+        .label("Path of the ngspice library")
+        .placeholder("Path of the ngspice library, such as C:/Spice64/bin/ngspice.dll")
         .on_edit(|s: &mut State| &mut sim(s).path_input)
         .on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             let enter = ev.key == Key::Enter;
@@ -690,8 +690,8 @@ fn missing(s: &State, c: &Colors, problem: &str, w: f32, h: f32) -> El {
         .center()
         .gap(8.0)
         .px(48.0)
-        .child(text("The simulator program is missing").font(ty::BODY_STRONG).color(c.ink))
-        .child(text("Kelvin runs simulations with ngspice and did not find it. Enter the path of the ngspice program. Kelvin also looks in its own folder, in a folder named ngspice beside it, and in the folders of the PATH.").font(ty::LABEL).color(c.ink_muted).wrap().max_w(520.0))
+        .child(text("The simulator library is missing").font(ty::BODY_STRONG).color(c.ink))
+        .child(text("Kelvin runs simulations with the ngspice shared library and did not find it. Enter the path of the library. Kelvin also looks in its own folder, in a folder named ngspice beside it, in the folder of KiCad, and in the folders of the PATH.").font(ty::LABEL).color(c.ink_muted).wrap().max_w(520.0))
         .children(reason)
         .child(row().gap(8.0).items_center().w(520.0).child(path).child(apply))
 }

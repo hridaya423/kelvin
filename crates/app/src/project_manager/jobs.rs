@@ -57,10 +57,17 @@ pub fn take(s: &mut State) -> bool {
     let outcome = match run.done.try_recv() {
         Ok(outcome) => outcome,
         Err(TryRecvError::Empty) => return false,
-        Err(TryRecvError::Disconnected) => Outcome { code: 1, stdout: String::new(), stderr: "The jobset thread stopped.".to_owned() },
+        Err(TryRecvError::Disconnected) => Outcome { code: 1, stderr: "The jobset thread stopped.".to_owned(), ..Outcome::default() },
     };
     let jobset = run.jobset.clone();
     s.manager.jobs = None;
+    for mut destination in outcome.jobset_log.clone() {
+        for job in &mut destination.jobs {
+            job.messages = job.messages.lines().map(strip_colors).collect::<Vec<_>>().join("\n");
+        }
+        s.manager.run_logs.retain(|(path, kept)| *path != jobset || kept.id != destination.id);
+        s.manager.run_logs.push((jobset.clone(), destination));
+    }
     let title = format!("Run Jobs: {}", name(&jobset));
     let summary = outcome.stdout.lines().map(strip_colors).rev().find(|line| line.contains("jobs succeeded")).unwrap_or_default();
     if outcome.code == 0 {

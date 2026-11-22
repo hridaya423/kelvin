@@ -59,8 +59,6 @@ const UNBOUND: &[(&str, &str)] = &[
     ("common.Control.toggleGridOverrides", "Kelvin has no model of the grid overrides"),
     ("common.Interactive.cycleArcEditMode", "the arc point editor of the symbol editor has no mode cycle"),
     ("common.Interactive.duplicate", "the symbol editor has no clipboard of items: no command copies, cuts, pastes or duplicates items"),
-    ("eeschema.InteractiveSelection.SelectConnection", "KiCad returns an empty set in the symbol editor (no connection graph)"),
-    ("eeschema.InteractiveSelection.SelectNode", "Alt+3 runs the 3D viewer action in this keymap and nothing in KiCad's symbol editor"),
 ];
 
 fn event_of(code: i32) -> KeyEvent {

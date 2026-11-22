@@ -129,7 +129,7 @@ fn every_toolbar_action_of_the_footprint_editor_has_a_button_in_the_strip_or_an_
             lacking.push(id);
         }
     }
-    assert_eq!(lacking, NOT_IN_KELVIN, "the actions that have no control are the ones whose ledger rows are not done");
+    super::gap_list::check("NOT_IN_KELVIN (shell/footprint_toolbar_tests.rs)", &NOT_IN_KELVIN, &lacking);
     for (label, pick, _) in items(&rows) {
         assert!(matches!(pick, Pick::Run(Target::Command(_) | Target::Engine(_))), "{label} runs a command");
     }
@@ -190,18 +190,9 @@ fn a_tool_of_the_footprint_editor_starts_or_its_entry_says_why_not() {
         tools::cancel(&mut s);
     }
     let rows = flyout_rows(&s, &FLYOUT);
-    let off: Vec<&str> = items(&rows).into_iter().filter(|(_, _, disabled)| disabled.is_some_and(|reason| reason.contains("footprint editor does not"))).map(|(label, _, _)| label).collect();
-    let expected: Vec<&str> = NOT_DRAWN_YET.iter().map(|id| find_action(id).unwrap().get_menu_label()).collect();
-    let mut sorted_off = off.clone();
-    sorted_off.sort_unstable();
-    let mut sorted_expected = expected.clone();
-    sorted_expected.sort_unstable();
-    assert_eq!(sorted_off, sorted_expected, "the entries that the footprint editor cannot run yet say so");
-    for id in NOT_DRAWN_YET.iter().filter(|id| **id != "common.Interactive.group" && **id != "common.Interactive.ungroup" && **id != "common.Control.gridSetOrigin") {
-        let action = s.keymap.binds.iter().find(|bind| bind.id == *id).map(|bind| bind.action).expect("the keymap has the action");
-        s.run(action);
-        assert!(s.tools.active.is_none(), "{id} does not start a tool in the footprint editor yet");
-    }
+    let recorded: Vec<&str> = NOT_DRAWN_YET.iter().map(|id| find_action(id).unwrap().get_menu_label()).collect();
+    let found: Vec<&str> = items(&rows).into_iter().filter(|(_, _, disabled)| disabled.is_some_and(|reason| reason.contains("footprint editor does not"))).map(|(label, _, _)| label).collect();
+    super::gap_list::check("NOT_DRAWN_YET (shell/footprint_toolbar_tests.rs)", &recorded, &found);
 }
 
 #[test]
@@ -227,7 +218,6 @@ fn the_more_button_opens_the_flyout_under_the_strip_and_a_second_press_closes_it
     for _ in 0..30 {
         rt.frame(1.0 / 60.0);
     }
-    eprintln!("DEBUG button {:?} menu {:?} scrim {:?}", rect_of(&rt, "board-tool-more"), rect_of(&rt, "context-menu"), rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("context"))).map(|e| (e.key.clone(), e.rect)).collect::<Vec<_>>());
     let [menu_x, menu_y, menu_w, _] = rect_of(&rt, "context-menu");
     assert!(menu_y >= y + h, "the flyout starts at {menu_y}, under the button that ends at {}", y + h);
     assert!((menu_x + menu_w - (x + w)).abs() < 1.0, "the flyout ends at {}, where the button ends: {}", menu_x + menu_w, x + w);

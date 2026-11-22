@@ -269,7 +269,8 @@ impl State {
         let mut node = rule.clone();
         apply_draft(draft, &mut node.data, &board, e.units);
         let rule_text = DrcRuleSaver::new().generate_rules_text(&rules_to_save(&[node]), Some(&board));
-        let ids = if rule_text.is_empty() {
+        let rule_text_is_empty = rule_text.is_empty();
+        let ids = if rule_text_is_empty {
             Some(HashSet::new())
         } else {
             let args = json!({ "index": 0, "text": format!("(version 1)
@@ -283,11 +284,16 @@ impl State {
             return;
         };
         editor(self).matches = Some(Matches::Count(ids.len()));
+        if rule_text_is_empty {
+            self.focus_on_items(Vec::new());
+            return;
+        }
         let any = !ids.is_empty();
-        self.set_selection(ids);
+        self.set_selection(ids.clone());
         if any {
             self.zoom_to_selection(true);
         }
+        self.focus_on_items(ids.into_iter().collect());
     }
 
     pub fn close_rule_editor(&mut self) {

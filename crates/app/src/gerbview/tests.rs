@@ -4,6 +4,8 @@ use kelvin_engine::gerber::{OUTDATED_JOB_FILE, UNSELECTED_LAYER};
 use kelvin_engine::pcb::layer::F_CU;
 
 use super::load::Kind;
+#[cfg(windows)]
+use super::pick;
 use super::{Dialog, dialog_options};
 use super::super::keymap::Action;
 use super::super::{State, View};
@@ -494,4 +496,46 @@ fn print_in_the_gerber_view_opens_the_print_card_with_every_layer_checked_and_wr
     assert!(!directory.join("gerber-print.pdf").exists());
     assert_eq!(toast_detail(&s, "Print"), "Nothing to print");
     let _ = std::fs::remove_dir_all(directory);
+}
+
+#[cfg(windows)]
+#[test]
+fn the_files_that_the_dialog_returns_all_load_as_layers_and_an_empty_answer_loads_nothing() {
+    let (Some(first), Some(second)) = (corpus("clear_polarity_plane.gbr"), corpus("step_and_repeat_block.gbr")) else { return };
+    let mut s = viewer();
+    let (send, receive) = std::sync::mpsc::channel();
+    s.gerbview.picking = Some(pick::Picking { kind: Kind::Gerber, receive });
+    s.take_picked_gerbers();
+    assert!(s.gerbview.picking.is_some() && s.gerbview.loading.is_none(), "no answer yet: the dialog is still open");
+    send.send(vec![first, second]).unwrap();
+    s.take_picked_gerbers();
+    assert!(s.gerbview.picking.is_none());
+    finish_loading(&mut s);
+    assert_eq!(s.gerbview.loaded(), 2, "both chosen files are layers");
+
+    let (send, receive) = std::sync::mpsc::channel();
+    s.gerbview.picking = Some(pick::Picking { kind: Kind::Gerber, receive });
+    send.send(Vec::new()).unwrap();
+    s.take_picked_gerbers();
+    assert!(s.gerbview.picking.is_none() && s.gerbview.loading.is_none(), "a cancelled dialog loads nothing");
+}
+
+#[test]
+fn the_editor_of_the_preferences_is_started_with_its_own_arguments_and_the_file_of_the_layer_last() {
+    let file = Path::new("C:/plots/board-F_Cu.gbr");
+    assert_eq!(super::display::editor_command("code --wait --new-window", file), Some(("code".to_owned(), vec!["--wait".to_owned(), "--new-window".to_owned(), "C:/plots/board-F_Cu.gbr".to_owned()])));
+    assert_eq!(super::display::editor_command("  notepad  ", file), Some(("notepad".to_owned(), vec!["C:/plots/board-F_Cu.gbr".to_owned()])));
+    assert_eq!(super::display::editor_command("", file), None, "no editor in the preferences: the choice of an editor opens first");
+    assert_eq!(super::display::editor_command("   ", file), None);
+}
+
+#[test]
+#[ignore = "starts an editor window on the desktop of the user: run C:/kelvin-build/run-interactive-tests.cmd and close the window of Notepad"]
+fn interactive_show_source_starts_the_editor_on_the_file_of_the_active_layer() {
+    let Some(plot) = corpus("clear_polarity_plane.gbr") else { return };
+    let mut s = viewer();
+    s.open_gerber_list(vec![plot.clone()], Kind::Gerber);
+    finish_loading(&mut s);
+    s.launch_source("notepad", &plot);
+    assert!(s.ui.toasts.iter().all(|toast| toast.title != "Show Source"), "the editor started without a message");
 }

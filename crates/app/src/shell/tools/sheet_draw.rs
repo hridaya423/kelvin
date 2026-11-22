@@ -383,7 +383,7 @@ pub fn start(s: &mut State, kind: Kind) {
 fn snap(s: &State, kind: Kind, point: [f32; 2], mods: Mods) -> (V2, bool) {
     let at = world(s, point);
     let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return (at, false) };
-    let reply = engine.query("grid.snap", &json!({ "document": document, "at": nm(at), "grid": kind.grid(), "snap_to_grid": !mods.cmd }));
+    let reply = engine.query("grid.snap", &json!({ "document": document, "at": nm(at), "grid": kind.grid(), "snap_to_grid": !mods.cmd && super::grid_snapping(s) }));
     let Ok(reply) = reply else { return (at, false) };
     let [x, y] = [0, 1].map(|k| reply["at"][k].as_i64().unwrap_or(0) as i32 / 100);
     let anchored = reply["snapped_to"] == "anchor";
@@ -959,6 +959,16 @@ pub fn scene_label_staged(s: &mut State) {
     }
     crate::shell::palette::form::apply(s);
     put_cursor(s, V2::new(1_270_000, 1_143_000));
+}
+
+pub fn scene_class_label_form(s: &mut State) {
+    s.set_view(View::Schematic);
+    start(s, Kind::ClassLabel);
+    place(s, Kind::ClassLabel, V2::new(1_016_000, 1_016_000), &mut Tx::default());
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("text", "Power");
+        form.fill("component_class", "Analog");
+    }
 }
 
 pub fn scene_sheet_form(s: &mut State, browse: bool) {

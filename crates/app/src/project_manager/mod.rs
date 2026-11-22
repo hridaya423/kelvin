@@ -102,6 +102,7 @@ pub struct Manager {
     pub files: Option<Files>,
     pub prompt: Option<Prompt>,
     jobs: Option<jobs::Run>,
+    pub run_logs: Vec<(PathBuf, kelvin_cli::cli::jobset_run::DestinationRunLog)>,
     pub editor: Option<Box<jobset::Editor>>,
     pub scene_dir: Option<crate::shell::scene_dir::SceneDir>,
     editing: Vec<PathBuf>,
@@ -133,6 +134,7 @@ impl Default for Manager {
             files: None,
             prompt: None,
             jobs: None,
+            run_logs: Vec::new(),
             editor: None,
             scene_dir: None,
             editing: Vec::new(),
@@ -521,6 +523,7 @@ pub fn scene(s: &mut State, name: &str) {
         "jobset" => jobset::scene(s),
         "jobset-drill" => jobset::scene_job(s, 2),
         "jobset-pos" => jobset::scene_job(s, 3),
+        "jobset-log" => jobset::scene_log(s),
         "clone" | "clone-ssh" | "clone-local" | "clone-error" => repository::scene(s, name),
         "jobset-unsaved" => jobset::scene_unsaved(s),
         "files" => {

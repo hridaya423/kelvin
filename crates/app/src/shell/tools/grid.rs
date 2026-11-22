@@ -12,6 +12,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::geom::point_types::{PT_CENTER, PT_CORNER, PT_END, PT_MID, PT_NONE, PT_QUADRANT};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::expr::item::ItemId;
+use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::properties::ItemRef;
 use rune::{Color, El, LineCap, Mods, Shape, canvas};
@@ -49,7 +50,7 @@ pub struct Snapper {
 
 pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool) -> (V2, Option<Anchor>) {
     let editor = super::editor(s);
-    let use_grid = !mods.cmd;
+    let use_grid = !mods.cmd && super::grid_snapping(s);
     let pixel = per_point(s);
     let grid = s.grid() as f64 / editor.nm_per_iu();
     let snap_scale = SNAP_SIZE * pixel;
@@ -87,6 +88,10 @@ pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> 
     let mut items: Vec<ItemId> = scene.query(lo, hi).into_iter().filter_map(|h| pcb.item_of(h).and_then(board::engine_item)).filter(|&i| keep(top(i))).collect();
     items.sort();
     items.dedup();
+    if !s.snap_all_layers() {
+        let active = PcbLayerId(i32::from(s.doc.active_layer.0));
+        items.retain(|item| item.is_on_layer(b, active));
+    }
     let footprints: BTreeSet<usize> = items.iter().filter_map(|i| i.parent_footprint()).collect();
     let mut out = Vec::new();
     for f in footprints {
@@ -239,5 +244,24 @@ mod tests {
     fn align_rounds_to_the_grid_about_the_origin() {
         assert_eq!(align(V2::new(1_240_000, -760_000), 500_000.0, V2::ZERO), V2::new(1_000_000, -1_000_000));
         assert_eq!(align(V2::new(1_260_000, 0), 500_000.0, V2::new(10, 0)), V2::new(1_500_010, 0));
+    }
+
+    #[test]
+    fn the_snap_to_grid_setting_of_the_gal_panel_decides_whether_the_tools_snap_to_the_grid() {
+        use crate::shell::tools::grid_snapping;
+        use crate::shell::{State, View};
+        use kelvin_engine::geom::V2;
+        let mut s = State::blank();
+        s.set_view(View::Board);
+        let at = V2::new(1_234_567, 7_654_321);
+        let snapped = |s: &State| best_snap(s, at, rune::Mods::default(), &mut Snapper::default(), &|_| true).0;
+        for (snap, shown, snaps) in [(0, true, true), (0, false, true), (1, true, true), (1, false, false), (2, true, false), (2, false, false)] {
+            let grid = &mut s.ui.pcbnew.base.window.inner.grid;
+            (grid.snap, grid.show) = (snap, shown);
+            assert_eq!(grid_snapping(&s), snaps, "snap {snap}, grid shown {shown}");
+            assert_eq!(snapped(&s) != at, snaps, "snap {snap}, grid shown {shown}: the pointer position {}", if snaps { "moves to a grid point" } else { "stays where it is" });
+        }
+        s.set_view(View::Gerber);
+        assert!(grid_snapping(&s), "a view without an editor grid keeps the default");
     }
 }

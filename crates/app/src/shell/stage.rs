@@ -60,12 +60,18 @@ impl State {
         self.doc.selection = self.describe_selection();
     }
 
+    pub fn focus_on_items(&mut self, items: Vec<Kiid>) {
+        self.focus_items = items;
+        self.emphasize();
+    }
+
     pub fn emphasize(&mut self) {
         if let Some(sheets) = &self.sheets {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
         }
         let mut brightened = self.selected.clone();
         brightened.extend(super::tools::brightened(self));
+        brightened.extend(self.focus_items.iter().copied());
         if let Some(pcb) = self.pcb.as_mut() {
             let nets: Vec<i32> = self.net.into_iter().chain(self.also_nets.iter().copied()).collect();
             pcb.emphasize(&mut self.canvases[BOARD].scene, &brightened, &nets);

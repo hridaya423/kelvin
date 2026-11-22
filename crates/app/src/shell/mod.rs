@@ -215,6 +215,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
+use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
 use kelvin_render::Scene;
@@ -325,8 +326,8 @@ pub struct Ui {
     pub now: f64,
     pub marquee: Option<[f32; 4]>,
     pub pointer: Option<[f32; 2]>,
-    pub grids: [Vec<i64>; 2],
-    pub grid: [usize; 2],
+    pub grids: [Vec<i64>; 3],
+    pub grid: [usize; 3],
     pub inspect: inspector::Draft,
     pub common: Box<CommonSettings>,
     pub eeschema: Box<EeschemaSettings>,
@@ -530,8 +531,8 @@ impl State {
                 now: 0.0,
                 marquee: None,
                 pointer: None,
-                grids: [grids("pcbnew"), grids("eeschema")],
-                grid: [BOARD_GRID, SCHEMATIC_GRID],
+                grids: [grids("pcbnew"), grids("eeschema"), grids("gerbview")],
+                grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),
                 common: Box::default(),
                 eeschema: Box::default(),
@@ -1766,8 +1767,16 @@ impl State {
     }
 
     pub fn grid(&self) -> i64 {
-        let index = if matches!(self.ui.view, View::Board | View::Footprint) { BOARD } else { SHEET };
+        let index = grid_slot(self.ui.view);
         self.ui.grids[index].get(self.ui.grid[index]).copied().unwrap_or(0)
+    }
+}
+
+pub fn grid_slot(view: View) -> usize {
+    match view {
+        View::Board | View::Footprint => BOARD,
+        View::Gerber => GERBER,
+        _ => SHEET,
     }
 }
 
@@ -3034,6 +3043,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gerber-highlight", gerbview::highlight_middle_net),
     ("gerber-context-menu", gerbview::context_menu_scene),
     ("gerber-high-contrast", |s| s.run(Action::HighContrastCycle)),
+    ("gerber-zoom-menu", |s| {
+        gerbview::context_menu_scene(s);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = Some(2);
+        }
+    }),
     ("gerber-menu", |s| {
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/");

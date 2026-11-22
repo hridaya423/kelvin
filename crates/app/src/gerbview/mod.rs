@@ -35,6 +35,7 @@ use crate::theme::LayerPalette;
 use crate::theme::schematic::to_color4d;
 
 pub mod strip;
+pub mod zoom;
 pub use load::Kind;
 pub use measure::Measure;
 pub use inspect::right;

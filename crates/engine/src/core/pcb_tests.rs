@@ -1218,6 +1218,25 @@ fn edit_text_and_graphics_sets_the_text_size_of_table_cells_with_the_board_text(
 }
 
 #[test]
+fn edit_text_and_graphics_sets_the_text_size_of_barcodes_with_the_graphics_and_moves_them_to_a_layer() {
+    let mut engine = board("global-edit-barcode", &footprint(""));
+    engine.apply_batch(&[call("board.add_barcode", json!({ "layer": "F.SilkS", "at": [0, 0], "text": "ABC" }))]).unwrap();
+    let barcode = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Barcode(barcode) => (barcode.text_size, barcode.layer),
+        other => panic!("not a barcode: {other:?}"),
+    };
+    let args = |graphics: bool| json!({ "references": false, "values": false, "other_fields": false, "board_graphics": graphics, "text_height": 2_200_000, "layer": "F.Fab" });
+    engine.apply_batch(&[call("board.edit_text_and_graphics", args(false))]).unwrap();
+    assert_ne!(barcode(&engine).0, 2_200_000, "board graphics are out of the scope");
+    engine.apply_batch(&[call("board.edit_text_and_graphics", args(true))]).unwrap();
+    let (size, layer) = barcode(&engine);
+    assert_eq!(size, 2_200_000);
+    assert_eq!(layer, crate::pcb::layer::F_FAB);
+    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "action": "defaults", "references": false, "values": false, "other_fields": false }))]).unwrap();
+    assert_eq!(barcode(&engine).0, 1_000_000, "the barcode takes the fab default text height of the board setup");
+}
+
+#[test]
 fn edit_text_and_graphics_centers_the_text_of_a_footprint_on_the_footprint() {
     let pad = format!("(pad \"1\" smd rect (at -2 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
     let mut engine = board("global-edit-center", &footprint(&pad));

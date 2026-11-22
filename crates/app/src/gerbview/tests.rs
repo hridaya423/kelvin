@@ -348,11 +348,11 @@ fn the_tool_strip_of_the_viewer_is_the_toolbar_of_kicad_in_its_order_without_the
     let in_kicad_order: Vec<&String> = kicad.iter().filter(|id| strip.contains(id)).collect();
     assert_eq!(in_kicad_order, in_ours);
     let menu = menu_bar_ids(&s);
-    let not_in_menu: Vec<&String> = kicad.iter().filter(|id| !strip.contains(id) && !menu.contains(id)).collect();
-    assert_eq!(
-        not_in_menu,
-        ["common.InteractiveSelection.selectionTool", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"],
-        "the other actions of the toolbar are entries of the menu bar, except these four (remainder of the row: the selection tool mode and the cursor shapes are not in the viewer)"
+    let not_in_menu: Vec<&str> = kicad.iter().filter(|id| !strip.contains(id) && !menu.contains(id)).map(String::as_str).collect();
+    super::super::gap_list::check(
+        "toolbar actions of the Gerber viewer in no tool strip and no menu (gerbview/tests.rs)",
+        &["common.InteractiveSelection.selectionTool", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"],
+        &not_in_menu,
     );
 }
 

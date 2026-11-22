@@ -181,6 +181,8 @@ mod sheet_sync_tests;
 mod sheet_strip;
 pub(crate) mod view_strip;
 #[cfg(test)]
+pub(crate) mod gap_list;
+#[cfg(test)]
 pub(crate) mod kicad_source;
 mod sheets;
 mod stage;

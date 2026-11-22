@@ -113,19 +113,23 @@ pub fn simulator(s: &mut State) {
 }
 
 pub fn packages(s: &mut State) {
+    page(s, 18);
+}
+
+pub fn footprint_display(s: &mut State) {
     page(s, 17);
 }
 
 pub fn maintenance(s: &mut State) {
-    page(s, 18);
+    page(s, 19);
 }
 
 pub fn maintenance_cleared(s: &mut State) {
-    page(s, 18);
+    page(s, 19);
     s.preferences_maintain(Maintenance::ClearFileHistory);
 }
 
 pub fn maintenance_confirm(s: &mut State) {
-    page(s, 18);
+    page(s, 19);
     s.preferences_maintain(Maintenance::ResetAll);
 }

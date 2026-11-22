@@ -3,8 +3,8 @@ use rune::TextEdit;
 use super::pages::{File, Maintenance, PAGES, Row};
 use crate::shell::State;
 
-const PACKAGES: usize = 17;
-const MAINTENANCE: usize = 18;
+const PACKAGES: usize = 18;
+const MAINTENANCE: usize = 19;
 
 fn opened(page: usize) -> State {
     let mut s = State::blank();
@@ -90,7 +90,7 @@ fn resetting_all_program_settings_asks_first_and_then_reopens_the_page_with_the_
     s.preferences_reset_all();
     assert_eq!(s.ui.common.system_clear_3d_cache_interval, 30);
     let p = s.preferences.as_ref().unwrap();
-    assert_eq!((p.page, p.confirm_reset, p.touched, p.notice), (MAINTENANCE, false, [false; 7], Some("All program settings reset to defaults.")));
+    assert_eq!((p.page, p.confirm_reset, p.touched, p.notice), (MAINTENANCE, false, [false; 8], Some("All program settings reset to defaults.")));
 }
 
 #[test]

@@ -128,7 +128,7 @@ fn the_selection_group_of_the_display_options_notes_where_the_selection_color_li
 fn the_grid_and_cursor_rows_of_the_gal_panel_are_on_the_display_page_of_each_editor_and_write_the_file_of_that_editor() {
     let mut s = State::blank();
     s.open_preferences();
-    for (group, file) in [("PCB Editor", File::Pcbnew), ("Schematic Editor", File::Eeschema), ("Symbol Editor", File::SymbolEditor), ("Gerber Viewer", File::Gerbview)] {
+    for (group, file) in [("PCB Editor", File::Pcbnew), ("Schematic Editor", File::Eeschema), ("Symbol Editor", File::SymbolEditor), ("Gerber Viewer", File::Gerbview), ("Footprint Editor", File::FootprintEditor)] {
         let page = PAGES.iter().position(|page| page.group == group && page.title == "Display Options").unwrap_or_else(|| panic!("{group} has a Display Options page"));
         let row_of = |path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, p, _) | Row::Check(_, p) | Row::Number { path: p, .. } if *p == path)).unwrap_or_else(|| panic!("{group}: no row for {path}"));
         s.preferences_page(page);
@@ -140,6 +140,7 @@ fn the_grid_and_cursor_rows_of_the_gal_panel_are_on_the_display_page_of_each_edi
             File::Pcbnew => &preferences.pcbnew.doc,
             File::Eeschema => &preferences.eeschema.doc,
             File::SymbolEditor => &preferences.symbol_editor.doc,
+            File::FootprintEditor => &preferences.footprint_editor.doc,
             _ => &preferences.gerbview.doc,
         };
         let numbers: Vec<_> = ["window.grid.style", "window.grid.snap", "window.cursor.cross_hair_mode"].iter().map(|path| doc.get_json(path).and_then(|value| value.as_i64())).collect();
@@ -147,4 +148,20 @@ fn the_grid_and_cursor_rows_of_the_gal_panel_are_on_the_display_page_of_each_edi
         let thickness = &PAGES[page].rows[row_of("window.grid.line_width")];
         assert!(matches!(thickness, Row::Number { range: Some((0.5, 10.0)), .. }), "{group}: the thickness runs from 0.5 to 10 as the list of KiCad does");
     }
+}
+
+#[test]
+fn the_grid_and_cursor_rows_of_the_footprint_editor_page_reach_its_window_settings_when_ok_closes_the_dialog() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Footprint Editor" && page.title == "Display Options").expect("the page exists");
+    let row_of = |path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, p, _) | Row::Check(_, p) | Row::Number { path: p, .. } if *p == path)).unwrap_or_else(|| panic!("no row for {path}"));
+    s.preferences_page(page);
+    s.preferences_pick(page, row_of("window.grid.style"), 1);
+    s.preferences_pick(page, row_of("window.cursor.cross_hair_mode"), 1);
+    assert_eq!(s.ui.footprint_editor.base.window.inner.grid.style, 0, "the editor keeps its value until OK");
+    s.preferences_ok();
+    let window = &s.ui.footprint_editor.base.window.inner;
+    assert_eq!((window.grid.style, window.cursor.cross_hair_mode), (1, 1));
+    assert_eq!(s.ui.pcbnew.base.window.inner.grid.style, 0, "the PCB editor keeps its own");
 }

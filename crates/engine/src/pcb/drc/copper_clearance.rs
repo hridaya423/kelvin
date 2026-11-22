@@ -85,7 +85,18 @@ impl Clearance<'_, '_> {
     }
 
     fn report(&mut self, code: DrcCode, items: [ItemId; 2], pos: V2, layer: PcbLayerId, detail: &str, constraint: Option<&Constraint>) {
+        self.report_with_path(code, items, pos, layer, detail, constraint, None);
+    }
+
+    fn item_path(&self, pos: V2, first: ItemId, second: ItemId, layer: PcbLayerId, distance: i32) -> Option<(V2, V2)> {
+        let first = self.board.effective_shape(first, layer);
+        let second = self.board.effective_shape(second, layer);
+        DrcRun::two_shape_path(pos, first.as_ref(), second.as_ref(), distance)
+    }
+
+    fn report_with_path(&mut self, code: DrcCode, items: [ItemId; 2], pos: V2, layer: PcbLayerId, detail: &str, constraint: Option<&Constraint>, path: Option<(V2, V2)>) {
         let mut violation = self.run.item(code, &items, pos, layer);
+        violation.path = path;
         violation.set_error_detail(detail);
         if let Some(constraint) = constraint {
             violation.rule = self.run.violating_rule(constraint);
@@ -153,6 +164,7 @@ impl Clearance<'_, '_> {
                     let other_seg = Seg::new(other_track.start, other_track.end);
                     if let Some(intersection) = track_seg.intersect(&other_seg, false, false) {
                         let mut violation = self.run.item(DrcCode::TracksCrossing, &[item, other], intersection, layer);
+                        violation.path = Some((intersection, intersection));
                         violation.rule = self.run.violating_rule(&constraint);
                         self.run.report_violation(violation);
                         return false;
@@ -167,14 +179,15 @@ impl Clearance<'_, '_> {
                 if excluded {
                 } else if actual == 0 && other_net.is_some() && test_shorting {
                     let detail = nets_detail(board, net_code(item_net), net_code(other_net));
-                    self.report(DrcCode::ShortingItems, [item, other], pos, layer, &detail, None);
+                    self.report_with_path(DrcCode::ShortingItems, [item, other], pos, layer, &detail, None, Some((pos, pos)));
                     has_error = true;
                     if !self.run.options.report_all_track_errors {
                         return false;
                     }
                 } else if test_clearance {
                     let detail = self.clearance_detail(&constraint, clearance, actual);
-                    self.report(DrcCode::Clearance, [item, other], pos, layer, &detail, Some(&constraint));
+                    let path = DrcRun::two_shape_path(pos, item_shape.as_ref(), other_shape.as_ref(), actual);
+                    self.report_with_path(DrcCode::Clearance, [item, other], pos, layer, &detail, Some(&constraint), path);
                     has_error = true;
                     if !self.run.options.report_all_track_errors {
                         return false;
@@ -212,7 +225,8 @@ impl Clearance<'_, '_> {
                     if a_shape[ii].as_ref().collide(&ShapeRef::Segment(&hole), self.sub_e(clearance), Some(&mut actual), Some(&mut pos)) {
                         let format = if clearance != 0 { CLEARANCE_FORMAT } else { "(%s clearance %s; actual < 0)" };
                         let detail = self.run.format_msg(format, &constraint.name(self.run.engine), clearance as f64, actual as f64);
-                        self.report(DrcCode::HoleClearance, [a[ii], b[ii]], pos, layer, &detail, Some(&constraint));
+                        let path = DrcRun::two_shape_path(pos, a_shape[ii].as_ref(), ShapeRef::Segment(&hole), actual);
+                        self.report_with_path(DrcCode::HoleClearance, [a[ii], b[ii]], pos, layer, &detail, Some(&constraint), path);
                         return false;
                     }
                 }
@@ -296,7 +310,8 @@ impl Clearance<'_, '_> {
             let item_shape = effective_parent_shape(board, item, layer);
             if let Some((actual, pos)) = zone_tree.query_colliding_actual(&item_bbox, item_shape.as_ref(), layer, self.sub_e(clearance)) {
                 let detail = self.clearance_detail(&constraint, clearance, actual);
-                self.report(DrcCode::Clearance, [item, zone_item], pos, layer, &detail, Some(&constraint));
+                let path = self.item_path(pos, item, zone_item, layer, actual);
+                self.report_with_path(DrcCode::Clearance, [item, zone_item], pos, layer, &detail, Some(&constraint), path);
             }
         }
         if test_holes && has_hole(board, item) {
@@ -311,7 +326,9 @@ impl Clearance<'_, '_> {
                 if !self.ignored(&constraint) && clearance > 0 {
                     if let Some((actual, pos)) = zone_tree.query_colliding_actual(&item_bbox, ShapeRef::Segment(&hole), layer, self.sub_e(clearance)) {
                         let detail = self.clearance_detail(&constraint, clearance, actual);
-                        self.report(DrcCode::HoleClearance, [item, zone_item], pos, layer, &detail, Some(&constraint));
+                        let zone_shape = board.effective_shape(zone_item, layer);
+                        let path = DrcRun::two_shape_path(pos, ShapeRef::Segment(&hole), zone_shape.as_ref(), actual);
+                        self.report_with_path(DrcCode::HoleClearance, [item, zone_item], pos, layer, &detail, Some(&constraint), path);
                     }
                 }
             }
@@ -353,7 +370,8 @@ impl Clearance<'_, '_> {
                     Some(inherited) if test_shorts && actual == 0 => (DrcCode::ShortingItems, nets_detail(board, inherited, zone.net)),
                     _ => (DrcCode::Clearance, self.clearance_detail(&constraint, clearance, actual)),
                 };
-                self.report(code, [text, zone_item], pos, layer, &detail, Some(&constraint));
+                let path = self.item_path(pos, text, zone_item, layer, actual);
+                self.report_with_path(code, [text, zone_item], pos, layer, &detail, Some(&constraint), path);
             }
         }
     }
@@ -504,12 +522,13 @@ impl Clearance<'_, '_> {
                     if self.net_tie_exclusion(pad.net, layer, pos, other) {
                     } else if actual == 0 && pad_net != 0 && other_net != 0 && test_shorting {
                         let detail = nets_detail(board, pad_net, other_net);
-                        self.report(DrcCode::ShortingItems, [pad_item, other], pos, layer, &detail, None);
+                        self.report_with_path(DrcCode::ShortingItems, [pad_item, other], pos, layer, &detail, None, Some((pos, pos)));
                         has_error = true;
                         test_holes = false;
                     } else if test_clearance {
                         let detail = self.clearance_detail(&constraint, clearance, actual);
-                        self.report(DrcCode::Clearance, [pad_item, other], pos, layer, &detail, Some(&constraint));
+                        let path = DrcRun::two_shape_path(pos, pad_shape.as_ref(), other_shape.as_ref(), actual);
+                        self.report_with_path(DrcCode::Clearance, [pad_item, other], pos, layer, &detail, Some(&constraint), path);
                         has_error = true;
                         test_holes = false;
                     }
@@ -527,7 +546,8 @@ impl Clearance<'_, '_> {
             let mut pos = V2::ZERO;
             if shape.collide(&ShapeRef::Segment(hole), this.sub_e(clearance), Some(&mut actual), Some(&mut pos)) {
                 let detail = this.clearance_detail(&constraint, clearance, actual);
-                this.report(DrcCode::HoleClearance, [item, other_item], pos, layer, &detail, Some(&constraint));
+                let path = DrcRun::two_shape_path(pos, shape, ShapeRef::Segment(hole), actual);
+                this.report_with_path(DrcCode::HoleClearance, [item, other_item], pos, layer, &detail, Some(&constraint), path);
                 has_error = true;
                 *test_holes = false;
             }
@@ -812,7 +832,8 @@ impl Clearance<'_, '_> {
                             let actual = ((dist_sq as f64).sqrt() + 0.5).floor() as i32;
                             if actual < clearance {
                                 let detail = self.clearance_detail(&constraint, clearance, actual.max(0));
-                                self.report(DrcCode::Clearance, [zone_a, zone_b], pt, layer, &detail, Some(&constraint));
+                                let path = self.item_path(pt, zone_a, zone_b, layer, actual);
+                                self.report_with_path(DrcCode::Clearance, [zone_a, zone_b], pt, layer, &detail, Some(&constraint), path);
                                 break 'scan;
                             }
                         }

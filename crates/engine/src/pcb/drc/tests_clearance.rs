@@ -114,6 +114,17 @@ fn hole_clearance_issue24355() {
 }
 
 #[test]
+fn a_hole_clearance_marker_carries_the_two_points_of_the_shortest_path() {
+    let mut drc = qa_board("issue24355/issue24355");
+    let violations = only(&mut drc, DrcCode::HoleClearance);
+    assert_eq!(violations.len(), 2);
+    for violation in &violations {
+        let (start, end) = violation.path.expect("a clearance marker has a path");
+        assert_ne!(start, end);
+    }
+}
+
+#[test]
 fn starved_thermal() {
     for (name, expected) in [("test_starved_thermal", 2), ("issue19090/issue19090", 0)] {
         let mut drc = qa_board(name);

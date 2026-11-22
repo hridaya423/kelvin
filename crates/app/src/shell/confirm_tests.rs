@@ -183,3 +183,39 @@ fn kidialog_kinds_get_their_default_captions() {
     }
     assert_eq!(Dialog::of_kind(Icon::Error, "x", "Own", |_, _| {}).title, "Own");
 }
+
+#[test]
+fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_changes_first() {
+    use crate::shell::View;
+    use crate::shell::keymap::Action;
+    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+    let path = std::path::Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let open = || {
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.manager.shown = false;
+        s
+    };
+    let mut s = open();
+    s.run(Action::QuitEditor);
+    assert!(s.manager.shown && !s.confirm.is_open(), "nothing changed: the editor closes at once");
+    let change = |s: &mut State| s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [1_000_000, 2_000_000] }) });
+    for (reply, closes, kept) in [(Reply::Cancel, false, true), (Reply::No, true, false)] {
+        let mut s = open();
+        change(&mut s);
+        assert!(s.engine.as_ref().is_some_and(crate::shell::plot::unsaved));
+        s.run(Action::QuitEditor);
+        assert!(s.confirm.is_open() && !s.manager.shown, "the dialog asks first");
+        answer(&mut s, reply);
+        assert_eq!(s.manager.shown, closes, "{reply:?}");
+        assert_eq!(s.engine.as_ref().is_some_and(crate::shell::plot::unsaved), kept, "{reply:?}: the changes are kept only when the editor stays open");
+    }
+    let mut s = open();
+    s.set_view(View::Board3d);
+    s.run(Action::QuitEditor);
+    assert_eq!(s.ui.view, View::Board, "the 3D viewer closes back to the board");
+}

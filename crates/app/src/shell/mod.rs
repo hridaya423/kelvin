@@ -1134,6 +1134,34 @@ impl State {
         }
     }
 
+    fn quit_editor(&mut self) {
+        if self.ui.view == View::Board3d {
+            self.set_view(View::Board);
+            return;
+        }
+        let Some(engine) = self.engine.as_ref() else { return };
+        let go = |s: &mut State| s.manager.shown = true;
+        if !plot::unsaved(engine) {
+            go(self);
+            return;
+        }
+        let name = self.manager.project().and_then(|project| project.file_name()).map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        confirm::handle_unsaved_changes(
+            self,
+            &format!("Save changes to \"{name}\" before closing?"),
+            |s| {
+                s.save();
+                s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine))
+            },
+            move |s| {
+                if s.engine.as_ref().is_some_and(plot::unsaved) {
+                    s.reopen();
+                }
+                go(s);
+            },
+        );
+    }
+
     fn save(&mut self) {
         let Some(engine) = self.engine.as_mut() else { return };
         let saved = engine.save().map_err(|error| error.to_string());
@@ -1470,6 +1498,7 @@ impl State {
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
+            Action::QuitEditor => self.quit_editor(),
             Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomFitObjects => self.zoom_to_objects(),

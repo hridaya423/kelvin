@@ -18,6 +18,7 @@ fn units(t: &PinTable) -> &'static str {
     match t.display {
         Units::Mm => "mm",
         Units::Mil => "mils",
+        Units::Inch => "in",
     }
 }
 

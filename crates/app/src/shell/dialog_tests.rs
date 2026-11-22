@@ -866,7 +866,8 @@ fn eeschema_editorcontrol_importnonkicadschematic_opens_its_form_and_replaces_th
         let wrote = import_file(&mut s, source);
         assert!(wrote.starts_with("Imported into pic_programmer.kicad_pro"), "{source:?}: {wrote}");
         assert!(s.pending.is_some(), "the project reloads after the import");
-        assert!(s.empty_drawing_sheet_pending && !each.join("empty.kicad_wks").exists(), "{source:?}: the empty drawing sheet is in memory, and no file is written before a save");
+        assert!(s.empty_drawing_sheet_pending, "{source:?}: the session holds the empty drawing sheet, which a save writes");
+        assert!(!each.join("empty.kicad_wks").exists(), "{source:?}: no drawing sheet file is written before a save");
         assert_ne!(std::fs::read_to_string(each.join("pic_programmer.kicad_sch")).unwrap(), before, "{source:?} replaces the schematic");
         let _ = std::fs::remove_dir_all(&each);
     }
@@ -999,6 +1000,26 @@ fn update_pcb_reports_a_dry_run_changes_nothing_and_update_pcb_keeps_the_dialog_
     form::apply(&mut s);
     assert!(s.palette.form.is_some(), "the dialog stays open to show the report");
     assert_eq!(footprints(&s), before, "the board of the demo has every footprint of its schematic");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn update_schematic_from_pcb_opens_with_kicads_options_reports_a_dry_run_and_the_update_changes_the_symbols_it_names() {
+    let Some((directory, mut s)) = project_copy("update-sch") else { return };
+    s.run(Action::UpdateSchematicFromPcb);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!(form.name, "schematic.update_from_board");
+    let values = form.values();
+    assert_eq!(
+        ["relink_footprints", "references", "footprints", "values", "net_names", "attributes", "other_fields"].map(|name| values[name].clone()),
+        [json!(false), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true)],
+        "KiCad's checkboxes: all on except the re-link"
+    );
+    (crate::dialogs::sch::UPDATE_FROM_PCB.buttons[0].press)(&mut s);
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "the dry run changes nothing");
+    assert_eq!(s.last_output["changes"], 0, "a demo whose board follows its schematic has nothing to back-annotate: {:?}", s.last_output);
+    form::apply(&mut s);
+    assert!(s.last_output["messages"].is_array(), "the update reports its rows: {:?}", s.last_output);
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -1835,17 +1856,31 @@ fn the_board_footprint_dialog_shows_the_jumper_groups_of_the_footprint_as_kicad_
 }
 
 #[test]
-fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_the_folder_and_the_automatic_flag() {
+fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_folder() {
     let Some(mut s) = board() else { return };
-    s.run(Action::Migrate3dModels);
+    s.run(Action::Migrate3DModels);
     let form = s.palette.form.as_ref().expect("the dialog opens");
     assert_eq!(form.dialog.expect("a dialog form").apply, "Replace Models");
     assert!(form.details.is_some(), "the dialog lists the missing models");
-    assert_eq!(args(&s), json!({ "automatic": true }));
+    assert_eq!(args(&s), json!({}));
     fill(&mut s, "choice", "a.wrl\tC:/m/a.step");
     fill(&mut s, "search_directory", "C:/m");
-    toggle(&mut s, "automatic", false);
-    assert_eq!(args(&s), json!({ "automatic": false, "search_directories": ["C:/m"], "replacements": [{ "from": "a.wrl", "to": "C:/m/a.step" }] }));
+    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a.step" } }));
+}
+
+#[test]
+fn a_project_installed_after_a_non_kicad_schematic_import_shows_the_empty_drawing_sheet_and_leaves_the_save_to_write_it() {
+    let Some((directory, mut s)) = project_copy("empty-sheet") else { return };
+    let full = s.sheets.as_ref().expect("the schematic opens").drawing_sheet.items.len();
+    assert!(full > 0 && !s.engine.as_ref().unwrap().project_modified());
+    s.empty_drawing_sheet_pending = true;
+    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    assert!(!s.empty_drawing_sheet_pending);
+    assert!(s.sheets.as_ref().unwrap().drawing_sheet.items.len() < full, "the page shows the empty layout");
+    assert!(s.engine.as_ref().unwrap().project_modified() && !directory.join("empty.kicad_wks").exists());
+    s.engine.as_mut().unwrap().save().unwrap();
+    assert!(directory.join("empty.kicad_wks").is_file());
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -2779,4 +2814,23 @@ fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_numb
     form::apply(&mut s);
     let pages: Vec<String> = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.iter().map(|path| path.page_number.clone()).collect();
     assert!(pages.contains(&"9".to_owned()), "{pages:?}");
+}
+
+#[test]
+fn grid_origin_opens_with_the_current_origin_and_ok_sets_the_grid_origin_with_one_undo_step() {
+    let Some(mut s) = board() else { return };
+    s.set_view(View::Board);
+    s.run(Action::GridOrigin);
+    assert_eq!(s.palette.form.as_ref().map(|f| f.dialog.unwrap().title), Some("Grid Origin"));
+    assert_eq!(args(&s), json!({ "type": "grid", "point": [0, 0] }));
+    fill(&mut s, "x", "12.5");
+    fill(&mut s, "y", "-3");
+    assert_eq!(args(&s)["point"], json!([12_500_000, -3_000_000]));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin, kelvin_engine::geom::V2::new(12_500_000, -3_000_000));
+    s.run(Action::Undo);
+    assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin, kelvin_engine::geom::V2::ZERO);
+    s.run(Action::GridOrigin);
+    assert_eq!(args(&s)["point"], json!([0, 0]), "the dialog shows the origin again after the undo");
 }

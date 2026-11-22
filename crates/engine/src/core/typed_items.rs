@@ -36,7 +36,7 @@ fn add_typed(commit: &mut Commit, args: &Value) -> Result<(), CommandError> {
 fn replace_typed(commit: &mut Commit, args: &Value) -> Result<(), CommandError> {
     let mut item = Item::Board(staged_item(commit, args)?);
     let id = item.uuid();
-    let doc = commit.find(id)?;
+    let doc = DocId::Board;
     let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
     let current = commit.design().get(doc, slot);
     if item.kind() != current.kind() {

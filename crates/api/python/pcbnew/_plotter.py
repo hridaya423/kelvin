@@ -35,7 +35,7 @@ def GetGerberProtelExtension(layer):
             return "gtl"
         if layer == C.B_Cu:
             return "gbl"
-        return "g" + str(copper_layers_in_order(32).index(layer) + 1)
+        return "g" + str((int(layer) - C.In1_Cu) // 2 + 1)
     return PROTEL_EXTENSIONS.get(layer, "gbr")
 
 
@@ -119,9 +119,9 @@ class PLOT_CONTROLLER:
         layers = list(layers)
         if self._options.GetFormat() != C.PLOT_FORMAT_GERBER:
             raise NotImplementedError("PLOT_CONTROLLER plots only Gerber in the Kelvin package")
-        if len(layers) != 1:
-            raise NotImplementedError("PLOT_CONTROLLER plots one layer for each Gerber file in the Kelvin package")
-        _plot_gerber_layer(self._board, self._options, layers[0], self._plot_file)
+        if not layers:
+            return False
+        _plot_gerber_layer(self._board, self._options, layers[0], self._plot_file, layers[1:])
         self._plotted = True
         return True
 
@@ -133,12 +133,15 @@ def _program():
     return binary
 
 
-def _plot_gerber_layer(board, options, layer, target):
+def _plot_gerber_layer(board, options, layer, target, common=()):
     name = canonical_layer_name(layer)
     if not name:
         raise ValueError(f"no plot layer {layer}")
     source = board._export_path()
     arguments = [_program(), "pcb", "export", "gerbers", "--layers", name, "--no-protel-ext"]
+    common_names = [canonical_layer_name(item) for item in dict.fromkeys(common) if item != layer]
+    if common_names:
+        arguments += ["--common-layers", ",".join(common_names)]
     if not options.GetUseGerberX2format():
         arguments.append("--no-x2")
     if not options.GetIncludeGerberNetlistInfo():

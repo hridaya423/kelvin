@@ -407,11 +407,15 @@ pub fn run(run: &mut DrcRun) -> bool {
         items.push(item);
         true
     });
-    for item in items {
+    let count = items.len();
+    for (done, item) in items.into_iter().enumerate() {
         let test_copper = !test.run.is_error_limit_exceeded(DrcCode::EdgeClearance);
         let test_silk = !test.run.is_error_limit_exceeded(DrcCode::SilkEdgeClearance);
         if !test_copper && !test_silk {
             break;
+        }
+        if !test.run.report_progress_every(done, count, 200) {
+            return false;
         }
         if test.run.is_invisible_text(item) {
             continue;

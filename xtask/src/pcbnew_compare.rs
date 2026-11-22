@@ -1,13 +1,18 @@
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
+use std::time::Duration;
 use std::{env, fs};
 
 use crate::cli_jobs::kelvin_binary;
 use crate::kicad_cli;
 use crate::kipy::{kipy_python, work_root};
+use crate::oracle_run::{child_process_line, run_child};
 use crate::sch::ref_root;
 
+const RUN_LIMIT: Duration = Duration::from_secs(4 * 60 * 60);
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/pcbnew/compare.py");
+const PLUGIN_FIXTURES: &str = "D:/kelvin/plugin-fixtures";
+const PLUGIN_LIST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/pcbnew/plugins.txt");
 const BOARDS: &[&str] = &[
     "demos/interf_u/interf_u.kicad_pcb",
     "demos/pic_programmer/pic_programmer.kicad_pcb",
@@ -15,21 +20,65 @@ const BOARDS: &[&str] = &[
     "demos/openair-max/One-Air-Max.kicad_pcb",
 ];
 
-pub fn gate(boards: &[&str]) -> ExitCode {
+struct Options {
+    cache: Option<PathBuf>,
+    calls: Option<&'static str>,
+    boards: Vec<PathBuf>,
+}
+
+fn options(arguments: &[&str]) -> Result<Options, String> {
+    let mut parsed = Options { cache: None, calls: None, boards: Vec::new() };
+    let mut remaining = arguments.iter();
+    while let Some(argument) = remaining.next() {
+        match *argument {
+            "--cache" => parsed.cache = Some(PathBuf::from(remaining.next().ok_or("--cache needs a folder")?)),
+            "--plugins" => parsed.calls = Some("plugin_calls.py"),
+            board => parsed.boards.push(PathBuf::from(board)),
+        }
+    }
+    if parsed.boards.is_empty() {
+        parsed.boards = BOARDS.iter().map(|board| ref_root().join(board)).collect();
+    }
+    Ok(parsed)
+}
+
+pub fn gate(arguments: &[&str]) -> ExitCode {
     let work = work_root().join(format!("pcbnew-compare-{}", std::process::id()));
     let result = (|| {
+        let options = options(arguments)?;
         fs::create_dir_all(&work).map_err(|error| error.to_string())?;
         let kelvin = kelvin_binary()?;
         let interpreter = kipy_python(&work)?;
         let (oracle, environment) = kicad_cli::python();
-        let sources: Vec<PathBuf> = if boards.is_empty() { BOARDS.iter().map(|board| ref_root().join(board)).collect() } else { boards.iter().map(PathBuf::from).collect() };
         let mut command = Command::new(&interpreter);
-        command.arg("-I").arg(SCRIPT).arg(&kelvin).arg(&oracle).args(&sources).envs(environment).env("TMP", &work).env("TEMP", &work);
+        command.arg("-I").arg(SCRIPT);
+        if let Some(calls) = options.calls {
+            command.arg("--calls").arg(calls);
+        }
+        command.arg(&kelvin).arg(&oracle).args(&options.boards).envs(environment).env("TMP", &work).env("TEMP", &work);
+        if options.calls.is_some() {
+            let folder = env::var_os("KELVIN_PLUGIN_FIXTURES").map_or_else(|| PathBuf::from(PLUGIN_FIXTURES), PathBuf::from);
+            let list = fs::read_to_string(PLUGIN_LIST).map_err(|error| format!("{PLUGIN_LIST}: {error}"))?;
+            for line in list.lines().filter(|line| !line.starts_with('#')) {
+                let mut fields = line.split_whitespace();
+                let (Some(identifier), Some(version)) = (fields.next(), fields.next()) else { continue };
+                let extracted = folder.join(format!("x-{identifier}-{version}"));
+                if !extracted.is_dir() {
+                    return Err(format!("{} is missing: extract the zip named in {PLUGIN_LIST} (identifier {identifier}, version {version}) there", extracted.display()));
+                }
+            }
+            command.env("KELVIN_PLUGIN_FIXTURES", &folder);
+        }
+        match &options.cache {
+            Some(folder) => command.env("KELVIN_PCBNEW_ORACLE_CACHE", folder),
+            None => command.env_remove("KELVIN_PCBNEW_ORACLE_CACHE"),
+        };
         if let Some(path) = env::var_os("PATH") {
             command.env("PATH", path);
         }
-        let status = command.status().map_err(|error| format!("{}: {error}", interpreter.display()))?;
-        Ok::<bool, String>(status.success())
+        let code = run_child(&mut command, RUN_LIMIT).map_err(|reason| format!("{}: {reason}", interpreter.display()))?;
+        println!("{}", child_process_line());
+        Ok::<bool, String>(code == 0)
     })();
     let _ = fs::remove_dir_all(&work);
     match result {

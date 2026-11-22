@@ -137,7 +137,7 @@ impl State {
     pub(super) fn launch_source(&mut self, editor: &str, path: &Path) {
         let mut words = editor.split_whitespace();
         let Some(program) = words.next() else {
-            self.toast("No text editor", "Choose the text editor in Preferences (Common, Text editor) or set the EDITOR environment variable.", false);
+            self.manager.prompt = Some(crate::project_manager::Prompt::ChooseEditor { files: vec![path.to_path_buf()] });
             return;
         };
         if !path.is_file() {

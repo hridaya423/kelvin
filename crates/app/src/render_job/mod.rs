@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_render_job.cpp (TransferDataToWindow, TransferDataFromWindow and the choice lists) over the job of a jobset.
-// Forced by Rune: the dimensions of an unset job start at 1920 by 1080 because the program has no query for the display size.
+// Forced by Rune: the fields of an unset job start at 1920 by 1080 because Rune gives the app no query for the display size; the job keeps the size unset until the person changes it.
 
 mod view;
 
@@ -80,6 +80,7 @@ pub struct RenderJob {
     pub floor: bool,
     pub anti_alias: bool,
     pub post_process: bool,
+    pub unset_size: [bool; 2],
     pub fields: Vec<TextEdit>,
     pub error: Option<(usize, String)>,
     pub kit: Kit,
@@ -131,6 +132,7 @@ impl State {
             floor: job.floor,
             anti_alias: job.anti_alias,
             post_process: job.post_process,
+            unset_size: [job.width == 0, job.height == 0],
             fields: numbers.iter().map(|value| TextEdit::new(&shown(*value))).collect(),
             error: None,
             kit: kit(&self.theme.c),
@@ -182,8 +184,9 @@ impl State {
         job.floor = form.floor;
         job.anti_alias = form.anti_alias;
         job.post_process = form.post_process;
-        job.width = numbers[WIDTH] as i32;
-        job.height = numbers[HEIGHT] as i32;
+        let kept = |at: usize, default: i32| if form.unset_size[at] && numbers[at] as i32 == default { 0 } else { numbers[at] as i32 };
+        job.width = kept(WIDTH, DEFAULT_SIZE.0);
+        job.height = kept(HEIGHT, DEFAULT_SIZE.1);
         (job.pivot_x, job.pivot_y, job.pivot_z) = (numbers[PIVOT], numbers[PIVOT + 1], numbers[PIVOT + 2]);
         (job.pan_x, job.pan_y, job.pan_z) = (numbers[PAN], numbers[PAN + 1], numbers[PAN + 2]);
         (job.rotation_x, job.rotation_y, job.rotation_z) = (numbers[ROTATION], numbers[ROTATION + 1], numbers[ROTATION + 2]);

@@ -16,12 +16,12 @@ pub fn is_wrl_extension(file_name: &str) -> bool {
     matches!(file_name.rsplit('.').next().map(str::to_ascii_lowercase).as_deref(), Some("wrl" | "wrz"))
 }
 
-pub(super) fn has_step_extension(path: &str) -> bool {
+pub fn has_step_extension(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     STEP_SUFFIXES.iter().any(|suffix| lower.len() > suffix.len() && lower.ends_with(suffix))
 }
 
-pub(super) fn normalize_stem(name: &str) -> String {
+pub fn normalize_stem(name: &str) -> String {
     let mut stem = name.to_string();
     for suffix in STRIPPED_SUFFIXES {
         if stem.len() > suffix.len() && stem.to_ascii_lowercase().ends_with(suffix) {
@@ -32,17 +32,17 @@ pub(super) fn normalize_stem(name: &str) -> String {
     stem.to_lowercase().replace(['-', ' '], "_")
 }
 
-pub(super) fn full_name(path: &str) -> &str {
+pub fn full_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-pub(super) fn parent_dir_name(path: &str) -> &str {
+pub fn parent_dir_name(path: &str) -> &str {
     let mut parts = path.split(['/', '\\']).collect::<Vec<_>>();
     parts.pop();
     parts.into_iter().rev().find(|part| !part.is_empty()).unwrap_or("")
 }
 
-pub(super) fn collect_files(directory: &Path, visited: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>) {
+fn collect_files(directory: &Path, visited: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>) {
     let Ok(canonical) = fs::canonicalize(directory) else { return };
     if !visited.insert(canonical) {
         return;
@@ -60,7 +60,7 @@ pub(super) fn collect_files(directory: &Path, visited: &mut HashSet<PathBuf>, fi
     }
 }
 
-pub(super) fn scan_directories(project_path: &str, search_directories: &[String]) -> Vec<PathBuf> {
+fn scan_directories(project_path: &str, search_directories: &[String]) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     let mut result = Vec::new();
     let project_models = if project_path.is_empty() { None } else { Some(Path::new(project_path).join("3dshapes").to_string_lossy().into_owned()) };
@@ -74,6 +74,21 @@ pub(super) fn scan_directories(project_path: &str, search_directories: &[String]
         let normalized = normalize(Path::new(&directory));
         if seen.insert(normalized.to_string_lossy().to_lowercase()) && normalized.is_dir() {
             result.push(normalized);
+        }
+    }
+    result
+}
+
+pub fn step_files(project_path: &str, search_directories: &[String]) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut result = Vec::new();
+    for directory in scan_directories(project_path, search_directories) {
+        let mut files = Vec::new();
+        collect_files(&directory, &mut HashSet::new(), &mut files);
+        for file in files {
+            if has_step_extension(&file.to_string_lossy()) && seen.insert(file.to_string_lossy().to_lowercase()) {
+                result.push(file);
+            }
         }
     }
     result

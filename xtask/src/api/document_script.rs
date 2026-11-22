@@ -87,7 +87,8 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
         let project = fs::read_to_string(target.with_extension("kicad_pro")).ok().and_then(|text| kelvin_engine::project::project_file::ProjectFile::parse(&text).ok());
         let original_project = fs::read_to_string(&source_project).ok().and_then(|text| kelvin_engine::project::project_file::ProjectFile::parse(&text).ok());
         let same_but_name = match (project, original_project) {
-            (Some(mut copied), Some(source)) => {
+            (Some(mut copied), Some(mut source)) => {
+                source.migrate();
                 let filename = copied.get("meta.filename").and_then(|value| value.as_str().map(String::from));
                 copied.set("meta.filename", source.get("meta.filename").cloned().unwrap_or(serde_json::Value::Null));
                 filename.as_deref() == Some("copy.kicad_pro") && copied.write() == source.write()

@@ -329,7 +329,7 @@ fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens
                 s.toast(title, if report || notes.is_empty() { wrote.clone() } else { format!("{wrote} {}", notes.join(" ")) }, false);
             }
             if let Some(project) = opens {
-                s.empty_drawing_sheet_pending = spec.job.is_some_and(|job| job.name == "project.import_schematic");
+                let imported_schematic = spec.job.is_some_and(|job| job.name == "project.import_schematic");
                 if s.manager.project() == Some(project.as_path()) {
                     let view = s.ui.view;
                     s.switch_project(Some(project));
@@ -337,6 +337,7 @@ fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens
                 } else {
                     crate::project_manager::open(s, &project, false);
                 }
+                s.empty_drawing_sheet_pending = imported_schematic;
             }
             if let Some(mut form) = kept.take() {
                 form.outcome = Outcome::Ready(wrote);

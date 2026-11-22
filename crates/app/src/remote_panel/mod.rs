@@ -189,6 +189,14 @@ impl State {
         } else {
             self.open_remote_panel();
         }
+        self.ui.eeschema.aui_remote_symbol_show = self.remote_panel.is_some();
+        save_app_settings(new_eeschema_settings, &self.ui.eeschema);
+    }
+
+    pub fn restore_remote_panel(&mut self) {
+        if self.ui.eeschema.aui_remote_symbol_show && self.remote_panel.is_none() {
+            self.open_remote_panel();
+        }
     }
 
     pub fn open_remote_panel(&mut self) {

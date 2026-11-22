@@ -17,8 +17,10 @@ pub(super) const SYMBOL_FIELD_ADD: CommandDef = CommandDef {
     title: "Add a field to one symbol",
     description: "Adds a user field to one symbol, as the Add Field button of KiCad's Symbol Properties dialog does: \
                   the field is hidden, empty, at the position of the symbol, at the angle of the reference. Without \
-                  a name it is named Field followed by the number of fields of the symbol; a name that a field of the \
-                  symbol has already is refused, and so is a default name that is taken: the number then counts up.",
+                  a name it is named Field followed by the number of rows of the dialog: the fields of the symbol and \
+                  the template fields that it lacks. A name that a field has already is refused with KiCad's message. \
+                  As in KiCad, a default name that a field has already adds a second row of that name, and the later \
+                  row replaces the earlier field when the dialog is accepted: the new empty field replaces it.",
     args: &[
         ArgDef::new("id", ArgKind::Id, "The symbol.").required(),
         ArgDef::new("name", ArgKind::Text, "The field name; Field<N> when absent."),
@@ -60,16 +62,21 @@ fn has_field(symbol: &Symbol, name: &str) -> bool {
 fn symbol_field_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let (doc, symbol) = symbol_of(commit, id)?;
+    let design = commit.design();
+    let rows = symbol.fields.len() + design.drawing.template_field_names.iter().filter(|(template, _)| !has_field(&symbol, template)).count();
     let name = match args.opt_text("name") {
-        Some(name) if has_field(&symbol, name) => return Err(CommandError::argument("name", format!("{id} has a field named {name:?} already"))),
+        Some(name) if has_field(&symbol, name) => return Err(CommandError::argument("name", format!("Field name '{name}' already in use."))),
         Some(name) => name.to_string(),
-        None => (symbol.fields.len()..).map(|number| format!("Field{number}")).find(|name| !has_field(&symbol, name)).expect("an unbounded range has a free name"),
+        None => format!("Field{rows}"),
     };
-    let mut field = new_field(commit.design(), &symbol, &name);
+    let mut field = new_field(design, &symbol, &name);
     field.text.visible = false;
     commit.modify(doc, id, |item| {
         if let Item::Sch(SchItem::Symbol(symbol)) = item {
-            symbol.fields.push(field);
+            match symbol.fields.iter().position(|existing| field_names_are_duplicates(&existing.display_name(), &name)) {
+                Some(row) => symbol.fields[row] = field,
+                None => symbol.fields.push(field),
+            }
         }
     })
 }

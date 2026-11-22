@@ -190,6 +190,7 @@ fn run() -> ExitCode {
         ["pcbnew-compare", rest @ ..] => pcbnew_compare::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
+        ["drc-proof", rest @ ..] => drc::proof(rest),
         ["drc-rules", rest @ ..] => drc_rules::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),

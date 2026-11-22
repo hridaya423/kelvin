@@ -370,6 +370,7 @@ impl State {
         match self.doc.cursor.units {
             Units::Mm => (EdaUnits::Mm, ErcUnits::Mm),
             Units::Mil => (EdaUnits::Mils, ErcUnits::Mils),
+            Units::Inch => (EdaUnits::Inch, ErcUnits::Inch),
         }
     }
 

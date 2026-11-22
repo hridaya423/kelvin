@@ -15,6 +15,9 @@ pub fn run(run: &mut DrcRun) -> bool {
     }
     let board = run.board.board;
     for index in 0..board.tracks.len() as u32 {
+        if !run.report_progress_every(index as usize, board.tracks.len(), 500) {
+            break;
+        }
         if run.is_error_limit_exceeded(DrcCode::ViaDiameter) {
             break;
         }

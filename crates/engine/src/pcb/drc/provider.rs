@@ -108,6 +108,13 @@ pub fn item_of(item: CnItemRef) -> ItemId {
 }
 
 impl<'a> DrcRun<'a> {
+    pub fn report_progress_every(&mut self, done: usize, count: usize, delta: usize) -> bool {
+        if done % delta == 0 || done + 1 == count {
+            return self.report_progress(done, count);
+        }
+        !self.cancelled
+    }
+
     pub fn report_progress(&mut self, done: usize, count: usize) -> bool {
         let Some(progress) = self.progress else { return true };
         if count > 0 {

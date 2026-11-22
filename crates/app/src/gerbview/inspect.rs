@@ -55,6 +55,7 @@ pub(super) fn scale(units: Units) -> (f64, &'static str) {
     match units {
         Units::Mm => (GERB_IU_PER_MM, "mm"),
         Units::Mil => (GERB_IU_PER_MILS, "mil"),
+        Units::Inch => (GERB_IU_PER_MILS * 1000.0, "in"),
     }
 }
 

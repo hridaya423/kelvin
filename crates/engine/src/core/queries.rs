@@ -481,6 +481,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
     super::pcb_select_unconnected::SELECT_UNCONNECTED,
+    super::pcb_migrate_3d::MIGRATE_3D_MODELS_MISSING,
     super::pcb_select_unconnected::GRAB_UNCONNECTED,
     super::pcb_unroute::UNROUTE_SEGMENT_REMAINDER,
     super::pcb_net_inspector::NET_INSPECTOR,
@@ -506,7 +507,6 @@ pub static QUERIES: &[QueryDef] = &[
     super::design_block::LIST,
     super::design_block::INFO,
     super::design_block::LAYOUT,
-    super::pcb_migrate_3d::MIGRATE_3D_MODELS,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

@@ -13,6 +13,7 @@ mod footprint_checker;
 mod footprint_properties;
 mod get_footprint;
 mod generators;
+mod grid_origin;
 pub mod group_properties;
 mod import_graphics;
 mod import_netlist;
@@ -58,6 +59,7 @@ pub use import_netlist::IMPORT_NETLIST;
 pub use move_exact::MOVE_EXACT;
 pub use position_relative::POSITION_RELATIVE;
 pub use outset::OUTSET;
+pub use grid_origin::GRID_ORIGIN;
 pub use pad_properties::{BOARD_PAD_PROPERTIES, FOOTPRINT_PAD_PROPERTIES};
 pub use push_pad::PUSH_PAD;
 pub use reannotate::REANNOTATE;
@@ -79,6 +81,7 @@ pub use zone_properties::{CONVERT_TO_COPPER_ZONE, CONVERT_TO_NON_COPPER_ZONE, CO
 pub use zone_properties::properties_of;
 
 pub static DIALOGS: &[&Dialog] = &[
+    &GRID_ORIGIN,
     &MIGRATE_3D_MODELS,
     &TRACK_VIA_PROPERTIES,
     &MOVE_EXACT,

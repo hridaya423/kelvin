@@ -1,108 +1,206 @@
-// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_migrate_3d_models.cpp (collectMissingModels, rankCandidatesFor, OnReplaceClick) as a query and a command.
+// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_migrate_3d_models.cpp.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashMap};
 
-use serde_json::{Value as Json, json};
+use serde_json::{json, Value};
 
 use crate::kiid::Kiid;
-use crate::pcb::model3d::migrate::{build_catalog, missing_models, rank_candidates};
 use crate::pcb::model3d::resolver::FilenameResolver;
+use crate::pcb::model3d::substitution::{full_name, is_wrl_extension, normalize_stem, parent_dir_name, step_files};
 use crate::project::env_vars::Environment;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::{DocId, Design, Item};
 use super::pcb_item::BoardItem;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
-pub(super) const MIGRATE_3D_MODELS: QueryDef = QueryDef {
+const MAX_CANDIDATES: usize = 15;
+
+const DIRECTORIES: ArgDef = ArgDef::new(
+    "directories",
+    ArgKind::Texts,
+    "Directories to search for STEP models besides the search paths of the 3D model resolver, the 3dshapes folder of the project and the extra directories of the settings.",
+);
+
+const CHOICES: ArgDef = ArgDef::new(
+    "choices",
+    ArgKind::Json,
+    "An object from the name of a missing VRML model to the file that replaces it; an empty text keeps the reference. A name without an entry takes the best candidate.",
+);
+
+pub(super) const MIGRATE_3D_MODELS: CommandDef = CommandDef {
     name: "board.migrate_3d_models",
-    title: "Missing 3D models",
-    description: "Lists the WRL and WRZ 3D model references of the footprints that no search path resolves, each once and sorted \
-                  by name, and for each the STEP, STP, STPZ and IGES files of the search paths, of the project folder 3dshapes, \
-                  of the extra search folders of the settings and of the folders in search_directories that may replace it: \
-                  at most 15, best first (1000 for the same stem in a folder of the same name, 800 for the same stem, 500 \
-                  minus 10 for each edit of the stem within a quarter of its length).",
-    args: &[ArgDef::new("search_directories", ArgKind::Texts, "Folders to search in addition.")],
-    run: migrate_candidates,
-};
-
-pub(super) const MIGRATE_3D_MODELS_APPLY: CommandDef = CommandDef {
-    name: "board.migrate_3d_models_apply",
     title: "Migrate 3D models",
-    description: "Replaces the 3D model references that a migration chose. replacements is a list of {from, to}, where from is the                   reference of the footprints and to the absolute path of the new model; automatic also replaces each other                   missing reference by its best candidate, as the dialog preselects it (a reference without a candidate stays).                   A new reference is stored in its shortest form with the alias of the search path that holds it. All footprints                   that hold a reference change in one step. The output has the count of the changed references.",
-    args: &[
-        ArgDef::new("replacements", ArgKind::Json, "A list of objects with from and to."),
-        ArgDef::new("automatic", ArgKind::Bool, "Replace every missing reference that has a candidate.").default("false"),
-        ArgDef::new("search_directories", ArgKind::Texts, "Folders to search in addition, for automatic."),
-    ],
+    description: "Replaces the references of the footprints to VRML models that no search path resolves with STEP models, as the Replace button of \
+                  KiCad's Migrate 3D Models dialog does. Each reference takes the file in its entry of choices, or else the best candidate of \
+                  board.migrate_3d_models_missing; the new name is shortened with the variable of the search path that holds the file. The output \
+                  holds the count of references and of names that were replaced.",
+    args: &[CHOICES, DIRECTORIES],
     kicad_actions: &["pcbnew.GlobalEdit.migrate3DModels"],
-    run: migrate_apply,
+    run: migrate_3d_models,
 };
 
-fn resolver_of(engine: &Engine) -> (FilenameResolver, String) {
-    let board_path = engine.design().file(DocId::Board).to_path_buf();
-    let environment = engine.project.as_ref().map_or_else(Environment::from_process, |project| project.environment.clone());
-    let project_path = board_path.parent().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
-    (FilenameResolver::new(environment, board_path.parent()), project_path)
+pub(super) const MIGRATE_3D_MODELS_MISSING: QueryDef = QueryDef {
+    name: "board.migrate_3d_models_missing",
+    title: "Missing VRML models and their STEP candidates",
+    description: "Lists the VRML models of the footprints that no search path resolves, sorted by name, each with up to 15 candidates from \
+                  the STEP, IGES and compressed files under the search paths (a file with the same name and folder first), as KiCad's \
+                  Migrate 3D Models dialog shows them. Each entry holds the name, the candidates (path, display, score) and the chosen path.",
+    args: &[DIRECTORIES],
+    run: missing_models_query,
+};
+
+pub(super) struct Candidate {
+    pub(super) path: String,
+    pub(super) display: String,
+    pub(super) score: i64,
 }
 
-fn migrate_candidates(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
-    let (resolver, project_path) = resolver_of(engine);
-    let missing = missing_models(engine.design().pcb(), &resolver, &project_path);
-    let catalog = if missing.is_empty() { Vec::new() } else { build_catalog(&resolver, &project_path, args.texts("search_directories")) };
-    let rows: Vec<Json> = missing
-        .iter()
-        .map(|filename| {
-            let candidates: Vec<Json> = rank_candidates(&catalog, filename).into_iter().map(|candidate| json!({ "path": candidate.path, "display": candidate.display, "score": candidate.score })).collect();
-            json!({ "filename": filename, "candidates": candidates })
-        })
-        .collect();
-    Ok(json!({ "missing": rows }))
+pub(super) struct Missing {
+    pub(super) name: String,
+    pub(super) candidates: Vec<Candidate>,
 }
 
-fn migrate_apply(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let board_path = commit.design().file(DocId::Board).to_path_buf();
-    let environment = commit.project().map_or_else(Environment::from_process, |project| project.environment.clone());
-    let resolver = FilenameResolver::new(environment, board_path.parent());
-    let project_path = board_path.parent().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut chosen: BTreeMap<String, String> = BTreeMap::new();
-    if args.bool("automatic") {
-        let missing = missing_models(commit.design().pcb(), &resolver, &project_path);
-        let catalog = if missing.is_empty() { Vec::new() } else { build_catalog(&resolver, &project_path, args.texts("search_directories")) };
-        for filename in missing {
-            if let Some(best) = rank_candidates(&catalog, &filename).into_iter().next() {
-                chosen.insert(filename, best.path);
+impl Missing {
+    pub(super) fn chosen(&self) -> Option<&str> {
+        self.candidates.first().filter(|candidate| !candidate.path.is_empty()).map(|candidate| candidate.path.as_str())
+    }
+}
+
+fn levenshtein(a: &[char], b: &[char]) -> usize {
+    if a.is_empty() || b.is_empty() {
+        return a.len().max(b.len());
+    }
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    let mut current = vec![0; b.len() + 1];
+    for i in 1..=a.len() {
+        current[0] = i;
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            current[j] = (current[j - 1] + 1).min(previous[j] + 1).min(previous[j - 1] + cost);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[b.len()]
+}
+
+struct CatalogEntry {
+    path: String,
+    stem: String,
+    parent: String,
+}
+
+fn rank_candidates(catalog: &[CatalogEntry], wrl_file_name: &str) -> Vec<Candidate> {
+    let wrl_stem = normalize_stem(full_name(wrl_file_name));
+    let wrl_chars: Vec<char> = wrl_stem.chars().collect();
+    let wrl_parent = parent_dir_name(wrl_file_name);
+    let mut ranked = Vec::new();
+    for entry in catalog {
+        let score = if entry.stem == wrl_stem {
+            if !wrl_parent.is_empty() && entry.parent.eq_ignore_ascii_case(wrl_parent) { 1000 } else { 800 }
+        } else {
+            let distance = levenshtein(&entry.stem.chars().collect::<Vec<_>>(), &wrl_chars);
+            let allowed = 2.max(wrl_chars.len() / 4);
+            if distance <= allowed { 500 - distance as i64 * 10 } else { 0 }
+        };
+        if score > 0 {
+            ranked.push(Candidate { path: entry.path.clone(), display: format!("{}   \u{2014}   {}", full_name(&entry.path), entry.parent), score });
+        }
+    }
+    ranked.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.display.to_lowercase().cmp(&b.display.to_lowercase())));
+    ranked.truncate(MAX_CANDIDATES);
+    ranked.push(Candidate { path: String::new(), display: "(keep existing reference)".to_string(), score: 0 });
+    ranked
+}
+
+fn resolver_of(design: &Design, project: Option<&crate::project::Project>) -> FilenameResolver {
+    let environment = project.map_or_else(Environment::from_process, |project| project.environment.clone());
+    FilenameResolver::new(environment, design.file(DocId::Board).parent())
+}
+
+pub(super) fn missing_models(design: &Design, resolver: &FilenameResolver, directories: &[String]) -> Vec<Missing> {
+    let project_path = resolver.project_path().to_string();
+    let mut names = BTreeSet::new();
+    for footprint in &design.pcb().footprints {
+        for model in &footprint.models {
+            if model.filename.is_empty() || !is_wrl_extension(&model.filename) || names.contains(&model.filename) {
+                continue;
+            }
+            if resolver.resolve_path(&model.filename, &project_path).is_none() {
+                names.insert(model.filename.clone());
             }
         }
     }
-    if let Some(rows) = args.opt_json("replacements").filter(|value| !value.is_null()) {
-        for row in rows.as_array().ok_or_else(|| CommandError::argument("replacements", "expected a list".to_string()))? {
-            let (Some(from), Some(to)) = (row["from"].as_str(), row["to"].as_str()) else {
-                return Err(CommandError::argument("replacements", "each replacement needs from and to".to_string()));
-            };
-            chosen.insert(from.to_owned(), to.to_owned());
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let mut search: Vec<String> = resolver.search_directories();
+    search.extend(directories.iter().cloned());
+    let catalog: Vec<CatalogEntry> = step_files(&project_path, &search)
+        .into_iter()
+        .map(|file| {
+            let path = file.to_string_lossy().into_owned();
+            CatalogEntry { stem: normalize_stem(full_name(&path)), parent: parent_dir_name(&path).to_string(), path }
+        })
+        .collect();
+    names.into_iter().map(|name| Missing { candidates: rank_candidates(&catalog, &name), name }).collect()
+}
+
+fn missing_models_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let resolver = resolver_of(engine.design(), engine.project.as_ref());
+    let missing = missing_models(engine.design(), &resolver, args.texts("directories"));
+    Ok(json!(missing
+        .iter()
+        .map(|entry| json!({
+            "name": entry.name,
+            "chosen": entry.chosen(),
+            "candidates": entry.candidates.iter().map(|candidate| json!({ "path": candidate.path, "display": candidate.display, "score": candidate.score })).collect::<Vec<_>>(),
+        }))
+        .collect::<Vec<_>>()))
+}
+
+fn migrate_3d_models(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let resolver = resolver_of(commit.design(), commit.project());
+    let missing = missing_models(commit.design(), &resolver, args.texts("directories"));
+    let choices = args.opt_json("choices");
+    let mut replacements: HashMap<String, String> = HashMap::new();
+    for entry in &missing {
+        let path = match choices.and_then(|choices| choices.get(&entry.name)) {
+            Some(Value::String(path)) => (!path.is_empty()).then_some(path.as_str()),
+            Some(_) => return Err(CommandError::argument("choices", format!("the choice for {} is a file name", entry.name))),
+            None => entry.chosen(),
+        };
+        if let Some(path) = path {
+            let shortened = resolver.shorten_path(path);
+            replacements.insert(entry.name.clone(), shortened);
         }
     }
-    let replacements: BTreeMap<String, String> = chosen.into_iter().map(|(from, to)| (from, resolver.shorten_path(&to))).collect();
-    let mut changes: Vec<(Kiid, Vec<(usize, String)>)> = Vec::new();
+    if replacements.is_empty() {
+        commit.output(json!({ "replaced": 0, "names": 0 }));
+        return Ok(());
+    }
+    let mut changes: Vec<Kiid> = Vec::new();
+    let mut references = 0;
     for footprint in &commit.design().pcb().footprints {
-        let renamed: Vec<(usize, String)> = footprint.models.iter().enumerate().filter_map(|(index, model)| replacements.get(&model.filename).map(|to| (index, to.clone()))).collect();
-        if !renamed.is_empty() {
-            changes.push((footprint.uuid, renamed));
+        let hits = footprint.models.iter().filter(|model| replacements.contains_key(&model.filename)).count();
+        if hits > 0 {
+            references += hits;
+            changes.push(footprint.uuid);
         }
     }
-    let count: usize = changes.iter().map(|(_, renamed)| renamed.len()).sum();
-    for (id, renamed) in changes {
+    for id in changes {
         commit.modify(DocId::Board, id, |slot| {
             let Item::Board(BoardItem::Footprint(footprint)) = slot else { return };
-            for (index, link) in renamed {
-                footprint.models[index].filename = link;
+            for model in &mut footprint.models {
+                if let Some(new_name) = replacements.get(&model.filename) {
+                    model.filename = new_name.clone();
+                }
             }
         })?;
     }
-    commit.output(json!({ "replaced": count }));
+    commit.output(json!({ "replaced": references, "names": replacements.len() }));
     Ok(())
 }

@@ -152,6 +152,7 @@ pub struct Draw {
     posture: bool,
     pins: Vec<(V2, bool)>,
     grid: i32,
+    staged: Option<Call>,
 }
 
 const LINE_MODE_FREE: i32 = 0;
@@ -159,11 +160,11 @@ const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false, pins: Vec::new(), grid: 0 }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode, posture: false, pins: Vec::new(), grid: 0 };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -182,7 +183,7 @@ impl Draw {
     }
 
     pub fn drawing(&self) -> bool {
-        !self.segments.is_empty() || !self.corners.is_empty()
+        !self.segments.is_empty() || !self.corners.is_empty() || self.staged.is_some()
     }
 
     pub fn hint(&self) -> String {
@@ -194,6 +195,9 @@ impl Draw {
                 return format!("click to place the design block {}", placing.lib_id);
             }
             return format!("click to place {}; R turns it, X and Y mirror it", placing.lib_id);
+        }
+        if self.staged.is_some() {
+            return "click where it goes; Esc drops it".to_owned();
         }
         if self.unfold.is_some() {
             return "click where the label goes; more clicks bend the wire; a pin, double-click or Enter ends it".to_owned();
@@ -507,8 +511,31 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     d.follow(at);
 }
 
+impl Draw {
+    pub fn stages(&self) -> bool {
+        matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel)
+    }
+}
+
+pub fn stage(s: &mut State, call: Call) {
+    if let Some(d) = draw(s) {
+        d.staged = Some(call);
+    }
+    ghost(s);
+}
+
+fn staged_at(call: &Call, at: V2) -> Call {
+    let mut call = call.clone();
+    call.args["at"] = json!(nm(at));
+    call
+}
+
 fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let Some(document) = sheet_of(s).0 else { return };
+    if let Some(call) = draw(s).and_then(|d| d.staged.take()) {
+        s.engine_call(staged_at(&call, at));
+        return;
+    }
     if let Some(call) = place_call(s, at) {
         let once = draw(s).and_then(|d| d.placing.as_ref()).is_some_and(|p| p.unit_of.is_some() || p.block);
         s.engine_call(call);
@@ -847,6 +874,17 @@ pub fn scene_drag(s: &mut State) {
     super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
 }
 
+pub fn scene_label_staged(s: &mut State) {
+    s.set_view(View::Schematic);
+    start(s, Kind::Label);
+    place(s, Kind::Label, V2::new(1_016_000, 1_016_000), &mut Tx::default());
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("text", "VREF");
+    }
+    crate::shell::palette::form::apply(s);
+    put_cursor(s, V2::new(1_270_000, 1_143_000));
+}
+
 pub fn scene_sheet_form(s: &mut State, browse: bool) {
     s.set_view(View::Schematic);
     start(s, Kind::Sheet);
@@ -906,6 +944,10 @@ pub fn put_cursor(s: &mut State, at: V2) {
 
 fn ghost(s: &mut State) {
     let Some(cursor) = draw(s).and_then(|d| d.cursor).map(|(at, _)| at) else { return };
+    if let Some(call) = draw(s).and_then(|d| d.staged.as_ref()).map(|call| staged_at(call, cursor)) {
+        show_preview(s, call);
+        return;
+    }
     let Some(call) = place_call(s, cursor) else { return };
     show_preview(s, call);
 }
@@ -976,8 +1018,12 @@ pub fn on_key(s: &mut State, key: &Key) -> bool {
 pub fn cancel(s: &mut State) {
     match draw(s) {
         Some(d) if d.drawing() => {
+            let staged = d.staged.take().is_some();
             d.segments.clear();
             d.corners.clear();
+            if staged {
+                s.rebuild_sheet();
+            }
         }
         _ => {
             let placing = draw(s).is_some_and(|d| d.placing.is_some());
@@ -1675,5 +1721,31 @@ mod tests {
         assert!(d.undo_last_segment());
         assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)]);
         assert!(!d.undo_last_segment());
+    }
+
+    #[test]
+    fn a_label_follows_the_cursor_after_its_form_and_the_second_click_places_it() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let labels = |s: &State| items(s).iter().filter_map(|item| if let SchItem::Label(label) = item { Some((label.text.text.clone(), label.text.pos)) } else { None }).collect::<Vec<_>>();
+        let before = labels(&s).len();
+        s.run(Kind::Label.action());
+        place(&mut s, Kind::Label, v(300_000, 300_000), &mut rune::Tx::default());
+        s.palette.form.as_mut().expect("the first click opens the form").fill("text", "STAGED");
+        crate::shell::palette::form::apply(&mut s);
+        assert!(s.palette.form.is_none());
+        assert_eq!(labels(&s).len(), before, "the label is not in the schematic yet");
+        assert!(draw(&mut s).is_some_and(|d| d.drawing() && d.hint().contains("Esc")), "the label waits for the second click");
+        place(&mut s, Kind::Label, v(500_000, 400_000), &mut rune::Tx::default());
+        let after = labels(&s);
+        assert_eq!(after.len(), before + 1);
+        assert_eq!(after.last().map(|(text, at)| (text.as_str(), *at)), Some(("STAGED", v(500_000, 400_000))), "the second click sets the place");
+        assert!(draw(&mut s).is_some_and(|d| !d.drawing()), "the tool is ready for the next label");
+        place(&mut s, Kind::Label, v(300_000, 300_000), &mut rune::Tx::default());
+        s.palette.form.as_mut().unwrap().fill("text", "DROPPED");
+        crate::shell::palette::form::apply(&mut s);
+        cancel(&mut s);
+        assert_eq!(labels(&s).len(), before + 1, "Esc drops the staged label");
+        assert!(draw(&mut s).is_some(), "the tool stays");
     }
 }

@@ -8,11 +8,10 @@ use crate::shell::State;
 use crate::shell::palette::form::{Form, Pick};
 use crate::shell::palette::form_report::Details;
 
-static CONTROLS: [Control; 3] = [
+static CONTROLS: [Control; 2] = [
     Control::new(ArgDef::new("search_directory", ArgKind::Text, "A folder to search for STEP files in addition to the search paths."), "Search folder", "Search"),
     Control::new(ArgDef::new("choice", ArgKind::Text, ""), "Replacement of one model", "Potential replacements")
-        .help("Empty: the first candidate of the model. Choose a candidate to use it for its model instead."),
-    Control::new(ArgDef::new("automatic", ArgKind::Bool, "").default("true"), "Replace every missing model that has a candidate by its first candidate", "Potential replacements"),
+        .help("Empty: the first candidate of each model. Choose a candidate, or the existing reference, to use it for its model instead."),
 ];
 
 static BUTTONS: [Button; 1] = [Button { label: "Add Search Folder", press: add_search_folder }];
@@ -21,7 +20,7 @@ pub static MIGRATE_3D_MODELS: Dialog = Dialog {
     report: "",
     idle: "",
     title: "Migrate 3D Models",
-    command: "board.migrate_3d_models_apply",
+    command: "board.migrate_3d_models",
     controls: &CONTROLS,
     args,
     renamed: &[],
@@ -46,13 +45,13 @@ struct Plan {
 
 fn plan(engine: Option<&Engine>, directory: &str) -> Plan {
     let directories: Vec<&str> = Some(directory).filter(|directory| !directory.is_empty()).into_iter().collect();
-    let listed = engine.and_then(|engine| engine.query("board.migrate_3d_models", &json!({ "search_directories": directories })).ok()).unwrap_or(Value::Null);
-    let missing = listed["missing"].as_array().cloned().unwrap_or_default();
+    let listed = engine.and_then(|engine| engine.query("board.migrate_3d_models_missing", &json!({ "directories": directories })).ok()).unwrap_or(Value::Null);
+    let missing = listed.as_array().cloned().unwrap_or_default();
     let (mut lines, mut picks) = (Vec::new(), Vec::new());
     for row in &missing {
-        let filename = row["filename"].as_str().unwrap_or_default();
+        let filename = row["name"].as_str().unwrap_or_default();
         let candidates = row["candidates"].as_array().cloned().unwrap_or_default();
-        match candidates.first() {
+        match candidates.first().filter(|best| best["path"].as_str().is_some_and(|path| !path.is_empty())) {
             Some(best) => lines.push(format!("{filename}  \u{2192}  {}", best["display"].as_str().unwrap_or_default())),
             None => lines.push(format!("{filename}  \u{2192}  no candidate")),
         }
@@ -89,12 +88,11 @@ fn add_search_folder(s: &mut State) {
 
 fn args(values: &Values, _: &Form) -> Values {
     let mut args = Values::new();
-    args.insert("automatic".into(), json!(values.get("automatic") != Some(&Value::Bool(false))));
     if let Some(directory) = values.get("search_directory").and_then(Value::as_str).filter(|directory| !directory.is_empty()) {
-        args.insert("search_directories".into(), json!([directory]));
+        args.insert("directories".into(), json!([directory]));
     }
-    if let Some((from, to)) = values.get("choice").and_then(Value::as_str).and_then(|choice| choice.split_once('\t')) {
-        args.insert("replacements".into(), json!([{ "from": from, "to": to }]));
+    if let Some((name, path)) = values.get("choice").and_then(Value::as_str).and_then(|choice| choice.split_once('\t')) {
+        args.insert("choices".into(), json!({ name: path }));
     }
     args
 }

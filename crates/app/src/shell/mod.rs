@@ -3466,6 +3466,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.viewer3d.scene_options(|cfg| cfg.render_opengl_aa_mode = 2, false);
         close_up_3d(s);
     }),
+    ("3d-aa-2x", |s| {
+        s.viewer3d.scene_options(|cfg| cfg.render_opengl_aa_mode = 1, false);
+        close_up_3d(s);
+    }),
+    ("3d-aa-8x", |s| {
+        s.viewer3d.scene_options(|cfg| cfg.render_opengl_aa_mode = 3, false);
+        close_up_3d(s);
+    }),
     ("3d-while-moving", |s| {
         s.viewer3d.scene_options(
             |cfg| {

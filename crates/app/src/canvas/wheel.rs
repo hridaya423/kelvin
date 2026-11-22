@@ -13,6 +13,23 @@ const MANUAL_SCALE_FACTOR: f64 = 0.001;
 const ROTATION_PER_POINT: f64 = if cfg!(target_os = "linux") { 1.0 } else { 3.0 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DragAction {
+    Pan,
+    Zoom,
+    Nothing,
+}
+
+impl DragAction {
+    pub fn from_setting(value: i32) -> DragAction {
+        match value {
+            2 => DragAction::Pan,
+            1 => DragAction::Zoom,
+            _ => DragAction::Nothing,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ZoomController {
     Constant(f64),
     Accelerating(f64),
@@ -60,6 +77,8 @@ impl ZoomController {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scroll {
     pub zoom: ZoomController,
+    pub zoom_speed: f64,
+    pub middle_drag: DragAction,
     pub zoom_modifier: i32,
     pub pan_horizontal_modifier: i32,
     pub reverse_zoom: bool,
@@ -73,8 +92,17 @@ pub enum Gesture {
     Pan(f64, f64),
 }
 
+pub fn modifier_held(modifier: i32, mods: &rune::Mods) -> bool {
+    match modifier {
+        SHIFT => mods.shift,
+        ALT => mods.alt,
+        CONTROL => mods.ctrl || mods.cmd,
+        _ => false,
+    }
+}
+
 impl Scroll {
-    pub const MOUSE: Scroll = Scroll { zoom: ZoomController::Constant(0.005), zoom_modifier: 0, pan_horizontal_modifier: CONTROL, reverse_zoom: false, reverse_pan_horizontal: false, horizontal_pan: false };
+    pub const MOUSE: Scroll = Scroll { zoom: ZoomController::Constant(0.005), zoom_speed: 1.0, middle_drag: DragAction::Pan, zoom_modifier: 0, pan_horizontal_modifier: CONTROL, reverse_zoom: false, reverse_pan_horizontal: false, horizontal_pan: false };
 
     pub fn gestures(&self, e: &WheelEvent) -> Vec<Gesture> {
         let mut gestures = Vec::new();
@@ -120,12 +148,28 @@ mod tests {
         assert_eq!(mouse.gestures(&wheel(10.0, Mods { ctrl: true, ..Mods::default() })), [Gesture::Pan(10.0, 0.0)]);
         assert_eq!(mouse.gestures(&wheel(10.0, Mods { shift: true, ..Mods::default() })), [Gesture::Pan(0.0, 10.0)]);
         assert!(mouse.gestures(&wheel(10.0, Mods { shift: true, ctrl: true, ..Mods::default() })).is_empty(), "two modifiers belong to the tools");
-        let trackpad = Scroll { zoom: ZoomController::Constant(0.005), zoom_modifier: CONTROL, pan_horizontal_modifier: SHIFT, reverse_zoom: true, reverse_pan_horizontal: true, horizontal_pan: true };
+        let trackpad = Scroll { zoom: ZoomController::Constant(0.005), zoom_speed: 1.0, middle_drag: DragAction::Pan, zoom_modifier: CONTROL, pan_horizontal_modifier: SHIFT, reverse_zoom: true, reverse_pan_horizontal: true, horizontal_pan: true };
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods::default())), [Gesture::Pan(0.0, 10.0)]);
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods { ctrl: true, ..Mods::default() })), [Gesture::Zoom(-30)]);
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods { shift: true, ..Mods::default() })), [Gesture::Pan(-10.0, 0.0)]);
         assert_eq!(trackpad.gestures(&WheelEvent::new(7.0, 0.0)), [Gesture::Pan(7.0, 0.0)]);
         assert!(Scroll::MOUSE.gestures(&WheelEvent::new(7.0, 0.0)).is_empty(), "horizontal movement is ignored unless the setting is on");
+    }
+
+    #[test]
+    fn the_motion_pan_modifier_is_held_when_its_key_is_down_and_none_is_never_held() {
+        let ctrl = Mods { ctrl: true, ..Mods::default() };
+        assert!(modifier_held(CONTROL, &ctrl));
+        assert!(!modifier_held(SHIFT, &ctrl));
+        assert!(!modifier_held(0, &ctrl), "WXK_NONE pans nothing");
+    }
+
+    #[test]
+    fn the_drag_settings_of_the_mouse_buttons_are_pan_zoom_or_nothing() {
+        assert_eq!(DragAction::from_setting(2), DragAction::Pan);
+        assert_eq!(DragAction::from_setting(1), DragAction::Zoom);
+        assert_eq!(DragAction::from_setting(3), DragAction::Nothing);
+        assert_eq!(DragAction::from_setting(0), DragAction::Nothing);
     }
 
     #[test]

@@ -426,6 +426,36 @@ class PCB_GROUP(BOARD_ITEM):
                 found.extend(item for item in pool if item.m_Uuid.AsString() in wanted)
         return ItemList(found)
 
+    GetItemsDeque = GetItems
+    GetBoardItems = GetItems
+
+    def IsOnLayer(self, layer):
+        return any(member.IsOnLayer(layer) for member in self.GetItems())
+
+    def ContainsItem(self, item):
+        return any(member.value == item.m_Uuid.AsString() for member in self._proto.items)
+
+    def AddItem(self, item):
+        if not self.ContainsItem(item):
+            self._proto.items.add().value = item.m_Uuid.AsString()
+            self._touch()
+
+    def RemoveItem(self, item):
+        kept = [member.value for member in self._proto.items if member.value != item.m_Uuid.AsString()]
+        if len(kept) != len(self._proto.items):
+            del self._proto.items[:]
+            for identity in kept:
+                self._proto.items.add().value = identity
+            self._touch()
+
+    def RemoveAll(self):
+        if self._proto.items:
+            del self._proto.items[:]
+            self._touch()
+
+    def HasDesignBlockLink(self):
+        return False
+
 
 class PCB_DIMENSION_BASE(BOARD_ITEM):
     _class_name = "PCB_DIMENSION_BASE"

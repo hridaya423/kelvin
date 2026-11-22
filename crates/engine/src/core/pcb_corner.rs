@@ -1,4 +1,5 @@
-// Port of KiCad 10.0.8 pcbnew/tools/pcb_point_editor.cpp (addCorner, removeCorner, chamferCorner, movePoint,
+// Port of KiCad 10.0.8 pcbnew/widgets/vertex_editor_pane.cpp (refreshGrid, OnGridCellChange) and pcbnew/tools/pcb_point_editor.cpp
+// (addCorner, removeCorner, chamferCorner, movePoint,
 // updateItem, makePoints, CanAddCorner, CanRemoveCorner, CanChamferCorner, findVertex) with the SHAPE_POLY_SET index
 // walk of libs/kimath/src/geometry/shape_poly_set.cpp (InsertVertex, RemoveVertex, RemoveContour,
 // GetNeighbourIndexes).
@@ -99,6 +100,26 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
     run: move_point,
 };
 
+pub(super) const SET_VERTICES: CommandDef = CommandDef {
+    name: "board_item.set_vertices",
+    title: "Edit the vertices",
+    description: "KiCad's Edit Vertices pane on a zone or a graphic polygon: every corner of the outlines and their                   holes, in the order of the pane's table (each outline, then its holes), goes to the coordinates                   given, and a zone loses its fill. The list holds one point for each corner that the item has. A                   locked item, an item of a footprint and an outline that holds arcs are not edited.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The zone or polygon of the board.").required(),
+        ArgDef::new("vertices", ArgKind::Points, "One point [x, y] in nanometres for each corner, in the order of board_item.vertices.").required(),
+    ],
+    kicad_actions: &["pcbnew.InteractiveEdit.editVertices"],
+    run: set_vertices,
+};
+
+pub(super) const VERTICES: QueryDef = QueryDef {
+    name: "board_item.vertices",
+    title: "Vertices",
+    description: "The rows of KiCad's Edit Vertices pane on a zone or a graphic polygon of the board: the corners of                   each outline and then of its holes, as [x, y] in nanometres.",
+    args: &[ArgDef::new("id", ArgKind::Id, "The zone or polygon of the board.").required()],
+    run: vertices,
+};
+
 pub(super) const EDIT_POINTS: QueryDef = QueryDef {
     name: "board_item.edit_points",
     title: "Edit points",
@@ -112,7 +133,10 @@ pub(super) const EDIT_POINTS: QueryDef = QueryDef {
 };
 
 fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
-    let [x, y] = args.point(name);
+    point_of(name, args.point(name))
+}
+
+fn point_of(name: &str, [x, y]: [i64; 2]) -> Result<V2, CommandError> {
     let coordinate = |value: i64| i32::try_from(value).map_err(|_| CommandError::argument(name, format!("{value} is outside the board's coordinate range")));
     Ok(V2::new(coordinate(x)?, coordinate(y)?))
 }
@@ -353,6 +377,47 @@ fn chamfer_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     outline.insert_vertex(nearest, updated_b.b);
     outline.insert_vertex(nearest, updated_a.b);
     store(commit, id, item)
+}
+
+fn set_vertices(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let mut item = edited_item(commit, id)?;
+    let Some(mut outline) = outline_mut(&mut item) else {
+        return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
+    };
+    outline.refuse_arcs()?;
+    let given = args.points("vertices");
+    let count = outline.vertices().len();
+    if given.len() != count {
+        return Err(CommandError::argument("vertices", format!("{id} has {count} corners, not {}", given.len())));
+    }
+    let moved = given.iter().map(|&[x, y]| point_of("vertices", [x, y])).collect::<Result<Vec<V2>, _>>()?;
+    let mut next = moved.into_iter();
+    for (_, _, chain) in outline.contours() {
+        for corner in &mut chain.points {
+            *corner = next.next().expect("one point for each corner");
+        }
+    }
+    if let BoardItem::Zone(zone) = &mut item {
+        zone.un_fill();
+    }
+    store(commit, id, item)
+}
+
+fn vertices(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let id = args.id("id");
+    let design = engine.design();
+    let (doc, slot) = design.find_one(id)?;
+    let Item::Board(mut item) = design.get(doc, slot) else {
+        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    };
+    if doc != DocId::Board {
+        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    }
+    let Some(mut outline) = outline_mut(&mut item) else {
+        return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
+    };
+    Ok(json!({ "vertices": outline.vertices().iter().map(|vertex| [vertex.x, vertex.y]).collect::<Vec<_>>() }))
 }
 
 fn make_points(item: &BoardItem, max_error: i32) -> Option<EditPoints> {

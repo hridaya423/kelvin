@@ -16,6 +16,20 @@ pub enum Document {
     File(PathBuf),
 }
 
+#[derive(Debug, PartialEq)]
+pub enum Launch {
+    System(std::ffi::OsString),
+    PdfViewer { program: String, file: PathBuf },
+}
+
+fn launch_of(found: Document, use_system_pdf_viewer: bool, viewer: &str) -> Launch {
+    match found {
+        Document::Url(url) => Launch::System(url.into()),
+        Document::File(file) if !use_system_pdf_viewer && file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("pdf")) => Launch::PdfViewer { program: viewer.to_owned(), file },
+        Document::File(file) => Launch::System(file.into_os_string()),
+    }
+}
+
 fn is_url(text: &str) -> bool {
     text.split_once("://").is_some_and(|(scheme, _)| !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphabetic()))
 }
@@ -94,10 +108,17 @@ impl State {
             None => {}
             Some(Err(reason)) => self.toast("Show Datasheet", reason, false),
             Some(Ok(found)) if !rune::is_headless() && !cfg!(test) => {
-                match found {
-                    Document::Url(url) => crate::project_manager::files::open_in_system(url.as_ref()),
-                    Document::File(file) => crate::project_manager::files::open_in_system(file.as_os_str()),
-                };
+                let common = &self.ui.common;
+                match launch_of(found, common.system_use_system_pdf_viewer, &common.system_pdf_viewer_name) {
+                    Launch::System(target) => {
+                        crate::project_manager::files::open_in_system(&target);
+                    }
+                    Launch::PdfViewer { program, file } => {
+                        if std::process::Command::new(&program).arg(&file).spawn().is_err() {
+                            self.toast("Show Datasheet", format!("Problem while running the PDF viewer '{program}'."), false);
+                        }
+                    }
+                }
             }
             Some(Ok(_)) => {}
         }
@@ -115,6 +136,15 @@ mod tests {
         assert_eq!(description_url("see http://a.b/c_(d)e and more").as_deref(), Some("http://a.b/c_(d)e"));
         assert_eq!(description_url("link \"https://a.b/c\"").as_deref(), Some("https://a.b/c"));
         assert_eq!(description_url("no link here"), None);
+    }
+
+    #[test]
+    fn a_pdf_opens_in_the_viewer_of_the_common_settings_unless_the_system_viewer_is_chosen() {
+        let pdf = || Document::File(PathBuf::from("C:/docs/part.PDF"));
+        assert_eq!(launch_of(pdf(), false, "sumatra"), Launch::PdfViewer { program: "sumatra".into(), file: PathBuf::from("C:/docs/part.PDF") });
+        assert_eq!(launch_of(pdf(), true, "sumatra"), Launch::System("C:/docs/part.PDF".into()));
+        assert_eq!(launch_of(Document::File(PathBuf::from("C:/docs/part.html")), false, "sumatra"), Launch::System("C:/docs/part.html".into()));
+        assert_eq!(launch_of(Document::Url("https://a.b/c.pdf".into()), false, "sumatra"), Launch::System("https://a.b/c.pdf".into()), "a link goes to the browser");
     }
 
     #[test]

@@ -142,7 +142,13 @@ class Session:
         for name in net_names:
             command.net.add().name = name
         response = self.client.send(command, board_commands.NetClassForNetsResponse)
-        return {name: net_class.name for name, net_class in response.classes.items()}
+        return dict(response.classes.items())
+
+    def all_net_classes(self):
+        from kipy.proto.common.commands import project_commands_pb2
+
+        response = self.client.send(project_commands_pb2.GetNetClasses(), project_commands_pb2.NetClassesResponse)
+        return list(response.net_classes)
 
     def move_items(self, ids, dx, dy):
         from ._kelvin import KelvinMoveItems, KelvinMoveItemsResponse

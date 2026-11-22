@@ -79,9 +79,10 @@ fn style_token(style: LineStyle) -> &'static str {
 
 fn load(s: &State, form: &mut Form) {
     let Some(engine) = s.engine.as_ref() else { return };
-    let board = engine.design().pcb();
+    let board = if s.ui.view == crate::shell::View::Footprint { s.footprint_editor.board.as_ref() } else { engine.design().board.as_ref().map(|(_, board)| board) };
+    let Some(board) = board else { return };
     let id = form.ids.first().and_then(|id| Kiid::parse(id));
-    let Some(table) = board.drawings.iter().find_map(|drawing| match drawing {
+    let Some(table) = board.drawings.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.drawings.iter())).find_map(|drawing| match drawing {
         Drawing::Table(table) if Some(table.uuid) == id => Some(table),
         _ => None,
     }) else {

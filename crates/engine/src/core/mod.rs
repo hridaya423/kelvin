@@ -115,6 +115,7 @@ mod pcb_cleanup_graphics;
 mod pcb_multichannel;
 mod pcb_multichannel_areas;
 mod pcb_multichannel_copy;
+mod pcb_multichannel_generate;
 mod pcb_cleanup_tracks;
 mod pcb_associations;
 mod pcb_reannotate;

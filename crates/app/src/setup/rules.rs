@@ -66,9 +66,18 @@ impl Draft {
         col()
             .gap(12.0)
             .child(editor)
-            .child(row().child(Button::new("Check rule syntax").variant(ButtonVariant::Ghost).on_press(check).build(k)))
+            .child(
+                row()
+                    .gap(8.0)
+                    .child(Button::new("Check rule syntax").variant(ButtonVariant::Ghost).on_press(check).build(k))
+                    .child(Button::new("Syntax help").variant(ButtonVariant::Ghost).on_press(syntax_help).build(k).key("rules-syntax-help")),
+            )
             .children(messages)
     }
+}
+
+pub(super) fn syntax_help(s: &mut State) {
+    s.open_syntax_help(crate::syntax_help::Document::DrcRules);
 }
 
 fn check(s: &mut State) {

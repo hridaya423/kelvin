@@ -242,6 +242,7 @@ fn an_operating_point_run_puts_the_values_on_the_schematic_until_the_simulator_c
     s.simulator_run();
     let sheets = s.sheets.as_ref().unwrap();
     assert!(sheets.op_values.keys().any(|key| key == "/lowpass"), "{:?}", sheets.op_values.keys().collect::<Vec<_>>());
+    assert_eq!(sheets.operating_currents(), vec![12], "seven two-pin symbols and the five model pins of the op amp");
     s.close_simulator();
     assert!(s.sheets.as_ref().unwrap().op_values.is_empty());
     let _ = std::fs::remove_dir_all(&directory);
@@ -521,17 +522,17 @@ fn the_wheel_zooms_and_pans_the_plot_as_the_preferences_say_and_fit_resets_the_v
     wheel(&mut s, 1.0, true);
     assert_eq!(span(&mut s), Some(panned), "the action None leaves the view");
     s.simulator_plot_fit();
-    assert_eq!((span(&mut s), sim(&mut s).look.view_y), (None, [None, None]));
+    assert_eq!((span(&mut s), sim(&mut s).look.view_y), (None, [None; 3]));
     s.ui.eeschema.simulator_mouse_wheel_actions_vertical_unmodified = 6;
     wheel(&mut s, 1.0, false);
     assert!(span(&mut s).is_none() && sim(&mut s).look.view_y[0].is_some(), "the action Zoom vertically zooms y only");
     s.simulator_plot_fit();
     sim(&mut s).look.fixed[0] = Some((-1.0, 1.0));
     wheel(&mut s, 1.0, false);
-    assert_eq!(sim(&mut s).look.view_y, [None, None], "a fixed y scale blocks the vertical zoom");
+    assert_eq!(sim(&mut s).look.view_y, [None; 3], "a fixed y scale blocks the vertical zoom");
     s.ui.eeschema.simulator_mouse_wheel_actions_vertical_unmodified = 4;
     wheel(&mut s, 1.0, false);
-    assert!(span(&mut s).is_some() && sim(&mut s).look.view_y == [None, None], "Zoom is horizontal only when y is fixed");
+    assert!(span(&mut s).is_some() && sim(&mut s).look.view_y == [None; 3], "Zoom is horizontal only when y is fixed");
     s.simulator_run_now();
     assert_eq!(span(&mut s), None, "a new run fits the plot again");
     let _ = std::fs::remove_dir_all(&directory);
@@ -644,7 +645,7 @@ fn the_analysis_form_sets_the_netlist_options_and_the_fixed_scale_of_the_plot() 
     let simulator = sim(&mut s);
     assert_eq!(simulator.options, 2544 & !0x80);
     assert!(simulator.look.hide_grid);
-    assert_eq!(simulator.look.fixed, [Some((-40.0, 10.0)), None]);
+    assert_eq!(simulator.look.fixed, [Some((-40.0, 10.0)), None, None]);
     assert!(!simulator.run.as_ref().unwrap().signals.iter().any(|signal| signal.starts_with("I(")), "the run leaves out the currents");
     s.simulator_analysis_open(false);
     let form = sim(&mut s).analysis.as_ref().unwrap();

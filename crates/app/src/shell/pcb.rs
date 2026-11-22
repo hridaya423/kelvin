@@ -264,6 +264,10 @@ impl Pcb {
         }
     }
 
+    pub fn ratsnest_width(&self) -> i32 {
+        (self.builder.view().display.ratsnest_thickness / self.builder.pixels_per_nm()).round() as i32
+    }
+
     fn draw_ratsnest(&mut self, scene: &mut Scene) {
         for (handle, _) in self.ratsnest_shapes.drain(..) {
             scene.remove(handle);
@@ -277,9 +281,10 @@ impl Pcb {
             &unblocked
         };
         let lines = ratsnest::segments(self.rules, edges, &self.hidden_nets, &self.local, self.visible_copper());
+        let width = self.ratsnest_width();
         for (net, [a, b]) in lines {
             let layer = self.ratsnest_layer(scene, net);
-            let handle = scene.insert(layer, &Shape::Hairline { a: side(a), b: side(b) });
+            let handle = scene.insert(layer, &Shape::Segment { a: side(a), b: side(b), width });
             scene.set_emphasis(handle, Emphasis::Keep);
             self.ratsnest_shapes.push((handle, layer));
         }
@@ -435,6 +440,11 @@ impl Pcb {
     }
 
     #[cfg(test)]
+    pub fn builder_zoom(&self) -> f64 {
+        self.builder.pixels_per_nm()
+    }
+
+    #[cfg(test)]
     pub fn hi_contrast_factor(&self) -> f64 {
         self.builder.settings().hi_contrast_factor
     }
@@ -446,6 +456,7 @@ impl Pcb {
         self.with(scene, |b, _| b.set_zoom(points_per_nm));
         if (points_per_nm / self.marker_zoom).ln().abs() >= MARKER_ZOOM_STEP {
             self.draw_markers(scene);
+            self.draw_ratsnest(scene);
         }
         true
     }

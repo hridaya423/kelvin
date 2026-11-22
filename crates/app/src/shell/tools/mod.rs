@@ -153,7 +153,7 @@ pub struct Tools {
 }
 
 fn canvas(s: &State) -> &Canvas {
-    &s.canvases[editor(s).canvas()]
+    &s.canvases[grid_view::frame(s).0]
 }
 
 pub fn world(s: &State, point: [f32; 2]) -> V2 {
@@ -303,7 +303,8 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Block(_)) => block::moved(s, point, tx.mods()),
         Some(Active::InspectPick(_)) => inspect_pick::moved(s, point),
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
-        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
+        Some(Active::Probe) => probe::moved(s, point),
+        Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed && !cursor_view::visible(s) {
@@ -333,6 +334,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
         Some(Active::InspectPick(_)) => inspect_pick::cancel(s),
         Some(Active::ZoomArea) => zoom_area::cancel(s),
+        Some(Active::Probe) => probe::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
@@ -674,6 +676,10 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
 }
 
+pub fn arrow_key(s: &mut State, dx: i8, dy: i8, fast: bool) {
+    edit::arrow(s, dx, dy, fast);
+}
+
 pub fn start_linked_sheet_block(s: &mut State, group: String) {
     sheet_draw::start_linked_block(s, group);
 }
@@ -873,6 +879,14 @@ pub fn route_corner_mode(s: &State) -> Option<String> {
 
 pub fn via_tool(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Draw(d)) if d.kind() == draw::Kind::Via)
+}
+
+pub fn route_looping(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Route(r)) if r.looping())
+}
+
+pub fn routing_diff_pair(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Route(r)) if r.diff_pair())
 }
 
 pub fn routing_tool(s: &State) -> bool {

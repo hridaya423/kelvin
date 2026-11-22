@@ -879,6 +879,12 @@ pub fn apply(s: &mut State) {
         return;
     }
     let call = form.call();
+    if call.command == "board.import_netlist"
+        && let Some(form) = s.palette.form.as_mut()
+    {
+        form_import::remember_file(form);
+    }
+    let Some(form) = s.palette.form.as_ref() else { return };
     if call.command == "board.filter_selection" {
         crate::dialogs::remember(s);
         s.palette.form = None;

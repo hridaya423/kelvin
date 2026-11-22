@@ -2616,6 +2616,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(s);
         }
     }),
+    ("import-netlist-browse", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::pcb::IMPORT_NETLIST);
+        if let Some(form) = s.palette.form.as_mut() {
+            palette::form_import::show_browse(form);
+        }
+    }),
     ("find-schematic", |s| {
         s.set_view(View::Schematic);
         s.run(Action::Find);

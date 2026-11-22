@@ -254,7 +254,17 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 }
 
 fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
-    if s.agents.pending.is_some() || !editing(s) {
+    if s.agents.pending.is_some() {
+        return;
+    }
+    if s.ui.view == View::Gerber && s.gerbview.measure.is_none() {
+        tx.instant();
+        s.select_gerber_at([e.x, e.y]);
+        let at = e.window();
+        super::palette::menu::open(s, [at.x, at.y]);
+        return;
+    }
+    if !editing(s) {
         return;
     }
     tx.instant();

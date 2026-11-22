@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/tool/conditional_menu.cpp, with the entries of the board and schematic canvas menus
 // from pcbnew/tools/pcb_selection_tool.cpp, pcbnew/tools/edit_tool.cpp, eeschema/tools/sch_selection_tool.cpp,
-// eeschema/tools/sch_edit_tool.cpp, common/tool/grid_menu.cpp and EDA_DRAW_FRAME::AddStandardSubMenus.
+// eeschema/tools/sch_edit_tool.cpp, gerbview/tools/gerbview_selection_tool.cpp, 3d-viewer/3d_viewer/tools/eda_3d_controller.cpp,
+// common/tool/grid_menu.cpp and EDA_DRAW_FRAME::AddStandardSubMenus.
 
 use kelvin_engine::action::find_action;
 use kelvin_engine::core::{COMMANDS, DocId};
@@ -376,7 +377,79 @@ pub(crate) fn context_menu_actions(schematic: bool) -> Vec<&'static str> {
     sets.iter().flatten().filter_map(|entry| if let Kind::Action(name) = entry.kind { Some(name) } else { None }).collect()
 }
 
+enum Node {
+    Item(&'static str),
+    Separator,
+    Submenu(&'static str, &'static [Node]),
+}
+
+const ROTATE_BOARD: &[Node] = &[
+    Node::Item("3DViewer.Control.rotateXclockwise"),
+    Node::Item("3DViewer.Control.rotateXcounterclockwise"),
+    Node::Separator,
+    Node::Item("3DViewer.Control.rotateYclockwise"),
+    Node::Item("3DViewer.Control.rotateYcounterclockwise"),
+    Node::Separator,
+    Node::Item("3DViewer.Control.rotateZclockwise"),
+    Node::Item("3DViewer.Control.rotateZcounterclockwise"),
+];
+
+const MOVE_BOARD: &[Node] = &[
+    Node::Item("3DViewer.Control.moveLeft"),
+    Node::Item("3DViewer.Control.moveRight"),
+    Node::Item("3DViewer.Control.moveUp"),
+    Node::Item("3DViewer.Control.moveDown"),
+];
+
+const VIEWER3D_MENU: &[Node] = &[
+    Node::Item("common.Control.zoomInCenter"),
+    Node::Item("common.Control.zoomOutCenter"),
+    Node::Separator,
+    Node::Item("3DViewer.Control.viewTop"),
+    Node::Item("3DViewer.Control.viewBottom"),
+    Node::Item("3DViewer.Control.viewRight"),
+    Node::Item("3DViewer.Control.viewLeft"),
+    Node::Item("3DViewer.Control.viewFront"),
+    Node::Item("3DViewer.Control.viewBack"),
+    Node::Separator,
+    Node::Submenu("Rotate Board", ROTATE_BOARD),
+    Node::Item("3DViewer.Control.flipView"),
+    Node::Submenu("Move Board", MOVE_BOARD),
+];
+
+fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
+    nodes
+        .iter()
+        .filter_map(|node| match node {
+            Node::Item(name) => action_item(s, name, None),
+            Node::Separator => Some(Row::Separator),
+            Node::Submenu(title, nodes) => Some(Row::Submenu { title: *title, rows: node_rows(s, nodes) }),
+        })
+        .collect()
+}
+
+fn gerber_rows(s: &State) -> Vec<Row> {
+    let entries = s.highlight_menu_entries();
+    let mut sub: Vec<Row> = entries
+        .into_iter()
+        .filter_map(|(action, label)| {
+            let Some(Row::Item { keys, pick, disabled, checked, .. }) = action_item(s, s.keymap.binding(action).id, None) else { return None };
+            Some(Row::Item { label, keys, pick, disabled, checked })
+        })
+        .collect();
+    if !sub.is_empty() {
+        sub.push(Row::Separator);
+    }
+    sub.extend(action_item(s, "gerbview.Control.highlightClear", None));
+    vec![Row::Submenu { title: "Highlight", rows: sub }]
+}
+
 pub fn rows(s: &State) -> Vec<Row> {
+    match s.ui.view {
+        View::Gerber => return gerber_rows(s),
+        View::Board3d => return node_rows(s, VIEWER3D_MENU),
+        _ => {}
+    }
     let entries = match s.ui.view {
         View::Schematic => schematic_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
@@ -557,6 +630,69 @@ mod tests {
         }
         let orders: Vec<i32> = entries.iter().map(|e| e.order).collect();
         assert_eq!(orders, vec![1, 1, 2, 4, 150, 1000]);
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum Shape {
+        Item(String),
+        Separator,
+        Submenu(String, Vec<Shape>),
+    }
+
+    fn kicad_3d_context_menu() -> Vec<Shape> {
+        let source = crate::shell::kicad_source::read("3d-viewer/3d_viewer/tools/eda_3d_controller.cpp");
+        let init = &source[source.find("bool EDA_3D_CONTROLLER::Init()").unwrap()..];
+        let init = &init[..init.find("return true;").unwrap()];
+        let argument = |line: &str| {
+            let open = line.find("( ").unwrap() + 2;
+            let name = line[open..].split([' ', ')']).next().unwrap();
+            crate::shell::kicad_source::action_id(name.trim_end_matches(','))
+        };
+        let (mut rotate, mut moving, mut main): (Vec<Shape>, Vec<Shape>, Vec<Shape>) = (Vec::new(), Vec::new(), Vec::new());
+        for line in init.lines().map(str::trim) {
+            if line.starts_with("rotateSubmenu->Add(") {
+                rotate.push(Shape::Item(argument(line)));
+            } else if line.starts_with("rotateSubmenu->AppendSeparator") {
+                rotate.push(Shape::Separator);
+            } else if line.starts_with("moveSubmenu->Add(") {
+                moving.push(Shape::Item(argument(line)));
+            } else if line.starts_with("ctxMenu.AddItem(") {
+                main.push(Shape::Item(argument(line)));
+            } else if line.starts_with("ctxMenu.AddSeparator") {
+                main.push(Shape::Separator);
+            } else if line.starts_with("ctxMenu.AddMenu( rotateSubmenu") {
+                main.push(Shape::Submenu("Rotate Board".to_owned(), std::mem::take(&mut rotate)));
+            } else if line.starts_with("ctxMenu.AddMenu( moveSubmenu") {
+                main.push(Shape::Submenu("Move Board".to_owned(), std::mem::take(&mut moving)));
+            }
+        }
+        main
+    }
+
+    fn shape_of(s: &State, rows: &[Row]) -> Vec<Shape> {
+        rows.iter()
+            .map(|row| match row {
+                Row::Item { pick: Pick::Run(Target::Command(action)), .. } => Shape::Item(s.keymap.binding(*action).id.to_owned()),
+                Row::Item { label, .. } => panic!("the entry {label} has no command"),
+                Row::Separator => Shape::Separator,
+                Row::Submenu { title, rows } => Shape::Submenu((*title).to_owned(), shape_of(s, rows)),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_context_menu_of_the_3d_viewer_has_the_entries_of_the_kicad_source_in_its_order() {
+        if !crate::shell::kicad_source::has("3d-viewer/3d_viewer/tools/eda_3d_controller.cpp") {
+            return;
+        }
+        let mut s = State::blank();
+        s.set_view(View::Board3d);
+        let kicad = kicad_3d_context_menu();
+        assert_eq!(kicad.iter().filter(|shape| matches!(shape, Shape::Item(_))).count(), 9);
+        assert_eq!(shape_of(&s, &rows(&s)), kicad);
+        s.palette.menu = None;
+        open(&mut s, [300.0, 200.0]);
+        assert!(s.palette.menu.is_some(), "the right button opens the menu");
     }
 
     #[test]

@@ -13,6 +13,7 @@ pub use courtyard::scene as courtyard_scene;
 pub use courtyard::conflicting_pair;
 mod draw;
 mod drill_origin;
+mod zoom_area;
 mod inline_drag;
 mod draw_dimension;
 mod draw_marks;
@@ -34,6 +35,7 @@ mod footprint_place;
 pub mod pad_tool;
 mod pair_fixture;
 mod pick;
+mod reference;
 mod measure;
 mod probe;
 mod route;
@@ -61,7 +63,7 @@ pub use sheet_draw::Kind as SheetDrawKind;
 pub use symbol_draw::Kind as SymbolDrawKind;
 pub use filter::Row;
 pub use grid::Anchor;
-pub use select::{Area, Modifiers, Picked};
+pub use select::{Area, Lasso, Mode, Modifiers, Picked, select_poly};
 pub use sheet::SheetEditor;
 pub use symbol::SymbolEditor;
 
@@ -108,13 +110,15 @@ pub enum Active {
     PlaceFootprint(footprint_place::PlaceFootprint),
     Draw(draw::Draw),
     Pick(Box<pick::Pick>),
+    Reference(reference::Reference),
     Block(block::Block),
     Delete,
     Probe,
     Tune,
     HighlightNets,
     LocalRatsnest,
-    DrillOrigin,
+    Origin(&'static str),
+    ZoomArea,
 }
 
 #[derive(Default)]
@@ -229,11 +233,13 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::PlaceFootprint(_)) => footprint_place::primary(s, d),
         Some(Active::Draw(_)) => draw::primary(s, d, tx),
         Some(Active::Pick(_)) => pick::primary(s, d, tx.mods()),
+        Some(Active::Reference(_)) => reference::primary(s, d, tx.mods()),
         Some(Active::Delete) => delete_tool::primary(s, d),
         Some(Active::Probe) => probe::primary(s, d, false),
         Some(Active::Tune) => probe::primary(s, d, true),
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
-        Some(Active::DrillOrigin) => drill_origin::primary(s, d, tx.mods()),
+        Some(Active::Origin(kind)) => drill_origin::primary(s, d, tx.mods(), kind),
+        Some(Active::ZoomArea) => zoom_area::primary(s, d),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
         None => select::primary(s, d, tx),
     }
@@ -267,7 +273,8 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
         Some(Active::Block(_)) => block::moved(s, point, tx.mods()),
-        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
+        Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
+        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -292,7 +299,9 @@ fn on_cancel(s: &mut State) {
         Some(Active::Pad(_)) => pad_tool::cancel(s),
         Some(Active::Draw(_)) => draw::cancel(s),
         Some(Active::Pick(_)) => pick::cancel(s),
+        Some(Active::Reference(_)) => reference::cancel(s),
         Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
+        Some(Active::ZoomArea) => zoom_area::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
@@ -367,9 +376,25 @@ pub fn pick_click(s: &mut State, at: V2) {
 pub use pick::pointer_snapped;
 
 #[cfg(test)]
+pub fn commit_move(s: &mut State) {
+    edit::commit(s);
+}
+
+#[cfg(test)]
+pub fn reference_click(s: &mut State, at: V2) {
+    let point = screen(s, at);
+    reference::click(s, point, Mods::default());
+}
+
+#[cfg(test)]
+pub fn picking_reference(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::Reference(_)))
+}
+
+#[cfg(test)]
 pub fn drill_origin_click(s: &mut State, at: V2) {
     let point = screen(s, at);
-    drill_origin::click(s, point, Mods::default());
+    drill_origin::click(s, point, Mods::default(), "drill");
 }
 
 pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
@@ -433,11 +458,34 @@ pub fn local_ratsnest_active(s: &State) -> bool {
 }
 
 pub fn start_drill_origin(s: &mut State) {
-    drill_origin::start(s);
+    drill_origin::start(s, "drill");
+}
+
+pub fn start_zoom_area(s: &mut State) {
+    zoom_area::start(s);
+}
+
+#[cfg(test)]
+pub fn finish_zoom_area(s: &mut State, from: [f32; 2], to: [f32; 2]) {
+    zoom_area::finish(s, from, to);
+}
+
+pub fn start_grid_origin(s: &mut State) {
+    drill_origin::start(s, "grid");
+}
+
+#[cfg(test)]
+pub fn grid_origin_click(s: &mut State, at: V2) {
+    let point = screen(s, at);
+    drill_origin::click(s, point, Mods::default(), "grid");
 }
 
 pub fn set_drill_origin(s: &mut State, at: V2) {
-    drill_origin::set(s, at);
+    drill_origin::set(s, at, "drill");
+}
+
+pub fn reset_grid_origin(s: &mut State) {
+    drill_origin::reset_grid(s);
 }
 
 pub fn start_highlight_nets(s: &mut State) {
@@ -458,6 +506,39 @@ pub fn start_move(s: &mut State) {
         s.tools.select.cancel();
         edit::start(s, point, false);
     }
+}
+
+pub fn start_move_individually(s: &mut State) {
+    if s.tools.active.is_none()
+        && editing(s)
+        && let Some(point) = s.ui.pointer
+    {
+        s.tools.select.cancel();
+        edit::start_individually(s, point);
+    }
+}
+
+pub fn skip(s: &mut State) {
+    edit::skip(s);
+}
+
+pub fn start_reference(s: &mut State, copy: bool) {
+    reference::start(s, if copy { reference::Then::Copy } else { reference::Then::Move });
+}
+
+pub fn individually_scene(s: &mut State) {
+    edit::individually_scene(s);
+}
+
+pub fn reference_scene(s: &mut State) {
+    s.set_view(View::Board);
+    let Some(footprint) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| b.footprints.iter().max_by_key(|f| f.pads.len()).map(|f| (f.uuid, f.pos))) else { return };
+    s.set_selection(std::iter::once(footprint.0).collect());
+    s.ui.pointer = Some(screen(s, footprint.1));
+    reference::start(s, reference::Then::Move);
+    let at = screen(s, footprint.1 + V2::new(3_000_000, 2_000_000));
+    s.ui.pointer = Some(at);
+    reference::moved(s, at, Mods::default());
 }
 
 pub fn start_move_at_origin(s: &mut State) {
@@ -814,7 +895,8 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
         Some(Active::Block(b)) => block::overlay(s, b),
-        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Reference(r)) => reference::overlay(s, r),
+        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -873,6 +955,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
+        Some(Active::Move(m)) if m.individually() => return Some(edit::individual_status(s, m)),
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
@@ -884,12 +967,15 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Draw(_) | Active::Meander(_) | Active::Pad(_)) => return None,
         Some(Active::PlaceFootprint(_)) => return Some(footprint_place::status(s)),
         Some(Active::Pick(p)) => return Some(pick::hint(p).to_owned()),
+        Some(Active::Reference(r)) => return Some(reference::hint(r).to_owned()),
         Some(Active::Block(b)) => return Some(format!("{} · {} · Esc ends", s.keymap.binding(Action::PlaceDesignBlock).name.trim_end_matches("..."), b.label())),
         Some(Active::Delete) => return Some(format!("{} · click an item to delete it · Esc ends", s.keymap.binding(Action::DeleteTool).name.trim_end_matches("..."))),
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
-        Some(Active::DrillOrigin) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),
+        Some(Active::ZoomArea) => return Some(format!("{} · drag a rectangle to zoom to it · Esc ends", s.keymap.binding(Action::ZoomTool).name)),
+        Some(Active::Origin("grid")) => return Some(format!("{} · click to place the grid origin · Esc ends", s.keymap.binding(Action::GridSetOrigin).name)),
+        Some(Active::Origin(_)) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),
         Some(Active::LocalRatsnest) => return Some(format!("{} · click a pad or a footprint to toggle its ratsnest, click on nothing to restore all · Esc ends", s.keymap.binding(Action::LocalRatsnest).name)),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };

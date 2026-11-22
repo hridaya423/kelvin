@@ -86,8 +86,8 @@ fn shown(values: &Values, name: &str) -> bool {
 }
 
 fn load(s: &State, form: &mut Form) {
-    form.fill_length("anchor_x", i64::from(s.local_origin.x));
-    form.fill_length("anchor_y", i64::from(s.local_origin.y));
+    form.fill_length("anchor_x", i64::from(s.local_origin().x));
+    form.fill_length("anchor_y", i64::from(s.local_origin().y));
 }
 
 fn changed(form: &mut Form, name: &str) {

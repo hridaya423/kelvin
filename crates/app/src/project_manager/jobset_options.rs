@@ -104,6 +104,53 @@ const CHOICE_LABELS: &[(&str, &str)] = &[
     ("zip", "ZIP"),
 ];
 
+const PLOT_TYPES: &[&str] = &["pcb_export_gerbers", "pcb_export_dxf", "pcb_export_pdf", "pcb_export_ps", "pcb_export_svg", "pcb_export_hpgl"];
+
+const INCLUDE_LAYERS: &[&str] = &["layers", "layers_to_include_on_all_layers"];
+
+const GENERAL_OPTIONS: &[&str] = &[
+    "plot_drawing_sheet",
+    "subtract_solder_mask_from_silk",
+    "sketch_dnp_footprints_on_fab_layers",
+    "hide_dnp_footprints_on_fab_layers",
+    "crossout_dnp_footprints_on_fab_layers",
+    "sketch_pads_on_fab_layers",
+    "plot_pad_numbers",
+    "check_zones",
+    "drill_shape",
+    "scale",
+    "use_drill_origin",
+    "mirror",
+    "negative",
+];
+
+fn format_options(job_type: &str) -> (&'static str, &'static [&'static str]) {
+    match job_type {
+        "pcb_export_gerbers" => ("Gerber Options", &["use_protel_file_extension", "create_gerber_job_file", "precision", "use_x2_format", "include_netlist_attributes", "disable_aperture_macros"]),
+        "pcb_export_ps" => ("Postscript Options", &["x_scale_factor", "y_scale_factor", "track_width_correction", "force_a4"]),
+        "pcb_export_dxf" => ("DXF Options", &["plot_graphic_items_using_contours", "units", "polygon_mode", "gen_mode"]),
+        "pcb_export_svg" => ("SVG Options", &["precision", "black_and_white", "fit_page_to_board", "gen_mode"]),
+        "pcb_export_pdf" => ("PDF Options", &["black_and_white", "front_fp_property_popups", "back_fp_property_popups", "pdf_metadata", "single_document", "background_color", "pdf_gen_mode"]),
+        _ => ("", &[]),
+    }
+}
+
+pub fn placement(job_type: &str, key: &str) -> Option<(&'static str, usize)> {
+    if !PLOT_TYPES.contains(&job_type) {
+        return None;
+    }
+    let (format_title, format_keys) = format_options(job_type);
+    let groups: [(&'static str, &[&str]); 3] = [("Include Layers", INCLUDE_LAYERS), ("General Options", GENERAL_OPTIONS), (format_title, format_keys)];
+    let mut before = 0;
+    for (title, keys) in groups {
+        if let Some(at) = keys.iter().position(|name| *name == key) {
+            return Some((title, before + at));
+        }
+        before += keys.len();
+    }
+    Some(("Other options", before))
+}
+
 pub fn label(key: &str) -> String {
     if let Some((_, label)) = LABELS.iter().find(|(name, _)| *name == key) {
         return (*label).to_owned();

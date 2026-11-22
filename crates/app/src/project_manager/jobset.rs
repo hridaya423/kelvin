@@ -9,7 +9,7 @@ use rune::{Cursor, El, ScrollSpec, TextEdit, col, el, icon, row, spacer, text, t
 use serde_json::{Number, Value};
 use rune_kit::glyphs;
 
-use super::jobset_options::{self, Kind, chosen_layers, kind_of, label, parse_list, shown, toggled_layers};
+use super::jobset_options::{self, Kind, chosen_layers, kind_of, label, parse_list, placement, shown, toggled_layers};
 use super::new::button;
 use super::{Pane, Prompt, jobs};
 use crate::shell::State;
@@ -30,6 +30,7 @@ pub struct Editor {
 
 struct OptionField {
     key: String,
+    section: Option<&'static str>,
     description: bool,
     kind: Kind,
     value: Value,
@@ -168,16 +169,20 @@ pub(crate) fn select(s: &mut State, index: usize) {
             return;
         }
         let Some(entry) = editor.jobset.jobs.get(index) else { return };
-        let mut options = vec![OptionField { key: "description".to_owned(), description: true, kind: Kind::Text, value: Value::String(entry.description.clone()), edit: TextEdit::new(&entry.description) }];
+        let mut options = vec![OptionField { key: "description".to_owned(), section: None, description: true, kind: Kind::Text, value: Value::String(entry.description.clone()), edit: TextEdit::new(&entry.description) }];
         if let Value::Object(settings) = entry.job.to_settings() {
             options.extend(settings.into_iter().filter(|(key, _)| key != "description").map(|(key, value)| OptionField {
                 kind: kind_of(&entry.job, &entry.job_type, &key, &value),
                 edit: TextEdit::new(&shown(&value)),
+                section: placement(&entry.job_type, &key).map(|(title, _)| title),
                 key,
                 description: false,
                 value,
             }));
-            options[1..].sort_by_key(|field| !matches!(field.kind, Kind::Layers(_)));
+            options[1..].sort_by_key(|field| match field.section {
+                Some(_) => placement(&entry.job_type, &field.key).map_or(usize::MAX, |(_, rank)| rank),
+                None => usize::from(!matches!(field.kind, Kind::Layers(_))),
+            });
         }
         editor.selected = Some(index);
         editor.options = options;
@@ -251,6 +256,11 @@ pub(crate) fn option_shape(s: &State, key: &str) -> Option<(String, &'static str
         Kind::Layers(names) => ("layers", names.clone()),
     };
     Some((label(key), kind, names))
+}
+
+#[cfg(test)]
+pub(crate) fn option_order(s: &State) -> Vec<(String, Option<&'static str>)> {
+    s.manager.editor.as_ref().map(|editor| editor.options.iter().map(|field| (field.key.clone(), field.section)).collect()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -464,7 +474,20 @@ pub fn view(s: &State, editor: &Editor, height: f32) -> El {
             "special_copyfiles" | "special_execute" => s.job_settings_open(i),
             _ => s.check_job_open(i),
         })));
-        let options = selected.then(|| col().key("jobset-options").pl(40.0).pr(8.0).pb(8.0).gap(2.0).children(render).children(editor.options.iter().enumerate().map(|(k, field)| option_row(k, field, c))));
+        let options = selected.then(|| {
+            let mut section = None;
+            let rows: Vec<El> = editor
+                .options
+                .iter()
+                .enumerate()
+                .flat_map(|(k, field)| {
+                    let heading = field.section.filter(|title| section != Some(*title)).map(|title| text(title).font(ty::LABEL_STRONG).color(c.ink).pt(12.0).pb(4.0));
+                    section = field.section;
+                    heading.into_iter().chain(std::iter::once(option_row(k, field, c)))
+                })
+                .collect();
+            col().key("jobset-options").pl(40.0).pr(8.0).pb(8.0).gap(2.0).children(render).children(rows)
+        });
         std::iter::once(job_row(i, entry, i + 1 == count, selected, c)).chain(options)
     });
     let empty = (count == 0).then(|| col().px(space::ROW_PAD).py(8.0).child(text("This jobset has no job. Press Add job to choose one.").font(ty::LABEL).color(c.ink_muted)));

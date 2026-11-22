@@ -108,3 +108,26 @@ fn the_folder_of_the_jobset_scene_goes_with_the_state_that_holds_it() {
     drop(s);
     assert!(!folder.exists(), "{} stays after the scene", folder.display());
 }
+
+#[test]
+fn the_options_of_a_plot_job_follow_the_sections_of_the_plot_dialog() {
+    let mut s = gerber_options();
+    let order = jobset::option_order(&s);
+    let section_of = |key: &str| order.iter().find(|(name, _)| name == key).map(|(_, section)| *section).expect("the gerber job has the option");
+    assert_eq!(order[0].0, "description");
+    assert_eq!(section_of("layers"), Some("Include Layers"));
+    assert_eq!(section_of("mirror"), Some("General Options"));
+    assert_eq!(section_of("use_x2_format"), Some("Gerber Options"));
+    assert_eq!(section_of("plot_ref_des"), Some("Other options"));
+    let position = |key: &str| order.iter().position(|(name, _)| name == key).unwrap();
+    assert!(position("layers") < position("layers_to_include_on_all_layers") && position("layers_to_include_on_all_layers") < position("plot_drawing_sheet"));
+    assert!(position("check_zones") < position("drill_shape") && position("drill_shape") < position("mirror"));
+    assert!(position("negative") < position("use_protel_file_extension") && position("use_protel_file_extension") < position("plot_ref_des"));
+    jobset::add(&mut s, "pcb_export_svg");
+    jobset::select(&mut s, 5);
+    let svg = jobset::option_order(&s);
+    assert!(svg.iter().any(|(key, section)| key == "fit_page_to_board" && *section == Some("SVG Options")));
+    jobset::add(&mut s, "sch_export_bom");
+    jobset::select(&mut s, 6);
+    assert!(jobset::option_order(&s).iter().all(|(_, section)| section.is_none()));
+}

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/tool/grid_helper.cpp (Align, computeNearest), pcbnew/tools/pcb_grid_helper.cpp
-// (BestSnapAnchor, computeAnchors with the magnetic settings KiCad ships: graphics on, pads and tracks only in the
-// track tool) and common/preview_items/snap_indicator.cpp with common/origin_viewitem.cpp (the snap marker).
+// (BestSnapAnchor with the snap lines of the angle snap mode, computeAnchors with the magnetic settings KiCad ships:
+// graphics on, pads and tracks only in the track tool) and common/preview_items/snap_indicator.cpp with
+// common/origin_viewitem.cpp (the snap marker).
 
 use std::collections::BTreeSet;
 
@@ -48,6 +49,16 @@ pub fn align(p: V2, grid: f64, origin: V2) -> V2 {
 pub struct Snapper {
     pub item: Option<Anchor>,
     pub lines: SnapLineManager,
+}
+
+pub fn snap_line_directions(mode: i32) -> &'static [V2] {
+    const DEG45: [V2; 4] = [V2::new(1, 0), V2::new(0, 1), V2::new(1, 1), V2::new(1, -1)];
+    const DEG90: [V2; 2] = [V2::new(1, 0), V2::new(0, 1)];
+    match mode {
+        1 => &DEG45,
+        2 => &DEG90,
+        _ => &[],
+    }
 }
 
 pub fn grid_size(s: &State, kind: GridHelperGrids) -> i64 {
@@ -116,7 +127,11 @@ pub fn best_snap_on(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
     if board::host(s).is_some() {
         let snap_dist = nearest.into_iter().chain(snapper.item).map(|anchor| anchor.distance(at)).min_by(f64::total_cmp);
         let grid = if use_grid { V2D::new(grid_step, grid_step) } else { V2D::new(0.0, 0.0) };
-        let on_line = snapper.lines.get_nearest_snap_line_point(at, nearest_grid, snap_dist.map(|dist| dist as i32), snap_range as i32, grid, editor.grid_origin(s));
+        let helper = GridHelper { manual_grid: grid, manual_origin: editor.grid_origin(s), manual_grid_snapping: use_grid, snap_line_manager: snapper.lines.clone(), ..GridHelper::default() };
+        let on_line = helper
+            .snap_line_manager
+            .get_nearest_snap_line_point(at, nearest_grid, snap_dist.map(|dist| dist as i32), snap_range as i32, grid, helper.get_origin())
+            .or_else(|| helper.snap_to_construction_lines(at, nearest_grid, grid, snap_range));
         if let Some(point) = on_line.filter(|_| !nearest.is_some_and(|anchor| anchor.distance(at) <= snap_in)) {
             snapper.lines.set_snap_line_end(Some(point));
             return (point, None);

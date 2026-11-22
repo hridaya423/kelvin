@@ -276,6 +276,39 @@ class BOARD_ITEM(EDA_ITEM):
         else:
             self.Move(VECTOR2I(0, 2 * (centre.y - position.y)))
 
+    def GetMaxError(self):
+        if self._board is not None:
+            return self._board.GetDesignSettings().m_MaxError
+        return 5000
+
+    def BoardLayerCount(self):
+        return len(self._board.GetEnabledLayers().Seq()) if self._board is not None else 64
+
+    def BoardCopperLayerCount(self):
+        return self._board.GetCopperLayerCount() if self._board is not None else 32
+
+    def BoardLayerSet(self):
+        from ._lset import LSET
+
+        return self._board.GetEnabledLayers() if self._board is not None else LSET.AllLayersMask()
+
+    def GetFPRelativePosition(self):
+        from ._transform import rotate_point
+
+        position = self.GetPosition()
+        footprint = self.GetParentFootprint()
+        if footprint is None:
+            return VECTOR2I(position.x, position.y)
+        origin = footprint.GetPosition()
+        x, y = rotate_point(position.x - origin.x, position.y - origin.y, 0, 0, -footprint.GetOrientationDegrees())
+        return VECTOR2I(x, y)
+
+    def GetParentAsString(self):
+        parent = self.GetParent()
+        if isinstance(parent, FOOTPRINT):
+            return parent.GetReference()
+        return parent.m_Uuid.AsString()
+
     def GetLayerName(self):
         if self._board is not None:
             return self._board.GetLayerName(self.GetLayer())

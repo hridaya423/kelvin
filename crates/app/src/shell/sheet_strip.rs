@@ -120,9 +120,10 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
     let button = |kind: DrawKind| {
         let action = kind.action();
         let name = s.keymap.binding(action).name.clone();
+        let shown = s.action_name(action);
         icon_button(c, format!("sch-tool-{name}"), glyph(kind), BUTTON, running == Some(kind))
-            .label(name.clone())
-            .help(name)
+            .label(shown.clone())
+            .help(shown)
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     };

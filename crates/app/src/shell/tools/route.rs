@@ -91,7 +91,7 @@ pub struct Route {
     corner_mode: String,
     drag_footprints: Vec<Kiid>,
     drag_origin: V2,
-    dynamic_ratsnest: Vec<[V2; 2]>,
+    dynamic_ratsnest: super::inline_drag::Lines,
     pub(super) shades: Vec<Vec<V2>>,
 }
 

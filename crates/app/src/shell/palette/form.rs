@@ -903,7 +903,7 @@ pub fn apply(s: &mut State) {
         crate::dialogs::remember(s);
         s.palette.form = None;
         s.ui.palette_open = false;
-        s.symbol_text_placed(call);
+        s.symbol_placed(call);
         return;
     }
     if call.command == "clipboard.paste" && form.dialog.is_some() {

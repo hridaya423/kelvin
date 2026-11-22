@@ -1,0 +1,129 @@
+// Port of KiCad 10.0.8 common/kiway.cpp (KIWAY::ExpressMail), include/mail_type.h, and the KiwayMailIn and ExecuteRemoteCommand of pcbnew/cross-probing.cpp and eeschema/cross-probing.cpp.
+
+use std::collections::HashSet;
+
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board_connected_item::ItemRef;
+
+use super::keymap::Action;
+use super::{State, View};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frame {
+    Schematic,
+    Board,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mail {
+    CrossProbe,
+    Selection,
+    SelectionForce,
+    PcbUpdate,
+    SchUpdate,
+    SchRefresh,
+    ReloadPlugins,
+    SchNavigateToSheet,
+}
+
+fn command(line: &str) -> Option<(&str, Option<&str>)> {
+    let line = line.trim_start_matches([' ', '\n', '\r']);
+    let end = line.find([' ', '\n', '\r']).unwrap_or(line.len());
+    let (id, rest) = line.split_at(end);
+    let rest = rest.trim_start_matches([' ', '\n', '\r']);
+    let text = rest.trim_start_matches('"');
+    let text = text.split(['"', '\n', '\r']).next().filter(|text| !rest.is_empty() && !text.is_empty());
+    (!id.is_empty()).then_some((id, text))
+}
+
+impl State {
+    pub fn express_mail(&mut self, to: Frame, mail: Mail, payload: &mut String) {
+        match (to, mail) {
+            (Frame::Board, Mail::CrossProbe) => self.board_remote_command(payload),
+            (Frame::Schematic, Mail::CrossProbe) => self.schematic_remote_command(payload),
+            (_, Mail::Selection) if !self.ui.pcbnew.base.params.cross_probing_on_selection => {}
+            (Frame::Board, Mail::Selection | Mail::SelectionForce) => self.mail_to_board(payload),
+            (Frame::Schematic, Mail::Selection | Mail::SelectionForce) => self.mail_to_schematic(payload),
+            (Frame::Board, Mail::PcbUpdate) => self.run(Action::UpdatePcbFromSchematic),
+            (Frame::Schematic, Mail::SchUpdate) => self.run(Action::UpdateSchematicFromPcb),
+            (Frame::Schematic, Mail::SchRefresh) => self.rebuild_sheet(),
+            (Frame::Board, Mail::ReloadPlugins) => self.run(Action::RefreshPlugins),
+            (Frame::Schematic, Mail::SchNavigateToSheet) => self.navigate_to_sheet_file(payload),
+            _ => {}
+        }
+    }
+
+    fn navigate_to_sheet_file(&mut self, payload: &mut String) {
+        let wanted = std::path::Path::new(payload.as_str()).to_path_buf();
+        let found = self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).and_then(|schematic| schematic.hierarchy.iter().position(|path| schematic.screens[path.screen].file == wanted));
+        match found {
+            Some(index) => {
+                self.go_to_sheet(index);
+                *payload = "success".to_owned();
+            }
+            None => payload.clear(),
+        }
+    }
+
+    fn board_remote_command(&mut self, line: &str) {
+        let Some((id, text)) = command(line) else { return };
+        let auto_highlight = self.ui.pcbnew.base.params.cross_probing_auto_highlight;
+        match id {
+            "$CLEAR" => {
+                if self.net.is_some() || !self.also_nets.is_empty() {
+                    self.clear_highlight();
+                }
+            }
+            "$NET:" | "$NETS:" if auto_highlight => {
+                let names: Vec<&str> = if id == "$NET:" { text.into_iter().collect() } else { text.into_iter().flat_map(|text| text.split(',')).map(str::trim).filter(|name| !name.is_empty()).collect() };
+                let codes: Vec<i32> = names.iter().filter_map(|name| self.doc.nets.iter().find(|net| net.name == *name).map(|net| net.code)).collect();
+                let Some(&first) = codes.first() else {
+                    if id == "$NET:" {
+                        self.set_net(None);
+                    }
+                    return;
+                };
+                self.set_net(Some(first));
+                self.also_nets = codes.iter().copied().skip(1).collect();
+                self.emphasize();
+                self.frame_nets(&codes);
+            }
+            _ => {}
+        }
+    }
+
+    fn frame_nets(&mut self, codes: &[i32]) {
+        if !self.ui.pcbnew.base.params.cross_probing_center_on_items {
+            return;
+        }
+        let Some((_, board)) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
+        let focus = codes.first().copied().unwrap_or(0);
+        let mut ids: HashSet<Kiid> = HashSet::new();
+        ids.extend(board.zones.iter().filter(|zone| zone.net == focus).map(|zone| zone.uuid));
+        ids.extend(board.tracks.iter().enumerate().filter(|(index, _)| board.item_net(ItemRef::Track(*index as u32)) == focus).map(|(_, track)| track.uuid()));
+        ids.extend(board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| pad.net == focus).map(|pad| pad.uuid));
+        let Some(bounds) = self.pcb.as_ref().and_then(|pcb| pcb.bounds(&self.canvases[super::BOARD].scene, &ids)) else { return };
+        if self.ui.view != View::Board {
+            return;
+        }
+        if self.ui.pcbnew.base.params.cross_probing_zoom_to_fit {
+            self.probe_to(bounds.0, bounds.1, false);
+        } else {
+            self.focus_on_location([(f64::from(bounds.0.x) + f64::from(bounds.1.x)) / 2.0, (f64::from(bounds.0.y) + f64::from(bounds.1.y)) / 2.0]);
+        }
+    }
+
+    fn schematic_remote_command(&mut self, line: &str) {
+        let Some((id, text)) = command(line) else { return };
+        let params = &self.ui.pcbnew.base.params;
+        match id {
+            "$NET:" if params.cross_probing_auto_highlight => self.highlight_schematic_net(text.unwrap_or("")),
+            "$PART:" if params.cross_probing_on_selection => {
+                if let Some(reference) = text {
+                    self.sync_schematic_selection(&super::sync_selection::footprint_spec(reference));
+                }
+            }
+            _ => {}
+        }
+    }
+}

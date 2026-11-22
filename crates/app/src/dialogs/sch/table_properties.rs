@@ -9,7 +9,7 @@ use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
 use super::field_properties::color_text;
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::palette::form_table::TableDraft;
@@ -33,6 +33,12 @@ static CONTROLS: [Control; 10] = [
     Control::new(ArgDef::new("separators_color", ArgKind::Text, ""), "Color", "Separators").help(COLOR_HELP),
 ];
 
+static BUTTONS: [Button; 1] = [Button { label: "Syntax help", press: syntax_help }];
+
+fn syntax_help(s: &mut State) {
+    s.open_syntax_help(crate::syntax_help::Document::SchText);
+}
+
 pub static TABLE_PROPERTIES: Dialog = Dialog {
     report: "",
     idle: "",
@@ -46,7 +52,7 @@ pub static TABLE_PROPERTIES: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "OK",
-    buttons: &[],
+    buttons: &BUTTONS,
     default: None,
     modeless: false,
     selection: true,

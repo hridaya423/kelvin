@@ -595,6 +595,14 @@ pub fn build_board_outlines_reporting<'b>(
     success
 }
 
+pub fn update_board_outline(board: &Board) -> ShapePolySet {
+    let (has_outline, mut outline) = board_polygon_outlines(board, false);
+    if has_outline {
+        outline.fracture(false);
+    }
+    outline
+}
+
 pub fn board_polygon_outlines(board: &Board, infer_outline_if_necessary: bool) -> (bool, ShapePolySet) {
     let mut outlines = ShapePolySet::new();
     let success = build_board_polygon_outlines(board, &mut outlines, infer_outline_if_necessary);

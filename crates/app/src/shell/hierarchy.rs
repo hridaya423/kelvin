@@ -48,7 +48,7 @@ fn header(s: &State, sheets: &Sheets, c: &Colors) -> El {
     let nav = |key: &str, glyph, enabled: bool, action: Action| {
         icon_button(c, key.into(), glyph, space::ROW_H, false)
             .opacity(if enabled { 1.0 } else { 0.4 })
-            .help(s.keymap.binding(action).name.clone())
+            .help(s.action_name(action))
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     };

@@ -138,7 +138,9 @@ class BOARD(items.BOARD_ITEM):
 
     @property
     def m_Uuid(self):
-        return items.KIID("")
+        if getattr(self, "_uuid", None) is None:
+            self._uuid = str(uuid.uuid4())
+        return items.KIID(self._uuid)
 
     def _mark_changed(self, item):
         if item in self._added:

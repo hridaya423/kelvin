@@ -7,7 +7,9 @@ pub mod layers;
 mod page;
 pub mod paint;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+use kelvin_engine::kiid::Kiid;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
@@ -37,6 +39,7 @@ pub struct ViewOptions {
     pub net_color_index: std::sync::Arc<HashMap<i32, u16>>,
     pub drawing_sheet: Option<std::sync::Arc<kelvin_engine::project::drawing_sheet::DrawingSheet>>,
     pub file_name: String,
+    pub selected_footprints: std::sync::Arc<HashSet<Kiid>>,
 }
 
 impl Default for ViewOptions {
@@ -54,6 +57,7 @@ impl Default for ViewOptions {
             net_color_index: std::sync::Arc::new(HashMap::new()),
             drawing_sheet: None,
             file_name: String::new(),
+            selected_footprints: std::sync::Arc::new(HashSet::new()),
         }
     }
 }
@@ -223,6 +227,10 @@ impl BoardScene {
         self.owners.get(handle.0 as usize).copied().flatten()
     }
 
+    pub fn handle_count(&self, item: ItemId) -> usize {
+        self.items.get(&item).map_or(0, |e| e.handles.len())
+    }
+
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {
         if let Some(e) = self.items.get(&item) {
             for &h in &e.handles {
@@ -241,6 +249,7 @@ impl BoardScene {
             high_contrast: view.high_contrast,
             flipped: view.flipped,
             net_color_index: &view.net_color_index,
+            selected_footprints: &view.selected_footprints,
         }
     }
 
@@ -368,6 +377,23 @@ impl BoardScene {
             self.repaint_where(board, inputs, |e| e.deps & deps::NET_COLORS != 0);
         }
         self.restyle();
+    }
+
+    pub fn set_selected_footprints(&mut self, board: &Board, inputs: &Inputs, selected: HashSet<Kiid>) {
+        if *self.view.selected_footprints == selected {
+            return;
+        }
+        let changed: HashSet<Kiid> = self.view.selected_footprints.symmetric_difference(&selected).copied().collect();
+        self.view.selected_footprints = std::sync::Arc::new(selected);
+        let fields: Vec<ItemId> = self
+            .items
+            .iter()
+            .filter(|(item, e)| e.deps & deps::SELECTION != 0 && matches!(item, ItemId::FpField(f, _) if board.footprints.get(*f).is_some_and(|fp| changed.contains(&fp.uuid))))
+            .map(|(&item, _)| item)
+            .collect();
+        for item in fields {
+            self.update_item(board, inputs, item);
+        }
     }
 
     pub fn set_palette(&mut self, palette: Palette, theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>) {

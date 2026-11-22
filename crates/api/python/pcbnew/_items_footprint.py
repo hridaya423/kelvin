@@ -1,3 +1,5 @@
+import uuid
+
 from ._items import *
 from ._transform import rotate_point
 
@@ -57,6 +59,23 @@ class FOOTPRINT(BOARD_ITEM):
         if self._include_text:
             return editor_commands.BoundingBoxMode.BBM_ITEM_AND_CHILD_TEXT
         return editor_commands.BoundingBoxMode.BBM_ITEM_ONLY
+
+    def Clone(self):
+        copy = FOOTPRINT(self)
+        copy._source = None
+        for pad in self._pads:
+            pad_copy = pad.Clone()
+            pad_copy._parent = copy
+            copy._pads.append(pad_copy)
+        return copy
+
+    def Duplicate(self, add_to_parent_group=True, commit=None):
+        copy = self.Clone()
+        copy._proto.id.value = str(uuid.uuid4())
+        for child in (*copy._pads, *copy._graphics, *copy._zones):
+            if hasattr(child._proto, "id"):
+                child._proto.id.value = str(uuid.uuid4())
+        return copy
 
     def Pads(self):
         return PADS(self._pads)

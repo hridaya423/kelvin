@@ -756,6 +756,8 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     match choice {
         Pick::Run(Target::Command(a)) => s.run(*a),
         Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
+        Pick::Run(Target::Engine("symbol_library.add")) => s.choose_library_file(false, tx),
+        Pick::Run(Target::Engine("symbol_library.create")) => s.choose_library_file(true, tx),
         Pick::Run(Target::Engine("design_block.place_linked")) if s.ui.view == View::Schematic => super::super::design_blocks::place_linked(s),
         Pick::Run(Target::Engine(name)) => {
             s.ui.palette_open = true;
@@ -961,7 +963,6 @@ mod tests {
                 Kind::SizeCard => format!("menu:Track and Via Sizes@{}", entry.order),
                 Kind::DiffPairCard => format!("menu:Differential Pair Dimensions@{}", entry.order),
                 Kind::ViaSizeCard => format!("menu:Select Via Size@{}", entry.order),
-                _ => panic!("an entry of the board menu is an action, a separator or a submenu"),
             })
             .collect()
     }

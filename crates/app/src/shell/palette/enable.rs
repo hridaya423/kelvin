@@ -18,7 +18,6 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     let action = match target {
         Target::Command(action) => *action,
         Target::Engine(_) if !open => return Some("Open a project first."),
-        Target::Engine("board_item.group" | "board_item.ungroup") if s.ui.view == View::Footprint => return Some("The footprint editor does not group items yet."),
         Target::Menu(_) => return Some("Kelvin does not have this command yet."),
         _ => return None,
     };
@@ -36,6 +35,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::RunDrc if engine.is_none_or(|e| e.design().board.is_none()) => Some("The project has no board."),
         Action::RunErc | Action::RunDrc if s.checks.running.is_some() => Some("A check is running. Cancel it or wait for it."),
         Action::CancelCheck if s.checks.running.is_none() => Some("No check is running."),
+        Action::CancelAutoplace if s.autoplace_run.is_none() => Some("The autoplacer is not running."),
+        Action::AutoplaceSelected | Action::AutoplaceOffboard if s.autoplace_run.is_some() => Some("The autoplacer is running."),
         Action::PrevMarker | Action::NextMarker if s.doc.violations.is_empty() => Some("The checks panel lists no marker. Run ERC or DRC first."),
         Action::ExcludeMarker if !super::super::checks::edit::can_exclude_selected(s) => Some("Select a marker of the checks panel that is not excluded yet."),
         Action::FindNextMarker if s.doc.violations.is_empty() => Some("The checks panel lists no marker. Run ERC first."),
@@ -73,22 +74,12 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::RouteAutoroute if s.shown_selection().is_empty() => Some("Select pads, footprints, tracks or vias first."),
         Action::RouteSettings | Action::RoutePairDimensions if s.ui.view != View::Board => Some("The board editor sets up the router."),
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint | Action::DrawCloseOutline | Action::DrawDimensionArrows if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
-        Action::DrawRuleArea
-        | Action::DrawPoint
-        | Action::DrawAlignedDimension
-        | Action::DrawOrthogonalDimension
-        | Action::DrawCenterDimension
-        | Action::DrawRadialDimension
-        | Action::DrawLeader
-            if s.ui.view == View::Footprint =>
-        {
-            Some("The footprint editor does not draw this yet.")
-        }
-        Action::GridSetOrigin if s.ui.view == View::Footprint => Some("The footprint editor does not set its own grid origin yet."),
+        Action::DrawRuleArea if s.ui.view == View::Footprint => Some("The footprint editor does not draw this yet."),
         Action::DrawTextBox | Action::DrawTable if !matches!(s.ui.view, View::Schematic | View::Board | View::Footprint) => Some("The schematic, board and footprint editors draw this."),
         Action::DrawReferenceImage if !matches!(s.ui.view, View::Board | View::Footprint) => Some("The board and footprint editors place this."),
-        Action::DrawPoint | Action::DrawCharacteristics | Action::DrawStackupTable if s.ui.view != View::Board => Some("The board editor draws this."),
-        Action::DrawText | Action::DrawTextBox | Action::DrawTable | Action::DrawReferenceImage if s.ui.view == View::Footprint && s.footprint_editor.open.is_none() => Some("Open a footprint first."),
+        Action::DrawPoint if !matches!(s.ui.view, View::Board | View::Footprint) => Some("The board and footprint editors draw this."),
+        Action::DrawCharacteristics | Action::DrawStackupTable if s.ui.view != View::Board => Some("The board editor draws this."),
+        Action::DrawText | Action::DrawTextBox | Action::DrawTable | Action::DrawReferenceImage | Action::DrawPoint | Action::DrawAlignedDimension | Action::DrawOrthogonalDimension | Action::DrawCenterDimension | Action::DrawRadialDimension | Action::DrawLeader if s.ui.view == View::Footprint && s.footprint_editor.open.is_none() => Some("Open a footprint first."),
         Action::ImportGraphics if !matches!(s.ui.view, View::Board | View::Footprint) => Some("The board and footprint editors import graphics."),
         Action::ImportGraphics if s.ui.view == View::Footprint && s.footprint_editor.open.is_none() => Some("Open a footprint first."),
         Action::ImportSheetGraphics if s.ui.view == View::Symbol && s.symbol_editor.open.is_none() => Some("Open a symbol first."),

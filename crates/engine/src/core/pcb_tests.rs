@@ -1187,6 +1187,20 @@ fn edit_text_and_graphics_sets_values_by_scope_and_filter_and_falls_back_to_the_
 }
 
 #[test]
+fn edit_text_and_graphics_centers_the_text_of_a_footprint_on_the_footprint() {
+    let pad = format!("(pad \"1\" smd rect (at -2 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
+    let mut engine = board("global-edit-center", &footprint(&pad));
+    let position = |engine: &Engine| the_footprint(engine).fields.iter().find(|field| field.id == crate::pcb::text::FieldId::Reference).map(|field| field.text.base.pos).unwrap();
+    let before = position(&engine);
+    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "values": false, "other_fields": false, "center_on_footprint": true }))]).unwrap();
+    let centre = crate::pcb::item_bbox::footprint_bbox(engine.design().pcb(), the_footprint(&engine), false).unwrap().center();
+    assert_eq!(position(&engine), centre, "the reference is on the centre of the footprint");
+    assert_ne!(position(&engine), before);
+    engine.undo().unwrap();
+    assert_eq!(position(&engine), before);
+}
+
+#[test]
 fn delete_items_removes_by_kind_state_and_layer() {
     let line = |layer: &str, locked: &str, uuid: &str| format!("(gr_line (start 0 0) (end 5 0) (stroke (width 0.1) (type solid)) (layer \"{layer}\") {locked} (uuid \"cccccccc-0000-4000-8000-0000000000{uuid}\"))");
     let text = "(gr_text \"A\" (at 0 0) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-000000000041\") (effects (font (size 1 1) (thickness 0.15))))";
@@ -1888,4 +1902,28 @@ fn track_net_change_follows_the_touching_tracks_and_asks_about_pads_and_shorts()
     let equal = engine.preview_batch_output(&[call("board_item.set_track_via_properties", json!({ "selection": [TRACK], "net": "N4" }))]).unwrap().0;
     let ids: Vec<&str> = equal.modified.iter().map(|change| change.id.as_str()).collect();
     assert!(ids.iter().all(|id| *id == TRACK), "{ids:?}: the net that the track has already changes nothing beyond the selection");
+}
+
+#[test]
+fn place_footprint_applies_the_default_styles_of_the_board_only_for_the_kinds_that_are_switched_on() {
+    let mut engine = project_with_library();
+    let library = engine.design().dir.join("test.pretty");
+    std::fs::write(
+        library.join("R.kicad_mod"),
+        "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
+         (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000021\") \
+         (effects (font (size 2 2) (thickness 0.3)))) \
+         (property \"Value\" \"R\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000022\") \
+         (effects (font (size 2 2) (thickness 0.3)))) \
+         (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000023\")))",
+    )
+    .unwrap();
+    let apply = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]).unwrap();
+    let reference_size = |engine: &Engine| the_footprint(engine).fields[0].text.base.size.x;
+    apply(&mut engine, "board.place_footprint", json!({ "footprint": "Test:R", "at": [5_000_000, 6_000_000] }));
+    assert_eq!(reference_size(&engine), 2_000_000, "with every switch off the footprint keeps its own style");
+    engine.undo().unwrap();
+    apply(&mut engine, "board_formatting.set", json!({ "style_fp_fields": true }));
+    apply(&mut engine, "board.place_footprint", json!({ "footprint": "Test:R", "at": [5_000_000, 6_000_000] }));
+    assert_eq!(reference_size(&engine), 1_000_000, "the field takes the default of its layer once the switch is on");
 }

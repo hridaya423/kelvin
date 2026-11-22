@@ -281,7 +281,7 @@ pub fn selected_zone(s: &State) -> Option<Kiid> {
 }
 
 fn footprint_kind(kind: Kind) -> bool {
-    matches!(kind, Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::Polygon | Kind::Text | Kind::TextBox | Kind::Table | Kind::ReferenceImage)
+    matches!(kind, Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::Polygon | Kind::Text | Kind::TextBox | Kind::Table | Kind::ReferenceImage | Kind::Point | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader)
 }
 
 fn active_layer_name(s: &State) -> Option<String> {

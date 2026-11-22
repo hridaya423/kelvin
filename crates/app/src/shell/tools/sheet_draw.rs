@@ -151,6 +151,7 @@ pub struct Draw {
     entry: usize,
     unfold: Option<Unfold>,
     block: Option<String>,
+    source: Option<std::path::PathBuf>,
     mode: i32,
     posture: bool,
     pins: Vec<(V2, bool)>,
@@ -163,11 +164,11 @@ const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -521,8 +522,16 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
 }
 
 impl Draw {
+    pub fn action(&self) -> Action {
+        match &self.staged {
+            Some(call) if call.command == "sheet.import" => Action::ImportSheet,
+            _ if self.source.is_some() => Action::DrawSheetFromFile,
+            _ => self.kind.action(),
+        }
+    }
+
     pub fn stages(&self) -> bool {
-        matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel | Kind::Import)
+        matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel | Kind::Import | Kind::Image)
     }
 }
 
@@ -532,6 +541,39 @@ pub fn stage(s: &mut State, call: Call) {
         d.staged = Some(call);
     }
     ghost(s);
+}
+
+pub(super) fn ask_sheet_file(s: &mut State, as_sheet: bool, tx: &mut Tx) {
+    let directory = s.engine.as_ref().map(|engine| engine.design().dir.clone());
+    let title = if as_sheet { "Draw Sheet from File" } else { "Import Sheet" };
+    let options = rune::FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad schematic files", &["kicad_sch"]);
+    tx.open_file(options, move |s: &mut State, result, _| match result {
+        Ok(Some(path)) if as_sheet => sheet_source_chosen(s, path),
+        Ok(Some(path)) => sheet_file_chosen(s, &path),
+        Ok(None) => {}
+        Err(error) => s.toast("No file dialog", error.to_string(), false),
+    });
+}
+
+pub(super) fn sheet_source_chosen(s: &mut State, source: std::path::PathBuf) {
+    start(s, Kind::Sheet);
+    if let Some(d) = draw(s) {
+        d.source = Some(source);
+    }
+}
+
+pub(super) fn sheet_file_chosen(s: &mut State, file: &std::path::Path) {
+    let Some(document) = sheet_of(s).0 else { return };
+    let at = super::pointer_snapped(s).unwrap_or(V2::ZERO);
+    stage_import(s, Call { command: "sheet.import".into(), args: json!({ "document": document, "file": file.to_string_lossy(), "at": nm(at) }) }, at);
+}
+
+pub(super) fn image_chosen(s: &mut State, file: &std::path::Path, at: V2) {
+    let Some(document) = sheet_of(s).0 else { return };
+    if let Some(d) = draw(s) {
+        d.cursor = Some((at, false));
+    }
+    stage(s, Call { command: "image.add".into(), args: json!({ "document": document, "file": file.to_string_lossy(), "at": nm(at) }) });
 }
 
 pub fn stage_import(s: &mut State, call: Call, at: V2) {
@@ -650,10 +692,13 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         return;
     }
     if kind == Kind::Image {
-        s.open_symbol_form("image.add", tx);
-        if let Some(form) = s.palette.form.as_mut() {
-            form.preset_point("at", nm(at));
-        }
+        let directory = s.engine.as_ref().map(|engine| engine.design().dir.clone());
+        let options = rune::FileDialogOptions { title: "Choose Image".into(), directory, ..Default::default() }.filter("PNG files", &["png"]);
+        tx.open_file(options, move |s: &mut State, result, _| match result {
+            Ok(Some(path)) => image_chosen(s, &path, at),
+            Ok(None) => {}
+            Err(error) => s.toast("No file dialog", error.to_string(), false),
+        });
         return;
     }
     if kind == Kind::BusEntry {
@@ -697,6 +742,12 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
         let [a, b] = [corners[0], corners[1]];
         let (lo, size) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new((a.x - b.x).abs(), (a.y - b.y).abs()));
         if size.x == 0 || size.y == 0 {
+            return;
+        }
+        let source = draw(s).and_then(|d| d.source.take());
+        if let Some(source) = source {
+            s.tools.active = None;
+            s.engine_call(Call { command: "sheet.add_from_file".into(), args: json!({ "document": document, "source": source.to_string_lossy(), "at": nm(lo), "size": nm(size) }) });
             return;
         }
         let block = draw(s).and_then(|d| d.block.take());
@@ -1003,6 +1054,31 @@ pub fn scene_drag(s: &mut State) {
     super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
 }
 
+pub fn scene_sheet_import_staged(s: &mut State) {
+    s.set_view(View::Schematic);
+    let Some(file) = s.engine.as_ref().and_then(|engine| std::fs::read_dir(&engine.design().dir).ok()?.flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|ext| ext == "kicad_sch"))) else { return };
+    s.ui.pointer = Some([420.0, 300.0]);
+    sheet_file_chosen(s, &file);
+    put_cursor(s, V2::new(500_000, 500_000));
+}
+
+pub fn scene_image_staged(s: &mut State) {
+    s.set_view(View::Schematic);
+    let Some(dir) = s.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+    let side = 96u32;
+    let pixels: Vec<u8> = (0..side * side).flat_map(|i| {
+        let (x, y) = (i % side, i / side);
+        let ring = ((x as f32 - 48.0).hypot(y as f32 - 48.0) as u32 / 8) % 2 == 0;
+        if ring { [30, 120, 200, 255] } else { [235, 235, 235, 255] }
+    }).collect();
+    let file = dir.join("scene-image.png");
+    if image::save_buffer(&file, &pixels, side, side, image::ColorType::Rgba8).is_err() {
+        return;
+    }
+    start(s, Kind::Image);
+    image_chosen(s, &file, V2::new(1_270_000, 1_143_000));
+}
+
 pub fn scene_label_staged(s: &mut State) {
     s.set_view(View::Schematic);
     start(s, Kind::Label);
@@ -1031,6 +1107,15 @@ pub fn scene_sheet_pin_template(s: &mut State) {
     crate::shell::sheet_sync::apply(s, crate::shell::sheet_sync::Change::AddSheetPins);
     if let Some(d) = draw(s) {
         d.cursor = Some((V2::new(127_004, 200_000), false));
+    }
+}
+
+pub fn scene_sheet_from_file(s: &mut State) {
+    s.set_view(View::Schematic);
+    sheet_source_chosen(s, std::path::PathBuf::from("amp.kicad_sch"));
+    if let Some(d) = draw(s) {
+        d.corners = vec![V2::new(1_270_000, 1_016_000)];
+        d.cursor = Some((V2::new(3_810_000, 2_540_000), false));
     }
 }
 
@@ -1658,7 +1743,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_area_a_bezier_and_a_table_are_one_item_each_and_the_image_and_flag_tools_open_their_forms() {
+    fn a_rule_area_a_bezier_and_a_table_are_one_item_each_and_the_text_box_and_flag_tools_open_their_forms() {
         use kelvin_engine::sch::screen::SchItem;
         let Some(mut s) = schematic() else { return };
         let document = sheet_of(&s).0.unwrap();
@@ -1686,7 +1771,7 @@ mod tests {
         finish_corners(&mut s, &mut rune::Tx::default());
         let after = kinds(&s);
         assert_eq!((after.0 - before.0, after.1 - before.1, after.2 - before.2), (1, 1, 1));
-        for kind in [Kind::Image, Kind::TextBox, Kind::ClassLabel] {
+        for kind in [Kind::TextBox, Kind::ClassLabel] {
             s.palette.form = None;
             s.run(kind.action());
             if kind == Kind::TextBox {
@@ -1697,6 +1782,91 @@ mod tests {
             }
             assert!(s.palette.form.is_some(), "{kind:?} opens its form");
         }
+    }
+
+    #[test]
+    fn a_chosen_schematic_file_follows_the_pointer_and_one_click_imports_its_items() {
+        let Some(mut s) = schematic() else { return };
+        let dir = std::env::temp_dir().join(format!("kelvin-sheet-import-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("part.kicad_sch");
+        std::fs::write(&file, "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000aa\") (paper \"A4\") (lib_symbols) (wire (pts (xy 20 20) (xy 40 20)) (stroke (width 0) (type default)) (uuid \"dddddddd-0000-4000-8000-0000000000ab\")) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))
+").unwrap();
+        let lines = |s: &State| items(s).iter().filter(|item| matches!(item, kelvin_engine::sch::screen::SchItem::Line(_))).count();
+        let before = lines(&s);
+        s.run(Action::ImportSheet);
+        assert!(take_sheet_file_requested(&mut s), "the action asks for a file");
+        s.run(Action::DrawSheetFromFile);
+        assert_eq!(s.tools.sheet_file_requested, Some(true), "Draw Sheet from File asks for a file too");
+        s.tools.sheet_file_requested = None;
+        sheet_file_chosen(&mut s, &file);
+        assert_eq!(lines(&s), before, "the items are a preview until the click");
+        assert!(draw(&mut s).is_some_and(|d| d.staged.is_some()), "the chosen file follows the pointer");
+        place(&mut s, Kind::Import, V2::new(500_000, 400_000), &mut rune::Tx::default());
+        assert_eq!(lines(&s), before + 1, "the click imports the wire once");
+        s.engine.as_mut().unwrap().undo().unwrap();
+        assert_eq!(lines(&s), before, "one undo takes the import back");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_sheet_drawn_from_a_chosen_file_takes_its_two_corners_and_copies_the_file_next_to_the_schematic() {
+        use kelvin_engine::sch::screen::SchItem;
+        let dir = std::env::temp_dir().join(format!("kelvin-sheet-from-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let project = dir.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let sch = "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))
+";
+        std::fs::write(project.join("p.kicad_pro"), "{}
+").unwrap();
+        std::fs::write(project.join("p.kicad_sch"), sch).unwrap();
+        std::fs::write(project.join("p.kicad_pcb"), kelvin_engine::pcb::write_board(&kelvin_engine::pcb::board::Board::default())).unwrap();
+        let source = dir.join("amp.kicad_sch");
+        std::fs::write(&source, sch).unwrap();
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(&project.join("p.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        let sheets = |s: &State| items(s).iter().filter(|item| matches!(item, SchItem::Sheet(_))).count();
+        let before = sheets(&s);
+        sheet_source_chosen(&mut s, source);
+        assert!(draw(&mut s).is_some_and(|d| d.kind() == Kind::Sheet && d.hint().contains("first corner")), "the sheet tool waits for the first corner");
+        draw(&mut s).unwrap().corners = vec![v(100_000, 100_000), v(400_000, 300_000)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        assert_eq!(sheets(&s), before + 1, "the two corners draw one sheet");
+        assert!(s.palette.form.is_none() && s.tools.active.is_none(), "no form asks for the name and the file");
+        assert!(items(&s).iter().any(|item| matches!(item, SchItem::Sheet(sheet) if sheet.file_name().ends_with("amp.kicad_sch"))), "the sheet takes the file of the source");
+        s.engine.as_mut().unwrap().undo().unwrap();
+        assert_eq!(sheets(&s), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn take_sheet_file_requested(s: &mut State) -> bool {
+        std::mem::take(&mut s.tools.sheet_file_requested).is_some()
+    }
+
+    #[test]
+    fn a_chosen_image_follows_the_pointer_one_click_places_it_and_escape_drops_it() {
+        let Some(mut s) = schematic() else { return };
+        let dir = std::env::temp_dir().join(format!("kelvin-sheet-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("dot.png");
+        std::fs::write(&png, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1F, 0x15, 0xC4, 0x89, 0, 0, 0, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0, 5, 0, 1, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]).unwrap();
+        let images = |s: &State| {
+            let design = s.engine.as_ref().unwrap().design();
+            design.screen(design.documents()[0]).items.iter().filter(|item| matches!(item, kelvin_engine::sch::screen::SchItem::Bitmap(_))).count()
+        };
+        let before = images(&s);
+        s.run(Action::PlaceImage);
+        image_chosen(&mut s, &png, V2::new(300_000, 300_000));
+        assert_eq!(images(&s), before, "the image is a preview until the click");
+        assert!(draw(&mut s).is_some_and(|d| d.staged.is_some()), "the chosen image follows the pointer");
+        place(&mut s, Kind::Image, V2::new(500_000, 400_000), &mut rune::Tx::default());
+        assert_eq!(images(&s), before + 1, "the click places the image once");
+        image_chosen(&mut s, &png, V2::new(300_000, 300_000));
+        cancel(&mut s);
+        assert_eq!(images(&s), before + 1, "Esc drops the staged image");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

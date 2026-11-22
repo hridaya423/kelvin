@@ -324,6 +324,21 @@ for attribute in ["m_MinClearance", "m_MinConn", "m_TrackMinWidth", "m_ViasMinAn
     call(f"board.GetDesignSettings().{attribute}", lambda: getattr(board.GetDesignSettings(), attribute))
 for layer in sorted(int(layer) for layer in board.GetEnabledLayers().Seq()):
     call(f"board.HasItemsOnLayer({layer})", lambda: board.HasItemsOnLayer(layer))
+LAYER_SAMPLE = [0, 1, 2, 3, 4, 5, 6, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 51, 60, 61, 127]
+INT_LAYER_FUNCTIONS = ["IsValidLayer", "IsPcbLayer", "IsCopperLayer", "IsExternalCopperLayer", "IsInnerCopperLayer", "IsNonCopperLayer", "IsViaPadLayer", "IsHoleLayer", "IsSolderMaskLayer", "IsNetnameLayer", "IsZoneFillLayer", "IsPadCopperLayer", "IsViaCopperLayer", "IsClearanceLayer", "IsPointsLayer", "IsDCodeLayer"]
+for name in INT_LAYER_FUNCTIONS:
+    for layer in LAYER_SAMPLE + [-1, 128, 262, 265, 283, 300, 450, 600, 800, 1000, 1200, 1300]:
+        call(f"{name}({layer})", lambda: getattr(pcbnew, name)(layer))
+for layer in LAYER_SAMPLE:
+    call(f"IsCopperLayer({layer},True)", lambda: pcbnew.IsCopperLayer(layer, True))
+    for name in ["IsUserLayer", "IsFrontLayer", "IsBackLayer"]:
+        call(f"{name}({layer})", lambda: getattr(pcbnew, name)(layer))
+    for count in [0, 2, 4, 6, 32]:
+        call(f"FlipLayer({layer},{count})", lambda: pcbnew.FlipLayer(layer, count))
+    for other in [0, 2, 4, 6, 31]:
+        call(f"IsCopperLayerLowerThan({layer},{other})", lambda: pcbnew.IsCopperLayerLowerThan(layer, other))
+    if layer % 2 == 0:
+        call(f"CopperLayerToOrdinal({layer})", lambda: pcbnew.CopperLayerToOrdinal(layer))
 call("board.GetAllNetClasses()", lambda: board.GetAllNetClasses())
 call("board.GetDesignSettings().m_NetSettings.GetDefaultNetclass()", lambda: board.GetDesignSettings().m_NetSettings.GetDefaultNetclass())
 call("board.GetDesignSettings().m_NetSettings.GetNetclasses()", lambda: board.GetDesignSettings().m_NetSettings.GetNetclasses())

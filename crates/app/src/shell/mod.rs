@@ -179,6 +179,9 @@ mod sheet_sync;
 #[cfg(test)]
 mod sheet_sync_tests;
 mod sheet_strip;
+pub(crate) mod view_strip;
+#[cfg(test)]
+pub(crate) mod kicad_source;
 mod sheets;
 mod stage;
 mod toasts;
@@ -1256,6 +1259,9 @@ impl State {
             Action::SelectRect => tools::set_lasso_mode(self, false),
             Action::SelectLasso => tools::set_lasso_mode(self, true),
             Action::SelectNet => tools::select_net(self),
+            Action::SelectConnection => tools::select_connection(self),
+            Action::SelectNode => tools::select_node(self),
+            Action::SelectSameSheet => tools::select_same_sheet(self),
             Action::DeselectNet => tools::deselect_net(self),
             Action::SelectUnconnected => tools::select_unconnected(self),
             Action::GrabUnconnected => tools::grab_unconnected(self),
@@ -1311,6 +1317,7 @@ impl State {
             Action::ZoomTool => tools::start_zoom_area(self),
             Action::GridResetOrigin => tools::reset_grid_origin(self),
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
+            Action::MagneticSnapActiveLayer | Action::MagneticSnapAllLayers | Action::MagneticSnapToggle => self.change_snap_mode(a),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
@@ -1442,8 +1449,7 @@ impl State {
             Action::ToggleGrid => tools::toggle_grid(self),
             Action::GridFast1 | Action::GridFast2 | Action::GridFastCycle => {
                 let index = if matches!(self.ui.view, View::Board | View::Footprint) { BOARD } else { SHEET };
-                let grid = if index == BOARD { &self.ui.pcbnew.base.window.inner.grid } else { &self.ui.eeschema.base.window.inner.grid };
-                let (first, second) = (grid.fast_grid_1.max(0) as usize, grid.fast_grid_2.max(0) as usize);
+                let (first, second) = tools::window(self).map_or((0, 0), |window| (window.grid.fast_grid_1.max(0) as usize, window.grid.fast_grid_2.max(0) as usize));
                 let target = match a {
                     Action::GridFast1 => first,
                     Action::GridFast2 => second,
@@ -1983,6 +1989,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.children(strips.then(|| symbol_editor::tool_strip(s)).flatten())
         .children(strips.then(|| sheet_strip::row_of(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w))).flatten())
         .children(strips.then(|| board_strip::row_of(s)).flatten())
+        .children(strips.then(|| gerbview::strip::row_of(s)).flatten())
+        .children(strips.then(|| viewer3d::strip::row_of(s)).flatten())
         .children(find_bar::view(s))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
@@ -2285,6 +2293,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("net-colors", |s| s.net_colors_scene()),
+    ("net-colors-all", |s| s.net_colors_all_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
     ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
     ("move-individually", |s| tools::individually_scene(s)),
@@ -2628,6 +2637,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Board);
         s.run(Action::RunDrc);
     }),
+    ("drc-path", |s| checks::scene(s, "drc-path")),
     ("checks-not-run", |s| checks::scene(s, "not-run")),
     ("checks-filtered", |s| checks::scene(s, "filtered")),
     ("checks-parity", |s| checks::scene(s, "parity")),
@@ -2971,6 +2981,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::View3d);
         s.run(Action::V3dToggleRaytracing);
     }),
+    ("3d-context-menu", |s| {
+        s.run(Action::View3d);
+        palette::menu::open(s, [720.0, 300.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = Some(10);
+        }
+    }),
     ("3d-ortho", |s| {
         s.run(Action::View3d);
         s.run(Action::V3dToggleOrtho);
@@ -2990,6 +3007,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gerber-ghost", |s| s.run(Action::GerbNegative)),
     ("gerber-select", gerbview::select_middle_item),
     ("gerber-highlight", gerbview::highlight_middle_net),
+    ("gerber-context-menu", gerbview::context_menu_scene),
+    ("gerber-high-contrast", |s| s.run(Action::HighContrastCycle)),
     ("gerber-menu", |s| {
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/");

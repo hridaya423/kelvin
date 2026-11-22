@@ -149,7 +149,7 @@ Each lane edits only its own section, so that merges stay clean.
 - Why: a local file search finds nothing, because Kelvin ships no documentation, and a question whose only useful answer is yes only delays the page. The language `en` is the one language that every page of the site has.
 - Test: `help_and_getting_started_open_the_documentation_page_of_the_open_editor_and_the_help_menu_runs_them` (`crates/app/src/shell/view_action_tests.rs`).
 - Outputs: no file, number or order. The page is the one that KiCad opens for an installation without local help and the English locale.
-- Decided: not yet. The orchestrator named the case on 2026-11-22 05:39; lane shell writes it for the check.
+- Decided: 2026-11-22 06:15, the orchestrator. Condition: no test and no scene opens the page (rule 30).
 
 ## Lane views
 

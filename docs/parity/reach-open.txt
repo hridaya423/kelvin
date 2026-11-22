@@ -63,7 +63,6 @@ footprint|hotkey|pcbnew.PositionRelative.positionRelative	pcbnew/tools/pcb_actio
 footprint|hotkey|pcbnew.TableEditor.editTable	common/tool/actions.cpp:571
 footprint|hotkey|pcbnew.ZoneFiller.zoneFillAll	pcbnew/tools/pcb_actions.cpp:2489
 footprint|hotkey|pcbnew.ZoneFiller.zoneUnfillAll	pcbnew/tools/pcb_actions.cpp:2509
-gerber|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 gerber|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 gerber|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 gerber|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637

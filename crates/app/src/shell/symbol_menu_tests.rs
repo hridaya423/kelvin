@@ -4,7 +4,7 @@ use super::palette::menu::{Row, rows};
 use super::State;
 use crate::shell::symbol_editor::tests::editor;
 
-const ABSENT: &[(&str, &str)] = &[("eeschema.InteractiveSelection.SelectConnection", "Kelvin has no action that selects a connection in the symbol editor")];
+const ABSENT: &[(&str, &str)] = &[];
 
 const GRID: &str = "Grid";
 const ZOOM: &str = "Zoom";

@@ -1,9 +1,15 @@
 // Port of KiCad 10.0.8 common/gal/opengl/opengl_gal.cpp (OPENGL_GAL::DrawGrid) and include/gal/graphics_abstraction_layer.h (GetVisibleGridSize): the grid of the editor as dots, lines or small crosses, every tenth line heavier; a grid too fine for the minimum spacing steps up by ten.
 
 use kelvin_engine::geom::V2;
+use kelvin_engine::settings::app_settings::WindowSettings;
+use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
+use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
+use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
+use kelvin_engine::settings::symbol_editor_settings::new_symbol_editor_settings;
 use rune::{El, LineCap, Shape, canvas};
 
 use super::{editor, screen};
+use crate::dialogs::save_app_settings;
 use crate::shell::{State, View};
 
 const TICK: i64 = 10;
@@ -11,19 +17,44 @@ const MAX_MARKS: i64 = 40_000;
 const STYLE_LINES: i32 = 1;
 const STYLE_CROSSES: i32 = 2;
 
-pub fn shown(s: &State) -> bool {
+pub fn window(s: &State) -> Option<&WindowSettings> {
     match s.ui.view {
-        View::Board | View::Footprint => s.ui.pcbnew.base.window.inner.grid.show,
-        View::Schematic | View::Symbol => s.ui.eeschema.base.window.inner.grid.show,
-        _ => false,
+        View::Board => Some(&s.ui.pcbnew.base.window.inner),
+        View::Footprint => Some(&s.ui.footprint_editor.base.window.inner),
+        View::Schematic => Some(&s.ui.eeschema.base.window.inner),
+        View::Symbol => Some(&s.ui.symbol_editor.base.window.inner),
+        _ => None,
     }
 }
 
-pub fn toggle(s: &mut State) {
+pub fn window_mut(s: &mut State) -> Option<&mut WindowSettings> {
     match s.ui.view {
-        View::Board | View::Footprint => s.ui.pcbnew.base.window.inner.grid.show ^= true,
-        View::Schematic | View::Symbol => s.ui.eeschema.base.window.inner.grid.show ^= true,
+        View::Board => Some(&mut s.ui.pcbnew.base.window.inner),
+        View::Footprint => Some(&mut s.ui.footprint_editor.base.window.inner),
+        View::Schematic => Some(&mut s.ui.eeschema.base.window.inner),
+        View::Symbol => Some(&mut s.ui.symbol_editor.base.window.inner),
+        _ => None,
+    }
+}
+
+pub fn save_window(s: &State) {
+    match s.ui.view {
+        View::Board => save_app_settings(new_pcbnew_settings, &s.ui.pcbnew),
+        View::Footprint => save_app_settings(new_footprint_editor_settings, &s.ui.footprint_editor),
+        View::Schematic => save_app_settings(new_eeschema_settings, &s.ui.eeschema),
+        View::Symbol => save_app_settings(new_symbol_editor_settings, &s.ui.symbol_editor),
         _ => {}
+    }
+}
+
+pub fn shown(s: &State) -> bool {
+    window(s).is_some_and(|window| window.grid.show)
+}
+
+pub fn toggle(s: &mut State) {
+    if let Some(window) = window_mut(s) {
+        window.grid.show ^= true;
+        save_window(s);
     }
 }
 
@@ -31,7 +62,7 @@ pub fn view(s: &State) -> Option<El> {
     if !shown(s) {
         return None;
     }
-    let settings = if matches!(s.ui.view, View::Board | View::Footprint) { &s.ui.pcbnew.base.window.inner.grid } else { &s.ui.eeschema.base.window.inner.grid };
+    let settings = &window(s)?.grid;
     let ed = editor(s);
     let viewport = s.canvases[ed.canvas()].viewport();
     if viewport[0] <= 0.0 {

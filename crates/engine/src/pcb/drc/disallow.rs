@@ -108,21 +108,32 @@ pub fn run(run: &mut DrcRun) -> bool {
         zones.push(item);
         true
     });
-    for item in zones {
+    let (mut anti_copper_keepouts, mut copper_zones) = (0, 0);
+    for &item in &zones {
         let ItemRef::Zone(zone) = item.view(run.board.board) else { continue };
-        if zone.is_rule_area && zone.do_not_allow_tracks {
-            for layer in zone.layers.seq() {
-                anti_track_keepouts.insert(run.board, item, layer, 0, false);
+        if zone.is_rule_area {
+            anti_copper_keepouts += usize::from(zone.do_not_allow_zone_fills);
+            if zone.do_not_allow_tracks {
+                for layer in zone.layers.seq() {
+                    anti_track_keepouts.insert(run.board, item, layer, 0, false);
+                }
             }
+        } else if zone.is_on_copper_layer() {
+            copper_zones += 1;
         }
     }
+    let cached = anti_copper_keepouts * copper_zones;
+    let total = zones.len() + cached;
     let mut items = Vec::new();
     run.for_each_geometry_item(&[], Lset(u128::MAX), |item| {
         items.push(item);
         true
     });
-    for item in items {
+    for (index, item) in items.into_iter().enumerate() {
         check_item(run, &anti_track_keepouts, item);
+        if !run.report_progress_every(cached + index, total, 250) {
+            return false;
+        }
     }
     true
 }

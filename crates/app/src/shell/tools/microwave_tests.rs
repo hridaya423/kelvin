@@ -34,7 +34,7 @@ fn the_shape_file_of_the_polygon_and_the_image_of_the_reference_image_have_a_bro
     assert!(draft.lists(std::path::Path::new("shape.txt")) && draft.lists(std::path::Path::new("shape")), "every file can hold a shape description");
     super::super::palette::open_form(&mut s, "board.add_reference_image");
     let draft = s.palette.form.as_ref().and_then(|form| form.import.as_ref()).expect("the image form has a file chooser");
-    assert!(draft.lists(std::path::Path::new("logo.PNG")) && !draft.lists(std::path::Path::new("logo.svg")), "the engine takes PNG files");
+    assert!(draft.lists(std::path::Path::new("logo.PNG")) && draft.lists(std::path::Path::new("photo.jpg")) && !draft.lists(std::path::Path::new("logo.svg")), "the engine takes PNG, JPEG, GIF and BMP files");
     super::super::palette::open_form(&mut s, "board.add_microwave_gap");
     assert!(s.palette.form.as_ref().is_some_and(|form| form.import.is_none()), "a form without a file field has no chooser");
 }

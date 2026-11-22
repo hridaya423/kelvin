@@ -35,3 +35,20 @@ fn a_reference_image_keeps_the_file_and_refuses_what_is_not_a_png() {
     assert_eq!(engine.design().render(DocId::Board), before);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_jpeg_file_is_kept_by_the_board_as_a_png_of_the_same_size() {
+    let mut engine = board("reference-image-jpeg", &footprint(""));
+    let dir = engine.design().dir.clone();
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode(&[200u8; 4 * 2 * 3], 4, 2, image::ExtendedColorType::Rgb8).unwrap();
+    std::fs::write(dir.join("ref.jpg"), &jpeg).unwrap();
+    engine.apply_batch(&[call("board.add_reference_image", json!({ "layer": "F.SilkS", "file": "ref.jpg" }))]).unwrap();
+    let Some(Drawing::ReferenceImage(image)) = engine.design().pcb().drawings.last() else { panic!("no reference image") };
+    let kept = crate::sch::items::base64_decode(&image.data).unwrap();
+    let header = crate::drawing_sheet::PngHeader::read(&kept).expect("the board keeps a PNG");
+    assert_eq!((header.width, header.height), (4, 2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

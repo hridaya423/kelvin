@@ -7,7 +7,8 @@ use std::{env, fs};
 use kelvin_engine::core::{Call, Engine};
 use serde_json::{Value, json};
 
-use crate::netlist::{first_difference, run_captured};
+use crate::oracle_run::run_logged;
+use crate::netlist::first_difference;
 use crate::sch::{make_writable, ref_root};
 use crate::sch_edit::upgrade_view;
 
@@ -101,11 +102,14 @@ fn read(path: &Path) -> Result<String, String> {
 fn kicad_cli(args: &[&str], file: &Path) -> Result<(), String> {
     let mut command = crate::kicad_cli::command();
     command.args(args).arg(file);
-    match run_captured(&mut command, &file.with_extension("log"), Duration::from_secs(600)) {
-        Some((true, _)) => Ok(()),
-        Some((false, log)) => Err(format!("kicad-cli failed: {}", log.trim())),
-        None => Err("kicad-cli did not finish in 600 s".to_string()),
-    }
+    run_oracle(&mut command, file, CLI_LIMIT).map(drop)
+}
+
+const CLI_LIMIT: Duration = Duration::from_secs(600);
+
+fn run_oracle(command: &mut Command, file: &Path, limit: Duration) -> Result<String, String> {
+    let output = run_logged(command, &file.with_extension("log"), limit).map_err(|reason| format!("the kicad oracle {reason}"))?;
+    if fs::metadata(file).is_ok_and(|meta| meta.len() > 0) { Ok(output) } else { Err(format!("the kicad oracle ended with exit code 0 and left {} missing or empty", file.display())) }
 }
 
 fn kicad_python() -> Result<PathBuf, String> {
@@ -165,11 +169,7 @@ fn selection_case(rel: &str, selection: &str, root: &Path, tally: &mut Tally) ->
     let out = kicad_dir.join("block.kicad_pcb");
     let mut command = Command::new(kicad_python()?);
     command.arg(&script).arg(&copy).arg(selection).arg(&out);
-    let output = match run_captured(&mut command, &kicad_dir.join("oracle.log"), Duration::from_secs(600)) {
-        Some((true, output)) => output,
-        Some((false, output)) => return Err(format!("the pcbnew oracle failed: {}", output.trim())),
-        None => return Err("the pcbnew oracle did not finish in 600 s".to_string()),
-    };
+    let output = run_logged(&mut command, &kicad_dir.join("oracle.log"), CLI_LIMIT).map_err(|reason| format!("the pcbnew oracle {reason}"))?;
     let ids: Vec<&str> = output.lines().map(str::trim).filter(|line| is_id(line)).collect();
     if ids.is_empty() {
         tally.skipped += 1;
@@ -228,4 +228,22 @@ pub fn gate() -> ExitCode {
         started.elapsed().as_secs_f64()
     );
     if tally.different == 0 && tally.failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn an_oracle_run_that_ends_early_is_a_named_failure() {
+        let dir = env::temp_dir().join(format!("kelvin-design-blocks-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("the test folder is made");
+        let file = dir.join("block.kicad_pcb");
+        let limit = Duration::from_millis(300);
+        assert!(run_oracle(&mut exits_with(3), &file, limit).unwrap_err().starts_with("the kicad oracle ended with exit code 3"));
+        assert!(run_oracle(&mut hangs(), &file, limit).unwrap_err().contains("stopped at the time limit"));
+        assert!(run_oracle(&mut exits_with(0), &file, limit).unwrap_err().contains("missing or empty"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

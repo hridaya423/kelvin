@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::sexpr;
 use serde_json::{Value, json};
 
-use crate::netlist::{first_difference, run_captured};
+use crate::oracle_run::run_logged;
+use crate::netlist::first_difference;
 use crate::sch::{make_writable, ref_root};
 
 struct Case {
@@ -173,11 +175,16 @@ fn prepare(dir: &Path, source: Option<&str>) -> Result<PathBuf, String> {
 fn kicad_resave(file: &Path, out: &Path) -> Result<String, String> {
     let mut command = crate::kicad_cli::command();
     command.args(["sym", "upgrade", "--force", "-o"]).arg(out).arg(file);
-    match run_captured(&mut command, &out.with_extension("log"), Duration::from_secs(300)) {
-        Some((true, _)) => fs::read_to_string(out).map(|text| text.replace("\r\n", "\n")).map_err(|error| format!("{}: {error}", out.display())),
-        Some((false, log)) => Err(format!("kicad-cli failed: {}", log.trim())),
-        None => Err("kicad-cli did not finish in 300 s".to_string()),
-    }
+    resave(&mut command, out, RESAVE_LIMIT)
+}
+
+const RESAVE_LIMIT: Duration = Duration::from_secs(300);
+
+fn resave(command: &mut Command, out: &Path, limit: Duration) -> Result<String, String> {
+    run_logged(command, &out.with_extension("log"), limit).map_err(|reason| format!("kicad-cli sym upgrade {reason}"))?;
+    let text = fs::read_to_string(out).map(|text| text.replace("\r\n", "\n")).map_err(|error| format!("{}: {error}", out.display()))?;
+    sexpr::parse(&text).map(drop).map_err(|error| format!("{} is cut off: {error:?}", out.display()))?;
+    Ok(text)
 }
 
 fn run_case(case: &Case, root: &Path) -> Result<Vec<(String, Option<String>)>, String> {
@@ -228,4 +235,24 @@ pub fn gate() -> ExitCode {
         started.elapsed().as_secs_f64()
     );
     if different == 0 && failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn an_oracle_run_that_ends_early_is_a_named_failure() {
+        let dir = std::env::temp_dir().join(format!("kelvin-symbol-edit-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("the test folder is made");
+        let out = dir.join("out.kicad_sym");
+        let limit = Duration::from_millis(300);
+        assert!(resave(&mut exits_with(3), &out, limit).unwrap_err().starts_with("kicad-cli sym upgrade ended with exit code 3"));
+        assert!(resave(&mut hangs(), &out, limit).unwrap_err().contains("stopped at the time limit"));
+        assert!(resave(&mut exits_with(0), &out, limit).unwrap_err().contains("out.kicad_sym"));
+        fs::write(&out, "(kicad_symbol_lib (version 1").expect("the cut file is written");
+        assert!(resave(&mut exits_with(0), &out, limit).unwrap_err().contains("is cut off"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

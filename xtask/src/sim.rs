@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::time::Duration;
 use std::{env, fs};
 
@@ -11,6 +11,7 @@ use kelvin_engine::sch::netlist::spice::{
     OPTION_ADJUST_INCLUDE_PATHS, OPTION_SAVE_ALL_CURRENTS, OPTION_SAVE_ALL_DISSIPATIONS, OPTION_SAVE_ALL_EVENTS,
     OPTION_SAVE_ALL_VOLTAGES, OPTION_SIM_COMMAND, SpiceExporter,
 };
+use crate::oracle_run::run_logged;
 use kelvin_engine::project::json;
 use kelvin_engine::sch::netlist::{Netlist, with_netlist};
 use kelvin_engine::sim::simulator::frame::project_compatibility_mode;
@@ -243,19 +244,30 @@ fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
     let mut command = crate::kicad_cli::command();
     command.args(["sch", "export", "netlist", "--format", "spice", "--output"]).arg(work.join("kicad.spice"));
     command.arg(project.join(root.file_name().ok_or("a schematic has a name")?)).env("KICAD_CACHE_HOME", &cache).current_dir(&project);
-    let report = super::netlist::run_captured(&mut command, &work.join("kicad.log"), Duration::from_secs(180));
-    let produced = cache.join(if cfg!(any(windows, target_os = "macos")) { "KiCad" } else { "kicad" }).join("10.0/ibis");
-    let result = match report {
-        Some((true, _)) if produced.is_dir() => fs::create_dir_all(&out).map_err(io).and_then(|()| {
-            for entry in fs::read_dir(&produced).map_err(io)?.flatten() {
-                fs::copy(entry.path(), out.join(entry.file_name())).map_err(io)?;
-            }
-            Ok(out)
-        }),
-        other => Err(format!("kicad-cli failed: {other:?}")),
-    };
+    let result = export_ibis_cache(&mut command, &work, &cache, &out, IBIS_LIMIT);
     let _ = fs::remove_dir_all(&work);
     result
+}
+
+const IBIS_LIMIT: Duration = Duration::from_secs(180);
+
+fn export_ibis_cache(command: &mut Command, work: &Path, cache: &Path, out: &Path, limit: Duration) -> Result<PathBuf, String> {
+    let io = |e: std::io::Error| e.to_string();
+    run_logged(command, &work.join("kicad.log"), limit).map_err(|reason| format!("kicad-cli sch export netlist {reason}"))?;
+    let produced = cache.join(if cfg!(any(windows, target_os = "macos")) { "KiCad" } else { "kicad" }).join("10.0/ibis");
+    if !produced.is_dir() {
+        return Err(format!("kicad-cli ended with exit code 0 and wrote no {}", produced.display()));
+    }
+    let copied = fs::create_dir_all(out).map_err(io).and_then(|()| {
+        for entry in fs::read_dir(&produced).map_err(io)?.flatten() {
+            fs::copy(entry.path(), out.join(entry.file_name())).map_err(io)?;
+        }
+        Ok(out.to_path_buf())
+    });
+    if copied.is_err() {
+        let _ = fs::remove_dir_all(out);
+    }
+    copied
 }
 
 fn ibis_writers_project() -> Result<PathBuf, String> {
@@ -843,4 +855,24 @@ pub fn compare(args: &[&str]) -> ExitCode {
     println!("IBIS cache files: {} equal to KiCad's, {} different", ibis.equal, ibis.different.len());
     gate_failed |= !ibis.different.is_empty();
     if gate_failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn an_oracle_run_that_ends_early_is_a_named_failure() {
+        let dir = env::temp_dir().join(format!("kelvin-sim-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("the test folder is made");
+        let (cache, out) = (dir.join("cache"), dir.join("out"));
+        let limit = Duration::from_millis(300);
+        let run = |mut command: Command| export_ibis_cache(&mut command, &dir, &cache, &out, limit).unwrap_err();
+        assert!(run(exits_with(3)).starts_with("kicad-cli sch export netlist ended with exit code 3"));
+        assert!(run(hangs()).contains("stopped at the time limit"));
+        assert!(run(exits_with(0)).contains("wrote no"));
+        assert!(!out.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{ExitCode, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
+use crate::oracle_run::{is_known_failure, run_child};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
@@ -107,12 +108,17 @@ impl Tally {
         }
     }
 
-    fn print(&self, what: &str, failed: &[String]) -> ExitCode {
-        for report in self.reports.iter().chain(failed) {
+    fn print(&self, what: &str, failed: &[(String, String)]) -> ExitCode {
+        let new = failed.iter().filter(|(file, _)| !is_known_failure(&format!("text-vars {what}"), file)).count();
+        for report in &self.reports {
             println!("{report}");
         }
+        for (file, report) in failed {
+            let known = if is_known_failure(&format!("text-vars {what}"), file) { "known" } else { "NEW" };
+            println!("{known} {report}");
+        }
         println!(
-            "text-vars {what}: {} files, {} failed; {} KiCad texts, {} Kelvin texts, {} matched, {} KiCad only, {} Kelvin only",
+            "text-vars {what}: {} files, {} failed ({new} not known); {} KiCad texts, {} Kelvin texts, {} matched, {} KiCad only, {} Kelvin only",
             self.files,
             failed.len(),
             self.kicad,
@@ -121,7 +127,7 @@ impl Tally {
             self.kicad_only,
             self.kelvin_only
         );
-        if self.kicad_only == 0 && self.kelvin_only == 0 && failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+        if self.kicad_only == 0 && self.kelvin_only == 0 && new == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
     }
 }
 
@@ -142,7 +148,14 @@ fn sch(filter: Option<&str>) -> ExitCode {
         let dir = rel_path.parent().unwrap_or(Path::new(""));
         let stem = rel_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let oracle = Path::new(SCH_ORACLE).join(dir).join(&stem);
-        if !oracle.join(".done").exists() || fs::read_to_string(oracle.join(".status")).unwrap_or_default().trim() != "0" {
+        let status = fs::read_to_string(oracle.join(".status")).unwrap_or_default();
+        if !oracle.join(".done").exists() || status.trim() != "0" {
+            let reason = if oracle.join(".done").exists() { format!("the oracle run ended with status {:?}", status.trim()) } else { "the oracle run did not end".to_string() };
+            failed.push((rel.to_string(), format!("KICAD FAILED {rel}: {reason}")));
+            continue;
+        }
+        if let Some(cut) = svg_files(&oracle).into_iter().find(|name| !svg_complete(&oracle.join(name))) {
+            failed.push((rel.to_string(), format!("KICAD FAILED {rel}: {cut} is cut off")));
             continue;
         }
         let out = Path::new(OUT).join("sch").join(dir).join(&stem);
@@ -155,7 +168,7 @@ fn sch(filter: Option<&str>) -> ExitCode {
             .collect();
         let outcome = super::execute_in_reference(&argv).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         if outcome.code != 0 {
-            failed.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));
+            failed.push((rel.to_string(), format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim())));
             continue;
         }
         for name in svg_files(&oracle) {
@@ -213,13 +226,29 @@ fn pcb_oracle(filter: Option<&str>) -> ExitCode {
             .arg(&file_name)
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let finished = crate::run_with_timeout(&mut command, Duration::from_secs(900));
-        let status = if finished && work.join("board.svg").exists() { "0" } else { "failed" };
+        let status = oracle_status(&mut command, &work.join("board.svg"), ORACLE_LIMIT);
         println!("{rel}: {status}");
         let _ = fs::write(work.join(".status"), status);
         let _ = fs::write(work.join(".done"), "");
     }
     ExitCode::SUCCESS
+}
+
+const ORACLE_LIMIT: Duration = Duration::from_secs(900);
+
+fn svg_complete(path: &Path) -> bool {
+    fs::read_to_string(path).is_ok_and(|text| text.trim_end().ends_with("</svg>"))
+}
+
+fn oracle_status(command: &mut Command, svg: &Path, limit: Duration) -> String {
+    let _ = fs::remove_file(svg);
+    match run_child(command, limit) {
+        Ok(0) if !svg.exists() => "no output file".to_string(),
+        Ok(0) if !svg_complete(svg) => "output cut off".to_string(),
+        Ok(0) => "0".to_string(),
+        Ok(code) => format!("exit code {code}"),
+        Err(reason) => reason,
+    }
 }
 
 fn plotted_lines(board: &Board, text: &EdaText, knockout: bool, shown: String, out: &mut Vec<String>) {
@@ -309,14 +338,15 @@ fn pcb(filter: Option<&str>) -> ExitCode {
     let mut failed = Vec::new();
     for rel in boards(filter) {
         let work = work_dir(&rel);
-        if fs::read_to_string(work.join(".status")).unwrap_or_default().trim() != "0" {
-            failed.push(format!("KICAD FAILED {rel}"));
+        let status = fs::read_to_string(work.join(".status")).unwrap_or_default();
+        if status.trim() != "0" || !svg_complete(&work.join("board.svg")) {
+            failed.push((rel.clone(), format!("KICAD FAILED {rel}: oracle run {}", if status.trim() == "0" { "output cut off" } else { status.trim() })));
             continue;
         }
         let file_name = Path::new(&rel).file_name().expect("a board path has a file name").to_owned();
         let path = work.join(&file_name);
         let Some(mut board) = read_board(&path) else {
-            failed.push(format!("KELVIN FAILED {rel}: parse"));
+            failed.push((rel.clone(), format!("KELVIN FAILED {rel}: parse")));
             continue;
         };
         text_vars::set_project(&mut board, &path);
@@ -327,4 +357,24 @@ fn pcb(filter: Option<&str>) -> ExitCode {
         tally.compare(&rel, &kicad, &kelvin);
     }
     tally.print("pcb", &failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn an_oracle_run_that_ends_early_is_a_named_failure() {
+        let dir = std::env::temp_dir().join(format!("kelvin-text-vars-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("the test folder is made");
+        let svg = dir.join("board.svg");
+        let limit = Duration::from_millis(300);
+        assert_eq!(oracle_status(&mut exits_with(3), &svg, limit), "exit code 3");
+        assert!(oracle_status(&mut hangs(), &svg, limit).starts_with("stopped at the time limit"));
+        assert_eq!(oracle_status(&mut exits_with(0), &svg, limit), "no output file");
+        fs::write(&svg, "<svg><g>").expect("the cut file is written");
+        assert!(!svg_complete(&svg));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

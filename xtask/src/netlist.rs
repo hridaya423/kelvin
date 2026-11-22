@@ -5,6 +5,7 @@ use std::time::Duration;
 use std::{env, fs};
 
 use kelvin_engine::jobs::SchNetlistFormat;
+use crate::oracle_run::{is_known_failure, run_logged};
 use kelvin_engine::sch;
 
 const PYTHON_BOM: &str = "pythonbom";
@@ -41,6 +42,17 @@ struct Tally {
     kelvin_failed: Vec<(String, String)>,
 }
 
+impl Tally {
+    fn new_kicad_failures(&self, format: &str) -> Vec<&String> {
+        self.kicad_failed.iter().filter(|path| !is_known_failure(&format!("netlist {format}"), path)).collect()
+    }
+}
+
+fn failure_reason(path: &str, format: &str) -> String {
+    let failed = oracle_root().join(format).join(path).with_extension(format!("kicad_sch.{format}.failed"));
+    fs::read_to_string(failed).ok().and_then(|text| text.lines().find(|line| !line.trim().is_empty()).map(|line| line.trim().to_owned())).unwrap_or_default()
+}
+
 pub fn compare(args: &[&str]) -> ExitCode {
     let (formats, filter) = select(args);
     let roots = project_roots();
@@ -72,10 +84,11 @@ pub fn compare(args: &[&str]) -> ExitCode {
             }
         }
         println!(
-            "{name}: equal {}, different {}, kicad failed {}, kelvin failed {}",
+            "{name}: equal {}, different {}, kicad failed {} ({} not known), kelvin failed {}",
             tally.equal,
             tally.different.len(),
             tally.kicad_failed.len(),
+            tally.new_kicad_failures(name).len(),
             tally.kelvin_failed.len()
         );
         for (path, reason) in &tally.different {
@@ -85,9 +98,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
             println!("  KELVIN {path}: {reason}");
         }
         for path in &tally.kicad_failed {
-            println!("  KICAD {path}");
+            let known = if is_known_failure(&format!("netlist {name}"), path) { "known" } else { "NEW" };
+            println!("  KICAD {known} {path}: {}", failure_reason(path, name));
         }
-        failed |= !tally.different.is_empty() || !tally.kelvin_failed.is_empty();
+        failed |= !tally.different.is_empty() || !tally.kelvin_failed.is_empty() || !tally.new_kicad_failures(name).is_empty();
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
@@ -225,21 +239,16 @@ fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
             command.args(["sch", "export", "netlist", "--format", format, "--output"]);
         }
         command.arg(&produced).arg(&work);
-        let report = run_captured(&mut command, &work.with_extension("log"), Duration::from_secs(180));
+        let report = run_oracle(&mut command, &produced, &work.with_extension("log"), ORACLE_LIMIT);
         fs::create_dir_all(out.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
         match report {
-            Some((true, _)) if produced.exists() => {
-                let text = String::from_utf8_lossy(&fs::read(&produced).map_err(|e| e.to_string())?).into_owned();
+            Ok(text) => {
                 let temporary = out.with_extension(format!("{format}.tmp-{}", std::process::id()));
                 fs::write(&temporary, shared_paths(&text)).map_err(|e| e.to_string())?;
                 crate::publish_file(&temporary, &out).map_err(|e| e.to_string())?;
                 let _ = fs::remove_file(&produced);
             }
-            other => {
-                let message = match other {
-                    Some((_, text)) => text,
-                    None => "timed out".to_string(),
-                };
+            Err(message) => {
                 let temporary = failed.with_extension(format!("failed.tmp-{}", std::process::id()));
                 fs::write(&temporary, message).map_err(|e| e.to_string())?;
                 crate::publish_file(&temporary, &failed).map_err(|e| e.to_string())?;
@@ -249,6 +258,17 @@ fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
     }
     let bytes = fs::read(&out).map_err(|e| e.to_string())?;
     Ok(Some(String::from_utf8_lossy(&bytes).replace("\r\n", "\n")))
+}
+
+const ORACLE_LIMIT: Duration = Duration::from_secs(180);
+
+pub(crate) fn run_oracle(command: &mut Command, produced: &Path, log: &Path, limit: Duration) -> Result<String, String> {
+    run_logged(command, log, limit).map_err(|reason| format!("kicad-cli {reason}"))?;
+    match fs::read(produced) {
+        Ok(bytes) if !bytes.is_empty() => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Ok(_) => Err(format!("kicad-cli ended with exit code 0 and left {} empty", produced.display())),
+        Err(_) => Err(format!("kicad-cli ended with exit code 0 and wrote no {}", produced.display())),
+    }
 }
 
 pub(crate) fn run_captured(command: &mut Command, log: &Path, limit: Duration) -> Option<(bool, String)> {
@@ -385,5 +405,28 @@ pub(crate) fn first_difference(written: &str, expected: &str) -> Option<String> 
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn an_oracle_run_that_ends_early_is_a_named_failure() {
+        let dir = env::temp_dir().join(format!("kelvin-netlist-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("the test folder is made");
+        let (produced, log) = (dir.join("out.net"), dir.join("out.log"));
+        let limit = Duration::from_millis(300);
+        assert!(run_oracle(&mut exits_with(3), &produced, &log, limit).unwrap_err().starts_with("kicad-cli ended with exit code 3"));
+        assert!(run_oracle(&mut hangs(), &produced, &log, limit).unwrap_err().contains("stopped at the time limit"));
+        assert!(run_oracle(&mut exits_with(0), &produced, &log, limit).unwrap_err().contains("wrote no"));
+        fs::write(&produced, "").expect("the empty file is written");
+        assert!(run_oracle(&mut exits_with(0), &produced, &log, limit).unwrap_err().contains("empty"));
+        let mut tally = Tally::default();
+        tally.kicad_failed.push("qa/data/new/file.kicad_sch".to_string());
+        assert_eq!(tally.new_kicad_failures("spice").len(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

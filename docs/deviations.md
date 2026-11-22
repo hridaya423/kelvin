@@ -49,7 +49,7 @@ No entry yet.
 - Why: the exact port would read memory that it does not own, in a checker that a person runs on a symbol that is half drawn.
 - Test: `a_power_symbol_without_pins_reports_the_pin_count_and_does_not_read_a_missing_pin` (`crates/engine/src/sch/symbol_editor/tests.rs`).
 - Outputs: the messages for every symbol that has a pin are the messages of KiCad, in KiCad's order. For a power symbol without pins the output is the messages before the read, which is what KiCad prints before it fails.
-- Decided: proposed 2026-11-22 by lane schematic (the entry stood in `docs/progress/symbol-editor.md` as a note).
+- Decided: 2026-11-22 06:05, the orchestrator.
 
 ### Simulator: Save Plot Data with traces of unequal length
 
@@ -61,7 +61,7 @@ No entry yet.
 - Why: the exact port would end the program and leave a part of the file.
 - Test: `the_csv_export_writes_nan_for_a_trace_with_fewer_rows_than_the_first` (`crates/engine/src/sim/simulator/tests.rs`).
 - Outputs: every plot whose traces have equal length gives the file of KiCad (separator `;`, line end `\r\n`, `%g` numbers). The corpus has no plot with unequal traces.
-- Decided: proposed 2026-11-22 by lane schematic (a decision of `docs/progress/sim.md`).
+- Decided: 2026-11-22 06:05, the orchestrator.
 
 ## Lane checks
 
@@ -125,6 +125,5 @@ These are not choices of Kelvin. KiCad orders some results by the heap addresses
 | --- | --- | --- | --- |
 | ERC markers of the pointer-order types (for example `multiple_net_names`) | `eeschema/connection_graph.h` line 267 (`std::set<SCH_ITEM*> m_drivers`) | which item of a net a marker names, and the order of markers | `docs/progress/erc.md` (`issue22694`); `erc-compare` counts these files as "equal apart from KiCad pointer order"; the two `sch erc` cases of One-Air-Max wait for their own proof (row in `docs/parity/01-cli.md`) |
 | DRC reports of `kicad-cli pcb drc` and of a jobset | the DRC providers that walk pointer-keyed sets | the order of items in a report | `reorderable` in `xtask/src/cli_jobs.rs` compares header and item count for these paths |
-| Netlist `kicadsexpr` of `nested_groups` | `eeschema/netlist_exporters/netlist_exporter_xml.cpp` lines 738 to 752 (`for( EDA_ITEM* member : group->GetItems() )`); the members are `std::unordered_set` of pointers (`eeschema/sch_group.cpp` lines 55 to 65, `GetSchItems`) | the order of the members of a group | lane schematic ran `kicad-cli` six times on one copy and got one output, equal to Kelvin's, where the first oracle file held another order (`docs/progress/lane-schematic.md`, item 3 of the round on `Connection graph`). The saved copy of the first oracle file (`old-oracle.net`) is not on disk any more, so the two-run proof of rule 28 (f) is not repeatable now; `netlist-compare`: 239 equal, 0 different since the oracle was made again. |
 
 The owner lanes complete this table (source lines, the name of each proof) in their ledger slice for this file.

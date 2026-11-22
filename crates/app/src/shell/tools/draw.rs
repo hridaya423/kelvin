@@ -760,8 +760,23 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::ImportGraphics => return (s.ui.view == View::Board || s.ui.view == View::Footprint) && draw_import::open_dialog(s),
         _ => return tool_action(s, a),
     };
+    if kind == Kind::ReferenceImage && s.ui.view == View::Board && s.engine.is_some() {
+        open_image_form(s);
+        return true;
+    }
     start(s, kind);
     true
+}
+
+fn open_image_form(s: &mut State) {
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    s.tools.active = None;
+    s.ui.palette_open = true;
+    crate::shell::palette::open_form(s, "board.add_reference_image");
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("layer", &layer);
+    }
+    crate::shell::palette::form::check(s);
 }
 
 fn tool_action(s: &mut State, a: Action) -> bool {

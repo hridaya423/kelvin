@@ -939,7 +939,7 @@ pub fn apply(s: &mut State) {
 }
 
 fn carries_with_cursor(command: &str) -> bool {
-    matches!(command, "board.add_microwave_gap" | "board.add_microwave_stub" | "board.add_microwave_stub_arc" | "board.add_microwave_polygon")
+    matches!(command, "board.add_microwave_gap" | "board.add_microwave_stub" | "board.add_microwave_stub_arc" | "board.add_microwave_polygon" | "board.add_reference_image")
 }
 
 fn placed_kind(command: &str) -> Option<bool> {

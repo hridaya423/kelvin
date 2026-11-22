@@ -58,6 +58,7 @@ mod pcb_courtyard_conflicts_tests;
 #[cfg(test)]
 mod pcb_multichannel_tests;
 mod pcb_clipboard;
+mod pcb_copy_text;
 mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;

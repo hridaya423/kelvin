@@ -4,8 +4,9 @@
 // in the status bar (`EDA_DRAW_FRAME::PushTool`).
 
 mod autoroute_card;
+pub mod edit_keys;
 mod block;
-mod board;
+pub(crate) mod board;
 mod clarify;
 mod courtyard;
 pub use courtyard::scene as courtyard_scene;
@@ -338,6 +339,10 @@ fn esc_clears_net_highlight(s: &State) -> bool {
         View::Schematic => s.ui.eeschema.input_esc_clears_net_highlight,
         _ => s.ui.pcbnew.editing_esc_clears_net_highlight,
     }
+}
+
+pub fn any_active(s: &State) -> bool {
+    s.tools.active.is_some()
 }
 
 pub fn moving(s: &State) -> bool {

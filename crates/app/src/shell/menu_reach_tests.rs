@@ -52,7 +52,11 @@ fn a_done_row_of_the_action_ledger_has_no_inert_entry_in_the_menu_bar_of_an_edit
 
 fn ids_of(s: &State, target: &Target) -> Vec<String> {
     match target {
-        Target::Command(action) => vec![s.keymap.binding(*action).id.to_owned()],
+        Target::Command(action) => {
+            let mut of_action = s.keymap.binds.iter().filter(|bind| bind.action == *action);
+            let in_view: Vec<String> = of_action.clone().filter(|bind| bind.scope.applies(s.area())).map(|bind| bind.id.to_owned()).collect();
+            if in_view.is_empty() { of_action.next().map(|bind| bind.id.to_owned()).into_iter().collect() } else { in_view }
+        }
         Target::Engine(name) => kelvin_engine::core::COMMANDS.iter().find(|def| def.name == *name).map(|def| def.kicad_actions.iter().map(|id| (*id).to_owned()).collect()).unwrap_or_default(),
         _ => Vec::new(),
     }
@@ -80,8 +84,8 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
             }
         }
         let context: BTreeSet<String> = match view {
-            View::Board => super::palette::menu::context_menu_actions(false).into_iter().map(str::to_owned).collect(),
-            View::Schematic => super::palette::menu::context_menu_actions(true).into_iter().map(str::to_owned).collect(),
+            View::Board => super::palette::menu::context_menu_actions(&s, false).into_iter().map(str::to_owned).collect(),
+            View::Schematic => super::palette::menu::context_menu_actions(&s, true).into_iter().map(str::to_owned).collect(),
             _ => BTreeSet::new(),
         };
         let hotkey: BTreeSet<String> = s.keymap.binds.iter().filter(|bind| bind.scope.applies(area) && !s.keymap.caps(bind.action).is_empty()).map(|bind| bind.id.to_owned()).collect();

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use kelvin_engine::core::{Call, COMMANDS};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::item::Drawing;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::palette;
 use super::tools;
@@ -51,25 +51,6 @@ fn family(s: &State) -> &'static str {
     if s.ui.view == View::Footprint { "footprint_item" } else { "board_item" }
 }
 
-fn direct(s: &State, id: &str, ids: Vec<String>) -> Option<(String, Value)> {
-    let footprint_view = s.ui.view == View::Footprint;
-    let family = family(s);
-    if ids.len() > 1 && matches!(id, "pcbnew.InteractiveEdit.rotateCcw" | "pcbnew.InteractiveEdit.rotateCw" | "pcbnew.InteractiveEdit.flip") {
-        return None;
-    }
-    match id {
-        "pcbnew.InteractiveEdit.rotateCcw" => Some((format!("{family}.rotate"), json!({ "ids": ids, "angle": 90 }))),
-        "pcbnew.InteractiveEdit.rotateCw" => Some((format!("{family}.rotate"), json!({ "ids": ids, "angle": -90 }))),
-        "pcbnew.InteractiveEdit.flip" => Some((format!("{family}.flip"), json!({ "ids": ids }))),
-        "pcbnew.EditorControl.toggleLock" if !footprint_view => Some(("board_item.lock".to_owned(), json!({ "ids": ids, "mode": "toggle" }))),
-        "pcbnew.InteractiveEdit.swap" => Some(("board_item.swap".to_owned(), json!({ "ids": ids }))),
-        "pcbnew.InteractiveEdit.packAndMoveFootprints" => Some(("board_item.pack_footprints".to_owned(), json!({ "ids": ids }))),
-        "pcbnew.InteractiveSelection.unrouteSegment" => Some(("board.unroute_segment".to_owned(), json!({ "ids": ids }))),
-        "pcbnew.ZoneFiller.zoneFillAll" => Some(("zone.fill".to_owned(), json!({}))),
-        _ => None,
-    }
-}
-
 fn form_command(s: &State, id: &str) -> Option<&'static str> {
     let footprint_view = s.ui.view == View::Footprint;
     let mut found = COMMANDS.iter().filter(|def| def.kicad_actions.contains(&id));
@@ -114,10 +95,8 @@ impl State {
             "pcbnew.InteractiveEdit.deleteFull" => return self.delete_full(),
             _ => {}
         }
-        let ids: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
-        if let Some((command, args)) = direct(self, id, ids) {
-            self.engine_call(Call { command, args });
-            return;
+        if let Some(edit) = tools::edit_keys::of_id(id) {
+            return tools::edit_keys::run(self, edit);
         }
         if let Some(command) = form_command(self, id) {
             self.ui.palette_open = true;

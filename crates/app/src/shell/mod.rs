@@ -158,6 +158,10 @@ mod sheet_zoom_tests;
 mod view_action_tests;
 #[cfg(test)]
 mod select_actions_tests;
+#[cfg(test)]
+mod edit_key_tests;
+#[cfg(test)]
+mod kicad_menu_source;
 mod datasheet;
 mod web_help;
 #[cfg(test)]
@@ -1281,7 +1285,6 @@ impl State {
             Action::SyncAllSheetsPins => sheet_sync::open_all(self),
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
-            Action::EditFpInFpEditor => self.edit_footprint_in_editor(),
             Action::EditLibSymbol => self.edit_library_symbol(),
             Action::GroupEnter => self.enter_group(),
             Action::GroupLeave => self.leave_group(true),
@@ -1292,8 +1295,12 @@ impl State {
             Action::SelectLasso => tools::set_lasso_mode(self, true),
             Action::SelectNet => tools::select_net(self),
             Action::SelectConnection => tools::select_connection(self),
+            Action::BoardEdit(edit) => tools::edit_keys::run(self, edit),
             Action::SelectNode => tools::select_node(self),
             Action::RepeatItem => repeat::repeat(self),
+            Action::SelectOnSchematic | Action::SelectOnPcb if self.shown_selection().is_empty() => {}
+            Action::SelectOnSchematic => self.set_view(View::Schematic),
+            Action::SelectOnPcb => self.set_view(View::Board),
             Action::SelectSameSheet => tools::select_same_sheet(self),
             Action::DeselectNet => tools::deselect_net(self),
             Action::SelectUnconnected => tools::select_unconnected(self),
@@ -2759,6 +2766,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("hotkeys-capture", palette::hotkeys::scene_capture),
     ("hotkeys-changed", palette::hotkeys::scene_changed),
     ("context-menu", palette::scenes::context_menu),
+    ("context-select", palette::scenes::context_select),
+    ("context-footprint", palette::scenes::context_footprint),
+    ("context-zone", palette::scenes::context_zone),
+    ("context-symbol", palette::scenes::context_symbol),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
         s.show_symbol_editor();

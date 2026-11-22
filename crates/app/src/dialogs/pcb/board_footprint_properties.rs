@@ -68,7 +68,7 @@ fn key_of(_: &Form) -> String {
 fn edit_footprint(s: &mut State) {
     s.palette.form = None;
     s.ui.palette_open = false;
-    s.run(Action::EditFpInFpEditor);
+    s.run(Action::Command("pcbnew.EditorControl.EditFpInFpEditor"));
 }
 
 fn edit_library_footprint(s: &mut State) {

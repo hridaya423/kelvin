@@ -431,9 +431,11 @@ pub fn select_connection(s: &mut State) {
         s.set_selection(kept);
         return;
     }
-    if s.ui.view != View::Schematic {
-        return;
-    }
+    let board = match s.ui.view {
+        View::Schematic => false,
+        View::Board => true,
+        _ => return,
+    };
     if s.shown_selection().is_empty()
         && let Some(point) = s.ui.pointer
     {
@@ -444,12 +446,15 @@ pub fn select_connection(s: &mut State) {
         return;
     }
     let mut args = serde_json::json!({ "ids": ids });
-    if let Some(page) = super::super::palette::form::sheet_of(s).1 {
+    if board {
+        args["pixel"] = serde_json::json!(per_point(s));
+    } else if let Some(page) = super::super::palette::form::sheet_of(s).1 {
         args["page"] = serde_json::json!(page);
     }
-    let Some(Ok(answer)) = s.engine.as_ref().map(|engine| engine.query("schematic.expand_connection", &args)) else { return };
+    let (query, key) = if board { ("board.expand_connection", "ids") } else { ("schematic.expand_connection", "items") };
+    let Some(Ok(answer)) = s.engine.as_ref().map(|engine| engine.query(query, &args)) else { return };
     let mut selection = s.selected.clone();
-    selection.extend(answer["items"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)));
+    selection.extend(answer[key].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)));
     s.set_selection(selection);
 }
 

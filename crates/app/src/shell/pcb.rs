@@ -700,6 +700,13 @@ fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
     for id in footprints.chain(drawings).chain(tracks).chain(zones).chain(points) {
         add(id, None);
     }
+    for drawing in &board.drawings {
+        if let Drawing::Table(table) = drawing {
+            for cell in &table.cells {
+                add(cell.textbox.uuid, None);
+            }
+        }
+    }
     for item in board_items(board) {
         let own = engine_item(item).map(|i| i.uuid(board));
         let by = owner(board, item);

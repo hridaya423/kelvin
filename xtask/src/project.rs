@@ -17,6 +17,7 @@ enum Kind {
     DrawingSheet,
     SymbolTable,
     FootprintTable,
+    DesignBlockTable,
 }
 
 impl Kind {
@@ -25,6 +26,7 @@ impl Kind {
         match (name, path.extension().and_then(|e| e.to_str())) {
             ("sym-lib-table", _) => Some(Kind::SymbolTable),
             ("fp-lib-table", _) => Some(Kind::FootprintTable),
+            ("design-block-lib-table", _) => Some(Kind::DesignBlockTable),
             (_, Some("kicad_pro")) => Some(Kind::Project),
             (_, Some("kicad_prl")) => Some(Kind::LocalSettings),
             (_, Some("kicad_wks")) => Some(Kind::DrawingSheet),
@@ -39,6 +41,7 @@ impl Kind {
             Kind::DrawingSheet => ".kicad_wks",
             Kind::SymbolTable => "sym-lib-table",
             Kind::FootprintTable => "fp-lib-table",
+            Kind::DesignBlockTable => "design-block-lib-table",
         }
     }
 }
@@ -117,7 +120,7 @@ fn rewrite(kind: Kind, text: &str) -> Result<(String, Option<String>), String> {
             let older = (version != SEXPR_WORKSHEET_FILE_VERSION).then(|| format!("file version {version}"));
             Ok((sheet.write(), older))
         }
-        Kind::SymbolTable | Kind::FootprintTable => {
+        Kind::SymbolTable | Kind::FootprintTable | Kind::DesignBlockTable => {
             let table = LibraryTable::parse(text).map_err(|e| e.to_string())?;
             let old_layout = text.contains("\")(") || text.contains("\n  (");
             let older = (table.version != Some(7) || old_layout)

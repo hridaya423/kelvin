@@ -739,3 +739,12 @@ fn children_of_the_open_footprint_are_grouped_and_ungrouped_in_one_step_each() {
     assert_eq!(footprint(&engine, "Test:R").groups.len(), 1, "one undo brings the group back");
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
+
+#[test]
+fn copy_as_text_in_the_footprint_editor_gives_the_shown_text_of_the_fields_of_the_open_footprint() {
+    let (mut engine, _library) = project("copy-as-text");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let ask = |engine: &Engine, ids: &[&str]| engine.query("clipboard.copy_as_text", &json!({ "ids": ids })).unwrap()["text"].as_str().unwrap().to_string();
+    assert_eq!(ask(&engine, &[REFERENCE]), "REF**", "a field gives its shown text");
+    assert_eq!(ask(&engine, &[PAD_1, REFERENCE]), "REF**", "a pad adds nothing");
+}

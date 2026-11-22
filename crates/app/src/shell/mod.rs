@@ -165,6 +165,7 @@ mod edit_key_tests;
 mod kicad_menu_source;
 mod datasheet;
 mod web_help;
+mod language;
 mod plugin_directory;
 #[cfg(test)]
 mod board_display_tests;
@@ -176,6 +177,8 @@ mod plot_tests;
 mod plot_board_tests;
 #[cfg(test)]
 mod output_actions_tests;
+#[cfg(test)]
+mod language_tests;
 #[cfg(test)]
 mod menu_reach_tests;
 #[cfg(test)]
@@ -382,6 +385,7 @@ pub struct State {
     keep_view: Option<View>,
     first_frame: bool,
     pub palette: palette::Session,
+    pub translations: kelvin_engine::i18n::Translations,
     pub appearance: layers_panel::Appearance,
     pub setup: Option<Box<crate::setup::Dialog>>,
     pub manager: crate::project_manager::Manager,
@@ -588,6 +592,7 @@ impl State {
             keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
+            translations: language::load(),
             appearance: layers_panel::Appearance::default(),
             setup: None,
             manager: crate::project_manager::Manager::default(),
@@ -2328,6 +2333,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("palette", |s| {
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("r1");
+    }),
+    ("language-german", |s| {
+        s.select_language(language::languages().find(|(_, label)| *label == "Deutsch").map_or(0, |(index, _)| index));
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new("/Sprache");
     }),
     ("palette-empty", |s| s.ui.palette_open = true),
     ("palette-commands", |s| {

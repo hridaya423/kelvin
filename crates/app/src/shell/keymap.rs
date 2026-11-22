@@ -724,6 +724,7 @@ const ROWS: &[Row] = &[
     Row(Action::Redo, "common.Interactive.redo", "", "Edit", Scope::Everywhere, "mod+shift+z"),
     Row(Action::Save, "common.Control.save", "", "File", Scope::Everywhere, "mod+s"),
     Row(Action::SaveAs, "common.Control.saveAs", "", "File", Scope::Board, "mod+shift+s"),
+    Row(Action::SaveAs, "common.Control.saveAs", "", "File", Scope::Sheet, "mod+shift+s"),
     Row(Action::SaveCopy, "common.Control.saveCopy", "", "File", Scope::Board, ""),
     Row(Action::Revert, "common.Control.revert", "", "File", Scope::Everywhere, ""),
     Row(Action::ShowSymbolBrowser, "common.Control.showSymbolBrowser", "", "View", Scope::Everywhere, ""),
@@ -1466,13 +1467,14 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [&[&str]; 7] = [
+        const DOUBLE_BOUND: [&[&str]; 8] = [
             &["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
             &["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
             &["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
             &["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad", "pcbnew.PadTool.recombinePad", "pcbnew.EditorControl.EditFpInFpEditor", "pcbnew.TableEditor.editTable"],
             &["pcbnew.InteractiveEdit.flip", "pcbnew.InteractiveRouter.AttemptFinish"],
             &["pcbnew.InteractiveEdit.rotateCw", "pcbnew.InteractiveRouter.CycleRouterMode"],
+            &["common.Control.saveAs", "eeschema.Simulation.saveWorkbookAs"],
             &["pcbnew.InteractiveSelection.unrouteSegment", "pcbnew.InteractiveRouter.UndoLastSegment", "pcbnew.InteractiveDrawing.deleteLastPoint"],
         ];
         for preset in [Preset::Kelvin, Preset::KiCad] {

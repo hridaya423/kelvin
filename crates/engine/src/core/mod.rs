@@ -16,6 +16,7 @@ mod item_properties;
 pub mod library;
 pub mod listing;
 mod board_save_as;
+mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
 mod pcb_edit;

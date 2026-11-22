@@ -48,6 +48,7 @@ impl State {
             text_fill: p.pcb_display_text_fill,
             pad_numbers: p.pcb_display_pad_numbers,
             use_via_color_for_normal_th_padstacks: p.pcb_display_pad_use_via_color_for_normal_th_padstacks,
+            force_show_fields_when_fp_selected: p.pcb_display_force_show_fields_when_fp_selected,
             zone_display: self.appearance.zone_display,
             show_page_limits: p.pcb_display_show_page_borders,
             ratsnest_thickness: p.pcb_display_ratsnest_thickness,

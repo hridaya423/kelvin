@@ -73,6 +73,9 @@ impl State {
         let mut brightened = self.selected.clone();
         brightened.extend(super::tools::brightened(self));
         brightened.extend(self.focus_items.iter().copied());
+        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
+            pcb.select_footprints(&mut self.canvases[BOARD].scene, board, &self.selected);
+        }
         if let Some(pcb) = self.pcb.as_mut() {
             let nets: Vec<i32> = self.net.into_iter().chain(self.also_nets.iter().copied()).collect();
             pcb.emphasize(&mut self.canvases[BOARD].scene, &brightened, &nets);
@@ -290,13 +293,25 @@ impl State {
         Some([x, y, x + f64::from(w), y + f64::from(h)])
     }
 
+    pub(super) fn cross_probing(&self) -> &kelvin_engine::settings::app_settings_params::AppSettingsParams {
+        if self.ui.view == View::Board { &self.ui.pcbnew.base.params } else { &self.ui.eeschema.base.params }
+    }
+
     pub fn cross_probe(&mut self, animate: bool) {
+        let (center, zoom) = (self.cross_probing().cross_probing_center_on_items, self.cross_probing().cross_probing_zoom_to_fit);
+        if !center {
+            return;
+        }
         if let Some((lo, hi)) = self.selection_bounds() {
-            self.probe_to(lo, hi, animate);
+            self.probe_with(lo, hi, animate, zoom);
         }
     }
 
     pub fn probe_to(&mut self, lo: V2, hi: V2, animate: bool) {
+        self.probe_with(lo, hi, animate, true);
+    }
+
+    fn probe_with(&mut self, lo: V2, hi: V2, animate: bool, zoom: bool) {
         if hi.x <= lo.x || hi.y <= lo.y {
             return;
         }
@@ -305,7 +320,7 @@ impl State {
         let viewport = canvas.viewport();
         let screen = [viewport[0] / canvas.points_per_nm, viewport[1] / canvas.points_per_nm];
         let editor = if self.ui.view == View::Board { &probe::BOARD } else { &probe::SCHEMATIC };
-        let scale = editor.ratio(lo, hi, screen).map_or(canvas.points_per_nm, |ratio| canvas.points_per_nm / ratio);
+        let scale = editor.ratio(lo, hi, screen).filter(|_| zoom).map_or(canvas.points_per_nm, |ratio| canvas.points_per_nm / ratio);
         let target = (canvas.centring(lo, hi, insets, scale), scale);
         if animate { canvas.fly_to(target, motion::SLOW) } else { canvas.jump_to(target) }
     }
@@ -497,5 +512,5 @@ pub fn view(s: &State) -> El {
     };
     let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d | View::Footprint | View::Symbol)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
     let area = if centered { area.center().child(content) } else { area.child(content) };
-    area.children(tools::grid(s)).children(tools::cursor(s)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s))
+    area.children(tools::grid(s)).children(tools::cursor(s)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s)).children(super::autoplace::overlay(s))
 }

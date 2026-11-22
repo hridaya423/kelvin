@@ -9,7 +9,7 @@ use super::{State, View};
 use crate::theme::space;
 
 const BUTTON: f32 = 28.0;
-pub const WIDTH: f32 = 432.0;
+pub const WIDTH: f32 = 471.0;
 
 pub(super) const GROUPS: [&[Action]; 4] = [
     &[Action::RouteSingleTrack, Action::RouteDiffPair],
@@ -75,6 +75,111 @@ pub(super) const FLYOUT: [(&str, &[&str]); 8] = [
     ),
 ];
 
+pub(super) const BOARD_FLYOUT: [(&str, &[&str]); 10] = [
+    ("File", &["common.Control.new", "common.Control.open", "common.Control.save", "pcbnew.EditorControl.boardSetup", "common.Control.pageSettings", "common.Control.print", "common.Control.plot"]),
+    ("Edit", &["common.Interactive.undo", "common.Interactive.redo", "common.Interactive.find"]),
+    ("Zoom", &["common.Control.zoomRedraw", "common.Control.zoomInCenter", "common.Control.zoomOutCenter", "common.Control.zoomFitScreen", "common.Control.zoomFitObjects", "common.Control.zoomTool"]),
+    (
+        "Transform",
+        &[
+            "pcbnew.InteractiveEdit.rotateCcw",
+            "pcbnew.InteractiveEdit.rotateCw",
+            "pcbnew.InteractiveEdit.mirrorVertically",
+            "pcbnew.InteractiveEdit.mirrorHoriontally",
+            "common.Interactive.group",
+            "common.Interactive.ungroup",
+            "pcbnew.EditorControl.lock",
+            "pcbnew.EditorControl.unlock",
+        ],
+    ),
+    ("Select", &["common.Interactive.selectSetRect", "common.Interactive.selectSetLasso", "pcbnew.Control.localRatsnestTool"]),
+    (
+        "Route",
+        &[
+            "pcbnew.InteractiveRouter.SelectLayerPair",
+            "pcbnew.InteractiveRouter.HighlightMode",
+            "pcbnew.InteractiveRouter.ShoveMode",
+            "pcbnew.InteractiveRouter.WalkaroundMode",
+            "pcbnew.InteractiveRouter.SettingsDialog",
+            "pcbnew.LengthTuner.TuneSingleTrack",
+            "pcbnew.LengthTuner.TuneDiffPair",
+            "pcbnew.LengthTuner.TuneDiffPairSkew",
+            "pcbnew.EditorControl.autoTrackWidth",
+        ],
+    ),
+    (
+        "Place",
+        &[
+            "pcbnew.EditorControl.placeFootprint",
+            "pcbnew.InteractiveDrawing.via",
+            "pcbnew.ZoneFiller.zoneFillAll",
+            "pcbnew.ZoneFiller.zoneUnfillAll",
+            "pcbnew.Control.zonesManager",
+            "pcbnew.InteractiveDrawing.placeReferenceImage",
+            "pcbnew.InteractiveDrawing.textbox",
+            "pcbnew.InteractiveDrawing.drawTable",
+            "pcbnew.InteractiveDrawing.orthogonalDimension",
+            "pcbnew.InteractiveDrawing.alignedDimension",
+            "pcbnew.InteractiveDrawing.centerDimension",
+            "pcbnew.InteractiveDrawing.radialDimension",
+            "pcbnew.InteractiveDrawing.leader",
+            "pcbnew.InteractiveDrawing.barcode",
+            "common.Interactive.deleteTool",
+            "common.Control.gridSetOrigin",
+            "pcbnew.EditorControl.drillOrigin",
+            "pcbnew.InteractiveDrawing.placePoint",
+        ],
+    ),
+    (
+        "Grid",
+        &[
+            "common.Control.toggleGrid",
+            "common.Control.editGrids",
+            "common.Control.editGridOrigin",
+            "common.Control.toggleGridOverrides",
+            "common.Control.metricUnits",
+            "common.Control.imperialUnits",
+            "common.Control.mils",
+            "common.Control.cursorSmallCrosshairs",
+            "common.Control.cursorFullCrosshairs",
+            "common.Control.cursor45Crosshairs",
+            "pcbnew.EditorControl.lineModeFree",
+            "pcbnew.EditorControl.lineModeOrthonal",
+            "pcbnew.EditorControl.lineMode45",
+        ],
+    ),
+    (
+        "Display",
+        &[
+            "pcbnew.Control.showRatsnest",
+            "pcbnew.Control.ratsnestLineMode",
+            "common.Control.highContrastMode",
+            "pcbnew.EditorControl.toggleNetHighlight",
+            "pcbnew.Control.zoneDisplayEnable",
+            "pcbnew.Control.zoneDisplayDisable",
+            "pcbnew.Control.padDisplayMode",
+            "pcbnew.Control.viaDisplayMode",
+            "pcbnew.Control.trackDisplayMode",
+            "common.Control.toggleBoundingBoxes",
+            "pcbnew.Control.showLayersManager",
+            "common.Control.showProperties",
+        ],
+    ),
+    (
+        "Editors",
+        &[
+            "common.Control.showFootprintEditor",
+            "common.Control.showFootprintBrowser",
+            "common.Control.show3DViewer",
+            "common.Control.updatePcbFromSchematic",
+            "pcbnew.EditorControl.importNetlist",
+            "pcbnew.DRCTool.runDRC",
+            "pcbnew.EditorControl.showEeschema",
+            "pcbnew.Control.showPythonConsole",
+        ],
+    ),
+];
+
 const MORE: &str = "board-tool-more";
 
 fn glyph(action: Action) -> &'static Icon {
@@ -122,16 +227,14 @@ pub fn strip(s: &State) -> Option<El> {
         items.push(el().key(format!("board-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge));
         items.extend(group.iter().map(|&action| button(action)));
     }
-    if footprint {
-        let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
-        items.push(el().key("board-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge));
-        items.push(
-            icon_button(c, MORE.into(), &icons::MORE, BUTTON, open)
-                .label("More tools")
-                .help("More tools")
-                .on_press(|s: &mut State| palette::menu::toggle_flyout(s, MORE, &FLYOUT)),
-        );
-    }
+    let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
+    items.push(el().key("board-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge));
+    items.push(
+        icon_button(c, MORE.into(), &icons::MORE, BUTTON, open)
+            .label("More tools")
+            .help("More tools")
+            .on_press(move |s: &mut State| palette::menu::toggle_flyout(s, MORE, if footprint { &FLYOUT[..] } else { &BOARD_FLYOUT[..] })),
+    );
     Some(pill(c).key("board-tools").px(4.0).gap(2.0).children(items))
 }
 

@@ -295,9 +295,15 @@ fn the_bom_fields_of_the_ipc2581_form_list_the_field_names_of_the_board_and_gues
     assert!(["Reference", "Value", "Manufacturer", "DigiKey PN"].iter().all(|name| listed.iter().any(|held| held == name)), "{listed:?}");
     let value = |s: &State, name: &str| s.palette.form.as_ref().unwrap().values().get(name).cloned().unwrap_or(Value::Null);
     assert_eq!(value(&s, "field_bom_map.dist"), json!("N/A"), "no distributor part number: N/A");
+    let shown = |s: &State, name: &str| {
+        let form = s.palette.form.as_ref().unwrap();
+        (form.export.as_ref().unwrap().spec.shown)(&Value::Object(form.values()), name)
+    };
+    assert!(!shown(&s, "field_bom_map.mfg") && !shown(&s, "field_bom_map.dist"), "without part number fields the manufacturer and distributor controls are off");
 
     s.palette.form.as_mut().unwrap().choose("field_bom_map.mfg_pn", "Value");
     form::changed(&mut s, "field_bom_map.mfg_pn");
+    assert!(shown(&s, "field_bom_map.mfg") && !shown(&s, "field_bom_map.dist"));
     assert_eq!(value(&s, "field_bom_map.mfg"), json!("Manufacturer"), "the manufacturer is guessed from the field names");
     s.palette.form.as_mut().unwrap().choose("field_bom_map.dist_pn", "DigiKey PN");
     form::changed(&mut s, "field_bom_map.dist_pn");

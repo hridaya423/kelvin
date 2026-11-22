@@ -154,6 +154,7 @@ pub struct Tools {
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
+    sheet_file_requested: Option<bool>,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -692,6 +693,14 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
 }
 
+pub fn click_at_cursor(s: &mut State, double: bool) {
+    let Some(point) = s.ui.pointer else { return };
+    if s.tools.active.is_some() {
+        return;
+    }
+    select::click(s, point, double);
+}
+
 pub fn arrow_key(s: &mut State, dx: i8, dy: i8, fast: bool) {
     edit::arrow(s, dx, dy, fast);
 }
@@ -799,6 +808,24 @@ pub fn moved_edit(s: &mut State, point: [f32; 2]) {
 
 pub fn symbol_text_follows_scene(s: &mut State) {
     symbol_draw::scene_text_follows(s);
+}
+
+pub fn request_sheet_file(s: &mut State, as_sheet: bool) {
+    s.tools.sheet_file_requested = Some(as_sheet);
+}
+
+pub fn take_sheet_file(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(as_sheet) = s.tools.sheet_file_requested.take() else { return false };
+    sheet_draw::ask_sheet_file(s, as_sheet, tx);
+    true
+}
+
+pub fn sheet_import_staged_scene(s: &mut State) {
+    sheet_draw::scene_sheet_import_staged(s);
+}
+
+pub fn sheet_from_file_scene(s: &mut State) {
+    sheet_draw::scene_sheet_from_file(s);
 }
 
 pub fn image_staged_scene(s: &mut State) {
@@ -1176,7 +1203,7 @@ pub fn status(s: &State) -> Option<String> {
     }
     let action = match &s.tools.active {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
-        Some(Active::SheetDraw(d)) => d.kind().action(),
+        Some(Active::SheetDraw(d)) => d.action(),
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::MicrowaveLine(line)) => return Some(microwave_line::status(line).to_owned()),
         Some(Active::Move(m)) if m.pasting() => return Some("Paste · click to place · Esc cancels the paste".to_owned()),

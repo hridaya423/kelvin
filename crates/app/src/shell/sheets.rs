@@ -392,11 +392,18 @@ impl State {
     }
 
     pub(super) fn cross_probe_net(&mut self) {
+        if !self.ui.eeschema.base.params.cross_probing_auto_highlight {
+            return;
+        }
         let name = self.net.and_then(|code| self.doc.nets.iter().find(|n| n.code == code)).map(|n| n.name.clone()).unwrap_or_default();
+        self.highlight_schematic_net(&name);
+    }
+
+    pub(super) fn highlight_schematic_net(&mut self, name: &str) {
         let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
         let Some(schematic) = engine.design().schematic.as_ref() else { return };
         let project = engine.project.as_ref();
-        let connection = if name.is_empty() { String::new() } else { cross_probe_connection(schematic, project.map(|p| &p.file), &sheets.settings, &name) };
+        let connection = if name.is_empty() { String::new() } else { cross_probe_connection(schematic, project.map(|p| &p.file), &sheets.settings, name) };
         if connection == sheets.highlighted {
             return;
         }

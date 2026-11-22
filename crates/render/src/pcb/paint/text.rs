@@ -371,6 +371,9 @@ impl Painter<'_> {
     }
 
     fn text_lod(&self, text: &Text, fp: Option<&Footprint>, layer: i32, field: Option<FieldId>) -> f64 {
+        if field.is_some() && fp.is_some_and(|fp| self.st.display.force_show_fields_when_fp_selected && self.st.selected_footprints.contains(&fp.uuid)) {
+            return LOD_SHOW;
+        }
         if field == Some(FieldId::Value) && !self.is_layer_visible(LAYER_FP_VALUES) {
             return LOD_HIDE;
         }
@@ -401,6 +404,9 @@ impl Painter<'_> {
         }
         self.class = ItemClass::Other;
         self.deps |= deps::VISIBILITY | deps::ACTIVE_LAYER;
+        if field.is_some() {
+            self.deps |= deps::SELECTION;
+        }
         let mut layers = vec![text.layer.0];
         if text.locked || fp.is_some_and(|f| f.locked) {
             layers.push(LAYER_LOCKED_ITEM_SHADOW);

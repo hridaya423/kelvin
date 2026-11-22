@@ -26,7 +26,7 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 - Cure of differences that the new boards showed: arcs (centre, length, angle, radius, bounding box) now follow `CalcArcCenter` and `EDA_ANGLE(double, RADIANS_T)`; custom fields of a footprint; `PAD.GetLayer`, `ZONE.GetLayer`, `PCB_SHAPE.GetWidth` and `IsOnLayer` follow KiCad's rules.
 - Coverage by class: classes 55 of 180, class members 554 of 4,077, functions 42 of 193, integers 870 of 870.
 - Not provided, each raises `NotImplementedError` and is named in the coverage table: plot formats other than Gerber, `GetPlotter()`, drill offsets other than zero, `GERBER_WRITER` without `SetFormat`.
-- Next: the ledger split of the XL row, the first cold build and `cargo xtask kipy`, the `xtask` command of `compare.py`, then the five plugins.
+- Next: the five plugins, then the open `ipc-api` rows.
 
 ### Report 3 (2026-11-22 00:07 by `date`): action plugin and footprint wizard classes
 

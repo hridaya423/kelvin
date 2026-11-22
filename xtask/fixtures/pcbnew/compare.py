@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGE_PATH = os.path.normpath(os.path.join(HERE, "..", "..", "..", "crates", "api", "python"))
 CALLS = os.path.join(HERE, "calls.py")
 MISSING_ERRORS = ("AttributeError", "NotImplementedError")
-RUN_LIMIT = int(os.environ.get("KELVIN_PCBNEW_LIMIT", "400"))
+RUN_LIMIT = int(os.environ.get("KELVIN_PCBNEW_LIMIT", "1500"))
 CALLS_HASH = hashlib.sha256(open(CALLS, "rb").read()).hexdigest()[:12]
 
 

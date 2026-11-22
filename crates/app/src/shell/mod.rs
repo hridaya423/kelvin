@@ -65,6 +65,7 @@ mod probe;
 mod props;
 mod chooser;
 mod clipboard;
+mod sheet_image;
 mod import_sheet;
 #[cfg(test)]
 mod clipboard_tests;
@@ -319,6 +320,7 @@ pub struct State {
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
     pub pin_table: Option<Box<crate::pin_table::PinTable>>,
+    pub symbol_checker: Option<Box<crate::symbol_checker::SymbolChecker>>,
     pub lib_properties: Option<Box<crate::lib_properties::LibProperties>>,
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
@@ -511,6 +513,7 @@ impl State {
             rule_editor: None,
             fields_table: None,
             pin_table: None,
+            symbol_checker: None,
             lib_properties: None,
             pad_table: None,
             fp_fields: None,
@@ -1241,6 +1244,9 @@ impl State {
                 self.set_selection(ids);
             }
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
+            Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
+            Action::DeleteTool => tools::start_delete_tool(self),
+            Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
             Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
             Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
             Action::Delete if self.ui.view == View::Symbol => {
@@ -1453,6 +1459,7 @@ impl State {
             Action::AssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
+            Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
             Action::EditSymbolLibraryLinks => self.open_lib_links(),
@@ -1536,7 +1543,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -1758,6 +1765,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pin_table.as_ref().map(|t| crate::pin_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.symbol_checker.as_ref().map(|t| crate::symbol_checker::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_properties.as_ref().map(|p| crate::lib_properties::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.pad_table.as_ref().map(|t| crate::pad_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.fp_fields.as_ref().map(|t| crate::fp_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -3045,6 +3053,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-fields-layers", crate::fp_fields::scenes::layers),
     ("footprint-fields-orientation", crate::fp_fields::scenes::orientations),
     ("symbol-pin-table", crate::pin_table::scenes::open),
+    ("symbol-checker-warnings", crate::symbol_checker::scenes::warnings),
+    ("symbol-checker-clean", crate::symbol_checker::scenes::clean),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),
     ("symbol-pin-table-duplicate", crate::pin_table::scenes::duplicate),

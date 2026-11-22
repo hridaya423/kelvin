@@ -43,3 +43,46 @@ fn a_recorded_list_gives_the_same_state_as_the_entry_points_of_the_canvas() {
     };
     assert_eq!(run(true), run(false));
 }
+
+#[test]
+fn the_delete_tool_removes_the_one_item_under_each_click_and_stays_active() {
+    use kelvin_engine::geom::V2;
+    use kelvin_engine::sch::screen::SchItem;
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    s.canvases[super::SHEET].set_viewport([1400.0, 900.0]);
+    s.fit(View::Schematic, false);
+    let wires = |s: &State| -> Vec<Kiid> {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        s.sheets.as_ref().unwrap().screen(schematic).items.iter().filter_map(|item| match item {
+            SchItem::Line(line) => Some(line.uuid),
+            _ => None,
+        }).collect()
+    };
+    s.run(super::keymap::Action::DeleteTool);
+    assert!(matches!(s.tools.active, Some(Active::Delete)));
+    let before = wires(&s);
+    let centers: Vec<V2> = {
+        let sheets = s.sheets.as_ref().unwrap();
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = sheets.screen(schematic);
+        (0..screen.items.len())
+            .filter(|&at| matches!(screen.items[at], SchItem::Line(_)))
+            .filter_map(|at| sheets.bounds_of(&s.canvases[super::SHEET].scene, at))
+            .map(|(low, high)| V2 { x: (low.x + high.x) / 2, y: (low.y + high.y) / 2 })
+            .collect()
+    };
+    let deleted = centers.iter().any(|&middle| {
+        let point = super::tools::screen(&s, middle);
+        super::tools::delete_at_for_tests(&mut s, point)
+    });
+    assert!(deleted, "one click on a lone wire deletes it");
+    let after = wires(&s);
+    assert_eq!(after.len(), before.len() - 1);
+    assert!(matches!(s.tools.active, Some(Active::Delete)), "the tool waits for the next click");
+}

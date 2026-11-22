@@ -44,10 +44,11 @@ fn copy_as_text(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         (Some(library), Some(name)) => {
             let lib = engine.design().library_view(library)?;
             let symbol = lib.symbol(name).ok_or_else(|| CommandError::Refused(format!("the library has no symbol {name:?}")))?;
+            let symbol = lib.flatten(symbol);
             let mut texts = Vec::new();
             for &id in ids {
                 let item = symbol.items.iter().find(|item| item.uuid() == id).ok_or(CommandError::UnknownItem(id))?;
-                texts.push(lib_item_text(symbol, item));
+                texts.push(lib_item_text(&symbol, item));
             }
             joined(texts.into_iter())
         }

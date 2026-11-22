@@ -77,9 +77,9 @@ fn choose_library(_: &mut State, tx: &mut Tx) {
 
 fn shortened(path: &str) -> String {
     let chars: Vec<char> = path.chars().collect();
-    let head: String = chars[..12].iter().collect();
-    let tail: String = chars[chars.len() - (LIBRARY_PATH_CHARS - 13)..].iter().collect();
-    format!("{head}\u{2026}{tail}")
+    let tail: String = chars[chars.len() - (LIBRARY_PATH_CHARS - 1)..].iter().collect();
+    let whole_names = tail.find(['\\', '/']).map_or(tail.as_str(), |at| &tail[at..]);
+    format!("\u{2026}{whole_names}")
 }
 
 fn library_side(d: &SimModelDialog, c: &Colors) -> El {

@@ -18,6 +18,7 @@ mod fp_fields;
 mod pad_table;
 mod lib_properties;
 mod pin_table;
+mod symbol_checker;
 mod lib_fields;
 mod lib_links;
 mod preferences;

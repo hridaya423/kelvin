@@ -752,3 +752,35 @@ fn a_pinned_library_moves_to_the_top_of_the_tree_until_it_is_unpinned() {
     s.run(Action::LibraryUnpin);
     assert_eq!(libraries(&s), before);
 }
+
+#[test]
+fn the_symbol_checker_entry_opens_the_messages_of_the_query_for_the_open_symbol() {
+    let Some(mut s) = editor() else { return };
+    assert!(s.keymap.binds.iter().any(|b| b.id == "eeschema.InspectionTool.checkSymbol" && b.action == crate::shell::keymap::Action::SymbolChecker), "the Inspect menu entry resolves to an action");
+    s.open_library_symbol("Device:R".into(), true);
+    s.run(crate::shell::keymap::Action::SymbolChecker);
+    let checker = s.symbol_checker.as_ref().expect("the entry opens the checker");
+    assert_eq!(checker.lines, [crate::symbol_checker::NO_ISSUES], "a clean symbol shows KiCad's information");
+    s.close_symbol_checker();
+    assert!(s.symbol_call("lib_pin.add", serde_json::json!({ "at": [0, 0], "number": "1", "name": "again" })), "the duplicate pin is added");
+    s.run(crate::shell::keymap::Action::SymbolChecker);
+    let lines = &s.symbol_checker.as_ref().expect("the entry opens the checker again").lines;
+    assert!(lines.iter().any(|line| line.starts_with("Duplicate pin 1")), "the duplicate pin is named: {lines:?}");
+    assert!(lines.iter().all(|line| !line.contains('<')), "the HTML markup is gone");
+}
+
+#[test]
+fn copy_as_text_requests_the_names_of_the_selected_pins_in_the_symbol_editor() {
+    use crate::shell::clipboard::Clip;
+    let Some(mut s) = editor() else { return };
+    assert!(s.keymap.binds.iter().any(|b| b.id == "common.Interactive.copyAsText" && b.action == crate::shell::keymap::Action::CopyAsText), "the Edit menu entry resolves to an action");
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    assert!(s.selection_as_text().is_none(), "nothing selected, nothing to copy");
+    let pins: std::collections::HashSet<_> = s.symbol_editor.parts.iter().filter(|part| part.label.starts_with("Pin") && part.label.contains('\u{b7}')).take(2).map(|part| part.id).collect();
+    assert_eq!(pins.len(), 2, "the amplifier has named pins");
+    s.set_selection(pins);
+    s.run(crate::shell::keymap::Action::CopyAsText);
+    assert_eq!(s.clipboard, Some(Clip::CopyAsText));
+    let text = s.selection_as_text().unwrap_or_else(|| panic!("the selected pins give text: {:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>()));
+    assert_eq!(text.lines().count(), 2, "one line for each pin: {text:?}");
+}

@@ -101,6 +101,8 @@ mod autoplace_tests;
 mod kicad_action_tests;
 #[cfg(test)]
 mod footprint_menu_tests;
+#[cfg(test)]
+mod footprint_toolbar_tests;
 mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
@@ -1977,7 +1979,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(chooser::view(s, window_h))
         .children(sheet_pin::view(s, window_h))
         .children(sheet_sync::view(s, window_h))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| !simulator_over))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), cx.layout("board-tool-more")).filter(|_| !simulator_over))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
         .children(viewer3d::appearance::overlay(s))
@@ -1993,7 +1995,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| simulator_over))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), cx.layout("board-tool-more")).filter(|_| simulator_over))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.syntax_help.as_ref().map(|p| crate::syntax_help::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.image_converter.as_ref().map(|p| crate::image_converter::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2557,6 +2559,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         let ids = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].pads.iter().take(3).map(|pad| pad.uuid).collect()).unwrap_or_default();
         s.set_selection(ids);
         palette::menu::open(s, [640.0, 260.0]);
+    }),
+    ("footprint-tools-menu", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+        palette::menu::toggle_flyout(s, "board-tool-more", &board_strip::FLYOUT);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = Some(3);
+        }
     }),
     ("autoplace-selected", |s| {
         let ids = s.engine.as_ref().map(|engine| engine.design().pcb().footprints.iter().take(6).map(|footprint| footprint.uuid).collect()).unwrap_or_default();

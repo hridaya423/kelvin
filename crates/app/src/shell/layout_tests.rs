@@ -13,7 +13,7 @@ fn right_width(rt: &rune::Runtime<State>) -> Option<f32> {
     rt.elements().iter().find(|e| e.key.as_deref() == Some("right")).map(|e| e.rect[2])
 }
 
-fn runtime(width: f32, height: f32) -> rune::Runtime<State> {
+pub(super) fn runtime(width: f32, height: f32) -> rune::Runtime<State> {
     let spec = AppSpec {
         scenes: super::SCENES,
         fonts: theme::text::FONTS,
@@ -28,7 +28,7 @@ fn runtime(width: f32, height: f32) -> rune::Runtime<State> {
     rt
 }
 
-fn rect_of(rt: &rune::Runtime<State>, key: &str) -> [f32; 4] {
+pub(super) fn rect_of(rt: &rune::Runtime<State>, key: &str) -> [f32; 4] {
     rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} is on screen")).rect
 }
 

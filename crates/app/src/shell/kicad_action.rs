@@ -54,6 +54,9 @@ fn family(s: &State) -> &'static str {
 fn direct(s: &State, id: &str, ids: Vec<String>) -> Option<(String, Value)> {
     let footprint_view = s.ui.view == View::Footprint;
     let family = family(s);
+    if ids.len() > 1 && matches!(id, "pcbnew.InteractiveEdit.rotateCcw" | "pcbnew.InteractiveEdit.rotateCw" | "pcbnew.InteractiveEdit.flip") {
+        return None;
+    }
     match id {
         "pcbnew.InteractiveEdit.rotateCcw" => Some((format!("{family}.rotate"), json!({ "ids": ids, "angle": 90 }))),
         "pcbnew.InteractiveEdit.rotateCw" => Some((format!("{family}.rotate"), json!({ "ids": ids, "angle": -90 }))),

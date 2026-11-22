@@ -1,12 +1,14 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_line_wire_bus_tool.cpp (UnfoldBus, doUnfoldBus, the unfold steps of
 // doDrawSegments, and finishSegments for an unfold).
 
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
 
 use crate::geom::V2;
 use crate::geom::seg::Seg;
 use crate::sch::common::unescape_string;
-use crate::sch::connectivity::connection::{ConnId, ConnectionType};
+use crate::sch::connectivity::connection::ConnectionType;
 use crate::sch::connectivity::design::Design as Resolver;
 use crate::kiid::Kiid;
 use crate::sch::format::mils_to_iu;
@@ -24,7 +26,7 @@ use super::{CommandError, Engine, sch_connection, sch_create, sch_wire};
 pub(super) const BUS_MEMBERS: QueryDef = QueryDef {
     name: "bus.members",
     title: "List bus members",
-    description: "The members that KiCad's Unfold from Bus menu lists for a bus line: each member's full local name,                   and, for a member that is itself a bus, its own members. `ui` is the name unescaped for display.",
+    description: "The members that KiCad's Unfold from Bus menu lists for a bus line: each member's full local name,                   and, for a member that is itself a bus, its own members. `ui` is the name as KiCad's PrintBusForUI shows it. A bus member is a submenu (`submenu` true) that holds its own members, and the members of a differential pair that end in +, -, P or N are grouped under one submenu, as the menu of KiCad nests them.",
     args: &[
         ArgDef::new("bus", ArgKind::Id, "The bus line.").required(),
         ArgDef::new("page", ArgKind::Text, "The page number of the sheet, for a file that several sheets use."),
@@ -53,20 +55,129 @@ fn bus_members(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let graph = sch_connection::recalculate(design, &resolver);
     let Some(item) = graph.table.first[screen_index][index] else { return Ok(json!({ "members": [] })) };
     let Some(conn) = graph.connection(item, sheet).filter(|&conn| graph.conns.is_bus(conn)) else { return Ok(json!({ "members": [] })) };
-    let describe = |member: ConnId| {
+    let mut menu = UnfoldMenu::default();
+    for member in graph.conns.members(conn) {
         let name = graph.conns.full_local_name(member);
-        let nested: Vec<Value> = if graph.conns.kind(member) == ConnectionType::Bus {
-            graph.conns.members(member).into_iter().map(|sub| entry(&graph.conns.full_local_name(sub), Vec::new())).collect()
+        if graph.conns.kind(member) != ConnectionType::Bus {
+            menu.top.push(Entry::Item(name));
+            continue;
+        }
+        let submenu = if ends_like_a_pair(&name) && !graph.conns.members(member).is_empty() {
+            let submenu_name = drop_last(&name);
+            match menu.pairs.get(&submenu_name) {
+                Some(&existing) => existing,
+                None => {
+                    let created = menu.create(&submenu_name);
+                    menu.pairs.insert(submenu_name, created);
+                    menu.top.push(Entry::Submenu(created));
+                    created
+                }
+            }
         } else {
-            Vec::new()
+            let created = menu.create(&name);
+            menu.top.push(Entry::Submenu(created));
+            created
         };
-        entry(&name, nested)
-    };
-    Ok(json!({ "members": graph.conns.members(conn).into_iter().map(describe).collect::<Vec<_>>() }))
+        for sub_member in graph.conns.members(member) {
+            let name = graph.conns.full_local_name(sub_member);
+            if ends_like_a_pair(&name) {
+                let submenu_name = drop_last(&name);
+                let pair = match menu.pairs.get(&submenu_name) {
+                    Some(&existing) => existing,
+                    None => {
+                        let created = menu.create(&submenu_name);
+                        menu.pairs.insert(submenu_name, created);
+                        menu.menus[submenu].push(Entry::Submenu(created));
+                        created
+                    }
+                };
+                menu.menus[pair].push(Entry::Item(name));
+            } else {
+                menu.menus[submenu].push(Entry::Item(name));
+            }
+        }
+    }
+    Ok(json!({ "members": menu.top.iter().map(|entry| menu.describe(entry)).collect::<Vec<_>>() }))
 }
 
-fn entry(name: &str, members: Vec<Value>) -> Value {
-    json!({ "name": name, "ui": unescape_string(name), "members": members })
+enum Entry {
+    Item(String),
+    Submenu(usize),
+}
+
+#[derive(Default)]
+struct UnfoldMenu {
+    top: Vec<Entry>,
+    names: Vec<String>,
+    menus: Vec<Vec<Entry>>,
+    pairs: HashMap<String, usize>,
+}
+
+impl UnfoldMenu {
+    fn create(&mut self, name: &str) -> usize {
+        self.names.push(name.to_string());
+        self.menus.push(Vec::new());
+        self.menus.len() - 1
+    }
+
+    fn describe(&self, entry: &Entry) -> Value {
+        match entry {
+            Entry::Item(name) => entry_json(name, Vec::new(), false),
+            Entry::Submenu(index) => entry_json(&self.names[*index], self.menus[*index].iter().map(|inner| self.describe(inner)).collect(), true),
+        }
+    }
+}
+
+fn ends_like_a_pair(name: &str) -> bool {
+    name.ends_with(['+', '-', 'P', 'N'])
+}
+
+fn drop_last(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next_back();
+    chars.as_str().to_string()
+}
+
+fn entry_json(name: &str, members: Vec<Value>, submenu: bool) -> Value {
+    json!({ "name": name, "ui": print_bus_for_ui(name), "members": members, "submenu": submenu })
+}
+
+fn is_super_sub_overbar(c: char) -> bool {
+    matches!(c, '_' | '^' | '~')
+}
+
+pub fn print_bus_for_ui(group: &str) -> String {
+    let unescaped: Vec<char> = unescape_string(group).chars().collect();
+    let mut result = String::new();
+    let mut i = 0;
+    let mut pass = |i: &mut usize, stop: char| {
+        while *i < unescaped.len() {
+            let c = unescaped[*i];
+            if is_super_sub_overbar(c) && *i + 1 < unescaped.len() && unescaped[*i + 1] == '{' {
+                result.push(c);
+                *i += 2;
+                continue;
+            }
+            if c == '}' {
+                *i += 1;
+                continue;
+            }
+            if c == '\\' && *i + 1 < unescaped.len() && unescaped[*i + 1] == ' ' {
+                result.push(' ');
+                *i += 2;
+                continue;
+            }
+            result.push(c);
+            if c == stop {
+                break;
+            }
+            *i += 1;
+        }
+    };
+    pass(&mut i, '{');
+    i += 1;
+    pass(&mut i, '}');
+    result
 }
 
 pub(super) const BUS_UNFOLD: CommandDef = CommandDef {
@@ -206,5 +317,25 @@ mod tests {
         assert_eq!(names, ["D0", "D1", "D2"]);
         let plain = self::engine("a_plain_bus_has_no_members", "");
         assert!(plain.query("bus.members", &json!({ "bus": BUS })).unwrap()["members"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_group_bus_lists_its_vectors_as_submenus_and_a_differential_pair_shares_one_submenu() {
+        let label = "(label \"G{A[0..1] D[0..1]+ D[0..1]- CLK}\" (at 0 0 0) (effects (font (size 1.27 1.27))) (uuid \"ffffffff-0000-4000-8000-000000000002\")) ";
+        let engine = engine("a_group_bus_lists_submenus", label);
+        let listed = engine.query("bus.members", &json!({ "bus": BUS })).unwrap();
+        fn shape(entry: &serde_json::Value) -> String {
+            let inner: Vec<String> = entry["members"].as_array().unwrap().iter().map(shape).collect();
+            if entry["submenu"] == true { format!("{}[{}]", entry["ui"].as_str().unwrap(), inner.join(",")) } else { entry["ui"].as_str().unwrap().to_string() }
+        }
+        let tops: Vec<String> = listed["members"].as_array().unwrap().iter().map(shape).collect();
+        assert_eq!(tops, ["G.A[0..1][G.A0,G.A1]", "G.D[0..1][G.D0[G.D0+,G.D0-],G.D1[G.D1+,G.D1-]]", "G.CLK"], "{tops:?}");
+    }
+
+    #[test]
+    fn the_unfold_menu_shows_a_group_name_as_its_prefix_and_its_members_without_the_closing_brace() {
+        assert_eq!(super::print_bus_for_ui("USB{DP DM}"), "USB{DP DM");
+        assert_eq!(super::print_bus_for_ui("D0"), "D0");
+        assert_eq!(super::print_bus_for_ui("~{RESET}"), "~RESET");
     }
 }

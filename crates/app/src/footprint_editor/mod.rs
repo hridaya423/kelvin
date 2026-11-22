@@ -145,7 +145,7 @@ impl State {
         self.footprint_rows();
     }
 
-    fn footprint_document(&self, lib_id: &str) -> Option<DocId> {
+    pub(crate) fn footprint_document(&self, lib_id: &str) -> Option<DocId> {
         let design = self.engine.as_ref()?.design();
         design.documents().into_iter().find(|&doc| matches!(doc, DocId::Footprint(_)) && design.name(doc) == lib_id)
     }

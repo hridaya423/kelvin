@@ -21,7 +21,7 @@ fn connected_parents(run: &DrcRun, item: ItemId, require_valid: bool) -> Vec<Ite
     entry.connected_items().iter().map(|&c| item_of(algo.list.items[c].parent)).collect()
 }
 
-fn check_dangling(run: &mut DrcRun) {
+fn check_dangling(run: &mut DrcRun, done: &mut usize, count: usize) -> bool {
     let board = run.board.board;
     for index in 0..board.tracks.len() as u32 {
         let item = ItemId::Track(index);
@@ -33,6 +33,10 @@ fn check_dangling(run: &mut DrcRun) {
         } else if (is_via && exceed_v) || (!is_via && exceed_t) {
             continue;
         }
+        if !run.report_progress_every(*done, count, 250) {
+            return false;
+        }
+        *done += 1;
         let code = if is_via { DrcCode::DanglingVia } else { DrcCode::DanglingTrack };
         let Some(pos) = run.board.connectivity.test_track_endpoint_dangling(board, CnItemRef::Track(index), true) else { continue };
         let layer = item.layer(board);
@@ -46,6 +50,7 @@ fn check_dangling(run: &mut DrcRun) {
         }
         run.report_violation(violation);
     }
+    true
 }
 
 fn check_post_machined(run: &mut DrcRun) {
@@ -118,11 +123,15 @@ fn check_not_centered_on_via(run: &mut DrcRun) {
     }
 }
 
-fn check_isolated_copper(run: &mut DrcRun) {
+fn check_isolated_copper(run: &mut DrcRun, done: &mut usize, count: usize) -> bool {
     for (&zone, zone_islands) in &run.state.isolated_islands {
         if run.is_error_limit_exceeded(DrcCode::IsolatedCopper) {
             break;
         }
+        if !run.report_progress_every(*done, count, 250) {
+            return false;
+        }
+        *done += 1;
         let item = ItemId::Zone(zone);
         for (&layer, layer_islands) in zone_islands {
             if !layer.is_copper() {
@@ -138,29 +147,41 @@ fn check_isolated_copper(run: &mut DrcRun) {
             }
         }
     }
+    true
 }
 
-fn check_unconnected(run: &mut DrcRun) {
-    for edge in &run.state.unconnected {
+fn check_unconnected(run: &mut DrcRun) -> bool {
+    let count = run.state.unconnected.len();
+    for (index, edge) in run.state.unconnected.iter().enumerate() {
         if run.is_error_limit_exceeded(DrcCode::UnconnectedItems) {
-            return;
+            return true;
+        }
+        if !run.report_progress_every(index, count, 250) {
+            return false;
         }
         let violation = run.item(DrcCode::UnconnectedItems, &[item_of(edge.source), item_of(edge.target)], edge.source_pos, UNDEFINED_LAYER);
         run.report_violation(violation);
     }
+    true
 }
 
 pub fn run(run: &mut DrcRun) -> bool {
-    check_dangling(run);
+    let half = run.board.board.tracks.len() + run.state.isolated_islands.len();
+    let (mut done, count) = (half, half * 2);
+    if !check_dangling(run, &mut done, count) {
+        return false;
+    }
     if !run.is_error_limit_exceeded(DrcCode::TrackOnPostMachinedLayer) {
         check_post_machined(run);
     }
     if !run.is_error_limit_exceeded(DrcCode::TrackNotCenteredOnVia) {
         check_not_centered_on_via(run);
     }
-    check_isolated_copper(run);
+    if !check_isolated_copper(run, &mut done, count) {
+        return false;
+    }
     if !run.is_error_limit_exceeded(DrcCode::UnconnectedItems) {
-        check_unconnected(run);
+        return check_unconnected(run);
     }
     true
 }

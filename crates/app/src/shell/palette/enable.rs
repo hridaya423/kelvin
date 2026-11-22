@@ -27,7 +27,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     match action {
         Action::Undo | Action::Redo | Action::Save | Action::SelectAll | Action::Delete | Action::RunErc | Action::RunDrc if !open => Some("Open a project first."),
         Action::Revert if !open => Some("Open a project first."),
-        Action::ShowDatasheet if s.datasheet().is_none() => Some("Select a symbol first."),
+        Action::ShowDatasheet if s.datasheet().is_none() => Some(if s.ui.view == View::Footprint { "Open a footprint first." } else { "Select a symbol first." }),
         Action::Revert if !engine.is_some_and(super::super::plot::unsaved) => Some("The project has no unsaved changes."),
         Action::Undo if !engine.is_some_and(|e| e.can_undo()) => Some("Nothing to undo."),
         Action::Redo if !engine.is_some_and(|e| e.can_redo()) => Some("Nothing to redo."),

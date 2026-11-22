@@ -31,6 +31,7 @@ pub struct ViewOptions {
     pub opacity: Opacities,
     pub hi_contrast_factor: f64,
     pub theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>,
+    pub net_color_index: std::sync::Arc<HashMap<i32, u16>>,
 }
 
 impl Default for ViewOptions {
@@ -45,6 +46,7 @@ impl Default for ViewOptions {
             opacity: Opacities::default(),
             hi_contrast_factor: 1.0 - 0.8,
             theme: None,
+            net_color_index: std::sync::Arc::new(HashMap::new()),
         }
     }
 }
@@ -226,6 +228,7 @@ impl BoardScene {
             active_layer: view.active_layer,
             high_contrast: view.high_contrast,
             flipped: view.flipped,
+            net_color_index: &view.net_color_index,
         }
     }
 
@@ -331,10 +334,34 @@ impl BoardScene {
         self.restyle();
     }
 
+    pub fn set_net_colors(&mut self, board: &Board, inputs: &Inputs, colors: &HashMap<i32, Color4d>) {
+        let mut nets: Vec<i32> = colors.keys().copied().collect();
+        nets.sort_unstable();
+        let mut table: Vec<Color4d> = Vec::new();
+        let mut index: HashMap<i32, u16> = HashMap::new();
+        for net in nets {
+            let color = &colors[&net];
+            let at = table.iter().position(|known| known == color).unwrap_or_else(|| {
+                table.push(color.clone());
+                table.len() - 1
+            });
+            index.insert(net, u16::try_from(at + 1).unwrap_or(u16::MAX));
+        }
+        let repaint = *self.view.net_color_index != index;
+        self.view.net_color_index = std::sync::Arc::new(index);
+        self.settings.net_color_table = table;
+        if repaint {
+            self.repaint_where(board, inputs, |e| e.deps & deps::NET_COLORS != 0);
+        }
+        self.restyle();
+    }
+
     pub fn set_palette(&mut self, palette: Palette, theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>) {
         self.view.palette = palette;
         self.view.theme = theme;
+        let table = std::mem::take(&mut self.settings.net_color_table);
         self.settings = BoardScene::settings_for(&self.view);
+        self.settings.net_color_table = table;
         self.restyle();
     }
 
@@ -367,6 +394,9 @@ impl BoardScene {
     }
 
     pub fn set_view(&mut self, board: &Board, inputs: &Inputs, view: ViewOptions) {
+        let table = std::mem::take(&mut self.settings.net_color_table);
         *self = BoardScene::build(board, inputs, view, self.pixels_per_nm);
+        self.settings.net_color_table = table;
+        self.restyle();
     }
 }

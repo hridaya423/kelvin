@@ -23,17 +23,28 @@ use crate::pcb::layers::*;
 
 pub fn paint_item(painter: &mut Painter, item: ItemId) -> (Vec<Prim>, u8) {
     let board = painter.st.board;
+    painter.net_color = 0;
     match item {
         ItemId::Track(i) => match &board.tracks[i] {
-            BoardTrack::Track(t) => painter.paint_track(t),
-            BoardTrack::Via(v) => painter.paint_via(v),
+            BoardTrack::Track(t) => {
+                painter.connected(t.net);
+                painter.paint_track(t)
+            }
+            BoardTrack::Via(v) => {
+                painter.connected(v.net);
+                painter.paint_via(v)
+            }
         },
         ItemId::Drawing(i) => painter.paint_drawing(&board.drawings[i], None),
-        ItemId::Zone(i) => painter.paint_zone(&board.zones[i], None),
+        ItemId::Zone(i) => {
+            painter.connected(board.zones[i].net);
+            painter.paint_zone(&board.zones[i], None)
+        }
         ItemId::Point(i) => painter.paint_point(&board.points[i]),
         ItemId::Footprint(f) => painter.paint_footprint(&board.footprints[f]),
         ItemId::FpPad(f, i) => {
             let fp = &board.footprints[f];
+            painter.connected(fp.pads[i].net);
             painter.paint_pad(&fp.pads[i], fp);
         }
         ItemId::FpDrawing(f, i) => {
@@ -47,6 +58,7 @@ pub fn paint_item(painter: &mut Painter, item: ItemId) -> (Vec<Prim>, u8) {
         }
         ItemId::FpZone(f, i) => {
             let fp = &board.footprints[f];
+            painter.connected(fp.zones[i].net);
             painter.paint_zone(&fp.zones[i], Some(fp));
         }
         ItemId::FpPoint(f, i) => painter.paint_point(&board.footprints[f].points[i]),

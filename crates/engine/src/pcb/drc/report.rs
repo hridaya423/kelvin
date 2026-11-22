@@ -50,11 +50,12 @@ pub struct Violation {
     pub layer: MarkerLayer,
     pub excluded: bool,
     pub comment: String,
+    pub path: Option<(V2, V2)>,
 }
 
 impl Violation {
     pub fn new(code: DrcCode, items: Vec<Kiid>, position: V2, layer: MarkerLayer) -> Violation {
-        Violation { code, message: String::new(), items, rule: None, position, layer, excluded: false, comment: String::new() }
+        Violation { code, message: String::new(), items, rule: None, position, layer, excluded: false, comment: String::new(), path: None }
     }
 
     pub fn set_error_detail(&mut self, detail: &str) {

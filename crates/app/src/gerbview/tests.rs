@@ -258,3 +258,168 @@ fn the_plot_of_a_board_that_the_viewer_shows_leaves_no_folder_in_the_temporary_f
     drop(s);
     assert!(!directory.exists(), "the folder goes with the state");
 }
+
+fn highlight_ids(s: &State) -> (Vec<String>, Vec<String>) {
+    use super::super::palette::Target;
+    use super::super::palette::menu::{Pick, Row, rows};
+    let rows = rows(s);
+    let [Row::Submenu { title: "Highlight", rows: sub }] = rows.as_slice() else { panic!("the context menu of the viewer is the submenu Highlight: {rows:?}") };
+    let mut ids = Vec::new();
+    let mut labels = Vec::new();
+    for row in sub {
+        if let Row::Item { label, pick: Pick::Run(Target::Command(action)), .. } = row {
+            ids.push(s.keymap.binding(*action).id.to_owned());
+            labels.push(label.clone());
+        }
+    }
+    (ids, labels)
+}
+
+#[test]
+fn the_context_menu_of_the_viewer_offers_the_highlight_entries_that_the_selected_item_allows_in_the_order_of_the_kicad_source_and_the_clear_entry_last() {
+    let source = Path::new("D:/kelvin/ref/kicad/gerbview/tools/gerbview_selection_tool.cpp");
+    let Some(plot) = Some(Path::new("D:/kelvin/ref/kicad/demos/tiny_tapeout/pcba/gerber/v0p9p4/tinytapeout-demo-F_Cu.gbr")).filter(|path| path.is_file() && source.is_file()) else { return };
+    let mut kicad: Vec<String> = Vec::new();
+    for line in std::fs::read_to_string(source).unwrap().lines() {
+        if let Some(at) = line.find("GERBVIEW_ACTIONS::highlight") {
+            let name: String = line[at + "GERBVIEW_ACTIONS::".len()..].chars().take_while(|c| c.is_alphanumeric()).collect();
+            kicad.push(format!("gerbview.Control.{name}"));
+        }
+    }
+    assert_eq!(kicad.len(), 5, "the source names five highlight actions: {kicad:?}");
+
+    let mut s = viewer();
+    s.open_gerber_list(vec![plot.to_path_buf()], Kind::Gerber);
+    finish_loading(&mut s);
+    assert_eq!(highlight_ids(&s).0, [kicad[4].clone()], "with no item selected the menu holds the clear entry only");
+
+    let image = &s.gerbview.files[0].image;
+    let rich = (0..image.items.len())
+        .find(|&i| {
+            let item = &image.items[i];
+            let attributes = super::net_attributes(image, item);
+            !item.clear
+                && attributes.is_some_and(|a| !a.net_name.is_empty() && !a.component.is_empty())
+                && image.apertures.get(&item.dcode).is_some_and(|a| !a.function.is_empty() && !matches!(item.shape, kelvin_engine::gerber::Shape::Region { .. }))
+        })
+        .expect("the copper plot has an item with a net, a component and an aperture function");
+    s.gerbview.selected = Some((0, rich));
+    let (ids, labels) = highlight_ids(&s);
+    assert_eq!(ids, kicad, "the five entries come in the order of the source");
+    let (net, component) = {
+        let image = &s.gerbview.files[0].image;
+        let attributes = super::net_attributes(image, &image.items[rich]).unwrap();
+        (attributes.net_name.clone(), attributes.component.clone())
+    };
+    assert_eq!(labels[0], format!("Highlight Items of Component '{component}'"));
+    assert_eq!(labels[1], format!("Highlight Items of Net '{}'", kelvin_engine::font::strings::unescape_string(&net)));
+    assert!(labels[2].starts_with("Highlight Aperture Type '"), "{}", labels[2]);
+    assert!(labels[3].starts_with("Highlight DCode D"), "{}", labels[3]);
+
+    let region = (0..s.gerbview.files[0].image.items.len()).find(|&i| matches!(s.gerbview.files[0].image.items[i].shape, kelvin_engine::gerber::Shape::Region { .. }) && !s.gerbview.files[0].image.items[i].clear);
+    if let Some(region) = region {
+        s.gerbview.selected = Some((0, region));
+        let (ids, _) = highlight_ids(&s);
+        assert!(!ids.contains(&kicad[2]) && !ids.contains(&kicad[3]), "a region has no aperture: {ids:?}");
+        assert_eq!(ids.last(), Some(&kicad[4]));
+    }
+}
+
+fn strip_ids(s: &State, groups: &[super::super::view_strip::Group]) -> Vec<String> {
+    groups.iter().flat_map(|group| group.iter().map(|action| s.keymap.binding(*action).id.to_owned())).collect()
+}
+
+fn menu_bar_ids(s: &State) -> Vec<String> {
+    use super::super::palette::{Target, menubar};
+    menubar::groups(s, "").into_iter().flat_map(|group| group.hits).filter_map(|hit| if let Target::Command(action) = hit.target { Some(s.keymap.binding(action).id.to_owned()) } else { None }).collect()
+}
+
+#[test]
+fn the_tool_strip_of_the_viewer_is_the_toolbar_of_kicad_in_its_order_without_the_actions_that_the_menu_bar_gives() {
+    if !super::super::kicad_source::has("gerbview/toolbars_gerber.cpp") {
+        return;
+    }
+    let s = viewer();
+    let kicad = super::super::kicad_source::toolbar_actions("gerbview/toolbars_gerber.cpp");
+    let strip = strip_ids(&s, &super::strip::GROUPS);
+    assert_eq!(strip.len(), 14);
+    let mut in_ours: Vec<&String> = strip.iter().collect();
+    in_ours.sort_by_key(|id| kicad.iter().position(|k| k == *id).unwrap_or_else(|| panic!("{id} is not in the KiCad toolbar")));
+    let in_kicad_order: Vec<&String> = kicad.iter().filter(|id| strip.contains(id)).collect();
+    assert_eq!(in_kicad_order, in_ours);
+    let menu = menu_bar_ids(&s);
+    let not_in_menu: Vec<&String> = kicad.iter().filter(|id| !strip.contains(id) && !menu.contains(id)).collect();
+    assert_eq!(
+        not_in_menu,
+        ["common.InteractiveSelection.selectionTool", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"],
+        "the other actions of the toolbar are entries of the menu bar, except these four (remainder of the row: the selection tool mode and the cursor shapes are not in the viewer)"
+    );
+}
+
+#[test]
+fn the_tool_strip_of_the_3d_viewer_is_the_toolbar_of_kicad_in_the_same_order() {
+    if !super::super::kicad_source::has("3d-viewer/3d_viewer/toolbars_3d.cpp") {
+        return;
+    }
+    let mut s = State::blank();
+    s.set_view(View::Board3d);
+    let kicad = super::super::kicad_source::toolbar_actions("3d-viewer/3d_viewer/toolbars_3d.cpp");
+    assert_eq!(strip_ids(&s, &super::super::viewer3d::strip::GROUPS), kicad);
+}
+
+#[test]
+fn the_key_h_toggles_the_inactive_layer_view_of_the_viewer_and_the_hotkey_page_lists_the_key() {
+    use super::super::keymap::{Action, Area, Scope};
+    let mut s = viewer();
+    let id = "common.Control.highContrastModeCycle";
+    let binding = s.keymap.binds.iter().find(|bind| bind.id == id).expect("the key map has the row");
+    assert!(binding.scope.applies(Area::Gerber) && binding.scope != Scope::Everywhere);
+    assert_eq!(s.keymap.caps(binding.action), ["H"], "the default key of KiCad");
+    let mut page = super::super::keymap::editor::Editor::new();
+    let at = page
+        .shown
+        .iter()
+        .find_map(|line| match line {
+            super::super::keymap::editor::Line::Hotkey(i, j) if page.columns((*i, *j))[0].starts_with("Inactive Layer View Mode (3-state)") => Some((*i, *j)),
+            _ => None,
+        })
+        .expect("the hotkey page lists the action");
+    assert_eq!(page.columns(at)[1], "H");
+    page.edit_item(at, 'J' as i32, false);
+    if page.conflict.is_some() {
+        page.accept_conflict();
+    }
+    assert_eq!(page.columns(at)[1], "J", "the page changes the key");
+    s.run(Action::HighContrastCycle);
+    assert!(s.gerbview.high_contrast);
+    assert_eq!(s.gerbview_checked(Action::HighContrastToggle), Some(true));
+    s.run(Action::HighContrastToggle);
+    assert!(!s.gerbview.high_contrast);
+}
+
+#[test]
+fn each_gerbview_action_of_the_kicad_menu_bar_is_an_entry_of_the_menu_bar_that_runs_a_command() {
+    if !super::super::kicad_source::has("gerbview/menubar.cpp") {
+        return;
+    }
+    let s = viewer();
+    let menu = menu_bar_ids(&s);
+    let mut missing = Vec::new();
+    let mut seen = 0;
+    for line in super::super::kicad_source::read("gerbview/menubar.cpp").lines().map(str::trim) {
+        for call in ["Menu->Add( ", "SubMenu->Add( "] {
+            if let Some(at) = line.find(call) {
+                let identifier = line[at + call.len()..].split([' ', ')', ',']).next().unwrap_or_default();
+                if identifier.starts_with("GERBVIEW_ACTIONS::") {
+                    seen += 1;
+                    let id = super::super::kicad_source::action_id(identifier);
+                    if !menu.contains(&id) {
+                        missing.push(id);
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen >= 17, "the source names {seen} actions of the viewer");
+    assert_eq!(missing, Vec::<String>::new());
+}

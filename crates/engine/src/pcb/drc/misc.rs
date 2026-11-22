@@ -58,7 +58,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     if !run.is_error_limit_exceeded(DrcCode::MissingTuningProfile) {
         test_missing_tuning_profiles(run);
     }
-    true
+    !run.cancelled
 }
 
 fn items_of(run: &DrcRun, types: &[i32]) -> Vec<ItemId> {
@@ -73,8 +73,9 @@ fn items_of(run: &DrcRun, types: &[i32]) -> Vec<ItemId> {
 fn test_disabled_layers(run: &mut DrcRun) {
     let pcb = run.board.board;
     let disabled = Lset::all_cu().without(pcb.enabled_layers);
-    for item in items_of(run, &ALL_BASIC_ITEMS) {
-        if run.is_error_limit_exceeded(DrcCode::DisabledLayerItem) {
+    let items = items_of(run, &ALL_BASIC_ITEMS);
+    for (index, &item) in items.iter().enumerate() {
+        if run.is_error_limit_exceeded(DrcCode::DisabledLayerItem) || !run.report_progress_every(index, items.len(), 2000) {
             return;
         }
         let bad_layer = match item.view(pcb) {
@@ -151,8 +152,9 @@ fn has_unresolved_variable(text: &str) -> bool {
 fn test_text_vars(run: &mut DrcRun) {
     let pcb = run.board.board;
     let environment = Environment::from_process();
-    for item in items_of(run, &ITEM_TYPES) {
-        if run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) {
+    let items = items_of(run, &ITEM_TYPES);
+    for (index, &item) in items.iter().enumerate() {
+        if run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) || !run.report_progress_every(index, items.len(), 2000) {
             return;
         }
         let Some(text) = text_of(pcb, item) else { continue };

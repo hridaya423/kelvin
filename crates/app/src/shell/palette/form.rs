@@ -893,6 +893,9 @@ pub fn apply(s: &mut State) {
     }
     let target = super::Target::Engine(form.name);
     let modeless = form.dialog.is_some_and(|d| d.modeless);
+    if call.command == "text_box.add" {
+        crate::shell::tools::remember_placed(s, &call);
+    }
     if !modeless {
         crate::dialogs::remember(s);
         s.palette.form = None;

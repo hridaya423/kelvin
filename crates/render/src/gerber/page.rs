@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 common/drawing_sheet/ds_proxy_view_item.cpp (ViewDraw) and common/drawing_sheet/ds_painter.cpp (DrawBorder), as gerbview/gerbview_frame.cpp (SetPageSettings) sets them up: the drawing sheet of the Gerber view and the page limits.
 
-use kelvin_engine::drawing_sheet::{Clock, PageInfo, SheetContext, TitleBlock, build_draw_items};
+use std::collections::HashMap;
+
+use kelvin_engine::drawing_sheet::{Clock, PageInfo, ProjectVars, SheetContext, TitleBlock, build_draw_items};
 use kelvin_engine::geom::V2;
-use kelvin_engine::gerber::IU_PER_MM;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::settings::color4d::Color4d;
 
@@ -12,9 +13,19 @@ use crate::sch::{DsLayers, DsLook, insert_drawing_sheet_items_mirrored};
 const DRAWING_SHEET_LINE_WIDTH: i32 = 100_000;
 const MM_PER_MIL: f64 = 0.0254;
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SheetVars {
+    pub title_block: TitleBlock,
+    pub project: ProjectVars,
+    pub properties: HashMap<String, String>,
+    pub file_name: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageLook {
     pub info: PageInfo,
+    pub vars: SheetVars,
+    pub iu_per_mm: f64,
     pub limits: bool,
     pub mirrored: bool,
     pub line: [f64; 4],
@@ -33,8 +44,8 @@ fn color(rgba: [f64; 4]) -> Color4d {
     Color4d::new(rgba[0], rgba[1], rgba[2], rgba[3])
 }
 
-fn iu(mils: f64) -> i32 {
-    (mils * IU_PER_MM * MM_PER_MIL).round() as i32
+fn iu(mils: f64, iu_per_mm: f64) -> i32 {
+    (mils * iu_per_mm * MM_PER_MIL).round() as i32
 }
 
 impl Page {
@@ -58,14 +69,17 @@ impl Page {
     }
 
     fn draw(&mut self, scene: &mut Scene, look: &PageLook) {
-        let width = iu(look.info.width_mils);
-        let height = iu(look.info.height_mils);
-        let mut context = SheetContext::new(IU_PER_MM);
+        let width = iu(look.info.width_mils, look.iu_per_mm);
+        let height = iu(look.info.height_mils, look.iu_per_mm);
+        let mut context = SheetContext::new(look.iu_per_mm);
         context.default_pen_width = DRAWING_SHEET_LINE_WIDTH;
         context.kicad_version = Some("10.0.8".to_string());
         context.clock = Clock::utc_now();
         let sheet = DrawingSheet::default_sheet();
-        let items = build_draw_items(&sheet, &look.info, &TitleBlock::default(), &context);
+        context.file_name = look.vars.file_name.clone();
+        context.project = look.vars.project.clone();
+        context.properties = look.vars.properties.clone();
+        let items = build_draw_items(&sheet, &look.info, &look.vars.title_block, &context);
         let ds_look = DsLook { background: Color4d::BLACK, line: color(look.line), page_limits: color(look.limits_color), default_font: "KiCad Font".to_owned() };
         let handles = insert_drawing_sheet_items_mirrored(scene, &mut self.layers, &items, &sheet, &ds_look, look.mirrored.then_some(width));
         self.handles.extend(handles.into_iter().map(|h| h.handle));
@@ -92,11 +106,12 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use kelvin_engine::drawing_sheet::PageSizeType;
+    use kelvin_engine::gerber::IU_PER_MM;
 
     use super::*;
 
     fn look(limits: bool, mirrored: bool) -> PageLook {
-        PageLook { info: PageInfo::standard(PageSizeType::A4, false), limits, mirrored, line: [1.0; 4], limits_color: [0.5, 0.5, 0.5, 1.0] }
+        PageLook { info: PageInfo::standard(PageSizeType::A4, false), vars: SheetVars::default(), iu_per_mm: IU_PER_MM, limits, mirrored, line: [1.0; 4], limits_color: [0.5, 0.5, 0.5, 1.0] }
     }
 
     fn extent(page: &Page, scene: &Scene) -> (V2, V2) {
@@ -109,7 +124,7 @@ mod tests {
         let mut page = Page::default();
         page.update(&mut scene, Some(look(true, false)));
         let (lo, hi) = extent(&page, &scene);
-        assert_eq!((lo, hi), (V2::new(0, 0), V2::new(iu(11693.0), iu(8268.0))));
+        assert_eq!((lo, hi), (V2::new(0, 0), V2::new(iu(11693.0, IU_PER_MM), iu(8268.0, IU_PER_MM))));
         assert!(page.layers().len() >= 2);
     }
 
@@ -119,7 +134,7 @@ mod tests {
         let mut page = Page::default();
         page.update(&mut scene, Some(look(false, false)));
         let (lo, hi) = extent(&page, &scene);
-        assert!(lo.x > 0 && lo.y > 0 && hi.x < iu(11693.0) && hi.y < iu(8268.0));
+        assert!(lo.x > 0 && lo.y > 0 && hi.x < iu(11693.0, IU_PER_MM) && hi.y < iu(8268.0, IU_PER_MM));
         page.update(&mut scene, None);
         assert!(page.handles.is_empty());
     }
@@ -132,7 +147,7 @@ mod tests {
         let plain = extent(&page, &scene);
         page.update(&mut scene, Some(look(false, true)));
         let flipped = extent(&page, &scene);
-        assert_eq!(flipped.0.x, iu(11693.0) - plain.1.x);
-        assert_eq!(flipped.1.x, iu(11693.0) - plain.0.x);
+        assert_eq!(flipped.0.x, iu(11693.0, IU_PER_MM) - plain.1.x);
+        assert_eq!(flipped.1.x, iu(11693.0, IU_PER_MM) - plain.0.x);
     }
 }

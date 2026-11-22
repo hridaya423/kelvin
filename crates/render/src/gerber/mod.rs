@@ -13,7 +13,7 @@ use kelvin_engine::gerber::{Aperture, ApertureKind, DrawItem, GerberImage, IU_PE
 
 use crate::scene::{Emphasis, Handle, Knockout, LayerId, LayerStyle, Rgb, Scene, Shape};
 
-pub use page::{Page, PageLook};
+pub use page::{Page, PageLook, SheetVars};
 
 const LOD_HIDE: f64 = f64::MAX;
 const DCODE_TEXT_THRESHOLD_MM: f64 = 3.0;

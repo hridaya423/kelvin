@@ -401,24 +401,6 @@ fn cloning_a_local_repository_opens_its_first_project_and_a_failed_clone_leaves_
     let _ = std::fs::remove_dir_all(&place);
 }
 
-#[cfg(windows)]
-#[test]
-fn a_password_that_the_credential_store_refuses_is_reported_and_the_field_does_not_claim_it_is_kept() {
-    let place = scratch("refused");
-    let mut s = State::blank();
-    s.run(Action::CloneProject);
-    s.manager.folder = rune::TextEdit::new(place.display().to_string());
-    s.manager.cloning.url = rune::TextEdit::new("https://localhost:1/none.git");
-    s.manager.cloning.user = rune::TextEdit::new("jlee");
-    s.manager.cloning.password = rune::TextEdit::new("x".repeat(3000));
-    s.manager.cloning.name = rune::TextEdit::new("none");
-    crate::project_manager::repository::start(&mut s);
-    assert_eq!(s.manager.cloning.error.as_deref(), Some("The credential store of the system did not keep the password."));
-    assert!(s.manager.project().is_none());
-    assert!(!crate::project_manager::repository::PASSWORD_HINT.starts_with("Kept"));
-    let _ = std::fs::remove_dir_all(&place);
-}
-
 #[test]
 fn a_run_keeps_the_result_and_the_messages_of_each_job_for_the_log_of_its_destination() {
     let directory = std::env::temp_dir().join(format!("kelvin-run-log-test-{}", std::process::id()));

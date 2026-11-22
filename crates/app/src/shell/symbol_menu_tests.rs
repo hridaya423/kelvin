@@ -207,7 +207,7 @@ fn the_context_menu_of_the_symbol_editor_lists_the_entries_of_the_selection_tool
     ]);
 }
 
-const TOOLBAR_ABSENT: &[(&str, &str)] = &[("common.Control.saveAll", "Kelvin has no Save All action"), ("common.Control.toggleGridOverrides", "Kelvin has no model of the grid overrides")];
+const TOOLBAR_ABSENT: &[(&str, &str)] = &[("common.Control.saveAll", "Kelvin has no Save All action")];
 
 #[test]
 fn the_actions_flyout_of_the_symbol_editor_lists_the_actions_of_the_toolbars_of_kicad() {

@@ -565,6 +565,8 @@ pub static COMMANDS: &[CommandDef] = &[
     symbol_edit::LIB_ITEM_MIRROR,
     symbol_edit::LIB_ITEM_SWAP,
     symbol_edit::LIB_ITEM_DELETE,
+    symbol_edit::LIB_ITEM_PASTE,
+    symbol_edit::LIB_ITEM_DUPLICATE,
     design_block::CREATE_LIBRARY,
     design_block::DELETE,
     design_block::SET_PROPERTIES,

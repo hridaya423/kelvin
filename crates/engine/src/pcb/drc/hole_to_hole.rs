@@ -85,8 +85,14 @@ pub fn run(run: &mut DrcRun) -> bool {
         items.push(item);
         true
     });
+    let count = items.len() * 2;
+    let mut done = 0;
     let mut tree = DrcRtree::new();
     for item in items {
+        if !run.report_progress_every(done, count, 200) {
+            return false;
+        }
+        done += 1;
         match item.view(pcb) {
             ItemRef::Pad(pad) => {
                 let drill = pad.padstack.drill.size;
@@ -102,6 +108,10 @@ pub fn run(run: &mut DrcRun) -> bool {
     for index in 0..pcb.tracks.len() as u32 {
         let item = ItemId::Track(index);
         if let ItemRef::Via(via) = item.view(pcb) {
+            if !run.report_progress_every(done, count, 200) {
+                return false;
+            }
+            done += 1;
             if via.via_type != ViaType::Micro {
                 query(run, &tree, item, &mut checked_pairs, largest);
             }
@@ -111,6 +121,10 @@ pub fn run(run: &mut DrcRun) -> bool {
     for (f, fp) in pcb.footprints.iter().enumerate() {
         for pad in 0..fp.pads.len() as u32 {
             let item = ItemId::Pad { footprint: f as u32, pad };
+            if !run.report_progress_every(done, count, 200) {
+                return false;
+            }
+            done += 1;
             if has_drilled_hole(pcb, item) {
                 query(run, &tree, item, &mut checked_pairs, largest);
             }

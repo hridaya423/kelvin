@@ -779,11 +779,31 @@ fn first_difference(a: &[u8], b: &[u8]) -> String {
     format!("line {}: kicad {} kelvin {}", line + 1, shown(&a_lines), shown(&b_lines))
 }
 
+fn mask_pointer_order_items(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            let in_pointer_order = map.get("type").and_then(serde_json::Value::as_str).is_some_and(|ty| crate::erc::POINTER_ORDER_TYPES.contains(&ty));
+            if in_pointer_order && let Some(items) = map.get_mut("items") {
+                *items = serde_json::json!(items.as_array().map_or(0, Vec::len));
+            }
+            for (key, child) in map.iter_mut() {
+                mask_pointer_order_items(child);
+                if key == "violations" && let Some(list) = child.as_array_mut() {
+                    list.sort_by_key(serde_json::Value::to_string);
+                }
+            }
+        }
+        serde_json::Value::Array(list) => list.iter_mut().for_each(mask_pointer_order_items),
+        _ => {}
+    }
+}
+
 fn same_report_in_other_order(path: &str, (kicad, kelvin): (&[u8], &[u8]), normalized: (&[u8], &[u8])) -> bool {
     if path.ends_with(".json") {
         let parse = |bytes: &[u8]| -> Option<serde_json::Value> {
             let mut report: serde_json::Value = serde_json::from_slice(bytes).ok()?;
             report.as_object_mut()?.remove("date");
+            mask_pointer_order_items(&mut report);
             for key in ["violations", "unconnected_items", "schematic_parity"] {
                 if let Some(list) = report[key].as_array_mut() {
                     list.sort_by_key(serde_json::Value::to_string);
@@ -941,7 +961,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
         masks.crlf_as_lf = !case.job.ends_with("upgrade");
         let mut reordered = Vec::new();
         let in_jobset = case.job == "jobset run";
-        let reorderable = |path: &str| case.job == "pcb drc" || in_jobset && (path.starts_with("out/drc/") || path == "out/erc.rpt");
+        let reorderable = |path: &str| case.job == "pcb drc" || case.job == "sch erc" || in_jobset && (path.starts_with("out/drc/") || path == "out/erc.rpt");
         let differences = compare(&kicad_run, &kelvin_run, &mut masks, &reorderable, &mut reordered);
         let tally = tallies.entry(case.job.clone()).or_default();
         if differences.is_empty() && reordered.is_empty() {
@@ -983,4 +1003,29 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
     let order_text = if order > 0 { format!(", equal apart from the violation order: {order}") } else { String::new() };
     println!("cases: {}, equal: {equal}{order_text}, different: {different}, not run: {}", cases.len(), cases.len() - equal - order - different);
     if different == 0 && equal + order == cases.len() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod pointer_order_tests {
+    use super::*;
+
+    fn erc_report(kind: &str, item: &str) -> Vec<u8> {
+        serde_json::json!({
+            "date": "x",
+            "sheets": [{ "path": "/", "violations": [
+                { "type": kind, "severity": "error", "description": "d", "items": [{ "description": item, "pos": { "x": 1, "y": 2 } }] },
+                { "type": "label_dangling", "severity": "error", "description": "e", "items": [{ "description": "label", "pos": { "x": 3, "y": 4 } }] }
+            ] }]
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    #[test]
+    fn an_erc_report_that_names_another_item_for_a_pointer_order_type_is_the_same_report_and_for_another_type_it_is_not() {
+        let (a, b) = (erc_report("multiple_net_names", "#PWR066"), erc_report("multiple_net_names", "#PWR091"));
+        assert!(same_report_in_other_order("r.json", (&a, &b), (&a, &b)));
+        let (c, d) = (erc_report("label_dangling", "#PWR066"), erc_report("label_dangling", "#PWR091"));
+        assert!(!same_report_in_other_order("r.json", (&c, &d), (&c, &d)), "a type that is not in pointer order keeps its items");
+    }
 }

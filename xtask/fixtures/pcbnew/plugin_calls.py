@@ -28,7 +28,7 @@ def call(name, function):
         if isinstance(error, KeyboardInterrupt):
             raise
         traceback.print_exc(file=sys.stderr)
-        outcome = {"call": name, "ok": False, "error": type(error).__name__}
+        outcome = {"call": name, "ok": False, "error": type(error).__name__, "message": str(error)}
     results.append(outcome)
     print(json.dumps(outcome), flush=True)
 
@@ -105,7 +105,11 @@ def stub_wx_loose():
     try:
         import wx
     except ImportError:
-        sys.modules["wx"] = Loose("wx")
+        loose = Loose("wx")
+        loose.__path__ = []
+        sys.modules["wx"] = loose
+        for child in ("xrc", "adv", "grid", "lib", "dataview", "html", "richtext", "aui", "stc"):
+            sys.modules["wx." + child] = Loose("wx." + child)
 
 
 def selected(name):
@@ -229,6 +233,75 @@ def round_tracks():
 
 if selected("round_tracks"):
     round_tracks()
+
+
+def replicate_layout():
+    stub_wx_loose()
+    load_package("replicate_layout_plugin", "x-com.github.MitjaNemec.ReplicateLayout-5.0.1")
+    from replicate_layout_plugin.replicate_layout import Replicator, Settings
+
+    def without_groups(path):
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        pieces, index = [], 0
+        for match in re.finditer(r"\n\t\(group\b", text):
+            if match.start() < index:
+                continue
+            depth, cursor = 0, match.start() + 1
+            while True:
+                character = text[cursor]
+                if character == "(":
+                    depth += 1
+                elif character == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif character == '"':
+                    cursor += 1
+                    while text[cursor] != '"':
+                        cursor += 2 if text[cursor] == "\\" else 1
+                cursor += 1
+            pieces.append(text[index : match.start()])
+            index = cursor + 1
+        pieces.append(text[index:])
+        target = os.path.join(os.path.dirname(path), "ungrouped.kicad_pcb")
+        with open(target, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("".join(pieces))
+        return target
+
+    ungrouped = without_groups(BOARD_PATH)
+
+    def prepare():
+        board = pcbnew.LoadBoard(ungrouped)
+        refs = sorted(footprint.GetReference() for footprint in board.GetFootprints() if footprint.GetSheetfile())
+        by_file = {}
+        for footprint in board.GetFootprints():
+            if footprint.GetSheetfile():
+                by_file.setdefault(footprint.GetSheetfile(), set()).add(footprint.GetSheetname())
+        repeated = {name for name, sheets in by_file.items() if len(sheets) > 1}
+        anchors = sorted(footprint.GetReference() for footprint in board.GetFootprints() if footprint.GetSheetfile() in repeated)
+        return board, anchors
+
+    board, anchors = prepare()
+    if not anchors:
+        return
+
+    def run(settings):
+        board, anchors = prepare()
+        replicator = Replicator(board, anchors[0])
+        source = replicator.get_fp_by_ref(anchors[0])
+        sheets = replicator.get_sheets_to_replicate(source, source.sheet_id[0])
+        replicator.replicate_layout(source, source.sheet_id[0:1], sheets, settings, False)
+        return [footprint_state(board), track_state(board), len(list(board.Zones())), len(list(board.GetDrawings()))]
+
+    call("replicate.sheets", lambda: (lambda replicator: replicator.get_sheets_to_replicate(replicator.get_fp_by_ref(anchors[0]), replicator.get_fp_by_ref(anchors[0]).sheet_id[0]))(Replicator(prepare()[0], anchors[0])))
+    call("replicate.footprints_only", lambda: run(Settings(rep_tracks=False, rep_zones=False, rep_text=False, rep_drawings=False)))
+    call("replicate.tracks", lambda: run(Settings(rep_tracks=True, rep_zones=False, rep_text=False, rep_drawings=False)))
+    call("replicate.all", lambda: run(Settings()))
+
+
+if selected("replicate"):
+    replicate_layout()
 
 
 print("DONE", len(results), flush=True)

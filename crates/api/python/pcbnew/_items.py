@@ -89,6 +89,29 @@ class PADS(ItemList):
     pass
 
 
+class KIID_PATH:
+    def __init__(self, values=()):
+        self._values = list(values)
+
+    def AsString(self):
+        return "".join("/" + value for value in self._values)
+
+    def __str__(self):
+        return self.AsString()
+
+    def __len__(self):
+        return len(self._values)
+
+    def __eq__(self, other):
+        return self._values == other._values
+
+    def empty(self):
+        return not self._values
+
+    def size(self):
+        return len(self._values)
+
+
 class KIID:
     def __init__(self, text=""):
         self._text = text
@@ -285,6 +308,19 @@ class BOARD_ITEM(EDA_ITEM):
         return BOX2I(self.GetPosition(), VECTOR2I(0, 0))
 
 
+    def GetParentGroup(self):
+        board = self._board
+        if board is None or board._session is None:
+            return None
+        identity = self.m_Uuid.AsString()
+        if not identity:
+            return None
+        for group in board.Groups():
+            if any(item.value == identity for item in group._proto.items):
+                return group
+        return None
+
+
 class BOARD_CONNECTED_ITEM(BOARD_ITEM):
     _class_name = "BOARD_CONNECTED_ITEM"
 
@@ -391,6 +427,23 @@ class PCB_TRACK(BOARD_CONNECTED_ITEM):
 
     def GetEnd(self):
         return vector(self._proto.end)
+
+    def IsPointOnEnds(self, point, min_dist=0):
+        result = 0
+        if min_dist < 0:
+            min_dist = self.GetWidth() // 2
+        start, end = self.GetStart(), self.GetEnd()
+        if min_dist == 0:
+            if start.x == point.x and start.y == point.y:
+                result |= C.STARTPOINT
+            if end.x == point.x and end.y == point.y:
+                result |= C.ENDPOINT
+        else:
+            if min_dist >= math.hypot(start.x - point.x, start.y - point.y):
+                result |= C.STARTPOINT
+            if min_dist >= math.hypot(end.x - point.x, end.y - point.y):
+                result |= C.ENDPOINT
+        return result
 
     def GetStartX(self):
         return self._proto.start.x_nm
@@ -723,6 +776,17 @@ class PAD(BOARD_CONNECTED_ITEM):
         return self.GetLayerSet().Contains(layer)
 
 
+ZONE_CONNECTION_FROM_PROTO = {
+    0: C.ZONE_CONNECTION_INHERITED,
+    1: C.ZONE_CONNECTION_INHERITED,
+    2: C.ZONE_CONNECTION_NONE,
+    3: C.ZONE_CONNECTION_THERMAL,
+    4: C.ZONE_CONNECTION_FULL,
+    5: C.ZONE_CONNECTION_THT_THERMAL,
+}
+ZONE_CONNECTION_TO_PROTO = {value: key for key, value in ZONE_CONNECTION_FROM_PROTO.items() if key}
+
+
 class FOOTPRINT(BOARD_ITEM):
     _class_name = "FOOTPRINT"
     _type = C.PCB_FOOTPRINT_T
@@ -918,6 +982,68 @@ class FOOTPRINT(BOARD_ITEM):
 
     def IsFlipped(self):
         return self.GetLayer() == C.B_Cu
+
+    def GetLocalClearance(self, *_arguments):
+        overrides = self._proto.overrides
+        if not overrides.HasField("copper_clearance"):
+            return None
+        return overrides.copper_clearance.value_nm
+
+    def SetLocalClearance(self, value):
+        if value is None:
+            self._proto.overrides.ClearField("copper_clearance")
+        else:
+            self._proto.overrides.copper_clearance.value_nm = int(value)
+        self._touch()
+
+    def GetLocalSolderMaskMargin(self):
+        overrides = self._proto.overrides.solder_mask
+        if not overrides.HasField("solder_mask_margin"):
+            return None
+        return overrides.solder_mask_margin.value_nm
+
+    def SetLocalSolderMaskMargin(self, value):
+        if value is None:
+            self._proto.overrides.solder_mask.ClearField("solder_mask_margin")
+        else:
+            self._proto.overrides.solder_mask.solder_mask_margin.value_nm = int(value)
+        self._touch()
+
+    def GetLocalSolderPasteMargin(self):
+        overrides = self._proto.overrides.solder_paste
+        if not overrides.HasField("solder_paste_margin"):
+            return None
+        return overrides.solder_paste_margin.value_nm
+
+    def SetLocalSolderPasteMargin(self, value):
+        if value is None:
+            self._proto.overrides.solder_paste.ClearField("solder_paste_margin")
+        else:
+            self._proto.overrides.solder_paste.solder_paste_margin.value_nm = int(value)
+        self._touch()
+
+    def GetLocalSolderPasteMarginRatio(self):
+        overrides = self._proto.overrides.solder_paste
+        if not overrides.HasField("solder_paste_margin_ratio"):
+            return None
+        return overrides.solder_paste_margin_ratio.value
+
+    def SetLocalSolderPasteMarginRatio(self, value):
+        if value is None:
+            self._proto.overrides.solder_paste.ClearField("solder_paste_margin_ratio")
+        else:
+            self._proto.overrides.solder_paste.solder_paste_margin_ratio.value = float(value)
+        self._touch()
+
+    def GetLocalZoneConnection(self):
+        return ZONE_CONNECTION_FROM_PROTO.get(self._proto.overrides.zone_connection, C.ZONE_CONNECTION_INHERITED)
+
+    def SetLocalZoneConnection(self, value):
+        self._proto.overrides.zone_connection = ZONE_CONNECTION_TO_PROTO[int(value)]
+        self._touch()
+
+    def GetPath(self):
+        return KIID_PATH(kiid.value for kiid in self._proto.symbol_path.path)
 
     def GetSheetfile(self):
         return self._proto.symbol_sheet_filename
@@ -1143,6 +1269,63 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
         return self._proto.shape.attributes.fill.fill_type == base.GraphicFillType.GFT_FILLED
 
 
+HORIZONTAL_TO_KICAD = {0: C.GR_TEXT_H_ALIGN_CENTER, 1: C.GR_TEXT_H_ALIGN_LEFT, 2: C.GR_TEXT_H_ALIGN_CENTER, 3: C.GR_TEXT_H_ALIGN_RIGHT, 4: C.GR_TEXT_H_ALIGN_INDETERMINATE}
+VERTICAL_TO_KICAD = {0: C.GR_TEXT_V_ALIGN_CENTER, 1: C.GR_TEXT_V_ALIGN_TOP, 2: C.GR_TEXT_V_ALIGN_CENTER, 3: C.GR_TEXT_V_ALIGN_BOTTOM, 4: C.GR_TEXT_V_ALIGN_INDETERMINATE}
+HORIZONTAL_FROM_KICAD = {value: key for key, value in HORIZONTAL_TO_KICAD.items() if key != 0}
+VERTICAL_FROM_KICAD = {value: key for key, value in VERTICAL_TO_KICAD.items() if key != 0}
+
+
+class TEXT_ATTRIBUTES:
+    def __init__(self, message=None):
+        self._proto = base.TextAttributes()
+        if message is not None:
+            self._proto.CopyFrom(message)
+
+    @property
+    def m_Angle(self):
+        return EDA_ANGLE(self._proto.angle.value_degrees)
+
+    @property
+    def m_Size(self):
+        return vector(self._proto.size)
+
+    @property
+    def m_StrokeWidth(self):
+        return self._proto.stroke_width.value_nm
+
+    @property
+    def m_Halign(self):
+        return HORIZONTAL_TO_KICAD[self._proto.horizontal_alignment]
+
+    @property
+    def m_Valign(self):
+        return VERTICAL_TO_KICAD[self._proto.vertical_alignment]
+
+    @property
+    def m_Italic(self):
+        return self._proto.italic
+
+    @property
+    def m_Bold(self):
+        return self._proto.bold
+
+    @property
+    def m_Underlined(self):
+        return self._proto.underlined
+
+    @property
+    def m_Mirrored(self):
+        return self._proto.mirrored
+
+    @property
+    def m_Multiline(self):
+        return self._proto.multiline
+
+    @property
+    def m_KeepUpright(self):
+        return self._proto.keep_upright
+
+
 class PCB_TEXT(BOARD_ITEM):
     _class_name = "PCB_TEXT"
     _type = C.PCB_TEXT_T
@@ -1191,8 +1374,53 @@ class PCB_TEXT(BOARD_ITEM):
     def IsVisible(self):
         return self._proto.text.attributes.visible
 
+    def IsKeepUpright(self):
+        return self._proto.text.attributes.keep_upright
+
+    def SetKeepUpright(self, value):
+        self._proto.text.attributes.keep_upright = bool(value)
+        self._touch()
+
+    def GetHorizJustify(self):
+        return HORIZONTAL_TO_KICAD[self._proto.text.attributes.horizontal_alignment]
+
+    def GetVertJustify(self):
+        return VERTICAL_TO_KICAD[self._proto.text.attributes.vertical_alignment]
+
+    def SetHorizJustify(self, value):
+        self._proto.text.attributes.horizontal_alignment = HORIZONTAL_FROM_KICAD[int(value)]
+        self._touch()
+
+    def SetVertJustify(self, value):
+        self._proto.text.attributes.vertical_alignment = VERTICAL_FROM_KICAD[int(value)]
+        self._touch()
+
+    def SetTextAngle(self, angle):
+        self._proto.text.attributes.angle.value_degrees = angle.AsDegrees()
+        self._touch()
+
+    def SetTextAngleDegrees(self, degrees):
+        self._proto.text.attributes.angle.value_degrees = float(degrees)
+        self._touch()
+
+    def GetAttributes(self):
+        return TEXT_ATTRIBUTES(self._proto.text.attributes)
+
+    def SetAttributes(self, source, set_position=True):
+        if isinstance(source, TEXT_ATTRIBUTES):
+            self._proto.text.attributes.CopyFrom(source._proto)
+        else:
+            self._proto.text.attributes.CopyFrom(source._proto.text.attributes)
+            if set_position:
+                self._proto.text.position.CopyFrom(source._proto.text.position)
+        self._touch()
+
     def IsMirrored(self):
         return self._proto.text.attributes.mirrored
+
+    def SetMirrored(self, value):
+        self._proto.text.attributes.mirrored = bool(value)
+        self._touch()
 
     def IsItalic(self):
         return self._proto.text.attributes.italic
@@ -1255,6 +1483,19 @@ class PCB_GROUP(BOARD_ITEM):
 
     def GetName(self):
         return self._proto.name
+
+    def SetName(self, name):
+        self._proto.name = name
+        self._touch()
+
+    def GetItems(self):
+        board = self._board
+        wanted = {item.value for item in self._proto.items}
+        found = []
+        if board is not None:
+            for pool in (board.GetFootprints(), board.GetTracks(), board.GetDrawings(), board.Zones(), board.Groups()):
+                found.extend(item for item in pool if item.m_Uuid.AsString() in wanted)
+        return ItemList(found)
 
 
 class PCB_DIMENSION_BASE(BOARD_ITEM):

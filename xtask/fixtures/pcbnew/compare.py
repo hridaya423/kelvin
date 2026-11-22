@@ -30,8 +30,9 @@ def copy_project(board, destination):
     os.makedirs(destination, exist_ok=True)
     folder, name = os.path.split(board)
     stem = os.path.splitext(name)[0]
-    for extension in ("kicad_pcb", "kicad_pro", "kicad_dru", "kicad_prl"):
-        source = os.path.join(folder, f"{stem}.{extension}")
+    sources = [os.path.join(folder, f"{stem}.{extension}") for extension in ("kicad_pcb", "kicad_pro", "kicad_dru", "kicad_prl")]
+    sources += [os.path.join(folder, entry) for entry in sorted(os.listdir(folder)) if entry.endswith(".kicad_sch")]
+    for source in sources:
         if os.path.isfile(source):
             target = os.path.join(destination, os.path.basename(source))
             shutil.copyfile(source, target)
@@ -102,25 +103,15 @@ def classify(oracle, kelvin):
             return "missing", kelvin["error"]
         return "different", f"oracle {json.dumps(oracle['value'])[:300]} | kelvin raised {kelvin['error']}"
     if not oracle["ok"] and not kelvin["ok"]:
-        if oracle["error"] == kelvin["error"]:
+        if oracle["error"] == kelvin["error"] and oracle.get("message") == kelvin.get("message"):
             return "equal", ""
-        return "different", f"oracle raised {oracle['error']} | kelvin raised {kelvin['error']}"
+        return "different", f"oracle raised {oracle['error']} {oracle.get('message', '')[:200]!r} | kelvin raised {kelvin['error']} {kelvin.get('message', '')[:200]!r}"
     return "different", f"oracle raised {oracle['error']} | kelvin {json.dumps(kelvin['value'])[:300]}"
 
 
 def analyse(stem, oracle_run, kelvin_run):
     oracle, kelvin = parse(oracle_run["output"]), parse(kelvin_run["output"])
     totals = {"calls": 0, "equal": 0, "different": 0, "missing": 0}
-    counts = {"zero": 0, "other": 0, "limit": 0, "cached": 0}
-
-    def count_run(run):
-        if run["problem"]:
-            counts["limit"] += 1
-        elif run["code"] == 0:
-            counts["zero"] += 1
-        else:
-            counts["other"] += 1
-
     lines = []
     for side, parsed, run in (("oracle", oracle, oracle_run), ("kelvin", kelvin, kelvin_run)):
         problem = side_problem(side, parsed, run)
@@ -177,6 +168,16 @@ def main():
     kelvin, wrapper, boards = sys.argv[1], sys.argv[2], sys.argv[3:]
     work = tempfile.mkdtemp(prefix="pcbnew-compare-", dir=os.environ.get("TMP"))
     totals = {"calls": 0, "equal": 0, "different": 0, "missing": 0}
+    counts = {"zero": 0, "other": 0, "limit": 0, "cached": 0}
+
+    def count_run(run):
+        if run["problem"]:
+            counts["limit"] += 1
+        elif run["code"] == 0:
+            counts["zero"] += 1
+        else:
+            counts["other"] += 1
+
     for board in boards:
         stem = os.path.splitext(os.path.basename(board))[0]
         oracle_board = copy_project(board, os.path.join(work, "oracle", stem))

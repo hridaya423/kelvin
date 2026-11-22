@@ -134,8 +134,12 @@ pub(super) fn stored_login(url: &str) -> Option<(String, String)> {
 
 pub(super) fn login_arguments(url: &str) -> Option<(Vec<String>, Vec<(String, String)>)> {
     let (user, secret) = stored_login(url)?;
+    Some(login_helper(user, secret))
+}
+
+pub(super) fn login_helper(user: String, secret: String) -> (Vec<String>, Vec<(String, String)>) {
     let helper = r#"credential.helper=!f() { test "$1" = get && printf 'username=%s\npassword=%s\n' "$KELVIN_GIT_USER" "$KELVIN_GIT_SECRET"; }; f"#;
-    Some((vec!["-c".into(), "credential.helper=".into(), "-c".into(), helper.into()], vec![("KELVIN_GIT_USER".into(), user), ("KELVIN_GIT_SECRET".into(), secret)]))
+    (vec!["-c".into(), "credential.helper=".into(), "-c".into(), helper.into()], vec![("KELVIN_GIT_USER".into(), user), ("KELVIN_GIT_SECRET".into(), secret)])
 }
 
 pub(super) fn address_of(git: &Git, args: &[&str]) -> Option<String> {

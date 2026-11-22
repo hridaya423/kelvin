@@ -12,7 +12,6 @@ pub enum Edit {
     RotateCcw,
     RotateCw,
     Flip,
-    DeleteFull,
     Pack,
     Swap,
     ToggleLock,
@@ -25,7 +24,6 @@ pub enum Edit {
     EditReference,
     EditValue,
     EditFootprint,
-    SwapSymbols,
 }
 
 fn ids(s: &mut State) -> Vec<String> {
@@ -42,12 +40,6 @@ fn center(s: &State, count: usize) -> Option<Value> {
     Some(json!([(i64::from(lo.x) + i64::from(hi.x)) / 2, (i64::from(lo.y) + i64::from(hi.y)) / 2]))
 }
 
-fn expand(s: &State, ids: &[String]) -> Option<Vec<String>> {
-    let args = json!({ "ids": ids, "pixel": super::per_point(s) });
-    let answer = s.engine.as_ref()?.query("board.expand_connection", &args).ok()?;
-    Some(answer["ids"].as_array()?.iter().filter_map(|id| id.as_str().map(str::to_owned)).collect())
-}
-
 fn run_schematic(s: &mut State, edit: Edit) {
     let ids = ids(s);
     if ids.is_empty() {
@@ -62,9 +54,25 @@ fn run_schematic(s: &mut State, edit: Edit) {
         Edit::EditReference => crate::dialogs::sch::field_properties::open_field(s, "Reference"),
         Edit::EditValue => crate::dialogs::sch::field_properties::open_field(s, "Value"),
         Edit::EditFootprint => crate::dialogs::sch::field_properties::open_field(s, "Footprint"),
-        Edit::SwapSymbols => s.engine_call(Call { command: "item.swap".into(), args: json!({ "ids": ids }) }),
         _ => {}
     }
+}
+
+pub fn of_id(id: &str) -> Option<Edit> {
+    Some(match id {
+        "pcbnew.InteractiveEdit.rotateCcw" => Edit::RotateCcw,
+        "pcbnew.InteractiveEdit.rotateCw" => Edit::RotateCw,
+        "pcbnew.InteractiveEdit.flip" => Edit::Flip,
+        "pcbnew.InteractiveEdit.packAndMoveFootprints" => Edit::Pack,
+        "pcbnew.InteractiveEdit.swap" => Edit::Swap,
+        "pcbnew.EditorControl.toggleLock" => Edit::ToggleLock,
+        "pcbnew.ZoneFiller.zoneFillAll" => Edit::ZoneFillAll,
+        "pcbnew.ZoneFiller.zoneUnfillAll" => Edit::ZoneUnfillAll,
+        "pcbnew.InteractiveSelection.unrouteSegment" => Edit::Unroute,
+        "pcbnew.PointEditor.addCorner" => Edit::AddCorner,
+        "pcbnew.EditorControl.EditFpInFpEditor" => Edit::EditInFootprintEditor,
+        _ => return None,
+    })
 }
 
 pub fn run(s: &mut State, edit: Edit) {
@@ -100,12 +108,6 @@ pub fn run(s: &mut State, edit: Edit) {
         Edit::Flip => {
             args["direction"] = json!(if s.ui.pcbnew.editing_flip_left_right { "left_right" } else { "top_bottom" });
             s.engine_call(call("flip", args));
-        }
-        Edit::DeleteFull => {
-            let ids = if footprint_view { ids } else { expand(s, &ids).unwrap_or(ids) };
-            s.selected.clear();
-            let command = if footprint_view { "footprint_item.delete" } else { "item.delete" };
-            s.engine_call(Call { command: command.into(), args: json!({ "ids": ids }) });
         }
         Edit::Pack if !footprint_view => s.engine_call(call("pack_footprints", json!({ "ids": ids }))),
         Edit::Swap if !footprint_view => s.engine_call(call("swap", json!({ "ids": ids }))),

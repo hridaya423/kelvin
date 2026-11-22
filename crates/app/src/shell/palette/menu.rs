@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/tool/conditional_menu.cpp, with the entries of the board and schematic canvas menus
 // from pcbnew/tools/pcb_selection_tool.cpp, pcbnew/tools/edit_tool.cpp, eeschema/tools/sch_selection_tool.cpp,
-// eeschema/tools/sch_edit_tool.cpp, common/tool/grid_menu.cpp and EDA_DRAW_FRAME::AddStandardSubMenus.
+// eeschema/tools/sch_edit_tool.cpp, gerbview/tools/gerbview_selection_tool.cpp, 3d-viewer/3d_viewer/tools/eda_3d_controller.cpp,
+// common/tool/grid_menu.cpp and EDA_DRAW_FRAME::AddStandardSubMenus.
 
 use kelvin_engine::action::find_action;
 use kelvin_engine::core::{COMMANDS, DocId};
@@ -12,7 +13,7 @@ use super::super::chrome::caps;
 use super::super::keymap::{Action, Scope, command_scope};
 use super::super::tools;
 use super::super::model::Units;
-use super::super::{BOARD, SHEET, State, View, icons};
+use super::super::{State, View, icons};
 use super::{Target, disabled, open_form};
 use crate::theme::{motion, radius, space, text as ty};
 
@@ -24,6 +25,7 @@ const RULE_H: f32 = 9.0;
 
 mod edit;
 mod board_tools;
+mod footprint;
 mod sch_tools;
 
 type Condition = fn(&State) -> bool;
@@ -36,8 +38,7 @@ enum Kind {
     CancelTool,
     CornerModes,
     SizeCard,
-    Submenu(&'static str, &'static [&'static str]),
-    Menu(&'static str, fn() -> Vec<Entry>),
+    Submenu(&'static str, fn() -> Vec<Entry>),
 }
 
 #[derive(Clone, Copy)]
@@ -83,6 +84,10 @@ fn board_properties(s: &State) -> bool {
     shown.len() == 1
         || (!shown.is_empty()
             && shown.iter().all(|&id| design.locate(DocId::Board, id).is_some_and(|slot| matches!(design.get(DocId::Board, slot).kind(), "segment" | "arc" | "via"))))
+}
+
+fn one(s: &State) -> bool {
+    s.shown_selection().len() == 1
 }
 
 fn add(entries: &mut Vec<Entry>, kind: Kind, condition: Condition, order: i32) {
@@ -163,6 +168,10 @@ fn router_menu() -> Vec<Entry> {
     e
 }
 
+fn select_entries() -> Vec<Entry> {
+    SELECT_MENU.iter().map(|name| Entry { kind: if name.is_empty() { Kind::Separator } else { Kind::Action(name) }, condition: always, order: -1 }).collect()
+}
+
 const SELECT_MENU: [&str; 8] = [
     "pcbnew.InteractiveSelection.FilterSelection",
     "",
@@ -217,6 +226,131 @@ fn schematic_menu() -> Vec<Entry> {
     e
 }
 
+fn symbol_selected(s: &State) -> Vec<&crate::shell::symbol_editor::Part> {
+    let ids = s.shown_selection();
+    s.symbol_editor.parts.iter().filter(|p| ids.contains(&p.id)).collect()
+}
+
+fn symbol_kind(part: &crate::shell::symbol_editor::Part) -> &'static str {
+    if part.field.is_some() {
+        "field"
+    } else if part.label.starts_with("Pin ") {
+        "pin"
+    } else if part.label.starts_with("Text box") {
+        "text_box"
+    } else if part.label.starts_with("Text ") {
+        "text"
+    } else {
+        "shape"
+    }
+}
+
+fn symbol_only(s: &State, kinds: &[&str]) -> bool {
+    symbol_selected(s).iter().all(|p| kinds.contains(&symbol_kind(p)))
+}
+
+fn have_symbol(s: &State) -> bool {
+    s.symbol_editor.open.is_some()
+}
+
+fn symbol_can_edit(s: &State) -> bool {
+    have_symbol(s) && (s.symbol_editor.parent.is_empty() || symbol_only(s, &["field"]))
+}
+
+fn symbol_has_pin(s: &State) -> bool {
+    symbol_selected(s).iter().any(|p| symbol_kind(p) == "pin")
+}
+
+fn symbol_only_pins(s: &State) -> bool {
+    not_empty(s) && symbol_only(s, &["pin"])
+}
+
+fn symbol_nothing_selected(s: &State) -> bool {
+    have_symbol(s) && s.shown_selection().is_empty()
+}
+
+fn symbol_edit_selection(s: &State) -> bool {
+    symbol_can_edit(s) && not_empty(s)
+}
+
+fn symbol_edit_one(s: &State) -> bool {
+    symbol_can_edit(s) && one(s)
+}
+
+fn symbol_edit_swap(s: &State) -> bool {
+    symbol_can_edit(s) && more_than_one(s)
+}
+
+fn symbol_one_pin_edit(s: &State) -> bool {
+    symbol_can_edit(s) && one(s) && symbol_only(s, &["pin"])
+}
+
+fn symbol_copy_text(s: &State) -> bool {
+    not_empty(s) && symbol_only(s, &["text", "text_box", "field", "pin"])
+}
+
+fn symbol_arc_edited(s: &State) -> bool {
+    one(s) && symbol_selected(s).first().is_some_and(|p| p.label == "Arc")
+}
+
+fn symbol_stacked_pins(s: &State) -> bool {
+    let pins = symbol_selected(s);
+    let position = |p: &crate::shell::symbol_editor::Part| p.anchors.first().map(|a| a.pos);
+    if pins.len() >= 2 {
+        return pins.iter().all(|p| symbol_kind(p) == "pin") && pins.iter().all(|p| position(p) == position(pins[0]));
+    }
+    let [only] = pins[..] else { return false };
+    symbol_kind(only) == "pin" && s.symbol_editor.parts.iter().filter(|p| symbol_kind(p) == "pin" && position(p) == position(only)).count() >= 2
+}
+
+fn symbol_explodable_pin(s: &State) -> bool {
+    let [only] = symbol_selected(s)[..] else { return false };
+    s.symbol_editor.pin_rows.iter().find(|r| r.id == only.id).is_some_and(|r| kelvin_engine::sch::connectivity::items::expand_stacked_pin_notation(&r.number).0.len() > 1)
+}
+
+fn symbol_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    add(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), symbol_has_pin, 2);
+    add(&mut e, Separator, always, 100);
+    add(&mut e, Separator, always, 100);
+    add(&mut e, Separator, always, 200);
+    add(&mut e, Action("eeschema.InteractiveEdit.assignNetclass"), symbol_only_pins, 250);
+    add(&mut e, Action("eeschema.InteractiveEdit.findNetInInspector"), symbol_only_pins, 250);
+    add(&mut e, Separator, always, 400);
+    add(&mut e, Action("eeschema.InteractiveEdit.symbolProperties"), symbol_nothing_selected, 400);
+    add(&mut e, Action("eeschema.InteractiveEdit.pinTable"), symbol_nothing_selected, 400);
+    add(&mut e, Separator, always, 1000);
+    add(&mut e, Separator, always, 1000);
+    add(&mut e, Grid, always, 1000);
+    add(&mut e, Separator, always, 250);
+    for name in ["eeschema.PinEditing.pushPinLength", "eeschema.PinEditing.pushPinNameSize", "eeschema.PinEditing.pushPinNumSize"] {
+        add(&mut e, Action(name), symbol_one_pin_edit, 250);
+    }
+    add(&mut e, Action("common.Interactive.cycleArcEditMode"), symbol_arc_edited, 52);
+    add(&mut e, Action("eeschema.InteractiveMove.move"), symbol_edit_selection, 150);
+    add(&mut e, Action("eeschema.AlignToGrid"), symbol_edit_selection, 150);
+    for name in ["eeschema.InteractiveEdit.rotateCCW", "eeschema.InteractiveEdit.rotateCW", "eeschema.InteractiveEdit.mirrorV", "eeschema.InteractiveEdit.mirrorH"] {
+        add(&mut e, Action(name), symbol_edit_selection, 200);
+    }
+    add(&mut e, Action("eeschema.InteractiveEdit.swap"), symbol_edit_swap, 200);
+    add(&mut e, Action("eeschema.InteractiveEdit.properties"), symbol_edit_one, 200);
+    add(&mut e, Separator, always, 250);
+    add(&mut e, Action("eeschema.InteractiveEdit.convertStackedPins"), |s| symbol_can_edit(s) && symbol_stacked_pins(s), 250);
+    add(&mut e, Action("eeschema.InteractiveEdit.explodeStackedPin"), |s| symbol_can_edit(s) && symbol_explodable_pin(s), 250);
+    add(&mut e, Separator, always, 300);
+    add(&mut e, Action("common.Interactive.cut"), not_empty, 300);
+    add(&mut e, Action("common.Interactive.copy"), not_empty, 300);
+    add(&mut e, Action("common.Interactive.copyAsText"), symbol_copy_text, 300);
+    add(&mut e, Action("common.Interactive.paste"), symbol_can_edit, 300);
+    add(&mut e, Action("common.Interactive.duplicate"), symbol_edit_selection, 300);
+    add(&mut e, Action("common.Interactive.delete"), symbol_edit_selection, 300);
+    add(&mut e, Separator, always, 400);
+    add(&mut e, Action("common.Interactive.selectAll"), have_symbol, 400);
+    add(&mut e, Action("common.Interactive.unselectAll"), have_symbol, 400);
+    e
+}
+
 pub(crate) fn is_connected_item(s: &State, id: kelvin_engine::kiid::Kiid) -> bool {
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;
@@ -245,6 +379,7 @@ pub enum Pick {
     Check(crate::shell::checks::CheckPick),
     CancelTool,
     Layer(crate::shell::layers_panel::layer_menu::LayerPick),
+    ZoomPreset(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -260,16 +395,20 @@ pub struct Menu {
     pub open: Option<usize>,
     pub open_sub: Option<usize>,
     pub clear: Option<[f32; 4]>,
+    pub anchor: Option<&'static str>,
 }
 
 pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
+    let name = if name == "eeschema.InteractiveMove.move" { "pcbnew.InteractiveMove.move" } else { name };
     let in_view = |scope: Scope| scope.applies(s.area());
     let mut binds = s.keymap.binds.iter().filter(|b| b.id == name);
     if let Some(b) = binds.clone().find(|b| in_view(b.scope)) {
         return Some(Target::Command(b.action));
     }
-    let engine = COMMANDS.iter().find(|def| def.kicad_actions.contains(&name) && in_view(command_scope(def))).map(|def| Target::Engine(def.name));
-    engine.or_else(|| binds.next().map(|b| Target::Command(b.action)))
+    let footprint_view = s.ui.view == View::Footprint;
+    let mut found = COMMANDS.iter().filter(|def| def.kicad_actions.contains(&name) && in_view(command_scope(def)));
+    let preferred = found.clone().find(|def| def.name.starts_with("footprint") == footprint_view);
+    preferred.or_else(|| found.next()).map(|def| Target::Engine(def.name)).or_else(|| binds.next().map(|b| Target::Command(b.action)))
 }
 
 fn grid_label(s: &State, nm: i64) -> String {
@@ -287,7 +426,7 @@ fn grid_label(s: &State, nm: i64) -> String {
 }
 
 fn grid_rows(s: &State) -> Vec<Row> {
-    let view = if s.ui.view == View::Board { BOARD } else { SHEET };
+    let view = super::super::grid_slot(s.ui.view);
     let current = s.ui.grid[view];
     s.ui.grids[view]
         .iter()
@@ -343,22 +482,16 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                 rows.push(Row::Item { label: "Track and Via Sizes...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RouteCustomSize)), disabled: None, checked: None });
                 count += 1;
             }
-            Kind::Submenu(title, names) => {
-                let rows_of: Vec<Row> = names.iter().filter_map(|name| if name.is_empty() { Some(Row::Separator) } else { action_item(s, name, None) }).collect();
-                rows.push(Row::Submenu { title, rows: rows_of });
-                count += 1;
-            }
-            Kind::Menu(title, entries) => {
+            Kind::Submenu(title, build) => {
                 let mut resolved = Vec::new();
-                for entry in entries() {
+                for entry in build() {
                     add_entry(&mut resolved, entry);
                 }
-                let rows_of = evaluate(s, &resolved);
-                if rows_of.is_empty() {
-                    continue;
+                let sub = evaluate(s, &resolved);
+                if !sub.is_empty() {
+                    rows.push(Row::Submenu { title, rows: sub });
+                    count += 1;
                 }
-                rows.push(Row::Submenu { title, rows: rows_of });
-                count += 1;
             }
             Kind::Grid => {
                 rows.push(Row::Submenu { title: "Grid", rows: grid_rows(s) });
@@ -384,15 +517,14 @@ fn action_names(entries: &[Entry]) -> Vec<&'static str> {
         .iter()
         .flat_map(|entry| match entry.kind {
             Kind::Action(name) => vec![name],
-            Kind::Submenu(_, names) => names.iter().copied().filter(|name| !name.is_empty()).collect(),
-            Kind::Menu(_, entries) => action_names(&entries()),
+            Kind::Submenu(_, entries) => action_names(&entries()),
             _ => Vec::new(),
         })
         .collect()
 }
 
 #[cfg(test)]
-pub(crate) fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
+fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut count = 0;
     for entry in entries.iter().filter(|entry| (entry.condition)(s)) {
@@ -401,7 +533,7 @@ pub(crate) fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
                 out.push(name.rsplit('.').next().unwrap().to_owned());
                 count += 1;
             }
-            Kind::Menu(title, builder) => {
+            Kind::Submenu(title, builder) => {
                 let mut resolved = Vec::new();
                 for entry in builder() {
                     add_entry(&mut resolved, entry);
@@ -411,11 +543,6 @@ pub(crate) fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
                     out.push(format!("{title}[{}]", inner.join(" ")));
                     count += 1;
                 }
-            }
-            Kind::Submenu(title, names) => {
-                let inner: Vec<String> = names.iter().map(|name| if name.is_empty() { "-".to_owned() } else { name.rsplit('.').next().unwrap().to_owned() }).collect();
-                out.push(format!("{title}[{}]", inner.join(" ")));
-                count += 1;
             }
             Kind::CancelTool => {
                 out.push("cancel".to_owned());
@@ -446,11 +573,94 @@ pub(crate) fn context_menu_actions(s: &State, schematic: bool) -> Vec<&'static s
     sets.iter().flat_map(|entries| action_names(entries)).filter(|name| target_of(s, name).is_some()).collect()
 }
 
+enum Node {
+    Item(&'static str),
+    Separator,
+    Submenu(&'static str, &'static [Node]),
+}
+
+const ROTATE_BOARD: &[Node] = &[
+    Node::Item("3DViewer.Control.rotateXclockwise"),
+    Node::Item("3DViewer.Control.rotateXcounterclockwise"),
+    Node::Separator,
+    Node::Item("3DViewer.Control.rotateYclockwise"),
+    Node::Item("3DViewer.Control.rotateYcounterclockwise"),
+    Node::Separator,
+    Node::Item("3DViewer.Control.rotateZclockwise"),
+    Node::Item("3DViewer.Control.rotateZcounterclockwise"),
+];
+
+const MOVE_BOARD: &[Node] = &[
+    Node::Item("3DViewer.Control.moveLeft"),
+    Node::Item("3DViewer.Control.moveRight"),
+    Node::Item("3DViewer.Control.moveUp"),
+    Node::Item("3DViewer.Control.moveDown"),
+];
+
+const VIEWER3D_MENU: &[Node] = &[
+    Node::Item("common.Control.zoomInCenter"),
+    Node::Item("common.Control.zoomOutCenter"),
+    Node::Separator,
+    Node::Item("3DViewer.Control.viewTop"),
+    Node::Item("3DViewer.Control.viewBottom"),
+    Node::Item("3DViewer.Control.viewRight"),
+    Node::Item("3DViewer.Control.viewLeft"),
+    Node::Item("3DViewer.Control.viewFront"),
+    Node::Item("3DViewer.Control.viewBack"),
+    Node::Separator,
+    Node::Submenu("Rotate Board", ROTATE_BOARD),
+    Node::Item("3DViewer.Control.flipView"),
+    Node::Submenu("Move Board", MOVE_BOARD),
+];
+
+fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
+    nodes
+        .iter()
+        .filter_map(|node| match node {
+            Node::Item(name) => action_item(s, name, None),
+            Node::Separator => Some(Row::Separator),
+            Node::Submenu(title, nodes) => Some(Row::Submenu { title: *title, rows: node_rows(s, nodes) }),
+        })
+        .collect()
+}
+
+fn zoom_rows(s: &State) -> Vec<Row> {
+    let zoom = s.gerber_zoom_indicator();
+    s.gerber_zoom_factors()
+        .into_iter()
+        .enumerate()
+        .map(|(i, factor)| Row::Item { label: format!("Zoom: {factor:.2}"), keys: Vec::new(), pick: Pick::ZoomPreset(i), disabled: None, checked: Some((factor - zoom).abs() / zoom < 0.1) })
+        .collect()
+}
+
+fn gerber_rows(s: &State) -> Vec<Row> {
+    let entries = s.highlight_menu_entries();
+    let mut sub: Vec<Row> = entries
+        .into_iter()
+        .filter_map(|(action, label)| {
+            let Some(Row::Item { keys, pick, disabled, checked, .. }) = action_item(s, s.keymap.binding(action).id, None) else { return None };
+            Some(Row::Item { label, keys, pick, disabled, checked })
+        })
+        .collect();
+    if !sub.is_empty() {
+        sub.push(Row::Separator);
+    }
+    sub.extend(action_item(s, "gerbview.Control.highlightClear", None));
+    vec![Row::Submenu { title: "Highlight", rows: sub }, Row::Separator, Row::Submenu { title: "Zoom", rows: zoom_rows(s) }, Row::Submenu { title: "Grid", rows: grid_rows(s) }]
+}
+
 pub fn rows(s: &State) -> Vec<Row> {
+    match s.ui.view {
+        View::Gerber => return gerber_rows(s),
+        View::Board3d => return node_rows(s, VIEWER3D_MENU),
+        _ => {}
+    }
     let entries = match s.ui.view {
         View::Schematic => schematic_menu(),
+        View::Symbol => symbol_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
-        View::Board if tools::drawing_tool(s) => draw_menu(),
+        View::Board | View::Footprint if tools::drawing_tool(s) => draw_menu(),
+        View::Footprint => footprint::menu(),
         _ => board_menu(),
     };
     evaluate(s, &entries)
@@ -458,10 +668,29 @@ pub fn rows(s: &State) -> Vec<Row> {
 
 pub fn open(s: &mut State, at: [f32; 2]) {
     let rows = rows(s);
-    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, open_sub: None, clear: None });
+    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
 }
 
-fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
+pub(crate) fn flyout_rows(s: &State, groups: &[(&'static str, &[&'static str])]) -> Vec<Row> {
+    groups
+        .iter()
+        .filter_map(|(title, names)| {
+            let rows: Vec<Row> = names.iter().filter_map(|name| action_item(s, name, None)).collect();
+            (!rows.is_empty()).then_some(Row::Submenu { title, rows })
+        })
+        .collect()
+}
+
+pub fn toggle_flyout(s: &mut State, anchor: &'static str, groups: &[(&'static str, &[&'static str])]) {
+    if s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(anchor)) {
+        s.palette.menu = None;
+        return;
+    }
+    let rows = flyout_rows(s, groups);
+    s.palette.menu = Some(Menu { at: [0.0, 0.0], rows, open: None, open_sub: None, clear: None, anchor: Some(anchor) });
+}
+
+pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.palette.menu = None;
     match choice {
         Pick::Run(Target::Command(a)) => s.run(*a),
@@ -474,14 +703,14 @@ fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         }
         Pick::Run(_) => {}
         Pick::Grid(i) => {
-            let view = if s.ui.view == View::Board { BOARD } else { SHEET };
-            s.ui.grid[view] = *i;
+            s.ui.grid[super::super::grid_slot(s.ui.view)] = *i;
         }
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
         Pick::Simulator(choice) => s.simulator_pick(choice, tx),
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),
         Pick::CancelTool => tools::cancel(s),
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
+        Pick::ZoomPreset(index) => s.zoom_gerber_preset(*index),
     }
 }
 
@@ -578,11 +807,14 @@ fn placement(menu: &Menu, window: [f32; 2], w: f32, h: f32) -> [f32; 2] {
     [menu.at[0], if below + h <= window[1] - space::EDGE { below } else { top - GAP - h }]
 }
 
-pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
+pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El> {
     let menu = s.palette.menu.as_ref()?;
     let h = height(&menu.rows);
     let menu_width = width(&menu.rows);
-    let at = placement(menu, window, menu_width, h);
+    let at = match anchor.filter(|_| menu.anchor.is_some()) {
+        Some([left, top, w, h_anchor]) => [left + w - menu_width, top + h_anchor + 6.0],
+        None => placement(menu, window, menu_width, h),
+    };
     let x = at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
     let y = at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
     let main = sheet(s, "context-menu".into(), &menu.rows, menu.open, 0).pin(Some(x), Some(y), None, None);
@@ -609,6 +841,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .fill(Color::TRANSPARENT)
             .modal(true, |s: &mut State| s.palette.menu = None)
+            .on_press(|s: &mut State| s.palette.menu = None)
             .on_secondary_press(|s: &mut State, _, _| s.palette.menu = None)
             .child(main)
             .children(sub),
@@ -651,7 +884,7 @@ mod tests {
             .map(|entry| match entry.kind {
                 Kind::Action(name) => format!("{name}@{}", entry.order),
                 Kind::Separator => format!("-@{}", entry.order),
-                Kind::Menu(title, _) | Kind::Submenu(title, _) => format!("menu:{title}@{}", entry.order),
+                Kind::Submenu(title, _) => format!("menu:{title}@{}", entry.order),
                 Kind::CancelTool => format!("common.Interactive.cancel@{}", entry.order),
                 Kind::Grid => format!("menu:Grid@{}", entry.order),
                 _ => panic!("an entry of the board menu is an action, a separator or a submenu"),
@@ -673,7 +906,7 @@ mod tests {
         let shape = conditional_menu(file, "makeShapeModificationMenu( TOOL_INTERACTIVE* aTool )", "return menu;", "menu->", &menus);
         let attributes = conditional_menu(file, "fpAttributesMenu->SetUntranslatedTitle", "auto positioningToolsCondition", "fpAttributesMenu->", &menus);
         let nested = |title: &str| edit::tool_entries().into_iter().find_map(|entry| match entry.kind {
-            Kind::Menu(name, entries) if name == title => Some(tokens(&entries())),
+            Kind::Submenu(name, entries) if name == title => Some(tokens(&entries())),
             _ => None,
         });
         assert_eq!(nested("Position").unwrap(), position);
@@ -683,8 +916,8 @@ mod tests {
 
     fn find_menu(entries: &[Entry], title: &str) -> Option<Vec<Entry>> {
         entries.iter().find_map(|entry| match entry.kind {
-            Kind::Menu(name, builder) if name == title => Some(builder()),
-            Kind::Menu(_, builder) => find_menu(&builder(), title),
+            Kind::Submenu(name, builder) if name == title => Some(builder()),
+            Kind::Submenu(_, builder) => find_menu(&builder(), title),
             _ => None,
         })
     }
@@ -802,16 +1035,79 @@ mod tests {
         assert_eq!(orders, vec![1, 1, 2, 4, 150, 1000]);
     }
 
+    #[derive(Debug, PartialEq)]
+    enum Shape {
+        Item(String),
+        Separator,
+        Submenu(String, Vec<Shape>),
+    }
+
+    fn kicad_3d_context_menu() -> Vec<Shape> {
+        let source = crate::shell::kicad_source::read("3d-viewer/3d_viewer/tools/eda_3d_controller.cpp");
+        let init = &source[source.find("bool EDA_3D_CONTROLLER::Init()").unwrap()..];
+        let init = &init[..init.find("return true;").unwrap()];
+        let argument = |line: &str| {
+            let open = line.find("( ").unwrap() + 2;
+            let name = line[open..].split([' ', ')']).next().unwrap();
+            crate::shell::kicad_source::action_id(name.trim_end_matches(','))
+        };
+        let (mut rotate, mut moving, mut main): (Vec<Shape>, Vec<Shape>, Vec<Shape>) = (Vec::new(), Vec::new(), Vec::new());
+        for line in init.lines().map(str::trim) {
+            if line.starts_with("rotateSubmenu->Add(") {
+                rotate.push(Shape::Item(argument(line)));
+            } else if line.starts_with("rotateSubmenu->AppendSeparator") {
+                rotate.push(Shape::Separator);
+            } else if line.starts_with("moveSubmenu->Add(") {
+                moving.push(Shape::Item(argument(line)));
+            } else if line.starts_with("ctxMenu.AddItem(") {
+                main.push(Shape::Item(argument(line)));
+            } else if line.starts_with("ctxMenu.AddSeparator") {
+                main.push(Shape::Separator);
+            } else if line.starts_with("ctxMenu.AddMenu( rotateSubmenu") {
+                main.push(Shape::Submenu("Rotate Board".to_owned(), std::mem::take(&mut rotate)));
+            } else if line.starts_with("ctxMenu.AddMenu( moveSubmenu") {
+                main.push(Shape::Submenu("Move Board".to_owned(), std::mem::take(&mut moving)));
+            }
+        }
+        main
+    }
+
+    fn shape_of(s: &State, rows: &[Row]) -> Vec<Shape> {
+        rows.iter()
+            .map(|row| match row {
+                Row::Item { pick: Pick::Run(Target::Command(action)), .. } => Shape::Item(s.keymap.binding(*action).id.to_owned()),
+                Row::Item { label, .. } => panic!("the entry {label} has no command"),
+                Row::Separator => Shape::Separator,
+                Row::Submenu { title, rows } => Shape::Submenu((*title).to_owned(), shape_of(s, rows)),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_context_menu_of_the_3d_viewer_has_the_entries_of_the_kicad_source_in_its_order() {
+        if !crate::shell::kicad_source::has("3d-viewer/3d_viewer/tools/eda_3d_controller.cpp") {
+            return;
+        }
+        let mut s = State::blank();
+        s.set_view(View::Board3d);
+        let kicad = kicad_3d_context_menu();
+        assert_eq!(kicad.iter().filter(|shape| matches!(shape, Shape::Item(_))).count(), 9);
+        assert_eq!(shape_of(&s, &rows(&s)), kicad);
+        s.palette.menu = None;
+        open(&mut s, [300.0, 200.0]);
+        assert!(s.palette.menu.is_some(), "the right button opens the menu");
+    }
+
     #[test]
     fn a_menu_that_acts_on_an_item_opens_beside_it_or_else_above_or_below() {
-        let menu = |clear: [f32; 4]| Menu { at: [clear[0], clear[3]], rows: Vec::new(), open: None, open_sub: None, clear: Some(clear) };
+        let menu = |clear: [f32; 4]| Menu { at: [clear[0], clear[3]], rows: Vec::new(), open: None, open_sub: None, clear: Some(clear), anchor: None };
         let row = [1130.0, 170.0, 1426.0, 194.0];
         assert_eq!(placement(&menu(row), [1440.0, 900.0], 240.0, 300.0), [1130.0 - 6.0 - 240.0, 170.0]);
         let left = [20.0, 170.0, 316.0, 194.0];
         assert_eq!(placement(&menu(left), [1440.0, 900.0], 240.0, 300.0), [316.0 + 6.0, 170.0]);
         let narrow = [4.0, 600.0, 300.0, 624.0];
         assert_eq!(placement(&menu(narrow), [320.0, 900.0], 240.0, 300.0), [4.0, 600.0 - 6.0 - 300.0]);
-        let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, open_sub: None, clear: None };
+        let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, open_sub: None, clear: None, anchor: None };
         assert_eq!(placement(&plain, [1440.0, 900.0], 240.0, 300.0), [10.0, 20.0]);
     }
 

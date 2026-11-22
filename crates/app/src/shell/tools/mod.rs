@@ -143,6 +143,7 @@ pub struct Tools {
     tuning: Option<Box<serde_json::Value>>,
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
+    pub last_text: serde_json::Map<String, serde_json::Value>,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -255,7 +256,17 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 }
 
 fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
-    if s.agents.pending.is_some() || !editing(s) {
+    if s.agents.pending.is_some() {
+        return;
+    }
+    if s.ui.view == View::Gerber && s.gerbview.measure.is_none() {
+        tx.instant();
+        s.select_gerber_at([e.x, e.y]);
+        let at = e.window();
+        super::palette::menu::open(s, [at.x, at.y]);
+        return;
+    }
+    if !editing(s) {
         return;
     }
     tx.instant();
@@ -552,6 +563,10 @@ pub fn skip(s: &mut State) {
     edit::skip(s);
 }
 
+pub fn skippable(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Move(m)) if m.individually())
+}
+
 pub fn start_reference(s: &mut State, copy: bool) {
     reference::start(s, if copy { reference::Then::Copy } else { reference::Then::Move });
 }
@@ -601,8 +616,8 @@ pub fn start_drag(s: &mut State) {
     }
 }
 
-pub fn unfold_scene(s: &mut State, chain: bool) {
-    sheet_draw::scene_unfold(s, chain);
+pub fn unfold_scene(s: &mut State, chain: bool, label: &str) {
+    sheet_draw::scene_unfold(s, chain, label);
 }
 
 pub fn refresh_sheet_draw(s: &mut State) {
@@ -724,6 +739,10 @@ pub fn label_staged_scene(s: &mut State) {
 
 pub fn stage_label(s: &mut State, call: kelvin_engine::core::Call) {
     sheet_draw::stage(s, call);
+}
+
+pub fn remember_placed(s: &mut State, call: &kelvin_engine::core::Call) {
+    sheet_draw::remember(s, call);
 }
 
 pub fn begin_import(s: &mut State, args: serde_json::Value) {

@@ -65,6 +65,7 @@ pub struct Session {
     pub recent: Vec<Target>,
     pub spare: TextEdit,
     pub list_orders: std::collections::HashMap<&'static str, Vec<String>>,
+    pub recent_lengths: std::collections::HashMap<&'static str, Vec<i32>>,
     pub hotkeys: Option<super::keymap::editor::Editor>,
     pub about: Option<about::About>,
     pub menu: Option<menu::Menu>,
@@ -717,6 +718,14 @@ pub mod scenes {
         if let Some(menu) = s.palette.menu.as_mut() {
             menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Attributes", .. }));
         }
+    }
+
+    pub fn symbol_context_menu(s: &mut State) {
+        s.show_symbol_editor();
+        s.open_library_symbol("Device:R".into(), true);
+        let pin = s.symbol_editor.parts.iter().find(|p| p.label.starts_with("Pin 1")).map(|p| p.id);
+        s.set_selection(pin.into_iter().collect());
+        super::menu::open(s, [720.0, 420.0]);
     }
 
     pub fn route_menu(s: &mut State) {

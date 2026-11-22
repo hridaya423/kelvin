@@ -114,6 +114,17 @@ fn hole_clearance_issue24355() {
 }
 
 #[test]
+fn a_hole_clearance_marker_carries_the_two_points_of_the_shortest_path() {
+    let mut drc = qa_board("issue24355/issue24355");
+    let violations = only(&mut drc, DrcCode::HoleClearance);
+    assert_eq!(violations.len(), 2);
+    for violation in &violations {
+        let (start, end) = violation.path.expect("a clearance marker has a path");
+        assert_ne!(start, end);
+    }
+}
+
+#[test]
 fn starved_thermal() {
     for (name, expected) in [("test_starved_thermal", 2), ("issue19090/issue19090", 0)] {
         let mut drc = qa_board(name);
@@ -494,4 +505,40 @@ fn the_track_width_via_diameter_courtyard_hole_to_hole_annular_width_and_edge_cl
     assert!(counts(Some(&free)).0 > 0, "the board has track width violations");
     assert_eq!(counts(Some(&free)), counts(None), "a reporter that is not cancelled changes nothing");
     assert_eq!(counts(Some(&cancelled)), (0, false), "a cancelled run reports no item of the three providers and the courtyard provider ends the run");
+}
+
+#[test]
+fn every_provider_with_progress_ends_the_run_at_a_cancel_and_finishes_when_the_reporter_is_free() {
+    use super::provider::{DrcRun, RunOptions};
+    use crate::progress_reporter::ProgressReporter;
+    type Provider = fn(&mut DrcRun) -> bool;
+    let providers: [(&str, &str, Provider); 11] = [
+        ("multinetclasses_drc", "connectivity", super::connectivity::run),
+        ("multinetclasses_drc", "library_parity", super::library_parity::run),
+        ("multinetclasses_drc", "disallow", super::disallow::run),
+        ("multinetclasses_drc", "silk_clearance", super::silk_clearance::run),
+        ("multinetclasses_drc", "solder_mask", super::solder_mask::run),
+        ("multinetclasses_drc", "matched_length", super::matched_length::run),
+        ("multinetclasses_drc", "misc", super::misc::run),
+        ("keepout_no_clearance/keepout_no_clearance", "zone_connections", super::zone_connections::run),
+        ("keepout_no_clearance/keepout_no_clearance", "connection_width", super::connection_width::run),
+        ("keepout_no_clearance/keepout_no_clearance", "sliver_checker", super::sliver_checker::run),
+        ("keepout_no_clearance/keepout_no_clearance", "physical_clearance", super::physical_clearance::run),
+    ];
+    for (name, provider, run_provider) in providers {
+        let mut drc = qa_board(name);
+        fill_zones(&mut drc);
+        let board = drc.expr_board();
+        let engine = drc.engine(&board);
+        let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: true };
+        let outcome = |reporter: &ProgressReporter| {
+            let caches = DrcCaches::generate(&engine, &board);
+            let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
+            run_provider(&mut run)
+        };
+        let cancelled = ProgressReporter::new(1);
+        cancelled.cancel();
+        assert!(!outcome(&cancelled), "{provider} ends the run at a cancel");
+        assert!(outcome(&ProgressReporter::new(1)), "{provider} finishes with a free reporter");
+    }
 }

@@ -201,7 +201,14 @@ const NETWORK_ENV: [(&str, &str); 1] = [("GIT_SSH_COMMAND", "ssh -o BatchMode=ye
 const NETWORK_CONFIG: [&str; 4] = ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30"];
 
 fn network(git: &Git, args: &[&str], limit: Duration) -> Result<String, VcsError> {
-    let login = super::secrets::address_of(git, args).and_then(|url| super::secrets::login_arguments(&url));
+    network_as(git, args, limit, None)
+}
+
+fn network_as(git: &Git, args: &[&str], limit: Duration, typed: Option<(String, String)>) -> Result<String, VcsError> {
+    let login = match typed {
+        Some((user, secret)) => Some(super::secrets::login_helper(user, secret)),
+        None => super::secrets::address_of(git, args).and_then(|url| super::secrets::login_arguments(&url)),
+    };
     let mut full: Vec<&str> = NETWORK_CONFIG.to_vec();
     if let Some((config, _)) = &login {
         full.extend(config.iter().map(String::as_str));
@@ -243,11 +250,11 @@ pub fn repository_name(address: &str) -> String {
     }
 }
 
-pub fn clone_repository(url: &str, path: &Path, limit: Duration) -> Result<(), String> {
+pub fn clone_repository(url: &str, path: &Path, limit: Duration, login: Option<(String, String)>) -> Result<(), String> {
     let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     std::fs::create_dir_all(path).map_err(|_| format!("Could not create directory '{}'", path.display()))?;
     let target = path.to_string_lossy();
-    network(&Git::new(path), &["clone", "--", url, &target], limit).map(drop).map_err(|error| format!("Could not clone repository '{url}' : {}", text_of(&error)))
+    network_as(&Git::new(path), &["clone", "--", url, &target], limit, login).map(drop).map_err(|error| format!("Could not clone repository '{url}' : {}", text_of(&error)))
 }
 
 impl Repo {

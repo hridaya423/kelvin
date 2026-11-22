@@ -1,0 +1,82 @@
+// Port of KiCad 10.0.8 pcbnew/pcb_text_help.md: the table and the notes of PCB_TEXT::ShowSyntaxHelp, with its markup read into lines.
+
+use super::Line::{self, Gap, Header, Item, Note, Paragraph, Row};
+use super::Span::{It, Over, Sub, Sup, T};
+
+pub const TITLE: &str = "Syntax Help";
+
+macro_rules! plain {
+    ($markup:expr, $result:expr) => {
+        Row($markup, &[T($result)])
+    };
+}
+
+pub const LINES: &[Line] = &[
+    Header("Markup", "Result"),
+    Row("^{superscript}", &[Sup("superscript")]),
+    Row("Driver Board^{Rev A}", &[T("Driver Board"), Sup("Rev A")]),
+    Gap,
+    Row("_{subscript}", &[Sub("subscript")]),
+    Row("D_{0} - D_{15}", &[T("D"), Sub("0"), T(" - D"), Sub("15")]),
+    Gap,
+    Row("~{overbar}", &[Over("overbar")]),
+    Row("~{CLK}", &[Over("CLK")]),
+    Gap,
+    Row("${variable}", &[It("variable_value")]),
+    plain!("${PROJECTNAME}", "MyBoard"),
+    Gap,
+    Header("PCB Variables", ""),
+    plain!("${FILENAME}", "board.kicad_pcb"),
+    plain!("${FILEPATH}", "/path/to/board.kicad_pcb"),
+    plain!("${LAYER} (in text/tables)", "F.Cu, B.Cu, F.SilkS..."),
+    Gap,
+    Header("Footprint Cross-References", ""),
+    Row("${refdes:field}", &[It("field_value"), T(" of footprint "), It("refdes")]),
+    plain!("${U1:REFERENCE}", "U1"),
+    plain!("${U1:VALUE}", "STM32F407VGT6"),
+    plain!("${U1:FOOTPRINT_LIBRARY}", "Package_QFP"),
+    plain!("${U1:FOOTPRINT_NAME}", "LQFP-100_14x14mm_P0.5mm"),
+    Gap,
+    Header("Pad/Pin Functions", ""),
+    plain!("${refdes:NET_NAME(pad)}", "Net name connected to pad"),
+    plain!("${U1:NET_NAME(5)}", "VCC"),
+    plain!("${refdes:SHORT_NET_NAME(pad)}", "Short net name or NC"),
+    plain!("${J1:SHORT_NET_NAME(3)}", "GND or NC"),
+    plain!("${refdes:NET_CLASS(pad)}", "Net class for pad"),
+    plain!("${J1:NET_CLASS(1)}", "Power"),
+    plain!("${refdes:PIN_NAME(pad)}", "Pin function/name"),
+    plain!("${U1:PIN_NAME(5)}", "USART1_TX"),
+    Gap,
+    Header("Table Variables", ""),
+    plain!("${ROW} (in tables)", "1, 2, 3..."),
+    plain!("${COL} (in tables)", "1, 2, 3..."),
+    plain!("${ADDR} (in tables)", "A1, B2, C3..."),
+    Gap,
+    Header("Math Expressions", ""),
+    Row("@{expression}", &[It("evaluated_result")]),
+    plain!("@{2 + 3}", "5"),
+    plain!("@{${ROW} - 1}", "3 (when ROW=4)"),
+    Gap,
+    Header("String Comparison & Conditional Text", ""),
+    plain!("@{\"text\" == \"text\"}", "1"),
+    plain!("@{\"text\" != \"other\"}", "1"),
+    plain!("@{if(condition, true_val, false_val)}", "Conditional text display"),
+    plain!("@{if(\"${LAYER}\" == \"F.Cu\", \"TOP\", \"BOTTOM\")}", "TOP (on front layer) or BOTTOM"),
+    plain!("@{if(${ROW} > 5, \"High\", \"Low\")}", "Numeric comparisons work too"),
+    Gap,
+    Header("Escape Sequences", ""),
+    plain!("\\${LITERAL}", "${LITERAL} (not expanded)"),
+    plain!("Price: \\$25.00", "Price: $25.00"),
+    plain!("\\@{x+y}", "@{x+y} (not evaluated)"),
+    Gap,
+    Header("Nested Variables", ""),
+    plain!("${U1:NET_NAME(@{${ROW}-2})}", "Dynamic net lookup in tables"),
+    plain!("${U${ROW}:VALUE}", "Dynamic footprint reference"),
+    Gap,
+    Note("Note that markup has precedence over variable expansion."),
+    Paragraph("Footprint Cross-References:", "Reference fields and pads on other footprints using ${refdes:field} or ${refdes:function(pad)} syntax."),
+    Paragraph("Nested Variables:", "Variables can contain other variables. Inner variables are expanded first. Maximum nesting depth: 10 levels."),
+    Paragraph("Error Messages:", ""),
+    Item("<UNRESOLVED: token> - Variable or function cannot be resolved"),
+    Item("<Unknown reference: U1> - Footprint not found"),
+];

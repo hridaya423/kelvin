@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::font::text::pen_size_for_bold;
 use crate::geom::V2;
 use crate::geom::trigo::test_segment_hit;
 use crate::kiid::Kiid;
@@ -128,6 +129,8 @@ pub(super) const LABEL_ADD: CommandDef = CommandDef {
         ArgDef::new("orientation", ArgKind::Text, "The side the text extends to from the anchor.").values(&["right", "up", "left", "down"]),
         ArgDef::new("shape", ArgKind::Text, "The shape of a global or hierarchical label, or of a netclass flag.")
             .values(&["input", "output", "bidirectional", "tri_state", "passive", "dot", "round", "diamond", "rectangle"]),
+        ArgDef::new("bold", ArgKind::Bool, "Bold text; a netclass flag takes none.").default("false"),
+        ArgDef::new("italic", ArgKind::Bool, "Italic text; a netclass flag takes none.").default("false"),
         NEW_ID,
     ],
     kicad_actions: &[
@@ -722,6 +725,11 @@ fn label_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     if kind != LabelKind::Directive {
         label.text.text = args.text("text").to_string();
+        if args.bool("bold") {
+            label.text.thickness = pen_size_for_bold(size);
+            label.text.bold = true;
+        }
+        label.text.italic = args.bool("italic");
     }
     let spin = match (args.opt_text("orientation"), &pin) {
         (Some(name), _) => parse_spin(name),

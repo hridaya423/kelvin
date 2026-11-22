@@ -152,7 +152,7 @@ fn convert_to_tracks(s: &State) -> bool {
 pub(super) fn selection_tool_entries() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
-    push(&mut e, Submenu("Select", &super::SELECT_MENU), not_empty, -1);
+    push(&mut e, Submenu("Select", super::select_entries), not_empty, -1);
     push(&mut e, Separator, always, 1000);
     push(&mut e, CancelTool, tool_active, 1);
     push(&mut e, Action("common.Interactive.groupEnter"), group_enter, 1);
@@ -167,7 +167,7 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
     push(&mut e, Action("common.InteractiveSelection.SelectTable"), table_cell_selection, 2);
     push(&mut e, Separator, always, 1);
     push(&mut e, Separator, always, 1000);
-    push(&mut e, Menu("Zoom", Vec::new), always, 1000);
+    push(&mut e, Submenu("Zoom", Vec::new), always, 1000);
     push(&mut e, Grid, always, 1000);
     e
 }
@@ -218,7 +218,7 @@ fn zone_entries() -> Vec<Entry> {
         push(&mut e, Action(name), always, -1);
     }
     push(&mut e, Separator, always, -1);
-    push(&mut e, Menu("Zone Priority", priority_entries), always, -1);
+    push(&mut e, Submenu("Zone Priority", priority_entries), always, -1);
     push(&mut e, Separator, always, -1);
     push(&mut e, Action("pcbnew.Control.zonesManager"), always, -1);
     e
@@ -229,8 +229,8 @@ pub(super) fn board_editor_control_entries() -> Vec<Entry> {
     let mut e = Vec::new();
     push(&mut e, Action("pcbnew.InteractiveEdit.FindMove"), inactive_and_empty, -1);
     push(&mut e, Separator, always, -1);
-    push(&mut e, Menu("Locking", lock_entries), not_empty, 100);
-    push(&mut e, Menu("Zones", zone_entries), only_zones, 100);
+    push(&mut e, Submenu("Locking", lock_entries), not_empty, 100);
+    push(&mut e, Submenu("Zones", zone_entries), only_zones, 100);
     e
 }
 
@@ -246,7 +246,7 @@ fn net_entries() -> Vec<Entry> {
 }
 
 pub(super) fn inspection_entries() -> Vec<Entry> {
-    vec![Entry { kind: Kind::Menu("Net Inspection Tools", net_entries), condition: show_net_menu, order: 100 }]
+    vec![Entry { kind: Kind::Submenu("Net Inspection Tools", net_entries), condition: show_net_menu, order: 100 }]
 }
 
 fn placement_entries() -> Vec<Entry> {
@@ -272,7 +272,7 @@ fn placement_entries() -> Vec<Entry> {
 }
 
 pub(super) fn align_entries() -> Vec<Entry> {
-    vec![Entry { kind: Kind::Menu("Align/Distribute", placement_entries), condition: more_than_one, order: 100 }]
+    vec![Entry { kind: Kind::Submenu("Align/Distribute", placement_entries), condition: more_than_one, order: 100 }]
 }
 
 fn conversion_entries() -> Vec<Entry> {
@@ -292,7 +292,7 @@ fn conversion_entries() -> Vec<Entry> {
 }
 
 pub(super) fn convert_entries() -> Vec<Entry> {
-    vec![Entry { kind: Kind::Menu("Create from Selection", conversion_entries), condition: can_create, order: 100 }]
+    vec![Entry { kind: Kind::Submenu("Create from Selection", conversion_entries), condition: can_create, order: 100 }]
 }
 
 pub(super) fn generator_entries() -> Vec<Entry> {

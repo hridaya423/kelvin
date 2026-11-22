@@ -570,19 +570,6 @@ pub fn action(s: &mut State, a: Action) -> bool {
         return true;
     }
     let routing = route(s).is_some_and(|r| r.routing);
-    if s.tools.active.is_none() {
-        let edit = match a {
-            Action::RouteAttemptFinish => Some(super::edit_keys::Edit::Flip),
-            Action::RouteUndoSegment => Some(super::edit_keys::Edit::Unroute),
-            Action::RouteContinueFromEnd => Some(super::edit_keys::Edit::EditInFootprintEditor),
-            Action::RouteModeCycle => Some(super::edit_keys::Edit::RotateCw),
-            _ => None,
-        };
-        if let Some(edit) = edit {
-            super::edit_keys::run(s, edit);
-            return true;
-        }
-    }
     let (name, args) = match a {
         Action::RouteSingleTrack | Action::RouteDiffPair => {
             start(s, a == Action::RouteDiffPair);

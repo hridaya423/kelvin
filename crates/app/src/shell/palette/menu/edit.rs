@@ -314,7 +314,7 @@ pub(super) fn tool_entries() -> Vec<Entry> {
     ] {
         push(&mut e, Action(name), condition, -1);
     }
-    push(&mut e, Menu("Swap Gate Nets...", Vec::new), never, -1);
+    push(&mut e, Submenu("Swap Gate Nets...", Vec::new), never, -1);
     for (name, condition) in [
         ("pcbnew.InteractiveEdit.packAndMoveFootprints", footprint_among_several as Condition),
         ("pcbnew.InteractiveEdit.properties", board_properties),
@@ -333,10 +333,10 @@ pub(super) fn tool_entries() -> Vec<Entry> {
     ] {
         push(&mut e, Action(name), condition, -1);
     }
-    push(&mut e, Menu("Attributes", attribute_entries), footprint_attributes, -1);
+    push(&mut e, Submenu("Attributes", attribute_entries), footprint_attributes, -1);
     push(&mut e, Separator, always, 100);
-    push(&mut e, Menu("Shape Modification", shape_modification_entries), always, 100);
-    push(&mut e, Menu("Position", positioning_entries), always, 100);
+    push(&mut e, Submenu("Shape Modification", shape_modification_entries), always, 100);
+    push(&mut e, Submenu("Position", positioning_entries), always, 100);
     push(&mut e, Separator, always, 150);
     for (name, condition) in [
         ("common.Interactive.cut", not_empty as Condition),

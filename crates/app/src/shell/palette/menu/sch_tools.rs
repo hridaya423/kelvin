@@ -414,13 +414,13 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
     push(&mut e, Action("eeschema.InteractiveEdit.pinTable"), never, 400);
     push(&mut e, Separator, always, 1000);
     push(&mut e, Separator, always, 1000);
-    push(&mut e, Menu("Zoom", Vec::new), always, 1000);
+    push(&mut e, Submenu("Zoom", Vec::new), always, 1000);
     push(&mut e, Grid, always, 1000);
     e
 }
 
 pub(super) fn bus_unfold_entries() -> Vec<Entry> {
-    vec![Entry { kind: Kind::Menu("Unfold from Bus", Vec::new), condition: bus_selection_idle, order: 100 }]
+    vec![Entry { kind: Kind::Submenu("Unfold from Bus", Vec::new), condition: bus_selection_idle, order: 100 }]
 }
 
 pub(super) fn move_entries() -> Vec<Entry> {
@@ -446,7 +446,7 @@ fn align_menu_entries() -> Vec<Entry> {
 }
 
 pub(super) fn align_entries() -> Vec<Entry> {
-    vec![Entry { kind: Kind::Menu("Align", align_menu_entries), condition: more_than_one, order: 100 }]
+    vec![Entry { kind: Kind::Submenu("Align", align_menu_entries), condition: more_than_one, order: 100 }]
 }
 
 fn transform_entries() -> Vec<Entry> {
@@ -494,22 +494,22 @@ fn change_to_entries() -> Vec<Entry> {
 pub(super) fn edit_entries() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
-    push(&mut e, Menu("Symbol Unit", Vec::new), single_multi_unit, 1);
-    push(&mut e, Menu("Body Style", Vec::new), single_multi_body, 1);
-    push(&mut e, Menu("Pin Function", Vec::new), never, 1);
-    push(&mut e, Menu("Pin Helpers", Vec::new), never, 1);
-    push(&mut e, Menu("Transform Selection", transform_entries), orient, 200);
-    push(&mut e, Menu("Attributes", attribute_entries), attribute_types, 200);
+    push(&mut e, Submenu("Symbol Unit", Vec::new), single_multi_unit, 1);
+    push(&mut e, Submenu("Body Style", Vec::new), single_multi_body, 1);
+    push(&mut e, Submenu("Pin Function", Vec::new), never, 1);
+    push(&mut e, Submenu("Pin Helpers", Vec::new), never, 1);
+    push(&mut e, Submenu("Transform Selection", transform_entries), orient, 200);
+    push(&mut e, Submenu("Attributes", attribute_entries), attribute_types, 200);
     push(&mut e, Action("eeschema.InteractiveEdit.swap"), swap_selection, 200);
     push(&mut e, Action("eeschema.InteractiveEdit.properties"), properties, 200);
-    push(&mut e, Menu("Edit Main Fields", main_field_entries), single_symbol, 200);
+    push(&mut e, Submenu("Edit Main Fields", main_field_entries), single_symbol, 200);
     push(&mut e, Action("eeschema.InteractiveEdit.autoplaceFields"), autoplace, 200);
     push(&mut e, Action("eeschema.EditorControl.editWithSymbolEditor"), single_symbol_idle, 200);
     push(&mut e, Action("eeschema.InteractiveEdit.changeSymbol"), single_symbol_or_power, 200);
     push(&mut e, Action("eeschema.InteractiveEdit.updateSymbol"), single_symbol_or_power, 200);
     push(&mut e, Action("eeschema.InteractiveEdit.changeSymbols"), multiple_symbols, 200);
     push(&mut e, Action("eeschema.InteractiveEdit.updateSymbols"), multiple_symbols, 200);
-    push(&mut e, Menu("Change To", change_to_entries), to_change, 200);
+    push(&mut e, Submenu("Change To", change_to_entries), to_change, 200);
     push(&mut e, Action("eeschema.InteractiveEdit.cleanupSheetPins"), never, 250);
     push(&mut e, Separator, always, 300);
     push(&mut e, Action("common.Interactive.cut"), idle_selection, 300);

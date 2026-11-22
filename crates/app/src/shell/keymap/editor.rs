@@ -291,6 +291,15 @@ mod tests {
     }
 
     #[test]
+    fn the_hotkeys_page_shows_the_default_key_of_each_action_that_the_symbol_editor_handles() {
+        let editor = defaults();
+        for &id in crate::shell::symbol_keys_tests::SYMBOL_EDITOR_HOTKEYS {
+            let key = find_action(id).unwrap().get_default_hot_key();
+            assert_eq!(editor.columns(at(&editor, id))[1], key_name_from_key_code(key), "{id}");
+        }
+    }
+
+    #[test]
     fn the_filter_matches_names_and_keys() {
         let mut editor = defaults();
         editor.filter = TextEdit::new("zoom to fit");
@@ -336,8 +345,7 @@ mod tests {
 
     #[test]
     fn a_key_changed_on_the_hotkeys_page_reaches_the_row_of_the_edit_action() {
-        use crate::shell::keymap::{Action, Keymap, Preset};
-        use crate::shell::tools::edit_keys::Edit;
+        use crate::shell::keymap::{Keymap, Preset};
         use rune::KeyPlatform;
 
         let dir = std::env::temp_dir().join(format!("kelvin-hotkeys-rows-{}", std::process::id()));
@@ -353,10 +361,10 @@ mod tests {
         editor.accept_conflict();
         editor.write(&dir.join("user.hotkeys")).unwrap();
         let keymap = Keymap::in_settings_dir(Preset::KiCad, Some(&dir));
-        let chord = |edit| keymap.binding(Action::BoardEdit(edit)).keys.chords_on(KeyPlatform::Windows).first().map(ToString::to_string);
-        assert_eq!(chord(Edit::RotateCcw).as_deref(), Some("alt+f7"));
-        assert_eq!(chord(Edit::AutoplaceFields).as_deref(), Some("alt+f8"));
-        assert_eq!(chord(Edit::Flip).as_deref(), Some("f"), "the other keys stay");
+        let chord = |id: &str| keymap.binds.iter().find(|bind| bind.id == id).unwrap().keys.chords_on(KeyPlatform::Windows).first().map(ToString::to_string);
+        assert_eq!(chord("pcbnew.InteractiveEdit.rotateCcw").as_deref(), Some("alt+f7"));
+        assert_eq!(chord("eeschema.InteractiveEdit.autoplaceFields").as_deref(), Some("alt+f8"));
+        assert_eq!(chord("pcbnew.InteractiveEdit.flip").as_deref(), Some("f"), "the other keys stay");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

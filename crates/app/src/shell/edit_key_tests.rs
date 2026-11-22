@@ -4,6 +4,7 @@ use std::path::Path;
 use rune::{Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use super::keymap::{Action, Keymap, Preset};
+use super::keymap::Scope;
 use super::tools::edit_keys::Edit;
 use super::{State, View, open};
 
@@ -37,8 +38,13 @@ fn event_of(chord: &str) -> KeyEvent {
     KeyEvent { key: key.unwrap(), mods }
 }
 
-fn press(s: &mut State, edit: Edit) -> String {
-    let chord = s.keymap.binding(Action::BoardEdit(edit)).keys.chords_on(KeyPlatform::Windows).first().unwrap_or_else(|| panic!("{edit:?} has a key")).to_string();
+fn chord_of(s: &State, id: &str) -> String {
+    let bind = s.keymap.binds.iter().find(|bind| bind.id == id && bind.scope == Scope::Board).unwrap_or_else(|| panic!("{id} has a row"));
+    bind.keys.chords_on(KeyPlatform::Windows).first().unwrap_or_else(|| panic!("{id} has a key")).to_string()
+}
+
+fn press(s: &mut State, id: &str) -> String {
+    let chord = chord_of(s, id);
     assert!(super::on_key(s, &event_of(&chord), &mut Tx::default()), "{chord} is taken");
     chord
 }
@@ -55,42 +61,39 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 #[test]
 fn the_default_keys_of_the_board_editor_run_the_edit_actions_on_the_selection() {
     let Some(mut s) = board() else { return };
-    let chords: Vec<String> = [Edit::RotateCcw, Edit::RotateCw, Edit::Flip, Edit::DeleteFull, Edit::Pack, Edit::Swap, Edit::ToggleLock, Edit::ZoneFillAll, Edit::ZoneUnfillAll, Edit::Unroute, Edit::AddCorner, Edit::EditInFootprintEditor]
-        .into_iter()
-        .map(|edit| s.keymap.binding(Action::BoardEdit(edit)).keys.chords_on(KeyPlatform::Windows).first().map(ToString::to_string).unwrap_or_default())
-        .collect();
+    let chords: Vec<String> = ["pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCw", "pcbnew.InteractiveEdit.flip", "pcbnew.InteractiveEdit.deleteFull", "pcbnew.InteractiveEdit.packAndMoveFootprints", "pcbnew.InteractiveEdit.swap", "pcbnew.EditorControl.toggleLock", "pcbnew.ZoneFiller.zoneFillAll", "pcbnew.ZoneFiller.zoneUnfillAll", "pcbnew.InteractiveSelection.unrouteSegment", "pcbnew.PointEditor.addCorner", "pcbnew.EditorControl.EditFpInFpEditor"].into_iter().map(|id| chord_of(&s, id)).collect();
     assert_eq!(chords, ["r", "shift+r", "f", "shift+delete", "p", "alt+s", "l", "b", "mod+b", "backspace", "insert", "mod+e"]);
 
     select_footprints(&mut s, &["C1"]);
     let before = footprint(&s, "C1");
-    press(&mut s, Edit::RotateCcw);
+    press(&mut s, "pcbnew.InteractiveEdit.rotateCcw");
     let turned = footprint(&s, "C1");
     assert_eq!((turned.orient.degrees() - before.orient.degrees()).rem_euclid(360.0), 90.0, "R turns the footprint counterclockwise by the step");
-    press(&mut s, Edit::RotateCw);
+    press(&mut s, "pcbnew.InteractiveEdit.rotateCw");
     assert_eq!((footprint(&s, "C1").orient.degrees() - before.orient.degrees()).rem_euclid(360.0), 0.0, "Shift+R turns it back");
 
-    press(&mut s, Edit::Flip);
+    press(&mut s, "pcbnew.InteractiveEdit.flip");
     assert_ne!(footprint(&s, "C1").layer, before.layer, "F puts the footprint on the other side");
 
-    press(&mut s, Edit::ToggleLock);
+    press(&mut s, "pcbnew.EditorControl.toggleLock");
     assert!(footprint(&s, "C1").locked != before.locked, "L toggles the lock");
-    press(&mut s, Edit::ToggleLock);
+    press(&mut s, "pcbnew.EditorControl.toggleLock");
     assert_eq!(footprint(&s, "C1").locked, before.locked);
 
     select_footprints(&mut s, &["C1", "C2"]);
     let (c1, c2) = (footprint(&s, "C1").pos, footprint(&s, "C2").pos);
-    press(&mut s, Edit::Swap);
+    press(&mut s, "pcbnew.InteractiveEdit.swap");
     assert_eq!((footprint(&s, "C1").pos, footprint(&s, "C2").pos), (c2, c1), "Alt+S swaps the positions of two footprints");
 
     select_footprints(&mut s, &["C1", "C2", "C3"]);
     let positions = |s: &State| ["C1", "C2", "C3"].map(|reference| footprint(s, reference).pos);
     let packed_from = positions(&s);
-    press(&mut s, Edit::Pack);
+    press(&mut s, "pcbnew.InteractiveEdit.packAndMoveFootprints");
     assert_ne!(positions(&s), packed_from, "P packs the selected footprints");
 
     s.run(Action::UnselectAll);
     select_footprints(&mut s, &["U1"]);
-    let chord = press(&mut s, Edit::EditInFootprintEditor);
+    let chord = press(&mut s, "pcbnew.EditorControl.EditFpInFpEditor");
     assert_eq!(chord, "mod+e");
     assert_eq!(s.ui.view, View::Footprint, "Ctrl+E opens the selected footprint in the footprint editor");
     assert!(s.footprint_editor.open.is_some());
@@ -104,20 +107,20 @@ fn the_default_keys_of_the_board_editor_delete_unroute_fill_and_add_a_corner() {
 
     let all = track_count(&s);
     s.set_selection(HashSet::from([first_track(&s)]));
-    press(&mut s, Edit::Unroute);
+    press(&mut s, "pcbnew.InteractiveSelection.unrouteSegment");
     assert_eq!(track_count(&s), all - 1, "Backspace deletes the selected segment");
     assert!(!s.selected.is_empty(), "the segments that touched it stay selected, as in KiCad");
 
     let all = track_count(&s);
     s.set_selection(HashSet::from([first_track(&s)]));
-    press(&mut s, Edit::DeleteFull);
+    press(&mut s, "pcbnew.InteractiveEdit.deleteFull");
     assert!(track_count(&s) < all - 1, "Shift+Delete deletes the whole connection of the track: {all} -> {}", track_count(&s));
 
     let filled = |s: &State| s.engine.as_ref().unwrap().design().pcb().zones.iter().filter(|zone| zone.fills.values().any(|fill| !fill.outlines.is_empty())).count();
     assert!(filled(&s) > 0, "the board has filled zones");
-    press(&mut s, Edit::ZoneUnfillAll);
+    press(&mut s, "pcbnew.ZoneFiller.zoneUnfillAll");
     assert_eq!(filled(&s), 0, "Ctrl+B removes every fill");
-    press(&mut s, Edit::ZoneFillAll);
+    press(&mut s, "pcbnew.ZoneFiller.zoneFillAll");
     assert!(filled(&s) > 0, "B fills the zones again");
 
     let zone = s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|zone| !zone.is_rule_area && !zone.locked && !zone.outline.is_empty()).unwrap().clone();
@@ -127,7 +130,7 @@ fn the_default_keys_of_the_board_editor_delete_unroute_fill_and_add_a_corner() {
     s.ui.pointer = Some(super::tools::screen(&s, near));
     let corners = |s: &State| s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|candidate| candidate.uuid == zone.uuid).unwrap().outline[0].points.len();
     let before = corners(&s);
-    press(&mut s, Edit::AddCorner);
+    press(&mut s, "pcbnew.PointEditor.addCorner");
     assert_eq!(corners(&s), before + 1, "Insert adds a corner to the side nearest to the cursor");
 }
 
@@ -136,7 +139,7 @@ fn the_key_of_select_connection_takes_the_tracks_that_the_selected_track_reaches
     let Some(mut s) = board() else { return };
     let track = s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid();
     s.set_selection(HashSet::from([track]));
-    let chord = s.keymap.binds.iter().find(|bind| bind.id == "pcbnew.InteractiveSelection.SelectConnection" && bind.scope == super::keymap::Scope::Board).unwrap().keys.chords_on(KeyPlatform::Windows)[0].to_string();
+    let chord = s.keymap.binds.iter().find(|bind| bind.id == "pcbnew.InteractiveSelection.SelectConnection" && bind.scope == Scope::Board).unwrap().keys.chords_on(KeyPlatform::Windows)[0].to_string();
     assert_eq!(chord, "u");
     assert!(super::on_key(&mut s, &event_of(&chord), &mut Tx::default()));
     assert!(s.selected.contains(&track) && s.selected.len() > 1, "U selects the connection: {} items", s.selected.len());
@@ -153,8 +156,8 @@ fn the_default_keys_of_the_schematic_editor_edit_fields_autoplace_swap_and_updat
         s.sheets.as_ref().unwrap().screen(schematic).items.iter().filter_map(|item| if let SchItem::Symbol(symbol) = item { Some((symbol.uuid, symbol.position)) } else { None }).collect()
     };
     let key_of = |s: &State, edit: Edit| s.keymap.binding(Action::BoardEdit(edit)).keys.chords_on(KeyPlatform::Windows).first().map(ToString::to_string).unwrap_or_default();
-    let chords: Vec<String> = [Edit::AutoplaceFields, Edit::EditReference, Edit::EditValue, Edit::EditFootprint, Edit::SwapSymbols].into_iter().map(|edit| key_of(&s, edit)).collect();
-    assert_eq!(chords, ["o", "u", "v", "f", "alt+s"]);
+    let chords: Vec<String> = [Edit::AutoplaceFields, Edit::EditReference, Edit::EditValue, Edit::EditFootprint].into_iter().map(|edit| key_of(&s, edit)).collect();
+    assert_eq!(chords, ["o", "u", "v", "f"]);
     let tap = |s: &mut State, chord: &str| assert!(super::on_key(s, &event_of(chord), &mut Tx::default()), "{chord} is taken");
 
     s.set_selection(HashSet::from([symbols[0].0]));
@@ -188,9 +191,8 @@ fn the_default_keys_of_the_schematic_editor_edit_fields_autoplace_swap_and_updat
 
 #[test]
 fn each_edit_key_is_the_key_of_the_hotkeys_page_and_the_kelvin_preset_has_it_too() {
-    let edits = [Edit::RotateCcw, Edit::RotateCw, Edit::Flip, Edit::DeleteFull, Edit::Pack, Edit::Swap, Edit::ToggleLock, Edit::ZoneFillAll, Edit::ZoneUnfillAll, Edit::Unroute, Edit::AddCorner, Edit::EditInFootprintEditor, Edit::AutoplaceFields, Edit::EditReference, Edit::EditValue, Edit::EditFootprint, Edit::SwapSymbols];
     let (kicad, kelvin) = (Keymap::new(Preset::KiCad), Keymap::new(Preset::Kelvin));
-    for edit in edits {
+    for edit in [Edit::AutoplaceFields, Edit::EditReference, Edit::EditValue, Edit::EditFootprint] {
         let action = Action::BoardEdit(edit);
         let id = kicad.binding(action).id;
         let default = kelvin_engine::action::find_action(id).unwrap().get_default_hot_key();

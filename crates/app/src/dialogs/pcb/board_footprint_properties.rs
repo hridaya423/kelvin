@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_properties.cpp (the board editor's Footprint Properties: position, side, attributes, clearances and zone connection).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
-use kelvin_engine::pcb::footprint::{FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE, Footprint};
+use kelvin_engine::pcb::footprint::{FP_BOARD_ONLY, FP_SMD, FP_THROUGH_HOLE, Footprint};
 use kelvin_engine::pcb::layer::B_CU;
 use serde_json::{Value, json};
 
@@ -10,6 +10,7 @@ use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, unchan
 use crate::shell::State;
 use crate::shell::keymap::Action;
 use crate::shell::palette::form::Form;
+use crate::shell::palette::form_report::Details;
 
 const OVERRIDE: &str = "Empty: the value of the board setup.";
 
@@ -90,9 +91,11 @@ fn load(s: &State, form: &mut Form) {
         "unspecified"
     };
     form.choose("type", kind);
-    for (name, flag) in [("board_only", FP_BOARD_ONLY), ("exclude_from_position_files", FP_EXCLUDE_FROM_POS_FILES), ("exclude_from_bom", FP_EXCLUDE_FROM_BOM), ("dnp", FP_DNP)] {
-        form.toggle(name, footprint.attributes & flag != 0);
-    }
+    let variant = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board.current_variant.clone())).unwrap_or_default();
+    form.toggle("board_only", footprint.attributes & FP_BOARD_ONLY != 0);
+    form.toggle("exclude_from_position_files", footprint.excluded_from_pos_files_for_variant(&variant));
+    form.toggle("exclude_from_bom", footprint.excluded_from_bom_for_variant(&variant));
+    form.toggle("dnp", footprint.dnp_for_variant(&variant));
     for (name, value) in [("clearance", footprint.clearance), ("solder_mask_margin", footprint.solder_mask_margin), ("solder_paste_margin", footprint.solder_paste_margin)] {
         match value {
             Some(nm) => form.fill_length(name, i64::from(nm)),
@@ -109,6 +112,18 @@ fn load(s: &State, form: &mut Form) {
     }
     form.toggle("allow_solder_mask_bridges", footprint.allow_solder_mask_bridges);
     form.choose("zone_connection", ["inherited", "none", "thermal", "full"][usize::try_from(footprint.zone_connection + 1).unwrap_or(0).min(3)]);
+    form.details = Some(Details::list("Jumper groups", jumper_groups_text(footprint), Vec::new()));
+}
+
+pub(crate) fn jumper_groups_text(footprint: &Footprint) -> String {
+    let mut text = if footprint.duplicate_pad_numbers_are_jumpers { "all pads with duplicate numbers".to_owned() } else { String::new() };
+    for group in &footprint.jumper_pad_groups {
+        if !text.is_empty() {
+            text.push_str(";  ");
+        }
+        text.push_str(&format!("({})", group.iter().cloned().collect::<Vec<_>>().join(", ")));
+    }
+    if text.is_empty() { "none".to_owned() } else { text }
 }
 
 fn args(values: &Values, form: &Form) -> Values {

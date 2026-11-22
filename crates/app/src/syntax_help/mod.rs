@@ -1,5 +1,6 @@
-// Port of KiCad 10.0.8 eeschema/sch_label.cpp (SCH_TEXT::ShowSyntaxHelp) and eeschema/tools/sch_inspection_tool.cpp (ShowBusSyntaxHelp): the modeless Syntax Help window of the schematic editor.
+// Port of KiCad 10.0.8 eeschema/sch_label.cpp (SCH_TEXT::ShowSyntaxHelp), pcbnew/pcb_text.cpp (PCB_TEXT::ShowSyntaxHelp) and eeschema/tools/sch_inspection_tool.cpp (ShowBusSyntaxHelp): the modeless Syntax Help window of the schematic editor.
 
+mod pcb_text;
 mod rules;
 mod sch_text;
 pub mod scenes;
@@ -37,6 +38,7 @@ pub enum Line {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Document {
     SchText,
+    PcbText,
     DrcRules,
 }
 
@@ -44,6 +46,7 @@ impl Document {
     pub fn title(self) -> &'static str {
         match self {
             Document::SchText => sch_text::TITLE,
+            Document::PcbText => pcb_text::TITLE,
             Document::DrcRules => rules::TITLE,
         }
     }
@@ -51,6 +54,7 @@ impl Document {
     pub fn lines(self) -> &'static [Line] {
         match self {
             Document::SchText => sch_text::LINES,
+            Document::PcbText => pcb_text::LINES,
             Document::DrcRules => rules::lines(),
         }
     }

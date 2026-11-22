@@ -14,16 +14,20 @@ use crate::shell::palette::form::Form;
 
 const ITEM_WIDTHS: &str = "This is not possible for items like pads, which will still use the value below.";
 
+const OUTSET_PRESETS: [i32; 8] = [100_000, 110_000, 150_000, 250_000, 260_000, 500_000, 1_000_000, 2_000_000];
+const LINE_WIDTH_PRESETS: [i32; 5] = [50_000, 100_000, 120_000, 150_000, 200_000];
+const GRID_PRESETS: [i32; 1] = [10_000];
+
 static CONTROLS: [Control; 9] = [
-    Control::new(ArgDef::new("outset", ArgKind::Integer, LENGTH).default("1000000"), "Outset", ""),
+    Control::new(ArgDef::new("outset", ArgKind::Integer, LENGTH).default("1000000"), "Outset", "").picker(Picker::Lengths(&OUTSET_PRESETS)),
     Control::new(ArgDef::new("round_to_grid", ArgKind::Bool, "").default("false"), "Round outwards to grid multiples (when possible)", "")
         .help("This is only possible for rectangular outsets."),
     Control::new(ArgDef::new("round_corners", ArgKind::Bool, "").default("true"), "Round corners (when possible)", ""),
-    Control::new(ArgDef::new("grid_size", ArgKind::Integer, LENGTH).default("10000"), "Grid size", ""),
+    Control::new(ArgDef::new("grid_size", ArgKind::Integer, LENGTH).default("10000"), "Grid size", "").picker(Picker::Lengths(&GRID_PRESETS)),
     Control::new(ArgDef::new("copy_layers", ArgKind::Bool, "").default("true"), "Copy item layers", ""),
     Control::new(ArgDef::new("layer", ArgKind::Text, "").default("\"Edge.Cuts\""), "Layer", "").picker(Picker::Layer("")),
     Control::new(ArgDef::new("copy_widths", ArgKind::Bool, "").default("true"), "Copy item widths (if possible)", "").help(ITEM_WIDTHS),
-    Control::new(ArgDef::new("width", ArgKind::Integer, LENGTH), "Line width", "").help("Empty: the Edge.Cuts line width of the board setup."),
+    Control::new(ArgDef::new("width", ArgKind::Integer, LENGTH), "Line width", "").picker(Picker::Lengths(&LINE_WIDTH_PRESETS)).help("Empty: the Edge.Cuts line width of the board setup."),
     Control::new(ArgDef::new("delete_source", ArgKind::Bool, "").default("false"), "Delete source items after outset", ""),
 ];
 
@@ -91,6 +95,15 @@ fn args(values: &Values, form: &Form) -> Values {
         copy("grid_size", "grid_rounding");
     }
     args
+}
+
+pub fn save_recent_values(s: &mut State, args: &Value) {
+    for (field, key) in [("outset", "outset"), ("width", "width"), ("grid_size", "grid_rounding")] {
+        let Some(value) = args.get(key).and_then(Value::as_i64).and_then(|nm| i32::try_from(nm).ok()) else { continue };
+        let recent = s.palette.recent_lengths.entry(field).or_default();
+        recent.retain(|known| *known != value);
+        recent.push(value);
+    }
 }
 
 fn layer_default(s: &mut State) {

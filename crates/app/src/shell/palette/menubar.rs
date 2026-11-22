@@ -800,7 +800,7 @@ const CHECKS: &[&str] = &[
     "eeschema.SymbolLibraryControl.toggleSyncedPinsMode",
 ];
 
-fn checked(s: &State, action: Action) -> Option<bool> {
+pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
     match action {
         Action::ToggleInspector => Some(s.ui.inspector_open),
         Action::ToggleLayers => Some(s.ui.layers_open),
@@ -815,6 +815,7 @@ fn checked(s: &State, action: Action) -> Option<bool> {
         Action::SymbolShowPinNumbers => Some(s.symbol_editor.pin_numbers_forced),
         Action::SymbolSyncedPins => Some(s.synced_pins_on()),
         Action::LibraryTreeToggle => Some(s.ui.library_tree_open),
+        Action::HighContrastToggle if s.ui.view == View::Gerber => s.gerbview_checked(action),
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
         Action::ToggleGrid => Some(super::super::tools::grid_shown(s)),
@@ -1144,14 +1145,10 @@ mod gerber_menu_tests {
             .collect();
         let gerber_own: Vec<&&str> = inert.iter().filter(|name| name.starts_with("gerbview.")).collect();
         assert!(gerber_own.is_empty(), "entries of the viewer that no command runs: {gerber_own:?}");
-        assert_eq!(
-            inert,
-            [
-                "common.SuiteControl.getInvolved",
-                "common.SuiteControl.donate",
-                "common.SuiteControl.reportBug",
-            ],
-            "the common actions that no stream has wired yet"
+        crate::shell::gap_list::check(
+            "entries of the menu bar of the Gerber viewer that no command runs (palette/menubar.rs)",
+            &["common.SuiteControl.getInvolved", "common.SuiteControl.donate", "common.SuiteControl.reportBug"],
+            &inert,
         );
     }
 }

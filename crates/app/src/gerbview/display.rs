@@ -114,6 +114,8 @@ impl State {
             Action::GerbNegative => g.ghost,
             Action::GerbDcodeDisplay => g.show_dcodes,
             Action::GerbForceOpacity => g.force_opacity,
+            Action::HighContrastToggle => g.high_contrast,
+            Action::GerbMeasure => g.measure.is_some(),
             Action::GerbXor => g.xor,
             Action::GerbFlipView => g.flip,
             Action::GerbPageLimits => g.page_limits,

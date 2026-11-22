@@ -94,7 +94,7 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
         let id_of = |action| s.keymap.binding(action).id.to_owned();
         let toolbar: BTreeSet<String> = match view {
             View::Board => super::board_strip::GROUPS.iter().flat_map(|group| group.iter().map(|action| id_of(*action))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
-            View::Footprint => super::board_strip::GROUPS[1].iter().map(|action| id_of(*action)).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
+            View::Footprint => super::board_strip::FOOTPRINT_GROUPS.iter().flat_map(|group| group.iter().map(|action| id_of(*action))).chain(super::board_strip::FLYOUT.iter().flat_map(|(_, ids)| ids.iter().map(|id| (*id).to_owned()))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             View::Schematic => super::sheet_strip::GROUPS.iter().flat_map(|group| group.iter().map(|kind: &SheetDrawKind| id_of(kind.action()))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             View::Symbol => super::symbol_editor::strip::KINDS.iter().map(|kind| id_of(kind.action())).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             _ => BTreeSet::new(),
@@ -155,7 +155,9 @@ fn the_ways_that_kicad_gives_a_done_row_and_kelvin_lacks_are_the_ones_listed_in_
     let new: Vec<String> = found.difference(&baseline).map(|key| format!("{key} ({})", lacking[key])).collect();
     let closed: Vec<&String> = baseline.difference(&found).collect();
     assert!(new.is_empty(), "a row is `done` while Kelvin lacks the way that KiCad gives it: add the way, or set the row back to `partial` (editor|way|action, KiCad source):\n{}", new.join("\n"));
-    assert!(closed.is_empty(), "Kelvin has these ways now: delete the lines from docs/parity/reach-open.txt (run the ignored test write_the_reach_baseline):\n{}", closed.iter().map(|key| key.as_str()).collect::<Vec<_>>().join("\n"));
+    for key in closed {
+        super::gap_list::stale("docs/parity/reach-open.txt (run the ignored test write_the_reach_baseline)", key);
+    }
 }
 
 #[test]

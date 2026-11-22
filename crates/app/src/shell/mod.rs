@@ -2701,6 +2701,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         palette::form::apply(s);
         tools::moved(s, [720.0, 380.0], &mut Tx::default());
     }),
+    ("microwave-polygon-file", |s| {
+        s.ui.view = View::Board;
+        s.ui.palette_open = true;
+        palette::open_form(s, "board.add_microwave_polygon");
+        if let Some(form) = s.palette.form.as_mut() {
+            palette::form_import::show_browse(form);
+        }
+    }),
     ("draw-import-form", |s| tools::import_scene(s, "form")),
     ("draw-import-dxf", |s| tools::import_scene(s, "dxf")),
     ("draw-import-error", |s| tools::import_scene(s, "error")),

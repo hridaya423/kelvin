@@ -46,6 +46,7 @@ mod pcb_fillet_tracks;
 pub mod ar_autoplacer;
 mod ar_matrix;
 mod pcb_autoplace;
+pub use pcb_autoplace::{AutoplaceJob, AutoplaceOutcome};
 #[cfg(test)]
 mod pcb_autoplace_tests;
 #[cfg(test)]

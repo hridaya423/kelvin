@@ -353,6 +353,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_outset::OUTSET,
     pcb_autoplace::AUTOPLACE_SELECTED,
     pcb_autoplace::AUTOPLACE_OFFBOARD,
+    pcb_autoplace::PLACE_FOOTPRINTS,
     pcb_convert::CONVERT_TO_ARC,
     pcb_convert::CONVERT_TO_LINES,
     pcb_convert::CONVERT_TO_TRACKS,

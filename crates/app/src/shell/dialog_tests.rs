@@ -394,6 +394,23 @@ fn find_next_walks_the_matches_in_page_order_and_wraps_and_replace_all_leaves_th
 }
 
 #[test]
+fn the_replace_all_action_replaces_every_match_with_the_stored_strings_and_says_how_many() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::ReplaceAll);
+    assert!(s.find_bar.is_some(), "no find text opens the bar");
+    s.ui.eeschema.base.params.find_replace_find_string = "BAT43".into();
+    s.ui.eeschema.base.params.find_replace_replace_string = "BAT54".into();
+    let count = |s: &State, text: &str| s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": text })).unwrap()["matches"].as_array().unwrap().len();
+    let (old, new) = (count(&s, "BAT43"), count(&s, "BAT54"));
+    assert!(old > 1);
+    s.run(Action::ReplaceAll);
+    assert_eq!((count(&s, "BAT43"), count(&s, "BAT54")), (0, old + new));
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some(format!("{old} replaced").as_str()));
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(count(&s, "BAT43"), old, "one undo takes it back");
+}
+
+#[test]
 fn a_dialog_sends_the_found_item_to_the_middle_of_the_largest_free_part_of_the_canvas() {
     let screen = [0.0, 0.0, 1440.0, 900.0];
     assert_eq!(super::stage::unobscured_centre(screen, &[]), [720.0, 450.0]);

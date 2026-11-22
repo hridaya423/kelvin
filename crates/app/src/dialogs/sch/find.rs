@@ -170,6 +170,18 @@ pub fn bar_replace(s: &mut State, replace: &str, all: bool) -> Option<usize> {
     Some(changed)
 }
 
+pub fn replace_all(s: &mut State) {
+    let params = &s.ui.eeschema.base.params;
+    if params.find_replace_find_string.is_empty() {
+        s.run(Action::Find);
+        return;
+    }
+    let replacement = params.find_replace_replace_string.clone();
+    if let Some(count) = bar_replace(s, &replacement, true) {
+        s.toast("Replace All", format!("{count} replaced"), false);
+    }
+}
+
 pub fn bar_closed(s: &State) {
     save_app_settings(new_eeschema_settings, &s.ui.eeschema);
 }

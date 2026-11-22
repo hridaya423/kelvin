@@ -1861,6 +1861,7 @@ impl State {
             Action::FindPrevious if self.ui.view == View::Board => find_bar::step(self, false),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
+            Action::ReplaceAll => crate::dialogs::sch::find::replace_all(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
             Action::FindNextMarker => crate::dialogs::sch::find::next_marker(self),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),

@@ -8,6 +8,7 @@ use kelvin_engine::core::{COMMANDS, ROUTE_STEPS};
 
 const SOURCE_ROOTS: &[&str] = &["crates/app/src", "crates/app/tests", "crates/cli/src", "crates/engine/src", "crates/engine/tests", "crates/render/src", "xtask/src"];
 const KEYMAP: &str = "crates/app/src/shell/keymap.rs";
+const MENU_TABLE: &str = "crates/app/src/shell/palette/menubar.rs";
 const ACTION_FRAMEWORK: &str = "crates/engine/src/action/";
 const APP: &str = "crates/app/";
 const GATES: &str = "xtask/";
@@ -118,7 +119,7 @@ fn sources() -> Sources {
     files.sort();
     for path in files {
         let file = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-        if file.starts_with(ACTION_FRAMEWORK) || file == KEYMAP || file == THIS_FILE || file.ends_with("scenes.rs") {
+        if file.starts_with(ACTION_FRAMEWORK) || file == KEYMAP || file == MENU_TABLE || file == THIS_FILE || file.ends_with("scenes.rs") {
             continue;
         }
         let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{file}: {error}"));

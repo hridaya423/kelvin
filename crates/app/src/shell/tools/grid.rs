@@ -49,7 +49,7 @@ pub struct Snapper {
 
 pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool) -> (V2, Option<Anchor>) {
     let editor = super::editor(s);
-    let use_grid = !mods.cmd;
+    let use_grid = !mods.cmd && super::grid_snapping(s);
     let pixel = per_point(s);
     let grid = s.grid() as f64 / editor.nm_per_iu();
     let snap_scale = SNAP_SIZE * pixel;
@@ -239,5 +239,24 @@ mod tests {
     fn align_rounds_to_the_grid_about_the_origin() {
         assert_eq!(align(V2::new(1_240_000, -760_000), 500_000.0, V2::ZERO), V2::new(1_000_000, -1_000_000));
         assert_eq!(align(V2::new(1_260_000, 0), 500_000.0, V2::new(10, 0)), V2::new(1_500_010, 0));
+    }
+
+    #[test]
+    fn the_snap_to_grid_setting_of_the_gal_panel_decides_whether_the_tools_snap_to_the_grid() {
+        use crate::shell::tools::grid_snapping;
+        use crate::shell::{State, View};
+        use kelvin_engine::geom::V2;
+        let mut s = State::blank();
+        s.set_view(View::Board);
+        let at = V2::new(1_234_567, 7_654_321);
+        let snapped = |s: &State| best_snap(s, at, rune::Mods::default(), &mut Snapper::default(), &|_| true).0;
+        for (snap, shown, snaps) in [(0, true, true), (0, false, true), (1, true, true), (1, false, false), (2, true, false), (2, false, false)] {
+            let grid = &mut s.ui.pcbnew.base.window.inner.grid;
+            (grid.snap, grid.show) = (snap, shown);
+            assert_eq!(grid_snapping(&s), snaps, "snap {snap}, grid shown {shown}");
+            assert_eq!(snapped(&s) != at, snaps, "snap {snap}, grid shown {shown}: the pointer position {}", if snaps { "moves to a grid point" } else { "stays where it is" });
+        }
+        s.set_view(View::Gerber);
+        assert!(grid_snapping(&s), "a view without an editor grid keeps the default");
     }
 }

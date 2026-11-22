@@ -971,6 +971,10 @@ pub fn grid_shown(s: &State) -> bool {
     grid_view::shown(s)
 }
 
+pub fn grid_snapping(s: &State) -> bool {
+    grid_view::snapping(s)
+}
+
 pub fn toggle_grid(s: &mut State) {
     grid_view::toggle(s);
 }

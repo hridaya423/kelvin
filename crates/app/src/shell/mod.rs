@@ -31,6 +31,7 @@ mod footprint_editor;
 mod symbol_editor;
 mod hierarchy;
 mod net_inspector;
+mod search_pane;
 mod net_navigator;
 mod sch_highlight;
 mod history;
@@ -174,6 +175,8 @@ mod layer_view_tests;
 mod net_color_tests;
 #[cfg(test)]
 mod net_inspector_tests;
+#[cfg(test)]
+mod search_pane_tests;
 #[cfg(test)]
 mod net_navigator_tests;
 #[cfg(test)]
@@ -397,6 +400,7 @@ pub struct State {
     pub sheets: Option<Sheets>,
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub net_inspector: Option<Box<net_inspector::NetInspector>>,
+    pub search_pane: Option<Box<search_pane::SearchPane>>,
     pub pcb: Option<Pcb>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
@@ -612,6 +616,7 @@ impl State {
             sheets: None,
             net_navigator: None,
             net_inspector: None,
+            search_pane: None,
             pcb: None,
             canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
@@ -939,6 +944,7 @@ impl State {
         self.sync_check_settings();
         net_navigator::refresh(self);
         net_inspector::refresh(self);
+        search_pane::refresh(self);
     }
 
     fn rebuild_board(&mut self) {
@@ -1373,6 +1379,7 @@ impl State {
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleNetNavigator => net_navigator::toggle(self),
             Action::ToggleNetInspector => net_inspector::toggle(self),
+            Action::ToggleSearch => search_pane::toggle(self),
             Action::LayerPresetSwitcher => layers_panel::presets::open_switcher(self),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
             Action::SchHighlightNets => tools::start_highlight_nets(self),
@@ -2165,6 +2172,7 @@ fn left(s: &State, room: f32) -> Option<El> {
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(match design_blocks::view(s) {
             Some(blocks) => col().gap(8.0).child(layers_panel::collapsed(s)).child(blocks),
+            None if s.search_pane.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(search_pane::view(s)),
             None if s.net_inspector.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(net_inspector::view(s)),
             None if s.ui.layers_open => layers_panel::view(s, room),
             None => layers_panel::collapsed(s),
@@ -2677,6 +2685,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
     ("net-inspector-classes", |s| net_inspector::scene(s, true)),
+    ("search-pane", |s| search_pane::scene(s, 0)),
+    ("search-pane-zones", |s| search_pane::scene(s, 1)),
     ("footprint-3d-models", |s| {
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);

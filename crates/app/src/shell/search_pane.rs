@@ -1,0 +1,337 @@
+// Port of KiCad 10.0.8 common/widgets/search_pane.cpp, search_pane_tab.cpp and pcbnew/widgets/search_handlers.cpp (the pane: a tab for each handler, the search text, the sort of a column, the row that selects its item and pans or zooms to it) over the engine query board.search.
+
+use std::borrow::Cow;
+use std::cmp::Ordering;
+use std::collections::HashSet;
+
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
+use rune::{Cursor, El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, spacer, text};
+use rune_kit::TextInput;
+use serde_json::{Value, json};
+
+use super::chrome::{face, icon_button, surface};
+use super::keymap::Action;
+use super::model::Units;
+use super::{State, View, icons};
+use crate::theme::Colors;
+use crate::theme::{motion, radius, space, text as ty};
+
+pub const WIDTH: f32 = 730.0;
+const ROW_H: f32 = space::ROW_H;
+const LIST_H: f32 = ROW_H * 14.0;
+const FIELD: &str = "search-pane-text";
+
+const ZOOM_NONE: i32 = 0;
+const ZOOM_PAN: i32 = 1;
+const ZOOM_ZOOM: i32 = 2;
+
+pub const TABS: [(&str, &str); 4] = [("Footprints", "footprints"), ("Zones", "zones"), ("Nets", "nets"), ("Text", "text")];
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hit {
+    pub id: String,
+    pub cells: Vec<String>,
+}
+
+pub struct SearchPane {
+    pub tab: usize,
+    pub query: TextEdit,
+    pub columns: Vec<String>,
+    pub rows: Vec<Hit>,
+    pub sort: Option<usize>,
+    pub ascending: bool,
+    pub selected: Option<usize>,
+}
+
+impl Default for SearchPane {
+    fn default() -> SearchPane {
+        SearchPane { tab: 0, query: TextEdit::default(), columns: Vec::new(), rows: Vec::new(), sort: None, ascending: true, selected: None }
+    }
+}
+
+fn width(tab: usize, column: usize) -> Option<f32> {
+    let widths: &[Option<f32>] = match tab {
+        0 => &[Some(84.0), None, Some(84.0), Some(96.0), Some(96.0), None, None],
+        1 => &[None, None, Some(84.0), Some(56.0), Some(96.0), Some(96.0), Some(112.0)],
+        2 => &[None, None],
+        _ => &[Some(72.0), None, Some(84.0), Some(96.0), Some(96.0)],
+    };
+    widths.get(column).copied().flatten()
+}
+
+fn slot(tab: usize, column: usize) -> El {
+    match width(tab, column) {
+        Some(points) => el().w(points).min_w(0.0),
+        None => el().grow(1.0).min_w(0.0),
+    }
+}
+
+fn sort_rows(pane: &mut SearchPane) {
+    let Some(column) = pane.sort else { return };
+    let ascending = pane.ascending;
+    let cell = |hit: &Hit| hit.cells.get(column).cloned().unwrap_or_default();
+    pane.rows.sort_by(|a, b| {
+        let ordering: Ordering = if ascending { str_num_cmp_ignore_case(&cell(a), &cell(b)) } else { str_num_cmp_ignore_case(&cell(b), &cell(a)) };
+        ordering
+    });
+}
+
+fn unit_name(units: Units) -> &'static str {
+    match units {
+        Units::Mm => "mm",
+        Units::Mil => "mil",
+        Units::Inch => "in",
+    }
+}
+
+fn read(reply: &Value) -> (Vec<String>, Vec<Hit>) {
+    let columns = reply["columns"].as_array().into_iter().flatten().filter_map(|name| name.as_str().map(str::to_owned)).collect();
+    let rows = reply["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|hit| Hit {
+            id: hit["id"].as_str().unwrap_or_default().to_owned(),
+            cells: hit["cells"].as_array().into_iter().flatten().map(|cell| cell.as_str().unwrap_or_default().to_owned()).collect(),
+        })
+        .collect();
+    (columns, rows)
+}
+
+pub fn refresh(s: &mut State) {
+    let Some(pane) = s.search_pane.as_ref() else { return };
+    let Some(engine) = s.engine.as_ref() else { return };
+    let params = &s.ui.pcbnew.base.params;
+    let args = json!({
+        "tab": TABS[pane.tab].1,
+        "query": pane.query.text.trim(),
+        "units": unit_name(s.doc.cursor.units),
+        "search_hidden_fields": params.search_pane_search_hidden_fields,
+        "search_metadata": params.search_pane_search_metadata,
+    });
+    let Ok(reply) = engine.query("board.search", &args) else { return };
+    let (columns, rows) = read(&reply);
+    if let Some(pane) = s.search_pane.as_mut() {
+        pane.columns = columns;
+        pane.rows = rows;
+        pane.selected = None;
+        sort_rows(pane);
+    }
+}
+
+pub fn toggle(s: &mut State) {
+    if s.search_pane.take().is_some() {
+        return;
+    }
+    if s.ui.view != View::Board || s.engine.as_ref().is_none_or(|engine| engine.design().board.is_none()) {
+        return;
+    }
+    s.search_pane = Some(Box::default());
+    refresh(s);
+}
+
+fn change(s: &mut State, edit: impl FnOnce(&mut SearchPane)) {
+    if let Some(pane) = s.search_pane.as_mut() {
+        edit(pane);
+    }
+    refresh(s);
+}
+
+pub fn set_tab(s: &mut State, tab: usize) {
+    change(s, |pane| {
+        pane.tab = tab;
+        pane.sort = None;
+        pane.ascending = true;
+    });
+}
+
+pub fn sort_by(s: &mut State, column: usize) {
+    let Some(pane) = s.search_pane.as_mut() else { return };
+    if pane.sort == Some(column) {
+        pane.ascending = !pane.ascending;
+    } else {
+        pane.sort = Some(column);
+        pane.ascending = true;
+    }
+    let kept = pane.selected.and_then(|at| pane.rows.get(at)).map(|hit| hit.id.clone());
+    sort_rows(pane);
+    pane.selected = kept.and_then(|id| pane.rows.iter().position(|hit| hit.id == id));
+}
+
+pub fn pick(s: &mut State, at: usize) {
+    let Some(pane) = s.search_pane.as_mut() else { return };
+    let Some(hit) = pane.rows.get(at).cloned() else { return };
+    pane.selected = Some(at);
+    if TABS[pane.tab].1 == "nets" {
+        s.set_net(hit.id.parse().ok());
+        return;
+    }
+    let Some(id) = Kiid::parse(&hit.id) else { return };
+    s.set_selection(HashSet::from([id]));
+    let Some((lo, hi)) = s.selection_bounds() else { return };
+    match s.ui.pcbnew.base.params.search_pane_selection_zoom {
+        ZOOM_ZOOM => s.zoom_to_area(lo, hi),
+        ZOOM_PAN => {
+            let canvas = &mut s.canvases[super::BOARD];
+            canvas.jump_to(([(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], canvas.points_per_nm));
+        }
+        _ => {}
+    }
+}
+
+fn set_zoom(s: &mut State, mode: i32) {
+    let params = &mut s.ui.pcbnew.base.params;
+    params.search_pane_selection_zoom = if params.search_pane_selection_zoom == mode { ZOOM_NONE } else { mode };
+}
+
+fn cell(s: &State, pane: &SearchPane, hit: &Hit, column: usize, selected: bool) -> El {
+    let c = &s.theme.c;
+    let words = hit.cells.get(column).cloned().unwrap_or_default();
+    let ink = if selected || column == 0 { c.ink } else { c.ink_muted };
+    let label = text(words).font(if selected { ty::LABEL_STRONG } else { ty::LABEL }).color(ink).truncate();
+    slot(pane.tab, column).child(label)
+}
+
+fn line(s: &State, position: usize) -> El {
+    let c = &s.theme.c;
+    let Some(pane) = s.search_pane.as_ref() else { return el() };
+    let Some(hit) = pane.rows.get(position) else { return el() };
+    let selected = pane.selected == Some(position);
+    let mut line = row()
+        .key(format!("search-pane-row-{position}"))
+        .h(ROW_H)
+        .px(8.0)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if selected { c.accent_wash } else { rune::Color::TRANSPARENT })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut State| pick(s, position));
+    for column in 0..pane.columns.len() {
+        line = line.child(cell(s, pane, hit, column, selected));
+    }
+    line
+}
+
+fn line_key(s: &State, position: usize) -> Cow<'_, str> {
+    Cow::Owned(format!("search-pane-row-{position}-{}", s.search_pane.as_ref().map_or(0, |pane| pane.rows.len())))
+}
+
+fn header(s: &State, pane: &SearchPane) -> El {
+    let c = &s.theme.c;
+    row()
+        .h(space::CONTROL)
+        .pl(12.0)
+        .pr(4.0)
+        .gap(2.0)
+        .items_center()
+        .child(text("Search").font(ty::LABEL_STRONG).color(c.ink))
+        .child(text(pane.rows.len().to_string()).font(ty::FIGURE).color(c.ink_muted).ml(6.0))
+        .child(spacer())
+        .child(
+            icon_button(c, "search-pane-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .help("Hide Search")
+                .help_keys(s.keymap.caps(Action::ToggleSearch))
+                .on_press(|s: &mut State| s.run(Action::ToggleSearch)),
+        )
+}
+
+fn chip(key: String, label: &'static str, on: bool, c: &Colors) -> El {
+    row().key(key)
+        .h(24.0)
+        .px(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("checkbox")
+        .checked(on)
+        .label(label)
+        .motion(motion::FAST)
+        .child(text(label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
+}
+
+fn tabs(s: &State, pane: &SearchPane) -> El {
+    let c = &s.theme.c;
+    let mut line = row().h(28.0).px(8.0).gap(4.0).items_center();
+    for (index, (label, _)) in TABS.iter().enumerate() {
+        line = line.child(chip(format!("search-pane-tab-{index}"), label, pane.tab == index, c).on_press(move |s: &mut State| set_tab(s, index)));
+    }
+    line
+}
+
+fn options(s: &State, pane: &SearchPane) -> El {
+    let c = &s.theme.c;
+    let params = &s.ui.pcbnew.base.params;
+    let input = TextInput::new(&pane.query)
+        .width(None)
+        .label("Search")
+        .placeholder("Search")
+        .text_style(ty::LABEL)
+        .height(28.0)
+        .on_edit(|s: &mut State| &mut s.search_pane.as_mut().expect("the pane is open while its input shows").query)
+        .on_change(|s: &mut State, _| refresh(s))
+        .build(&crate::theme::kit(c))
+        .key(FIELD);
+    let field = row().grow(1.0).min_w(0.0).child(input);
+    row()
+        .h(space::CONTROL + 4.0)
+        .px(8.0)
+        .gap(6.0)
+        .items_center()
+        .child(field)
+        .child(chip("search-pane-zoom".into(), "Zoom to Selection", params.search_pane_selection_zoom == ZOOM_ZOOM, c).on_press(|s: &mut State| set_zoom(s, ZOOM_ZOOM)))
+        .child(chip("search-pane-pan".into(), "Pan to Selection", params.search_pane_selection_zoom == ZOOM_PAN, c).on_press(|s: &mut State| set_zoom(s, ZOOM_PAN)))
+        .child(chip("search-pane-hidden".into(), "Hidden Fields", params.search_pane_search_hidden_fields, c).on_press(|s: &mut State| {
+            let params = &mut s.ui.pcbnew.base.params;
+            params.search_pane_search_hidden_fields = !params.search_pane_search_hidden_fields;
+            refresh(s);
+        }))
+        .child(chip("search-pane-metadata".into(), "Metadata", params.search_pane_search_metadata, c).on_press(|s: &mut State| {
+            let params = &mut s.ui.pcbnew.base.params;
+            params.search_pane_search_metadata = !params.search_pane_search_metadata;
+            refresh(s);
+        }))
+}
+
+fn columns(s: &State, pane: &SearchPane) -> El {
+    let c = &s.theme.c;
+    let mut line = row().h(ROW_H).px(8.0).pr(16.0).gap(8.0).items_center();
+    for (index, name) in pane.columns.iter().enumerate() {
+        let arrow = if pane.sort == Some(index) { if pane.ascending { " \u{25b4}" } else { " \u{25be}" } } else { "" };
+        let label = text(format!("{name}{arrow}")).font(ty::LABEL_STRONG).color(if pane.sort == Some(index) { c.ink } else { c.ink_muted }).truncate();
+        line = line.child(slot(pane.tab, index).key(format!("search-pane-sort-{index}")).cursor(Cursor::Pointer).on_press(move |s: &mut State| sort_by(s, index)).child(label));
+    }
+    line
+}
+
+pub fn view(s: &State) -> Option<El> {
+    let pane = s.search_pane.as_ref()?;
+    let c = &s.theme.c;
+    let rows = col().key("search-pane-rows").growth(GrowthSpec::default()).virtual_rows(pane.rows.len(), ROW_H, line_key, line);
+    let list = if pane.rows.is_empty() {
+        row().h(ROW_H * 2.0).px(12.0).items_center().child(text("Nothing matches.").font(ty::LABEL).color(c.ink_muted))
+    } else {
+        col().key("search-pane-list").w(WIDTH - 8.0).h(LIST_H.min(ROW_H * pane.rows.len() as f32)).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+    };
+    Some(
+        surface(c)
+            .key("search-pane")
+            .w(WIDTH)
+            .clip_rounded(radius::PANEL)
+            .motion(motion::MODERATE)
+            .child(face(col(), "search-pane-face").child(header(s, pane)).child(tabs(s, pane)).child(options(s, pane)).child(columns(s, pane)).child(list).pb(4.0)),
+    )
+}
+
+pub fn scene(s: &mut State, tab: usize) {
+    s.set_view(View::Board);
+    toggle(s);
+    if tab > 0 {
+        set_tab(s, tab);
+    }
+}

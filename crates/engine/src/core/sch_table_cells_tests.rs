@@ -194,3 +194,20 @@ fn a_cross_reference_of_a_cell_is_stored_with_the_symbol_id_and_shown_with_the_r
     assert!(stored.starts_with("v=${/") && stored.ends_with(":VALUE}"), "{stored}");
     assert_eq!(super::sch_properties::convert_kiids_to_refs(engine.design(), &stored), format!("v=${{{reference}:VALUE}}"));
 }
+
+#[test]
+fn a_saved_table_with_a_merged_cell_keeps_the_covered_cells_without_text_after_table_edit() {
+    let (mut engine, before) = lettered_table("sch-table-saved");
+    run(&mut engine, "table.merge_cells", &before, &[0, 1]).unwrap();
+    let merged = tables(&engine).pop().unwrap();
+    let cells: Vec<String> = (0..16).map(|at| format!("t{at}")).collect();
+    engine.apply_batch(&[call("table.edit", json!({ "ids": ids(&merged, &[0]), "cells": cells }))]).unwrap();
+    engine.save().unwrap();
+    let saved = std::fs::read_to_string(std::env::temp_dir().join(format!("kelvin-import-sch-table-saved-{}", std::process::id())).join("p.kicad_sch")).unwrap();
+    let cells: Vec<&str> = saved.lines().filter(|line| line.trim_start().starts_with("(table_cell ")).collect();
+    assert_eq!(cells.len(), 16);
+    assert!(cells[0].contains("(table_cell \"t0\""), "{}", cells[0]);
+    assert!(cells[1].contains("(table_cell \"\""), "{}", cells[1]);
+    assert!(cells[2].contains("(table_cell \"t2\""), "{}", cells[2]);
+    assert_eq!(saved.matches("rgb(").count(), 0);
+}

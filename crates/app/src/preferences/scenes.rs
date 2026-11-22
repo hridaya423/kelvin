@@ -153,3 +153,7 @@ pub fn footprint_origin(s: &mut State) {
 pub fn footprint_grids(s: &mut State) {
     page(s, 24);
 }
+
+pub fn pcb_colors(s: &mut State) {
+    page(s, 28);
+}

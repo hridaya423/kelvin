@@ -126,6 +126,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
             });
             col().gap(6.0).items_start().px(space::ROW_PAD).py(2.0).child(button).children(confirm)
         }
+        Row::LayerColors => layer_colors(p, c),
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
             let swatch = color::swatch(&current, 24.0, c)
@@ -141,13 +142,38 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
     }
 }
 
+fn layer_colors(p: &Preferences, c: &Colors) -> El {
+    let themes = p.colors.palettes.iter().map(|&palette| {
+        chip(format!("preferences-theme-{}", palette.name()), palette.name().to_owned(), palette == p.colors.current, c).on_press(move |s: &mut State| s.preferences_theme(palette))
+    });
+    let actions = row().gap(6.0).px(space::ROW_PAD).py(4.0)
+        .child(chip("preferences-new-theme".to_owned(), "New Theme".to_owned(), false, c).on_press(|s: &mut State| s.new_color_theme()))
+        .child(chip("preferences-open-theme-folder".to_owned(), "Open Theme Folder".to_owned(), false, c).on_press(|s: &mut State| s.open_theme_folder()));
+    let note = (!p.colors.editable).then(|| text("This theme is read-only. New Theme makes a copy that you can edit.").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
+    let swatches = p.colors.layers.iter().map(|(layer, name, color)| {
+        let (layer, name) = (*layer, *name);
+        let swatch = color::swatch(&color, 24.0, c)
+            .key(crate::shell::layers_panel::colors::swatch_key(layer))
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("button")
+            .label(name)
+            .help("Change colour")
+            .on_press(move |s: &mut State| s.press_swatch(layer));
+        labelled(c, name, swatch)
+    });
+    col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(labelled(c, "Colour theme", row().role("radiogroup").label("Colour theme").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(themes)).pb(8.0)).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+}
+
 fn swatch_key((page, index): (usize, usize)) -> String {
     format!("preferences-swatch-{page}-{index}")
 }
 
 pub fn picker_overlay(s: &State, window: [f32; 2]) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
-    let Host::Preference(..) = picker.host else { return None };
+    if !matches!(picker.host, Host::Preference(..) | Host::Layer(_)) {
+        return None;
+    }
     s.preferences.as_ref()?;
     let inset = (window[0] - WIDTH.min(window[0] - 2.0 * space::EDGE)) / 2.0 + 16.0;
     Some(row().key("preferences-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_end().pr(inset).modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, &s.theme.c)))

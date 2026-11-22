@@ -72,6 +72,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let masks = Masks::new(&oracle_root);
     let mut tally = Tally::default();
     let mut without_oracle = Vec::new();
+    let mut refused = Vec::new();
     for design in super::corpus(&["kicad_sch"]) {
         let relative = design.strip_prefix(&ref_root).expect("corpus files are under the reference root");
         let name = relative.to_string_lossy().replace('\\', "/");
@@ -80,7 +81,11 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
         let oracle = oracle_root.join("erc").join(relative).with_extension("json");
         let Ok(text) = fs::read_to_string(&oracle) else {
-            without_oracle.push(name);
+            if crate::oracle_run::kicad_refuses(&design) {
+                refused.push(name);
+            } else {
+                without_oracle.push(name);
+            }
             continue;
         };
         let Ok(expected) = serde_json::from_str::<Value>(&text) else {
@@ -117,13 +122,14 @@ pub fn compare(args: &[&str]) -> ExitCode {
     }
     let _ = fs::remove_dir_all(&work);
     println!(
-        "erc: equal {}, equal apart from KiCad's pointer order {}, different {}, kelvin failed {}, oracle unreadable {}, no oracle {}",
+        "erc: equal {}, equal apart from KiCad's pointer order {}, different {}, kelvin failed {}, oracle unreadable {}, no oracle {}, refused by KiCad as expected {}",
         tally.equal,
         tally.pointer_order.len(),
         tally.different.len(),
         tally.kelvin_failed.len(),
         tally.oracle_unreadable.len(),
-        without_oracle.len()
+        without_oracle.len(),
+        refused.len()
     );
     println!("violations per type (kicad / kelvin):");
     let mut types: Vec<&String> = tally.expected_types.keys().chain(tally.written_types.keys()).collect();
@@ -165,9 +171,13 @@ pub fn compare(args: &[&str]) -> ExitCode {
         println!("ORACLE UNREADABLE {name}");
     }
     for name in &without_oracle {
-        println!("NO ORACLE {name}");
+        println!("NO ORACLE (a failure: the oracle process did not give a report) {name}");
     }
-    if tally.different.is_empty() && tally.kelvin_failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    for name in &refused {
+        println!("REFUSED BY KICAD (exit code 3, as expected) {name}");
+    }
+    let oracle_failed = !without_oracle.is_empty() || !tally.oracle_unreadable.is_empty();
+    if tally.different.is_empty() && tally.kelvin_failed.is_empty() && !oracle_failed { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 fn equals_a_proof_run(oracle_root: &Path, name: &str, written: &BTreeMap<String, Vec<Key>>, stored: &HashSet<String>) -> bool {
@@ -277,12 +287,15 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         command.args(["sch", "erc", "--format", "json", "--severity-all", "--output"]).arg(&fresh);
         command.arg(work.join(design.file_name().expect("a design file has a name")));
         command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        if super::run_with_timeout(&mut command, std::time::Duration::from_secs(900)) && fresh.exists() {
-            super::publish_copy(&fresh, &out);
-            stored += 1;
-            println!("stored {name}");
-        } else {
-            failed.push(name);
+        match super::store_oracle_report(&mut command, std::time::Duration::from_secs(900), &fresh, &out) {
+            Ok(()) => {
+                stored += 1;
+                println!("stored {name}");
+            }
+            Err(reason) => {
+                eprintln!("FAIL {name}: {reason}");
+                failed.push(name);
+            }
         }
     }
     let _ = fs::remove_dir_all(&work);
@@ -443,8 +456,8 @@ pub fn proof(args: &[&str]) -> ExitCode {
         let mut command = crate::kicad_cli::command();
         command.args(["sch", "erc", "--format", "json", "--severity-all", "--output"]).arg(&out).arg(&file);
         command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        if !super::run_with_timeout(&mut command, std::time::Duration::from_secs(900)) || !out.exists() {
-            eprintln!("kicad-cli run {run} failed on {name}");
+        if let Err(reason) = run_erc_report(&mut command, std::time::Duration::from_secs(900), &out) {
+            eprintln!("kicad-cli run {run} failed on {name}: {reason}");
             return ExitCode::FAILURE;
         }
         super::publish_copy(&out, &keep.join(format!("run{run}.json")));
@@ -463,4 +476,31 @@ pub fn proof(args: &[&str]) -> ExitCode {
     println!("erc-proof {name}: {runs} runs; types that differ between runs: {types:?}");
     println!("runs: {}", keep.display());
     ExitCode::SUCCESS
+}
+
+fn run_erc_report(command: &mut std::process::Command, limit: std::time::Duration, out: &Path) -> Result<(), String> {
+    crate::oracle_run::run_oracle(command, limit, &[0])?;
+    crate::oracle_run::json_output(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn a_repeated_oracle_run_that_ends_early_or_leaves_a_cut_report_is_a_failure() {
+        let folder = std::env::temp_dir().join(format!("erc-run-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let out = folder.join("run0.json");
+        let limit = Duration::from_secs(20);
+        assert!(run_erc_report(&mut exits_with(0), limit, &out).unwrap_err().contains("missing"));
+        fs::write(&out, "{\"violations\": [").unwrap();
+        assert!(run_erc_report(&mut exits_with(0), limit, &out).unwrap_err().contains("cut"));
+        assert!(run_erc_report(&mut exits_with(4), limit, &out).unwrap_err().contains("exit code 4"));
+        assert!(run_erc_report(&mut hangs(), Duration::from_millis(800), &out).unwrap_err().contains("time limit"));
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

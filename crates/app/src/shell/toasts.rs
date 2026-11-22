@@ -10,6 +10,12 @@ pub const LIFT: f32 = space::CONTROL + 8.0;
 const PAD_Y: f32 = 12.0;
 const GAP: f32 = 2.0;
 pub const LANE: f32 = LIFT + PAD_Y * 2.0 + 16.0 + GAP + 16.0 + 8.0;
+const STACK_GAP: f32 = 8.0;
+const TOAST_HEIGHT: f32 = PAD_Y * 2.0 + 16.0 + GAP + 16.0;
+
+pub fn lane(s: &State) -> f32 {
+    LANE + s.ui.toasts.len().saturating_sub(1) as f32 * (TOAST_HEIGHT + STACK_GAP)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {

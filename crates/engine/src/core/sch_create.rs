@@ -196,6 +196,20 @@ pub(super) const SHEET_PIN_ADD: CommandDef = CommandDef {
     run: sheet_pin_add,
 };
 
+pub(super) const SHEET_PIN_SET: CommandDef = CommandDef {
+    name: "sheet_pin.set",
+    title: "Edit sheet pin",
+    description: "Changes the name, the electrical shape or the text size of a sheet pin. Arguments that are left out stay as they are.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The sheet pin.").required(),
+        ArgDef::new("name", ArgKind::Text, "The new pin name; the sheet must not have another pin of this name."),
+        ArgDef::new("shape", ArgKind::Text, "The electrical shape.").values(&["input", "output", "bidirectional", "tri_state", "passive"]),
+        ArgDef::new("size", ArgKind::Integer, "The text height and width in nanometres, a multiple of 100."),
+    ],
+    kicad_actions: &[],
+    run: sheet_pin_set,
+};
+
 pub(super) fn to_iu(name: &str, value: i64) -> Result<i32, CommandError> {
     if value % 100 != 0 {
         return Err(CommandError::argument(name, format!("{value} nm is not a multiple of 100 nm")));
@@ -880,6 +894,52 @@ fn sheet_side(name: &str) -> SheetSide {
         "bottom" => SheetSide::Bottom,
         _ => SheetSide::Left,
     }
+}
+
+fn sheet_pin_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let sheet = match commit.design().find_one(id) {
+        Err(CommandError::InsideItem { parent, .. }) => parent,
+        Ok(_) => return Err(CommandError::argument("id", format!("item {id} is not a sheet pin"))),
+        Err(error) => return Err(error),
+    };
+    let doc = commit.find(sheet)?;
+    let slot = commit.design().locate(doc, sheet).ok_or(CommandError::UnknownItem(sheet))?;
+    let Item::Sch(SchItem::Sheet(item)) = commit.design().get(doc, slot) else {
+        return Err(CommandError::argument("id", format!("item {id} is not a sheet pin")));
+    };
+    if !item.pins.iter().any(|pin| pin.uuid == id) {
+        return Err(CommandError::argument("id", format!("item {id} is not a sheet pin")));
+    }
+    let name = args.opt_text("name");
+    if let Some(name) = name
+        && (name.is_empty() || item.pins.iter().any(|pin| pin.uuid != id && pin.text.text == name))
+    {
+        return Err(CommandError::argument("name", format!("the sheet already has another pin {name:?}, or the name is empty")));
+    }
+    let size = match args.opt_int("size") {
+        Some(size) if size <= 0 => return Err(CommandError::argument("size", "the text size must be positive".to_string())),
+        Some(size) => Some(to_iu("size", size)?),
+        None => None,
+    };
+    let shape = args.opt_text("shape").map(parse_shape);
+    let name = name.map(str::to_owned);
+    commit.modify(doc, sheet, |item| {
+        if let Item::Sch(SchItem::Sheet(sheet)) = item
+            && let Some(pin) = sheet.pins.iter_mut().find(|pin| pin.uuid == id)
+        {
+            if let Some(name) = name {
+                pin.text.text = name;
+            }
+            if let Some(shape) = shape {
+                pin.shape = shape;
+            }
+            if let Some(size) = size {
+                pin.text.size = V2::new(size, size);
+            }
+        }
+    })?;
+    Ok(())
 }
 
 const SHEET_PIN_STEP: i32 = 1270 * 2;

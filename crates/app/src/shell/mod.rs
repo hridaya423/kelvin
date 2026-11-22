@@ -2780,6 +2780,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-import-graphics", |s| import_sheet::scene(s, "form")),
     ("sheet-import-graphics-placed", |s| import_sheet::scene(s, "placed")),
     ("sheet-import-graphics-follow", |s| import_sheet::scene(s, "follow")),
+    ("symbol-import-graphics", |s| import_sheet::symbol_scene(s, false)),
+    ("symbol-import-graphics-follow", |s| import_sheet::symbol_scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
     ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),

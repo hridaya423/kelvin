@@ -541,8 +541,8 @@ pub fn carry_pasted(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
     edit::carry_pasted(s, call, at);
 }
 
-pub fn carry_text(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
-    edit::carry_text(s, call, at);
+pub fn carry_symbol_item(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
+    edit::carry_symbol_item(s, call, at);
 }
 
 pub fn start_grid_origin(s: &mut State) {
@@ -781,6 +781,10 @@ pub fn sheet_pin_template_scene(s: &mut State) {
 
 pub fn class_label_form_scene(s: &mut State) {
     sheet_draw::scene_class_label_form(s);
+}
+
+pub fn moved_edit(s: &mut State, point: [f32; 2]) {
+    edit::moved(s, point, rune::Mods::default());
 }
 
 pub fn symbol_text_follows_scene(s: &mut State) {

@@ -31,6 +31,7 @@ pub struct Editor {
     pub capture: Option<((usize, usize), bool)>,
     pub conflict: Option<Conflict>,
     pub notice: Option<String>,
+    pub translations: kelvin_engine::i18n::Translations,
 }
 
 const RESERVED: [&str; 2] = ["Ctrl+Tab", "Ctrl+Shift+Tab"];
@@ -98,6 +99,7 @@ impl Editor {
             capture: None,
             conflict: None,
             notice: None,
+            translations: kelvin_engine::i18n::Translations::english(),
         };
         editor.update_shown_items();
         editor
@@ -110,7 +112,7 @@ impl Editor {
             self.shown.push(Line::Section(i));
             for (j, hotkey) in section.hot_keys.iter().enumerate() {
                 let action = self.store.actions[hotkey.actions[0]].action;
-                if filter_matches(&filter, action.get_friendly_name(), hotkey.edit_keycode) {
+                if filter_matches(&filter, self.translations.gettext(action.get_friendly_name()), hotkey.edit_keycode) {
                     self.shown.push(Line::Hotkey(i, j));
                 }
             }
@@ -128,7 +130,7 @@ impl Editor {
         let hotkey = &self.store.get_sections()[i].hot_keys[j];
         let bound = &self.store.actions[hotkey.actions[0]];
         let action = bound.action;
-        let mut label = action.get_friendly_name().to_owned();
+        let mut label = self.translations.gettext(action.get_friendly_name()).to_owned();
         if label.is_empty() {
             label = action.name.to_owned();
         }
@@ -267,6 +269,7 @@ mod tests {
             capture: None,
             conflict: None,
             notice: None,
+            translations: kelvin_engine::i18n::Translations::english(),
         };
         editor.update_shown_items();
         editor

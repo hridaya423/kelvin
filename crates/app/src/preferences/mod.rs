@@ -143,6 +143,7 @@ impl Preferences {
             File::Eeschema => &self.eeschema.values.base.window.inner.grid.grids,
             File::SymbolEditor => &self.symbol_editor.values.base.window.inner.grid.grids,
             File::Gerbview => &self.gerbview.values.base.window.inner.grid.grids,
+            File::FootprintEditor => &self.footprint_editor.values.base.window.inner.grid.grids,
             _ => return Vec::new(),
         };
         grids.iter().map(|grid| {

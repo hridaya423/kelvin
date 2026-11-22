@@ -165,3 +165,33 @@ fn the_grid_and_cursor_rows_of_the_footprint_editor_page_reach_its_window_settin
     assert_eq!((window.grid.style, window.cursor.cross_hair_mode), (1, 1));
     assert_eq!(s.ui.pcbnew.base.window.inner.grid.style, 0, "the PCB editor keeps its own");
 }
+
+#[test]
+fn the_footprint_editor_pages_write_editing_origin_and_grid_settings_to_its_file_and_the_readout_follows_the_axes() {
+    use crate::shell::View;
+    let mut s = State::blank();
+    s.open_preferences();
+    let page_of = |title: &str| PAGES.iter().position(|page| page.group == "Footprint Editor" && page.title == title).unwrap_or_else(|| panic!("no page {title}"));
+    let row_of = |page: usize, label: &str| PAGES[page].rows.iter().position(|row| row.label() == Some(label)).unwrap_or_else(|| panic!("no row {label}"));
+    let pcb_magnetic_pads = s.ui.pcbnew.editing_magnetic_pads;
+    let (editing, origin, grids) = (page_of("Editing Options"), page_of("Origin & Axes"), page_of("Grids"));
+    assert!(PAGES[grids].rows.iter().all(|row| !matches!(row, Row::Check(_, path) | Row::Grid(_, path) if path.contains("override_wires") || path.contains("override_vias"))), "the footprint editor hides the track and via overrides");
+    s.preferences_page(editing);
+    s.preferences_toggle(editing, row_of(editing, "Snap to pads"));
+    s.preferences_toggle(editing, row_of(editing, "Constrain actions to H, V, 45 degrees"));
+    s.preferences_toggle(editing, row_of(editing, "Snap to graphics"));
+    s.preferences_page(origin);
+    s.preferences_toggle(origin, row_of(origin, "X axis increases left"));
+    s.preferences_page(grids);
+    s.preferences_toggle(grids, row_of(grids, "Override the grid of text"));
+    s.preferences_pick(grids, row_of(grids, "Grid 1 (Alt+1)"), 2);
+    assert_eq!(s.ui.footprint_editor.editing_magnetic_pads, 2, "the editor keeps its value until OK");
+    s.preferences_ok();
+    let settings = &s.ui.footprint_editor;
+    assert_eq!((settings.editing_magnetic_pads, settings.editing_fp_angle_snap_mode, settings.editing_magnetic_graphics), (0, 0, false));
+    assert!(settings.origin_invert_x_axis && settings.base.window.inner.grid.override_text);
+    assert_eq!(settings.base.window.inner.grid.fast_grid_1, 2);
+    assert_eq!(s.ui.pcbnew.editing_magnetic_pads, pcb_magnetic_pads, "the PCB editor keeps its own");
+    s.ui.view = View::Footprint;
+    assert!(s.display_origin_transforms().invert_x && !s.display_origin_transforms().invert_y);
+}

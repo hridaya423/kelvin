@@ -61,6 +61,7 @@ pub struct Placing {
     pub lib_id: String,
     pub unit_of: Option<Kiid>,
     pub block: bool,
+    pub linked: bool,
     pub angle: i32,
     pub mirror: &'static str,
 }
@@ -192,6 +193,9 @@ impl Draw {
         if let Some(placing) = &self.placing {
             if placing.unit_of.is_some() {
                 return format!("click to place the next unit of {}", placing.lib_id);
+            }
+            if placing.linked {
+                return "click to place another copy of the design block that the group links to".to_owned();
             }
             if placing.block {
                 return format!("click to place the design block {}", placing.lib_id);
@@ -794,6 +798,9 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
     let annotate = s.ui.eeschema.annotation_automatic;
     let placing = draw(s)?.placing.as_ref()?;
+    if placing.linked {
+        return Some(Call { command: "design_block.place_linked".into(), args: json!({ "group": placing.lib_id, "at": nm(at) }) });
+    }
     if placing.block {
         return Some(Call { command: "design_block.place".into(), args: json!({ "block": placing.lib_id, "document": document, "at": nm(at) }) });
     }
@@ -876,19 +883,26 @@ pub fn start_block(s: &mut State, block: String, sheet: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, block: true, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, block: true, linked: false, angle: 0, mirror: "none" });
+}
+
+pub fn start_linked_block(s: &mut State, group: String) {
+    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
+        return;
+    }
+    start_with(s, Kind::Symbol, Placing { lib_id: group, unit_of: None, block: true, linked: true, angle: 0, mirror: "none" });
 }
 
 pub fn start_next_unit(s: &mut State) {
     let Some((id, lib_id)) = selected_symbol(s) else { return };
-    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), block: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, block: false, angle: 0, mirror: "none" });
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 fn start_with(s: &mut State, kind: Kind, placing: Placing) {
@@ -1729,6 +1743,17 @@ mod tests {
         finish_corners(&mut s, &mut rune::Tx::default());
         assert_eq!(counts(&s).1, before.1 + 1);
         assert!(s.tools.active.is_none());
+        let group = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Group(group) if group.design_block.is_some() => Some(group.uuid),
+            _ => None,
+        });
+        s.set_selection([group.expect("the placed block sits in a linked group")].into_iter().collect());
+        let symbols = counts(&s).0;
+        crate::shell::design_blocks::place_linked(&mut s);
+        assert_eq!(place_call(&mut s, v(1_200_000, 1_200_000)).map(|call| call.command), Some("design_block.place_linked".to_owned()));
+        place(&mut s, Kind::Symbol, v(1_200_000, 1_200_000), &mut rune::Tx::default());
+        assert!(s.tools.active.is_none());
+        assert_eq!(counts(&s).0, symbols + 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

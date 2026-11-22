@@ -1136,6 +1136,34 @@ impl State {
         }
     }
 
+    fn save_all(&mut self) {
+        if !matches!(self.ui.view, View::Symbol | View::Footprint) {
+            return self.save();
+        }
+        if self.ui.view == View::Symbol && !self.commit_symbol_field() {
+            return;
+        }
+        let symbols = self.ui.view == View::Symbol;
+        let Some(engine) = self.engine.as_mut() else { return };
+        let docs: Vec<DocId> = engine.modified().iter().copied().filter(|doc| if symbols { matches!(doc, DocId::SymbolLib(_)) } else { matches!(doc, DocId::Footprint(_)) }).collect();
+        let mut written = Vec::new();
+        for doc in docs {
+            if !symbols && engine.design().library_footprint(doc).board_origin.is_some() {
+                continue;
+            }
+            match if symbols { engine.save_library(doc) } else { engine.save_footprint(doc) } {
+                Ok(files) => written.extend(files),
+                Err(error) => return self.toast("Not saved", error.to_string(), false),
+            }
+        }
+        if written.is_empty() {
+            return self.toast("Nothing to save", "No library changed since the last save.", false);
+        }
+        let names: Vec<String> = written.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
+        self.toast("Saved", names.join(", "), false);
+        self.refresh(false);
+    }
+
     fn expand_all_libraries(&mut self, expand: bool) {
         match self.ui.view {
             View::Symbol => self.expand_all_symbol_libraries(expand),
@@ -1509,6 +1537,7 @@ impl State {
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
             Action::QuitEditor => self.quit_editor(),
+            Action::SaveAll => self.save_all(),
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),

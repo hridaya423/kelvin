@@ -13,6 +13,9 @@ BOARD_PATH = sys.argv[1]
 SAMPLE = int(os.environ.get("KELVIN_PCBNEW_SAMPLE", "12"))
 
 
+NETCLASS_MEMBERS = ["Clearance", "TrackWidth", "ViaDiameter", "ViaDrill", "DiffPairWidth", "DiffPairGap", "DiffPairViaGap", "WireWidth", "BusWidth"]
+
+
 def normalize(value):
     name = type(value).__name__
     if value is None or isinstance(value, (bool, str)):
@@ -32,6 +35,8 @@ def normalize(value):
         return ["K", value.AsString()]
     if name == "LSET":
         return ["L", sorted(int(layer) for layer in value.Seq())]
+    if hasattr(value, "GetPriority") and hasattr(value, "GetViaDrill"):
+        return ["NC", value.GetName(), value.IsDefault(), value.GetPriority()] + [getattr(value, prefix + member)() for prefix in ("Get", "Has") for member in NETCLASS_MEMBERS]
     if name == "NETINFO_ITEM":
         return ["N", value.GetNetname(), value.GetNetCode()]
     if hasattr(value, "m_Uuid") and hasattr(value, "GetClass"):
@@ -319,10 +324,26 @@ for attribute in ["m_MinClearance", "m_MinConn", "m_TrackMinWidth", "m_ViasMinAn
     call(f"board.GetDesignSettings().{attribute}", lambda: getattr(board.GetDesignSettings(), attribute))
 for layer in sorted(int(layer) for layer in board.GetEnabledLayers().Seq()):
     call(f"board.HasItemsOnLayer({layer})", lambda: board.HasItemsOnLayer(layer))
+call("board.GetAllNetClasses()", lambda: board.GetAllNetClasses())
+call("board.GetDesignSettings().m_NetSettings.GetDefaultNetclass()", lambda: board.GetDesignSettings().m_NetSettings.GetDefaultNetclass())
+call("board.GetDesignSettings().m_NetSettings.GetNetclasses()", lambda: board.GetDesignSettings().m_NetSettings.GetNetclasses())
+for net_name in sorted(board.GetNetsByName().keys())[:6]:
+    call(f"board.GetDesignSettings().m_NetSettings.GetEffectiveNetClass({net_name})", lambda: board.GetDesignSettings().m_NetSettings.GetEffectiveNetClass(net_name))
+for track in sample(list(board.GetTracks()), uuid_of):
+    call(f"track.GetEffectiveNetClass({uuid_of(track)})", lambda: track.GetEffectiveNetClass())
 call("board.TracksInNet.type", lambda: type(board.TracksInNet(0)).__name__)
 for code in sorted({track.GetNetCode() for track in board.GetTracks()})[:8]:
     call(f"board.TracksInNet({code})", lambda: [uuid_of(track) for track in board.TracksInNet(code)])
 call("board.TracksInNet(none)", lambda: [uuid_of(track) for track in board.TracksInNet(99999)])
+groups = list(board.Groups())
+call("board.Groups().count", lambda: len(groups))
+for group in sample(groups, uuid_of):
+    identity = uuid_of(group)
+    call(f"group[{identity}].GetName", lambda: group.GetName())
+    call(f"group[{identity}].GetItemsDeque", lambda: sorted(uuid_of(member) for member in group.GetItemsDeque()))
+    call(f"group[{identity}].GetBoardItems", lambda: sorted(uuid_of(member) for member in group.GetBoardItems()))
+    call(f"group[{identity}].ContainsItem", lambda: [group.ContainsItem(member) for member in list(group.GetItems())[:3]])
+    call(f"group[{identity}].HasDesignBlockLink", lambda: group.HasDesignBlockLink())
 
 footprints = list(board.GetFootprints())
 for footprint in sample(footprints, uuid_of):

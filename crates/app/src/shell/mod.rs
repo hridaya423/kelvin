@@ -2601,6 +2601,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-drop", tools::drop_scene),
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
     ("sheet-sync", sheet_sync::scene),
+    ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
+    ("table-cell-selected", |s| sheets::scene_inside(s, true)),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),

@@ -158,6 +158,9 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
         }
         passes
     });
+    if let Some(sub) = inside_item(sheets, scene, at, (threshold / 2.0) as i32) {
+        return Picked { kept: vec![sub], ..Picked::default() };
+    }
     let mut hits = promoted(sheets, hits);
     if hits.is_empty() {
         return Picked { rejected, ..Picked::default() };
@@ -171,6 +174,14 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
     }
     let candidate = |h: &Hit| Candidate { id: sheets.items[h.index].uuid, label: description(s, &screen.items[h.index]), handles: sheets.items[h.index].handles.clone() };
     Picked { kept: hits.iter().map(candidate).collect(), more: more.iter().map(candidate).collect(), rejected: Vec::new() }
+}
+
+fn inside_item(sheets: &Sheets, scene: &Scene, at: V2, grow: i32) -> Option<Candidate> {
+    sheets
+        .subs
+        .iter()
+        .find(|sub| sub.cell.or_else(|| super::super::sheets::box_of(scene, &sub.handles)).is_some_and(|bounds| contains(bounds, at, if sub.cell.is_some() { 0 } else { grow })))
+        .map(|sub| Candidate { id: sub.id, label: sub.label.clone(), handles: sub.handles.clone() })
 }
 
 fn promoted(sheets: &Sheets, hits: Vec<Hit>) -> Vec<Hit> {

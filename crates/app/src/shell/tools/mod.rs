@@ -20,6 +20,7 @@ mod draw_import;
 mod draw_table;
 mod pair_card;
 mod break_card;
+mod inspect_pick;
 mod via_card;
 mod via_net_card;
 mod size_card;
@@ -113,6 +114,7 @@ pub enum Active {
     Tune,
     HighlightNets,
     LocalRatsnest,
+    InspectPick(inspect_pick::InspectPick),
     DrillOrigin,
 }
 
@@ -234,6 +236,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
         Some(Active::DrillOrigin) => drill_origin::primary(s, d, tx.mods()),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
+        Some(Active::InspectPick(_)) => inspect_pick::primary(s, d),
         None => select::primary(s, d, tx),
     }
 }
@@ -265,7 +268,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -291,6 +294,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::Draw(_)) => draw::cancel(s),
         Some(Active::Pick(_)) => pick::cancel(s),
         Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
+        Some(Active::InspectPick(_)) => inspect_pick::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
@@ -418,6 +422,14 @@ pub fn start_local_ratsnest(s: &mut State) {
 #[cfg(test)]
 pub fn local_ratsnest_active(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::LocalRatsnest))
+}
+
+pub fn inspect_pick_scene(s: &mut State) {
+    inspect_pick::scene(s);
+}
+
+pub fn start_inspect_pick(s: &mut State, clearance: bool, first: Option<Kiid>) {
+    inspect_pick::start(s, clearance, first);
 }
 
 pub fn start_drill_origin(s: &mut State) {
@@ -797,7 +809,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::DrillOrigin | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -877,6 +889,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
         Some(Active::DrillOrigin) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),
+        Some(Active::InspectPick(p)) => return Some(inspect_pick::hint(p).to_owned()),
         Some(Active::LocalRatsnest) => return Some(format!("{} · click a pad or a footprint to toggle its ratsnest, click on nothing to restore all · Esc ends", s.keymap.binding(Action::LocalRatsnest).name)),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };

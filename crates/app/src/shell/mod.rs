@@ -2302,6 +2302,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
     ("route-via-layer", tools::via_scene),
     ("break-track-locked", tools::break_scene),
+    ("inspect-pick-clearance", tools::inspect_pick_scene),
     ("layer-pair", |s| tools::pair_scene(s, "open")),
     ("layer-pair-inner", |s| tools::pair_scene(s, "inner")),
     ("route-drag", |s| tools::route_scene(s, "drag")),

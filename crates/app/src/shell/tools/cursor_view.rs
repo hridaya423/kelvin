@@ -2,9 +2,9 @@
 
 use rune::{El, LineCap, Shape, canvas};
 
-use super::grid_view::{save_window, window, window_mut};
+use super::grid_view::{frame, save_window, window, window_mut};
 use super::{pointer_snapped, screen};
-use crate::shell::State;
+use crate::shell::{State, View};
 
 const SMALL_CROSS_SIZE: f32 = 80.0;
 const FULLSCREEN_CROSS: i32 = 1;
@@ -29,8 +29,12 @@ pub fn toggle_always(s: &mut State) {
     }
 }
 
+fn tool_runs(s: &State) -> bool {
+    s.tools.active.is_some() || (s.ui.view == View::Gerber && s.gerbview.measure.is_some())
+}
+
 pub fn visible(s: &State) -> bool {
-    settings(s).is_some_and(|(_, always)| always || s.tools.active.is_some())
+    settings(s).is_some_and(|(_, always)| always || tool_runs(s))
 }
 
 pub fn view(s: &State) -> Option<El> {
@@ -38,8 +42,8 @@ pub fn view(s: &State) -> Option<El> {
     if !visible(s) {
         return None;
     }
-    let tool_runs = s.tools.active.is_some();
-    let viewport = s.canvases[super::editor(s).canvas()].viewport();
+    let tool_runs = tool_runs(s);
+    let viewport = s.canvases[frame(s).0].viewport();
     s.ui.pointer?;
     let p = screen(s, pointer_snapped(s)?);
     let ink = s.theme.c.ink;

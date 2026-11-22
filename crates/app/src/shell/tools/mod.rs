@@ -153,7 +153,7 @@ pub struct Tools {
 }
 
 fn canvas(s: &State) -> &Canvas {
-    &s.canvases[editor(s).canvas()]
+    &s.canvases[grid_view::frame(s).0]
 }
 
 pub fn world(s: &State, point: [f32; 2]) -> V2 {

@@ -12,6 +12,7 @@ use std::{env, fs, thread};
 use kelvin_engine::sexpr::{self, FormatMode};
 
 mod board_plot;
+mod package;
 mod comments;
 mod kicad_cli;
 mod fp_svg;
@@ -202,6 +203,8 @@ fn run() -> ExitCode {
         ["parity-without-oracle"] => parity::without_oracle(),
         ["pcm-live", folder] => pcm_live::run(folder),
         ["comments", rest @ ..] => comments::run(rest),
+        ["package", rest @ ..] => package::run(rest),
+        ["package-check", folder] => package::check(folder),
         ["kicad-cli-check"] => kicad_cli::check(),
         ["network-check"] => network_check(),
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),

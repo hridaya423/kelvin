@@ -11,6 +11,7 @@ const PAINT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const PLACEMENT_STRIDE: u64 = 256;
 const PLACEMENTS: u32 = 16;
 const HIGHLIGHT_LIFT: f32 = 0.55;
+const TARGET_STEP: u32 = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CompositeTarget {
@@ -42,6 +43,7 @@ pub struct Renderer {
     coverage: Option<Coverage>,
     composite_bind: Option<wgpu::BindGroup>,
     visible: u32,
+    used: (u32, u32),
     background: [f32; 3],
     mirror: bool,
 }
@@ -99,7 +101,8 @@ struct Placement {
     layer_count: u32,
     background: [f32; 4],
     mirror: u32,
-    pad: [u32; 3],
+    pad: u32,
+    used: [u32; 2],
 }
 
 impl Renderer {
@@ -231,6 +234,7 @@ impl Renderer {
             coverage: None,
             composite_bind: None,
             visible: 0,
+            used: (1, 1),
             background: [0.0; 3],
             mirror: false,
         }
@@ -359,12 +363,14 @@ impl Renderer {
             })
             .collect();
         let slices = visible.len().div_ceil(2).max(1) as u32;
-        if self.coverage.as_ref().is_none_or(|c| c.size != size || (c.slices.len() as u32) < slices) {
-            self.coverage = Some(Coverage::new(device, size, slices, COVERAGE_FORMAT, "kelvin coverage"));
+        let capacity = (size.0.div_ceil(TARGET_STEP) * TARGET_STEP, size.1.div_ceil(TARGET_STEP) * TARGET_STEP);
+        self.used = size;
+        if self.coverage.as_ref().is_none_or(|c| c.size != capacity || (c.slices.len() as u32) < slices) {
+            self.coverage = Some(Coverage::new(device, capacity, slices, COVERAGE_FORMAT, "kelvin coverage"));
             self.composite_bind = None;
         }
         self.painted = visible.iter().copied().filter(|&i| !self.layers[i].images.is_empty()).collect();
-        let paint_size = if self.painted.is_empty() { (1, 1) } else { size };
+        let paint_size = if self.painted.is_empty() { (1, 1) } else { capacity };
         let paint_slices = self.painted.len().max(1) as u32;
         if self.paint.as_ref().is_none_or(|p| p.size != paint_size || (p.slices.len() as u32) < paint_slices) {
             self.paint = Some(Coverage::new(device, paint_size, paint_slices, PAINT_FORMAT, "kelvin paint"));
@@ -418,6 +424,7 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            pass.set_viewport(0.0, 0.0, size.0 as f32, size.1 as f32, 0.0, 1.0);
             pass.set_bind_group(0, self.shared.as_ref(), &[]);
             for half in 0..2 {
                 let Some(&index) = visible.get(slice * 2 + half) else { continue };
@@ -454,6 +461,7 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            pass.set_viewport(0.0, 0.0, size.0 as f32, size.1 as f32, 0.0, 1.0);
             pass.set_pipeline(&self.image_pipeline);
             for image in &self.layers[index].images {
                 let quad = Quad {
@@ -501,7 +509,8 @@ impl Renderer {
             layer_count: self.visible,
             background: [r, g, b, 1.0],
             mirror: u32::from(self.mirror),
-            pad: [0; 3],
+            pad: 0,
+            used: [self.used.0, self.used.1],
         };
         let offset = u64::from(self.placement_cursor % PLACEMENTS) * PLACEMENT_STRIDE;
         self.placement_cursor += 1;

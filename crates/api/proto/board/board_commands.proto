@@ -492,6 +492,35 @@ message FlipItemsResponse
   repeated ItemFlipResult flipped_items = 3;
 }
 
+// Kelvin extension, not in KiCad: moves one or more top-level board items by an offset, as the Move
+// method of the item does in KiCad (a footprint moves its pads, fields and graphics, an arc keeps its stored centre).
+// A client of KiCad's own API does not send it.  Returns KelvinMoveItemsResponse.
+message KelvinMoveItems
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  repeated kiapi.common.types.KIID items = 2;
+
+  kiapi.common.types.Vector2 delta = 3;
+}
+
+message KelvinItemMoveResult
+{
+  kiapi.common.commands.ItemStatus status = 1;
+
+  // Updated version of the item after the move (only populated when status.status is ISC_OK)
+  google.protobuf.Any item = 2;
+}
+
+message KelvinMoveItemsResponse
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  kiapi.common.types.ItemRequestStatus status = 2;
+
+  repeated KelvinItemMoveResult moved_items = 3;
+}
+
 //// Interactive commands ////
 // These commands begin an interactive operation in the editor.
 // They return a response immediately, but the editor will become busy

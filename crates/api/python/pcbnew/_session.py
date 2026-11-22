@@ -144,6 +144,15 @@ class Session:
         response = self.client.send(command, board_commands.NetClassForNetsResponse)
         return {name: net_class.name for name, net_class in response.classes.items()}
 
+    def move_items(self, ids, dx, dy):
+        from ._kelvin import KelvinMoveItems, KelvinMoveItemsResponse
+
+        command = KelvinMoveItems()
+        for kiid in ids:
+            command.items.add().value = kiid
+        command.delta.x_nm, command.delta.y_nm = dx, dy
+        return self.send(command, KelvinMoveItemsResponse)
+
     def update_items(self, messages):
         self._commit(editor_commands_pb2.UpdateItems, editor_commands_pb2.UpdateItemsResponse, messages)
 

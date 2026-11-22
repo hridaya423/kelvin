@@ -17,7 +17,7 @@ use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
 use crate::server::{status, unhandled};
 
-fn item_ref(item: &BoardItem) -> ItemRef<'_> {
+pub(super) fn item_ref(item: &BoardItem) -> ItemRef<'_> {
     match item {
         BoardItem::Footprint(footprint) => ItemRef::Footprint(footprint),
         BoardItem::Drawing(drawing) => ItemRef::Drawing(drawing, None),
@@ -29,7 +29,7 @@ fn item_ref(item: &BoardItem) -> ItemRef<'_> {
     }
 }
 
-fn unported(what: &str) -> ApiResponseStatus {
+pub(super) fn unported(what: &str) -> ApiResponseStatus {
     status(ApiStatusCode::AsUnimplemented, format!("Kelvin cannot flip {what} yet"))
 }
 

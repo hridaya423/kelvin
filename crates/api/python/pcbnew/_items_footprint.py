@@ -1,4 +1,5 @@
 from ._items import *
+from kipy.errors import ApiError
 
 
 ZONE_CONNECTION_FROM_PROTO = {
@@ -197,9 +198,28 @@ class FOOTPRINT(BOARD_ITEM):
         self._touch()
         self._apply()
 
+    def _move_on_server(self, dx, dy):
+        board = self._board
+        kiid = self.m_Uuid.AsString()
+        if board is None or board._session is None or not kiid:
+            return False
+        board._flush()
+        try:
+            response = board._session.move_items([kiid], dx, dy)
+        except ApiError:
+            return False
+        board._edited = True
+        message = Session.unpack(response.moved_items[0].item)
+        self._proto.CopyFrom(message)
+        self._load_children()
+        board._refresh()
+        return True
+
     def SetPosition(self, position):
         dx = position.x - self._proto.position.x_nm
         dy = position.y - self._proto.position.y_nm
+        if self._move_on_server(dx, dy):
+            return
         self._transform_children(lambda message: move_message(message, dx, dy))
         set_vector(self._proto.position, position)
         self._touch()

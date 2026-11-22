@@ -201,6 +201,10 @@ fn the_wheel_gestures_of_the_canvas_follow_the_mouse_page_of_the_preferences() {
     s.ui.common.input_zoom_speed_auto = false;
     s.ui.common.input_zoom_acceleration = false;
     s.ui.common.input_zoom_speed = 4;
+    assert_eq!(super::stage::scroll(&s).middle_drag, kelvin_app::canvas::DragAction::Pan, "the middle button pans by default");
+    s.ui.common.input_mouse_middle = 1;
+    assert_eq!(super::stage::scroll(&s).middle_drag, kelvin_app::canvas::DragAction::Zoom, "the mouse page sets the middle button to zoom");
+    s.ui.common.input_mouse_middle = 2;
     assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Constant(0.004), "the zoom speed of the page picks the step of the wheel");
     s.ui.common.input_zoom_acceleration = true;
     assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Accelerating(4.0));

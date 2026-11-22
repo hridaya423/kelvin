@@ -1522,6 +1522,7 @@ impl State {
                     _ => first,
                 };
                 self.ui.grid[index] = target.min(self.ui.grids[index].len() - 1);
+                self.grid_feedback();
             }
             Action::PanUp | Action::PanDown | Action::PanLeft | Action::PanRight if self.ui.view != View::Board3d => {
                 let step = 10.0 * self.grid() as f64;
@@ -1573,6 +1574,7 @@ impl State {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };
                 self.ui.grid[view] = (self.ui.grid[view] + step) % n;
+                self.grid_feedback();
             }
             Action::LayerInner(n) => {
                 let layer = LayerId(2 + 2 * n);
@@ -1830,6 +1832,24 @@ impl State {
 
     pub fn local_origin(&self) -> V2 {
         self.local_origins[self.ui.view.canvas()]
+    }
+
+    pub fn grid_feedback(&mut self) {
+        if self.ui.view != View::Schematic || !self.ui.common.input_hotkey_feedback {
+            return;
+        }
+        let units = self.doc.cursor.units;
+        let current = self.ui.grid[SHEET];
+        let list: Vec<String> = self.ui.grids[SHEET]
+            .iter()
+            .enumerate()
+            .map(|(index, &nm)| {
+                let (value, unit) = model::length(nm, units);
+                format!("{}{value} {unit}", if index == current { "> " } else { "  " })
+            })
+            .collect();
+        self.toast("Grid", list.join("
+"), false);
     }
 
     pub fn grid(&self) -> i64 {

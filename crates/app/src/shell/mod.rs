@@ -1255,6 +1255,7 @@ impl State {
             Action::SyncAllSheetsPins => sheet_sync::open_all(self),
             Action::SymbolEditor => self.show_symbol_editor(),
             Action::EditLibFpInFpEditor => self.edit_library_footprint(),
+            Action::EditFpInFpEditor => self.edit_footprint_in_editor(),
             Action::EditLibSymbol => self.edit_library_symbol(),
             Action::GroupEnter => self.enter_group(),
             Action::GroupLeave => self.leave_group(true),

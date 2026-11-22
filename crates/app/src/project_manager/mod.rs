@@ -519,6 +519,8 @@ pub fn scene(s: &mut State, name: &str) {
     let find = |s: &State, name: &str| s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| r.item.path.file_name().is_some_and(|n| n == name)).map(|r| r.item.path.clone()));
     match name {
         "jobset" => jobset::scene(s),
+        "jobset-drill" => jobset::scene_job(s, 2),
+        "jobset-pos" => jobset::scene_job(s, 3),
         "clone" | "clone-ssh" | "clone-local" | "clone-error" => repository::scene(s, name),
         "jobset-unsaved" => jobset::scene_unsaved(s),
         "files" => {

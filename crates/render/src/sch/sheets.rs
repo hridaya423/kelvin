@@ -9,7 +9,7 @@ use kelvin_engine::sch::sheet::Sheet;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::*;
 
-use super::gal::Prim;
+use super::gal::{tag_part, Prim};
 use super::painter::{color4d, ColorKey, Painter};
 use super::context::Owner;
 use super::settings::{DEFAULT_LINE_WIDTH_MILS, EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS};
@@ -42,8 +42,10 @@ impl Painter<'_> {
             for field in &sheet.fields {
                 self.draw_field(out, item, field, FieldOwner::Sheet(sheet), layer, dnp);
             }
-            for pin in &sheet.pins {
+            for (index, pin) in sheet.pins.iter().enumerate() {
+                let start = out.len();
                 self.draw_sheet_pin(out, item, pin, layer, dnp);
+                tag_part(out, start, index);
             }
         }
         if is_fields_layer(layer) {

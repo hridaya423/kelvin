@@ -170,6 +170,10 @@ fn compare_each(command: &str, boards: &[&str]) -> ExitCode {
     if failed_boards.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
+fn kicad_oracle(name: &str, command: &mut Command, limit: Duration, expected: &Path) -> Result<(), String> {
+    crate::oracle_run::produce(command, limit, expected).map_err(|error| format!("{name}: {error}"))
+}
+
 fn copy_fixture(board: &Path, work: &Path) -> PathBuf {
     let copy = work.join(board.file_name().expect("a board has a name"));
     if !copy.exists() {
@@ -251,12 +255,16 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
             pictures += 1;
             let name = format!("{stem} {side}");
             let expected_path = work.join(format!("kicad-{side}.png"));
-            if !expected_path.exists() {
+            if !crate::oracle_run::stored(&expected_path) {
                 let started = Instant::now();
                 let mut command = crate::kicad_cli::command();
                 command.args(["pcb", "render"]).args(&options).arg("-o").arg(&expected_path).arg(&copy);
-                let finished = super::run_with_timeout(command.stdout(Stdio::null()).stderr(Stdio::null()), TIMEOUT);
-                println!("{name}: kicad-cli {} in {:.1} s", if finished { "finished" } else { "timed out" }, started.elapsed().as_secs_f64());
+                let produced = kicad_oracle(&name, &mut command, TIMEOUT, &expected_path);
+                println!("{name}: kicad-cli {} in {:.1} s", if produced.is_ok() { "ended with exit code 0" } else { "failed" }, started.elapsed().as_secs_f64());
+                if let Err(error) = produced {
+                    failed.push(error);
+                    continue;
+                }
             }
             let actual_path = work.join(format!("kelvin-{side}.png"));
             let _ = fs::remove_file(&actual_path);
@@ -341,4 +349,30 @@ pub fn bench(board: Option<&str>) -> ExitCode {
         ms(frames[frames.len() - 1]),
     );
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::Duration;
+
+    use crate::oracle_run::{fakes, stored};
+
+    #[test]
+    fn the_render_gate_fails_when_the_oracle_run_ends_early() {
+        let work = fakes::scratch("render3d");
+        let output = work.join("kicad-top.png");
+        let call = |command: &mut Command, limit: Duration, output: &Path| kicad_oracle("top", command, limit, output);
+        let error = call(&mut fakes::writes_then_exits_with(&output, 3), Duration::from_secs(20), &output).expect_err("a run that ends with exit code 3 fails");
+        assert!(error.contains("ended with exit code 3"), "{error}");
+        assert!(!output.exists() && !stored(&output), "the cut output is not kept as an oracle");
+        let error = call(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
+        assert!(error.contains("stopped at the time limit"), "{error}");
+        let error = call(&mut fakes::exits_with(0), Duration::from_secs(20), &output).expect_err("a run that writes no output fails");
+        assert!(error.contains("missing"), "{error}");
+        call(&mut fakes::writes_and_ends(&output), Duration::from_secs(20), &output).expect("a complete run succeeds");
+        assert!(stored(&output));
+    }
 }

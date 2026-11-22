@@ -48,6 +48,7 @@ fn units(s: &State) -> Units {
     match s.doc.cursor.units {
         ShownUnits::Mm => Units::Mm,
         ShownUnits::Mil => Units::Mils,
+        ShownUnits::Inch => Units::Inch,
     }
 }
 

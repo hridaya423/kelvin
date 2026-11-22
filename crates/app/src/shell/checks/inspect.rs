@@ -144,7 +144,11 @@ impl State {
             let name = self.doc.layer(self.doc.active_layer).map(|l| l.name.clone()).unwrap_or_else(|| "F.Cu".to_owned());
             object.insert("layer".to_owned(), json!(name));
         }
-        object.insert("units".to_owned(), json!(if self.doc.cursor.units == Units::Mil { "mils" } else { "mm" }));
+        object.insert("units".to_owned(), json!(match self.doc.cursor.units {
+            Units::Mm => "mm",
+            Units::Mil => "mils",
+            Units::Inch => "in",
+        }));
         args
     }
 

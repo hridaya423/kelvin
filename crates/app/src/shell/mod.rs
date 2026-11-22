@@ -385,6 +385,7 @@ pub struct State {
     pub find_bar: Option<Box<find_bar::FindBar>>,
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
+    pub imperial_unit: Units,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -581,6 +582,7 @@ impl State {
             find_bar: None,
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
+            imperial_unit: Units::Inch,
         }
     }
 }
@@ -1352,11 +1354,24 @@ impl State {
                 canvas.fly_to((canvas.center, canvas.points_per_nm * factor), motion::MODERATE);
             }
             Action::ToggleUnits => {
-                self.doc.cursor.units = match self.doc.cursor.units {
-                    Units::Mm => Units::Mil,
-                    Units::Mil => Units::Mm,
-                }
+                self.doc.cursor.units = if self.doc.cursor.units == Units::Mm { self.imperial_unit } else { Units::Mm };
             }
+            Action::InchUnits | Action::MilUnits | Action::MetricUnits => {
+                let unit = match a {
+                    Action::InchUnits => Units::Inch,
+                    Action::MilUnits => Units::Mil,
+                    _ => Units::Mm,
+                };
+                if unit != Units::Mm {
+                    self.imperial_unit = unit;
+                }
+                self.doc.cursor.units = unit;
+            }
+            Action::TogglePolarCoords => match self.ui.view {
+                View::Board => self.ui.pcbnew.editing_polar_coords ^= true,
+                View::Footprint => self.ui.footprint_editor.editing_polar_coords ^= true,
+                _ => {}
+            },
             Action::ResetLocalCoordinates => {
                 if self.ui.view != View::Board3d
                     && let Some(at) = tools::pointer_snapped(self)
@@ -1631,7 +1646,16 @@ impl State {
                 let (x, unit) = length((w[0] * unit_nm * mirror).round() as i64, units);
                 let y = length((w[1] * unit_nm).round() as i64, units).0;
                 let origin = self.local_origins[index];
-                if origin != V2::ZERO {
+                let polar = match self.ui.view {
+                    View::Board => self.ui.pcbnew.editing_polar_coords,
+                    View::Footprint => self.ui.footprint_editor.editing_polar_coords,
+                    _ => false,
+                };
+                if polar {
+                    let (dx, dy) = ((w[0] - f64::from(origin.x)) * unit_nm * mirror, (w[1] - f64::from(origin.y)) * unit_nm);
+                    let theta = (-dy).atan2(dx).to_degrees();
+                    format!("X {x}  Y {y}  {unit}  r {}  theta {theta:.3}", length(dx.hypot(dy).round() as i64, units).0)
+                } else if origin != V2::ZERO {
                     let (dx, dy) = ((w[0] * unit_nm - f64::from(origin.x) * unit_nm).round() as i64, (w[1] * unit_nm - f64::from(origin.y) * unit_nm).round() as i64);
                     format!("X {x}  Y {y}  {unit}  dx {}  dy {}", length(dx * mirror as i64, units).0, length(dy, units).0)
                 } else {

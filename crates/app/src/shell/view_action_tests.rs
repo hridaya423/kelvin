@@ -3,13 +3,48 @@ use super::model::Units;
 use super::{BOARD, State, View};
 
 #[test]
-fn toggle_units_switches_between_millimetres_and_mils() {
+fn toggle_units_switches_between_millimetres_and_the_imperial_unit_that_was_chosen_last() {
     let mut s = State::blank();
     s.doc.cursor.units = Units::Mm;
     s.run(Action::ToggleUnits);
+    assert_eq!(s.doc.cursor.units, Units::Inch, "KiCad's first imperial unit is the inch");
+    s.run(Action::ToggleUnits);
+    assert_eq!(s.doc.cursor.units, Units::Mm);
+    s.run(Action::MilUnits);
     assert_eq!(s.doc.cursor.units, Units::Mil);
     s.run(Action::ToggleUnits);
     assert_eq!(s.doc.cursor.units, Units::Mm);
+    s.run(Action::ToggleUnits);
+    assert_eq!(s.doc.cursor.units, Units::Mil, "the toggle returns to the mils that the user chose");
+    s.run(Action::InchUnits);
+    assert_eq!(s.doc.cursor.units, Units::Inch);
+    s.run(Action::MetricUnits);
+    assert_eq!(s.doc.cursor.units, Units::Mm);
+    s.run(Action::ToggleUnits);
+    assert_eq!(s.doc.cursor.units, Units::Inch);
+}
+
+#[test]
+fn the_readout_shows_inches_and_polar_coordinates_after_their_actions() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    s.ui.pointer = Some([900.0, 300.0]);
+    s.run(Action::InchUnits);
+    s.update_readouts();
+    assert!(s.cursor.get().ends_with(" in"), "{}", s.cursor.get());
+    assert!(!s.cursor.get().contains("theta"));
+    s.run(Action::TogglePolarCoords);
+    s.update_readouts();
+    assert!(s.cursor.get().contains("r ") && s.cursor.get().contains("theta"), "{}", s.cursor.get());
+    s.run(Action::TogglePolarCoords);
+    s.update_readouts();
+    assert!(!s.cursor.get().contains("theta"), "the second press goes back to the cartesian readout");
 }
 
 #[test]

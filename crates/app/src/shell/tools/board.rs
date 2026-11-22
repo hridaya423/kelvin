@@ -137,6 +137,7 @@ fn units(s: &State) -> EdaUnits {
     match s.doc.cursor.units {
         Units::Mm => EdaUnits::Mm,
         Units::Mil => EdaUnits::Mils,
+        Units::Inch => EdaUnits::Inch,
     }
 }
 

@@ -203,6 +203,7 @@ pub struct AgentStatus {
 pub enum Units {
     Mm,
     Mil,
+    Inch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Hash)]
@@ -350,5 +351,6 @@ pub fn length(nm: i64, units: Units) -> (String, &'static str) {
     match units {
         Units::Mm => (format!("{:.3}", nm as f64 / 1e6), "mm"),
         Units::Mil => (format!("{:.1}", nm as f64 / 25_400.0), "mil"),
+        Units::Inch => (format!("{:.4}", nm as f64 / 25_400_000.0), "in"),
     }
 }

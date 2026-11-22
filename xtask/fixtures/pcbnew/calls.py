@@ -314,6 +314,15 @@ for layer in sorted(int(layer) for layer in board.GetEnabledLayers().Seq()):
     call(f"board.GetLayerID.{layer}", lambda: board.GetLayerID(board.GetLayerName(layer)))
 call("board.GetLayerID.F.Cu", lambda: board.GetLayerID("F.Cu"))
 call("board.GetLayerID.none", lambda: board.GetLayerID("No.Such.Layer"))
+call("board.IsEmpty", lambda: board.IsEmpty())
+for attribute in ["m_MinClearance", "m_MinConn", "m_TrackMinWidth", "m_ViasMinAnnularWidth", "m_ViasMinSize", "m_MinThroughDrill", "m_MicroViasMinSize", "m_MicroViasMinDrill", "m_HoleToHoleMin", "m_HoleClearance", "m_SilkClearance", "m_MinGrooveWidth", "m_MinSilkTextHeight", "m_MinSilkTextThickness", "m_CopperEdgeClearance", "m_MaxError", "m_SolderMaskToCopperClearance", "m_MinResolvedSpokes", "m_UseHeightForLengthCalcs"]:
+    call(f"board.GetDesignSettings().{attribute}", lambda: getattr(board.GetDesignSettings(), attribute))
+for layer in sorted(int(layer) for layer in board.GetEnabledLayers().Seq()):
+    call(f"board.HasItemsOnLayer({layer})", lambda: board.HasItemsOnLayer(layer))
+call("board.TracksInNet.type", lambda: type(board.TracksInNet(0)).__name__)
+for code in sorted({track.GetNetCode() for track in board.GetTracks()})[:8]:
+    call(f"board.TracksInNet({code})", lambda: [uuid_of(track) for track in board.TracksInNet(code)])
+call("board.TracksInNet(none)", lambda: [uuid_of(track) for track in board.TracksInNet(99999)])
 
 footprints = list(board.GetFootprints())
 for footprint in sample(footprints, uuid_of):

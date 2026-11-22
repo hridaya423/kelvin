@@ -1606,6 +1606,22 @@ fn the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_
 }
 
 #[test]
+fn the_text_dialog_centers_footprint_text_only_when_it_sets_specified_values() {
+    use super::palette::form::Form;
+    let Some(s) = board() else { return };
+    let dialog = &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS;
+    let form = Form::of_dialog(&s, dialog).expect("the form");
+    assert!(form.fields.iter().any(|f| f.def.name == "center_on_footprint"));
+    let mut values = serde_json::Map::new();
+    values.insert("action".into(), serde_json::json!("specified"));
+    values.insert("center_on_footprint".into(), serde_json::json!(true));
+    assert!((dialog.shown)(&values, "center_on_footprint"));
+    assert_eq!((dialog.args)(&values, &form).get("center_on_footprint"), Some(&serde_json::json!(true)));
+    values.insert("action".into(), serde_json::json!("defaults"));
+    assert!(!(dialog.shown)(&values, "center_on_footprint"));
+}
+
+#[test]
 fn the_swap_layers_dialog_names_its_source_rows_with_the_layer_names_of_the_board() {
     use super::palette::form::Form;
     let Some(s) = board() else { return };

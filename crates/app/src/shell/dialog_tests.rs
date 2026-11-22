@@ -1081,18 +1081,23 @@ fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_wi
 fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_the_view_on_ok() {
     let mut s = State::blank();
     assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
+    s.run(Action::GerbSketchFlashed);
     s.open_preferences();
     s.preferences_page(15);
+    assert_eq!(s.preferences.as_ref().unwrap().sketch, [false, true, true], "the page starts from the drawing modes of the view");
+    s.preferences_toggle(15, 3);
     s.preferences_toggle(15, 1);
     s.preferences_toggle(15, 2);
-    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("1.5");
-    s.preferences_edited(15, 3);
-    assert_eq!(s.preferences.as_ref().unwrap().edits[15][3].text, "1", "the opacity stays between 0 and 1");
-    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("0.35");
-    s.preferences_edited(15, 3);
+    s.preferences.as_mut().unwrap().edits[15][6] = rune::TextEdit::new("1.5");
+    s.preferences_edited(15, 6);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[15][6].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[15][6] = rune::TextEdit::new("0.35");
+    s.preferences_edited(15, 6);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
-    s.preferences_name(15, 4, "A3");
+    s.preferences_name(15, 7, "A3");
+    s.preferences_toggle(15, 4);
     s.preferences_ok();
+    assert!(!s.gerbview.display.lines_fill && s.gerbview.display.flashed_items_fill && s.gerbview.display.polygons_fill, "the row Sketch lines sketches the lines and leaves the two other drawing modes");
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
     assert_eq!(s.gerbview.opacity, 0.35);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::A3, "the page size pick is the text A3 in the settings and the view opens that sheet");
@@ -2116,6 +2121,22 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
     assert!(!edited.stroke_external && !edited.stroke_header_separator);
     assert_eq!(edited.border_stroke.width, -1);
     assert!(edited.stroke_rows, "the separators stay on");
+}
+
+#[test]
+fn the_syntax_help_button_of_the_table_properties_opens_the_pcb_text_help_and_keeps_the_dialog() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    let button = crate::dialogs::pcb::TABLE_PROPERTIES.buttons.iter().find(|button| button.label == "Syntax help").expect("the dialog has the link");
+    (button.press)(&mut s);
+    let help = s.syntax_help.as_ref().expect("the window opens");
+    assert_eq!(help.document.title(), "Syntax Help");
+    assert!(help.document.lines().iter().any(|line| matches!(line, crate::syntax_help::Line::Header("Footprint Cross-References", _))), "the board's own text help, with footprint cross-references");
+    assert!(s.palette.form.is_some(), "the dialog stays open under the modeless window");
 }
 
 #[test]

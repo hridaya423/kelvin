@@ -73,6 +73,8 @@ mod probe;
 mod props;
 mod chooser;
 mod append_board;
+mod autoplace;
+mod kicad_action;
 mod repair_board;
 mod clipboard;
 mod sheet_image;
@@ -101,6 +103,13 @@ mod delete_tool_tests;
 mod append_board_tests;
 #[cfg(test)]
 #[cfg(test)]
+mod autoplace_tests;
+#[cfg(test)]
+mod kicad_action_tests;
+#[cfg(test)]
+mod footprint_menu_tests;
+#[cfg(test)]
+mod footprint_toolbar_tests;
 mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
@@ -184,6 +193,8 @@ mod sheet_sync_tests;
 mod sheet_strip;
 pub(crate) mod view_strip;
 #[cfg(test)]
+pub(crate) mod gap_list;
+#[cfg(test)]
 pub(crate) mod kicad_source;
 mod sheets;
 mod stage;
@@ -207,6 +218,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
+use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
 use kelvin_render::Scene;
@@ -317,8 +329,8 @@ pub struct Ui {
     pub now: f64,
     pub marquee: Option<[f32; 4]>,
     pub pointer: Option<[f32; 2]>,
-    pub grids: [Vec<i64>; 2],
-    pub grid: [usize; 2],
+    pub grids: [Vec<i64>; 3],
+    pub grid: [usize; 3],
     pub inspect: inspector::Draft,
     pub common: Box<CommonSettings>,
     pub eeschema: Box<EeschemaSettings>,
@@ -523,8 +535,8 @@ impl State {
                 now: 0.0,
                 marquee: None,
                 pointer: None,
-                grids: [grids("pcbnew"), grids("eeschema")],
-                grid: [BOARD_GRID, SCHEMATIC_GRID],
+                grids: [grids("pcbnew"), grids("eeschema"), grids("gerbview")],
+                grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),
                 common: Box::default(),
                 eeschema: Box::default(),
@@ -1186,6 +1198,8 @@ impl State {
             Action::RepairBoard => self.repair_board(),
             Action::RepairFootprint => self.repair_footprint(),
             Action::Migrate3DModels => crate::dialogs::open(self, &crate::dialogs::pcb::MIGRATE_3D_MODELS),
+            Action::AutoplaceSelected => self.autoplace(true),
+            Action::AutoplaceOffboard => self.autoplace(false),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
@@ -1276,6 +1290,7 @@ impl State {
             Action::MoveIndividually => tools::start_move_individually(self),
             Action::MoveWithReference => tools::start_reference(self, false),
             Action::CopyWithReference => tools::start_reference(self, true),
+            Action::Command(id) => self.run_kicad_action(id),
             Action::Skip => tools::skip(self),
             Action::PlacePin => tools::start_symbol_draw(self, tools::SymbolDrawKind::Pin),
             Action::SymbolRectangle if self.ui.view == View::Schematic => tools::start_sheet_draw(self, tools::SheetDrawKind::Rectangle),
@@ -1766,8 +1781,16 @@ impl State {
     }
 
     pub fn grid(&self) -> i64 {
-        let index = if matches!(self.ui.view, View::Board | View::Footprint) { BOARD } else { SHEET };
+        let index = grid_slot(self.ui.view);
         self.ui.grids[index].get(self.ui.grid[index]).copied().unwrap_or(0)
+    }
+}
+
+pub fn grid_slot(view: View) -> usize {
+    match view {
+        View::Board | View::Footprint => BOARD,
+        View::Gerber => GERBER,
+        _ => SHEET,
     }
 }
 
@@ -1795,7 +1818,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
-    let Some(a) = s.keymap.action(ev, tx, s.area()) else { return false };
+    let candidates = s.keymap.actions(ev, tx, s.area());
+    let Some(a) = candidates.iter().copied().find(|a| palette::disabled(s, &palette::Target::Command(*a)).is_none()).or_else(|| candidates.first().copied()) else { return false };
     if (s.ui.palette_open && a != Action::Palette) || modal {
         return false;
     }
@@ -2006,7 +2030,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(chooser::view(s, window_h))
         .children(sheet_pin::view(s, window_h))
         .children(sheet_sync::view(s, window_h))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| !simulator_over))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), cx.layout("board-tool-more")).filter(|_| !simulator_over))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
         .children(viewer3d::appearance::overlay(s))
@@ -2022,7 +2046,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])).filter(|_| simulator_over))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), cx.layout("board-tool-more")).filter(|_| simulator_over))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.syntax_help.as_ref().map(|p| crate::syntax_help::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.image_converter.as_ref().map(|p| crate::image_converter::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2605,6 +2629,30 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("table-properties", |s| tools::table_properties_scene(s, true)),
     ("group-properties", tools::group_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
+    ("footprint-context-menu", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+        let ids = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].pads.iter().take(3).map(|pad| pad.uuid).collect()).unwrap_or_default();
+        s.set_selection(ids);
+        palette::menu::open(s, [640.0, 260.0]);
+    }),
+    ("footprint-tools-menu", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+        palette::menu::toggle_flyout(s, "board-tool-more", &board_strip::FLYOUT);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = Some(3);
+        }
+    }),
+    ("autoplace-selected", |s| {
+        let ids = s.engine.as_ref().map(|engine| engine.design().pcb().footprints.iter().take(6).map(|footprint| footprint.uuid).collect()).unwrap_or_default();
+        s.set_selection(ids);
+        s.run(keymap::Action::AutoplaceSelected);
+    }),
+    ("table-properties-syntax-help", |s| {
+        tools::table_properties_scene(s, true);
+        crate::dialogs::pcb::table_syntax_help(s);
+    }),
     ("draw-via", |s| tools::draw_scene(s, "via", "started")),
     ("draw-via-nets", tools::via_nets_scene),
     ("draw-via-commit", |s| tools::draw_scene(s, "via", "commit")),
@@ -3033,6 +3081,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gerber-highlight", gerbview::highlight_middle_net),
     ("gerber-context-menu", gerbview::context_menu_scene),
     ("gerber-high-contrast", |s| s.run(Action::HighContrastCycle)),
+    ("gerber-zoom-menu", |s| {
+        gerbview::context_menu_scene(s);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = Some(2);
+        }
+    }),
     ("gerber-menu", |s| {
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/");
@@ -3056,6 +3110,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gerber-export", |s| s.run(Action::GerbExportToPcbnew)),
     ("gerber-export-stored", gerbview::export::stored_choice_scene),
     ("gerber-draw-params", gerbview::draw_params_scene),
+    ("gerber-print", gerbview::print_scene),
     ("gerber-export-pick", |s| {
         s.run(Action::GerbExportToPcbnew);
         gerbview::pick_first_export_layer(s);
@@ -3338,6 +3393,22 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("rule-editor-delete", crate::setup::rule_editor::scenes::delete),
     ("rule-editor-unsaved", crate::setup::rule_editor::scenes::unsaved),
     ("rule-editor-new-clearance", crate::setup::rule_editor::scenes::new_clearance),
+    ("rule-editor-overlay-copper-to-edge", |s| crate::setup::rule_editor::scenes::new_numeric(s, "CopperToEdgeClearance")),
+    ("rule-editor-overlay-courtyard", |s| crate::setup::rule_editor::scenes::new_numeric(s, "CourtyardClearance")),
+    ("rule-editor-overlay-physical", |s| crate::setup::rule_editor::scenes::new_numeric(s, "PhysicalClearance")),
+    ("rule-editor-overlay-creepage", |s| crate::setup::rule_editor::scenes::new_numeric(s, "CreepageDistance")),
+    ("rule-editor-overlay-connection-width", |s| crate::setup::rule_editor::scenes::new_numeric(s, "MinimumConnectionWidth")),
+    ("rule-editor-overlay-copper-to-hole", |s| crate::setup::rule_editor::scenes::new_numeric(s, "CopperToHoleClearance")),
+    ("rule-editor-overlay-spoke-count", |s| crate::setup::rule_editor::scenes::new_numeric(s, "MinimumThermalReliefSpokeCount")),
+    ("rule-editor-overlay-annular-width", |s| crate::setup::rule_editor::scenes::new_numeric(s, "MinimumAnnularWidth")),
+    ("rule-editor-overlay-drill-size", |s| crate::setup::rule_editor::scenes::new_numeric(s, "MinimumDrillSize")),
+    ("rule-editor-overlay-hole-to-hole", |s| crate::setup::rule_editor::scenes::new_numeric(s, "HoleToHoleDistance")),
+    ("rule-editor-overlay-silk-to-silk", |s| crate::setup::rule_editor::scenes::new_numeric(s, "SilkToSilkClearance")),
+    ("rule-editor-overlay-silk-to-mask", |s| crate::setup::rule_editor::scenes::new_numeric(s, "SilkToSoldermaskClearance")),
+    ("rule-editor-overlay-mask-sliver", |s| crate::setup::rule_editor::scenes::new_numeric(s, "MinimumSoldermaskSliver")),
+    ("rule-editor-overlay-mask-expansion", |s| crate::setup::rule_editor::scenes::new_numeric(s, "SoldermaskExpansion")),
+    ("rule-editor-overlay-paste-expansion", |s| crate::setup::rule_editor::scenes::new_numeric(s, "SolderpasteExpansion")),
+    ("rule-editor-overlay-via-count", |s| crate::setup::rule_editor::scenes::new_numeric(s, "MaximumViaCount")),
     ("rule-editor-new-width", crate::setup::rule_editor::scenes::new_width),
     ("rule-editor-new-diff-pair", crate::setup::rule_editor::scenes::new_diff_pair),
     ("rule-editor-new-via-style", crate::setup::rule_editor::scenes::new_via_style),

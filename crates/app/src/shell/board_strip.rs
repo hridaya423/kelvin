@@ -3,6 +3,7 @@ use rune::{El, Icon, el, row};
 use super::chrome::{icon_button, pill};
 use super::icons;
 use super::keymap::Action;
+use super::palette;
 use super::tools;
 use super::{State, View};
 use crate::theme::space;
@@ -17,6 +18,65 @@ pub(super) const GROUPS: [&[Action]; 4] = [
     &[Action::DrawText, Action::Measure],
 ];
 
+pub(super) const FOOTPRINT_GROUPS: [&[Action]; 3] = [&[Action::PlacePad], GROUPS[1], &[Action::Measure]];
+
+pub(super) const FLYOUT: [(&str, &[&str]); 8] = [
+    ("File", &["pcbnew.ModuleEditor.newFootprint", "pcbnew.ModuleEditor.createFootprint", "common.Control.save", "common.Control.print"]),
+    ("Edit", &["common.Interactive.undo", "common.Interactive.redo"]),
+    ("Zoom", &["common.Control.zoomRedraw", "common.Control.zoomInCenter", "common.Control.zoomOutCenter", "common.Control.zoomFitScreen", "common.Control.zoomTool"]),
+    (
+        "Transform",
+        &["pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCw", "pcbnew.InteractiveEdit.mirrorVertically", "pcbnew.InteractiveEdit.mirrorHoriontally", "common.Interactive.group", "common.Interactive.ungroup"],
+    ),
+    (
+        "Footprint",
+        &[
+            "pcbnew.ModuleEditor.footprintProperties",
+            "pcbnew.ModuleEditor.padTable",
+            "pcbnew.PadTool.defaultPadProperties",
+            "common.Control.showDatasheet",
+            "pcbnew.ModuleEditor.checkFootprint",
+            "pcbnew.ModuleEditor.loadFootprintFromBoard",
+            "pcbnew.ModuleEditor.saveFootprintToBoard",
+        ],
+    ),
+    (
+        "Draw",
+        &[
+            "pcbnew.InteractiveDrawing.ruleArea",
+            "pcbnew.InteractiveDrawing.text",
+            "pcbnew.InteractiveDrawing.placeReferenceImage",
+            "pcbnew.InteractiveDrawing.textbox",
+            "pcbnew.InteractiveDrawing.drawTable",
+            "pcbnew.InteractiveDrawing.orthogonalDimension",
+            "pcbnew.InteractiveDrawing.alignedDimension",
+            "pcbnew.InteractiveDrawing.centerDimension",
+            "pcbnew.InteractiveDrawing.radialDimension",
+            "pcbnew.InteractiveDrawing.leader",
+            "common.Interactive.deleteTool",
+            "pcbnew.InteractiveDrawing.placePoint",
+            "pcbnew.InteractiveDrawing.setAnchor",
+            "common.Control.gridSetOrigin",
+        ],
+    ),
+    ("Grid", &["common.Control.toggleGrid", "common.Control.toggleGridOverrides"]),
+    (
+        "Display",
+        &[
+            "pcbnew.Control.padDisplayMode",
+            "pcbnew.Control.graphicOutlines",
+            "pcbnew.Control.textOutlines",
+            "common.Control.highContrastMode",
+            "common.Control.toggleBoundingBoxes",
+            "common.Control.showLibraryTree",
+            "pcbnew.Control.showLayersManager",
+            "common.Control.showProperties",
+        ],
+    ),
+];
+
+const MORE: &str = "board-tool-more";
+
 fn glyph(action: Action) -> &'static Icon {
     match action {
         Action::RouteSingleTrack => &icons::ROUTE,
@@ -30,6 +90,7 @@ fn glyph(action: Action) -> &'static Icon {
         Action::DrawZone => &icons::ZONE,
         Action::DrawRuleArea => &icons::RULE_AREA,
         Action::DrawText => &icons::TEXT,
+        Action::PlacePad => &icons::PAD,
         _ => &icons::RULER,
     }
 }
@@ -55,10 +116,20 @@ pub fn strip(s: &State) -> Option<El> {
             .on_press(move |s: &mut State| s.run(action))
     };
     let mut items = vec![select];
-    let groups = if footprint { &GROUPS[1..2] } else { &GROUPS[..] };
+    let groups = if footprint { &FOOTPRINT_GROUPS[..] } else { &GROUPS[..] };
     for (i, group) in groups.iter().enumerate() {
         items.push(el().key(format!("board-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge));
         items.extend(group.iter().map(|&action| button(action)));
+    }
+    if footprint {
+        let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
+        items.push(el().key("board-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge));
+        items.push(
+            icon_button(c, MORE.into(), &icons::MORE, BUTTON, open)
+                .label("More tools")
+                .help("More tools")
+                .on_press(|s: &mut State| palette::menu::toggle_flyout(s, MORE, &FLYOUT)),
+        );
     }
     Some(pill(c).key("board-tools").px(4.0).gap(2.0).children(items))
 }

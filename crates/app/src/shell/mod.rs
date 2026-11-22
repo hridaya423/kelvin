@@ -1520,7 +1520,7 @@ impl State {
             Action::GridResetOrigin => tools::reset_grid_origin(self),
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
             Action::MagneticSnapActiveLayer | Action::MagneticSnapAllLayers | Action::MagneticSnapToggle => self.change_snap_mode(a),
-            Action::CycleArcEditMode => self.cycle_arc_edit_mode(),
+            Action::CycleArcEditMode => tools::cycle_arc_edit_mode(self),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
@@ -2583,6 +2583,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("sheet-point-editor", tools::sheet_point_edit_scene),
+    ("symbol-point-editor", tools::symbol_point_edit_scene),
+    ("sheet-resize-editor", tools::hierarchical_sheet_point_edit_scene),
     ("plugins-menu", |s| {
         s.refresh_plugins();
         s.ui.palette_open = true;

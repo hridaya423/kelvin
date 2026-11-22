@@ -13,7 +13,7 @@ use super::super::chrome::caps;
 use super::super::keymap::{Action, Scope, command_scope};
 use super::super::tools;
 use super::super::model::Units;
-use super::super::{BOARD, SHEET, State, View, icons};
+use super::super::{State, View, icons};
 use super::{Target, disabled, open_form};
 use crate::theme::{motion, radius, space, text as ty};
 
@@ -256,6 +256,7 @@ pub enum Pick {
     Check(crate::shell::checks::CheckPick),
     CancelTool,
     Layer(crate::shell::layers_panel::layer_menu::LayerPick),
+    ZoomPreset(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -296,7 +297,7 @@ fn grid_label(s: &State, nm: i64) -> String {
 }
 
 fn grid_rows(s: &State) -> Vec<Row> {
-    let view = if s.ui.view == View::Board { BOARD } else { SHEET };
+    let view = super::super::grid_slot(s.ui.view);
     let current = s.ui.grid[view];
     s.ui.grids[view]
         .iter()
@@ -421,6 +422,15 @@ fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
         .collect()
 }
 
+fn zoom_rows(s: &State) -> Vec<Row> {
+    let zoom = s.gerber_zoom_indicator();
+    s.gerber_zoom_factors()
+        .into_iter()
+        .enumerate()
+        .map(|(i, factor)| Row::Item { label: format!("Zoom: {factor:.2}"), keys: Vec::new(), pick: Pick::ZoomPreset(i), disabled: None, checked: Some((factor - zoom).abs() / zoom < 0.1) })
+        .collect()
+}
+
 fn gerber_rows(s: &State) -> Vec<Row> {
     let entries = s.highlight_menu_entries();
     let mut sub: Vec<Row> = entries
@@ -434,7 +444,7 @@ fn gerber_rows(s: &State) -> Vec<Row> {
         sub.push(Row::Separator);
     }
     sub.extend(action_item(s, "gerbview.Control.highlightClear", None));
-    vec![Row::Submenu { title: "Highlight", rows: sub }]
+    vec![Row::Submenu { title: "Highlight", rows: sub }, Row::Separator, Row::Submenu { title: "Zoom", rows: zoom_rows(s) }, Row::Submenu { title: "Grid", rows: grid_rows(s) }]
 }
 
 pub fn rows(s: &State) -> Vec<Row> {
@@ -470,14 +480,14 @@ fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         }
         Pick::Run(_) => {}
         Pick::Grid(i) => {
-            let view = if s.ui.view == View::Board { BOARD } else { SHEET };
-            s.ui.grid[view] = *i;
+            s.ui.grid[super::super::grid_slot(s.ui.view)] = *i;
         }
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
         Pick::Simulator(choice) => s.simulator_pick(choice, tx),
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),
         Pick::CancelTool => tools::cancel(s),
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
+        Pick::ZoomPreset(index) => s.zoom_gerber_preset(*index),
     }
 }
 

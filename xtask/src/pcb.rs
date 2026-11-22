@@ -377,7 +377,11 @@ pub(crate) mod tests {
 ".to_string()),
         };
         let path = folder.join(format!("{name}.{extension}"));
-        fs::write(&path, body).unwrap();
+        static ONE_WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one_writer = ONE_WRITER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if fs::read_to_string(&path).ok().as_deref() != Some(body.as_str()) {
+            fs::write(&path, body).unwrap();
+        }
         let mut command = if cfg!(windows) { Command::new("cmd") } else { Command::new("sh") };
         command.arg(if cfg!(windows) { "/C" } else { "-c" }).arg(if cfg!(windows) { path.display().to_string() } else { format!("sh {}", path.display()) });
         command

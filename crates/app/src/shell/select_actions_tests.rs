@@ -304,3 +304,55 @@ fn a_selected_footprint_selects_its_symbol_and_the_other_editor_shows_the_pair()
     s.set_view(View::Board);
     assert!(s.shown_selection().contains(&footprint), "the board shows the footprint selected");
 }
+
+#[test]
+fn select_connection_expands_a_selected_wire_to_its_connection_and_a_second_press_goes_further() {
+    use kelvin_engine::sch::items::LineLayer;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    let wire = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().filter_map(|item| match item { SchItem::Line(line) if line.layer == LineLayer::Wire => Some(item.uuid()), _ => None }).next().expect("a wire")
+    };
+    s.set_selection([wire].into_iter().collect());
+    s.run(Action::SelectConnection);
+    let first = s.selected.len();
+    assert!(first > 1 && s.selected.contains(&wire), "the wire brings the items of its connection: {first}");
+    s.run(Action::SelectConnection);
+    assert!(s.selected.len() >= first && s.selected.contains(&wire), "a second press keeps what it has and may add");
+    s.set_selection(std::collections::HashSet::new());
+    s.ui.pointer = None;
+    s.run(Action::SelectConnection);
+    assert!(s.selected.is_empty(), "nothing selected and no pointer: nothing happens");
+}
+
+#[test]
+fn select_node_selects_the_connection_item_under_the_pointer_and_no_other_kind() {
+    use kelvin_engine::geom::V2;
+    use kelvin_engine::sch::items::LineLayer;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    let (wire, middle) = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen
+            .items
+            .iter()
+            .find_map(|item| match item {
+                SchItem::Line(line) if line.layer == LineLayer::Wire && line.start.y == line.end.y && (line.end.x - line.start.x).abs() > 20_000 => Some((item.uuid(), V2::new((line.start.x + line.end.x) / 2, line.start.y))),
+                _ => None,
+            })
+            .expect("a horizontal wire")
+    };
+    s.ui.pointer = Some(super::tools::screen(&s, middle));
+    s.run(Action::SelectNode);
+    assert_eq!(s.selected, [wire].into_iter().collect(), "the wire under the pointer");
+    s.set_selection(std::collections::HashSet::new());
+    s.ui.pointer = Some(super::tools::screen(&s, V2::new(-50_000_000, -50_000_000)));
+    s.run(Action::SelectNode);
+    assert!(s.selected.is_empty(), "nothing connected there");
+}

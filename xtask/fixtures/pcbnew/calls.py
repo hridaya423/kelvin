@@ -352,7 +352,7 @@ for layer in LAYER_SAMPLE + [4, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29,
     call(f"board.IsFrontLayer({layer})", lambda: board.IsFrontLayer(layer))
     call(f"board.IsBackLayer({layer})", lambda: board.IsBackLayer(layer))
 call("board.GetCopperLayerStackMaxId()", lambda: board.GetCopperLayerStackMaxId())
-for net_name in sorted(board.GetNetsByName().keys())[:6]:
+for net_name in sorted(str(key) for key in board.GetNetsByName().keys())[:6]:
     call(f"board.GetNetcodeFromNetname({net_name})", lambda: board.GetNetcodeFromNetname(net_name))
 for value in [0, 1, 12345678, -12345678, 1250000, 3500000.5]:
     for grid in [0.02, 0.1, 0.5, 1]:
@@ -362,7 +362,7 @@ for value in [0, 1, 12345678, -12345678, 1250000, 3500000.5]:
 call("board.GetAllNetClasses()", lambda: board.GetAllNetClasses())
 call("board.GetDesignSettings().m_NetSettings.GetDefaultNetclass()", lambda: board.GetDesignSettings().m_NetSettings.GetDefaultNetclass())
 call("board.GetDesignSettings().m_NetSettings.GetNetclasses()", lambda: board.GetDesignSettings().m_NetSettings.GetNetclasses())
-for net_name in sorted(board.GetNetsByName().keys())[:6]:
+for net_name in sorted(str(key) for key in board.GetNetsByName().keys())[:6]:
     call(f"board.GetDesignSettings().m_NetSettings.GetEffectiveNetClass({net_name})", lambda: board.GetDesignSettings().m_NetSettings.GetEffectiveNetClass(net_name))
 for track in sample(list(board.GetTracks()), uuid_of):
     call(f"track.GetEffectiveNetClass({uuid_of(track)})", lambda: track.GetEffectiveNetClass())

@@ -429,6 +429,9 @@ class PCB_GROUP(BOARD_ITEM):
     GetItemsDeque = GetItems
     GetBoardItems = GetItems
 
+    def IsOnLayer(self, layer):
+        return any(member.IsOnLayer(layer) for member in self.GetItems())
+
     def ContainsItem(self, item):
         return any(member.value == item.m_Uuid.AsString() for member in self._proto.items)
 

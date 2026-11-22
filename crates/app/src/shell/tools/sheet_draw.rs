@@ -532,7 +532,7 @@ pub fn remember(s: &mut State, call: &Call) {
     let names: &[&str] = match call.command.as_str() {
         "text.add" => &["bold", "italic", "h_justify", "v_justify", "vertical"],
         "text_box.add" => &["bold", "italic", "box_h_justify", "box_v_justify", "box_vertical", "box_border", "box_border_width", "box_line_style", "box_filled"],
-        _ => &["bold", "italic", "orientation"],
+        _ => &["bold", "italic", "orientation", "auto_rotate"],
     };
     let last = &mut s.tools.last_text;
     let directive = call.args["kind"] == "netclass_flag";
@@ -564,7 +564,10 @@ fn recalled(s: &State, kind: Kind) -> serde_json::Map<String, serde_json::Value>
             values.insert("shape".to_owned(), shape);
         }
     }
-    values.retain(|name, _| matches!(name.as_str(), "bold" | "italic") || name.starts_with("box_") == (kind == Kind::TextBox));
+    if !matches!(kind, Kind::GlobalLabel | Kind::HierLabel) {
+        values.remove("auto_rotate");
+    }
+    values.retain(|name, _| matches!(name.as_str(), "bold" | "italic" | "auto_rotate") || name.starts_with("box_") == (kind == Kind::TextBox));
     if kind == Kind::Text {
         values.remove("orientation");
     } else if kind != Kind::TextBox {
@@ -1964,17 +1967,19 @@ mod tests {
         form.preset_choice("orientation", "up");
         form.preset_choice("shape", "output");
         form.toggle("bold", true);
+        form.toggle("auto_rotate", true);
         crate::shell::palette::form::apply(&mut s);
         place(&mut s, Kind::GlobalLabel, v(150_000, 150_000), &mut rune::Tx::default());
         place(&mut s, Kind::GlobalLabel, v(200_000, 200_000), &mut rune::Tx::default());
         let args = s.palette.form.as_ref().expect("the second label opens the form again").call().args;
-        assert_eq!((args["orientation"].as_str(), args["shape"].as_str(), args["bold"].as_bool()), (Some("up"), Some("output"), Some(true)));
+        assert_eq!((args["orientation"].as_str(), args["shape"].as_str(), args["bold"].as_bool(), args["auto_rotate"].as_bool()), (Some("up"), Some("output"), Some(true), Some(true)));
         crate::shell::palette::form::apply(&mut s);
         cancel(&mut s);
         s.run(Kind::ClassLabel.action());
         place(&mut s, Kind::ClassLabel, v(300_000, 300_000), &mut rune::Tx::default());
         let args = s.palette.form.as_ref().unwrap().call().args;
         assert_eq!((args["orientation"].as_str(), args["shape"].as_str(), args.get("bold").and_then(|b| b.as_bool())), (Some("up"), None, Some(false)), "a directive label shares the orientation only and keeps no bold");
+        assert_ne!(args["auto_rotate"].as_bool(), Some(true), "a directive label has no auto-rotate memory");
     }
 
     #[test]

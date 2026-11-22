@@ -2568,6 +2568,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         palette::open_form(s, "board_defaults.set");
         s.ui.palette_open = true;
     }),
+    ("microwave-gap-carry", |s| {
+        s.ui.palette_open = true;
+        palette::open_form(s, "board.add_microwave_gap");
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("size", "2000000");
+            form.fill("track_width", "1500000");
+        }
+        palette::form::check(s);
+        palette::form::apply(s);
+        tools::moved(s, [720.0, 380.0], &mut Tx::default());
+    }),
     ("draw-import-form", |s| tools::import_scene(s, "form")),
     ("draw-import-dxf", |s| tools::import_scene(s, "dxf")),
     ("draw-import-error", |s| tools::import_scene(s, "error")),

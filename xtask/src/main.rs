@@ -45,6 +45,7 @@ mod generators;
 mod plot;
 mod plot_order;
 mod netlist;
+mod oracle_run;
 mod netlist_read;
 mod parity;
 mod variants;

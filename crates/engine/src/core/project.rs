@@ -89,6 +89,16 @@ pub static PROJECT_OPS: &[ProjectOpDef] = &[
         run: import_schematic,
     },
     ProjectOpDef {
+        name: "project.import_board",
+        title: "Import board into project",
+        description: "Replaces the board of an existing project with a board imported from another application, as the board editor's File > Import > Non-KiCad Board File does when a project is open: the importer is the first one that reads the file (Allegro, Altium Designer, Altium Circuit Maker, Altium Circuit Studio, CADSTAR PCB Archive, EasyEDA Std, EasyEDA Pro, Eagle, Fabmaster, gEDA PCB, P-CAD, PADS, SolidWorks PCB, legacy KiCad), the board is written to <project>.kicad_pcb, and the net classes and design rules that the loader found go to the project file. Returns the board file, the format name and the import log.",
+        args: &[
+            PROJECT,
+            ArgDef::new("input", ArgKind::Text, "The board file to import (an absolute path).").required(),
+        ],
+        run: import_board,
+    },
+    ProjectOpDef {
         name: "project.tree",
         title: "Project tree",
         description: "Lists one folder of the project tree as KiCad's project manager shows it: the file kinds it shows, \
@@ -285,6 +295,11 @@ fn import(args: &Args) -> Result<Value, CommandError> {
 fn import_schematic(args: &Args) -> Result<Value, CommandError> {
     let project = existing_project(args)?;
     super::project_import_sch::import_into_project(schematic_format(args)?, Path::new(args.text("input")), &project, args.opt_text("sch_id"))
+}
+
+fn import_board(args: &Args) -> Result<Value, CommandError> {
+    let project = existing_project(args)?;
+    super::project_import_board::import_into_project(Path::new(args.text("input")), &project)
 }
 
 fn from_template(args: &Args) -> Result<Value, CommandError> {

@@ -804,7 +804,7 @@ fn import_file(s: &mut State, file: &Path) -> String {
 }
 
 #[test]
-fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_that_the_engine_reads() {
+fn eeschema_editorcontrol_importnonkicadschematic_opens_its_form_and_replaces_the_schematic_of_the_open_project_in_each_format_that_the_engine_reads() {
     let Some((directory, mut s)) = project_copy("formats") else { return };
     s.import_non_kicad_schematic();
     assert_eq!(s.palette.form.as_ref().expect("File > Import opens its form").name, "project.import_schematic");
@@ -814,9 +814,6 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
     assert!(refused.starts_with("No loader can read the specified file"), "{refused}");
     let own = import_file(&mut s, &directory.join("pic_programmer.kicad_sch"));
     assert!(own.starts_with("This is a KiCad schematic"), "{own}");
-    let geda = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/io/geda/bezier_test.sch");
-    let no_loader = if geda.exists() { import_file(&mut s, geda) } else { "Kelvin has no loader for gEDA schematics yet.".into() };
-    assert!(no_loader.starts_with("Kelvin has no loader for gEDA"), "{no_loader}");
     let before = std::fs::read_to_string(directory.join("pic_programmer.kicad_sch")).unwrap();
     let no_root = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/io/cadstar/issue14447_arc_connection.csa");
     if no_root.exists() {
@@ -828,6 +825,7 @@ fn the_import_form_replaces_the_schematic_of_the_open_project_in_each_format_tha
         "D:/kelvin/ref/kicad/qa/data/eeschema/io/eagle/eagle-import-testfile.sch",
         cadstar,
         "D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue16903/hierarchical_schematic_top.SchDoc",
+        "D:/kelvin/ref/kicad/qa/data/eeschema/io/geda/bezier_test.sch",
     ];
     for source in sources.map(Path::new).iter().filter(|source| source.is_file()) {
         let (each, mut s) = project_copy("each").unwrap();
@@ -863,7 +861,7 @@ fn a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_lts
     let ltspice_file = other.join("circuit.asc");
     std::fs::write(&ltspice_file, "Version 4\nSHEET 1 880 680\n").unwrap();
     let ltspice = import_file(&mut s, &ltspice_file);
-    assert!(ltspice.starts_with("Kelvin has no loader for LTspice"), "{ltspice}");
+    assert!(!ltspice.starts_with("Kelvin has no loader"), "{ltspice}");
     let _ = std::fs::remove_dir_all(&directory);
     let _ = std::fs::remove_dir_all(&other);
 }

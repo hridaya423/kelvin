@@ -9,6 +9,7 @@ mod fab_board;
 mod export_3d;
 mod bom;
 mod import;
+mod import_board;
 mod job_run;
 mod plot;
 mod plot_board;
@@ -68,6 +69,8 @@ mod props;
 mod chooser;
 mod clipboard;
 mod import_sheet;
+#[cfg(test)]
+mod import_board_tests;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
@@ -1252,6 +1255,7 @@ impl State {
             Action::ExportNetlist => self.export_netlist(),
             Action::GenerateBomLegacy => self.open_bom_dialog(),
             Action::ImportNonKicadSchematic => self.import_non_kicad_schematic(),
+            Action::OpenNonKicadBoard => self.open_non_kicad_board(),
             Action::SelectAll => {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
@@ -2997,9 +3001,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
-    ("import-non-kicad-unsupported", import::scenes::unsupported),
     ("import-non-kicad-report", import::scenes::report),
     ("import-non-kicad-done", import::scenes::done),
+    ("import-non-kicad-board", import_board::scenes::open),
+    ("import-non-kicad-board-ready", import_board::scenes::eagle),
     ("drill-files", fab_board::scenes::drill),
     ("drill-files-gerber", fab_board::scenes::drill_gerber),
     ("placement-files", fab_board::scenes::position),

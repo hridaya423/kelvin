@@ -76,3 +76,30 @@ fn a_pads_board_imports_through_the_project_command_without_a_footprint_cache() 
     assert!(!project.with_file_name("imported-import-fps.pretty").exists());
     let _ = fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_board_of_another_tool_replaces_the_board_of_an_existing_project_and_hands_its_settings_to_the_project() {
+    let directory = private_directory("replace");
+    let project = directory.join("target.kicad_pro");
+    fs::write(&project, "{}\n").expect("the project is written");
+    fs::write(directory.join("target.kicad_pcb"), "(kicad_pcb (version 20240108))\n").expect("the old board is written");
+
+    let cadstar = reference("pcbnew/plugins/cadstar/route_offset/minimal_route_offset_curved_track.cpa");
+    let result = project_op("project.import_board", &json!({ "project": project, "input": cadstar })).expect("the CADSTAR board imports");
+    assert_eq!(result["format"], "CADSTAR PCB Archive");
+    assert_eq!(PathBuf::from(result["board"].as_str().expect("the result names the board")), project.with_extension("kicad_pcb"));
+    let board = fs::read_to_string(project.with_extension("kicad_pcb")).expect("the board is written");
+    assert!(board.contains("(footprint") || board.contains("(segment") || board.contains("(gr_"), "the old board is replaced");
+    let file = ProjectFile::parse(&fs::read_to_string(&project).expect("the project is read")).expect("the project parses");
+    let names: Vec<String> = file.net_settings().classes.into_iter().map(|class| class.name).collect();
+    assert_eq!(names, ["Default", "Route code: Signal"]);
+
+    let pads = reference("pcbnew/plugins/pads/issue23297.asc");
+    let result = project_op("project.import_board", &json!({ "project": project, "input": pads })).expect("the PADS board imports");
+    assert_eq!(result["format"], "PADS");
+    assert_ne!(fs::read_to_string(project.with_extension("kicad_pcb")).unwrap(), board);
+
+    let refused = project_op("project.import_board", &json!({ "project": project, "input": project.with_extension("kicad_pcb") })).expect_err("a KiCad board has no loader");
+    assert!(refused.to_string().contains("No loader can read the specified file"), "{refused}");
+    let _ = fs::remove_dir_all(&directory);
+}

@@ -253,7 +253,7 @@ fn symbol_library_create(commit: &mut Commit, args: &Args) -> Result<(), Command
     Ok(())
 }
 
-fn normalize_path(file: &Path, project_dir: &Path) -> String {
+pub(in crate::core) fn normalize_path(file: &Path, project_dir: &Path) -> String {
     match file.parent().and_then(|dir| dir.strip_prefix(project_dir).ok()) {
         Some(relative) => {
             let mut path = "${KIPRJMOD}/".to_string();

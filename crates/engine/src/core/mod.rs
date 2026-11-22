@@ -702,7 +702,7 @@ impl Engine {
             return Err(refuse(error.0));
         }
         let table_written = |op: &crate::design_block::FileOp| {
-            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table"))
+            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
         };
         if files.iter().any(table_written) {
             self.design.library_manager.reload_tables();

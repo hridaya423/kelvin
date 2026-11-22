@@ -771,6 +771,8 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
         Pick::Run(Target::Engine("symbol_library.add")) => s.choose_library_file(false, tx),
         Pick::Run(Target::Engine("symbol_library.create")) => s.choose_library_file(true, tx),
+        Pick::Run(Target::Engine("footprint_library.add")) => s.choose_footprint_library(false, tx),
+        Pick::Run(Target::Engine("footprint_library.create")) => s.choose_footprint_library(true, tx),
         Pick::Run(Target::Engine("design_block.place_linked")) if s.ui.view == View::Schematic => super::super::design_blocks::place_linked(s),
         Pick::Run(Target::Engine(name)) => {
             s.ui.palette_open = true;

@@ -102,6 +102,8 @@ mod clipboard_tests;
 #[cfg(test)]
 mod footprint_text_table_tests;
 #[cfg(test)]
+mod footprint_library_tests;
+#[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;

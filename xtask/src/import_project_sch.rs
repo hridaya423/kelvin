@@ -189,14 +189,20 @@ pub fn run(args: &[&str]) -> ExitCode {
         if !read_text(&project_file).contains("top_level_sheets") {
             problems.push("the project file has no top_level_sheets".to_string());
         }
-        if !read_text(&project_file).contains("\"page_layout_descr_file\": \"empty.kicad_wks\"") {
-            problems.push("the project does not name the empty drawing sheet".to_string());
-        }
-        if read_text(&project_file.with_file_name("empty.kicad_wks")) != kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET {
-            problems.push("empty.kicad_wks is not the empty drawing sheet".to_string());
+        let names_empty_sheet = |file: &Path| read_text(file).contains("\"page_layout_descr_file\": \"empty.kicad_wks\"");
+        if names_empty_sheet(&project_file) || project_file.with_file_name("empty.kicad_wks").exists() {
+            problems.push("the import writes the empty drawing sheet, which KiCad writes at the next save".to_string());
         }
         match Engine::open(&project_file) {
-            Ok(engine) => problems.extend(engine.load_errors().into_iter().filter(|error| !refuses_own_page && !(harness_sheets && error.contains("cannot find the file"))).map(|error| format!("Kelvin opens the project with an error: {error}"))),
+            Ok(mut engine) => {
+                problems.extend(engine.load_errors().into_iter().filter(|error| !refuses_own_page && !(harness_sheets && error.contains("cannot find the file"))).map(|error| format!("Kelvin opens the project with an error: {error}")));
+                engine.use_empty_drawing_sheet();
+                match engine.save() {
+                    Ok(_) if names_empty_sheet(&project_file) && read_text(&project_file.with_file_name("empty.kicad_wks")) == kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET => {}
+                    Ok(_) => problems.push("the save after the import does not write the project key and the empty drawing sheet".to_string()),
+                    Err(error) => problems.push(format!("the save after the import fails: {error}")),
+                }
+            }
             Err(error) => problems.push(format!("Kelvin cannot open the project: {error}")),
         }
         if result["log_text"].as_str() != Some(lines(&result["log"]).join("\n").as_str()) {

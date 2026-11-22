@@ -92,3 +92,5 @@ glyph!(ROTATE_Y_CCW, "kelvin-rotate-y-ccw", r#"<path d="M3.5 8A4.5 4.5 0 1 0 4.8
 glyph!(ROTATE_Z_CW, "kelvin-rotate-z-cw", r#"<path d="M12.5 8A4.5 4.5 0 1 1 11.2 4.8"/><path d="M11.6 2.4V5.2H8.8"/><path d="M6.6 6.6H9.4L6.6 9.4H9.4"/>"#);
 glyph!(ROTATE_Z_CCW, "kelvin-rotate-z-ccw", r#"<path d="M3.5 8A4.5 4.5 0 1 0 4.8 4.8"/><path d="M4.4 2.4V5.2H7.2"/><path d="M6.6 6.6H9.4L6.6 9.4H9.4"/>"#);
 glyph!(REDRAW, "kelvin-redraw", r#"<rect x="3" y="3" width="10" height="10" rx="1.5" stroke-dasharray="2 2"/><path d="M6 8H10M8 6V10"/>"#);
+glyph!(PAD, "kelvin-pad", r#"<rect x="2.5" y="5" width="11" height="6" rx="3"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/>"#);
+glyph!(MORE, "kelvin-more", r#"<circle cx="4" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none"/>"#);

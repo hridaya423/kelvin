@@ -73,6 +73,10 @@ pub struct Sheets {
 }
 
 impl Sheets {
+    pub fn set_drawing_sheet(&mut self, drawing_sheet: DrawingSheet) {
+        self.drawing_sheet = drawing_sheet;
+    }
+
     pub fn new(schematic: &Schematic, project: Option<&Project>) -> Sheets {
         let settings = project.map_or_else(SchematicSettings::default, |p| SchematicSettings::from_project(&p.file));
         let drawing_sheet = read_drawing_sheet(project.and_then(|p| p.schematic_drawing_sheet_file.as_deref()))

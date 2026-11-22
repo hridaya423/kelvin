@@ -35,6 +35,27 @@ fn footprint(fpid: &str, reference: &str, value: &str, path: &str, attributes: &
 }
 
 fn open(name: &str) -> Engine {
+    open_with(name, &default_footprints())
+}
+
+fn default_footprints() -> Vec<String> {
+    vec![
+        footprint("Resistor_SMD:R_0603", "R1", "22k", "(path \"/aaaaaaaa-0000-4000-8000-000000000020\")", "(attr smd dnp)", "", 1),
+        footprint(
+            "Resistor_SMD:R_0805",
+            "R9",
+            "10k",
+            "(path \"/aaaaaaaa-0000-4000-8000-000000000021\")",
+            "",
+            "(property \"MPN\" \"q\" (at 0 0 0) (layer \"F.Fab\") (uuid \"cccccccc-0000-4000-8000-000000000377\") (effects (font (size 1 1) (thickness 0.15))))",
+            2,
+        ),
+        footprint("Resistor_SMD:R_0603", "R7", "1k", "(path \"/aaaaaaaa-0000-4000-8000-000000000099\")", "", "", 3),
+        footprint("Resistor_SMD:R_0603", "R8", "1k", "", "", "", 4),
+    ]
+}
+
+fn open_with(name: &str, footprints: &[String]) -> Engine {
     let dir = std::env::temp_dir().join(format!("kelvin-back-annotate-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -51,21 +72,7 @@ fn open(name: &str) -> Engine {
     )
     .unwrap();
     let base = crate::pcb::write_board(&Board::default());
-    let footprints = [
-        footprint("Resistor_SMD:R_0603", "R1", "22k", &format!("(path \"/aaaaaaaa-0000-4000-8000-000000000020\")"), "(attr smd dnp)", "", 1),
-        footprint(
-            "Resistor_SMD:R_0805",
-            "R9",
-            "10k",
-            "(path \"/aaaaaaaa-0000-4000-8000-000000000021\")",
-            "",
-            "(property \"MPN\" \"q\" (at 0 0 0) (layer \"F.Fab\") (uuid \"cccccccc-0000-4000-8000-000000000377\") (effects (font (size 1 1) (thickness 0.15))))",
-            2,
-        ),
-        footprint("Resistor_SMD:R_0603", "R7", "1k", "(path \"/aaaaaaaa-0000-4000-8000-000000000099\")", "", "", 3),
-        footprint("Resistor_SMD:R_0603", "R8", "1k", "", "", "", 4),
-    ]
-    .join(" ");
+    let footprints = footprints.join(" ");
     let board = format!("{} {footprints})\n", base.trim_end().strip_suffix(')').expect("a board file ends with a parenthesis"));
     std::fs::write(dir.join("t.kicad_pcb"), board).unwrap();
     Engine::open(&dir.join("t.kicad_pro")).unwrap()
@@ -234,4 +241,23 @@ fn net_names_change_the_label_that_drives_the_net_or_add_one_at_the_driving_pin(
     engine.undo().unwrap();
     let after_undo = engine.apply_batch(&[call("schematic.update_from_board", only_nets(true))]).unwrap();
     assert_eq!(after_undo.output[0]["changes"], 2, "one undo step takes the label changes back");
+}
+
+#[test]
+fn a_back_annotation_that_matches_by_reference_gives_the_footprints_the_paths_of_their_symbols() {
+    let stale = [footprint("Resistor_SMD:R_0603", "R1", "10k", "(path \"/aaaaaaaa-0000-4000-8000-000000000099\")", "", "", 1), footprint("Resistor_SMD:R_0603", "R2", "10k", "", "", "", 2)];
+    let mut engine = open_with("push-links", &stale);
+    let paths = |engine: &Engine| -> Vec<(String, String)> { engine.design().pcb().footprints.iter().map(|f| (f.reference().to_string(), f.path.clone())).collect() };
+    assert_eq!(paths(&engine), [("R1".to_string(), "/aaaaaaaa-0000-4000-8000-000000000099".to_string()), ("R2".to_string(), String::new())]);
+
+    engine.apply_batch(&[call("schematic.update_from_board", json!({ "relink_footprints": true, "dry_run": true }))]).unwrap();
+    assert_eq!(paths(&engine)[0].1, "/aaaaaaaa-0000-4000-8000-000000000099", "a dry run pushes nothing");
+
+    engine.apply_batch(&[call("schematic.update_from_board", json!({ "relink_footprints": true }))]).unwrap();
+    assert_eq!(paths(&engine), [("R1".to_string(), "/aaaaaaaa-0000-4000-8000-000000000020".to_string()), ("R2".to_string(), "/aaaaaaaa-0000-4000-8000-000000000021".to_string())], "PushNewLinksToPCB relinks the board");
+
+    engine.undo().unwrap();
+    assert_eq!(paths(&engine)[0].1, "/aaaaaaaa-0000-4000-8000-000000000099", "one undo step takes the links back");
+    engine.apply_batch(&[call("schematic.update_from_board", json!({}))]).unwrap();
+    assert_eq!(paths(&engine)[0].1, "/aaaaaaaa-0000-4000-8000-000000000099", "without relink the board keeps its links");
 }

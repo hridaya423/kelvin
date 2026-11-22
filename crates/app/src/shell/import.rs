@@ -39,7 +39,7 @@ const SPEC: ExportSpec = ExportSpec {
     query: "",
     files: &[],
     initial: &[],
-    about: "Reads an Altium, CADSTAR, Eagle or PADS Logic schematic into the open project. The format comes from the file.",
+    about: "Reads an Altium, CADSTAR, Eagle, EasyEDA, EasyEDA Pro, gEDA, LTspice or PADS Logic schematic into the open project. The format comes from the file.",
     labels: &[("show_import_issues", "Show import issues")],
     choices: &[],
 };
@@ -61,12 +61,8 @@ fn run(engine: &Engine, args: &Value, source: &Path) -> Result<(Vec<String>, Vec
     }
     let guessed = guess_schematic_file_type(&source).ok_or_else(|| format!("No loader can read the specified file: '{}'.", source.display()))?;
     let kind = if guessed == SchematicFileType::Ltspice && pads_can_read(&source) { SchematicFileType::Pads } else { guessed };
-    match kind {
-        SchematicFileType::Altium | SchematicFileType::CadstarArchive | SchematicFileType::Eagle | SchematicFileType::Pads => {}
-        SchematicFileType::Kicad | SchematicFileType::Legacy => return Err("This is a KiCad schematic. Open it from the project tree; the import reads the schematics of other tools.".to_owned()),
-        SchematicFileType::Easyeda | SchematicFileType::EasyedaPro | SchematicFileType::Geda | SchematicFileType::Ltspice => {
-            return Err(format!("Kelvin has no loader for {} schematics yet.", kind.title()));
-        }
+    if matches!(kind, SchematicFileType::Kicad | SchematicFileType::Legacy) {
+        return Err("This is a KiCad schematic. Open it from the project tree; the import reads the schematics of other tools.".to_owned());
     }
     let result = project_op("project.import_schematic", &json!({ "project": project, "format": kind.name(), "input": source })).map_err(|error| error.to_string())?;
     let shown = args["show_import_issues"].as_bool().unwrap_or(true);
@@ -120,9 +116,5 @@ pub mod scenes {
     pub fn done(s: &mut State) {
         report(s);
         form::close(s);
-    }
-
-    pub fn unsupported(s: &mut State) {
-        enter_path(s, "D:/kelvin/ref/kicad/qa/data/eeschema/io/geda/bezier_test.sch");
     }
 }

@@ -494,12 +494,20 @@ pub fn scene(s: &mut State, name: &str) {
         "detail" | "comment" | "excluded" | "menu" => marked(s, name),
         name if name.starts_with("inspect-") => inspected(s, name),
         "drc-path" => {
+            if let Ok(opened) = super::open::open(std::path::Path::new(HOLE_CLEARANCE_BOARD), s.look(), None) {
+                s.install(opened);
+            }
             s.set_view(super::View::Board);
             s.run(Action::RunDrc);
             s.wait_for_check();
-            let found = s.checks.drc.as_ref().and_then(|f| f.markers.markers.iter().position(|m| m.drawn() && m.path.is_some_and(|(a, b)| a != b)));
-            if let Some(index) = found {
+            let paths = |s: &State, apart: bool| s.checks.drc.as_ref().and_then(|f| f.markers.markers.iter().position(|m| m.drawn() && m.path.is_some_and(|(a, b)| (a != b) == apart)));
+            if let Some(index) = paths(s, true).or_else(|| paths(s, false)) {
                 s.travel_to_violation(index as u32 + 1);
+                let at = s.doc.violations.iter().find(|v| v.id == index as u32 + 1).map(|v| v.at);
+                if let Some(at) = at {
+                    let reach = kelvin_engine::geom::V2::new(PATH_REACH_NM, PATH_REACH_NM);
+                    s.probe_to(at - reach, at + reach, false);
+                }
             }
         }
         "drc" => {
@@ -511,6 +519,9 @@ pub fn scene(s: &mut State, name: &str) {
         _ => {}
     }
 }
+
+const HOLE_CLEARANCE_BOARD: &str = "D:/kelvin/ref/kicad/qa/data/pcbnew/issue24355/issue24355.kicad_pro";
+const PATH_REACH_NM: i32 = 400_000;
 
 fn rival_tracks(s: &State) -> Option<(kelvin_engine::kiid::Kiid, kelvin_engine::kiid::Kiid)> {
     use kelvin_engine::pcb::track::BoardTrack;

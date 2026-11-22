@@ -1,7 +1,7 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{ExitCode, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
 use kelvin_engine::import::cadstar::sch_load::load_schematic_file;
@@ -69,12 +69,15 @@ pub(crate) fn export_pdf(private: &Path, root_page: &str) -> Option<String> {
     let pdf = private.join(format!("{root_page}.pdf"));
     let mut command = crate::kicad_cli::command();
     command.args(["sch", "export", "pdf", "--output"]).arg(&pdf).arg(private.join(root_page));
+    pdf_problem(command, &pdf, root_page, PDF_LIMIT)
+}
+
+const PDF_LIMIT: Duration = Duration::from_secs(600);
+
+fn pdf_problem(mut command: Command, pdf: &Path, root_page: &str, limit: Duration) -> Option<String> {
     command.stdout(Stdio::null()).stderr(Stdio::null());
-    if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {
-        return Some(format!("kicad-cli sch export pdf timed out on {root_page}"));
-    }
-    if !pdf.is_file() {
-        return Some(format!("kicad-cli wrote no PDF of {root_page}"));
+    if let Err(reason) = crate::oracle_run::run_oracle_writing(&mut command, limit, pdf) {
+        return Some(format!("kicad-cli sch export pdf of {root_page}: {reason}"));
     }
     println!("  drawing: {}", pdf.display());
     None
@@ -141,5 +144,26 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
         }
     }
     println!("import-cadstar sch: {passed} pass, {refused} refused as KiCad refuses them, {failed} failed");
+    println!("{}", crate::oracle_run::child_process_line());
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn a_pdf_export_that_ends_early_or_writes_nothing_is_a_named_failure() {
+        let folder = std::env::temp_dir().join(format!("import-cadstar-sch-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let pdf = folder.join("page.pdf");
+        let problem = |command, limit| pdf_problem(command, &pdf, "page", limit).unwrap();
+        assert!(problem(hangs(), Duration::from_millis(600)).contains("time limit"));
+        assert!(problem(exits_with(4), Duration::from_secs(20)).contains("exit code 4"));
+        assert!(problem(exits_with(0), Duration::from_secs(20)).contains("missing"));
+        fs::write(&pdf, "%PDF-1.7").unwrap();
+        assert_eq!(pdf_problem(exits_with(0), &pdf, "page", Duration::from_secs(20)), None);
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

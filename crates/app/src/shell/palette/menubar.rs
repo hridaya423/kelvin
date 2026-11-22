@@ -1145,14 +1145,10 @@ mod gerber_menu_tests {
             .collect();
         let gerber_own: Vec<&&str> = inert.iter().filter(|name| name.starts_with("gerbview.")).collect();
         assert!(gerber_own.is_empty(), "entries of the viewer that no command runs: {gerber_own:?}");
-        assert_eq!(
-            inert,
-            [
-                "common.SuiteControl.getInvolved",
-                "common.SuiteControl.donate",
-                "common.SuiteControl.reportBug",
-            ],
-            "the common actions that no stream has wired yet"
+        crate::shell::gap_list::check(
+            "entries of the menu bar of the Gerber viewer that no command runs (palette/menubar.rs)",
+            &["common.SuiteControl.getInvolved", "common.SuiteControl.donate", "common.SuiteControl.reportBug"],
+            &inert,
         );
     }
 }

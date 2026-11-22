@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/kicad_clipboard.cpp (CLIPBOARD_IO::SaveSelection, Parse) and pcbnew/tools/pcb_control.cpp (Paste, placeBoardItems, pruneItemLayers).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use serde_json::json;
 
@@ -21,6 +21,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::pcb_array::reannotate_duplicates;
 use super::pcb_item::{self, BoardItem};
+use super::pcb_table_paste::{delete_unselected_cells, paste_cells, table_of_cell};
 use super::pcb_zone_derived::unique_zone_name;
 use super::{CommandError, design_block};
 
@@ -83,7 +84,8 @@ fn footprint_child(board: &Board, id: Kiid) -> Option<BoardItem> {
 }
 
 pub(super) fn holds(design: &Design, id: Kiid) -> bool {
-    design.board.is_some() && (design.locate(DocId::Board, id).is_some() || footprint_child(design.pcb(), id).is_some())
+    design.board.is_some()
+        && (design.locate(DocId::Board, id).is_some() || footprint_child(design.pcb(), id).is_some() || table_of_cell(&design.pcb().drawings, id).is_some())
 }
 
 fn board_item(design: &Design, id: Kiid) -> Result<BoardItem, CommandError> {
@@ -118,17 +120,24 @@ fn unlock(item: &mut BoardItem) {
     }
 }
 
-fn collect(design: &Design, id: Kiid, delta: V2, seen: &mut HashSet<Kiid>, items: &mut Vec<BoardItem>) -> Result<(), CommandError> {
+fn collect(design: &Design, id: Kiid, delta: V2, seen: &mut HashSet<Kiid>, items: &mut Vec<BoardItem>, cells: &[Kiid]) -> Result<(), CommandError> {
+    let id = table_of_cell(&design.pcb().drawings, id).map_or(id, |table| table.uuid);
     if !seen.insert(id) {
         return Ok(());
     }
     let mut item = board_item(design, id)?;
     unlock(&mut item);
     pcb_item::move_item(&mut item, delta);
+    if let BoardItem::Drawing(Drawing::Table(table)) = &mut item
+        && cells.iter().any(|cell| table.cells.iter().any(|candidate| candidate.textbox.uuid == *cell))
+    {
+        let selected: BTreeSet<Kiid> = cells.iter().copied().collect();
+        delete_unselected_cells(table, &selected);
+    }
     let members = item.members().cloned().unwrap_or_default();
     items.push(item);
     for member in members {
-        collect(design, member, delta, seen, items)?;
+        collect(design, member, delta, seen, items, cells)?;
     }
     Ok(())
 }
@@ -151,6 +160,7 @@ pub(super) fn copy(design: &Design, ids: &[Kiid], reference: Option<[i64; 2]>) -
         None => V2::ZERO,
     };
     if let [id] = ids
+        && table_of_cell(&board.drawings, *id).is_none()
         && let BoardItem::Footprint(mut footprint) = board_item(design, *id)?
     {
         footprint.pads.iter_mut().for_each(|pad| pad.net = 0);
@@ -166,7 +176,7 @@ pub(super) fn copy(design: &Design, ids: &[Kiid], reference: Option<[i64; 2]>) -
     let mut items = Vec::new();
     let mut seen = HashSet::new();
     for &id in ids {
-        collect(design, id, delta, &mut seen, &mut items)?;
+        collect(design, id, delta, &mut seen, &mut items, ids)?;
     }
     out.format_clipboard_header(board);
     for item in &items {
@@ -262,6 +272,15 @@ pub(super) fn paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError
         }
         return commit.add(DocId::Board, Item::Board(item));
     };
+    let cells = args.opt_ids("ids").unwrap_or(&[]);
+    if !cells.is_empty()
+        && cells.iter().any(|cell| table_of_cell(&commit.design().pcb().drawings, *cell).is_some())
+        && let Some(source) = clip.drawings.iter().find_map(|drawing| if let Drawing::Table(table) = drawing { Some(table.clone()) } else { None })
+    {
+        let pasted = paste_cells(commit, cells, &source)?;
+        commit.output(json!({ "pasted": [], "cells": pasted, "skipped": 0 }));
+        return Ok(());
+    }
     let (enabled, copper_layer_count) = {
         let board = commit.design().pcb();
         (board.enabled_layers, board.copper_layer_count)

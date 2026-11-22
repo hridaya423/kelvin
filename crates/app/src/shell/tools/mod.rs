@@ -558,6 +558,10 @@ pub fn skip(s: &mut State) {
     edit::skip(s);
 }
 
+pub fn skippable(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Move(m)) if m.individually())
+}
+
 pub fn start_reference(s: &mut State, copy: bool) {
     reference::start(s, if copy { reference::Then::Copy } else { reference::Then::Move });
 }

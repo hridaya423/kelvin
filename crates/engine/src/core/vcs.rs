@@ -506,7 +506,7 @@ fn undo_secrets(written: &[WrittenSecret]) {
     }
 }
 
-fn store_credentials(args: &Args, written: &mut Vec<WrittenSecret>) -> Result<String, CommandError> {
+fn store_credentials(args: &Args, written: &mut Vec<WrittenSecret>, keep_password: bool) -> Result<(String, Option<(String, String)>), CommandError> {
     let typed = args.text("url");
     let conn_type = args.opt_text("type").and_then(vcs::ConnType::from_name).unwrap_or_else(|| vcs::conn_type(typed));
     let (url, username) = match (conn_type, args.opt_text("username").unwrap_or_default()) {
@@ -523,6 +523,9 @@ fn store_credentials(args: &Args, written: &mut Vec<WrittenSecret>) -> Result<St
         vcs::ConnType::Https if !password.is_empty() => {
             if username.is_empty() {
                 return Err(refused("A password needs the user name that it belongs to."));
+            }
+            if !keep_password {
+                return Ok((full, Some((username.to_string(), password.to_string()))));
             }
             if !keep_secret(&full, username, password, written) {
                 return Err(refused("The credential store of the system did not keep the password."));
@@ -543,12 +546,12 @@ fn store_credentials(args: &Args, written: &mut Vec<WrittenSecret>) -> Result<St
         }
         _ => {}
     }
-    Ok(full)
+    Ok((full, None))
 }
 
 fn remote(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     let repo = repo(project_of(project)?)?;
-    let full = store_credentials(args, &mut Vec::new())?;
+    let (full, _) = store_credentials(args, &mut Vec::new(), true)?;
     repo.setup_remote(&full).map_err(refused)?;
     Ok(json!({ "origin": full }))
 }
@@ -627,10 +630,13 @@ fn history_tag_save(project: Option<&VcsProject>, args: &Args) -> Result<Value, 
 
 fn clone(_: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     let mut written = Vec::new();
-    let full = store_credentials(args, &mut written).inspect_err(|_| undo_secrets(&written))?;
-    if let Err(error) = vcs::clone_repository(&full, Path::new(args.text("path")), limit(args)) {
+    let (full, login) = store_credentials(args, &mut written, false).inspect_err(|_| undo_secrets(&written))?;
+    if let Err(error) = vcs::clone_repository(&full, Path::new(args.text("path")), limit(args), login.clone()) {
         undo_secrets(&written);
         return Err(refused(error));
+    }
+    if let Some((username, password)) = login {
+        vcs::store_secret(&full, &username, &password);
     }
     let projects = Repo::discover(Path::new(args.text("path"))).map(|repo| repo.project_dirs()).unwrap_or_default();
     Ok(json!({ "path": args.text("path"), "name": vcs::repository_name(args.text("url")), "projects": projects }))

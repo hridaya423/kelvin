@@ -7,6 +7,7 @@ fn has_elements(s: &State) -> bool {
     match (s.ui.view, &s.sheets, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
         (View::Schematic, Some(sheets), _) => !sheets.items.is_empty(),
         (View::Symbol, ..) => !s.symbol_editor.parts.is_empty(),
+        (View::Footprint, ..) => s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).is_some_and(|footprint| !(footprint.pads.is_empty() && footprint.drawings.is_empty() && footprint.fields.is_empty() && footprint.zones.is_empty())),
         (View::Board, _, Some((_, b))) => !(b.footprints.is_empty() && b.drawings.is_empty() && b.tracks.is_empty() && b.zones.is_empty() && b.points.is_empty()),
         _ => false,
     }
@@ -17,6 +18,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     let action = match target {
         Target::Command(action) => *action,
         Target::Engine(_) if !open => return Some("Open a project first."),
+        Target::Engine("board_item.group" | "board_item.ungroup") if s.ui.view == View::Footprint => return Some("The footprint editor does not group items yet."),
         Target::Menu(_) => return Some("Kelvin does not have this command yet."),
         _ => return None,
     };
@@ -71,6 +73,23 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::RouteAutoroute if s.shown_selection().is_empty() => Some("Select pads, footprints, tracks or vias first."),
         Action::RouteSettings | Action::RoutePairDimensions if s.ui.view != View::Board => Some("The board editor sets up the router."),
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint | Action::DrawCloseOutline | Action::DrawDimensionArrows if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
+        Action::DrawRuleArea
+        | Action::DrawText
+        | Action::DrawTextBox
+        | Action::DrawTable
+        | Action::DrawReferenceImage
+        | Action::DrawPoint
+        | Action::DrawAlignedDimension
+        | Action::DrawOrthogonalDimension
+        | Action::DrawCenterDimension
+        | Action::DrawRadialDimension
+        | Action::DrawLeader
+            if s.ui.view == View::Footprint =>
+        {
+            Some("The footprint editor does not draw this yet.")
+        }
+        Action::GridSetOrigin if s.ui.view == View::Footprint => Some("The footprint editor does not set its own grid origin yet."),
+        Action::DrawTextBox if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),
         Action::DrawTable if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),
         Action::DrawPoint | Action::DrawCharacteristics | Action::DrawStackupTable | Action::DrawReferenceImage if s.ui.view != View::Board => Some("The board editor draws this."),
         Action::ImportGraphics if !matches!(s.ui.view, View::Board | View::Footprint) => Some("The board and footprint editors import graphics."),
@@ -98,7 +117,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc if !matches!(s.ui.view, View::Symbol | View::Schematic) => Some("The schematic and symbol editors draw this."),
         Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if !matches!(s.ui.view, View::Symbol | View::Schematic) => Some("The schematic and symbol editors do this."),
         Action::PlaceDesignBlock if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors place design blocks."),
-        Action::DrawBezier | Action::DrawTextBox if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and board editors draw this."),
+        Action::DrawBezier if !matches!(s.ui.view, View::Schematic | View::Board | View::Footprint) => Some("The schematic, board and footprint editors draw this."),
         Action::DrawWires | Action::DrawBuses | Action::DrawGraphicLines | Action::PlaceJunction | Action::PlaceNoConnect | Action::PlaceLabel | Action::PlaceGlobalLabel | Action::PlaceHierLabel | Action::DragKeep | Action::PlaceNextUnit | Action::PlaceSheetPin | Action::UnfoldBus | Action::DrawSheetFromBlock | Action::PlaceImage | Action::PlaceClassLabel | Action::PlaceSymbol | Action::PlacePower | Action::PlaceSchText | Action::DrawSheet | Action::PlaceBusEntry | Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext | Action::AnnotateAuto if s.ui.view != View::Schematic => Some("The schematic editor draws this."),
         Action::SymbolShowHiddenPins | Action::SymbolShowHiddenFields | Action::SymbolShowElectricalTypes | Action::SymbolShowPinNumbers | Action::SymbolSyncedPins | Action::SymbolPreviousSymbol | Action::SymbolNextSymbol if s.ui.view != View::Symbol => Some("The symbol editor changes this view."),
         Action::SymbolPreviousUnit | Action::SymbolNextUnit if s.ui.view != View::Symbol => Some("The symbol editor changes the unit."),
@@ -130,6 +149,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SheetBack if sheets.is_none_or(|x| x.back.is_empty()) => Some("The navigation history has no earlier sheet."),
         Action::SheetForward if sheets.is_none_or(|x| x.forward.is_empty()) => Some("The navigation history has no later sheet."),
         Action::AcceptProposal | Action::RejectProposal if s.doc.agent.proposal.is_none() => Some("No agent proposal waits."),
+        Action::Command(id) => super::super::kicad_action::disabled(s, id),
         _ => None,
     }
 }

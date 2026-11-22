@@ -803,6 +803,10 @@ pub fn import_scene(s: &mut State, state: &str) {
     draw_import::scene(s, state);
 }
 
+pub fn table_cells_scene(s: &mut State) {
+    select::table_cells_scene(s);
+}
+
 pub fn draw_action(s: &mut State, a: Action) -> bool {
     draw::action(s, a)
 }

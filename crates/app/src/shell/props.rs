@@ -131,6 +131,14 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
     let zones = board.zones.iter().filter(|z| wanted(&z.uuid)).map(|z| (ItemRef::Zone(z), z.uuid));
     let points = board.points.iter().filter(|p| wanted(&p.uuid)).map(|p| (ItemRef::Point(p), p.uuid));
     let pads = board.footprints.iter().flat_map(|f| &f.pads).filter(|p| wanted(&p.uuid)).map(|p| (ItemRef::Pad(p), p.uuid));
+    let cells = board.drawings.iter().filter_map(|d| if let Drawing::Table(t) = d { Some(t) } else { None }).flat_map(|table| {
+        let columns = usize::try_from(table.col_count).unwrap_or(1).max(1);
+        table.cells.iter().enumerate().filter(|(_, cell)| wanted(&cell.textbox.uuid)).map(move |(index, cell)| Picked {
+            item: ItemRef::PcbTableCell(cell),
+            around: Surroundings::of_board(board, Vec::new(), cell.textbox.uuid).with_cell(table.col_width(index % columns), table.row_height(index / columns)),
+            owner: Owner::default(),
+        })
+    });
     footprints
         .chain(drawings)
         .chain(tracks)
@@ -138,6 +146,7 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
         .chain(points)
         .chain(pads)
         .map(|(item, id)| Picked { item, around: Surroundings::of_board(board, Vec::new(), id), owner: Owner::default() })
+        .chain(cells)
         .collect()
 }
 

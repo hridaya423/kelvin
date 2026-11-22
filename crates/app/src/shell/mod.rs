@@ -2637,6 +2637,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
+    ("table-cells-selected", tools::table_cells_scene),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;
         s.ui.palette_open = true;

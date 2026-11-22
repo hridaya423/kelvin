@@ -1,0 +1,114 @@
+3d|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
+3d|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+3d|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+3d|hotkey|common.Interactive.measureTool	common/tool/actions.cpp:1238
+board|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+board|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+board|hotkey|pcbnew.EditorControl.EditFpInFpEditor	pcbnew/tools/pcb_actions.cpp:557
+board|hotkey|pcbnew.EditorControl.toggleLock	pcbnew/tools/pcb_actions.cpp:1494
+board|hotkey|pcbnew.InteractiveDrawing.zone	pcbnew/tools/pcb_actions.cpp:319
+board|hotkey|pcbnew.InteractiveEdit.deleteFull	pcbnew/tools/pcb_actions.cpp:839
+board|hotkey|pcbnew.InteractiveEdit.duplicateIncrementPads	pcbnew/tools/pcb_actions.cpp:631
+board|hotkey|pcbnew.InteractiveEdit.flip	pcbnew/tools/pcb_actions.cpp:684
+board|hotkey|pcbnew.InteractiveEdit.packAndMoveFootprints	pcbnew/tools/pcb_actions.cpp:730
+board|hotkey|pcbnew.InteractiveEdit.rotateCcw	pcbnew/tools/pcb_actions.cpp:674
+board|hotkey|pcbnew.InteractiveEdit.rotateCw	pcbnew/tools/pcb_actions.cpp:663
+board|hotkey|pcbnew.InteractiveEdit.swap	pcbnew/tools/pcb_actions.cpp:707
+board|hotkey|pcbnew.InteractiveSelection.SelectConnection	pcbnew/tools/pcb_actions.cpp:2390
+board|hotkey|pcbnew.InteractiveSelection.unrouteSegment	pcbnew/tools/pcb_actions.cpp:2406
+board|hotkey|pcbnew.ModuleEditor.newFootprint	pcbnew/tools/pcb_actions.cpp:871
+board|hotkey|pcbnew.PadTool.explodePad	pcbnew/tools/pcb_actions.cpp:1172
+board|hotkey|pcbnew.PadTool.recombinePad	pcbnew/tools/pcb_actions.cpp:1180
+board|hotkey|pcbnew.PointEditor.addCorner	pcbnew/tools/pcb_actions.cpp:2334
+board|hotkey|pcbnew.PositionRelative.positionRelative	pcbnew/tools/pcb_actions.cpp:2361
+board|hotkey|pcbnew.TableEditor.editTable	common/tool/actions.cpp:571
+board|hotkey|pcbnew.ZoneFiller.zoneFillAll	pcbnew/tools/pcb_actions.cpp:2489
+board|hotkey|pcbnew.ZoneFiller.zoneUnfillAll	pcbnew/tools/pcb_actions.cpp:2509
+board|menu bar|pcbnew.Control.zoneDisplayOutlines	pcbnew/menubar_pcb_editor.cpp:253
+board|menu bar|pcbnew.Control.zoneDisplayTesselation	pcbnew/menubar_pcb_editor.cpp:254
+board|menu bar|pcbnew.PcbDesignBlockControl.showDesignBlockPanel	pcbnew/menubar_pcb_editor.cpp:225
+footprint|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+footprint|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+footprint|hotkey|pcbnew.EditorControl.EditFpInFpEditor	pcbnew/tools/pcb_actions.cpp:557
+footprint|hotkey|pcbnew.EditorControl.toggleLock	pcbnew/tools/pcb_actions.cpp:1494
+footprint|hotkey|pcbnew.InteractiveDrawing.zone	pcbnew/tools/pcb_actions.cpp:319
+footprint|hotkey|pcbnew.InteractiveEdit.deleteFull	pcbnew/tools/pcb_actions.cpp:839
+footprint|hotkey|pcbnew.InteractiveEdit.duplicateIncrementPads	pcbnew/tools/pcb_actions.cpp:631
+footprint|hotkey|pcbnew.InteractiveEdit.flip	pcbnew/tools/pcb_actions.cpp:684
+footprint|hotkey|pcbnew.InteractiveEdit.packAndMoveFootprints	pcbnew/tools/pcb_actions.cpp:730
+footprint|hotkey|pcbnew.InteractiveEdit.rotateCcw	pcbnew/tools/pcb_actions.cpp:674
+footprint|hotkey|pcbnew.InteractiveEdit.rotateCw	pcbnew/tools/pcb_actions.cpp:663
+footprint|hotkey|pcbnew.InteractiveEdit.swap	pcbnew/tools/pcb_actions.cpp:707
+footprint|hotkey|pcbnew.InteractiveSelection.SelectConnection	pcbnew/tools/pcb_actions.cpp:2390
+footprint|hotkey|pcbnew.InteractiveSelection.unrouteSegment	pcbnew/tools/pcb_actions.cpp:2406
+footprint|hotkey|pcbnew.ModuleEditor.newFootprint	pcbnew/tools/pcb_actions.cpp:871
+footprint|hotkey|pcbnew.PadTool.explodePad	pcbnew/tools/pcb_actions.cpp:1172
+footprint|hotkey|pcbnew.PadTool.recombinePad	pcbnew/tools/pcb_actions.cpp:1180
+footprint|hotkey|pcbnew.PointEditor.addCorner	pcbnew/tools/pcb_actions.cpp:2334
+footprint|hotkey|pcbnew.PositionRelative.positionRelative	pcbnew/tools/pcb_actions.cpp:2361
+footprint|hotkey|pcbnew.TableEditor.editTable	common/tool/actions.cpp:571
+footprint|hotkey|pcbnew.ZoneFiller.zoneFillAll	pcbnew/tools/pcb_actions.cpp:2489
+footprint|hotkey|pcbnew.ZoneFiller.zoneUnfillAll	pcbnew/tools/pcb_actions.cpp:2509
+gerber|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
+gerber|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+gerber|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
+gerber|menu bar|gerbview.Control.clearAllLayers	gerbview/menubar.cpp:149
+gerber|menu bar|gerbview.Control.clearLayer	gerbview/menubar.cpp:216
+gerber|menu bar|gerbview.Control.dcodeDisplay	gerbview/menubar.cpp:196
+gerber|menu bar|gerbview.Control.exportToPcbnew	gerbview/menubar.cpp:153
+gerber|menu bar|gerbview.Control.flashedDisplayOutlines	gerbview/menubar.cpp:193
+gerber|menu bar|gerbview.Control.flipGerberView	gerbview/menubar.cpp:201
+gerber|menu bar|gerbview.Control.linesDisplayOutlines	gerbview/menubar.cpp:194
+gerber|menu bar|gerbview.Control.negativeObjectDisplay	gerbview/menubar.cpp:197
+gerber|menu bar|gerbview.Control.polygonsDisplayOutlines	gerbview/menubar.cpp:195
+gerber|menu bar|gerbview.Control.reloadAllLayers	gerbview/menubar.cpp:150
+gerber|menu bar|gerbview.Control.toggleForceOpacityMode	gerbview/menubar.cpp:198
+gerber|menu bar|gerbview.Control.toggleLayerManager	gerbview/menubar.cpp:204
+gerber|menu bar|gerbview.Control.toggleXORMode	gerbview/menubar.cpp:199
+gerber|menu bar|gerbview.Inspection.showDCodes	gerbview/menubar.cpp:210
+schematic|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
+schematic|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+schematic|hotkey|common.Interactive.measureTool	common/tool/actions.cpp:1238
+schematic|hotkey|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_actions.cpp:863
+schematic|hotkey|eeschema.InteractiveEdit.editFootprint	eeschema/tools/sch_actions.cpp:855
+schematic|hotkey|eeschema.InteractiveEdit.editReference	eeschema/tools/sch_actions.cpp:839
+schematic|hotkey|eeschema.InteractiveEdit.editValue	eeschema/tools/sch_actions.cpp:847
+schematic|hotkey|eeschema.InteractiveEdit.swap	eeschema/tools/sch_actions.cpp:801
+schematic|hotkey|eeschema.Simulation.newAnalysisTab	eeschema/tools/sch_actions.cpp:1644
+schematic|hotkey|eeschema.Simulation.openWorkbook	eeschema/tools/sch_actions.cpp:1653
+schematic|hotkey|eeschema.Simulation.runSimulation	eeschema/tools/sch_actions.cpp:1739
+schematic|hotkey|eeschema.Simulation.saveWorkbookAs	eeschema/tools/sch_actions.cpp:1671
+schematic|hotkey|eeschema.SymbolDrawing.placeSymbolPin	eeschema/tools/sch_actions.cpp:379
+schematic|hotkey|eeschema.SymbolLibraryControl.newSymbol	eeschema/tools/sch_actions.cpp:189
+schematic|hotkey|eeschema.SymbolLibraryControl.saveLibraryAs	eeschema/tools/sch_actions.cpp:181
+schematic|menu bar|eeschema.InteractiveDrawing.drawBezier	eeschema/menubar.cpp:265
+schematic|menu bar|eeschema.InteractiveDrawing.drawRuleArea	eeschema/menubar.cpp:249
+schematic|menu bar|eeschema.InteractiveDrawing.drawTable	eeschema/menubar.cpp:261
+symbol|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
+symbol|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
+symbol|hotkey|common.Interactive.measureTool	common/tool/actions.cpp:1238
+symbol|hotkey|eeschema.EditorControl.lineModeNext	eeschema/tools/sch_actions.cpp:1371
+symbol|hotkey|eeschema.InteractiveDrawing.placeBusWireEntry	eeschema/tools/sch_actions.cpp:540
+symbol|hotkey|eeschema.InteractiveDrawing.placeDesignBlock	eeschema/tools/sch_actions.cpp:491
+symbol|hotkey|eeschema.InteractiveDrawing.placeJunction	eeschema/tools/sch_actions.cpp:529
+symbol|hotkey|eeschema.InteractiveDrawing.placeNoConnect	eeschema/tools/sch_actions.cpp:518
+symbol|hotkey|eeschema.InteractiveDrawing.placePowerSymbol	eeschema/tools/sch_actions.cpp:480
+symbol|hotkey|eeschema.InteractiveDrawing.placeSymbol	eeschema/tools/sch_actions.cpp:460
+symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_actions.cpp:1495
+symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.drawLines	eeschema/tools/sch_actions.cpp:1518
+symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_actions.cpp:1483
+symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.switchPosture	eeschema/tools/sch_actions.cpp:1537
+symbol|hotkey|eeschema.InteractiveDrawingLineWireBus.undoLastSegment	eeschema/tools/sch_actions.cpp:1529
+symbol|hotkey|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_actions.cpp:863
+symbol|hotkey|eeschema.InteractiveEdit.editFootprint	eeschema/tools/sch_actions.cpp:855
+symbol|hotkey|eeschema.InteractiveEdit.editReference	eeschema/tools/sch_actions.cpp:839
+symbol|hotkey|eeschema.InteractiveEdit.editValue	eeschema/tools/sch_actions.cpp:847
+symbol|hotkey|eeschema.InteractiveEdit.swap	eeschema/tools/sch_actions.cpp:801
+symbol|hotkey|eeschema.InteractiveMove.drag	eeschema/tools/sch_actions.cpp:1557
+symbol|hotkey|eeschema.Simulation.newAnalysisTab	eeschema/tools/sch_actions.cpp:1644
+symbol|hotkey|eeschema.Simulation.openWorkbook	eeschema/tools/sch_actions.cpp:1653
+symbol|hotkey|eeschema.Simulation.runSimulation	eeschema/tools/sch_actions.cpp:1739
+symbol|hotkey|eeschema.Simulation.saveWorkbookAs	eeschema/tools/sch_actions.cpp:1671
+symbol|hotkey|eeschema.SymbolLibraryControl.newSymbol	eeschema/tools/sch_actions.cpp:189
+symbol|hotkey|eeschema.SymbolLibraryControl.saveLibraryAs	eeschema/tools/sch_actions.cpp:181
+symbol|menu bar|eeschema.InteractiveDrawing.drawBezier	eeschema/symbol_editor/menubar_symbol_editor.cpp:155

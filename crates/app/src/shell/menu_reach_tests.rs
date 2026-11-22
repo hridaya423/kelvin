@@ -58,17 +58,6 @@ fn ids_of(s: &State, target: &Target) -> Vec<String> {
     }
 }
 
-fn row_ids(s: &State, rows: &[super::palette::menu::Row], out: &mut BTreeSet<String>) {
-    use super::palette::menu::{Pick, Row};
-    for row in rows {
-        match row {
-            Row::Item { pick: Pick::Run(target), .. } => out.extend(ids_of(s, target)),
-            Row::Submenu { rows, .. } => row_ids(s, rows, out),
-            _ => {}
-        }
-    }
-}
-
 pub(super) const REACH_EDITORS: [(&str, View); 6] = [("board", View::Board), ("schematic", View::Schematic), ("symbol", View::Symbol), ("footprint", View::Footprint), ("gerber", View::Gerber), ("3d", View::Board3d)];
 
 pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<String>> {
@@ -90,8 +79,11 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
                 }
             }
         }
-        let mut context = BTreeSet::new();
-        row_ids(&s, &super::palette::menu::rows(&s), &mut context);
+        let context: BTreeSet<String> = match view {
+            View::Board => super::palette::menu::context_menu_actions(false).into_iter().map(str::to_owned).collect(),
+            View::Schematic => super::palette::menu::context_menu_actions(true).into_iter().map(str::to_owned).collect(),
+            _ => BTreeSet::new(),
+        };
         let hotkey: BTreeSet<String> = s.keymap.binds.iter().filter(|bind| bind.scope.applies(area) && !s.keymap.caps(bind.action).is_empty()).map(|bind| bind.id.to_owned()).collect();
         let mut palette: BTreeSet<String> = s.keymap.binds.iter().filter(|bind| bind.scope.applies(area)).map(|bind| bind.id.to_owned()).collect();
         palette.extend(kelvin_engine::core::COMMANDS.iter().flat_map(|def| def.kicad_actions.iter().map(|id| (*id).to_owned())));
@@ -100,10 +92,10 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
             View::Board => super::board_strip::GROUPS.iter().flat_map(|group| group.iter().map(|action| id_of(*action))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             View::Footprint => super::board_strip::GROUPS[1].iter().map(|action| id_of(*action)).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             View::Schematic => super::sheet_strip::GROUPS.iter().flat_map(|group| group.iter().map(|kind: &SheetDrawKind| id_of(kind.action()))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
-            View::Symbol => crate::symbol_editor::strip::KINDS.iter().map(|kind| id_of(kind.action())).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
+            View::Symbol => super::symbol_editor::strip::KINDS.iter().map(|kind| id_of(kind.action())).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             _ => BTreeSet::new(),
         };
-        for (way, ids) in [("menu bar", menu_bar), ("menu bar, inert", inert), ("context menu", if matches!(view, View::Board | View::Schematic) { context } else { BTreeSet::new() }), ("hotkey", hotkey), ("palette", palette), ("toolbar", toolbar)] {
+        for (way, ids) in [("menu bar", menu_bar), ("menu bar, inert", inert), ("context menu", context), ("hotkey", hotkey), ("palette", palette), ("toolbar", toolbar)] {
             reach.insert((editor, way), ids);
         }
     }
@@ -121,4 +113,50 @@ fn write_the_reach_of_kelvin_to_a_file() {
     }
     json.push('}');
     std::fs::write("D:/kelvin/output-hold/kelvin-reach.json", json).expect("write the reach file");
+}
+
+const RATCHET_WAYS: [&str; 2] = ["menu bar", "hotkey"];
+
+fn baseline_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/parity/reach-open.txt")
+}
+
+fn lacking_ways() -> BTreeMap<String, String> {
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/parity");
+    let kicad: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join("kicad-reach.json")).expect("the KiCad reach file exists")).expect("the KiCad reach file is JSON");
+    let status = ledger_status();
+    let reach = kelvin_reach();
+    let mut lacking = BTreeMap::new();
+    for (id, per_editor) in kicad.as_object().expect("an object of action ids") {
+        if status.get(id).is_none_or(|status| status != "done") || EXCEPTIONS.iter().any(|(excepted, _)| excepted == id) {
+            continue;
+        }
+        for (editor, _) in REACH_EDITORS {
+            for way in RATCHET_WAYS {
+                let Some(source) = per_editor.get(editor).and_then(|ways| ways.get(way)).and_then(|source| source.as_str()) else { continue };
+                if !reach.get(&(editor, way)).is_some_and(|ids| ids.contains(id)) {
+                    lacking.insert(format!("{editor}|{way}|{id}"), source.to_owned());
+                }
+            }
+        }
+    }
+    lacking
+}
+
+#[test]
+fn the_ways_that_kicad_gives_a_done_row_and_kelvin_lacks_are_the_ones_listed_in_the_baseline() {
+    let baseline: BTreeSet<String> = std::fs::read_to_string(baseline_path()).expect("the baseline exists").lines().filter_map(|line| line.split('\t').next()).map(str::to_owned).filter(|line| !line.is_empty()).collect();
+    let lacking = lacking_ways();
+    let found: BTreeSet<String> = lacking.keys().cloned().collect();
+    let new: Vec<String> = found.difference(&baseline).map(|key| format!("{key} ({})", lacking[key])).collect();
+    let closed: Vec<&String> = baseline.difference(&found).collect();
+    assert!(new.is_empty(), "a row is `done` while Kelvin lacks the way that KiCad gives it: add the way, or set the row back to `partial` (editor|way|action, KiCad source):\n{}", new.join("\n"));
+    assert!(closed.is_empty(), "Kelvin has these ways now: delete the lines from docs/parity/reach-open.txt (run the ignored test write_the_reach_baseline):\n{}", closed.iter().map(|key| key.as_str()).collect::<Vec<_>>().join("\n"));
+}
+
+#[test]
+#[ignore]
+fn write_the_reach_baseline() {
+    let text: String = lacking_ways().iter().map(|(key, source)| format!("{key}\t{source}\n")).collect();
+    std::fs::write(baseline_path(), text).expect("write the baseline");
 }

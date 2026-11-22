@@ -368,6 +368,12 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
     rows
 }
 
+#[cfg(test)]
+pub(crate) fn context_menu_actions(schematic: bool) -> Vec<&'static str> {
+    let sets = if schematic { vec![schematic_menu()] } else { vec![board_menu(), router_menu(), draw_menu()] };
+    sets.iter().flatten().filter_map(|entry| if let Kind::Action(name) = entry.kind { Some(name) } else { None }).collect()
+}
+
 pub fn rows(s: &State) -> Vec<Row> {
     let entries = match s.ui.view {
         View::Schematic => schematic_menu(),

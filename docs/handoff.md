@@ -2,7 +2,7 @@
 
 This file is always current. If you take over as orchestrator, read `AGENTS.md`, then this file, then `progress.md`, then `docs/plans/2026-11-16-agent-native-eda.md`.
 
-## Prototype mode since 2026-11-22 17:10 (read first; it replaces the round, `dev-next` and the tags below)
+## Prototype mode since 2026-11-22 17:08 (read first; it replaces the round, `dev-next` and the tags below)
 
 - **The user's order (relay, 15:50 and 15:54):** "it should all still make working code but like extra stupid baggage can be removed". The text is in `AGENTS.md` (section "Prototype mode") and in rule 40 of `docs/briefs/lanes.md`.
 - **The loop of the orchestrator:** in the worktree `dev-test` (build directory `C:/kelvin-build/target-dev`): `git checkout --detach dev`, merge each lane branch that has new commits (`git merge --no-ff <branch>`), `cargo check --workspace --all-targets`, then in the main checkout `git merge <head of dev-test>`. A head that does not compile: cure it in the merge or leave it out and tell the lane in one line. In the free slot: `cargo te`, `cargo ti`, `cargo to` on `dev`; a failing test goes to its lane as its first task.

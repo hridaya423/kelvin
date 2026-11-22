@@ -396,6 +396,20 @@ pub fn select_net(s: &mut State) {
     s.set_selection(selection);
 }
 
+pub fn select_same_sheet(s: &mut State) {
+    if s.ui.view != View::Board {
+        return;
+    }
+    let Some(engine) = s.engine.as_ref() else { return };
+    let Some((_, board)) = engine.design().board.as_ref() else { return };
+    let Some(footprint) = board.footprints.iter().find(|footprint| s.selected.contains(&footprint.uuid)).map(|footprint| footprint.uuid) else { return };
+    let Ok(answer) = engine.query("board.select_sheet", &serde_json::json!({ "footprint": footprint.to_string() })) else { return };
+    let ids: HashSet<Kiid> = answer["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
+    if !ids.is_empty() {
+        s.set_selection(ids);
+    }
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
     let Some(lasso) = &s.tools.select.lasso else { return Vec::new() };
     let c = &s.theme.c;

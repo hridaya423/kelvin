@@ -853,6 +853,10 @@ pub fn select_net(s: &mut State) {
     select::select_net(s);
 }
 
+pub fn select_same_sheet(s: &mut State) {
+    select::select_same_sheet(s);
+}
+
 pub fn select_unconnected(s: &mut State) {
     unconnected::select(s);
 }

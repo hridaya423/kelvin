@@ -266,3 +266,24 @@ fn the_snap_actions_set_the_layer_scope_of_snapping_per_editor_and_the_toggle_fl
     s.run(Action::MagneticSnapToggle);
     assert!(s.ui.toasts.is_empty(), "no popup when the feedback setting is off");
 }
+
+#[test]
+fn select_same_sheet_selects_the_footprints_of_the_sheet_of_the_selected_footprint_and_their_connections() {
+    let Some(mut s) = board_state() else { return };
+    let (first, sheet_count) = {
+        let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+        let sheet = |path: &str| path.rfind('/').filter(|&end| end > 0).map_or("/", |end| &path[..end]).to_owned();
+        let first = board.footprints.iter().find(|footprint| !footprint.path.is_empty()).unwrap();
+        let wanted = sheet(&first.path);
+        (first.uuid, board.footprints.iter().filter(|footprint| !footprint.path.is_empty() && sheet(&footprint.path) == wanted).count())
+    };
+    s.set_selection([first].into_iter().collect());
+    s.run(Action::SelectSameSheet);
+    let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+    let selected = board.footprints.iter().filter(|footprint| s.selected.contains(&footprint.uuid)).count();
+    assert_eq!(selected, sheet_count, "every footprint of the sheet is selected");
+    assert!(s.selected.len() >= selected, "the connections come with them");
+    s.set_selection(std::collections::HashSet::new());
+    s.run(Action::SelectSameSheet);
+    assert!(s.selected.is_empty(), "no selection, nothing happens");
+}

@@ -386,17 +386,21 @@ impl Physical<'_, '_> {
         }
     }
 
-    fn test_polygonal_item(&mut self, item: ItemId) {
+    fn test_polygonal_item(&mut self, item: ItemId, done: &mut usize, count: usize) -> bool {
         let board = self.board;
         let pcb = board.board;
         if zone_of(pcb, item).is_some_and(|zone| zone.is_rule_area) {
-            return;
+            return true;
         }
         let max_error = board.design.max_error;
         for layer in item.layer_set(pcb).seq() {
             if !layer.is_copper() {
                 continue;
             }
+            if !self.run.report_progress_every(*done, count, 100) {
+                return false;
+            }
+            *done += 1;
             let constraint = self.eval(DrcConstraintType::PhysicalClearance, item, None, layer);
             if let ItemRef::PcbShape(shape) = item.view(pcb) {
                 let shape = &shape.base;
@@ -434,6 +438,7 @@ impl Physical<'_, '_> {
                 self.test_zone_layer(item, layer, &constraint);
             }
         }
+        true
     }
 }
 
@@ -455,9 +460,13 @@ pub fn run(run: &mut DrcRun) -> bool {
         true
     });
     items.retain(|&item| !run.is_invisible_text(item));
+    let count = items.len();
     let physical_layers = back_board_tech().or(front_board_tech()).or(Lset::all_cu());
     let mut tree = DrcRtree::new();
-    for &item in &items {
+    for (index, &item) in items.iter().enumerate() {
+        if !run.report_progress_every(index, count, 250) {
+            return false;
+        }
         let mut layers = item.layer_set(pcb);
         if has_hole(pcb, item) {
             layers = hole_layers(layers, board_copper);
@@ -474,7 +483,10 @@ pub fn run(run: &mut DrcRun) -> bool {
     let mut test = Physical { run, board, epsilon, board_copper };
     if !test.run.is_error_limit_exceeded(DrcCode::Clearance) || !test.run.is_error_limit_exceeded(DrcCode::HoleClearance) {
         let checked_pairs: RefCell<HashMap<(ItemId, ItemId), Lset>> = RefCell::new(HashMap::new());
-        for &item in &items {
+        for (index, &item) in items.iter().enumerate() {
+            if !test.run.report_progress_every(index, count, 100) {
+                return false;
+            }
             let layers = if item.kicad_type(pcb) == PCB_FOOTPRINT_T { courtyards() } else { item.layer_set(pcb) };
             for layer in layers.seq() {
                 let item_shape = board.effective_shape(item, layer);
@@ -506,8 +518,16 @@ pub fn run(run: &mut DrcRun) -> bool {
         polygonal.push(item);
         true
     });
+    let polygonal_count: usize = polygonal
+        .iter()
+        .filter(|&&item| !zone_of(pcb, item).is_some_and(|zone| zone.is_rule_area))
+        .map(|&item| item.layer_set(pcb).and(board_copper).seq().len())
+        .sum();
+    let mut done = 0;
     for item in polygonal {
-        test.test_polygonal_item(item);
+        if !test.test_polygonal_item(item, &mut done, polygonal_count) {
+            return false;
+        }
     }
     true
 }

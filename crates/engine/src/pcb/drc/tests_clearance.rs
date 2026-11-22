@@ -508,7 +508,7 @@ fn the_track_width_via_diameter_courtyard_hole_to_hole_annular_width_and_edge_cl
 }
 
 #[test]
-fn the_connectivity_and_library_parity_providers_end_the_run_at_a_cancel() {
+fn the_connectivity_library_parity_disallow_matched_length_misc_and_physical_clearance_providers_end_the_run_at_a_cancel() {
     use super::provider::{DrcRun, RunOptions};
     use crate::progress_reporter::ProgressReporter;
     let mut drc = qa_board("multinetclasses_drc");
@@ -521,11 +521,22 @@ fn the_connectivity_and_library_parity_providers_end_the_run_at_a_cancel() {
         let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
         let connectivity = super::connectivity::run(&mut run);
         let parity = super::library_parity::run(&mut run);
-        (connectivity, parity, run.violations.len())
+        let disallow = super::disallow::run(&mut run);
+        let matched = super::matched_length::run(&mut run);
+        let misc = super::misc::run(&mut run);
+        let physical = {
+            let keepout = qa_board("keepout_no_clearance/keepout_no_clearance");
+            let keepout_board = keepout.expr_board();
+            let keepout_engine = keepout.engine(&keepout_board);
+            let caches = DrcCaches::generate(&keepout_engine, &keepout_board);
+            let mut physical_run = DrcRun { engine: &keepout_engine, board: &keepout_board, caches, state: &keepout.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
+            super::physical_clearance::run(&mut physical_run)
+        };
+        ([connectivity, parity, disallow, matched, misc, physical], run.violations.len())
     };
     let cancelled = ProgressReporter::new(1);
     cancelled.cancel();
-    assert_eq!(outcome(&cancelled), (false, false, 0));
+    assert_eq!(outcome(&cancelled).0, [false; 6]);
     let free = outcome(&ProgressReporter::new(1));
-    assert!(free.0 && free.1, "a reporter that is not cancelled lets both providers finish");
+    assert_eq!(free.0, [true; 6], "a reporter that is not cancelled lets every provider finish");
 }

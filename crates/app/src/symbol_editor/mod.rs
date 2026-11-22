@@ -208,6 +208,14 @@ impl State {
         editor.cursor = editor.cursor.min(editor.rows.len().saturating_sub(1));
     }
 
+    pub(crate) fn symbol_library_file(&self, nickname: &str) -> Option<std::path::PathBuf> {
+        let engine = self.engine.as_ref()?;
+        if engine.design().library(nickname).is_some_and(|doc| engine.modified().contains(&doc)) {
+            return None;
+        }
+        Some(engine.libraries().chooser_rows(LibraryKind::Symbol).find(|library| library.nickname == nickname)?.path.clone())
+    }
+
     pub fn expand_all_symbol_libraries(&mut self, expand: bool) {
         let Some(engine) = &self.engine else { return };
         let editor = &mut self.symbol_editor;
@@ -463,7 +471,7 @@ impl State {
         }
     }
 
-    fn apply_symbol_call(&mut self, command: &str, args: serde_json::Value) -> Result<(), String> {
+    pub(crate) fn apply_symbol_call(&mut self, command: &str, args: serde_json::Value) -> Result<(), String> {
         self.apply_symbol_batch(vec![Call { command: command.to_owned(), args }])
     }
 

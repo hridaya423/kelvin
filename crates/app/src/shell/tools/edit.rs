@@ -89,6 +89,7 @@ enum Placing {
     Footprint(String),
     Command(Call),
     Paste(Call),
+    Text(Call),
 }
 
 struct Individually {
@@ -235,6 +236,10 @@ pub fn carry_pasted(s: &mut State, call: Call, at: V2) {
     carry(s, Placing::Paste(call), at);
 }
 
+pub fn carry_text(s: &mut State, call: Call, at: V2) {
+    carry(s, Placing::Text(call), at);
+}
+
 fn carry(s: &mut State, placing: Placing, at: V2) {
     let moving = editor(s).moving(s);
     if moving.ids.is_empty() {
@@ -280,7 +285,7 @@ impl Move {
 
     pub fn placed_command(&self) -> Option<&str> {
         match &self.placing {
-            Some(Placing::Command(call)) => Some(&call.command),
+            Some(Placing::Command(call) | Placing::Text(call)) => Some(&call.command),
             _ => None,
         }
     }
@@ -484,6 +489,9 @@ pub fn cancel(s: &mut State) {
         if matches!(placing, Placing::Footprint(_)) {
             super::footprint_place::wait(s);
         }
+        if matches!(placing, Placing::Text(_)) {
+            super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
+        }
         return;
     }
     restore(s, &m);
@@ -539,6 +547,13 @@ pub(super) fn commit(s: &mut State) {
                 s.set_selection(added);
                 s.ui.palette_open = true;
                 super::super::palette::open_form(s, &command);
+            }
+            Placing::Text(call) => {
+                let mut call = call.clone();
+                call.args["at"] = json!([i64::from(at.x) * 100, i64::from(at.y) * 100]);
+                s.symbol_call(&call.command, call.args);
+                s.set_selection(HashSet::new());
+                super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
             }
             Placing::Paste(call) => {
                 let mut call = call.clone();

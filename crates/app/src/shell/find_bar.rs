@@ -82,7 +82,30 @@ fn schematic(s: &State) -> bool {
     s.ui.view == View::Schematic
 }
 
+fn preload(s: &State) -> Option<String> {
+    let [id] = s.selected.iter().copied().collect::<Vec<_>>()[..] else { return None };
+    let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
+    let first_line = |text: &str| kelvin_engine::font::strings::unescape_string(text.lines().next().unwrap_or_default());
+    if let Some(footprint) = board.footprints.iter().find(|footprint| footprint.uuid == id) {
+        return Some(kelvin_engine::font::strings::unescape_string(footprint.value()));
+    }
+    let field = board.footprints.iter().flat_map(|footprint| &footprint.fields).find(|field| field.text.uuid == id).map(|field| &field.text);
+    let text = field.or_else(|| {
+        board.drawings.iter().find_map(|drawing| match drawing {
+            kelvin_engine::pcb::item::Drawing::Text(text) if text.uuid == id => Some(text),
+            _ => None,
+        })
+    });
+    text.map(|text| first_line(&text.base.text))
+}
+
 pub fn open(s: &mut State) {
+    if !schematic(s) {
+        let preloaded = preload(s).filter(|text| !text.is_empty());
+        if let (Some(text), Some(bar)) = (preloaded, s.find_bar.as_mut()) {
+            bar.edit = TextEdit::new(&text);
+        }
+    }
     if s.find_bar.is_some() {
         return;
     }
@@ -92,7 +115,7 @@ pub fn open(s: &mut State) {
         options = Options { match_case: kept.match_case, whole_word: kept.whole_word, wildcards: kept.wildcards, regex: kept.regex, hidden: kept.hidden, pins: kept.pins, sheet_only: kept.sheet_only, selected_only: kept.selected_only, net_names: kept.net_names, references: kept.references, ..options };
         kept.find
     } else {
-        s.find.pcb.text.clone()
+        preload(s).filter(|text| !text.is_empty()).unwrap_or_else(|| s.find.pcb.text.clone())
     };
     s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false }));
 }

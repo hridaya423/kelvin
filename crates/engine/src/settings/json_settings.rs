@@ -340,8 +340,7 @@ pub(crate) fn atomic_write(path: &Path, contents: &[u8]) -> io::Result<()> {
     let mut temp_name = path.file_name().map(|name| name.to_os_string()).unwrap_or_default();
     temp_name.push(".tmp");
     let temp = path.with_file_name(temp_name);
-    fs::write(&temp, contents)?;
-    fs::rename(&temp, path).inspect_err(|_| {
+    fs::write(&temp, contents).and_then(|()| fs::rename(&temp, path)).inspect_err(|_| {
         let _ = fs::remove_file(&temp);
     })
 }

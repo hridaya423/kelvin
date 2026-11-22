@@ -375,6 +375,21 @@ fn apply_editing_options(s: &State, command: &str, fields: &mut [Field]) {
                 *edit = TextEdit::new(&trim_zeros(&format!("{:.1}", f64::from(decidegrees) / 10.0)));
             }
         }
+        "board_item.set_vertices" => {
+            let units = s.doc.cursor.units;
+            let id = s.shown_selection().iter().next().map(ToString::to_string);
+            let listed = id.and_then(|id| s.engine.as_ref()?.query("board_item.vertices", &serde_json::json!({ "id": id })).ok());
+            let text = listed.and_then(|listed| {
+                let vertices = listed["vertices"].as_array()?;
+                let at = |value: &Value| trim_zeros(&length(value.as_i64().unwrap_or(0), units).0);
+                Some(vertices.iter().filter_map(|vertex| Some(format!("{}, {}", at(&vertex[0]), at(&vertex[1])))).collect::<Vec<_>>().join("; "))
+            });
+            if let (Some(text), Some(at)) = (text, field("vertices", fields))
+                && let Input::Text(edit) = &mut fields[at].input
+            {
+                *edit = TextEdit::new(&text);
+            }
+        }
         "board_item.flip" => {
             let direction = if s.ui.pcbnew.editing_flip_left_right { "left_right" } else { "top_bottom" };
             if let Some(at) = field("direction", fields) {
@@ -821,7 +836,7 @@ pub fn check(s: &mut State) {
         return;
     }
     form.changed = None;
-    if form.dialog.is_some_and(|dialog| kelvin_engine::core::find_query(dialog.command).is_some()) {
+    if form.dialog.is_some_and(|dialog| dialog.command == "clipboard.paste" || kelvin_engine::core::find_query(dialog.command).is_some()) {
         form.outcome = Outcome::Preview(Diff::default());
         return;
     }
@@ -864,6 +879,12 @@ pub fn apply(s: &mut State) {
         return;
     }
     let call = form.call();
+    if call.command == "board.import_netlist"
+        && let Some(form) = s.palette.form.as_mut()
+    {
+        form_import::remember_file(form);
+    }
+    let Some(form) = s.palette.form.as_ref() else { return };
     if call.command == "board.filter_selection" {
         crate::dialogs::remember(s);
         s.palette.form = None;
@@ -876,6 +897,20 @@ pub fn apply(s: &mut State) {
         s.palette.form = None;
         s.ui.palette_open = false;
         crate::shell::tools::stage_label(s, call);
+        return;
+    }
+    if call.command == "lib_text.add" && matches!(&s.tools.active, Some(crate::shell::tools::Active::SymbolDraw(_))) {
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        s.symbol_text_placed(call);
+        return;
+    }
+    if call.command == "clipboard.paste" && form.dialog.is_some() {
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        s.paste_special_apply(&call.args);
         return;
     }
     if call.command == "board.import_layers" {
@@ -1434,6 +1469,7 @@ fn footer(form: &Form, c: &Colors) -> El {
         }
         Outcome::Preview(_) if form.import.as_ref().is_some_and(|draft| draft.imports_graphics()) => (form_import::summary(form), c.ink),
         Outcome::Preview(_) if form.creating.is_some() => (creating_summary(form), c.ink),
+        Outcome::Preview(_) if form.dialog.is_some_and(|dialog| dialog.command == "clipboard.paste") => (String::new(), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
         Outcome::Invalid => ("Correct the marked field.".into(), c.error),
@@ -1466,6 +1502,14 @@ fn footer(form: &Form, c: &Colors) -> El {
     });
     let primary = dialog.default.is_none();
     let run = super::hotkeys::button("dialog-apply", dialog.apply, primary, c).on_press(apply).opacity(if ready { 1.0 } else { 0.4 });
+    if dialog.buttons.len() > 4 {
+        let mut others: Vec<El> = others.collect();
+        let rest = others.split_off(others.len().div_ceil(2));
+        let strip = |items: Vec<El>| row().gap(8.0).items_center().children(items);
+        let strips = col().gap(6.0).px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(strip(others)).child(strip(rest));
+        let bar = bar.border_sides([0.0; 4], c.rule);
+        return col().child(strips).child(bar.child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run)));
+    }
     if dialog.apply.is_empty() {
         return bar.children(others);
     }

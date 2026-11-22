@@ -837,8 +837,42 @@ fn expand_all_opens_every_library_of_the_tree_and_collapse_all_closes_them() {
     s.run(crate::shell::keymap::Action::CollapseAll);
     assert_eq!(s.symbol_editor.rows.len(), libraries, "only the library rows stay");
     assert!(s.symbol_editor.expanded.is_empty());
-    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0]);
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], None);
     assert_eq!(s.palette.menu.as_ref().map(|menu| menu.rows.len()), Some(2), "the right-click menu of the tree offers both");
+    let file = s.symbol_library_file("pic_programmer").expect("the project library has a file");
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], Some(file.clone()));
+    assert_eq!(s.palette.menu.as_ref().map(|menu| menu.rows.len()), Some(2), "without the advanced keys the library row adds nothing");
+    s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("EnableLibWithText=1
+EnableLibDir=1");
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], Some(file));
+    let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| match row { crate::shell::palette::menu::Row::Item { label, .. } => Some(label.clone()), _ => None }).collect();
+    assert_eq!(labels, ["Edit in a Text Editor...", "Open in file explorer...", "Expand All", "Collapse All"]);
+}
+
+#[test]
+fn save_all_writes_every_changed_library_and_says_so_when_none_changed() {
+    let Some(source) = std::path::Path::new(PIC).parent() else { return };
+    if !source.is_dir() {
+        return;
+    }
+    let directory = std::env::temp_dir().join(format!("kelvin-save-all-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.show_symbol_editor();
+    s.run(crate::shell::keymap::Action::SaveAll);
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Nothing to save"));
+    s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "SAVE_ALL_PROBE" })).unwrap();
+    s.run(crate::shell::keymap::Action::SaveAll);
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Saved"));
+    let written = std::fs::read_to_string(directory.join("pic_programmer.kicad_sym")).unwrap();
+    assert!(written.contains("SAVE_ALL_PROBE"), "the library file holds the new symbol");
+    s.run(crate::shell::keymap::Action::SaveAll);
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Nothing to save"), "a second run finds nothing left");
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]

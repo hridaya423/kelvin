@@ -5,11 +5,14 @@ use std::path::Path;
 use kelvin_engine::core::Engine;
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobSpec, Runner, Task};
-use super::plot_board;
+use kelvin_engine::project::user_settings_dir;
+use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
+
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, Task};
+use super::{plot, plot_board};
 use super::State;
 
-const JOB: JobSpec = JobSpec { title: "Print", name: "pcb.print", verb: "Print", run: Runner::Worker(run), preview, extras: None, ..plot_board::JOB };
+const JOB: JobSpec = JobSpec { title: "Print", name: "pcb.print", verb: "Print", run: Runner::Worker(run), preview, options, extras: None, ..plot_board::JOB };
 
 const SPEC: ExportSpec = ExportSpec {
     shown,
@@ -25,6 +28,7 @@ const SPEC: ExportSpec = ExportSpec {
         ("drill_shape", "Drill marks"),
         ("plot_drawing_sheet", "Print drawing sheet"),
         ("background_color", "Print background color"),
+        ("color_theme", "Use a different color theme for printing"),
     ],
     choices: &[("black_and_white", &["Color", "Black and white"]), ("drill_shape", &["No drill mark", "Small mark", "Real drill"])],
     ..plot_board::SPEC
@@ -33,9 +37,17 @@ const SPEC: ExportSpec = ExportSpec {
 pub(super) fn shown(values: &Value, name: &str) -> bool {
     match name {
         "layers" | "print_edges_on_all_pages" | "print_page_per_layer" | "mirror" | "black_and_white" | "drill_shape" | "plot_drawing_sheet" => true,
-        "background_color" => values["black_and_white"].as_str() != Some("Black and white"),
+        "background_color" | "color_theme" => values["black_and_white"].as_str() != Some("Black and white"),
         _ => false,
     }
+}
+
+fn options(engine: &Engine) -> Vec<JobOption> {
+    let mut editor = new_pcbnew_settings();
+    let _ = editor.load_from_file(user_settings_dir().as_deref());
+    let mut options: Vec<JobOption> = plot_board::options(engine).into_iter().filter(|option| option.arg != "color_theme").collect();
+    options.push(plot::theme_option(&editor.values.base.params.appearance_color_theme));
+    options
 }
 
 fn prepared(args: &Value) -> Value {

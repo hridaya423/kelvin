@@ -60,14 +60,14 @@ impl State {
         if let Some(sheets) = &self.sheets {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
         }
-        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            pcb.emphasize(&mut self.canvases[BOARD].scene, board, &self.selected, self.net);
+        if let Some(pcb) = self.pcb.as_mut() {
+            pcb.emphasize(&mut self.canvases[BOARD].scene, &self.selected, self.net);
         }
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
         let fe = &mut self.footprint_editor;
-        if let (Some(pcb), Some(board)) = (fe.pcb.as_mut(), fe.board.as_ref()) {
-            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, board, &self.selected, None);
+        if let Some(pcb) = fe.pcb.as_mut() {
+            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &self.selected, None);
         }
     }
 
@@ -148,10 +148,7 @@ impl State {
         }
         self.set_view(View::Board);
         self.set_net(Some(code));
-        let bounds = match (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            (Some(pcb), Some((_, board))) => pcb.net_bounds(&self.canvases[BOARD].scene, board, code),
-            _ => None,
-        };
+        let bounds = self.pcb.as_ref().and_then(|pcb| pcb.net_bounds(&self.canvases[BOARD].scene, code));
         if let Some((lo, hi)) = bounds {
             self.frame(BOARD, lo, hi, true);
         }

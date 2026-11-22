@@ -402,15 +402,15 @@ impl Pcb {
         self.picked(selected).filter_map(|item| net_of(board, item)).collect()
     }
 
-    pub fn net_bounds(&self, scene: &Scene, board: &Board, code: i32) -> Option<(V2, V2)> {
+    pub fn net_bounds(&self, scene: &Scene, code: i32) -> Option<(V2, V2)> {
         self.nets.get(&code)?.iter().filter_map(|&item| box_of(scene, self.builder.handles(item))).reduce(join)
     }
 
-    pub fn emphasize(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>, net: Option<i32>) {
+    pub fn emphasize(&mut self, scene: &mut Scene, selected: &HashSet<Kiid>, net: Option<i32>) {
         let mut lit: Vec<(ItemId, Emphasis)> = self.picked(selected).map(|item| (item, Emphasis::Highlight)).collect();
-        if net.is_some() {
+        if let Some(code) = net {
             let picked: HashSet<ItemId> = lit.iter().map(|&(item, _)| item).collect();
-            let on_net = net.and_then(|code| self.nets.get(&code)).into_iter().flatten().copied().filter(|item| !picked.contains(item));
+            let on_net = self.nets.get(&code).into_iter().flatten().copied().filter(|item| !picked.contains(item));
             lit.extend(on_net.map(|item| (item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight })));
         }
         let any = !lit.is_empty();

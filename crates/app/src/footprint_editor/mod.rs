@@ -103,22 +103,6 @@ impl State {
         self.open_library_footprint(lib_id, true);
     }
 
-    pub fn edit_footprint_in_editor(&mut self) {
-        if self.ui.view != View::Board {
-            return;
-        }
-        let Some((id, name)) = self.selected_footprint().map(|fp| (fp.uuid.to_string(), fp.fpid.format())) else {
-            self.toast("Open in Footprint Editor", "Select a footprint first.", false);
-            return;
-        };
-        let open = self.engine.as_ref().is_some_and(|engine| engine.design().document(&name).is_ok());
-        if !open {
-            self.engine_call(Call { command: "footprint.load_from_board".to_owned(), args: json!({ "footprint": id }) });
-        }
-        self.show_footprint_editor();
-        self.open_library_footprint(name, true);
-    }
-
     pub fn selected_footprint(&self) -> Option<&Footprint> {
         let (_, board) = self.engine.as_ref()?.design().board.as_ref()?;
         board.footprints.iter().find(|fp| self.selected.contains(&fp.uuid))

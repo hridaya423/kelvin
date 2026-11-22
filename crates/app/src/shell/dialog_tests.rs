@@ -2891,7 +2891,7 @@ fn the_fields_button_of_the_board_footprint_dialog_edits_the_fields_of_the_footp
 }
 
 #[test]
-fn the_edit_footprint_button_opens_the_footprint_of_the_board_in_the_footprint_editor() {
+fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint_editor() {
     let Some(mut s) = board() else { return };
     select_footprints(&mut s, &["U1"]);
     let (name, id) = {
@@ -2901,10 +2901,9 @@ fn the_edit_footprint_button_opens_the_footprint_of_the_board_in_the_footprint_e
     crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
     let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == "Edit Footprint").expect("the dialog has an Edit Footprint button");
     (button.press)(&mut s);
-    assert!(s.palette.form.is_none(), "the dialog closes");
-    assert_eq!((s.ui.view, s.footprint_editor.open.as_deref()), (View::Footprint, Some(name.as_str())), "the footprint editor holds the footprint of the board");
-    let held = s.footprint_editor.board.as_ref().map(|board| board.footprints.len());
-    assert_eq!(held, Some(1));
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.name == "footprint.load_from_board"), "the button runs the action of the footprint editor");
+    form::apply(&mut s);
+    assert!(s.engine.as_ref().unwrap().design().document(&name).is_ok(), "the footprint of the board is a document of the footprint editor");
     let again = s.engine.as_ref().unwrap().design().pcb().footprints.iter().any(|footprint| footprint.uuid.to_string() == id);
     assert!(again, "the footprint stays on the board until the editor saves it back");
 }

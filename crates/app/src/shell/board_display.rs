@@ -212,6 +212,21 @@ impl State {
         })
     }
 
+    pub fn drag_ratsnest_scene(&mut self) {
+        self.ratsnest_scene(false);
+        while self.connecting.is_some() {
+            self.take_connected();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        self.ui.pcbnew.pcb_display_ratsnest_curved = false;
+        let Some(footprint) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).map(|footprint| (footprint.uuid, footprint.pos))) else { return };
+        self.set_selection(std::iter::once(footprint.0).collect());
+        self.ui.pointer = Some(super::tools::screen(self, footprint.1));
+        self.run(Action::DragTrack45);
+        let target = super::tools::screen(self, footprint.1 + kelvin_engine::geom::V2::new(9_000_000, 5_000_000));
+        super::tools::moved(self, target, &mut rune::Tx::default());
+    }
+
     pub fn ratsnest_scene(&mut self, local: bool) {
         self.set_view(View::Board);
         let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board) else { return };

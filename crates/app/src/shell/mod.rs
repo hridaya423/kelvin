@@ -2004,6 +2004,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
+    ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),

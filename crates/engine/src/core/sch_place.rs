@@ -69,11 +69,11 @@ pub(super) const RULE_AREA_ADD: CommandDef = CommandDef {
 pub(super) const IMAGE_ADD: CommandDef = CommandDef {
     name: "image.add",
     title: "Add image",
-    description: "Places a PNG image file centred on a point at its own resolution, as KiCad's image tool does; the \
-                  schematic keeps the file's bytes.",
+    description: "Places an image file (PNG, JPEG, GIF or BMP) centred on a point at its own resolution, as KiCad's image tool does; the \
+                  schematic keeps a PNG file's bytes and the PNG of any other format.",
     args: &[
         DOCUMENT.required(),
-        ArgDef::new("file", ArgKind::Text, "The PNG file; a relative name is relative to the project folder.").required(),
+        ArgDef::new("file", ArgKind::Text, "The image file; a relative name is relative to the project folder.").required(),
         ArgDef::new("at", ArgKind::Point, "The centre of the image in nanometres.").required(),
         NEW_ID,
     ],
@@ -230,7 +230,7 @@ fn image_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let path = Path::new(args.text("file"));
     let path = if path.is_absolute() { path.to_path_buf() } else { design.dir.join(path) };
     let refused = || CommandError::argument("file", format!("Could not load image from '{}'.", path.display()));
-    let data = std::fs::read(&path).map_err(|_| refused())?;
+    let data = super::pcb_image::as_png(std::fs::read(&path).map_err(|_| refused())?).ok_or_else(refused)?;
     if !matches!(png_size(&data), Some(size) if size.x > 0 && size.y > 0) {
         return Err(refused());
     }

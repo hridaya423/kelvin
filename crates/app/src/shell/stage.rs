@@ -495,8 +495,8 @@ pub fn view(s: &State) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
         .fill(s.theme.c.ground)
         .clip_rounded(0.0)
-        .accepts_extensions(&["svg", "dxf", "kicad_pcb"])
-        .on_drop_files(|s: &mut State, files, _| s.dropped_file(&files[0]));
+        .accepts_extensions(&["svg", "dxf", "kicad_pcb", "kicad_sch", "png", "jpg", "jpeg", "kicad_mod", "kicad_sym"])
+        .on_drop_files(|s: &mut State, files, _| s.dropped_files(files));
     let content = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => gerbview::stage(s),
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),

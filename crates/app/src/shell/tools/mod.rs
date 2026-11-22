@@ -814,6 +814,15 @@ pub fn request_sheet_file(s: &mut State, as_sheet: bool) {
     s.tools.sheet_file_requested = Some(as_sheet);
 }
 
+pub fn drop_sheet_file(s: &mut State, file: &std::path::Path) {
+    sheet_draw::sheet_file_chosen(s, file);
+}
+
+pub fn drop_image_file(s: &mut State, file: &std::path::Path) {
+    sheet_draw::start(s, sheet_draw::Kind::Image);
+    sheet_draw::image_chosen(s, file, pointer_snapped(s).unwrap_or(V2::ZERO));
+}
+
 pub fn take_sheet_file(s: &mut State, tx: &mut Tx) -> bool {
     let Some(as_sheet) = s.tools.sheet_file_requested.take() else { return false };
     sheet_draw::ask_sheet_file(s, as_sheet, tx);

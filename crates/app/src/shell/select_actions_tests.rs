@@ -482,3 +482,22 @@ fn the_schematic_selection_filter_keeps_the_turned_off_kinds_out_of_the_selectio
     s.run(Action::SelectAll);
     assert!(!s.selected.is_empty() && !symbols.iter().any(|id| s.selected.contains(id)), "with Symbols off Select All takes other items and no symbol");
 }
+
+#[test]
+fn a_dropped_footprint_file_opens_the_import_form_in_the_footprint_editor_and_the_other_editors_ignore_it() {
+    let Some(mut s) = board_state() else { return };
+    let file = std::path::Path::new("C:/kelvin-build/tmp-output/dropped.kicad_mod");
+    let form = |s: &State| s.palette.form.as_ref().map(|form| (form.name, form.values()["file"].as_str().unwrap_or_default().to_owned()));
+    for view in [View::Board, View::Schematic, View::Symbol] {
+        s.set_view(view);
+        s.palette.form = None;
+        s.dropped_file(file);
+        assert_eq!(form(&s), None, "{view:?}");
+    }
+    s.set_view(View::Footprint);
+    s.dropped_file(file);
+    assert_eq!(form(&s), Some(("footprint.import", file.to_string_lossy().into_owned())));
+    s.palette.form = None;
+    s.dropped_file(std::path::Path::new("C:/kelvin-build/tmp-output/logo.svg"));
+    assert_eq!(form(&s), None, "the footprint editor takes no graphics file");
+}

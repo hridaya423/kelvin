@@ -1,11 +1,13 @@
 mod compositor;
 mod timer;
+mod wheel;
 
 use kelvin_engine::geom::V2;
 use kelvin_render::{Camera, Scene};
 use rune::{Drag, El, MagnifyEvent, Phase, PointerButton, Spring, Tx, WheelEvent};
 
 pub use compositor::{CanvasCompositor, slot_rect};
+pub use wheel::{Gesture, Scroll};
 
 pub const CANVAS_MARK: u32 = 0x6B76;
 const ZOOM_PER_POINT: f64 = 0.004;
@@ -219,16 +221,21 @@ pub fn fit_scale(min: V2, max: V2, viewport: [f64; 2], margin: f64) -> f64 {
 }
 
 pub fn slot<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], primary: fn(&mut S, &Drag, &mut Tx)) -> El {
+    slot_scrolling(index, access, primary, |_| Scroll::MOUSE)
+}
+
+pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], primary: fn(&mut S, &Drag, &mut Tx), scroll: fn(&S) -> Scroll) -> El {
     rune::effect(CANVAS_MARK + index as u32)
         .w_full()
         .h_full()
         .pointer_buttons([PointerButton::Middle])
         .on_wheel(move |s: &mut S, e: WheelEvent, tx: &mut Tx| {
-            let canvas = &mut access(s)[index];
-            if e.precise && !e.mods.cmd {
-                canvas.pan_by(f64::from(e.dx), f64::from(e.dy));
-            } else {
-                canvas.zoom_about([f64::from(e.x), f64::from(e.y)], (f64::from(e.dy) * ZOOM_PER_POINT).exp());
+            for gesture in scroll(s).gestures(&e) {
+                let canvas = &mut access(s)[index];
+                match gesture {
+                    Gesture::Zoom(dy) => canvas.zoom_about([f64::from(e.x), f64::from(e.y)], (dy * ZOOM_PER_POINT).exp()),
+                    Gesture::Pan(dx, dy) => canvas.pan_by(dx, dy),
+                }
             }
             tx.live_only();
             true

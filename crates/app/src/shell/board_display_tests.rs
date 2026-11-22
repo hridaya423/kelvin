@@ -183,3 +183,19 @@ fn the_cursor_readout_follows_the_display_origin_and_the_axis_directions_of_the_
     s.ui.pcbnew.pcb_display_origin_invert_y_axis = false;
     assert_eq!(readout_xy(&mut s), (page_x, page_y), "the page origin and the default axes give the first readout");
 }
+
+#[test]
+fn the_wheel_gestures_of_the_canvas_follow_the_mouse_page_of_the_preferences() {
+    use kelvin_app::canvas::{Gesture, Scroll};
+    let mut s = State::blank();
+    let wheel = rune::WheelEvent::new(0.0, 12.0);
+    let ctrl = rune::WheelEvent::new(0.0, 12.0).mods(rune::Mods { ctrl: true, ..rune::Mods::default() });
+    assert_eq!(super::stage::scroll(&s).gestures(&wheel), [Gesture::Zoom(12.0)], "the defaults are those of a mouse");
+    s.open_preferences();
+    s.preferences_page(1);
+    s.preferences_preset(1, 20);
+    s.preferences_ok();
+    let trackpad: Scroll = super::stage::scroll(&s);
+    assert_eq!(trackpad.gestures(&wheel), [Gesture::Pan(0.0, 12.0)], "a trackpad scrolls the view");
+    assert_eq!(trackpad.gestures(&ctrl), [Gesture::Zoom(12.0)], "and Ctrl zooms it");
+}

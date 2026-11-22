@@ -55,7 +55,7 @@ fn relative(footprint: &Footprint, at: V2) -> V2 {
     rotate_point(at - footprint.pos, EdaAngle(-footprint.orient.0))
 }
 
-fn row(footprint: &Footprint, field: &Field) -> Value {
+pub(in super::super) fn row(footprint: &Footprint, field: &Field) -> Value {
     let base = &field.text.base;
     let offset = relative(footprint, base.pos);
     json!({
@@ -141,7 +141,7 @@ fn field_validation_error(id: FieldId, value: &str) -> Option<String> {
     None
 }
 
-fn set_row(footprint: &Footprint, field: &mut Field, row: &Value) -> Result<(), CommandError> {
+pub(in super::super) fn set_row(footprint: &Footprint, field: &mut Field, row: &Value) -> Result<(), CommandError> {
     let name = row["name"].as_str().unwrap_or_default().trim();
     if name.is_empty() {
         return Err(CommandError::Refused("Fields must have a name.".to_string()));

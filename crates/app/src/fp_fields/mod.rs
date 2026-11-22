@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp (the Fields page: the grid of PCB_FIELDS_GRID_TABLE with Add Field and Delete Field, OK and Cancel) for the footprint editor.
+// Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp and pcbnew/dialogs/dialog_footprint_properties.cpp (the Fields page: the grid of PCB_FIELDS_GRID_TABLE with Add Field and Delete Field, OK and Cancel) for the footprint editor and for a footprint of the board.
 
 pub mod scenes;
 pub mod pick;
@@ -64,8 +64,15 @@ pub struct Draft {
     pub original: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoardFootprint {
+    pub id: String,
+    pub back: bool,
+}
+
 pub struct FpFields {
     pub document: String,
+    pub board: Option<BoardFootprint>,
     pub rows: Vec<Draft>,
     pub active: (usize, usize),
     pub cell: Option<(usize, usize)>,
@@ -119,9 +126,13 @@ impl FpFields {
     }
 }
 
-fn load(s: &State, document: &str) -> Result<Vec<Draft>, String> {
+fn load(s: &State, document: &str, board: Option<&BoardFootprint>) -> Result<Vec<Draft>, String> {
     let engine = s.engine.as_ref().ok_or_else(|| "No project is open.".to_owned())?;
-    let answer = engine.query("footprint.field_table", &json!({ "document": document })).map_err(|error| error.to_string())?;
+    let answer = match board {
+        Some(held) => engine.query("board.footprint_field_table", &json!({ "footprint": held.id })),
+        None => engine.query("footprint.field_table", &json!({ "document": document })),
+    }
+    .map_err(|error| error.to_string())?;
     let text = |field: &Value, key: &str| field[key].as_str().unwrap_or_default().to_owned();
     let number = |field: &Value, key: &str| field[key].as_i64().map(|value| value.to_string()).unwrap_or_default();
     let flag = |field: &Value, key: &str| field[key].as_bool().unwrap_or(false).to_string();
@@ -160,7 +171,23 @@ impl State {
             self.toast(TITLE, "Open a footprint first.", false);
             return;
         };
-        let rows = match load(self, &document) {
+        self.show_fp_fields(document, None);
+    }
+
+    pub fn open_board_fp_fields(&mut self, ids: &[String]) {
+        let found = self.engine.as_ref().and_then(|engine| {
+            let (_, board) = engine.design().board.as_ref()?;
+            let footprint = board.footprints.iter().find(|footprint| ids.iter().any(|id| *id == footprint.uuid.to_string()))?;
+            Some((footprint.reference().to_owned(), BoardFootprint { id: footprint.uuid.to_string(), back: footprint.layer == kelvin_engine::pcb::layer::B_CU }))
+        });
+        match found {
+            Some((reference, held)) => self.show_fp_fields(reference, Some(held)),
+            None => self.toast(TITLE, "Select a footprint first.", false),
+        }
+    }
+
+    fn show_fp_fields(&mut self, document: String, board: Option<BoardFootprint>) {
+        let rows = match load(self, &document, board.as_ref()) {
             Ok(rows) => rows,
             Err(reason) => {
                 self.toast(TITLE, reason, false);
@@ -169,6 +196,7 @@ impl State {
         };
         self.fp_fields = Some(Box::new(FpFields {
             document,
+            board,
             rows,
             active: (0, 0),
             cell: None,
@@ -308,12 +336,16 @@ impl State {
 
     pub fn fp_fields_add(&mut self, tx: &mut Tx) {
         let t = table(self);
-        let last = t.rows.last().map(|draft| draft.cells[LAYER].clone()).unwrap_or_else(|| "F.Fab".to_owned());
+        let last = match &t.board {
+            Some(held) => (if held.back { "B.Fab" } else { "F.Fab" }).to_owned(),
+            None => t.rows.last().map(|draft| draft.cells[LAYER].clone()).unwrap_or_else(|| "F.Fab".to_owned()),
+        };
+        let shown = t.board.is_none().to_string();
         let number = t.rows.len() + 1 - t.mandatory_count();
         let cells = vec![
             format!("Field{number}"),
             String::new(),
-            "true".to_owned(),
+            shown,
             NEW_SIZE.to_owned(),
             NEW_SIZE.to_owned(),
             NEW_THICKNESS.to_owned(),
@@ -381,9 +413,11 @@ impl State {
         if !t.changed() {
             return true;
         }
-        let document = t.document.clone();
-        let rows = self.fp_fields_rows();
-        match self.engine_apply(Call { command: "footprint.edit_fields".to_owned(), args: json!({ "document": document, "rows": rows }) }) {
+        let call = match &t.board {
+            Some(held) => Call { command: "board.edit_footprint_fields".to_owned(), args: json!({ "footprint": held.id, "rows": self.fp_fields_rows() }) },
+            None => Call { command: "footprint.edit_fields".to_owned(), args: json!({ "document": t.document, "rows": self.fp_fields_rows() }) },
+        };
+        match self.engine_apply(call) {
             Ok(_) => true,
             Err(reason) => {
                 table(self).status = Some((reason, true));

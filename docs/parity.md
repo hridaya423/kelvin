@@ -13,24 +13,24 @@ State of the row files on 2026-11-22, computed by `cargo xtask parity 2026-11-22
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1512 | 3240 | 88.1 % | 92.3 % | 87.4 % |
-| app | 848 | 2075 | 58.5 % | 71.7 % | 55.3 % |
+| engine | 1512 | 3240 | 88.0 % | 92.3 % | 87.2 % |
+| app | 848 | 2075 | 58.7 % | 71.9 % | 55.7 % |
 | **both** | 2360 | 5315 | 76.5 % | 84.3 % | 75.9 % |
 
 A `done` row is without a KiCad oracle when its oracle column starts with `none` or its note starts with `No KiCad oracle: `; `cargo xtask parity-without-oracle` prints those rows.
 
 | Surface | Weighted done | Done with a KiCad oracle | Done without a KiCad oracle | `done` rows without | Their weight |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 88.1 % | 67.9 % | 20.2 % | 334 | 655 |
-| app | 58.5 % | 9.6 % | 48.9 % | 385 | 1014 |
-| **both** | 76.5 % | 45.1 % | 31.4 % | 719 | 1669 |
+| engine | 88.0 % | 67.8 % | 20.2 % | 332 | 653 |
+| app | 58.7 % | 9.8 % | 48.9 % | 385 | 1014 |
+| **both** | 76.5 % | 45.2 % | 31.4 % | 717 | 1667 |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 42 | 126 | 85.7 % | 92.9 % | 85.7 % |
-| Actions: PCB editor and footprint editor | 362 | 603 | 76.6 % | 81.7 % | 76.0 % |
-| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 70.3 % | 82.5 % | 75.7 % |
-| Actions: shared framework | 190 | 226 | 23.9 % | 35.2 % | 25.3 % |
+| Actions: PCB editor and footprint editor | 362 | 603 | 76.5 % | 81.6 % | 75.7 % |
+| Actions: schematic editor, symbol editor and simulator | 226 | 343 | 70.0 % | 82.4 % | 75.2 % |
+| Actions: shared framework | 190 | 226 | 24.8 % | 36.3 % | 26.3 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 90.3 % | 95.1 % | 89.5 % |
 | Design rule checks | 186 | 275 | 94.2 % | 97.1 % | 96.2 % |
 | Electrical rule checks | 79 | 135 | 97.0 % | 98.5 % | 97.5 % |

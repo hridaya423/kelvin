@@ -62,6 +62,7 @@ pub struct ToolStatus {
     pub active_layer: PcbLayerId,
     pub start: V2,
     pub end: V2,
+    pub placing_via: bool,
 }
 
 struct ToolState {
@@ -183,7 +184,7 @@ impl RouterTool {
                 Some(placer) if routing => (placer.current_start(), placer.current_end()),
                 _ => (state.start_snap, state.end_snap),
             };
-            ToolStatus { routing, corner_mode: router.settings().get_corner_mode(), active_layer: state.active_layer, start, end }
+            ToolStatus { routing, corner_mode: router.settings().get_corner_mode(), active_layer: state.active_layer, start, end, placing_via: router.is_placing_via() }
         })
     }
 

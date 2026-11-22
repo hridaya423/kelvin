@@ -874,6 +874,7 @@ impl Engine {
             layer: self.design.pcb().layer_name(status.active_layer).to_string(),
             start: [status.start.x, status.start.y],
             end: [status.end.x, status.end.y],
+            placing_via: status.placing_via,
             note,
         })
     }

@@ -2601,6 +2601,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Board);
         s.run(Action::RunDrc);
     }),
+    ("drc-path", |s| checks::scene(s, "drc-path")),
     ("checks-not-run", |s| checks::scene(s, "not-run")),
     ("checks-filtered", |s| checks::scene(s, "filtered")),
     ("checks-parity", |s| checks::scene(s, "parity")),

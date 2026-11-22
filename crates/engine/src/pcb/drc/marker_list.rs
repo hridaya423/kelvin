@@ -62,6 +62,7 @@ pub struct DrcMarker {
     pub node: MarkerNode,
     pub code: DrcCode,
     pub position: V2,
+    pub path: Option<(V2, V2)>,
     pub page: DrcPage,
     pub rule: Option<String>,
     follows_test: bool,
@@ -113,6 +114,7 @@ impl DrcMarkers {
                 node: marker_node(context, violation),
                 code: violation.code,
                 position: violation.position,
+                path: violation.path,
                 page,
                 rule: violation.rule.as_ref().filter(|rule| !rule.implicit).map(|rule| rule.name.clone()),
                 follows_test: !matches!(violation.code, DrcCode::GenericWarning | DrcCode::GenericError)

@@ -1889,3 +1889,18 @@ fn track_net_change_follows_the_touching_tracks_and_asks_about_pads_and_shorts()
     let ids: Vec<&str> = equal.modified.iter().map(|change| change.id.as_str()).collect();
     assert!(ids.iter().all(|id| *id == TRACK), "{ids:?}: the net that the track has already changes nothing beyond the selection");
 }
+
+#[test]
+fn item_move_moves_a_pad_alone_and_a_selected_footprint_moves_its_pads_once() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
+    let mut engine = board("move-free-pad", &footprint(&pad));
+    let before = (the_footprint(&engine).pos, the_footprint(&engine).pads[0].pos);
+    engine.apply_batch(&[call("item.move", json!({ "ids": [PAD], "dx": 500_000, "dy": 250_000 }))]).unwrap();
+    assert_eq!(the_footprint(&engine).pos, before.0);
+    assert_eq!(the_footprint(&engine).pads[0].pos, before.1 + V2::new(500_000, 250_000));
+    engine.undo().unwrap();
+    assert_eq!(the_footprint(&engine).pads[0].pos, before.1);
+    engine.apply_batch(&[call("item.move", json!({ "ids": [PAD, FOOTPRINT], "dx": 500_000, "dy": 0 }))]).unwrap();
+    assert_eq!(the_footprint(&engine).pos, before.0 + V2::new(500_000, 0));
+    assert_eq!(the_footprint(&engine).pads[0].pos, before.1 + V2::new(500_000, 0));
+}

@@ -773,4 +773,37 @@ mod tests {
         let far = measure(&mut s, Action::BoardLineMode90, [200.0, far_off], Mods::default());
         assert_ne!(far.y, 0, "far from every line the footprint is free: {far:?}");
     }
+
+    #[test]
+    fn allow_free_pads_lets_the_move_tool_carry_one_pad_without_its_footprint() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let first = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints[0].clone();
+        let before = first(&s);
+        let pad = before.pads[0].clone();
+        let carry = |s: &mut State| {
+            s.set_selection([pad.uuid].into_iter().collect());
+            let from = screen(s, pad.pos);
+            s.ui.pointer = Some(from);
+            s.run(Action::Move);
+            moved(s, [from[0] + 60.0, from[1]], Mods::default());
+            commit(s);
+        };
+        carry(&mut s);
+        let promoted = first(&s);
+        assert_ne!(promoted.pos, before.pos, "the footprint moves when free pads are off");
+        s.run(Action::Undo);
+        assert_eq!(first(&s).pos, before.pos);
+        s.ui.pcbnew.editing_allow_free_pads = true;
+        carry(&mut s);
+        let after = first(&s);
+        assert_eq!(after.pos, before.pos, "the footprint stays when free pads are on");
+        assert_ne!(after.pads[0].pos, before.pads[0].pos, "the pad moved");
+        assert_eq!(after.pads[1].pos, before.pads[1].pos, "the other pads stay");
+    }
 }

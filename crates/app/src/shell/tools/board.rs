@@ -51,11 +51,13 @@ pub struct Host<'a> {
     pub board: &'a Board,
     pub canvas: usize,
     pub footprint_editor: bool,
+    pub free_pads: bool,
 }
 
 impl Host<'_> {
     pub fn top(&self, item: ItemId) -> ItemId {
         match item.parent_footprint() {
+            Some(_) if self.free_pads && matches!(item, ItemId::Pad { .. }) => item,
             Some(f) if !self.footprint_editor => ItemId::Footprint(f as u32),
             _ => item,
         }
@@ -65,10 +67,10 @@ impl Host<'_> {
 pub fn host(s: &State) -> Option<Host<'_>> {
     if s.ui.view == View::Footprint {
         let fe = &s.footprint_editor;
-        return Some(Host { pcb: fe.pcb.as_ref()?, board: fe.board.as_ref()?, canvas: FOOTPRINT, footprint_editor: true });
+        return Some(Host { pcb: fe.pcb.as_ref()?, board: fe.board.as_ref()?, canvas: FOOTPRINT, footprint_editor: true, free_pads: false });
     }
     let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
-    Some(Host { pcb: s.pcb.as_ref()?, board, canvas: BOARD, footprint_editor: false })
+    Some(Host { pcb: s.pcb.as_ref()?, board, canvas: BOARD, footprint_editor: false, free_pads: s.ui.pcbnew.editing_allow_free_pads })
 }
 
 pub fn engine_item(painted: Painted) -> Option<ItemId> {

@@ -297,18 +297,24 @@ fn the_text_box_tool_opens_its_form_between_two_corners_and_the_anchor_tool_move
 }
 
 #[test]
-fn the_lines_and_the_polygon_tool_add_one_shape_each_and_one_undo_takes_each_back() {
+fn the_lines_and_the_polygon_tool_add_one_shape_each_with_the_default_line_width_and_one_undo_takes_each_back() {
     use super::super::tools::{self, SymbolDrawKind};
     let Some(mut s) = editor() else { return };
     s.open_library_symbol("Device:R".into(), true);
     let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().len();
+    let widths = |s: &State| -> Vec<i32> {
+        let library = s.engine.as_ref().unwrap().design().library_view("Device").unwrap();
+        library.symbol("R").unwrap().items.iter().filter_map(|item| match item { kelvin_engine::sch::lib_symbol::LibItem::Shape(shape) => Some(shape.stroke.width), _ => None }).collect()
+    };
     let before = count(&s);
+    s.ui.symbol_editor.defaults_line_width = 20;
     let mut tx = rune::Tx::default();
     for (at, kind) in [SymbolDrawKind::Polyline, SymbolDrawKind::Polygon].into_iter().enumerate() {
         tools::symbol_draw_scene(&mut s, kind, &[(0, 0), (12700, 0), (12700, 12700)], (12700, 12700));
         tools::finish_symbol_draw(&mut s, &mut tx);
         assert_eq!(count(&s), before + at + 1);
     }
+    assert_eq!(widths(&s).iter().filter(|width| **width == 5080).count(), 2, "a new shape takes the default line width of the settings, 20 mils");
     s.history_apply(false).unwrap();
     assert_eq!(count(&s), before + 1);
     s.history_apply(false).unwrap();

@@ -42,6 +42,7 @@ const FILTER: &str = "sym-filter";
 #[derive(Default)]
 pub struct SymbolEditor {
     pub svg_requested: bool,
+    pub view_png_requested: bool,
     pub filter: TextEdit,
     pub expanded: Vec<String>,
     pub rows: Vec<TreeRow>,
@@ -127,14 +128,24 @@ impl State {
         self.open_library_symbol_at(lib_id, unit, body_style, true);
     }
 
-    pub fn export_symbol_view(&mut self) {
+    pub fn take_symbol_view_png(&mut self, tx: &mut Tx) -> bool {
+        if !std::mem::take(&mut self.symbol_editor.view_png_requested) {
+            return false;
+        }
         let Some(open) = self.symbol_editor.open.clone() else {
             self.toast("Export View as PNG", "No symbol to export", false);
-            return;
+            return true;
         };
         let name = open.split_once(':').map_or(open.as_str(), |(_, name)| name).replace(['/', '\\'], "_");
-        let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
-        self.export_symbol_view_to(&dir.join(format!("{name}.png")));
+        let directory = self.engine.as_ref().map(|engine| engine.design().dir.clone());
+        let options = rune::FileDialogOptions { title: "Export View as PNG".into(), directory, file_name: Some(format!("{name}.png")), ..Default::default() }.filter("PNG files", &["png"]);
+        tx.save_file(options, move |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                let path = if path.extension().is_none() { path.with_extension("png") } else { path };
+                s.export_symbol_view_to(&path);
+            }
+        });
+        true
     }
 
     pub fn take_symbol_svg(&mut self, tx: &mut Tx) -> bool {

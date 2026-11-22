@@ -32,6 +32,7 @@ enum Kind {
     CancelTool,
     CornerModes,
     SizeCard,
+    Submenu(&'static str, &'static [&'static str]),
 }
 
 #[derive(Clone, Copy)]
@@ -161,9 +162,26 @@ fn router_menu() -> Vec<Entry> {
     e
 }
 
+const SELECT_MENU: [&str; 8] = [
+    "pcbnew.InteractiveSelection.FilterSelection",
+    "",
+    "pcbnew.InteractiveSelection.SelectConnection",
+    "pcbnew.InteractiveSelection.SelectNet",
+    "pcbnew.InteractiveSelection.SelectSameSheet",
+    "pcbnew.InteractiveSelection.SelectOnSchematic",
+    "pcbnew.InteractiveSelection.SelectUnconnected",
+    "pcbnew.InteractiveSelection.GrabUnconnected",
+];
+
+fn tool_active(s: &State) -> bool {
+    tools::any_active(s)
+}
+
 fn board_menu() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
+    add(&mut e, Submenu("Select", &SELECT_MENU), not_empty, -1);
+    add(&mut e, CancelTool, tool_active, 1);
     add(&mut e, Separator, always, 1000);
     add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 1);
     add(&mut e, Separator, have_highlight, 1);
@@ -354,6 +372,11 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                 rows.push(Row::Item { label: "Track and Via Sizes...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RouteCustomSize)), disabled: None, checked: None });
                 count += 1;
             }
+            Kind::Submenu(title, names) => {
+                let rows_of: Vec<Row> = names.iter().filter_map(|name| if name.is_empty() { Some(Row::Separator) } else { action_item(s, name, None) }).collect();
+                rows.push(Row::Submenu { title, rows: rows_of });
+                count += 1;
+            }
             Kind::Grid => {
                 rows.push(Row::Submenu { title: "Grid", rows: grid_rows(s) });
                 count += 1;
@@ -375,7 +398,11 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
 #[cfg(test)]
 pub(crate) fn context_menu_actions(schematic: bool) -> Vec<&'static str> {
     let sets = if schematic { vec![schematic_menu()] } else { vec![board_menu(), router_menu(), draw_menu()] };
-    sets.iter().flatten().filter_map(|entry| if let Kind::Action(name) = entry.kind { Some(name) } else { None }).collect()
+    sets.iter().flatten().flat_map(|entry| match entry.kind {
+        Kind::Action(name) => vec![name],
+        Kind::Submenu(_, names) => names.iter().copied().filter(|name| !name.is_empty()).collect(),
+        _ => Vec::new(),
+    }).collect()
 }
 
 pub fn rows(s: &State) -> Vec<Row> {
@@ -550,6 +577,32 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_select_menu_of_the_board_is_the_select_menu_of_kicad() {
+        use crate::shell::kicad_menu_source;
+        if !kicad_menu_source::available() {
+            return;
+        }
+        let kicad: Vec<String> = kicad_menu_source::class_menu("pcbnew/tools/pcb_selection_tool.cpp", "class SELECT_MENU");
+        let kelvin: Vec<String> = SELECT_MENU.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(kelvin, kicad);
+
+        let path = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+        if !std::path::Path::new(path).is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
+        s.set_view(View::Board);
+        assert!(rows(&s).iter().all(|row| !matches!(row, Row::Submenu { title: "Select", .. })), "nothing is selected: no Select menu");
+        let id = s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid();
+        s.set_selection([id].into_iter().collect());
+        let Some(Row::Submenu { rows: select, .. }) = rows(&s).into_iter().find(|row| matches!(row, Row::Submenu { title: "Select", .. })) else { panic!("a selected track shows the Select menu") };
+        let labels: Vec<String> = select.iter().map(|row| match row { Row::Item { label, .. } => label.clone(), _ => String::new() }).collect();
+        let expected: Vec<String> = SELECT_MENU.iter().map(|name| if name.is_empty() { String::new() } else { find_action(name).unwrap().get_menu_label().to_owned() }).collect();
+        assert_eq!(labels, expected, "every entry of the menu runs a command");
+    }
 
     #[test]
     fn entries_keep_kicads_order() {

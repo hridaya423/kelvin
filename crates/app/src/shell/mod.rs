@@ -143,6 +143,8 @@ mod view_action_tests;
 mod select_actions_tests;
 #[cfg(test)]
 mod edit_key_tests;
+#[cfg(test)]
+mod kicad_menu_source;
 mod datasheet;
 mod web_help;
 #[cfg(test)]
@@ -1235,6 +1237,9 @@ impl State {
             Action::SelectConnection => tools::select_connection(self),
             Action::BoardEdit(edit) => tools::edit_keys::run(self, edit),
             Action::SelectNode => tools::select_node(self),
+            Action::SelectOnSchematic | Action::SelectOnPcb if self.shown_selection().is_empty() => {}
+            Action::SelectOnSchematic => self.set_view(View::Schematic),
+            Action::SelectOnPcb => self.set_view(View::Board),
             Action::SelectSameSheet => tools::select_same_sheet(self),
             Action::DeselectNet => tools::deselect_net(self),
             Action::SelectUnconnected => tools::select_unconnected(self),
@@ -2637,6 +2642,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("hotkeys-capture", palette::hotkeys::scene_capture),
     ("hotkeys-changed", palette::hotkeys::scene_changed),
     ("context-menu", palette::scenes::context_menu),
+    ("context-select", palette::scenes::context_select),
     ("draw-menu", palette::scenes::draw_menu),
     ("draw-zone-cutout", |s| tools::draw_scene(s, "zone-cutout", "started")),
     ("draw-zone-cutout-commit", |s| tools::draw_scene(s, "zone-cutout", "commit")),

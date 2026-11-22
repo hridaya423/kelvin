@@ -665,6 +665,18 @@ pub mod scenes {
         super::menu::open(s, [720.0, 420.0]);
     }
 
+    pub fn context_select(s: &mut State) {
+        s.set_view(super::super::View::Board);
+        let track = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.tracks.first().map(|track| track.uuid())));
+        if let Some(track) = track {
+            s.set_selection([track].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 300.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Select", .. }));
+        }
+    }
+
     pub fn route_menu(s: &mut State) {
         super::super::tools::route_scene(s, "head");
         super::menu::open(s, [720.0, 300.0]);

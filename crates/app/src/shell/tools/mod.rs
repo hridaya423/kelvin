@@ -330,6 +330,10 @@ fn esc_clears_net_highlight(s: &State) -> bool {
     }
 }
 
+pub fn any_active(s: &State) -> bool {
+    s.tools.active.is_some()
+}
+
 pub fn moving(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Move(_)))
 }

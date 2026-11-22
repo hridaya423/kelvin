@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 
 use crate::import::altium::{circuit_maker, circuit_studio, designer, solidworks};
 use crate::import::{cadstar, pads};
+use crate::import::common::board::set_layer_name;
+use crate::import::common::layer_mapping::LayerMapping;
 use crate::import::common::pcbnew_jobs_handler::{LoadError, PLUGINS, saved_footprint};
 use crate::import::common::render_cache::fill_footprint_render_caches;
 use crate::import::common::string_utils::replace_illegal_file_name_chars;
@@ -16,6 +18,7 @@ use crate::import::common::wx_log::WxLog;
 use crate::import::eagle::pcb_io_eagle;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, LibId};
+use crate::pcb::layer::{PcbLayerId, UNDEFINED_LAYER};
 use crate::pcb::item_bbox::footprint_bbox;
 use crate::pcb::{write_board, write_footprint};
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
@@ -131,10 +134,10 @@ fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project
     if format == SchematicFormat::Altium {
         let extension = input.extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default();
         let board = match extension.as_str() {
-            "cspcbdoc" => circuit_studio::load_board_in_project(input, schematics, log),
-            "cmpcbdoc" => circuit_maker::load_board_in_project(input, schematics, log),
-            "swpcbdoc" => solidworks::load_board_in_project(input, schematics, log),
-            _ => designer::load_board_in_project(input, schematics, log),
+            "cspcbdoc" => circuit_studio::load_board_in_project(input, schematics, log, &mut LayerMapping::default()),
+            "cmpcbdoc" => circuit_maker::load_board_in_project(input, schematics, log, &mut LayerMapping::default()),
+            "swpcbdoc" => solidworks::load_board_in_project(input, schematics, log, &mut LayerMapping::default()),
+            _ => designer::load_board_in_project(input, schematics, log, &mut LayerMapping::default()),
         };
         return board.map(|board| (board, Vec::new()));
     }
@@ -228,7 +231,38 @@ pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: 
     Ok(BoardResult { file, library_dir, saved_to_cache, linked_to_cache, linked_to_source, unresolved, reports, log: log.lines })
 }
 
-pub(super) fn import_into_project(input: &Path, project_file: &Path) -> Result<Value, CommandError> {
+fn loading_error(input: &Path, error: LoadError) -> CommandError {
+    let reason = match error {
+        LoadError::Io(message) => message,
+        LoadError::NoBoard => "Failed to load board".to_string(),
+        LoadError::Unhandled(exception) => format!("Unhandled exception class: {}  what: {}", exception.class, exception.what),
+    };
+    CommandError::Refused(format!("Error loading PCB '{}'.\n{reason}", input.display()))
+}
+
+pub(super) fn describe_board_layers(input: &Path) -> Result<Value, CommandError> {
+    let no_loader = || CommandError::Refused(format!("No loader can read the specified file: '{}'.", input.display()));
+    if !input.is_file() {
+        return Err(no_loader());
+    }
+    let plugin = PLUGINS.iter().find(|plugin| (plugin.can_read_board)(input)).ok_or_else(no_loader)?;
+    let mut mapping = LayerMapping::default();
+    if let Some(load) = plugin.load_board_mapped {
+        load(input, &mut WxLog::default(), &mut mapping).map_err(|error| loading_error(input, error))?;
+    }
+    let layer_name = |layer: PcbLayerId| if layer == UNDEFINED_LAYER { String::new() } else { layer.name() };
+    let layers: Vec<Value> = mapping
+        .described
+        .iter()
+        .map(|desc| {
+            let permitted: Vec<String> = desc.permitted_layers.ui_order().into_iter().map(PcbLayerId::name).collect();
+            json!({ "name": desc.name, "auto": layer_name(desc.auto_map_layer), "permitted": permitted, "required": desc.required })
+        })
+        .collect();
+    Ok(json!({ "format": plugin.name, "layers": layers }))
+}
+
+pub(super) fn import_into_project(input: &Path, project_file: &Path, chosen: Option<BTreeMap<String, PcbLayerId>>, keep_kicad_layer_names: bool) -> Result<Value, CommandError> {
     let no_loader = || CommandError::Refused(format!("No loader can read the specified file: '{}'.", input.display()));
     if !input.is_file() {
         return Err(no_loader());
@@ -238,15 +272,17 @@ pub(super) fn import_into_project(input: &Path, project_file: &Path) -> Result<V
     }
     let plugin = PLUGINS.iter().find(|plugin| (plugin.can_read_board)(input)).ok_or_else(no_loader)?;
     let mut log = WxLog::default();
-    let mut board = (plugin.load_board)(input, &mut log).map_err(|error| {
-        let reason = match error {
-            LoadError::Io(message) => message,
-            LoadError::NoBoard => "Failed to load board".to_string(),
-            LoadError::Unhandled(exception) => format!("Unhandled exception class: {}  what: {}", exception.class, exception.what),
-        };
-        CommandError::Refused(format!("Error loading PCB '{}'.
-{reason}", input.display()))
-    })?;
+    let mut mapping = LayerMapping { chosen, described: Vec::new() };
+    let loaded = match plugin.load_board_mapped {
+        Some(load) => load(input, &mut log, &mut mapping),
+        None => (plugin.load_board)(input, &mut log),
+    };
+    let mut board = loaded.map_err(|error| loading_error(input, error))?;
+    if keep_kicad_layer_names {
+        for layer in board.enabled_layers.seq() {
+            set_layer_name(&mut board, layer, "");
+        }
+    }
     store_loaded_settings(project_file, &mut board)?;
     let file = project_file.with_extension("kicad_pcb");
     write(&file, &write_board(&board))?;

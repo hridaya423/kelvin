@@ -86,6 +86,9 @@ mod pcb_track_via_net;
 mod pcb_track_via_properties;
 mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
+mod pcb_footprint_fields;
+#[cfg(test)]
+mod pcb_footprint_fields_tests;
 mod pcb_footprint_properties;
 mod pcb_collect_models;
 mod pcb_migrate_3d;

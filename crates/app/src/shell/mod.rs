@@ -2348,6 +2348,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/Sprache");
     }),
+    ("plugins-menu", |s| {
+        s.refresh_plugins();
+        s.ui.palette_open = true;
+        s.ui.query = TextEdit::new("/Nudge");
+    }),
+    ("plugins-run", |s| {
+        s.refresh_plugins();
+        s.run_plugin(0);
+    }),
     ("palette-empty", |s| s.ui.palette_open = true),
     ("palette-commands", |s| {
         s.set_view(View::Schematic);

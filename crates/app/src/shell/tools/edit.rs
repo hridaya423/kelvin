@@ -42,6 +42,7 @@ pub struct Move {
 enum Placing {
     Footprint(String),
     Command(Call),
+    Paste(Call),
 }
 
 struct Individually {
@@ -176,11 +177,19 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
 }
 
 pub fn carry_placed(s: &mut State, call: Call) {
+    let at = call.args["at"].as_array().and_then(|point| Some(V2::new(i32::try_from(point.first()?.as_i64()?).ok()?, i32::try_from(point.get(1)?.as_i64()?).ok()?))).unwrap_or(V2::ZERO);
+    carry(s, Placing::Command(call), at);
+}
+
+pub fn carry_pasted(s: &mut State, call: Call, at: V2) {
+    carry(s, Placing::Paste(call), at);
+}
+
+fn carry(s: &mut State, placing: Placing, at: V2) {
     let moving = editor(s).moving(s);
     if moving.ids.is_empty() {
         return;
     }
-    let at = call.args["at"].as_array().and_then(|point| Some(V2::new(i32::try_from(point.first()?.as_i64()?).ok()?, i32::try_from(point.get(1)?.as_i64()?).ok()?))).unwrap_or(V2::ZERO);
     let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
     s.tools.active = Some(Active::Move(Move {
         ids: moving.ids,
@@ -194,7 +203,7 @@ pub fn carry_placed(s: &mut State, call: Call) {
         snapper: Snapper::default(),
         cursor: None,
         keep_connections: false,
-        placing: Some(Placing::Command(call)),
+        placing: Some(placing),
         drop: None,
         individually: None,
         shades: Vec::new(),
@@ -215,6 +224,10 @@ pub fn carry_by_origin(s: &mut State) {
 impl Move {
     pub fn placing(&self) -> bool {
         self.placing.is_some()
+    }
+
+    pub fn pasting(&self) -> bool {
+        matches!(self.placing, Some(Placing::Paste(_)))
     }
 
     pub fn keeps_connections(&self) -> bool {
@@ -455,6 +468,14 @@ pub(super) fn commit(s: &mut State) {
                 s.set_selection(added);
                 s.ui.palette_open = true;
                 super::super::palette::open_form(s, &command);
+            }
+            Placing::Paste(call) => {
+                let mut call = call.clone();
+                let nm = editor(s).nm_per_iu();
+                call.args["at"] = json!([(f64::from(at.x) * nm).round() as i64, (f64::from(at.y) * nm).round() as i64]);
+                s.engine_call(call);
+                let added = std::mem::take(&mut s.last_added).into_iter().collect();
+                s.set_selection(added);
             }
         }
         return;

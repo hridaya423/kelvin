@@ -38,6 +38,8 @@ mod meander;
 mod footprint_place;
 #[cfg(test)]
 mod microwave_tests;
+#[cfg(test)]
+mod paste_tests;
 pub mod pad_tool;
 mod pair_fixture;
 mod pick;
@@ -510,6 +512,10 @@ pub fn finish_zoom_area(s: &mut State, from: [f32; 2], to: [f32; 2]) {
 
 pub fn carry_placed(s: &mut State, call: kelvin_engine::core::Call) {
     edit::carry_placed(s, call);
+}
+
+pub fn carry_pasted(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
+    edit::carry_pasted(s, call, at);
 }
 
 pub fn start_grid_origin(s: &mut State) {
@@ -1057,6 +1063,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
         Some(Active::SheetDraw(d)) => d.kind().action(),
         Some(Active::Measure(_)) => Action::Measure,
+        Some(Active::Move(m)) if m.pasting() => return Some("Paste · click to place · Esc cancels the paste".to_owned()),
         Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
         Some(Active::Move(m)) if m.individually() => return Some(edit::individual_status(s, m)),
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,

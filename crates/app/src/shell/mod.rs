@@ -2568,6 +2568,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         palette::open_form(s, "board_defaults.set");
         s.ui.palette_open = true;
     }),
+    ("paste-carry", |s| {
+        s.ui.view = View::Board;
+        select_footprints(s, &["U1"]);
+        let reference = s.engine.as_ref().and_then(|engine| engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == "U1").map(|footprint| footprint.pos));
+        if let Some(text) = s.selection_text_at(reference) {
+            s.ui.pointer = Some([900.0, 520.0]);
+            s.paste_text(&text);
+            tools::moved(s, [900.0, 520.0], &mut Tx::default());
+        }
+    }),
     ("microwave-gap-carry", |s| {
         s.ui.palette_open = true;
         palette::open_form(s, "board.add_microwave_gap");

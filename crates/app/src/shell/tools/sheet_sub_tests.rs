@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::select::Modifiers;
 use super::sheet::point;
+use crate::shell::keymap::Action;
 use crate::shell::sheets::box_of;
 use crate::shell::{SHEET, State, View, open, props};
 
@@ -190,4 +191,23 @@ fn table_properties_of_a_schematic_table_edit_the_cell_texts_and_the_border() {
     let edited = table(&s);
     assert_eq!(edited.cells[0].text.text, "Ref");
     assert!(!edited.stroke_external && edited.border_stroke.width == -1);
+}
+
+#[test]
+fn delete_clears_the_text_of_a_selected_cell_and_rotate_turns_its_whole_table() {
+    let Some(mut s) = with_sheet_and_table() else { return };
+    let table = |s: &State| {
+        s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some(table.clone()) } else { None }).expect("the table is drawn")
+    };
+    let before = table(&s);
+    s.set_selection(std::iter::once(before.cells[1].uuid).collect());
+    s.run(Action::Delete);
+    let cleared = table(&s);
+    assert_eq!(cleared.cells.len(), before.cells.len(), "the cell stays in its table");
+    assert_eq!(cleared.cells[1].text.text, "");
+    assert_eq!(cleared.cells[0].text.text, "A");
+    s.set_selection(std::iter::once(cleared.cells[2].uuid).collect());
+    s.run(Action::Rotate);
+    let turned = table(&s);
+    assert_ne!(turned.cells[0].start, cleared.cells[0].start, "the cells of the table moved with the turn: {:?} against {:?}", turned.cells[0].start, cleared.cells[0].start);
 }

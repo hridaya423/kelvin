@@ -590,10 +590,31 @@ pub(super) fn clean_up_selection(commit: &mut Commit, doc: DocId, targets: &[Tar
     sch_wire::clean_up(commit, doc)
 }
 
+fn promote_table_cells(commit: &Commit, ids: &[Kiid]) -> Vec<Kiid> {
+    let design = commit.design();
+    let mut promoted: Vec<Kiid> = Vec::new();
+    for &id in ids {
+        let table = match design.find_one(id) {
+            Err(CommandError::InsideItem { parent, .. }) => commit
+                .find(parent)
+                .ok()
+                .filter(|found| matches!(found, DocId::Screen(_)))
+                .filter(|found| matches!(screen_item(design.screen(*found), parent), Some(SchItem::Table(table)) if table.cells.iter().any(|cell| cell.uuid == id)))
+                .map(|_| parent),
+            _ => None,
+        };
+        let id = table.unwrap_or(id);
+        if !promoted.contains(&id) {
+            promoted.push(id);
+        }
+    }
+    promoted
+}
+
 fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let clockwise = args.bool("clockwise");
     let ccw = !clockwise;
-    let (doc, targets) = selection(commit, args.ids("ids"))?;
+    let (doc, targets) = selection(commit, &promote_table_cells(commit, args.ids("ids")))?;
     let mut work = Work::new(commit.design(), doc);
     let mut no_connects = Vec::new();
     let symbols = selected_symbols(&work, &targets);

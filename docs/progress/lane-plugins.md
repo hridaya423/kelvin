@@ -17,6 +17,13 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Reports
 
+### Report 7 (2026-11-22 16:55 by `date`): tag, ledger split, Set Language
+- Tag `ok/plugins` at `9e6a5dcc` (one merge of `dev` at `19a92fce`, 15:00): `cargo te` 2,397 passed 0 failed; `cargo ti` 100 passed 0 failed; `cargo to` 926 passed 0 failed; `cargo xtask comments` 0; `cargo xtask kicad-cli-check` 0; `cargo xtask parity` runs clean on the merged head.
+- Gates: `pcbnew-compare` on four boards (before the arc-centre and merge messages) `9458 calls, 9458 equal, 0 different, 0 missing`; full `api-compare` (12:50) `responses: 165328, equal: 165328, failures: 0`. The five-board run of 13:49 (package without the last two messages) had 18 lines different: 12 IBOM, 5 `extended_edge` (lane cli), 1 Round Tracks; the run `plugins-final` with the final package and the server of the head started at 16:05 (result in `C:/kelvin-build/gates-plugins/summary.txt`).
+- Loop commands of this lane: `cargo build -p kelvin-cli --bin kelvin` and `cargo build -p xtask` for the package work (the orchestrator accepted them at 14:26); `cargo te i18n` (engine edit to result 640 s after the merge, a rebuild of the app 3 to 6 min).
+- Ledger (rule 26): the IPC API server row is `done` (api-compare numbers above); the action plugin classes are `done` and the plugin runner is a new `partial` row. `InjectDrcError`, `InteractiveMoveItems` and `RunAction` name the part of another lane that each needs (marker store; app host of the API server).
+- Set Language: engine `i18n` module (7 tests), `shell/language.rs`, menu titles and action labels translated, 4 tests, snapshot `D:/kelvin/snaps/language/language-german.png`. The row stays `partial`; the remainder is in the row. Open Plugin Directory waits for `shell::confirm::is_ok` (round 108).
+
 ### Report 6 (2026-11-22 12:00 by `date`): text shapes, shown text, arc angles, IBOM runs, tag of the merged head
 
 - Head: `dev` round 96 (`ae8f8de6`) merged; tag `ok/plugins` at `b9c8e6c4`. Gates on the merged head: `cargo te` 2,370 passed, 0 failed (14 min 18 s); `cargo ti` exit 0; `cargo to` exit 0, 0 failed; `cargo xtask comments` 0 forbidden in 0 files; `cargo xtask kicad-cli-check` 0 places; `user-files-check` unchanged. `child processes: 0 ended with exit code 0, 0 with another exit code, 0 stopped at the time limit` for each xtask gate.

@@ -14,6 +14,7 @@ use crate::pcb::units::mm_to_iu;
 use crate::kiid::Kiid;
 
 use super::args::{ArgDef, ArgKind, Args};
+use super::pcb_dimension::measurement_defaults;
 use super::commands::{CommandDef, set_item_property};
 use super::commit::Commit;
 use super::pcb_draw::line_thickness;
@@ -32,8 +33,8 @@ pub(super) const EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
                   each argument that is set is applied to every visited item that has the property: layer, line width, text width, \
                   text height, thickness (or auto thickness), bold, italic, font, keep upright (footprint text) and visible (fields). \
                   With action defaults, each item takes the text size, thickness, italic, keep upright and line width that the \
-                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Table cells count as text. Not ported: \
-                  barcodes, and the dimension defaults of the board setup.",
+                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Table cells count as text; barcodes take the text height (or width) as their text size. Dimensions also take the units, \
+                  precision, zero suppression and text position of the board setup.",
     args: &[
         ArgDef::new("references", ArgKind::Bool, SCOPE).default("true"),
         ArgDef::new("values", ArgKind::Bool, SCOPE).default("true"),
@@ -73,6 +74,7 @@ enum Kind {
     TextBox,
     Dimension,
     Shape,
+    Barcode,
 }
 
 struct Visit {
@@ -88,6 +90,7 @@ fn drawing_kind(drawing: &Drawing) -> Option<Kind> {
         Drawing::TextBox(_) => Some(Kind::TextBox),
         Drawing::Dimension(_) => Some(Kind::Dimension),
         Drawing::Shape(_) => Some(Kind::Shape),
+        Drawing::Barcode(_) => Some(Kind::Barcode),
         _ => None,
     }
 }
@@ -257,6 +260,9 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
                     set(commit, visit.id, "Position Y", json!(centre.y))?;
                 }
             }
+            if let (Kind::Barcode, Some(size)) = (visit.kind, args.opt_int("text_height").or(args.opt_int("text_width"))) {
+                set(commit, visit.id, "Text Size", json!(size))?;
+            }
             if let (Kind::Field, Some(on)) = (visit.kind, args.opt_bool("visible")) {
                 set(commit, visit.id, "Visible", json!(on))?;
             }
@@ -281,6 +287,18 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
                     set(commit, visit.id, "Keep Upright", json!(defaults.upright))?;
                 }
                 set(commit, visit.id, "Mirrored", json!(back))?;
+            }
+            if visit.kind == Kind::Dimension {
+                let measurement = measurement_defaults(commit.project());
+                set(commit, visit.id, "Units", json!(measurement.units_mode))?;
+                set(commit, visit.id, "Units Format", json!(measurement.units_format))?;
+                set(commit, visit.id, "Precision", json!(measurement.precision))?;
+                set(commit, visit.id, "Suppress Trailing Zeroes", json!(measurement.suppress_zeroes))?;
+                set(commit, visit.id, "Text Position", json!(measurement.text_position))?;
+                set(commit, visit.id, "Keep Aligned with Dimension", json!(measurement.keep_text_aligned))?;
+            }
+            if visit.kind == Kind::Barcode {
+                set(commit, visit.id, "Text Size", json!(defaults.size.y))?;
             }
             let width = line_thickness(commit.project(), visit.layer);
             match visit.kind {

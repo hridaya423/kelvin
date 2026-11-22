@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use kelvin_engine::core::{Call, COMMANDS};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::sch::screen::SchItem;
 use serde_json::json;
 
 use super::keymap::Action;
@@ -102,12 +103,62 @@ impl State {
         }
     }
 
+    fn tables(&self) -> Vec<(Kiid, usize, Vec<Kiid>)> {
+        let Some(engine) = self.engine.as_ref() else { return Vec::new() };
+        if self.ui.view == View::Schematic {
+            let (Some(sheets), Some(schematic)) = (self.sheets.as_ref(), engine.design().schematic.as_ref()) else { return Vec::new() };
+            return sheets
+                .screen(schematic)
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    SchItem::Table(table) => Some((table.uuid, usize::try_from(table.column_count).unwrap_or(1).max(1), table.cells.iter().map(|cell| cell.uuid).collect())),
+                    _ => None,
+                })
+                .collect();
+        }
+        engine
+            .design()
+            .pcb()
+            .drawings
+            .iter()
+            .filter_map(|drawing| match drawing {
+                Drawing::Table(table) => Some((table.uuid, usize::try_from(table.col_count).unwrap_or(1).max(1), table.cells.iter().map(|cell| cell.textbox.uuid).collect())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn select_table_cells(&mut self, id: &str) {
+        let selected: HashSet<Kiid> = self.shown_selection().into_iter().collect();
+        let mut next = if id == "common.InteractiveSelection.SelectTable" { HashSet::new() } else { selected.clone() };
+        let mut found = false;
+        for (table, columns, cells) in self.tables() {
+            let hit: Vec<usize> = (0..cells.len()).filter(|&k| selected.contains(&cells[k])).collect();
+            if hit.is_empty() {
+                continue;
+            }
+            found = true;
+            match id {
+                "common.InteractiveSelection.SelectTable" => {
+                    next.insert(table);
+                }
+                "common.InteractiveSelection.Rows" => next.extend((0..cells.len()).filter(|k| hit.iter().any(|h| h / columns == k / columns)).map(|k| cells[k])),
+                _ => next.extend((0..cells.len()).filter(|k| hit.iter().any(|h| h % columns == k % columns)).map(|k| cells[k])),
+            }
+        }
+        if found {
+            self.set_selection(next);
+        }
+    }
+
     pub(super) fn run_kicad_action(&mut self, id: &'static str) {
         if let Some(reason) = disabled(self, id) {
             self.toast(reason, "", false);
             return;
         }
         match id {
+            "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable" => return self.select_table_cells(id),
             "pcbnew.InteractiveSelection.SelectConnection" => return self.select_connection(),
             "pcbnew.InteractiveEdit.deleteFull" => return self.delete_full(),
             "pcbnew.GlobalEdit.updateFootprint" => return self.run(Action::UpdateFootprints),

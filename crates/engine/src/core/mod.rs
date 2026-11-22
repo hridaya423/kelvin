@@ -125,6 +125,7 @@ mod pcb_zone_manager;
 mod pcb_zone_priorities;
 mod pcb_zone_damage;
 mod pcb_zone_tools;
+pub use pcb_zone_tools::zone_priority_room;
 mod pcb_autoroute;
 pub mod pcb_item;
 mod pcb_generators;

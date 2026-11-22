@@ -249,6 +249,7 @@ mod pcb_image_tests;
 mod pcb_import_graphics_tests;
 #[cfg(test)]
 mod pcb_table_cells_tests;
+#[cfg(test)]
 mod pcb_table_paste_tests;
 #[cfg(test)]
 mod pcb_unroute_tests;

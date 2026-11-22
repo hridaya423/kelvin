@@ -843,6 +843,13 @@ pub fn apply(s: &mut State) {
         crate::dialogs::pcb::filter_selection::apply(s, call.args);
         return;
     }
+    if matches!(call.command.as_str(), "label.add" | "text.add") && matches!(&s.tools.active, Some(crate::shell::tools::Active::SheetDraw(d)) if d.stages()) {
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        crate::shell::tools::stage_label(s, call);
+        return;
+    }
     if call.command == "board.import_graphics" {
         if let Some(form) = s.palette.form.as_mut() {
             form_import::remember_file(form);

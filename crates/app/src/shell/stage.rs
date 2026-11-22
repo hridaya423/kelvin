@@ -58,6 +58,7 @@ impl State {
         self.selection_order.extend(added);
         self.emphasize();
         self.doc.selection = self.describe_selection();
+        super::net_navigator::follow(self);
     }
 
     pub fn focus_on_items(&mut self, items: Vec<Kiid>) {
@@ -81,7 +82,9 @@ impl State {
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
         let fe = &mut self.footprint_editor;
         if let Some(pcb) = fe.pcb.as_mut() {
-            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &self.selected, &[]);
+            let mut lit = self.selected.clone();
+            lit.extend(self.pad_table.as_ref().and_then(|table| table.rows.get(table.active.0)).and_then(|draft| Kiid::parse(&draft.id)));
+            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &lit, &[]);
         }
     }
 

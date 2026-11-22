@@ -152,6 +152,38 @@ pub fn refresh(s: &mut State) {
     read_tree(&reply, navigator);
 }
 
+pub fn follow(s: &mut State) {
+    let Some(navigator) = s.net_navigator.as_mut() else { return };
+    let hits: Vec<Kiid> = s.selected.iter().copied().filter(|id| navigator.leaves().iter().any(|leaf| leaf.id == *id || leaf.parent == Some(*id))).collect();
+    let [only] = hits.as_slice() else { return };
+    let only = *only;
+    let maps_to = |leaf: &Leaf| leaf.id == only || leaf.parent == Some(only);
+    if navigator.selected.is_some_and(|id| navigator.leaves().into_iter().any(|leaf| leaf.id == id && maps_to(leaf))) {
+        return;
+    }
+    let mut found: Option<(usize, usize, Kiid)> = None;
+    for (n, net) in navigator.nets.iter().enumerate() {
+        for (k, sheet) in net.sheets.iter().enumerate() {
+            for leaf in sheet.leaves.iter().filter(|leaf| maps_to(leaf)) {
+                if found.is_none() || leaf.id == only {
+                    found = Some((n, k, leaf.id));
+                }
+            }
+        }
+    }
+    let Some((n, k, id)) = found else { return };
+    navigator.selected = Some(id);
+    let (net_open, sheet_open) = {
+        let net = &navigator.nets[n];
+        ((net_key(net), true), (sheet_key(net, &net.sheets[k]), navigator.single_sheet))
+    };
+    for (key, by_default) in [net_open, sheet_open] {
+        if !navigator.is_open(&key, by_default) {
+            navigator.flipped.insert(key.clone());
+        }
+    }
+}
+
 pub fn toggle(s: &mut State) {
     if s.net_navigator.take().is_some() {
         return;
@@ -217,9 +249,15 @@ pub fn pick(s: &mut State, node: usize) {
         Node::Leaf(n, k, i) => {
             let leaf = &navigator.nets[n].sheets[k].leaves[i];
             let (sheet, id, parent, at) = (leaf.sheet, leaf.id, leaf.parent, leaf.at);
-            navigator.selected = Some(id);
             show(s, sheet, id, parent, at);
+            select_row(s, id);
         }
+    }
+}
+
+fn select_row(s: &mut State, id: Kiid) {
+    if let Some(navigator) = s.net_navigator.as_mut() {
+        navigator.selected = Some(id);
     }
 }
 
@@ -234,8 +272,8 @@ pub fn step(s: &mut State, forward: bool) {
     let next = if forward { (current + 1) % leaves.len() } else { (current + leaves.len() - 1) % leaves.len() };
     let leaf = leaves[next];
     let (sheet, id, parent, at) = (leaf.sheet, leaf.id, leaf.parent, leaf.at);
-    navigator.selected = Some(id);
     show(s, sheet, id, parent, at);
+    select_row(s, id);
 }
 
 fn node_row(s: &State, navigator: &NetNavigator, index: usize, node: Node) -> El {

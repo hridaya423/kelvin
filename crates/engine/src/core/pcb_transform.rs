@@ -444,7 +444,7 @@ fn flip_padstack_layers(padstack: &mut Padstack, opposites: &Opposites) {
     std::mem::swap(&mut padstack.front_post_machining, &mut padstack.back_post_machining);
 }
 
-pub(crate) fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle, max_error: i32) {
+pub fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle, max_error: i32) {
     let change = angle - footprint.orient;
     footprint.orient = angle;
     footprint.orient.normalize180();

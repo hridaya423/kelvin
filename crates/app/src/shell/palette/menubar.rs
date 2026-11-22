@@ -1,9 +1,11 @@
 // Port of KiCad 10.0.8 pcbnew/menubar_pcb_editor.cpp, pcbnew/menubar_footprint_editor.cpp, eeschema/menubar.cpp and eeschema/symbol_editor/menubar_symbol_editor.cpp, with EDA_BASE_FRAME::AddStandardHelpMenu.
 
 use kelvin_engine::action::find_action;
+use kelvin_engine::i18n::DEFAULT_LABEL;
 use kelvin_render::pcb::HighContrastMode;
 
 use super::super::keymap::Action;
+use super::super::language;
 use super::super::model::Units;
 use super::super::{State, View};
 use super::menu::target_of;
@@ -17,6 +19,7 @@ pub enum Item {
     Sep,
     Close,
     Language,
+    Plugins,
     ViewAsPng,
 }
 
@@ -160,6 +163,8 @@ pub const BOARD: &[Menu] = &[
                 &[
                     A("pcbnew.Control.zoneDisplayEnable"),
                     A("pcbnew.Control.zoneDisplayDisable"),
+                    A("pcbnew.Control.zoneDisplayOutlines"),
+                    A("pcbnew.Control.zoneDisplayTesselation"),
                     Sep,
                     A("pcbnew.Control.padDisplayMode"),
                     A("pcbnew.Control.viaDisplayMode"),
@@ -287,7 +292,7 @@ pub const BOARD: &[Menu] = &[
             A("pcbnew.Control.showPythonConsole"),
             S("Multi-Channel", &[A("pcbnew.Multichannel.generatePlacementRuleAreas"), A("pcbnew.Multichannel.repeatLayout")]),
             Sep,
-            S("External Plugins", &[A("common.API.pluginsReload"), A("pcbnew.ScriptingTool.pluginsShowFolder"), Sep]),
+            S("External Plugins", &[A("common.API.pluginsReload"), A("pcbnew.ScriptingTool.pluginsShowFolder"), Sep, Plugins]),
         ],
     ),
     Menu(
@@ -819,6 +824,7 @@ pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
         Action::ToggleGrid => Some(super::super::tools::grid_shown(s)),
+        Action::ToggleGridOverrides => Some(super::super::tools::grid_overridden(s)),
         Action::TogglePolarCoords => Some(match s.ui.view {
             View::Board => s.ui.pcbnew.editing_polar_coords,
             View::Footprint => s.ui.footprint_editor.editing_polar_coords,
@@ -957,19 +963,33 @@ fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
         L(name, label) => Some((name, label)),
         Close => Some(("", "Close")),
         Language => Some(("", "Set Language")),
+        Plugins => None,
         ViewAsPng => Some(("", "View as PNG...")),
         S(..) | Sep => None,
     }
 }
 
+const EXTRA_ZONE_DISPLAY_MODES: [&str; 2] = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"];
+
 fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<Hit>) {
     for item in items {
         if let S(title, sub) = item {
-            walk(s, q, &format!("{path}{title}{STEP}"), sub, hits);
+            walk(s, q, &format!("{path}{}{STEP}", s.tr(title)), sub, hits);
+            continue;
+        }
+        if matches!(item, Language) {
+            language_hits(s, q, path, hits);
+            continue;
+        }
+        if matches!(item, Plugins) {
+            plugin_hits(s, q, path, hits);
             continue;
         }
         let Some((name, menu_label)) = label_of(item) else { continue };
-        let label = format!("{path}{menu_label}");
+        if EXTRA_ZONE_DISPLAY_MODES.contains(&name) && !s.ui.advanced.extra_zone_display_modes {
+            continue;
+        }
+        let label = format!("{path}{}", s.tr(menu_label));
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
         let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
         let disabled = disabled(s, &target);
@@ -982,13 +1002,32 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
     }
 }
 
+fn plugin_hits(s: &State, q: &str, path: &str, hits: &mut Vec<Hit>) {
+    for entry in &s.plugins.entries {
+        let label = format!("{path}{}", entry.name);
+        let Some((score, matched)) = fuzzy(q, &label) else { continue };
+        hits.push(Hit { target: Target::Plugin(entry.index), label, matched, meta: entry.description.clone(), score, disabled: None });
+    }
+}
+
+fn language_hits(s: &State, q: &str, path: &str, hits: &mut Vec<Hit>) {
+    let title = s.tr("Set Language");
+    for (index, language) in language::languages() {
+        let shown = if language == DEFAULT_LABEL { s.tr(language) } else { language };
+        let label = format!("{path}{title}{STEP}{shown}");
+        let Some((score, matched)) = fuzzy(q, &label) else { continue };
+        let meta = if s.is_selected_language(language) { "On" } else { "Off" }.to_owned();
+        hits.push(Hit { target: Target::Language(index), label, matched, meta, score, disabled: None });
+    }
+}
+
 pub fn groups(s: &State, q: &str) -> Vec<Group> {
     bar(s)
         .iter()
         .map(|menu| {
             let mut hits = Vec::new();
             walk(s, q, "", menu.1, &mut hits);
-            Group { title: menu.0, hits }
+            Group { title: s.tr(menu.0).to_owned(), hits }
         })
         .filter(|g| !g.hits.is_empty())
         .collect()
@@ -1003,9 +1042,22 @@ mod tests {
             match *item {
                 A(name) | L(name, _) => out.push(name),
                 S(_, sub) => names(sub, out),
-                Sep | Close | Language | ViewAsPng => {}
+                Sep | Close | Language | Plugins | ViewAsPng => {}
             }
         }
+    }
+
+    #[test]
+    fn the_extra_zone_display_modes_are_on_the_drawing_mode_menu_only_with_the_advanced_setting() {
+        let mut s = State::blank();
+        s.set_view(View::Board);
+        let drawing_mode = |s: &State| groups(s, "Drawing Mode").into_iter().flat_map(|group| group.hits).map(|hit| hit.label).collect::<Vec<_>>();
+        let plain = drawing_mode(&s);
+        assert!(!plain.is_empty() && !plain.iter().any(|label| label.contains("Fracture") || label.contains("Triangulation")), "{plain:?}");
+        s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("ExtraZoneDisplayModes=1");
+        let extra = drawing_mode(&s);
+        assert_eq!(extra.len(), plain.len() + 2, "the two extra modes follow the filled and outline entries: {extra:?}");
+        assert!(extra.iter().any(|label| label.ends_with("Draw Zone Fill Fracture Borders")) && extra.iter().any(|label| label.ends_with("Draw Zone Fill Triangulation")));
     }
 
     #[test]
@@ -1033,7 +1085,7 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (159, 126, 83, 71));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (161, 126, 83, 71));
     }
 }
 
@@ -1102,7 +1154,7 @@ mod gerber_menu_tests {
             match *item {
                 A(name) | L(name, _) => out.push(name),
                 S(_, sub) => names(sub, out),
-                Sep | Close | Language | ViewAsPng => {}
+                Sep | Close | Language | Plugins | ViewAsPng => {}
             }
         }
     }

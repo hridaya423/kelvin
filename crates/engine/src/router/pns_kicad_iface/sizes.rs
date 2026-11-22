@@ -493,6 +493,16 @@ impl SizeChoice {
         }
     }
 
+    pub fn chosen_track_width(&self) -> Option<i32> {
+        if self.use_custom_track_via {
+            Some(self.custom_track_width)
+        } else if self.track_width_index == 0 {
+            None
+        } else {
+            self.track_widths.get(self.track_width_index).copied()
+        }
+    }
+
     pub fn use_net_class_via(&self) -> bool {
         self.via_size_index == 0 && !self.use_custom_track_via
     }

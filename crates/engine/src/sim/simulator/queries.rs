@@ -54,13 +54,14 @@ pub const RUN_ARGS: [ArgDef; 11] = [
     ArgDef::new("measurement_formats", ArgKind::Texts, "The value format of each measurement, as the Format value dialog writes it: the significant digits and the range, such as 3~V or 4mV; empty for the default."),
     ArgDef::new("user_signals", ArgKind::Texts, "User-defined signals as expressions, such as 'V(/out) / V(/in)'; list one in `signals` to get its trace."),
     ArgDef::new("fourier", ArgKind::Texts, "Fourier analyses as SIGNAL=FUNDAMENTAL, such as V(/out)=1k; ngspice prints each in the log of the reply."),
-    ArgDef::new("ngspice", ArgKind::Text, "The ngspice program to run. Without it: the KELVIN_NGSPICE variable, the folders beside the application, then the PATH."),
+    ArgDef::new("ngspice", ArgKind::Text, "The ngspice shared library to load. Without it: the KELVIN_NGSPICE variable, the folders beside the application, the folder of KiCad, then the PATH."),
 ];
 
-pub const PROBE_ARGS: [ArgDef; 3] = [
+pub const PROBE_ARGS: [ArgDef; 4] = [
     ArgDef::new("x", ArgKind::Integer, "The pointer position on the sheet, in sheet units of 100 nm.").required(),
     ArgDef::new("y", ArgKind::Integer, "The pointer position on the sheet, in sheet units of 100 nm.").required(),
     ArgDef::new("threshold", ArgKind::Integer, "The distance in sheet units within which a wire or pin is hit.").default("0"),
+    ArgDef::new("document", ArgKind::Text, "The schematic file of the sheet that the position is on, such as power.kicad_sch; without it, the root sheet."),
 ];
 
 pub const TUNER_ARGS: [ArgDef; 1] = [ArgDef::new("reference", ArgKind::Text, "The reference of the symbol to tune, such as R1.").required()];
@@ -144,7 +145,15 @@ pub fn sim_probe(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let loaded = loaded_schematic(engine)?;
     let point = V2::new(args.int("x") as i32, args.int("y") as i32);
     let threshold = args.int("threshold") as i32;
-    let screen = loaded.schematic.top_levels[0].screen;
+    let screen = match args.opt_text("document") {
+        Some(name) => loaded
+            .schematic
+            .screens
+            .iter()
+            .position(|screen| screen.file.file_name().is_some_and(|file| file.to_string_lossy() == name))
+            .ok_or_else(|| CommandError::argument("document", format!("the schematic has no sheet file {name:?}")))?,
+        None => loaded.schematic.top_levels[0].screen,
+    };
     let found = with_loaded(&loaded, |netlist| {
         let items = &netlist.graph.table.items;
         let pin = items.iter().find(|item| item.screen == screen && item.ty == ItemType::Pin && item.position().x.abs_diff(point.x) as i32 <= threshold && item.position().y.abs_diff(point.y) as i32 <= threshold);
@@ -196,7 +205,7 @@ pub fn sim_tuner(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 
 pub fn sim_ngspice(_: &Engine, args: &Args) -> Result<Value, CommandError> {
     let found = Ngspice::locate_with(args.opt_text("path"));
-    Ok(json!({ "found": found.is_ok(), "path": found.as_ref().ok().map(|ngspice| ngspice.executable().display().to_string()), "problem": found.err().map(|error| error.0) }))
+    Ok(json!({ "found": found.is_ok(), "path": found.as_ref().ok().map(|ngspice| ngspice.library().display().to_string()), "problem": found.err().map(|error| error.0) }))
 }
 
 pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {

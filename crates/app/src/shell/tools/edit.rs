@@ -33,10 +33,61 @@ pub struct Move {
     snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
     keep_connections: bool,
-    placing: Option<String>,
+    placing: Option<Placing>,
     drop: Option<(Kiid, [V2; 2])>,
     individually: Option<Individually>,
     pub(super) shades: Vec<Vec<V2>>,
+    axis: AxisLock,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Axis {
+    #[default]
+    Free,
+    Horizontal,
+    Vertical,
+}
+
+#[derive(Clone, Copy, Default)]
+struct AxisLock {
+    axis: Axis,
+    last: Option<(i8, i8, bool)>,
+}
+
+impl AxisLock {
+    fn arrow(&mut self, dx: i8, dy: i8, fast: bool) {
+        let (wanted, opposite) = if dy == 0 { (Axis::Horizontal, (-dx, 0)) } else { (Axis::Vertical, (0, -dy)) };
+        if !fast {
+            self.axis = match (self.axis == wanted, self.last) {
+                (true, Some((last_dx, last_dy, false))) if (last_dx, last_dy) == opposite => Axis::Free,
+                _ => wanted,
+            };
+        }
+        self.last = Some((dx, dy, fast));
+    }
+}
+
+#[cfg(test)]
+pub fn shown(s: &State) -> V2 {
+    match &s.tools.active {
+        Some(Active::Move(m)) => m.shown,
+        _ => V2::ZERO,
+    }
+}
+
+pub fn arrow(s: &mut State, dx: i8, dy: i8, fast: bool) {
+    if s.ui.view != View::Schematic {
+        return;
+    }
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.axis.arrow(dx, dy, fast);
+    }
+}
+
+enum Placing {
+    Footprint(String),
+    Command(Call),
+    Paste(Call),
 }
 
 struct Individually {
@@ -134,6 +185,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         drop: None,
         individually: None,
         shades: Vec::new(),
+        axis: AxisLock::default(),
     }));
 }
 
@@ -162,12 +214,48 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         snapper: Snapper::default(),
         cursor: None,
         keep_connections: false,
-        placing: Some(lib_id),
+        placing: Some(Placing::Footprint(lib_id)),
         drop: None,
         individually: None,
         shades: Vec::new(),
+        axis: AxisLock::default(),
     }));
     true
+}
+
+pub fn carry_placed(s: &mut State, call: Call) {
+    let at = call.args["at"].as_array().and_then(|point| Some(V2::new(i32::try_from(point.first()?.as_i64()?).ok()?, i32::try_from(point.get(1)?.as_i64()?).ok()?))).unwrap_or(V2::ZERO);
+    carry(s, Placing::Command(call), at);
+}
+
+pub fn carry_pasted(s: &mut State, call: Call, at: V2) {
+    carry(s, Placing::Paste(call), at);
+}
+
+fn carry(s: &mut State, placing: Placing, at: V2) {
+    let moving = editor(s).moving(s);
+    if moving.ids.is_empty() {
+        return;
+    }
+    let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
+    s.tools.active = Some(Active::Move(Move {
+        ids: moving.ids,
+        moving: set,
+        handles: moving.handles,
+        origin: at,
+        grip: V2::ZERO,
+        shown: V2::ZERO,
+        eat_first_up: false,
+        hover: false,
+        snapper: Snapper::default(),
+        cursor: None,
+        keep_connections: false,
+        placing: Some(placing),
+        drop: None,
+        individually: None,
+        shades: Vec::new(),
+        axis: AxisLock::default(),
+    }));
 }
 
 fn put_back(s: &mut State) {
@@ -184,6 +272,17 @@ pub fn carry_by_origin(s: &mut State) {
 impl Move {
     pub fn placing(&self) -> bool {
         self.placing.is_some()
+    }
+
+    pub fn placed_command(&self) -> Option<&str> {
+        match &self.placing {
+            Some(Placing::Command(call)) => Some(&call.command),
+            _ => None,
+        }
+    }
+
+    pub fn pasting(&self) -> bool {
+        matches!(self.placing, Some(Placing::Paste(_)))
     }
 
     pub fn keeps_connections(&self) -> bool {
@@ -239,6 +338,7 @@ fn next_item(s: &mut State, m: Move) {
         drop: None,
         individually: Some(each),
         shades: Vec::new(),
+        axis: AxisLock::default(),
     }));
     if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
         moved(s, point, Mods::default());
@@ -273,7 +373,7 @@ pub fn keep_connections(s: &mut State) {
 fn sheet_snap(s: &State, at: V2, mods: Mods, moving: &HashSet<Kiid>) -> Option<(V2, Option<Anchor>)> {
     let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return None };
     let skip: Vec<String> = moving.iter().map(Kiid::to_string).collect();
-    let args = json!({ "document": document, "at": [i64::from(at.x) * 100, i64::from(at.y) * 100], "snap_to_grid": !mods.cmd, "skip": skip });
+    let args = grid::with_sheet_grids(s, json!({ "document": document, "at": [i64::from(at.x) * 100, i64::from(at.y) * 100], "snap_to_grid": !mods.cmd && super::grid_snapping(s), "skip": skip }));
     let reply = engine.query("grid.snap", &args).ok()?;
     let [x, y] = [0, 1].map(|k| reply["at"][k].as_i64().unwrap_or(0) as i32 / 100);
     let pos = V2::new(x, y);
@@ -296,9 +396,16 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let at = world(s, point) + m.grip;
     let mut snapper = m.snapper;
     let moving = m.moving.clone();
+    let kind = grid::selection_grid(s, &m.ids);
     let sheet = if s.ui.view == View::Schematic { sheet_snap(s, at, mods, &moving) } else { None };
-    let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap(s, at, mods, &mut snapper, &|id| !moving.contains(&id)));
+    let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
     let Some(Active::Move(m)) = &mut s.tools.active else { return false };
+    let previous = m.origin + m.shown;
+    let cursor = match m.axis.axis {
+        Axis::Free => cursor,
+        Axis::Horizontal => V2::new(cursor.x, previous.y),
+        Axis::Vertical => V2::new(previous.x, cursor.y),
+    };
     m.snapper = snapper;
     m.cursor = Some((cursor, anchor));
     m.eat_first_up = false;
@@ -364,9 +471,11 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 
 pub fn cancel(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
-    if m.placing.is_some() {
+    if let Some(placing) = &m.placing {
         put_back(s);
-        super::footprint_place::wait(s);
+        if matches!(placing, Placing::Footprint(_)) {
+            super::footprint_place::wait(s);
+        }
         return;
     }
     restore(s, &m);
@@ -405,11 +514,33 @@ fn restore(s: &mut State, m: &Move) {
 
 pub(super) fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
-    if let Some(lib_id) = &m.placing {
+    if let Some(placing) = &m.placing {
         put_back(s);
         let at = m.origin + m.shown;
-        s.engine_call(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) });
-        super::footprint_place::wait(s);
+        match placing {
+            Placing::Footprint(lib_id) => {
+                s.engine_call(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) });
+                super::footprint_place::wait(s);
+            }
+            Placing::Command(call) => {
+                let mut call = call.clone();
+                call.args["at"] = json!([at.x, at.y]);
+                let command = call.command.clone();
+                s.engine_call(call);
+                let added = std::mem::take(&mut s.last_added).into_iter().collect();
+                s.set_selection(added);
+                s.ui.palette_open = true;
+                super::super::palette::open_form(s, &command);
+            }
+            Placing::Paste(call) => {
+                let mut call = call.clone();
+                let nm = editor(s).nm_per_iu();
+                call.args["at"] = json!([(f64::from(at.x) * nm).round() as i64, (f64::from(at.y) * nm).round() as i64]);
+                s.engine_call(call);
+                let added = std::mem::take(&mut s.last_added).into_iter().collect();
+                s.set_selection(added);
+            }
+        }
         return;
     }
     if !m.keep_connections {

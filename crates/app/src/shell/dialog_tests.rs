@@ -1434,6 +1434,22 @@ fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_
 }
 
 #[test]
+fn update_symbols_reports_in_its_panel_and_stays_open_as_kicads_dialog_does() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
+    assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    choose(&mut s, "scope", "reference");
+    fill(&mut s, "reference", "NOSUCH*");
+    form::apply(&mut s);
+    let form = s.palette.form.as_ref().expect("the dialog stays open after Update");
+    assert_eq!(form.messages, vec![("error".to_owned(), "*** No symbols matching criteria found ***".to_owned())]);
+    fill(&mut s, "reference", "R1");
+    form::apply(&mut s);
+    let messages = &s.palette.form.as_ref().unwrap().messages;
+    assert!(messages.len() == 1 && messages[0].1.starts_with("Update symbol R1 from") && messages[0].1.ends_with(": OK"), "one message names the symbol: {messages:?}");
+}
+
+#[test]
 fn library_tables_filter_the_rows_add_an_existing_library_and_name_the_row_in_error() {
     use kelvin_engine::library::LibraryKind;
     let Some((directory, mut s)) = project_copy("library-tables-add") else { return };
@@ -1922,6 +1938,21 @@ fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_
 }
 
 #[test]
+fn the_load_notice_says_how_many_models_stay_unresolved_and_the_migration_on_load_leaves_a_board_alone_when_nothing_matches() {
+    use crate::dialogs::pcb::migrate_3d_models::unresolved_notice;
+    assert!(unresolved_notice(1).starts_with("1 WRL 3D model could not be matched to an equivalent STEP model."), "{}", unresolved_notice(1));
+    assert!(unresolved_notice(3).starts_with("3 WRL 3D models could not be matched to equivalent STEP models."), "{}", unresolved_notice(3));
+    let Some(mut s) = board() else { return };
+    let before = s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board);
+    let undo_before = s.engine.as_ref().unwrap().can_undo();
+    s.migrate_3d_models_on_load();
+    let after = s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board);
+    let unresolved = s.engine.as_ref().unwrap().query("board.unresolved_wrl_references", &json!({})).unwrap()["count"].as_i64().unwrap();
+    assert_eq!(before == after, s.engine.as_ref().unwrap().can_undo() == undo_before, "a change of the board is one history step and no change leaves the history alone");
+    assert_eq!(s.ui.toasts.iter().any(|toast| toast.title == "3D models"), unresolved > 0, "the notice shows exactly when models stay unresolved");
+}
+
+#[test]
 fn a_project_installed_after_a_non_kicad_schematic_import_shows_the_empty_drawing_sheet_and_leaves_the_save_to_write_it() {
     let Some((directory, mut s)) = project_copy("empty-sheet") else { return };
     let full = s.sheets.as_ref().expect("the schematic opens").drawing_sheet.items.len();
@@ -2169,6 +2200,23 @@ fn table_properties_edit_the_cell_texts_and_the_border() {
     assert!(!edited.stroke_external && !edited.stroke_header_separator);
     assert_eq!(edited.border_stroke.width, -1);
     assert!(edited.stroke_rows, "the separators stay on");
+}
+
+#[test]
+fn ctrl_enter_in_a_table_cell_types_the_line_break_that_the_table_keeps_as_a_new_line() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    s.item_action(super::model::ItemAction::TableProperties);
+    s.palette.form.as_mut().and_then(|form| form.table.as_mut()).expect("the grid is loaded").cells[1] = rune::TextEdit::new("two");
+    super::palette::form_table::insert_line_break(&mut s, 1);
+    s.palette.form.as_mut().and_then(|form| form.table.as_mut()).unwrap().cells[1].insert("lines");
+    assert_eq!(s.palette.form.as_ref().and_then(|form| form.table.as_ref()).unwrap().cells[1].text, "two\\nlines");
+    form::apply(&mut s);
+    let text = s.engine.as_ref().unwrap().design().pcb().drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.cells[1].textbox.text.text.clone()) } else { None }).unwrap();
+    assert_eq!(text, "two\nlines");
 }
 
 #[test]
@@ -2978,4 +3026,21 @@ fn the_fields_button_of_the_board_footprint_dialog_edits_the_fields_of_the_footp
     assert_eq!(args(&s)["x"], json!(100_000_000), "the dialog comes back with the typed value");
     s.engine.as_mut().unwrap().undo().unwrap();
     assert_eq!(fields(&s), before, "one undo restores the fields");
+}
+
+#[test]
+fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint_editor() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    let (name, id) = {
+        let footprint = s.selected_footprint().expect("U1 is selected");
+        (footprint.fpid.format(), footprint.uuid.to_string())
+    };
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == "Edit Footprint").expect("the dialog has an Edit Footprint button");
+    (button.press)(&mut s);
+    assert!(s.palette.form.is_none(), "the dialog closes");
+    assert_eq!((s.ui.view, s.footprint_editor.open.as_deref()), (View::Footprint, Some(name.as_str())), "the button runs the action of the footprint editor, which shows the footprint of the board");
+    let again = s.engine.as_ref().unwrap().design().pcb().footprints.iter().any(|footprint| footprint.uuid.to_string() == id);
+    assert!(again, "the footprint stays on the board until the editor saves it back");
 }

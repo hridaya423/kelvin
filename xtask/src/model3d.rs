@@ -610,17 +610,17 @@ fn without_title(text: &str) -> String {
 fn export_in_memory(board: &Path, options: &[&str], out: &Path) -> kelvin_cli::cli::Outcome {
     let engine = match kelvin_engine::core::Engine::open(board) {
         Ok(engine) => engine,
-        Err(error) => return kelvin_cli::cli::Outcome { code: 1, stdout: String::new(), stderr: error.to_string() },
+        Err(error) => return kelvin_cli::cli::Outcome { code: 1, stderr: error.to_string(), ..Default::default() },
     };
     match engine.query("board.export_vrml", &memory_query(options, out)) {
         Ok(result) => {
             let text = result["text"].as_str().unwrap_or_default();
             match fs::write(out, text) {
-                Ok(()) => kelvin_cli::cli::Outcome { code: 0, stdout: String::new(), stderr: String::new() },
-                Err(error) => kelvin_cli::cli::Outcome { code: 1, stdout: String::new(), stderr: error.to_string() },
+                Ok(()) => kelvin_cli::cli::Outcome::default(),
+                Err(error) => kelvin_cli::cli::Outcome { code: 1, stderr: error.to_string(), ..Default::default() },
             }
         }
-        Err(error) => kelvin_cli::cli::Outcome { code: 1, stdout: String::new(), stderr: error.to_string() },
+        Err(error) => kelvin_cli::cli::Outcome { code: 1, stderr: error.to_string(), ..Default::default() },
     }
 }
 

@@ -28,9 +28,9 @@ fn label_of(entry: &str) -> String {
     }
 }
 
-fn without_absent(expected: &[&str]) -> Vec<String> {
+fn without_absent(expected: &[&str], absent: &[(&str, &str)]) -> Vec<String> {
     let mut kept: Vec<String> = Vec::new();
-    for entry in expected.iter().filter(|e| !ABSENT.iter().any(|(name, _)| name == *e)) {
+    for entry in expected.iter().filter(|e| !absent.iter().any(|(name, _)| name == *e)) {
         let label = label_of(entry);
         if label == RULE && kept.last().is_none_or(|last| last == RULE) {
             continue;
@@ -49,7 +49,7 @@ fn select_where(state: &mut State, wanted: &[&str]) {
 }
 
 fn check(state: &State, expected: &[&str]) {
-    let want = without_absent(&expected.iter().copied().filter(|e| *e != ZOOM).collect::<Vec<_>>());
+    let want = without_absent(&expected.iter().copied().filter(|e| *e != ZOOM).collect::<Vec<_>>(), ABSENT);
     assert_eq!(shown(state), want);
 }
 
@@ -132,6 +132,8 @@ fn the_context_menu_of_the_symbol_editor_lists_the_entries_of_the_selection_tool
     ]);
     select_where(&mut s, &["Rectangle"]);
     check(&s, &[
+        "eeschema.InteractiveSelection.SelectConnection",
+        RULE,
         "eeschema.InteractiveMove.move",
         "eeschema.AlignToGrid",
         RULE,
@@ -203,4 +205,117 @@ fn the_context_menu_of_the_symbol_editor_lists_the_entries_of_the_selection_tool
         ZOOM,
         GRID,
     ]);
+}
+
+const TOOLBAR_ABSENT: &[(&str, &str)] = &[("common.Control.saveAll", "Kelvin has no Save All action")];
+
+#[test]
+fn the_actions_flyout_of_the_symbol_editor_lists_the_actions_of_the_toolbars_of_kicad() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    let shown: Vec<String> = super::palette::menu::toolbar_rows(&s)
+        .iter()
+        .map(|row| match row {
+            Row::Item { label, .. } => label.clone(),
+            Row::Separator => RULE.to_owned(),
+            Row::Submenu { title, .. } => (*title).to_owned(),
+        })
+        .collect();
+    let expected = [
+        "eeschema.SymbolLibraryControl.newSymbol",
+        "common.Control.saveAll",
+        "common.Control.save",
+        RULE,
+        "common.Interactive.undo",
+        "common.Interactive.redo",
+        RULE,
+        "common.Interactive.find",
+        "common.Interactive.findAndReplace",
+        RULE,
+        "common.Control.zoomRedraw",
+        "common.Control.zoomInCenter",
+        "common.Control.zoomOutCenter",
+        "common.Control.zoomFitScreen",
+        "common.Control.zoomTool",
+        RULE,
+        "eeschema.InteractiveEdit.rotateCCW",
+        "eeschema.InteractiveEdit.rotateCW",
+        "eeschema.InteractiveEdit.mirrorV",
+        "eeschema.InteractiveEdit.mirrorH",
+        RULE,
+        "eeschema.InteractiveEdit.symbolProperties",
+        "eeschema.InteractiveEdit.pinTable",
+        RULE,
+        "common.Control.showDatasheet",
+        "eeschema.InspectionTool.checkSymbol",
+        RULE,
+        "eeschema.SymbolLibraryControl.toggleSyncedPinsMode",
+        RULE,
+        "eeschema.SymbolLibraryControl.addSymbolToSchematic",
+        RULE,
+        "common.Control.toggleGrid",
+        "common.Control.toggleGridOverrides",
+        "common.Control.metricUnits",
+        "common.Control.imperialUnits",
+        "common.Control.mils",
+        "common.Control.cursorSmallCrosshairs",
+        "common.Control.cursorFullCrosshairs",
+        "common.Control.cursor45Crosshairs",
+        RULE,
+        "eeschema.SymbolLibraryControl.showElectricalTypes",
+        "eeschema.SymbolLibraryControl.showHiddenPins",
+        "eeschema.SymbolLibraryControl.showHiddenFields",
+        RULE,
+        "common.Control.showLibraryTree",
+        "common.Control.showProperties",
+    ];
+    assert_eq!(shown, without_absent(&expected, TOOLBAR_ABSENT));
+}
+
+#[test]
+fn the_bezier_tool_of_the_symbol_editor_adds_one_curve_after_four_clicks() {
+    use crate::shell::keymap::Action;
+    use crate::shell::tools::{self, SymbolDrawKind};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().len();
+    let before = count(&s);
+    s.run(Action::DrawBezier);
+    assert_eq!(tools::drawing(&s), Some(SymbolDrawKind::Bezier));
+    s.tools.active = None;
+    tools::symbol_draw_scene(&mut s, SymbolDrawKind::Bezier, &[(0, 0), (5080, 10160), (10160, 10160), (15240, 0)], (15240, 0));
+    tools::finish_symbol_draw(&mut s, &mut rune::Tx::default());
+    assert_eq!(count(&s), before + 1);
+    s.history_apply(false).unwrap();
+    assert_eq!(count(&s), before);
+}
+
+#[test]
+fn add_symbol_to_schematic_starts_the_placement_of_the_open_symbol_in_the_schematic() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    s.run(Action::SymbolAddToSchematic);
+    assert_eq!(s.ui.view, super::View::Schematic);
+    assert!(matches!(s.tools.active, Some(super::tools::Active::SheetDraw(_))), "the symbol placement tool runs");
+}
+
+#[test]
+fn assign_netclass_and_find_net_in_the_symbol_editor_do_nothing_as_in_kicad_where_no_tool_handles_them() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    select_where(&mut s, &["Pin 1"]);
+    let picks: Vec<_> = rows(&s)
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Item { label, pick, .. } if label == "Assign Netclass..." || label == "Find in Net Navigator" => Some(pick),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(picks.len(), 2);
+    let (toasts, selected, palette) = (s.ui.toasts.len(), s.selected.clone(), s.ui.palette_open);
+    for choice in &picks {
+        super::palette::menu::pick(&mut s, choice, &mut rune::Tx::default());
+    }
+    assert_eq!((s.ui.toasts.len(), s.selected.clone(), s.ui.palette_open), (toasts, selected, palette));
 }

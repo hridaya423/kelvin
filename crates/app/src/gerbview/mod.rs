@@ -35,6 +35,8 @@ use crate::dialogs::app_settings;
 use crate::theme::LayerPalette;
 use crate::theme::schematic::to_color4d;
 
+#[cfg(windows)]
+mod pick;
 pub mod strip;
 pub mod zoom;
 pub use load::Kind;
@@ -89,6 +91,8 @@ pub struct Gerbview {
     pub mru: PathBuf,
     ruler: Option<measure::Ruler>,
     loading: Option<Receiver<Vec<load::Step>>>,
+    #[cfg(windows)]
+    picking: Option<pick::Picking>,
     dialog: Option<Dialog>,
     queued: Vec<PathBuf>,
     cleared: Option<display::Cleared>,
@@ -127,6 +131,8 @@ impl Default for Gerbview {
             mru: PathBuf::new(),
             ruler: None,
             loading: None,
+            #[cfg(windows)]
+            picking: None,
             dialog: None,
             queued: Vec::new(),
             scratch: None,
@@ -404,7 +410,31 @@ impl State {
         self.gerbview.loading.is_some()
     }
 
+    #[cfg(windows)]
+    fn take_picked_gerbers(&mut self) {
+        let Some(picking) = self.gerbview.picking.as_ref() else { return };
+        match picking.receive.try_recv() {
+            Ok(paths) => {
+                let kind = picking.kind;
+                self.gerbview.picking = None;
+                if !paths.is_empty() {
+                    self.open_gerber_list(paths, kind);
+                }
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => self.gerbview.picking = None,
+        }
+    }
+
     pub fn take_gerbers(&mut self, tx: &mut Tx) -> bool {
+        #[cfg(windows)]
+        self.take_picked_gerbers();
+        #[cfg(windows)]
+        if let (Some(Dialog::List(kind)), false, false) = (self.gerbview.dialog, rune::is_headless(), self.gerbview.picking.is_some()) {
+            self.gerbview.dialog = None;
+            let directory = Some(self.gerbview.mru.clone()).filter(|directory| !directory.as_os_str().is_empty());
+            self.gerbview.picking = Some(pick::pick_files(dialog_options(Dialog::List(kind)), directory, kind, self.waker.clone()));
+        }
         if let Some(dialog) = self.gerbview.dialog.take() {
             tx.open_file(dialog_options(dialog), move |s: &mut State, result, _| match result {
                 Ok(Some(path)) => match dialog {

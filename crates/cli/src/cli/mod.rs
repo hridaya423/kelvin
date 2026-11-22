@@ -5,7 +5,7 @@ pub mod api;
 pub mod argparse;
 pub mod common;
 mod export3d;
-mod jobset_run;
+pub mod jobset_run;
 mod misc;
 mod pcb;
 pub mod pcb_render;
@@ -34,6 +34,7 @@ pub struct Outcome {
     pub code: i32,
     pub stdout: String,
     pub stderr: String,
+    pub jobset_log: Vec<jobset_run::DestinationRunLog>,
 }
 
 impl Outcome {

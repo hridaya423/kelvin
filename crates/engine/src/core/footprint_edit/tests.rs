@@ -629,3 +629,93 @@ fn repair_footprint_reports_none_on_an_open_footprint_and_replaces_a_repeated_id
     assert_ne!(repeated.fields[0].text.uuid.to_string(), REFERENCE);
     assert_eq!(super::super::pcb_repair::repair_footprint_ids(&mut repeated), 0);
 }
+
+#[test]
+fn the_default_styles_of_the_board_apply_to_an_inserted_footprint_only_for_the_kinds_that_are_switched_on() {
+    use super::super::pcb_tests::board_with_project;
+    use crate::pcb::item::Drawing;
+    const ID: &str = "dddddddd-0000-4000-8000-000000000c01";
+    let text = format!(
+        "(footprint \"Test:S\" (layer \"F.Cu\") (uuid \"{ID}\") (at 5 5)          (property \"Reference\" \"S1\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000c02\") (effects (font (size 2 2) (thickness 0.3))))          (fp_line (start 0 0) (end 3 0) (stroke (width 0.4) (type solid)) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000c03\"))          (fp_text user \"note\" (at 0 3 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000c04\") (effects (font (size 2 2) (thickness 0.3)))))"
+    );
+    let mut engine = board_with_project("style-insert", &text);
+    apply(&mut engine, "footprint.load_from_board", json!({ "footprint": ID }));
+    let inserted = |engine: &Engine| engine.design().pcb().footprints.iter().find(|candidate| candidate.uuid.to_string() != ID).cloned().expect("the inserted footprint");
+    let seen = |footprint: &crate::pcb::footprint::Footprint| {
+        let line = footprint.drawings.iter().find_map(|drawing| if let Drawing::Shape(shape) = drawing { Some(shape.base.stroke.width) } else { None }).unwrap();
+        let note = footprint.drawings.iter().find_map(|drawing| if let Drawing::Text(text) = drawing { Some(text.base.size.x) } else { None }).unwrap();
+        (footprint.fields[0].text.base.size.x, line, note)
+    };
+    apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:S" }));
+    assert_eq!(seen(&inserted(&engine)), (2_000_000, 400_000, 2_000_000), "with every switch off the footprint keeps its own styles");
+    engine.undo().unwrap();
+    apply(&mut engine, "board_formatting.set", json!({ "style_fp_fields": true, "style_fp_shapes": true }));
+    apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:S" }));
+    assert_eq!(seen(&inserted(&engine)), (1_000_000, 100_000, 2_000_000), "fields and shapes take the defaults of their layer, text keeps its size");
+    engine.undo().unwrap();
+    apply(&mut engine, "board_formatting.set", json!({ "style_fp_text": true }));
+    apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:S" }));
+    assert_eq!(seen(&inserted(&engine)).2, 1_000_000, "text takes the default of the fab layer");
+}
+
+#[test]
+fn cleanup_graphics_of_a_library_footprint_removes_redundant_shapes_and_merges_the_shape_over_a_pad_in_one_undo_step() {
+    let line = |n: u32, (x1, y1): (f64, f64), (x2, y2): (f64, f64)| {
+        format!("(fp_line (start {x1} {y1}) (end {x2} {y2}) (layer \"F.SilkS\") (stroke (width 0.2) (type default)) (uuid \"dddddddd-0000-4000-8000-0000000001{n:02}\"))")
+    };
+    let with_shapes = R.replace(
+        "(attr smd)",
+        &format!(
+            "(attr smd) (fp_rect (start -1.2 -0.2) (end -0.3 0.2) (stroke (width 0.1) (type solid)) (fill yes) (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000005\")) {} {} {}",
+            line(1, (4.0, 4.0), (4.0, 4.0)),
+            line(2, (2.0, 3.0), (3.0, 3.0)),
+            line(3, (2.0, 3.0), (3.0, 3.0))
+        ),
+    );
+    let (mut engine, _library) = project_with("cleanup", &with_shapes);
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let opened = engine.design().render(doc(&engine, "Test:R"));
+    let clean = |engine: &mut Engine, args: serde_json::Value| engine.apply_batch(&[call("footprint.cleanup_graphics", args)]).unwrap();
+
+    let dry = clean(&mut engine, json!({ "document": "Test:R", "delete_redundant": true, "merge_pads": true, "dry_run": true }));
+    let messages: Vec<&str> = dry.output[0]["report"].as_array().unwrap().iter().map(|row| row["message"].as_str().unwrap()).collect();
+    assert_eq!(messages, ["Remove zero-size graphic", "Remove duplicated graphic", "Merge overlapping shapes into pad"]);
+    assert_eq!(dry.output[0]["report"][2]["items"].as_array().map(Vec::len), Some(2), "the shape and the pad");
+    assert_eq!(engine.design().render(doc(&engine, "Test:R")), opened, "a dry run changes nothing");
+
+    clean(&mut engine, json!({ "document": "Test:R", "delete_redundant": true, "merge_pads": true }));
+    let cleaned = footprint(&engine, "Test:R");
+    assert_eq!(cleaned.drawings.len(), 1, "the zero-size line, the duplicate and the merged rectangle are gone");
+    let pad = cleaned.pads.iter().find(|pad| pad.uuid.to_string() == PAD_1).unwrap();
+    assert_eq!(pad.shape(crate::pcb::layer::F_CU), crate::pcb::padstack::PadShape::Custom);
+    assert_eq!(pad.padstack.copper_layer(crate::pcb::layer::F_CU).custom_shapes.len(), 1);
+
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(doc(&engine, "Test:R")), opened, "one undo takes the whole cleanup back");
+}
+
+#[test]
+fn a_text_a_text_box_and_a_table_go_into_the_open_footprint_and_edit_table_sets_the_cells_of_the_table_in_it() {
+    let (mut engine, library) = project("fp-table");
+    let dir = library;
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let before = engine.design().render(doc(&engine, "Test:R"));
+    apply(&mut engine, "board.add_text", json!({ "document": "Test:R", "layer": "F.SilkS", "at": [1_000_000, 2_000_000], "text": "HELLO" }));
+    apply(&mut engine, "board.add_text_box", json!({ "document": "Test:R", "layer": "F.Fab", "start": [0, 0], "end": [5_000_000, 3_000_000], "text": "box" }));
+    apply(&mut engine, "board.add_table", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [0, 6_000_000], "end": [30_000_000, 12_000_000] }));
+    let drawings = footprint(&engine, "Test:R").drawings.clone();
+    let table = drawings.iter().find_map(|drawing| if let crate::pcb::item::Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).expect("the table is in the footprint");
+    assert!(drawings.iter().any(|drawing| matches!(drawing, crate::pcb::item::Drawing::Text(text) if text.base.text == "HELLO")));
+    assert!(drawings.iter().any(|drawing| matches!(drawing, crate::pcb::item::Drawing::TextBox(_))));
+    assert!(engine.design().board.is_none(), "nothing went onto a board");
+    let cells: Vec<String> = (0..table.cells.len()).map(|at| format!("c{at}")).collect();
+    apply(&mut engine, "board.edit_table", json!({ "id": table.uuid.to_string(), "cells": cells }));
+    let edited = footprint(&engine, "Test:R").drawings.iter().find_map(|drawing| if let crate::pcb::item::Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).unwrap();
+    assert_eq!(edited.cells[0].textbox.text.text, "c0");
+    assert_eq!(edited.cells[1].textbox.text.text, "c1");
+    for _ in 0..4 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(doc(&engine, "Test:R")), before, "four steps, four undos");
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}

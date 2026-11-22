@@ -70,3 +70,75 @@ fn a_drill_cell_of_a_surface_mount_pad_does_not_open() {
     s.pad_table_begin(0, 7, Some("1"), &mut tx);
     assert!(s.pad_table.as_ref().unwrap().cell.is_none());
 }
+
+#[test]
+fn a_length_typed_with_its_own_unit_is_that_length_whatever_unit_the_table_shows() {
+    let Some(mut s) = footprint_editor() else { return };
+    s.run(Action::PadTable);
+    let mut tx = Tx::default();
+    for (typed, nm) in [("0.9mm", "900000"), ("40 mil", "1016000"), ("0.04 in", "1016000"), ("0.5+0.4", "900000")] {
+        s.pad_table_begin(1, 7, Some(typed), &mut tx);
+        s.pad_table_commit(0, 0, &mut tx);
+        assert_eq!(s.pad_table.as_ref().unwrap().rows[1].cells[7], nm, "{typed}");
+    }
+    s.pad_table_begin(1, 7, Some("nine"), &mut tx);
+    s.pad_table_commit(0, 0, &mut tx);
+    assert!(s.pad_table.as_ref().unwrap().status.as_ref().is_some_and(|(text, error)| *error && text.contains("not a length")), "text that is no length is refused");
+}
+
+#[test]
+fn a_pasted_text_goes_through_the_rules_of_the_cell_and_cut_empties_a_cell_that_can_be_empty() {
+    let Some(mut s) = footprint_editor() else { return };
+    s.run(Action::PadTable);
+    let mut tx = Tx::default();
+    let cells = |s: &State, row: usize| s.pad_table.as_ref().unwrap().rows[row].cells.clone();
+    s.pad_table.as_mut().unwrap().active = (1, 7);
+    s.pad_table_paste_text(" 40 mil\r\n");
+    assert_eq!(cells(&s, 1)[7], "1016000", "a length with its unit");
+    s.pad_table_paste_text("nine");
+    assert_eq!(cells(&s, 1)[7], "1016000", "text that is no length changes nothing");
+    assert!(s.pad_table.as_ref().unwrap().status.as_ref().is_some_and(|(_, error)| *error));
+    s.pad_table.as_mut().unwrap().active = (1, 2);
+    s.pad_table_paste_text("Oval");
+    assert_eq!(cells(&s, 1)[2], "oval", "the label of a choice");
+    s.pad_table_paste_text("hexagon");
+    assert_eq!(cells(&s, 1)[2], "oval");
+    s.pad_table.as_mut().unwrap().active = (1, 7);
+    s.pad_table_copy(&mut tx, true);
+    assert_eq!(cells(&s, 1)[7], "", "cut empties the cell");
+    s.pad_table.as_mut().unwrap().active = (1, 2);
+    s.pad_table_copy(&mut tx, true);
+    assert_eq!(cells(&s, 1)[2], "oval", "cut leaves a choice");
+}
+
+#[test]
+fn control_x_and_control_c_reach_the_cell_and_control_v_asks_for_the_clipboard() {
+    use rune::{Key, KeyEvent, Mods};
+    let Some(mut s) = footprint_editor() else { return };
+    s.run(Action::PadTable);
+    let mut tx = Tx::default();
+    s.pad_table.as_mut().unwrap().active = (1, 7);
+    let before = s.pad_table.as_ref().unwrap().rows[1].cells[7].clone();
+    let ctrl = |key: &str| KeyEvent { key: Key::Text(key.to_owned()), mods: Mods { ctrl: true, ..Mods::default() } };
+    assert!(crate::pad_table::view::cell_keys(&mut s, &ctrl("c"), &mut tx));
+    assert_eq!(s.pad_table.as_ref().unwrap().rows[1].cells[7], before, "Ctrl+C copies only");
+    assert!(crate::pad_table::view::cell_keys(&mut s, &ctrl("v"), &mut tx), "Ctrl+V is taken");
+    assert!(crate::pad_table::view::cell_keys(&mut s, &ctrl("x"), &mut tx));
+    assert_eq!(s.pad_table.as_ref().unwrap().rows[1].cells[7], "", "Ctrl+X cuts the cell");
+}
+
+#[test]
+fn the_pad_of_the_active_row_is_brightened_on_the_canvas_and_the_brightening_ends_with_the_table() {
+    let Some(mut s) = footprint_editor() else { return };
+    let lit = |s: &State| s.footprint_editor.pcb.as_ref().unwrap().highlighted_count();
+    assert_eq!(lit(&s), 0);
+    s.run(Action::PadTable);
+    assert_eq!(lit(&s), 1, "the first row brightens its pad");
+    let mut tx = Tx::default();
+    s.pad_table_step(1, 0, &mut tx);
+    assert_eq!(lit(&s), 1, "one pad at a time");
+    s.pad_table_activate(2, 0, &mut tx);
+    assert_eq!(lit(&s), 1);
+    s.close_pad_table();
+    assert_eq!(lit(&s), 0, "closing the table clears it");
+}

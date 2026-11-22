@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::import::common::layer_mapping::LayerMapping;
 use crate::geom::shape_arc::ShapeArc as GeomArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -243,6 +244,7 @@ pub struct AltiumPcb<'a> {
     pub net_settings: NetSettings,
     pub net_classes_loaded: bool,
     pub has_reporter: bool,
+    pub layer_mapping: LayerMapping,
     pub reporter: Reporter,
     pub(super) log: Log,
     pub(super) components: Vec<usize>,
@@ -303,6 +305,7 @@ impl<'a> AltiumPcb<'a> {
             net_settings: NetSettings::default(),
             net_classes_loaded: false,
             has_reporter: true,
+            layer_mapping: LayerMapping::default(),
             reporter: Reporter::default(),
             log: Log::new(),
             components: Vec::new(),

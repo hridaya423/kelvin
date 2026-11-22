@@ -650,3 +650,86 @@ fn table_properties_borders_separators_and_the_line_of_a_table() {
     pick_label(&mut s, "Border Style", "Dashed");
     assert_eq!(enumerated(&mut s, "Border Style"), 1);
 }
+
+fn item_fields(s: &State, id: Kiid) -> Vec<(String, String)> {
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    match s.sheets.as_ref().unwrap().screen(schematic).items.iter().find(|item| item.uuid() == id).unwrap() {
+        SchItem::Sheet(sheet) => sheet.fields.iter().map(|field| (field.display_name(), field.text.text.clone())).collect(),
+        SchItem::Label(label) => label.fields.iter().map(|field| (field.display_name(), field.text.text.clone())).collect(),
+        _ => unreachable!(),
+    }
+}
+
+fn edit_field(s: &mut State, field: &str, text: &str) {
+    s.item_action(super::super::model::ItemAction::FieldProperties);
+    let form = s.palette.form.as_mut().expect("the fields dialog opens");
+    form.choose("field", field);
+    let dialog = form.dialog.unwrap();
+    (dialog.changed)(form, "field");
+    form.fill("text", text);
+    super::super::palette::form::check(s);
+    super::super::palette::form::apply(s);
+    let why = s.palette.form.as_ref().map(|form| form.fields.iter().filter_map(|f| f.error.clone()).collect::<Vec<_>>());
+    assert!(s.palette.form.is_none(), "{field}: {why:?} {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
+}
+
+#[test]
+fn the_fields_grid_of_a_sheet_and_of_a_global_label_edits_each_field_and_adds_a_user_field() {
+    let Some(mut s) = opened() else { return };
+    let sheet = sheet(&s);
+    select(&mut s, &[sheet]);
+    assert!(s.doc.selection.as_ref().unwrap().actions.contains(&super::super::model::ItemAction::FieldProperties));
+    let before = item_fields(&s, sheet);
+    assert_eq!(before.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["Sheetname", "Sheetfile"]);
+    edit_field(&mut s, "Sheetname", "Power");
+    assert_eq!(item_fields(&s, sheet)[0], ("Sheetname".to_owned(), "Power".to_owned()));
+    s.item_action(super::super::model::ItemAction::FieldProperties);
+    let dialog = s.palette.form.as_ref().unwrap().dialog.unwrap();
+    (dialog.buttons.iter().find(|button| button.label == "Add Field").unwrap().press)(&mut s);
+    assert_eq!(item_fields(&s, sheet).len(), 3, "the sheet has a user field now");
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("field"), Some(&serde_json::json!("Field2")), "the new field is the chosen one");
+    (dialog.buttons.iter().find(|button| button.label == "Delete Field").unwrap().press)(&mut s);
+    assert_eq!(item_fields(&s, sheet).len(), 2, "Delete Field takes it away");
+    s.palette.form = None;
+    assert!(s.doc.selection.as_ref().unwrap().actions.contains(&super::super::model::ItemAction::PageNumber));
+    s.item_action(super::super::model::ItemAction::PageNumber);
+    s.palette.form.as_mut().expect("the page number form opens").fill("page", "7");
+    super::super::palette::form::apply(&mut s);
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    let pages: Vec<String> = schematic.hierarchy.iter().map(|path| path.page_number.clone()).collect();
+    assert!(pages.contains(&"7".to_owned()), "{pages:?}");
+    let label = global_label(&s);
+    select(&mut s, &[label]);
+    edit_field(&mut s, "Intersheetrefs", "${INTERSHEET_REFS} x");
+    assert_eq!(item_fields(&s, label)[0], ("Intersheetrefs".to_owned(), "${INTERSHEET_REFS} x".to_owned()));
+    s.item_action(super::super::model::ItemAction::FieldProperties);
+    let dialog = s.palette.form.as_ref().unwrap().dialog.unwrap();
+    (dialog.buttons.iter().find(|button| button.label == "Add Field").unwrap().press)(&mut s);
+    assert_eq!(item_fields(&s, label).last().unwrap().0, "Net Class");
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("field"), Some(&serde_json::json!("Netclass")));
+    s.palette.form.as_mut().unwrap().choose("field", "Intersheetrefs");
+    (dialog.buttons.iter().find(|button| button.label == "Delete Field").unwrap().press)(&mut s);
+    assert_eq!(item_fields(&s, label).len(), 2, "the sheet references stay: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
+    assert!(s.ui.toasts.last().is_some_and(|t| t.detail.contains("The first field is mandatory.")));
+}
+
+#[test]
+fn shape_properties_attribute_checkboxes_belong_to_a_rule_area_and_each_toggles() {
+    let Some(mut s) = opened() else { return };
+    let document = "items.kicad_sch";
+    s.engine_call(kelvin_engine::core::Call {
+        command: "rule_area.add".into(),
+        args: serde_json::json!({ "document": document, "points": [[10_000_000, 10_000_000], [30_000_000, 10_000_000], [30_000_000, 30_000_000], [10_000_000, 30_000_000], [10_000_000, 10_000_000]] }),
+    });
+    let area = first(&s, |item| matches!(item, SchItem::RuleArea(_)));
+    select(&mut s, &[area]);
+    for name in ["Exclude From Simulation", "Exclude From Bill of Materials", "Exclude From Board", "Do not Populate"] {
+        let before = flag(&mut s, name);
+        toggle(&mut s, name);
+        assert_ne!(flag(&mut s, name), before, "{name} toggles");
+    }
+    let rectangle = rectangle(&s);
+    select(&mut s, &[rectangle]);
+    s.ui.inspect.ids = s.shown_selection();
+    assert!(s.front_value("Exclude From Simulation").is_none(), "a plain shape has no attribute rows, as in KiCad");
+}

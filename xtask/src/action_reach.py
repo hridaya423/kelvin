@@ -6,6 +6,7 @@ from collections import defaultdict
 
 K = (sys.argv[1] if len(sys.argv) > 1 else "D:/kelvin/ref/kicad").rstrip("/") + "/"
 OUT = sys.argv[2] if len(sys.argv) > 2 else "docs/parity/kicad-reach.json"
+FRAME = json.load(open(sys.argv[3] if len(sys.argv) > 3 else "docs/parity/kicad-frame-actions.json"))
 
 
 def read(path):
@@ -60,10 +61,12 @@ CONTEXT = {
 }
 
 
-def symbols(files, pattern):
+def symbols(files, pattern, allowed=None):
     found = {}
     for pattern_path in files:
         for path in glob.glob(K + pattern_path):
+            if allowed is not None and path.replace("\\", "/").replace(K, "") not in allowed:
+                continue
             text = open(path, encoding="utf-8", errors="replace").read()
             for match in re.finditer(pattern, text):
                 symbol = match.group(1)
@@ -75,7 +78,7 @@ def symbols(files, pattern):
 
 menu = {e: symbols(f, r"(?:Add|AddItem|AddCheckItem|AddMenu)\(\s*(\w+::\w+)") for e, f in MENUBARS.items()}
 tool = {e: symbols(f, r"AppendAction\(\s*(\w+::\w+)") for e, f in TOOLBARS.items()}
-context = {e: symbols(f, r"(?:AddItem|AddCheckItem|AddMenu|Add)\(\s*(\w+::\w+)") for e, f in CONTEXT.items()}
+context = {e: symbols(f, r"(?:AddItem|AddCheckItem|AddMenu|Add)\(\s*(\w+::\w+)", set(FRAME[e]["tool_files"])) for e, f in CONTEXT.items()}
 
 hotkey_editor = {
     "pcbnew": ["board", "footprint"],
@@ -90,6 +93,14 @@ for name, where in hotkeys.items():
     for editor in hotkey_editor.get(name.split(".")[0], []):
         hotkey[editor][name] = where
 
+dropped = {}
+for kind, table in (("hotkey", hotkey), ("context menu", context)):
+    for editor, found in table.items():
+        handled = FRAME[editor]["handled"]
+        for name in [name for name in found if name not in handled]:
+            dropped.setdefault((kind, editor), []).append(name)
+            del found[name]
+
 ways = {}
 for editor in MENUBARS:
     for kind, table in (("menu bar", menu), ("toolbar", tool), ("context menu", context), ("hotkey", hotkey)):
@@ -100,3 +111,10 @@ json.dump(out, open(OUT, "w", newline=chr(10)), sort_keys=True, separators=(",",
 print("action ids with at least one way", len(out), file=sys.stderr)
 for kind, table in (("menu bar", menu), ("toolbar", tool), ("context menu", context), ("hotkey", hotkey)):
     print(kind, {e: len(v) for e, v in table.items()}, file=sys.stderr)
+for kind, table in (("menu bar", menu), ("toolbar", tool)):
+    for editor, found in table.items():
+        print("kept, not handled by a tool of the frame", kind, editor, sum(1 for name in found if name not in FRAME[editor]["handled"]), file=sys.stderr)
+for (kind, editor), names in sorted(dropped.items()):
+    print("dropped", kind, editor, len(names), file=sys.stderr)
+    if len(sys.argv) > 4 and sys.argv[4] == editor:
+        print(kind, editor, sorted(names), file=sys.stderr)

@@ -48,6 +48,17 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 - New dependency: add it only if the standard library and the present dependencies cannot do the job in a few lines. It must be GPL-3-compatible.
 - Keep a Rust file under 1,000 lines where the source allows a clean split.
 
+## Prototype mode (since 2026-11-22, until the polish phase)
+
+The user's order of 2026-11-22: "it should all still make working code but like extra stupid baggage can be removed". Working code stays, baggage goes. This section wins where it conflicts with the sections below it and with `docs/briefs/lanes.md` (rule 40 there has the detail).
+
+- The lanes build features, in the order of `python C:/kelvin-build/next-rows.py <lane>`, largest user-visible feature first.
+- A row is `done` when the feature works: the lane ran it and saw the correct result, its test passes, and where the row has a KiCad oracle, the lane's gate passes on the files that the feature touches. A row that only compiles is not `done`. L and XL rows close the same way.
+- A row whose gate ran on a sample and not on the whole corpus has a note that starts with `unverified: `. The polish phase starts from that list.
+- No round, no `dev-next`, no tags. The orchestrator merges each lane head into `dev` when it has new commits. The only condition is `cargo check --workspace --all-targets`. The orchestrator runs the test suite on `dev` in its free slot; a failing test is the first task of its lane, before new rows.
+- Moved to the polish and release phase: the full oracle gates on the whole corpus, look-backs, second comparisons, frame times, snapshot verdict lists, long reports, new rules.
+- The porting rules and the safety rules stay: the user's files, the session boundary, the network rule, the disk floor, eight lanes on `claude-sonnet-5-5`.
+
 ## Verification
 
 Four gates replace a broad unit-test suite. Add a unit test only for logic that no gate reaches, or to pin a bug.
@@ -77,7 +88,7 @@ Report a gate result with its real numbers. If a gate fails, say so and list wha
 
 The user set a cap of seven child agents on 2026-11-18 and raised it to eight on 2026-11-21 (the user's words: "maybe u can increase to another sonnet 5.5 subagent ... i think ill lift it from 7 to 8. so u can just work and work on it more?"). At most eight child agents run at one time. The work is organized as eight lanes (`docs/briefs/lanes.md`): one agent, one branch, one worktree, and one build directory `C:/kelvin-build/target-<lane>` per lane. Never start a ninth agent, and start no helper agent from inside a lane. The orchestrator's own merge builds and gates are extra to the eight and run one at a time. A lane does not end its turn at a slice boundary and does not wait for a verdict (rule 32 of `docs/briefs/lanes.md`); the orchestrator reads the state of every lane thread at each round and each status note and starts each lane that does not run. A lane agent keeps the `docs/progress/<scope>.md` file of each of its scopes current.
 
-The user set this rule on 2026-11-19: every child agent runs on Claude Sonnet 5.5, to save usage. Start each lane with `delegate_task` and the target `{"providerInstanceId": "claudeAgent", "model": "claude-sonnet-5-5"}`, and confirm that the response reports `claude-sonnet-5-5`. Do not use Fable, Opus, Sonnet 5, or an alias such as `sonnet`. If a lane cannot start on that model, do not change the model: report it to the relay thread. The orchestrator keeps its own model. The bar at the merge does not change: a lane head enters `dev-next` only when its gates and tests pass.
+The user set this rule on 2026-11-19: every child agent runs on Claude Sonnet 5.5, to save usage. Start each lane with `delegate_task` and the target `{"providerInstanceId": "claudeAgent", "model": "claude-sonnet-5-5"}`, and confirm that the response reports `claude-sonnet-5-5`. Do not use Fable, Opus, Sonnet 5, or an alias such as `sonnet`. If a lane cannot start on that model, do not change the model: report it to the relay thread. The orchestrator keeps its own model. The merge condition is the one of the section "Prototype mode".
 
 ## Orchestrator failover
 

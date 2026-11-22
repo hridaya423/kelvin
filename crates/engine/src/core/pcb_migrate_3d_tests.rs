@@ -93,3 +93,22 @@ fn a_shortened_path_names_the_variable_of_the_search_path_that_holds_the_file() 
     assert_eq!(resolver.shorten_path(&outside.to_string_lossy()), outside.to_string_lossy().replace('\\', "/"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn the_load_migration_rewrites_a_name_that_has_a_step_file_of_the_same_stem_and_counts_what_stays_unresolved() {
+    let dir = shapes("auto");
+    let mut engine = engine_with("migrate-auto", &dir);
+    let directories = json!([dir.to_string_lossy()]);
+    let counted = engine.query("board.unresolved_wrl_references", &json!({})).unwrap();
+    assert_eq!((counted["count"].as_i64(), counted["has_unresolved"].as_bool()), (Some(2), Some(true)), "the model that exists is not counted");
+    let before = engine.design().render(DocId::Board);
+    let outputs = engine.apply_batch(&[call("board.auto_migrate_3d_models", json!({ "directories": directories }))]).unwrap();
+    assert!(format!("{outputs:?}").contains("rewritten"), "{outputs:?}");
+    let after = names(&engine);
+    assert!(after[0].ends_with("/Kelvin_Test.3dshapes/Unit-0603.step") && !after[0].contains('\\'), "the file of the same folder name wins over the one of the other folder: {after:?}");
+    assert_eq!(after[1], LONE, "a name with no STEP file of its stem stays");
+    assert!(after[2].ends_with("present.wrl"));
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before, "one undo step");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

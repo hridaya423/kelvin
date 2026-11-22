@@ -296,7 +296,7 @@ class BOARD(items.BOARD_ITEM):
         return items.TRACKS([track for track in self._tracks() if track.GetNetCode() == net_code])
 
     def HasItemsOnLayer(self, layer):
-        for item in (*self._tracks(), *self._zones(), *self._drawings()):
+        for item in (*self._tracks(), *self._zones(), *self._drawings(), *self.Groups()):
             if not item.IsOnLayer(layer):
                 continue
             if item.Type() == C.PCB_VIA_T:

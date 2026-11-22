@@ -25,5 +25,12 @@ Format of an entry: the method of `pcbnew` that needs it, the message, the KiCad
 
 - Method: any read of an arc (`PCB_SHAPE.GetCenter`, `GetBoundingBox`, IBOM's `pcbdata`).
 - KiCad answer: the centre that the file stores. Kelvin answer: the centre that `CalcArcCenter` computes from start, middle and end (`ArcShape` has no centre); it differs by up to 1 nm (about 15 values in the IBOM run on `pic_programmer`).
-- Request: a Kelvin extension query `KelvinGetArcCenters { items }` with the answer `Vector2` per item, or an extension field on the arc message.
-- State: open.
+- Request: a Kelvin extension query for the stored centres.
+- State: done 2026-11-22. Message `KelvinGetArcCenters` (answer: id and centre of every arc shape of the board, the arcs inside footprints included; handler `crates/api/src/pcb/arc_centers.rs`). The package asks once per board state (`BOARD._arc_centers`, dropped at each refresh) and `PCB_SHAPE.GetCenter`, `GetRadius`, `GetArcAngle` and `GetArcAngleStart` use the stored centre, unless the shape or its footprint has a change that is not sent yet. Interactive HTML BOM on `pic_programmer`: the arc values are equal now.
+
+## 4. Merged polygon of a custom pad
+
+- Method: `PAD.MergePrimitivesAsPolygon( layer, polygon, error_location )`.
+- KiCad answer: the anchor shape and the primitives merged with `BooleanAdd` and `Fracture` of `SHAPE_POLY_SET` (Clipper), so the outline has the winding and the first vertex that Clipper gives (`pcbnew/pad.cpp`, line 3303). The package returned the polygon primitives in file order; IBOM on `pic_programmer` showed the other order on two pads (8 values).
+- Request: a Kelvin extension query that runs the engine's port of the function.
+- State: done 2026-11-22. Message `KelvinMergePrimitives` (pad id, layer, error location; answer: the polygon set; handler `crates/api/src/pcb/merge_primitives.rs`, engine function `merge_primitives_as_polygon`). `PAD.MergePrimitivesAsPolygon` of the package sends it and empties the target first, as KiCad does. Interactive HTML BOM on `pic_programmer`: `pcbnew-compare --plugins`, 3 calls, 3 equal.

@@ -520,6 +520,50 @@ message KelvinRotateItems
   bool set_orientation = 5;
 }
 
+// Kelvin extension, not in KiCad: the stored centre of every arc shape of the board, including the arcs inside
+// footprints.  The ArcShape message of the API carries three points, and the centre that a client computes from
+// them can differ by a nanometre from the centre that the file stores.  Returns KelvinArcCentersResponse.
+message KelvinGetArcCenters
+{
+  kiapi.common.types.ItemHeader header = 1;
+}
+
+message KelvinArcCenter
+{
+  kiapi.common.types.KIID id = 1;
+
+  kiapi.common.types.Vector2 center = 2;
+}
+
+message KelvinArcCentersResponse
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  repeated KelvinArcCenter arcs = 2;
+}
+
+// Kelvin extension, not in KiCad: the polygon that PAD::MergePrimitivesAsPolygon builds for a pad on a layer,
+// the anchor shape and the custom primitives merged, in the coordinates of the pad (no turn, no offset), with the
+// vertex order of KiCad's polygon engine.  Returns KelvinMergePrimitivesResponse.
+message KelvinMergePrimitives
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  kiapi.common.types.KIID pad = 2;
+
+  kiapi.board.types.BoardLayer layer = 3;
+
+  // The error location of the circle approximation; inside when false.
+  bool error_outside = 4;
+}
+
+message KelvinMergePrimitivesResponse
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  kiapi.common.types.PolySet merged = 2;
+}
+
 message KelvinItemMoveResult
 {
   kiapi.common.commands.ItemStatus status = 1;

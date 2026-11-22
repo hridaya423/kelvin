@@ -2771,6 +2771,9 @@ fn import_netlist_dialog_reports_a_dry_run_changes_nothing_and_update_pcb_follow
     assert!(s.palette.form.is_some(), "the dialog stays open to show the report");
     let value = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == "R1").map(|footprint| footprint.value().to_owned());
     assert_eq!(value(&s).as_deref(), Some("4k7"), "Update PCB follows the netlist");
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(form.import.as_ref().is_some_and(|draft| draft.field == "netlist" && draft.lists(&netlist)), "the netlist field has the file browser");
+    assert_eq!(form.values().get("recent").and_then(Value::as_str), Some(netlist.to_string_lossy().as_ref()), "Update PCB remembers the file");
     let _ = std::fs::remove_dir_all(&directory);
 }
 

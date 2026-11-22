@@ -26,15 +26,20 @@ pub struct ImportDraft {
     pub measured: String,
     pub browse: Option<PathBuf>,
     pub extensions: &'static [&'static str],
+    pub field: &'static str,
 }
 
 impl ImportDraft {
     pub fn new(dir: PathBuf, active_layer: String) -> ImportDraft {
-        ImportDraft { dir, active_layer, native: None, shapes: 0, texts: 0, measured: String::new(), browse: None, extensions: &["svg", "dxf"] }
+        ImportDraft { dir, active_layer, native: None, shapes: 0, texts: 0, measured: String::new(), browse: None, extensions: &["svg", "dxf"], field: "file" }
     }
 
     pub fn for_sheet_files(dir: PathBuf) -> ImportDraft {
         ImportDraft { extensions: &["kicad_sch"], ..ImportDraft::new(dir, String::new()) }
+    }
+
+    pub fn for_netlist(dir: PathBuf) -> ImportDraft {
+        ImportDraft { extensions: &["net", "xml"], field: "netlist", ..ImportDraft::new(dir, String::new()) }
     }
 
     pub fn for_command(s: &State, command: &str) -> Option<Box<ImportDraft>> {
@@ -134,7 +139,8 @@ pub fn measure(form: &mut Form, engine: &Engine) {
 }
 
 pub fn remember_file(form: &mut Form) {
-    let file = text_of(form, "file").trim().to_owned();
+    let field = form.import.as_ref().map_or("file", |draft| draft.field);
+    let file = text_of(form, field).trim().to_owned();
     if file.is_empty() {
         return;
     }
@@ -210,7 +216,8 @@ fn with_form(s: &mut State, act: impl FnOnce(&mut Form)) {
 
 fn choose(s: &mut State, file: String) {
     with_form(s, |form| {
-        form.fill("file", &file);
+        let field = form.import.as_ref().map_or("file", |draft| draft.field);
+        form.fill(field, &file);
         if let Some(draft) = form.import.as_mut() {
             draft.browse = None;
         }
@@ -225,7 +232,8 @@ pub fn show_browse(form: &mut Form) {
 
 fn toggle_browse(s: &mut State) {
     with_form(s, |form| {
-        let file = text_of(form, "file");
+        let Some(field) = form.import.as_ref().map(|draft| draft.field) else { return };
+        let file = text_of(form, field);
         let Some(draft) = form.import.as_mut() else { return };
         draft.browse = match draft.browse {
             Some(_) => None,
@@ -327,7 +335,7 @@ pub fn file_row(form: &Form, index: usize, c: &Colors) -> Option<El> {
     let draft = form.import.as_ref()?;
     let field = &form.fields[index];
     let Input::Text(edit) = &field.input else { return None };
-    if field.def.name != "file" {
+    if field.def.name != draft.field {
         return None;
     }
     let browse = button("import-browse", if draft.browse.is_some() { "Close" } else { "Browse\u{2026}" }, false, c).on_press(toggle_browse);

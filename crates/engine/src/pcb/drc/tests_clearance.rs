@@ -465,7 +465,7 @@ fn a_condition_is_geometry_dependent_only_when_it_calls_a_geometry_function() {
 }
 
 #[test]
-fn the_track_width_via_diameter_and_courtyard_providers_stop_at_a_cancel_at_their_first_item() {
+fn the_track_width_via_diameter_courtyard_hole_to_hole_and_annular_width_providers_stop_at_a_cancel_at_their_first_item() {
     use super::provider::{DrcRun, RunOptions};
     use crate::progress_reporter::ProgressReporter;
     let mut drc = qa_board("multinetclasses_drc");
@@ -481,7 +481,10 @@ fn the_track_width_via_diameter_and_courtyard_providers_stop_at_a_cancel_at_thei
         let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: reporter, cancelled: false };
         super::track_width::run(&mut run);
         super::via_diameter::run(&mut run);
-        let kept_going = super::courtyard_clearance::run(&mut run);
+        let courtyard = super::courtyard_clearance::run(&mut run);
+        let holes = super::hole_to_hole::run(&mut run);
+        let annular = super::annular_width::run(&mut run);
+        let kept_going = courtyard && holes && annular;
         (run.violations.len(), kept_going)
     };
     let free = ProgressReporter::new(1);

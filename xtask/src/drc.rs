@@ -14,9 +14,9 @@ const SECTIONS: [&str; 3] = ["violations", "unconnected_items", "schematic_parit
 
 const HASH_ORDERED_ITEMS: [&str; 1] = ["connection_width"];
 
-const RACE_CHOSEN_ITEMS: [&str; 1] = ["solder_mask_bridge"];
+const RACE_CHOSEN_ITEMS: [&str; 2] = ["creepage", "solder_mask_bridge"];
 
-const POINTER_ORDERED_ITEMS: [&str; 1] = ["diff_pair_uncoupled_length_too_long"];
+const POINTER_ORDERED_ITEMS: [&str; 2] = ["diff_pair_uncoupled_length_too_long", "skew_out_of_range"];
 
 pub(super) fn stored_uuids(source: &str) -> HashSet<&str> {
     let bytes = source.as_bytes();

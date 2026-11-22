@@ -12,13 +12,14 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::geom::point_types::PT_END;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::Emphasis;
-use rune::{Drag, El, Key, LineCap, Mods, Phase, Shape, Tx, canvas};
+use rune::{Drag, El, Key, LineCap, Mods, Phase, Shape, Tx, canvas, text};
 use serde_json::json;
 
 use super::super::keymap::Action;
 use super::super::palette::form::sheet_of;
 use super::super::{SHEET, State, View};
 use crate::theme::schematic::sheet_colors;
+use crate::theme::text as ty;
 use super::grid::{self, Anchor};
 use super::{Active, screen, world};
 
@@ -1140,6 +1141,11 @@ pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
     if anchored {
         out.push(grid::marker(s, Anchor { pos: cursor, types: PT_END }));
     }
+    if let Some(unfold) = &draw.unfold {
+        let at = if draw.segments.len() > 2 { draw.segments[0].1 } else { cursor };
+        let q = screen(s, at);
+        out.push(text(unfold.member.clone()).key("unfold-label").font(ty::LABEL).color(c.accent).pin(Some(q[0] + 2.0), Some(q[1] - 18.0), None, None));
+    }
     out
 }
 
@@ -1350,6 +1356,8 @@ mod tests {
         d.track(v(700_000, 500_000));
         d.click(v(700_000, 500_000));
         d.track(v(700_000, 450_000));
+        let Some(Active::SheetDraw(d)) = &s.tools.active else { panic!("the wire tool runs") };
+        assert_eq!(overlay(&s, d).len(), 3, "the ghost label of the member follows the wire");
         let before = items(&s).len();
         finish(&mut s);
         assert!(s.tools.active.is_none());

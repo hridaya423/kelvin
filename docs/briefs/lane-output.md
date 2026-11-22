@@ -41,3 +41,7 @@ The orchestrator moved the scope `project-manager` from lane `shell` to this lan
 ## Scope move of 2026-11-22 20:10
 
 The scopes `pcb-io` and `pcb-io-2` (17 open rows, weight 41) come from lane board: the board file format, the dimension items, the embedded files.
+
+## Scope move of 2026-11-22 20:21
+
+The stream `app-files` is yours (15 open rows from lane shell's `app-wire`): New, Open, Save As, Save a Copy, the three drop events, the two library browsers, Get Involved, Donate, Report Bug, unit handling, origin transforms, background jobs.

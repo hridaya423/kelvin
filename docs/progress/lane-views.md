@@ -118,6 +118,9 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-22 21:25, "Prototype mode: symbol Shape Properties, Footprint Editor display page, Syntax help", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`.
+  Rule 40. Done and run (tests plus judged snapshots `dialogs-sch/lib-shape-properties.png`, `ui-layers/gal-footprint-display.png`, `dialogs-sch/inspect-label-syntax.png`): engine `lib_shape.set` and the symbol editor Shape Properties dialog (E on a selected shape: line, fill, private, common to all units and body styles; row `done`); Preferences > Footprint Editor > Display Options (grid and cursor rows over `fpedit.json`); `Syntax help...` for schematic text, labels, sheet pins, text boxes and the schematic table form. Open: Drawing Sheet Editor GAL page (the editor draws no grid from `window.grid`); Edit Symbol from the schematic cache (the symbol editor needs a load from the schematic and a write back into it). Merged `dev` at 20:27; workspace check green.
+
 - 2026-11-22 20:00, "Prototype mode: Gerber grid and crosshairs, Find net names, field Move Up/Down, text box fill, Move-tool ratsnest", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`.
   Rule 40. Done and run (tests plus judged snapshots in `D:/kelvin/snaps/gerbview-ui`, `dialogs-sch`, `ui-layers`): Gerber viewer grid, crosshairs and snapping from its window settings; schematic Find `Net names`; `symbol.field_move` with Move Up and Move Down for sheet and label fields; text boxes show the rectangle shape rows (fill); the Move tool draws the dynamic ratsnest of carried footprints. `dev` merged at 19:29 (check green). Failing non-lane tests: engine `vcs::tests_history::a_restore_overlays_the_snapshot_and_keeps_what_it_replaces`. Next: rows of `next-rows.py views`.
 

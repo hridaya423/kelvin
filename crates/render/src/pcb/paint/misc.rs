@@ -35,7 +35,10 @@ pub fn paint_item(painter: &mut Painter, item: ItemId) -> (Vec<Prim>, u8) {
                 painter.paint_via(v)
             }
         },
-        ItemId::Drawing(i) => painter.paint_drawing(&board.drawings[i], None),
+        ItemId::Drawing(i) => {
+            painter.connected_shape(&board.drawings[i]);
+            painter.paint_drawing(&board.drawings[i], None)
+        }
         ItemId::Zone(i) => {
             painter.connected(board.zones[i].net);
             painter.paint_zone(&board.zones[i], None)
@@ -68,6 +71,14 @@ pub fn paint_item(painter: &mut Painter, item: ItemId) -> (Vec<Prim>, u8) {
 }
 
 impl Painter<'_> {
+    fn connected_shape(&mut self, drawing: &Drawing) {
+        if let Drawing::Shape(shape) = drawing
+            && shape.layer.is_copper()
+        {
+            self.connected(shape.net);
+        }
+    }
+
     pub fn paint_drawing(&mut self, drawing: &Drawing, fp: Option<&Footprint>) {
         match drawing {
             Drawing::Shape(s) => self.paint_shape(s, fp),

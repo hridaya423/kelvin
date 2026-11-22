@@ -48,6 +48,7 @@ impl State {
             text_fill: p.pcb_display_text_fill,
             pad_numbers: p.pcb_display_pad_numbers,
             use_via_color_for_normal_th_padstacks: p.pcb_display_pad_use_via_color_for_normal_th_padstacks,
+            force_show_fields_when_fp_selected: p.pcb_display_force_show_fields_when_fp_selected,
             zone_display: self.appearance.zone_display,
             show_page_limits: p.pcb_display_show_page_borders,
             ratsnest_thickness: p.pcb_display_ratsnest_thickness,
@@ -320,6 +321,24 @@ impl State {
 
     pub fn net_colors_all_scene(&mut self) {
         self.set_view(View::Board);
+        self.appearance.net_color_mode = ratsnest::NetColorMode::All;
+        self.assign_net_colors();
+    }
+
+    pub fn net_colors_shape_scene(&mut self) {
+        self.set_view(View::Board);
+        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board) else { return };
+        let Some((net, at)) = board.footprints.iter().flat_map(|footprint| &footprint.pads).find(|pad| pad.net > 0).map(|pad| (pad.net, pad.pos)) else { return };
+        let Some(name) = self.doc.nets.iter().find(|row| row.code == net).map(|row| row.name.clone()) else { return };
+        let layer = self.doc.layer(self.doc.active_layer).map(|row| row.name.clone()).unwrap_or_default();
+        let to = [i64::from(at.x) + 6_000_000, i64::from(at.y)];
+        self.engine_call(kelvin_engine::core::Call { command: "board.add_line".into(), args: serde_json::json!({ "layer": layer, "start": [at.x, at.y], "end": to, "width": 800_000 }) });
+        if let Some(line) = std::mem::take(&mut self.last_added).into_iter().next() {
+            self.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: serde_json::json!({ "id": line.to_string(), "property": "Net", "value": name }) });
+            self.set_selection([line].into_iter().collect());
+            self.zoom_to_selection(false);
+            self.set_selection(Default::default());
+        }
         self.appearance.net_color_mode = ratsnest::NetColorMode::All;
         self.assign_net_colors();
     }

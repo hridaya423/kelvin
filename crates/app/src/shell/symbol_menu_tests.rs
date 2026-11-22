@@ -23,7 +23,7 @@ fn shown(state: &State) -> Vec<String> {
 
 fn label_of(entry: &str) -> String {
     match entry {
-        GRID | RULE => entry.to_owned(),
+        GRID | ZOOM | RULE => entry.to_owned(),
         id => find_action(id).unwrap_or_else(|| panic!("{id} is an action of KiCad")).get_menu_label().to_owned(),
     }
 }
@@ -49,7 +49,7 @@ fn select_where(state: &mut State, wanted: &[&str]) {
 }
 
 fn check(state: &State, expected: &[&str]) {
-    let want = without_absent(&expected.iter().copied().filter(|e| *e != ZOOM).collect::<Vec<_>>(), ABSENT);
+    let want = without_absent(expected, ABSENT);
     assert_eq!(shown(state), want);
 }
 

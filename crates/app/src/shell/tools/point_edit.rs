@@ -129,7 +129,7 @@ pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::PointEdit(edit)) = &s.tools.active else { return false };
     let (id, source, target, steps) = (edit.id, edit.source.clone(), edit.target, edit.steps);
-    let mut snapper = edit.snapper;
+    let mut snapper = edit.snapper.clone();
     let kind = if source == Source::Board { grid::selection_grid(s, &[id]) } else { GridHelperGrids::Graphics };
     let (to, _) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|other| other != id, kind);
     let nm = nm_per_iu(s);
@@ -483,5 +483,31 @@ mod tests {
         s.tools.active = None;
         s.history_apply(false).expect("one undo");
         assert_eq!(points(&s), before);
+    }
+
+    #[test]
+    fn cycle_arc_edit_mode_steps_through_the_three_modes_and_the_arc_handles_follow_the_mode() {
+        use crate::shell::keymap::Action;
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let grid = i32::try_from(s.grid()).expect("the grid fits");
+        let at = |x: i32, y: i32| json!([origin.x + x * grid * 8, origin.y + y * grid * 8]);
+        let id = drawn(&mut s, "board.add_arc", json!({ "center": at(0, 0), "start": at(3, 0), "end": at(0, 3), "clockwise": false }));
+        assert_eq!(s.ui.pcbnew.editing_arc_edit_mode, 0, "the default mode keeps the center and adjusts angle and radius");
+        let mut order = Vec::new();
+        let mut results = Vec::new();
+        for _ in 0..3 {
+            let before = points(&s, id);
+            drag_point_by(&mut s, id, 0, V2::new(grid * 6, grid * 5));
+            results.push(points(&s, id));
+            s.tools.active = None;
+            s.history_apply(false).expect("one undo");
+            assert_eq!(points(&s, id), before);
+            s.run(Action::CycleArcEditMode);
+            order.push(s.ui.pcbnew.editing_arc_edit_mode);
+        }
+        assert_eq!(order, [2, 1, 0], "KiCad cycles center-and-radius, then endpoints, then back");
+        assert!(results[0] != results[1] && results[1] != results[2] && results[0] != results[2], "each mode moves the arc differently");
     }
 }

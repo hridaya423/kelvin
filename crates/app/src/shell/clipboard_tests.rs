@@ -56,3 +56,21 @@ fn export_drawing_to_clipboard_renders_the_whole_page_within_the_limits_of_kicad
     assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
     assert_eq!((u32::from_be_bytes(png[16..20].try_into().unwrap()), u32::from_be_bytes(png[20..24].try_into().unwrap())), size);
 }
+
+#[test]
+fn copy_as_text_in_the_board_editor_takes_the_shown_text_of_the_selected_texts_and_fields() {
+    use super::keymap::Action;
+    use serde_json::json;
+    let Some(mut s) = board() else { return };
+    s.set_view(super::View::Board);
+    s.engine_apply(kelvin_engine::core::Call { command: "board.add_text".into(), args: json!({ "layer": "F.SilkS", "at": [10_000_000, 10_000_000], "text": " Hello board " }) }).expect("the text is added");
+    let text = s.last_added[0];
+    let reference = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|footprint| footprint.reference() == "U1").map(|footprint| footprint.fields[0].text.uuid).expect("U1 has a reference field");
+    s.set_selection([text, reference].into_iter().collect());
+    let copied = s.selection_as_text().expect("the texts copy");
+    let mut lines: Vec<&str> = copied.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(lines, ["Hello board", "U1"]);
+    s.run(Action::CopyAsText);
+    assert_eq!(s.clipboard, Some(Clip::CopyAsText), "the action asks for the clipboard in the board editor");
+}

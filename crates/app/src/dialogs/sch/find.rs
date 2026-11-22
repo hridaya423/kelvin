@@ -106,8 +106,20 @@ pub fn bar_settings(s: &State) -> Bar {
     }
 }
 
+const HISTORY_LENGTH: usize = 10;
+
+fn remember(history: &mut Vec<String>, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    history.retain(|entry| entry != text);
+    history.insert(0, text.to_owned());
+    history.truncate(HISTORY_LENGTH);
+}
+
 pub fn bar_store(s: &mut State, bar: &Bar) {
     let cfg = &mut s.ui.eeschema;
+    remember(&mut cfg.base.params.find_replace_find_history, &bar.find);
     cfg.base.params.find_replace_find_string = bar.find.clone();
     cfg.base.params.find_replace_match_case = bar.match_case;
     cfg.base.params.find_replace_match_mode = if bar.whole_word {
@@ -140,6 +152,7 @@ pub fn position(s: &State) -> Option<(usize, usize)> {
 }
 
 pub fn bar_replace(s: &mut State, replace: &str, all: bool) -> Option<usize> {
+    remember(&mut s.ui.eeschema.base.params.find_replace_replace_history, replace);
     s.ui.eeschema.base.params.find_replace_replace_string = replace.to_owned();
     if !all {
         if s.find.after.is_none() {

@@ -1,15 +1,18 @@
-// Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp (handleAddEmbeddedFiles, handleSetEmbeddedFiles) and
-// pcbnew/api/api_pcb_utils.cpp (UnpackEmbeddedFiles).
+// Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp (handleAddEmbeddedFiles, handleSetEmbeddedFiles),
+// pcbnew/api/api_pcb_utils.cpp (UnpackEmbeddedFiles), common/tool/embed_tool.cpp (EMBED_TOOL::AddFile, RemoveFile)
+// and common/embedded_files.cpp (EMBEDDED_FILES::AddFile from a disk file, RemoveFile).
+
+use std::path::Path;
 
 use serde_json::Value;
 
-use crate::import::common::embedded_files::decompress_and_decode;
+use crate::import::common::embedded_files::{compress_and_encode, decompress_and_decode};
 use crate::pcb::embedded::{add_file, EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::CommandError;
+use super::{CommandError, Engine};
 
 pub const SET_EMBEDDED_FILES: CommandDef = CommandDef {
     name: "board.set_embedded_files",
@@ -63,4 +66,65 @@ fn set_embedded_files(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
         }
     });
     Ok(())
+}
+
+pub const ADD_EMBEDDED_FILE: CommandDef = CommandDef {
+    name: "board.add_embedded_file",
+    title: "Embed a file in the board",
+    description: "Reads a file, compresses it and adds it to the embedded files of the board under its file name. The type comes from \
+                  the extension: STP, STPZ, STEP, WRL and WRZ are models, WOFF, WOFF2, TTF and OTF are fonts, PDF is a datasheet, \
+                  KICAD_WKS is a drawing sheet, anything else is other. A file with the same name stays as it is.",
+    args: &[ArgDef::new("file", ArgKind::Text, "The file, absolute or relative to the project directory.").required()],
+    kicad_actions: &["common.Embed.embededFile"],
+    run: add_embedded_file,
+};
+
+pub const REMOVE_EMBEDDED_FILE: CommandDef = CommandDef {
+    name: "board.remove_embedded_file",
+    title: "Remove an embedded file from the board",
+    description: "Removes the embedded file of that name from the board. A name that no file has changes nothing.",
+    args: &[ArgDef::new("name", ArgKind::Text, "The name of the embedded file.").required()],
+    kicad_actions: &["common.Embed.removeFile"],
+    run: remove_embedded_file,
+};
+
+pub(super) fn type_of_extension(name: &str) -> EmbeddedFileType {
+    match Path::new(name).extension().map(|extension| extension.to_string_lossy().to_uppercase()).as_deref() {
+        Some("STP" | "STPZ" | "STEP" | "WRL" | "WRZ") => EmbeddedFileType::Model,
+        Some("WOFF" | "WOFF2" | "TTF" | "OTF") => EmbeddedFileType::Font,
+        Some("PDF") => EmbeddedFileType::Datasheet,
+        Some("KICAD_WKS") => EmbeddedFileType::Worksheet,
+        _ => EmbeddedFileType::Other,
+    }
+}
+
+fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let given = Path::new(args.text("file"));
+    let path = if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) };
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| CommandError::argument("file", "the path has no file name".to_string()))?;
+    let data = std::fs::read(&path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))?;
+    let (compressed_encoded_data, data_hash) = compress_and_encode(&data);
+    let file = EmbeddedFile { file_type: type_of_extension(&name), name, compressed_encoded_data, data_hash };
+    commit.edit_board_embedded_files(|files, _| add_file(files, file));
+    Ok(())
+}
+
+fn remove_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let name = args.text("name").to_string();
+    commit.edit_board_embedded_files(|files, _| {
+        files.remove(&name);
+    });
+    Ok(())
+}
+
+impl Engine {
+    pub fn extract_board_embedded_file(&self, name: &str, path: &Path) -> Result<(), String> {
+        let file = self.design.pcb().embedded_files.get(name).ok_or_else(|| format!("The board has no embedded file '{name}'."))?;
+        let (data, _) = decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true)
+            .ok_or_else(|| format!("The embedded file '{name}' does not decompress."))?;
+        crate::settings::json_settings::atomic_write(path, &data).map_err(|error| format!("{}: {error}", path.display()))
+    }
 }

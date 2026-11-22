@@ -173,7 +173,7 @@ pub fn cancel(s: &mut State) {
 fn snap(s: &mut State, point: [f32; 2], mods: Mods) -> V2 {
     let at = world(s, point);
     let Some(tool) = state_of(s) else { return at };
-    let mut snapper = tool.snapper;
+    let mut snapper = tool.snapper.clone();
     let (pos, _) = grid::best_snap(s, at, mods, &mut snapper, &|_| true);
     if let Some(tool) = state_of(s) {
         tool.snapper = snapper;

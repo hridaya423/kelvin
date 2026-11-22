@@ -1623,6 +1623,38 @@ fn the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_
 }
 
 #[test]
+fn the_text_dialog_centers_footprint_text_only_when_it_sets_specified_values() {
+    use super::palette::form::Form;
+    let Some(s) = board() else { return };
+    let dialog = &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS;
+    let form = Form::of_dialog(&s, dialog).expect("the form");
+    assert!(form.fields.iter().any(|f| f.def.name == "center_on_footprint"));
+    let mut values = serde_json::Map::new();
+    values.insert("action".into(), serde_json::json!("specified"));
+    values.insert("center_on_footprint".into(), serde_json::json!(true));
+    assert!((dialog.shown)(&values, "center_on_footprint"));
+    assert_eq!((dialog.args)(&values, &form).get("center_on_footprint"), Some(&serde_json::json!(true)));
+    values.insert("action".into(), serde_json::json!("defaults"));
+    assert!(!(dialog.shown)(&values, "center_on_footprint"));
+}
+
+#[test]
+fn the_track_dialog_offers_the_via_protection_presets_and_sends_the_chosen_one_for_specified_values_only() {
+    use super::palette::form::Form;
+    let Some(s) = board() else { return };
+    let dialog = &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS;
+    let mut form = Form::of_dialog(&s, dialog).expect("the form");
+    let field = form.fields.iter().find(|f| f.def.name == "protection").expect("the protection control");
+    assert_eq!(field.choices().len(), kelvin_engine::pcb::via_protection::KEYS.len());
+    form.choose("protection", "v");
+    let mut values = form.values();
+    assert_eq!((dialog.args)(&values, &form).get("protection"), Some(&serde_json::json!("v")));
+    assert!((dialog.shown)(&values, "protection"));
+    values.insert("action".into(), serde_json::json!("netclass"));
+    assert!(!(dialog.shown)(&values, "protection"));
+}
+
+#[test]
 fn the_swap_layers_dialog_names_its_source_rows_with_the_layer_names_of_the_board() {
     use super::palette::form::Form;
     let Some(s) = board() else { return };
@@ -3195,4 +3227,32 @@ fn the_generate_rule_areas_dialog_lists_the_sheets_and_generates_the_ticked_ones
     assert!(zones.iter().any(|zone| zone.name == "auto-placement-area-/Test1/"), "the ticked sheet gets its generated area");
     assert!(!zones.iter().any(|zone| zone.name == "Test1"), "replace existing removes the old area");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_schematic_find_bar_keeps_the_last_ten_search_and_replace_texts_and_steps_through_them_with_the_arrow_keys() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::Find);
+    for text in ["BAT43", "R1", "GND", "R1"] {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(text);
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.ui.eeschema.base.params.find_replace_find_history, ["R1", "GND", "BAT43"], "the newest text is first and a repeated text moves up");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("");
+    let shown = |s: &State| s.find_bar.as_ref().unwrap().text().to_owned();
+    for (older, expected) in [(true, "R1"), (true, "GND"), (true, "BAT43"), (true, "BAT43"), (false, "GND"), (false, "R1")] {
+        assert!(super::find_bar::recall(&mut s, false, older));
+        assert_eq!(shown(&s), expected);
+    }
+    assert!(super::find_bar::recall(&mut s, false, false));
+    assert_eq!(shown(&s), "R1", "past the newest entry the text stays");
+    s.find_bar.as_mut().unwrap().replace = rune::TextEdit::new("R2");
+    super::find_bar::replace(&mut s, false);
+    assert_eq!(s.ui.eeschema.base.params.find_replace_replace_history, ["R2"]);
+    for number in 0..12 {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(&format!("T{number}"));
+        super::find_bar::search(&mut s, true);
+    }
+    let history = &s.ui.eeschema.base.params.find_replace_find_history;
+    assert_eq!((history.len(), history[0].as_str()), (10, "T11"), "KiCad keeps ten entries");
 }

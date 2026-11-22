@@ -23,7 +23,7 @@ const fn length(name: &'static str, label: &'static str) -> Control {
     Control::new(ArgDef::new(name, ArgKind::Integer, LENGTH), label, "Set to Specified Values").help(EMPTY)
 }
 
-static CONTROLS: [Control; 25] = [
+static CONTROLS: [Control; 26] = [
     scope("references", "Reference designators"),
     scope("values", "Values"),
     scope("other_fields", "Other footprint fields"),
@@ -49,6 +49,7 @@ static CONTROLS: [Control; 25] = [
     tri("keep_upright", "Keep upright"),
     tri("visible", "Visible (fields only)"),
     Control::new(ArgDef::new("font", ArgKind::Text, ""), "Font", "Set to Specified Values").help("Type to narrow the list.").picker(Picker::Font("No change")),
+    Control::new(ArgDef::new("center_on_footprint", ArgKind::Bool, "").default("false"), "Center on footprint", "Set to Specified Values").help("Moves the text of each footprint to its center."),
 ];
 
 pub static EDIT_TEXT_AND_GRAPHICS: Dialog = Dialog {
@@ -77,7 +78,7 @@ fn text<'a>(values: &'a Values, name: &str) -> &'a str {
 }
 
 fn shown(values: &Values, name: &str) -> bool {
-    !matches!(name, "layer" | "line_width" | "text_width" | "text_height" | "thickness" | "auto_thickness" | "bold" | "italic" | "keep_upright" | "visible" | "font") || text(values, "action") != "defaults"
+    !matches!(name, "layer" | "line_width" | "text_width" | "text_height" | "thickness" | "auto_thickness" | "bold" | "italic" | "keep_upright" | "visible" | "font" | "center_on_footprint") || text(values, "action") != "defaults"
 }
 
 fn args(values: &Values, form: &Form) -> Values {

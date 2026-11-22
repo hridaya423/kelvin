@@ -57,6 +57,15 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
         return VECTOR2I(0, 0)
 
     def GetPosition(self):
+        which = self._proto.shape.WhichOneof("geometry")
+        if which == "arc":
+            return self.GetCenter()
+        if which == "polygon":
+            polygons = self.GetPolyShape()
+            if polygons.OutlineCount() and polygons.Outline(0).PointCount():
+                point = polygons.Outline(0).CPoint(0)
+                return VECTOR2I(point.x, point.y)
+            return VECTOR2I(0, 0)
         return self.GetStart()
 
     def GetStartX(self):

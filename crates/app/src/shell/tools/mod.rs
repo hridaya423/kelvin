@@ -720,6 +720,10 @@ pub fn stage_label(s: &mut State, call: kelvin_engine::core::Call) {
     sheet_draw::stage(s, call);
 }
 
+pub fn remember_placed(s: &mut State, call: &kelvin_engine::core::Call) {
+    sheet_draw::remember(s, call);
+}
+
 pub fn begin_import(s: &mut State, args: serde_json::Value) {
     draw_import::start(s, args);
 }

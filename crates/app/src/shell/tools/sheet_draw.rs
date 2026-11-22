@@ -525,12 +525,17 @@ pub fn stage(s: &mut State, call: Call) {
     ghost(s);
 }
 
-fn remember(s: &mut State, call: &Call) {
-    let names: &[&str] = if call.command == "text.add" { &["bold", "italic", "h_justify", "v_justify", "vertical"] } else { &["bold", "italic", "orientation"] };
+pub fn remember(s: &mut State, call: &Call) {
+    let names: &[&str] = match call.command.as_str() {
+        "text.add" => &["bold", "italic", "h_justify", "v_justify", "vertical"],
+        "text_box.add" => &["bold", "italic", "box_h_justify", "box_v_justify", "box_vertical", "box_border", "box_border_width", "box_line_style", "box_filled"],
+        _ => &["bold", "italic", "orientation"],
+    };
     let last = &mut s.tools.last_text;
     let directive = call.args["kind"] == "netclass_flag";
     for &name in names {
-        match call.args.get(name) {
+        let argument = name.strip_prefix("box_").unwrap_or(name);
+        match call.args.get(argument) {
             Some(value) if !(directive && matches!(name, "bold" | "italic")) => last.insert(name.to_owned(), value.clone()),
             None if !directive || !matches!(name, "bold" | "italic") => last.remove(name),
             _ => None,
@@ -556,14 +561,15 @@ fn recalled(s: &State, kind: Kind) -> serde_json::Map<String, serde_json::Value>
             values.insert("shape".to_owned(), shape);
         }
     }
+    values.retain(|name, _| matches!(name.as_str(), "bold" | "italic") || name.starts_with("box_") == (kind == Kind::TextBox));
     if kind == Kind::Text {
         values.remove("orientation");
-    } else {
+    } else if kind != Kind::TextBox {
         for name in ["h_justify", "v_justify", "vertical"] {
             values.remove(name);
         }
     }
-    values
+    values.into_iter().map(|(name, value)| (name.strip_prefix("box_").map_or(name.clone(), str::to_owned), value)).collect()
 }
 
 fn preset_recalled(form: &mut crate::shell::palette::form::Form, values: &serde_json::Map<String, serde_json::Value>) {
@@ -675,8 +681,10 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
         return;
     }
     if kind == Kind::TextBox {
+        let last = recalled(s, kind);
         s.open_symbol_form("text_box.add", tx);
         if let Some(form) = s.palette.form.as_mut() {
+            preset_recalled(form, &last);
             form.preset_point("start", nm(corners[0]));
             form.preset_point("end", nm(corners[1]));
         }
@@ -1855,5 +1863,25 @@ mod tests {
         assert!(draw(&mut s).is_some_and(|d| d.drawing()), "the label follows the cursor");
         place(&mut s, Kind::Label, v(1_000_000, 900_000), &mut rune::Tx::default());
         assert_eq!(count(&s), 2);
+    }
+
+    #[test]
+    fn the_next_text_box_keeps_the_justification_border_and_fill_of_the_last_one() {
+        let Some(mut s) = schematic() else { return };
+        s.run(Kind::TextBox.action());
+        draw(&mut s).unwrap().corners = vec![v(100_000, 100_000), v(200_000, 150_000)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        let form = s.palette.form.as_mut().expect("the second corner opens the form");
+        form.fill("text", "BOX");
+        form.preset_choice("h_justify", "right");
+        form.preset_choice("v_justify", "bottom");
+        form.toggle("filled", true);
+        form.toggle("italic", true);
+        crate::shell::palette::form::apply(&mut s);
+        s.run(Kind::TextBox.action());
+        draw(&mut s).unwrap().corners = vec![v(300_000, 300_000), v(400_000, 350_000)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        let args = s.palette.form.as_ref().expect("the next box opens its form").call().args;
+        assert_eq!((args["h_justify"].as_str(), args["v_justify"].as_str(), args["filled"].as_bool(), args["italic"].as_bool()), (Some("right"), Some("bottom"), Some(true), Some(true)));
     }
 }

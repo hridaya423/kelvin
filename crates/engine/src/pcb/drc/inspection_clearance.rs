@@ -134,7 +134,7 @@ impl Inspector<'_> {
                     lines.push(String::new());
                     lines.push(format!(
                         "Overridden by larger physical clearance from {};clearance: {}.",
-                        super::engine::escape_html(&physical.name(self.engine)),
+                        crate::font::strings::escape_html(&physical.name(self.engine)),
                         self.string_from_value(clearance)
                     ));
                 }
@@ -145,7 +145,7 @@ impl Inspector<'_> {
                         lines.push(String::new());
                         lines.push(format!(
                             "Overridden by larger physical hole clearance from {}; clearance: {}.",
-                            super::engine::escape_html(&hole.name(self.engine)),
+                            crate::font::strings::escape_html(&hole.name(self.engine)),
                             self.string_from_value(clearance)
                         ));
                     }

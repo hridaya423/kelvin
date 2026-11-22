@@ -112,6 +112,22 @@ impl Select {
     }
 }
 
+const DRAG_SELECT: i32 = 0;
+const DRAG_ANY: i32 = -2;
+
+pub fn drag_moves(s: &mut State, start: [f32; 2]) -> bool {
+    let setting = s.ui.common.input_mouse_left;
+    if setting == DRAG_SELECT {
+        return false;
+    }
+    if setting == DRAG_ANY {
+        if let Some(id) = edit::unselected_under(s, start) {
+            s.set_selection(HashSet::from([id]));
+        }
+    }
+    edit::hovers(s, start) || !s.shown_selection().is_empty() && edit::grips(s, start)
+}
+
 pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
     let mods = Modifiers::of(tx.mods(), s.ui.view == View::Board && s.ui.pcbnew.editing_ctrl_click_highlight);
     if s.tools.select.lasso.is_some() {
@@ -137,7 +153,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
                 super::moved(s, [d.x, d.y], tx);
             } else if begin_cells(s, start, mods) {
                 update_cells(s, world(s, [d.x, d.y]));
-            } else if !mods.any() && (edit::hovers(s, start) || !s.shown_selection().is_empty() && edit::grips(s, start)) {
+            } else if !mods.any() && drag_moves(s, start) {
                 edit::start(s, start, true);
                 super::moved(s, [d.x, d.y], tx);
             } else {

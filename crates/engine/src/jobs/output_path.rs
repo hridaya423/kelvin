@@ -120,6 +120,18 @@ pub fn expand_env_substitutions(text: &str, variables: &BTreeMap<String, String>
     expand_env_vars(text, variables, None, true)
 }
 
+pub fn resolve_uri_by_env_vars(uri: &str, variables: &BTreeMap<String, String>) -> String {
+    let resolver = |token: &mut String| match variables.get(token.as_str()) {
+        Some(value) => {
+            *token = value.clone();
+            true
+        }
+        None => false,
+    };
+    let uri = expand_text_vars(uri, Some(&resolver), ExpandFlags { for_uri: true, ..ExpandFlags::default() }, 0);
+    expand_env_vars(&uri, variables, None, false)
+}
+
 pub fn project_path_variables(project: &Path, overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut variables = BTreeMap::new();
     let text_variables = std::fs::read_to_string(project.with_extension("kicad_pro"))

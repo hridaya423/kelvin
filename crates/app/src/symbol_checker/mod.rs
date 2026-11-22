@@ -75,6 +75,7 @@ impl State {
         let units = match self.doc.cursor.units {
             Units::Mm => "mm",
             Units::Mil => "mils",
+            Units::Inch => "in",
         };
         let (library, symbol) = self.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')).map(|(a, b)| (a.to_owned(), b.to_owned())).expect("a symbol is open");
         let args = json!({ "library": library, "symbol": symbol, "grid": self.grid(), "units": units });

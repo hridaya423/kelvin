@@ -95,15 +95,27 @@ No entry yet.
 
 ### Import of a PADS Logic schematic with the extension `.asc`
 
-- Lane: shell (the file detection is in the engine; lane interchange owns the importers)
+- Lane: shell (the detection is in `crates/engine/src/import/schematic_format.rs`; the routing is in the app; lane interchange owns the importers)
 - Reason class: loses work (the person cannot import the file by its type)
-- KiCad source: `eeschema/sch_io/sch_io_mgr.cpp`, `SCH_IO_MGR::GuessPluginTypeFromSchPath` (line 195); `eeschema/sch_io/ltspice/sch_io_ltspice.h` line 49 and `eeschema/sch_io/pads/sch_io_pads.h` line 49 (both plugins take the extension `asc`)
-- KiCad does: the search asks the LTspice plugin before the PADS plugin, and the LTspice plugin accepts every `.asc` file. A PADS Logic file with that extension goes to the LTspice reader.
-- Kelvin does: `guess_schematic_file_type` (`crates/engine/src/import/schematic_format.rs`) keeps KiCad's order, but a file that the PADS reader's own content check accepts is taken as PADS Logic.
-- Why: with the exact port a PADS Logic schematic named `.asc` does not import.
-- Test: `a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_ltspice` (`crates/app/src/shell/dialog_tests.rs`).
-- Outputs: an LTspice file and a PADS file with another extension take the same reader as in KiCad. No written file differs.
+- KiCad source: `eeschema/sch_io/sch_io_mgr.cpp`, `SCH_IO_MGR::GuessPluginTypeFromSchPath` (lines 194 to 218); `eeschema/sch_io/sch_io.cpp` line 45 (`SCH_IO::CanReadSchematicFile` checks the extension only); `eeschema/sch_io/ltspice/sch_io_ltspice.h` line 48 and `eeschema/sch_io/pads/sch_io_pads.h` line 49 (both plugins take the extension `asc`)
+- KiCad does: the search asks the LTspice plugin before the PADS plugin, and the LTspice plugin accepts every `.asc` file by its extension. A PADS Logic file with that extension goes to the LTspice reader.
+- Kelvin does: `guess_schematic_file_type` keeps KiCad's order and answers LTspice for such a file. `import_file` (`crates/app/src/shell/import.rs`, the line that sets `kind`) then asks the PADS reader's own content check (`pads_can_read`) and, when it accepts the file, imports it as PADS Logic.
+- Why: with the exact port a PADS Logic schematic named `.asc` does not import, and the person has no other way to name its type.
+- Test: `a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_ltspice` (`crates/app/src/shell/dialog_tests.rs`): the guess stays LTspice, the import of the PADS file succeeds, the import of an LTspice file takes the LTspice route.
+- Outputs: an LTspice file and a PADS file with another extension take the same reader as in KiCad. The project that the import writes is what the PADS reader writes for the file. No settings file differs.
 - Decided: 2026-11-19, the orchestrator (`docs/handoff.md`).
+
+### Help and Getting Started: the page opens online with no local file search
+
+- Lane: shell
+- Reason class: cannot exist outside KiCad (the help files are part of KiCad's installation; Kelvin has none, and Rune at the pinned revision gives no locale name)
+- KiCad source: `common/tool/common_control.cpp`, `COMMON_CONTROL::ShowHelp` (lines 294 to 364)
+- KiCad does: it searches the installation for the local help file (`SearchHelpFileFullPath`) and opens it; when it finds none, it asks in a dialog whether to open `https://go.kicad.org/docs/<version>/<language>/<name>/`, with the language from the locale of the program.
+- Kelvin does: `address` and `open_help` (`crates/app/src/shell/web_help.rs`) open the online page of the open editor at once, with the language `en`. The version is `10.0`.
+- Why: a local file search finds nothing, because Kelvin ships no documentation, and a question whose only useful answer is yes only delays the page. The language `en` is the one language that every page of the site has.
+- Test: `help_and_getting_started_open_the_documentation_page_of_the_open_editor_and_the_help_menu_runs_them` (`crates/app/src/shell/view_action_tests.rs`).
+- Outputs: no file, number or order. The page is the one that KiCad opens for an installation without local help and the English locale.
+- Decided: not yet. The orchestrator named the case on 2026-11-22 05:39; lane shell writes it for the check.
 
 ## Lane views
 

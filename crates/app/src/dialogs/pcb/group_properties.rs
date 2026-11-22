@@ -64,6 +64,7 @@ fn load(s: &State, form: &mut Form) {
     let units = match s.doc.cursor.units {
         Units::Mm => EdaUnits::Mm,
         Units::Mil => EdaUnits::Mils,
+        Units::Inch => EdaUnits::Inch,
     };
     let items = item_map(board);
     let members: Vec<String> = group.members.iter().filter_map(|member| items.get(member)).map(|item| item_description(board, *item, units)).collect();

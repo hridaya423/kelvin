@@ -304,6 +304,7 @@ pub(crate) fn exact_length(nm: i64, units: Units) -> String {
     match units {
         Units::Mm => trim_zeros(&format!("{:.6}", nm as f64 / 1e6)),
         Units::Mil => trim_zeros(&format!("{:.4}", nm as f64 / 25_400.0)),
+        Units::Inch => trim_zeros(&format!("{:.6}", nm as f64 / 25_400_000.0)),
     }
 }
 
@@ -315,6 +316,7 @@ pub(crate) fn length_nm(raw: &str, units: Units) -> Option<i64> {
     let (eda, scale) = match units {
         Units::Mm => (EdaUnits::Mm, 1e6),
         Units::Mil => (EdaUnits::Mils, 25_400.0),
+        Units::Inch => (EdaUnits::Inch, 25_400_000.0),
     };
     let mut evaluator = NumericEvaluator::new(eda);
     if !evaluator.process(raw) {

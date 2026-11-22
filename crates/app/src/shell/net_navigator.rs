@@ -139,6 +139,7 @@ pub fn refresh(s: &mut State) {
     let units = match s.doc.cursor.units {
         super::model::Units::Mm => "mm",
         super::model::Units::Mil => "mils",
+        super::model::Units::Inch => "in",
     };
     let mut args = json!({ "units": units, "regex": navigator.regex });
     if highlighted.is_empty() {

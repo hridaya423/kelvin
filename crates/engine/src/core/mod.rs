@@ -27,6 +27,8 @@ mod pcb_property;
 mod pcb_filter_selection;
 mod pcb_select;
 mod pcb_select_point;
+mod pcb_select_unconnected;
+mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
 mod pcb_origin;
@@ -90,6 +92,7 @@ pub(crate) mod pcb_text;
 mod pcb_track;
 mod pcb_point;
 mod pcb_table_create;
+mod pcb_table_cells;
 mod pcb_table_edit;
 mod pcb_zone_create;
 mod pcb_zone_derived;
@@ -212,6 +215,8 @@ mod pcb_reannotate_tests;
 #[cfg(test)]
 mod pcb_select_point_tests;
 #[cfg(test)]
+mod pcb_select_unconnected_tests;
+#[cfg(test)]
 mod pcb_corner_tests;
 #[cfg(test)]
 mod pcb_tests;
@@ -225,6 +230,12 @@ mod pcb_footprint_models_tests;
 mod pcb_image_tests;
 #[cfg(test)]
 mod pcb_import_graphics_tests;
+#[cfg(test)]
+mod pcb_table_cells_tests;
+#[cfg(test)]
+mod pcb_unroute_tests;
+#[cfg(test)]
+mod pcb_group_members_tests;
 #[cfg(test)]
 mod pcb_table_edit_tests;
 #[cfg(test)]

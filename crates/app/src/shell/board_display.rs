@@ -193,6 +193,27 @@ impl State {
         self.apply_board_display();
     }
 
+    pub fn angle_snap_mode(&self) -> i32 {
+        if self.ui.view == View::Footprint { self.ui.footprint_editor.editing_fp_angle_snap_mode } else { self.ui.pcbnew.editing_pcb_angle_snap_mode }
+    }
+
+    pub fn change_angle_snap_mode(&mut self, action: Action) {
+        let mode = match action {
+            Action::BoardLineModeFree => 0,
+            Action::BoardLineMode45 => 1,
+            Action::BoardLineMode90 => 2,
+            _ => (self.angle_snap_mode() + 1) % 3,
+        };
+        if self.ui.view == View::Footprint {
+            self.ui.footprint_editor.editing_fp_angle_snap_mode = mode;
+            save_app_settings(new_footprint_editor_settings, &self.ui.footprint_editor);
+        } else {
+            self.ui.pcbnew.editing_pcb_angle_snap_mode = mode;
+            save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
+        }
+        super::tools::set_angle_snap_mode(self, mode);
+    }
+
     pub fn board_display_checked(&self, action: Action) -> Option<bool> {
         let p = &self.ui.pcbnew;
         let f = &self.ui.footprint_editor;
@@ -209,6 +230,9 @@ impl State {
                     p.pcb_display_pad_numbers
                 }
             }
+            Action::BoardLineModeFree => self.angle_snap_mode() == 0,
+            Action::BoardLineMode45 => self.angle_snap_mode() == 1,
+            Action::BoardLineMode90 => self.angle_snap_mode() == 2,
             Action::SketchVias => !p.pcb_display_via_fill,
             Action::SketchTracks => !p.pcb_display_track_fill,
             Action::ZoneFilled => zone == ZoneDisplayMode::ShowFilled,
@@ -217,6 +241,21 @@ impl State {
             Action::ZoneTriangulated => zone == ZoneDisplayMode::ShowTriangulation,
             _ => return None,
         })
+    }
+
+    pub fn drag_ratsnest_scene(&mut self) {
+        self.ratsnest_scene(false);
+        while self.connecting.is_some() {
+            self.take_connected();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        self.ui.pcbnew.pcb_display_ratsnest_curved = false;
+        let Some(footprint) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).map(|footprint| (footprint.uuid, footprint.pos))) else { return };
+        self.set_selection(std::iter::once(footprint.0).collect());
+        self.ui.pointer = Some(super::tools::screen(self, footprint.1));
+        self.run(Action::DragTrack45);
+        let target = super::tools::screen(self, footprint.1 + kelvin_engine::geom::V2::new(9_000_000, 5_000_000));
+        super::tools::moved(self, target, &mut rune::Tx::default());
     }
 
     pub fn net_colors_scene(&mut self) {

@@ -193,6 +193,9 @@ impl EdgeClearance<'_, '_> {
                     violation.set_error_detail(&detail);
                 }
                 violation.rule = self.run.violating_rule(&constraint);
+                let edge_shape = if source.kicad_type(pcb) == PCB_PAD_T { board.effective_shape(source, shape_layer) } else { shape.clone() };
+                let item_effective = board.effective_shape(item, shape_layer);
+                violation.path = DrcRun::two_shape_path(pos, edge_shape.as_ref(), item_effective.as_ref(), actual);
                 self.run.report_violation(violation);
                 if code == DrcCode::SilkEdgeClearance {
                     self.silk_disposition.insert(item, SilkDisposition::CrossesEdge);
@@ -258,6 +261,7 @@ impl EdgeClearance<'_, '_> {
                 violation.set_error_detail(&detail);
             }
             violation.rule = self.run.violating_rule(&constraint);
+            violation.path = Some((nearest_edge_pt, nearest_edge_pt));
             self.run.report_violation(violation);
         }
     }

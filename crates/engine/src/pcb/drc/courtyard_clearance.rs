@@ -111,6 +111,7 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
                                 violation.set_error_detail(&detail);
                             }
                             violation.rule = run.violating_rule(&constraint);
+                            violation.path = DrcRun::two_shape_path(pos, ShapeRef::PolySet(side_a), ShapeRef::PolySet(side_b), actual);
                             run.report_violation(violation);
                         }
                     }

@@ -22,7 +22,7 @@ pub(super) const SET_FOOTPRINT_PROPERTIES: CommandDef = CommandDef {
                   does: the position, the orientation, the board side, locked, the component type with the four fabrication \
                   attributes, the pad clearance, solder mask and solder paste overrides (null clears an override), the bridged \
                   solder mask apertures and the pad connection to zones. An argument that is absent leaves the value as it is. \
-                  With a current variant on the board, dnp and the two exclusions are written to that variant and the base flags stay. Not ported: the fields grid, the 3D models and the embedded files.",
+                  With a current variant on the board, dnp and the two exclusions are written to that variant and the base flags stay. The fields grid is `board.edit_footprint_fields`. Not ported here: the 3D models and the embedded files pages.",
     args: &[
         ArgDef::new("selection", ArgKind::Ids, "The footprints to edit.").required(),
         ArgDef::new("x", ArgKind::Integer, "The X position in nanometres."),

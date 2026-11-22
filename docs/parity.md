@@ -13,24 +13,24 @@ State of the row files on 2026-11-22, computed by `cargo xtask parity 2026-11-22
 
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 1516 | 3250 | 89.0 % | 93.0 % | 89.1 % |
-| app | 873 | 2145 | 64.3 % | 77.7 % | 66.0 % |
-| **both** | 2389 | 5395 | 79.2 % | 86.9 % | 80.7 % |
+| engine | 1516 | 3250 | 89.0 % | 93.0 % | 89.2 % |
+| app | 874 | 2146 | 64.4 % | 77.7 % | 66.0 % |
+| **both** | 2390 | 5396 | 79.2 % | 86.9 % | 80.7 % |
 
 A `done` row is without a KiCad oracle when its oracle column starts with `none` or its note starts with `No KiCad oracle: `; `cargo xtask parity-without-oracle` prints those rows.
 
 | Surface | Weighted done | Done with a KiCad oracle | Done without a KiCad oracle | `done` rows without | Their weight |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| engine | 89.0 % | 68.1 % | 20.9 % | 354 | 679 |
-| app | 64.3 % | 14.1 % | 50.2 % | 416 | 1077 |
-| **both** | 79.2 % | 46.6 % | 32.5 % | 770 | 1756 |
+| engine | 89.0 % | 68.1 % | 20.9 % | 355 | 680 |
+| app | 64.4 % | 14.2 % | 50.2 % | 416 | 1077 |
+| **both** | 79.2 % | 46.6 % | 32.6 % | 771 | 1757 |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 43 | 127 | 88.2 % | 94.1 % | 88.4 % |
-| Actions: PCB editor and footprint editor | 362 | 603 | 84.7 % | 89.5 % | 85.1 % |
+| Actions: PCB editor and footprint editor | 362 | 603 | 84.9 % | 89.6 % | 85.4 % |
 | Actions: schematic editor, symbol editor and simulator | 227 | 346 | 77.7 % | 86.8 % | 84.1 % |
-| Actions: shared framework | 210 | 280 | 49.3 % | 65.2 % | 57.1 % |
+| Actions: shared framework | 211 | 281 | 49.5 % | 65.3 % | 57.3 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 90.3 % | 95.1 % | 89.5 % |
 | Design rule checks | 186 | 275 | 94.5 % | 97.3 % | 96.8 % |
 | Electrical rule checks | 80 | 136 | 99.3 % | 99.6 % | 98.8 % |

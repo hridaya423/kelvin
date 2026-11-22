@@ -386,6 +386,7 @@ pub struct State {
     pub waker: Option<Waker>,
     pending: Option<PathBuf>,
     clipboard: Option<clipboard::Clip>,
+    paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
     keep_view: Option<View>,
     first_frame: bool,
@@ -594,6 +595,7 @@ impl State {
             waker: None,
             pending: None,
             clipboard: None,
+            paste_special: None,
             append_board_requested: false,
             keep_view: None,
             first_frame: false,
@@ -1453,6 +1455,7 @@ impl State {
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
             Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
             Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
+            Action::PasteSpecial => self.request_clipboard(clipboard::Clip::PasteSpecial),
             Action::Delete if self.ui.view == View::Symbol => {
                 if self.symbol_edit_selection("lib_item.delete", json!({})) {
                     self.selected.clear();
@@ -2167,6 +2170,17 @@ fn multichannel_scene(s: &mut State, action: &'static str, select_reference: boo
     s.set_selection(reference.into_iter().filter(|_| select_reference).collect());
     s.run(Action::Command(action));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn paste_special_scene(s: &mut State) {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    let Ok(opened) = open::open(path, s.look(), None) else { return };
+    s.install(opened);
+    s.set_view(View::Board);
+    select_footprints(s, &["U1"]);
+    if let Some(text) = s.selection_text_at(None) {
+        s.open_paste_special(&text, None);
+    }
 }
 
 fn board_fields_scene(s: &mut State, edited: bool) {
@@ -3680,6 +3694,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-fields", crate::fp_fields::scenes::open),
     ("footprint-cleanup-graphics", crate::fp_fields::scenes::cleanup),
     ("repeat-multichannel-layout", repeat_layout_scene),
+    ("paste-special", paste_special_scene),
     ("generate-multichannel-rule-areas", generate_rule_areas_scene),
     ("board-footprint-fields", |s| board_fields_scene(s, false)),
     ("board-footprint-fields-edited", |s| board_fields_scene(s, true)),

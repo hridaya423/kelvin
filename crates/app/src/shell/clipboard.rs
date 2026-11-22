@@ -5,7 +5,8 @@ use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::layer::PcbLayerId;
 
-use super::palette::form::current_document;
+use super::palette::form::{Form, current_document};
+use crate::dialogs::pcb::paste_special::PASTE_SPECIAL;
 use super::{State, View, tools};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,12 +15,16 @@ pub enum Clip {
     CopyAt { at: V2, clear: bool },
     Cut,
     Paste,
+    PasteSpecial,
     CopyAsText,
     SheetImage,
 }
 
 impl State {
     pub fn request_clipboard(&mut self, clip: Clip) {
+        if clip == Clip::PasteSpecial && !matches!(self.ui.view, View::Board | View::Schematic) {
+            return;
+        }
         if matches!(self.ui.view, View::Board | View::Schematic | View::Footprint | View::Symbol) && (self.ui.view != View::Symbol || matches!(clip, Clip::Copy | Clip::Cut | Clip::Paste | Clip::CopyAsText)) {
             self.clipboard = Some(clip);
         }
@@ -48,6 +53,7 @@ impl State {
                 }
             }
             Clip::SheetImage => self.copy_sheet_image(tx),
+            Clip::PasteSpecial => tx.read_clipboard(|s: &mut State, content, _| s.open_paste_special(content.text(), content.image().map(|image| kelvin_engine::sch::items::base64_encode(image.png())))),
             Clip::Paste => tx.read_clipboard(|s: &mut State, content, _| s.paste_content(content.text(), content.image().map(|image| kelvin_engine::sch::items::base64_encode(image.png())))),
         }
         true
@@ -113,7 +119,28 @@ impl State {
         self.paste_content(text, None);
     }
 
+    pub(super) fn open_paste_special(&mut self, text: &str, image: Option<String>) {
+        if text.is_empty() && image.is_none() {
+            return;
+        }
+        self.paste_special = Some((text.to_owned(), image));
+        self.ui.palette_open = true;
+        if let Some(form) = Form::of_dialog(self, &PASTE_SPECIAL) {
+            crate::dialogs::show(self, &PASTE_SPECIAL, form);
+        }
+    }
+
+    pub(crate) fn paste_special_apply(&mut self, options: &serde_json::Value) {
+        if let Some((text, image)) = self.paste_special.take() {
+            self.paste_with(&text, image, Some(options));
+        }
+    }
+
     pub(super) fn paste_content(&mut self, text: &str, image: Option<String>) {
+        self.paste_with(text, image, None);
+    }
+
+    fn paste_with(&mut self, text: &str, image: Option<String>, options: Option<&serde_json::Value>) {
         if text.is_empty() && image.is_none() {
             return;
         }
@@ -124,6 +151,11 @@ impl State {
         let footprint = self.ui.view == View::Footprint;
         let Some(document) = (if footprint { self.footprint_editor.open.clone() } else { current_document(self) }) else { return };
         let mut args = json!({ "document": document, "text": text });
+        if let Some(options) = options.and_then(serde_json::Value::as_object) {
+            for (name, value) in options {
+                args[name] = value.clone();
+            }
+        }
         if let Some(image) = image.filter(|_| self.ui.view == View::Board) {
             args["image"] = json!(image);
         }

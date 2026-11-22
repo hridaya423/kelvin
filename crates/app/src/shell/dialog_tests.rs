@@ -2628,7 +2628,6 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
 }
 
 #[test]
-<<<<<<< HEAD
 fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hits_afterwards() {
     let Some(mut s) = board() else { return };
     s.run(Action::FindNext);
@@ -2645,7 +2644,9 @@ fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hi
     s.run(Action::FindNext);
     assert!(s.find_bar.as_ref().is_some_and(|bar| bar.text() == "R1"), "the bar remembers the text of the last search");
     assert!(find_words(&s).starts_with("2 of "), "F3 goes on from the hit it left: {}", find_words(&s));
-=======
+}
+
+#[test]
 fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_number() {
     use kelvin_engine::sch::screen::SchItem;
     let Some(mut s) = schematic() else { return };
@@ -2673,5 +2674,4 @@ fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_numb
     form::apply(&mut s);
     let pages: Vec<String> = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.iter().map(|path| path.page_number.clone()).collect();
     assert!(pages.contains(&"9".to_owned()), "{pages:?}");
->>>>>>> dev
 }

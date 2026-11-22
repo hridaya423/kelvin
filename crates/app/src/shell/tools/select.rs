@@ -76,7 +76,7 @@ struct Press {
 pub struct Lasso {
     pub points: Vec<V2>,
     pub pointer: Option<V2>,
-    mods: Modifiers,
+    pub mods: Modifiers,
 }
 
 #[derive(Default)]

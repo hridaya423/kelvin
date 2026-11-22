@@ -69,3 +69,24 @@ fn a_menu_entry_without_a_command_is_listed_disabled_with_its_reason() {
     assert_eq!(donate.disabled, Some("Kelvin does not have this command yet."));
     assert_eq!(donate.meta, "Kelvin does not have this command yet.", "the row shows why it does nothing");
 }
+
+#[test]
+fn the_3d_viewer_zooms_in_and_out_about_its_centre_and_refresh_changes_nothing() {
+    let viewer = || {
+        let mut s = State::blank();
+        s.set_view(View::Board3d);
+        s
+    };
+    let mut s = viewer();
+    let start = s.viewer3d.camera.zoom;
+    assert!(s.run_3d(Action::V3dZoomInCenter));
+    assert!(s.viewer3d.camera.zoom_t1 < start, "Zoom In moves the target zoom closer: {} of {start}", s.viewer3d.camera.zoom_t1);
+    let mut s = viewer();
+    s.viewer3d.camera.zoom = 0.5;
+    assert!(s.run_3d(Action::V3dZoomOutCenter));
+    assert!(s.viewer3d.camera.zoom_t1 > 0.5, "Zoom Out moves it away: {}", s.viewer3d.camera.zoom_t1);
+    let mut s = viewer();
+    let before = (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1);
+    assert!(s.run_3d(Action::V3dZoomRedraw));
+    assert_eq!(before, (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1), "Refresh redraws the frame and leaves the camera");
+}

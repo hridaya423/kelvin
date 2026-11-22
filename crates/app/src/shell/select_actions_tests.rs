@@ -140,3 +140,17 @@ fn reset_local_coordinates_keeps_one_origin_for_each_editor_at_the_snapped_point
     s.update_readouts();
     assert!(s.cursor.get().contains("dx"), "the readout of the sheet shows the offset from the origin: {}", s.cursor.get());
 }
+
+#[test]
+fn escape_cancels_a_lasso_in_progress_first_and_then_the_selection() {
+    let Some(mut s) = board_state() else { return };
+    s.run(Action::SelectAll);
+    assert!(!s.selected.is_empty());
+    s.run(Action::SelectLasso);
+    s.tools.select.lasso = Some(super::tools::Lasso { points: vec![kelvin_engine::geom::V2::ZERO], pointer: None, mods: Default::default() });
+    s.run(Action::ClearSelection);
+    assert!(s.tools.select.lasso.is_none(), "the first Escape ends the lasso");
+    assert!(!s.selected.is_empty(), "and keeps the selection");
+    s.run(Action::ClearSelection);
+    assert!(s.selected.is_empty(), "the next Escape clears the selection");
+}

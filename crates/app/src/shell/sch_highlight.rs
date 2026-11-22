@@ -6,7 +6,6 @@ use serde_json::json;
 use super::{SHEET, State, net_navigator};
 
 const HIT_SLOP_POINTS: f64 = 4.0;
-const NM_PER_IU: f64 = 100.0;
 
 pub fn highlight_net_under_pointer(s: &mut State) {
     let Some(point) = s.ui.pointer else { return };
@@ -14,14 +13,25 @@ pub fn highlight_net_under_pointer(s: &mut State) {
 }
 
 pub fn highlight_net_at(s: &mut State, point: [f32; 2]) {
+    let Some(name) = connection_name_at(s, point) else { return };
+    set_connection(s, name);
+}
+
+pub fn hover_net_at(s: &mut State, point: [f32; 2]) {
+    let Some(name) = connection_name_at(s, point) else { return };
+    if s.sheets.as_ref().is_some_and(|sheets| sheets.highlighted != name) {
+        set_connection(s, name);
+    }
+}
+
+fn connection_name_at(s: &State, point: [f32; 2]) -> Option<String> {
     let canvas = &s.canvases[SHEET];
     let world = canvas.world_at([f64::from(point[0]), f64::from(point[1])]);
-    let at = [(world[0] / NM_PER_IU).round() as i64, (world[1] / NM_PER_IU).round() as i64];
-    let slop = (HIT_SLOP_POINTS / canvas.points_per_nm / NM_PER_IU).round() as i64;
-    let (Some(engine), Some(sheets)) = (s.engine.as_ref(), s.sheets.as_ref()) else { return };
-    let Ok(reply) = engine.query("schematic.connection_at", &json!({ "sheet": sheets.current, "at": at, "slop": slop })) else { return };
-    let name = reply["net"].as_str().unwrap_or_default().to_owned();
-    set_connection(s, name);
+    let at = [world[0].round() as i64, world[1].round() as i64];
+    let slop = (HIT_SLOP_POINTS / canvas.points_per_nm).round() as i64;
+    let (engine, sheets) = (s.engine.as_ref()?, s.sheets.as_ref()?);
+    let reply = engine.query("schematic.connection_at", &json!({ "sheet": sheets.current, "at": at, "slop": slop })).ok()?;
+    Some(reply["net"].as_str().unwrap_or_default().to_owned())
 }
 
 pub fn clear(s: &mut State) {

@@ -5,9 +5,9 @@ use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_GENERA
 use kelvin_engine::pcb::shape::ShapeType;
 
 use super::edit::{K, Locate, PAD_TYPES, S, board_of, count, has_types, in_footprint_editor, never, only_types, parts};
-use super::{Condition, Entry, Kind, always, have_highlight, more_than_one, not_empty, tool_active};
+use super::{Condition, Entry, Kind, always, has_other_end, have_highlight, more_than_one, not_empty, not_routing, tool_active};
 use crate::shell::State;
-use crate::shell::tools::board;
+use crate::shell::tools::{self, board};
 
 fn push(entries: &mut Vec<Entry>, kind: Kind, condition: Condition, order: i32) {
     entries.push(Entry { kind, condition, order });
@@ -166,6 +166,59 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
     push(&mut e, Action("common.InteractiveSelection.Rows"), table_cell_selection, 2);
     push(&mut e, Action("common.InteractiveSelection.SelectTable"), table_cell_selection, 2);
     push(&mut e, Separator, always, 1);
+    push(&mut e, Separator, always, 1000);
+    push(&mut e, Submenu("Zoom", Vec::new), always, 1000);
+    push(&mut e, Grid, always, 1000);
+    e
+}
+
+fn in_route_selected(s: &State) -> bool {
+    tools::route_looping(s)
+}
+
+fn routing_diff_pair(s: &State) -> bool {
+    tools::routing_diff_pair(s)
+}
+
+fn not_routing_and_selection(s: &State) -> bool {
+    not_routing(s) && not_empty(s)
+}
+
+pub(super) fn router_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, CancelTool, always, 1);
+    push(&mut e, Action("pcbnew.InteractiveRouter.CancelCurrentItem"), in_route_selected, 1);
+    push(&mut e, Separator, always, 1);
+    push(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 2);
+    push(&mut e, Separator, have_highlight, 2);
+    for (name, condition) in [
+        ("pcbnew.InteractiveRouter.SingleTrack", not_routing as Condition),
+        ("pcbnew.InteractiveRouter.DiffPair", not_routing),
+        ("common.Interactive.finish", always),
+        ("pcbnew.InteractiveRouter.UndoLastSegment", always),
+        ("pcbnew.InteractiveRouter.ContinueFromEnd", has_other_end),
+        ("pcbnew.InteractiveRouter.AttemptFinish", has_other_end),
+        ("pcbnew.InteractiveRouter.Autoroute", not_routing_and_selection),
+        ("pcbnew.InteractiveRouter.BreakTrack", not_routing),
+        ("pcbnew.InteractiveRouter.Drag45Degree", not_routing),
+        ("pcbnew.InteractiveRouter.DragFreeAngle", not_routing),
+        ("pcbnew.InteractiveRouter.PlaceVia", always),
+        ("pcbnew.InteractiveRouter.PlaceBlindVia", always),
+        ("pcbnew.InteractiveRouter.PlaceMicroVia", always),
+        ("pcbnew.InteractiveRouter.SelLayerAndPlaceVia", always),
+        ("pcbnew.InteractiveRouter.SelLayerAndPlaceBlindVia", always),
+        ("pcbnew.InteractiveRouter.SelLayerAndPlaceMicroVia", always),
+        ("pcbnew.InteractiveRouter.SwitchPosture", always),
+    ] {
+        push(&mut e, Action(name), condition, -1);
+    }
+    push(&mut e, CornerModes, always, -1);
+    push(&mut e, Separator, always, -1);
+    push(&mut e, SizeCard, always, -1);
+    push(&mut e, DiffPairCard, routing_diff_pair, -1);
+    push(&mut e, Action("pcbnew.InteractiveRouter.SettingsDialog"), always, -1);
+    push(&mut e, Separator, always, -1);
     push(&mut e, Separator, always, 1000);
     push(&mut e, Submenu("Zoom", Vec::new), always, 1000);
     push(&mut e, Grid, always, 1000);

@@ -38,6 +38,7 @@ enum Kind {
     CancelTool,
     CornerModes,
     SizeCard,
+    DiffPairCard,
     Submenu(&'static str, fn() -> Vec<Entry>),
 }
 
@@ -135,36 +136,10 @@ fn draw_menu() -> Vec<Entry> {
 }
 
 fn router_menu() -> Vec<Entry> {
-    use Kind::*;
     let mut e = Vec::new();
-    add(&mut e, CancelTool, always, -1);
-    add(&mut e, Separator, always, -1);
-    add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, -1);
-    add(&mut e, Separator, have_highlight, -1);
-    for (name, condition) in [
-        ("pcbnew.InteractiveRouter.SingleTrack", not_routing as Condition),
-        ("common.Interactive.finish", always),
-        ("pcbnew.InteractiveRouter.UndoLastSegment", always),
-        ("pcbnew.InteractiveRouter.ContinueFromEnd", has_other_end),
-        ("pcbnew.InteractiveRouter.AttemptFinish", has_other_end),
-        ("pcbnew.InteractiveRouter.BreakTrack", not_routing),
-        ("pcbnew.InteractiveRouter.Drag45Degree", not_routing),
-        ("pcbnew.InteractiveRouter.DragFreeAngle", not_routing),
-        ("pcbnew.InteractiveRouter.PlaceVia", always),
-        ("pcbnew.InteractiveRouter.PlaceBlindVia", always),
-        ("pcbnew.InteractiveRouter.PlaceMicroVia", always),
-        ("pcbnew.InteractiveRouter.SelLayerAndPlaceVia", always),
-        ("pcbnew.InteractiveRouter.SelLayerAndPlaceBlindVia", always),
-        ("pcbnew.InteractiveRouter.SelLayerAndPlaceMicroVia", always),
-        ("pcbnew.InteractiveRouter.SwitchPosture", always),
-    ] {
-        add(&mut e, Action(name), condition, -1);
+    for entry in board_tools::router_entries() {
+        add_entry(&mut e, entry);
     }
-    add(&mut e, CornerModes, always, -1);
-    add(&mut e, Separator, always, -1);
-    add(&mut e, SizeCard, always, -1);
-    add(&mut e, Separator, always, -1);
-    add(&mut e, Grid, always, -1);
     e
 }
 
@@ -532,6 +507,11 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                     sub.extend(action_item(s, name, Some(current.as_deref() == Some(mode))));
                 }
                 rows.push(Row::Submenu { title: "Track Corner Mode", rows: sub });
+                count += 1;
+            }
+            Kind::DiffPairCard => {
+                let keys = s.keymap.caps(Action::RoutePairDimensions);
+                rows.push(Row::Item { label: "Differential Pair Dimensions...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RoutePairDimensions)), disabled: None, checked: None });
                 count += 1;
             }
             Kind::SizeCard => {
@@ -948,6 +928,9 @@ mod tests {
                 Kind::Submenu(title, _) => format!("menu:{title}@{}", entry.order),
                 Kind::CancelTool => format!("common.Interactive.cancel@{}", entry.order),
                 Kind::Grid => format!("menu:Grid@{}", entry.order),
+                Kind::CornerModes => format!("menu:Track Corner Mode@{}", entry.order),
+                Kind::SizeCard => format!("menu:Track and Via Sizes@{}", entry.order),
+                Kind::DiffPairCard => format!("menu:Differential Pair Dimensions@{}", entry.order),
                 _ => panic!("an entry of the board menu is an action, a separator or a submenu"),
             })
             .collect()
@@ -1020,6 +1003,12 @@ mod tests {
         assert_eq!(tokens(&board_tools::convert_entries()), convert, "convert");
         let generator = conditional_menu("pcbnew/tools/generator_tool.cpp", "CONDITIONAL_MENU& menu = toolMenu.GetMenu();", "ROUTER_TOOL* routerTool", "menu.", &[]);
         assert_eq!(tokens(&board_tools::generator_entries()), generator, "generator");
+
+        let router = conditional_menu("pcbnew/router/router_tool.cpp", "menu.AddItem( ACTIONS::cancelInteractive,", "return true;", "menu.", &[("submenuCornerMode", "Track Corner Mode"), ("m_trackViaMenu", "Track and Via Sizes"), ("m_diffPairMenu", "Differential Pair Dimensions")]);
+        let mut kicad_router = router;
+        kicad_router.extend(conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]));
+        assert!(kicad_router.contains(&"pcbnew.InteractiveRouter.Autoroute@-1".to_owned()) && kicad_router.contains(&"pcbnew.InteractiveRouter.CancelCurrentItem@1".to_owned()), "the router menu was read from the source");
+        assert_eq!(tokens(&board_tools::router_entries()), kicad_router, "router");
 
         let all = board_menu();
         let titles = [("ZONE_PRIORITY_CONTEXT_MENU", "Zone Priority")];

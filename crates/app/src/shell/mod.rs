@@ -305,6 +305,7 @@ pub struct State {
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
     pub net: Option<i32>,
+    pub also_nets: Vec<i32>,
     pub last_net: Option<i32>,
     pub current_net: Option<i32>,
     pub net_filter: rune::TextEdit,
@@ -499,6 +500,7 @@ impl State {
             opening: Opening::Empty,
             selected: HashSet::new(),
             net: None,
+            also_nets: Vec::new(),
             last_net: None,
             current_net: None,
             net_filter: TextEdit::new(""),
@@ -2295,6 +2297,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-shove", |s| tools::route_scene(s, "shove")),
     ("route-pair", |s| tools::route_scene(s, "pair")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
+    ("highlight-two-nets", |s| {
+        s.set_view(View::Board);
+        let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+        let mut seen = HashSet::new();
+        let pads: Vec<Kiid> = board.footprints.iter().flat_map(|f| f.pads.iter()).filter(|pad| pad.net > 0 && seen.insert(pad.net)).take(2).map(|pad| pad.uuid).collect();
+        s.selected = pads.into_iter().collect();
+        s.run(Action::HighlightNetSelection);
+    }),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
     ("route-via-layer", tools::via_scene),

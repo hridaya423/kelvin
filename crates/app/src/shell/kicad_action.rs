@@ -40,6 +40,8 @@ pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
         "pcbnew.InteractiveEdit.duplicateIncrementPads" if !footprint_view => Some("The footprint editor numbers duplicated pads."),
         "pcbnew.EditorControl.EditFpInFpEditor" if footprint_view => Some("The open footprint is in the footprint editor."),
         "pcbnew.EditorControl.EditFpInFpEditor" if s.selected_footprint().is_none() => Some("Select a footprint first."),
+        "pcbnew.Multichannel.generatePlacementRuleAreas" if footprint_view => Some("The board editor does this."),
+        "pcbnew.Multichannel.generatePlacementRuleAreas" => crate::dialogs::pcb::generate_rule_areas_why_not(s),
         "pcbnew.Multichannel.repeatLayout" if footprint_view => Some("The board editor does this."),
         "pcbnew.Multichannel.repeatLayout" => crate::dialogs::pcb::repeat_layout_why_not(s),
         "pcbnew.TableEditor.editTable" if footprint_view || !selected_table(s) => Some("Select a table first."),

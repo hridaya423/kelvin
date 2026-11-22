@@ -4,6 +4,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::track::BoardTrack;
 
 use super::keymap::Action;
+use super::tools::Active;
 use super::{State, View, open};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
@@ -24,10 +25,10 @@ fn tracks(s: &State) -> usize {
 }
 
 #[test]
-fn the_interactive_delete_tool_deletes_the_track_under_each_click_and_ends_with_escape() {
+fn the_interactive_delete_tool_deletes_the_track_under_each_click_on_the_board_and_ends_with_escape() {
     let Some(mut s) = loaded() else { return };
     s.run(Action::DeleteTool);
-    assert!(super::tools::delete_tool_active(&s));
+    assert!(matches!(s.tools.active, Some(Active::Delete)));
     assert!(super::tools::status(&s).unwrap_or_default().contains("click an item to delete it"));
     let before = tracks(&s);
     let at = {
@@ -37,9 +38,10 @@ fn the_interactive_delete_tool_deletes_the_track_under_each_click_and_ends_with_
             _ => None,
         }).expect("the board has a track")
     };
-    super::tools::delete_click(&mut s, at);
+    let point = super::tools::screen(&s, at);
+    assert!(super::tools::delete_at_for_tests(&mut s, point), "the click meets one item");
     assert!(tracks(&s) < before, "the click deletes the item under it");
-    assert!(super::tools::delete_tool_active(&s), "the tool stays active for the next click");
+    assert!(matches!(s.tools.active, Some(Active::Delete)), "the tool stays active for the next click");
     super::tools::cancel(&mut s);
-    assert!(!super::tools::delete_tool_active(&s));
+    assert!(s.tools.active.is_none());
 }

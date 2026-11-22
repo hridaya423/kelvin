@@ -53,14 +53,27 @@ impl Picked<'_> {
 }
 
 pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid], sheet_path: &KiidPath) -> Vec<Picked<'a>> {
-    let inside = screen.items.iter().flat_map(|item| -> Vec<(ItemRef<'a>, Option<&'a kelvin_engine::sch::lib_symbol::LibSymbol>, Owner)> {
+    let inside = screen.items.iter().flat_map(|item| -> Vec<Picked<'a>> {
+        let picked = |item, around| Picked { item, around, owner: Owner::default() };
         match item {
-            SchItem::Sheet(sheet) => sheet.pins.iter().filter(|pin| ids.contains(&pin.uuid)).map(|pin| (ItemRef::SchSheetPin(pin), None, Owner::default())).collect(),
-            SchItem::Table(table) => table.cells.iter().filter(|cell| ids.contains(&cell.uuid)).map(|cell| (ItemRef::SchTextBox(cell), None, Owner::default())).collect(),
+            SchItem::Sheet(sheet) => sheet.pins.iter().filter(|pin| ids.contains(&pin.uuid)).map(|pin| picked(ItemRef::SchSheetPin(pin), Surroundings::of_screen(None, sheet_path.clone()))).collect(),
+            SchItem::Table(table) => {
+                let columns = table.column_count.max(1) as usize;
+                table
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, cell)| ids.contains(&cell.uuid))
+                    .map(|(index, cell)| {
+                        let around = Surroundings::of_screen(None, sheet_path.clone()).with_cell(table.column_width((index % columns) as i32), table.row_height((index / columns) as i32));
+                        picked(ItemRef::SchTextBox(cell), around)
+                    })
+                    .collect()
+            }
             _ => Vec::new(),
         }
     });
-    let inside: Vec<Picked<'a>> = inside.map(|(item, part, owner)| Picked { item, around: Surroundings::of_screen(part, sheet_path.clone()), owner }).collect();
+    let inside: Vec<Picked<'a>> = inside.collect();
     let top: Vec<Picked<'a>> = screen
         .items
         .iter()
@@ -130,6 +143,9 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
 
 pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
     let Some(first) = items.first() else { return Vec::new() };
+    if let [Picked { item: ItemRef::SchSheetPin(pin), .. }] = items {
+        return vec![PropertyGroup { title: SHEET_PIN.into(), props: sheet_pin_rows(pin) }];
+    }
     let mut kinds = vec![first.item.kind()];
     for picked in items {
         if !kinds.contains(&picked.item.kind()) {
@@ -182,6 +198,31 @@ pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
 
 const FIELDS: &str = "Fields";
 const PINS: &str = "Pins";
+const SHEET_PIN: &str = "Sheet Pin";
+
+pub const PIN_NAME: &str = "Name";
+pub const PIN_SHAPE: &str = "Shape";
+pub const PIN_TEXT_SIZE: &str = "Text Size";
+
+pub const PIN_SHAPES: [&str; 5] = ["input", "output", "bidirectional", "tri_state", "passive"];
+
+fn sheet_pin_rows(pin: &kelvin_engine::sch::sheet::SheetPin) -> Vec<Property> {
+    use kelvin_engine::sch::label::LabelShape;
+    let shape = match pin.shape {
+        LabelShape::Input => 0,
+        LabelShape::Output => 1,
+        LabelShape::Bidi => 2,
+        LabelShape::TriState => 3,
+        _ => 4,
+    };
+    let shapes = kelvin_engine::properties::enums::LABEL_SHAPE;
+    let label = shapes.iter().find(|(value, _)| *value == shape).map_or_else(String::new, |(_, label)| (*label).to_owned());
+    vec![
+        Property { name: PIN_NAME.into(), value: PropValue::Text(unescape_string(&pin.text.text)), edit: Edit::Field },
+        Property { name: PIN_SHAPE.into(), value: PropValue::Text(label), edit: Edit::Choice { list: ChoiceList::Fixed(shapes), current: Some(shape) } },
+        Property { name: PIN_TEXT_SIZE.into(), value: PropValue::Distance { iu: i64::from(pin.text.size.y), schematic: true, area: false }, edit: Edit::Field },
+    ]
+}
 
 pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
     match items {

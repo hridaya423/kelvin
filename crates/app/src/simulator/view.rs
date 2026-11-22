@@ -310,6 +310,10 @@ fn cursor_table(c: &Colors, lines: Vec<CursorLine>, h: f32) -> El {
 }
 
 const FUNCTIONS: [&str; 8] = ["MAX", "MIN", "PP", "AVG", "RMS", "MAX_AT", "MIN_AT", "INTEG"];
+pub const SPICE_FUNCTIONS: [&str; 33] = [
+    "sqrt(x)", "sin(x)", "cos(x)", "tan(x)", "sinh(x)", "cosh(x)", "tanh(x)", "asin(x)", "acos(x)", "atan(x)", "asinh(x)", "acosh(x)", "atanh(x)", "arctan(x)", "exp(x)", "ln(x)", "log(x)", "abs(x)", "nint(x)", "int(x)", "floor(x)",
+    "ceil(x)", "pow(x, y)", "pwr(x, y)", "min(x, y)", "max(x, y)", "sgn(x)", "ternary_fcn(x, y, z)", "gauss(nom, rvar, sigma)", "agauss(nom, avar, sigma)", "unif(nom, rvar)", "aunif(nom, avar)", "limit(nom, avar)",
+];
 
 fn format_form(s: &State, c: &Colors) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
@@ -376,12 +380,14 @@ fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
         .key(if measuring { "sim-measure-input" } else { "sim-signal-input" })
         .grow(1.0)
         .min_w(0.0);
-    let add = Button::new("Add")
+    let editing = !measuring && simulator.editing_signal.is_some();
+    let add = Button::new(if editing { "Update" } else { "Add" })
         .variant(ButtonVariant::Submit)
         .control_size(ControlSize::Small)
         .on_press(move |s: &mut State| if measuring { s.simulator_add_measurement() } else { s.simulator_add_user_signal() })
         .build(k)
         .key(if measuring { "sim-measure-add" } else { "sim-signal-add" });
+    let help = (!measuring).then(|| pill(c, "signal-help", "Syntax help", simulator.syntax_help, |s: &mut State| s.simulator_toggle_syntax_help()));
     let chips = measuring.then(|| row().px(12.0).gap(2.0).children(FUNCTIONS.map(|function| pill(c, &format!("function-{function}"), function, false, move |s: &mut State| s.simulator_suggest_measurement(function)))));
     let mut lines: Vec<El> = Vec::new();
     if measuring {
@@ -395,15 +401,21 @@ fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
         }
     } else {
         for (at, expression) in simulator.user_signals.iter().enumerate() {
-            lines.push(expression_row(c, &format!("signal-{at}"), expression, "", None, move |s: &mut State| s.simulator_remove_user_signal(at)));
+            let edit = pill(c, &format!("signal-edit-{at}"), "Edit", simulator.editing_signal == Some(at), move |s: &mut State| s.simulator_edit_user_signal(at));
+            lines.push(expression_row(c, &format!("signal-{at}"), expression, "", Some(edit), move |s: &mut State| s.simulator_remove_user_signal(at)));
         }
+    }
+    if !measuring && simulator.syntax_help {
+        lines.clear();
+        lines.push(row().h(ROW_H).px(12.0).items_center().child(text("SPICE functions:").font(ty::LABEL_STRONG).color(c.ink)));
+        lines.extend(SPICE_FUNCTIONS.iter().map(|function| row().key(format!("sim-help-{function}")).h(ROW_H - 6.0).px(24.0).items_center().child(text((*function).to_owned()).font(ty::FIGURE).color(c.ink))));
     }
     let empty = lines.is_empty().then(|| row().h(ROW_H).px(12.0).items_center().child(text(if measuring { "A measurement shows its value here after each run." } else { "A user-defined signal is plotted with the other signals." }).font(ty::LABEL).color(c.ink_muted)));
     let used = 36.0 + if measuring { 26.0 } else { 0.0 };
     col().grow(1.0)
         .min_h(0.0)
         .gap(4.0)
-        .child(row().h(32.0).px(12.0).pt(4.0).gap(8.0).items_center().child(input).child(add))
+        .child(row().h(32.0).px(12.0).pt(4.0).gap(8.0).items_center().child(input).child(add).children(help))
         .children(chips)
         .child(col().h((h - used).max(ROW_H)).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(empty).children(lines))
 }

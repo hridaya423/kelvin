@@ -5,7 +5,7 @@ use kelvin_engine::font::strings::{EscapeContext, escape_string};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::properties::value::Rgba;
-use kelvin_engine::properties::{self, Property as Prop, Value};
+use kelvin_engine::properties::{self, ItemRef, Property as Prop, Value};
 use kelvin_engine::settings::color4d::Color4d;
 use rune::{TextEdit, Tx};
 use serde_json::{Value as Json, json};
@@ -19,6 +19,8 @@ use super::value::{self, Doc};
 use super::{cell_key, row_key};
 
 pub const LABEL: &str = "Edit Properties";
+
+const PIN_TEXT_SIZE: Prop = Prop { name: props::PIN_TEXT_SIZE, kind: properties::ValueKind::Int, display: properties::Display::Size, ..Prop::DEFAULT };
 
 #[derive(Default)]
 pub struct Draft {
@@ -107,6 +109,31 @@ impl State {
         self.send(Transaction { label: LABEL.into(), author: Author::Human, calls })
     }
 
+    fn is_pin_row(&self, ids: &[Kiid]) -> bool {
+        self.picked(ids).first().is_some_and(|p| matches!(p.item, ItemRef::SchSheetPin(_)))
+    }
+
+    fn write_pin(&mut self, name: &str, ids: &[Kiid], text: &str, shape: Option<i32>) -> Result<(), String> {
+        let doc = self.doc_kind();
+        let args = match name {
+            props::PIN_NAME => json!({ "name": escape_string(text, EscapeContext::QuotedStr) }),
+            props::PIN_SHAPE => json!({ "shape": shape.and_then(|shape| props::PIN_SHAPES.get(shape as usize)) }),
+            _ => {
+                let size = value::parse(&PIN_TEXT_SIZE, text, doc)?;
+                json!({ "size": value::to_json(&PIN_TEXT_SIZE, &size, doc) })
+            }
+        };
+        let calls = ids
+            .iter()
+            .map(|id| {
+                let mut args = args.clone();
+                args["id"] = json!(id.to_string());
+                Call { command: "sheet_pin.set".into(), args }
+            })
+            .collect();
+        self.send(Transaction { label: LABEL.into(), author: Author::Human, calls })
+    }
+
     fn is_field_row(&self, name: &str, ids: &[Kiid]) -> bool {
         self.picked(ids).first().is_some_and(|p| properties::find_for(&p.cx(), &p.item, name).is_none())
     }
@@ -158,9 +185,17 @@ impl State {
             }
             Edit::Field => {
                 self.ui.inspect = draft;
-                let text = match self.front_value(&p.name) {
-                    Some(v) if p.value != PropValue::Mixed => props_text(self, &p.name, &v),
-                    _ => String::new(),
+                let text = if self.is_pin_row(&ids) {
+                    match &p.value {
+                        PropValue::Text(text) => text.clone(),
+                        PropValue::Distance { iu, .. } => value::field_text(&PIN_TEXT_SIZE, &Value::Int(*iu as i32), self.doc_kind()),
+                        _ => String::new(),
+                    }
+                } else {
+                    match self.front_value(&p.name) {
+                        Some(v) if p.value != PropValue::Mixed => props_text(self, &p.name, &v),
+                        _ => String::new(),
+                    }
                 };
                 let mut field = TextEdit::new(text);
                 field.set_selection(0, field.text.len());
@@ -205,7 +240,13 @@ impl State {
             return true;
         }
         let doc = self.doc_kind();
-        let result = if self.is_field_row(&name, &ids) { self.write_field(&name, &ids, &text) } else { self.write(&name, &ids, |prop| value::parse(prop, &text, doc)) };
+        let result = if self.is_pin_row(&ids) {
+            self.write_pin(&name, &ids, &text, None)
+        } else if self.is_field_row(&name, &ids) {
+            self.write_field(&name, &ids, &text)
+        } else {
+            self.write(&name, &ids, |prop| value::parse(prop, &text, doc))
+        };
         self.settle(&name, result, tx)
     }
 
@@ -223,7 +264,7 @@ impl State {
         let Some(name) = self.ui.inspect.row.clone() else { return };
         let ids = self.ui.inspect.ids.clone();
         self.ui.inspect.popup = None;
-        let result = self.write(&name, &ids, |_| Ok(Value::Enum(value)));
+        let result = if self.is_pin_row(&ids) { self.write_pin(&name, &ids, "", Some(value)) } else { self.write(&name, &ids, |_| Ok(Value::Enum(value))) };
         self.settle(&name, result, tx);
         tx.focus(cell_key(&name), tx.by_keys());
     }

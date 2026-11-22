@@ -500,6 +500,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::footprint_edit::EDIT_FIELDS,
     super::footprint_edit::SAVE_TO_BOARD,
     symbol_edit::SYMBOL_LIBRARY_CREATE,
+    symbol_edit::SYMBOL_LIBRARY_ADD,
+    symbol_edit::LIBRARY_SET_PINNED,
     symbol_edit::LIB_SYMBOL_CREATE,
     symbol_edit::LIB_SYMBOL_DELETE,
     symbol_edit::LIB_SYMBOL_RENAME,

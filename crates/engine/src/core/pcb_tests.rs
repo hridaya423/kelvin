@@ -1978,6 +1978,21 @@ fn track_net_change_follows_the_touching_tracks_and_asks_about_pads_and_shorts()
 }
 
 #[test]
+fn item_move_moves_a_pad_alone_and_a_selected_footprint_moves_its_pads_once() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
+    let mut engine = board("move-free-pad", &footprint(&pad));
+    let before = (the_footprint(&engine).pos, the_footprint(&engine).pads[0].pos);
+    engine.apply_batch(&[call("item.move", json!({ "ids": [PAD], "dx": 500_000, "dy": 250_000 }))]).unwrap();
+    assert_eq!(the_footprint(&engine).pos, before.0);
+    assert_eq!(the_footprint(&engine).pads[0].pos, before.1 + V2::new(500_000, 250_000));
+    engine.undo().unwrap();
+    assert_eq!(the_footprint(&engine).pads[0].pos, before.1);
+    engine.apply_batch(&[call("item.move", json!({ "ids": [PAD, FOOTPRINT], "dx": 500_000, "dy": 0 }))]).unwrap();
+    assert_eq!(the_footprint(&engine).pos, before.0 + V2::new(500_000, 0));
+    assert_eq!(the_footprint(&engine).pads[0].pos, before.1 + V2::new(500_000, 0));
+}
+
+#[test]
 fn place_footprint_applies_the_default_styles_of_the_board_only_for_the_kinds_that_are_switched_on() {
     let mut engine = project_with_library();
     let library = engine.design().dir.join("test.pretty");

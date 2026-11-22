@@ -1082,8 +1082,20 @@ impl State {
 
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         self.last_added.clear();
+        let auto_fill = self.ui.pcbnew.editing_auto_fill_zones;
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
-        let applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
+        let mut applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
+        if auto_fill
+            && !engine.dirty_zones().is_empty()
+            && applied.as_ref().is_ok_and(|applied| !applied.diff.is_empty())
+            && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill")
+            && let Ok(fill) = engine.apply_appending(&[Call { command: "zone.fill_dirty".into(), args: json!({}) }])
+            && let Ok(applied) = &mut applied
+        {
+            applied.diff.modified.extend(fill.diff.modified);
+            applied.diff.added.extend(fill.diff.added);
+            applied.diff.removed.extend(fill.diff.removed);
+        }
         match applied {
             Ok(applied) if applied.diff.is_empty() => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();

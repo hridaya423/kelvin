@@ -151,3 +151,35 @@ fn ok_in_the_preferences_applies_the_pcb_display_options_to_the_open_board() {
     assert!(!s.ui.pcbnew.pcb_display_pad_numbers);
     assert!(primitives(&s) < base, "the pad numbers leave the board when the page switches them off");
 }
+
+fn readout_xy(s: &mut State) -> (f64, f64) {
+    s.update_readouts();
+    let text = s.cursor.get();
+    let number = |key: &str| text.split(key).nth(1).and_then(|rest| rest.split_whitespace().next()).and_then(|word| word.parse::<f64>().ok()).expect("the readout names the axis");
+    (number("X "), number("Y "))
+}
+
+#[test]
+fn the_cursor_readout_follows_the_display_origin_and_the_axis_directions_of_the_preferences() {
+    let Some(mut s) = board() else { return };
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    s.ui.pointer = Some([900.0, 300.0]);
+    s.run(Action::MetricUnits);
+    let (page_x, page_y) = readout_xy(&mut s);
+
+    let origin = kelvin_engine::geom::V2::new(40_000_000, 25_000_000);
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [origin.x, origin.y] }) });
+    s.ui.pcbnew.pcb_display_origin_mode = 2;
+    let (grid_x, grid_y) = readout_xy(&mut s);
+    assert!((grid_x - (page_x - 40.0)).abs() < 0.01 && (grid_y - (page_y - 25.0)).abs() < 0.01, "the grid origin is the zero of the readout: {grid_x} {grid_y} from {page_x} {page_y}");
+
+    s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+    s.ui.pcbnew.pcb_display_origin_invert_y_axis = true;
+    let (inverted_x, inverted_y) = readout_xy(&mut s);
+    assert!((inverted_x + grid_x).abs() < 0.01 && (inverted_y + grid_y).abs() < 0.01, "an inverted axis flips the sign: {inverted_x} {inverted_y}");
+
+    s.ui.pcbnew.pcb_display_origin_mode = 0;
+    s.ui.pcbnew.pcb_display_origin_invert_x_axis = false;
+    s.ui.pcbnew.pcb_display_origin_invert_y_axis = false;
+    assert_eq!(readout_xy(&mut s), (page_x, page_y), "the page origin and the default axes give the first readout");
+}

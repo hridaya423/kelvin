@@ -674,6 +674,10 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
 }
 
+pub fn start_linked_sheet_block(s: &mut State, group: String) {
+    sheet_draw::start_linked_block(s, group);
+}
+
 pub fn start_block(s: &mut State, block: String, sheet: bool) {
     sheet_draw::start_block(s, block, sheet);
 }
@@ -777,6 +781,14 @@ pub fn stage_label(s: &mut State, call: kelvin_engine::core::Call) {
 
 pub fn remember_placed(s: &mut State, call: &kelvin_engine::core::Call) {
     sheet_draw::remember(s, call);
+}
+
+pub fn sheet_cursor(s: &mut State, at: kelvin_engine::geom::V2) {
+    sheet_draw::put_cursor(s, at);
+}
+
+pub fn stage_sheet_import(s: &mut State, call: kelvin_engine::core::Call, at: kelvin_engine::geom::V2) {
+    sheet_draw::stage_import(s, call, at);
 }
 
 pub fn begin_import(s: &mut State, args: serde_json::Value) {
@@ -960,6 +972,10 @@ pub fn select_connection(s: &mut State) {
 
 pub fn select_same_sheet(s: &mut State) {
     select::select_same_sheet(s);
+}
+
+pub fn select_sheet_on_board(s: &mut State, path: &str) {
+    select::select_sheet_on_board(s, path);
 }
 
 pub fn select_unconnected(s: &mut State) {

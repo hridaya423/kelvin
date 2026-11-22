@@ -1,5 +1,6 @@
 use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, spacer, text};
 
+use super::palette::menu::{Menu, Pick, Row};
 use super::chrome::{caps, face, glide, hovered, icon_button, pill, surface, weighted};
 use super::keymap::Action;
 use super::sheets::{SheetEntry, Sheets};
@@ -9,6 +10,18 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 pub const WIDTH: f32 = 240.0;
 const INDENT: f32 = 12.0;
 const VISIBLE_ROWS: f32 = 14.0;
+
+pub(super) fn row_menu(s: &mut State, path: &str, at: [f32; 2]) {
+    let has_board = s.engine.as_ref().is_some_and(|engine| engine.design().board.is_some());
+    let row = Row::Item {
+        label: "Select on Board".to_owned(),
+        keys: Vec::new(),
+        pick: Pick::SelectSheetOnBoard(path.to_owned()),
+        disabled: (!has_board).then_some("The project has no board"),
+        checked: None,
+    };
+    s.palette.menu = Some(Menu { at, rows: vec![row], open: None, open_sub: None, clear: None, anchor: None });
+}
 
 fn sheet_row(entry: &SheetEntry, index: usize, current: bool, c: &Colors) -> El {
     row().key(format!("sheet{index}"))
@@ -23,6 +36,10 @@ fn sheet_row(entry: &SheetEntry, index: usize, current: bool, c: &Colors) -> El 
         .cursor(Cursor::Pointer)
         .help(entry.path.clone())
         .on_press(move |s: &mut State| s.go_to_sheet(index))
+        .on_secondary_press({
+            let path = entry.path.clone();
+            move |s: &mut State, at, _| row_menu(s, &path, [at.x, at.y])
+        })
         .child(weighted(&entry.name, ty::LABEL, ty::LABEL_STRONG, current, if current { c.ink } else { c.ink_muted }).grow(1.0).min_w(0.0))
         .child(text(entry.page.clone()).font(ty::FIGURE).color(c.ink_muted))
 }

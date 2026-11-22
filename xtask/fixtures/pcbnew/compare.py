@@ -14,7 +14,16 @@ if len(sys.argv) > 2 and sys.argv[1] == "--calls":
     del sys.argv[1:3]
 MISSING_ERRORS = ("AttributeError", "NotImplementedError")
 RUN_LIMIT = int(os.environ.get("KELVIN_PCBNEW_LIMIT", "1500"))
-CALLS_HASH = hashlib.sha256(open(CALLS, "rb").read()).hexdigest()[:12] + "-" + os.path.splitext(os.path.basename(CALLS))[0]
+SCRIPT_BYTES = open(CALLS, "rb").read()
+SCRIPT_NAME = os.path.splitext(os.path.basename(CALLS))[0]
+
+
+def cache_key(board, oracle):
+    digest = hashlib.sha256(SCRIPT_BYTES)
+    digest.update(open(board, "rb").read())
+    status = os.stat(oracle)
+    digest.update(f"{oracle}|{status.st_size}|{status.st_mtime_ns}".encode("utf-8"))
+    return digest.hexdigest()[:20]
 
 
 def copy_project(board, destination):
@@ -102,6 +111,16 @@ def classify(oracle, kelvin):
 def analyse(stem, oracle_run, kelvin_run):
     oracle, kelvin = parse(oracle_run["output"]), parse(kelvin_run["output"])
     totals = {"calls": 0, "equal": 0, "different": 0, "missing": 0}
+    counts = {"zero": 0, "other": 0, "limit": 0, "cached": 0}
+
+    def count_run(run):
+        if run["problem"]:
+            counts["limit"] += 1
+        elif run["code"] == 0:
+            counts["zero"] += 1
+        else:
+            counts["other"] += 1
+
     lines = []
     for side, parsed, run in (("oracle", oracle, oracle_run), ("kelvin", kelvin, kelvin_run)):
         problem = side_problem(side, parsed, run)
@@ -163,22 +182,26 @@ def main():
         oracle_board = copy_project(board, os.path.join(work, "oracle", stem))
         kelvin_board = copy_project(board, os.path.join(work, "kelvin", stem))
         oracle_cache = os.environ.get("KELVIN_PCBNEW_ORACLE_CACHE")
-        cache_file = os.path.join(oracle_cache, f"{stem}-{CALLS_HASH}.jsonl") if oracle_cache else None
+        cache_file = os.path.join(oracle_cache, f"{stem}-{SCRIPT_NAME}-{cache_key(board, wrapper)}.jsonl") if oracle_cache else None
         if cache_file and os.path.isfile(cache_file):
             oracle_run = {"output": open(cache_file, encoding="utf-8").read(), "code": 0, "problem": None}
+            counts["cached"] += 1
         else:
             oracle_run = run_calls([wrapper, "-I", CALLS, oracle_board], dict(os.environ), os.path.join(work, f"{stem}-oracle.log"))
+            count_run(oracle_run)
             if cache_file and oracle_run["code"] == 0 and parse(oracle_run["output"])["done"] is not None:
                 os.makedirs(oracle_cache, exist_ok=True)
                 open(cache_file, "w", encoding="utf-8").write(oracle_run["output"])
         environment = dict(os.environ, KELVIN_BINARY=kelvin, KELVIN_PCBNEW_PATH=PACKAGE_PATH)
         kelvin_run = run_calls([sys.executable, "-I", CALLS, kelvin_board], environment, os.path.join(work, f"{stem}-kelvin.log"))
+        count_run(kelvin_run)
         board_totals, lines = analyse(stem, oracle_run, kelvin_run)
         for line in lines:
             print(line)
         for key in totals:
             totals[key] += board_totals[key]
     print(f"pcbnew-compare: {totals['calls']} calls, {totals['equal']} equal, {totals['different']} different, {totals['missing']} missing")
+    print(f"child processes: {counts['zero']} ended with exit code 0, {counts['other']} with another exit code, {counts['limit']} stopped at the time limit; oracle runs read from the cache: {counts['cached']} of {len(boards)}")
     shutil.rmtree(work, ignore_errors=True)
     return 0 if totals["different"] == 0 and totals["missing"] == 0 else 1
 

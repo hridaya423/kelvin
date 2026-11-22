@@ -74,7 +74,8 @@ def footprint_state(board):
     rows = []
     for footprint in board.GetFootprints():
         position = footprint.GetPosition()
-        rows.append([footprint.GetReference(), position.x, position.y, footprint.GetOrientation().AsDegrees(), footprint.GetLayer(), footprint.IsFlipped()])
+        reference, value = footprint.Reference(), footprint.Value()
+        rows.append([footprint.GetReference(), position.x, position.y, footprint.GetOrientation().AsDegrees(), footprint.GetLayer(), footprint.IsFlipped(), reference.GetPosition().x, reference.GetPosition().y, reference.GetTextAngleDegrees(), value.GetPosition().x, value.GetPosition().y, value.GetTextAngleDegrees()])
     return sorted(rows, key=lambda row: str(row[0]))
 
 
@@ -86,6 +87,25 @@ def stub_wx():
         import wx
     except ImportError:
         sys.modules["wx"] = types.ModuleType("wx")
+
+
+def stub_wx_loose():
+    class Anything:
+        def __init__(self, *arguments, **keywords):
+            pass
+
+    class Loose(types.ModuleType):
+        def __getattr__(self, name):
+            if name.startswith("__"):
+                raise AttributeError(name)
+            value = type(name, (Anything,), {})
+            setattr(self, name, value)
+            return value
+
+    try:
+        import wx
+    except ImportError:
+        sys.modules["wx"] = Loose("wx")
 
 
 def selected(name):
@@ -154,6 +174,61 @@ def fabrication_toolkit():
 
 if selected("fabrication"):
     fabrication_toolkit()
+
+
+def place_footprints():
+    load_package("place_footprints_plugin", "x-com.github.MitjaNemec.PlaceFootprints-5.0.0")
+    from place_footprints_plugin.place_footprints import Placer
+
+    def run(label, arrange):
+        board = pcbnew.LoadBoard(BOARD_PATH)
+        placer = Placer(board)
+        front = sorted(item.ref for item in placer.footprints if not item.fp.IsFlipped())
+        chosen = front[:6]
+        arrange(placer, chosen, chosen[0])
+        return footprint_state(board)
+
+    call("place.linear", lambda: run("linear", lambda placer, chosen, ref: placer.place_linear(chosen, ref, 2.0, 0.5, 1, 0.0, False)))
+    call("place.linear.rotation", lambda: run("linear_rotation", lambda placer, chosen, ref: placer.place_linear(chosen, ref, 0.0, 3.0, 2, 90.0, False)))
+    call("place.matrix", lambda: run("matrix", lambda placer, chosen, ref: placer.place_matrix(chosen, ref, 3.0, 3.0, 3, 1, 90.0, False)))
+    call("place.circular", lambda: run("circular", lambda placer, chosen, ref: placer.place_circular(chosen, ref, 10.0, 15.0, 0.0, 1, 0.0, False)))
+    call("place.circular.spiral", lambda: run("spiral", lambda placer, chosen, ref: placer.place_circular(chosen, ref, 8.0, 20.0, 1.0, 2, 45.0, False)))
+    call("place.text_items", lambda: run("text", lambda placer, chosen, ref: placer.place_linear(chosen, ref, 2.0, 0.5, 1, 0.0, True)))
+
+
+if selected("place"):
+    place_footprints()
+
+
+def round_tracks():
+    stub_wx_loose()
+    load_package("round_tracks_plugin", "x-com.github.mitxela.kicad-round-tracks-1.6")
+    from round_tracks_plugin.round_tracks_action import RoundTracks
+
+    class Progress:
+        def Pulse(self, message):
+            pass
+
+    class Host:
+        def __init__(self, board):
+            self.board = board
+            self.prog = Progress()
+
+    def run(scaling, native, netclass):
+        board = pcbnew.LoadBoard(BOARD_PATH)
+        RoundTracks.addIntermediateTracks(Host(board), scaling, netclass, native, False, False, "")
+        return track_state(board)
+
+    board = pcbnew.LoadBoard(BOARD_PATH)
+    classes = sorted({net.GetNetClassName() for net in board.GetNetsByNetcode().values()})
+    for netclass in classes[:2]:
+        call(f"round_tracks.subdivision.{netclass}", lambda: run(0.5, False, netclass))
+        call(f"round_tracks.native.{netclass}", lambda: run(0.5, True, netclass))
+        call(f"round_tracks.native.large.{netclass}", lambda: run(2.0, True, netclass))
+
+
+if selected("round_tracks"):
+    round_tracks()
 
 
 print("DONE", len(results), flush=True)

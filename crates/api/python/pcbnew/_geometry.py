@@ -78,7 +78,7 @@ class VECTOR2I:
         return type(self)(x, y)
 
     def __eq__(self, other):
-        return isinstance(other, (VECTOR2I, wxPoint, wxSize)) and (self.x, self.y) == (other.x, other.y)
+        return (self.x, self.y) == (other.x, other.y)
 
     def __ne__(self, other):
         return not self == other
@@ -87,6 +87,18 @@ class VECTOR2I:
 
     def __len__(self):
         return 2
+
+    def __getitem__(self, index):
+        return (self.x, self.y)[index]
+
+    def __setitem__(self, index, value):
+        if (0, 1)[index] == 0:
+            self.x = int(value)
+        else:
+            self.y = int(value)
+
+    def __iter__(self):
+        return iter((self.x, self.y))
 
     def __str__(self):
         return f"({self.x}, {self.y})"

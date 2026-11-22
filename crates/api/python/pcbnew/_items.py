@@ -1,3 +1,5 @@
+import re
+import uuid
 import math
 
 from kipy.proto.board import board_types_pb2 as proto
@@ -42,6 +44,20 @@ VIA_TYPES_TO_PROTO = {
     C.VIATYPE_BURIED: proto.ViaType.VT_BURIED,
     C.VIATYPE_MICROVIA: proto.ViaType.VT_MICRO,
 }
+
+
+def _read_zone_min_thickness(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return {}
+    values = {}
+    for match in re.finditer(r'\(zone\s.*?\(uuid "([^"]+)"\)(.*?)\(polygon', text, re.DOTALL):
+        thickness = re.search(r"\(min_thickness\s+(-?[0-9.]+)\)", match.group(2))
+        if thickness:
+            values[match.group(1)] = int(round(float(thickness.group(1)) * 1e6))
+    return values
 
 
 class ItemList(list):
@@ -173,6 +189,12 @@ class EDA_ITEM:
     def Clone(self):
         copy = self.__class__(self._proto.__class__(), None)
         copy._proto.CopyFrom(self._proto)
+        return copy
+
+    def Duplicate(self, add_to_parent_group=True, commit=None):
+        copy = self.Clone()
+        if hasattr(copy._proto, "id"):
+            copy._proto.id.value = str(uuid.uuid4())
         return copy
 
     def __eq__(self, other):
@@ -758,6 +780,26 @@ class FOOTPRINT(BOARD_ITEM):
     def GraphicalItems(self):
         return DRAWINGS(self._graphics)
 
+    def _all_fields(self):
+        messages = [self._proto.reference_field, self._proto.value_field, self._proto.datasheet_field, self._proto.description_field, *self._user_fields]
+        return [PCB_FIELD(message, self, self._board) for message in messages]
+
+    def GetFields(self):
+        return ItemList(self._all_fields())
+
+    def HasField(self, name):
+        return any(field.GetName() == name for field in self._all_fields())
+
+    def GetField(self, key):
+        fields = self._all_fields()
+        if isinstance(key, str):
+            return next((field for field in fields if field.GetName() == key), None)
+        return fields[key] if 0 <= key < len(fields) else None
+
+    def GetFieldText(self, name):
+        field = self.GetField(name)
+        return field.GetText() if field is not None else ""
+
     def GetFieldsText(self):
         fields = {
             "Reference": self.GetReference(),
@@ -898,6 +940,18 @@ class FOOTPRINT(BOARD_ITEM):
     def GetAttributes(self):
         return self._attribute_bits(self._proto.attributes)
 
+    def IsDNP(self):
+        return bool(self._proto.attributes.do_not_populate)
+
+    def IsExcludedFromBOM(self):
+        return bool(self._proto.attributes.exclude_from_bill_of_materials)
+
+    def IsExcludedFromPosFiles(self):
+        return bool(self._proto.attributes.exclude_from_position_files)
+
+    def IsBoardOnly(self):
+        return bool(self._proto.attributes.not_in_schematic)
+
     @staticmethod
     def _attribute_bits(attributes):
         bits = 0
@@ -1004,7 +1058,16 @@ class ZONE(BOARD_CONNECTED_ITEM):
         return LSET._from(layer_from_proto(layer) for layer in self._proto.layers)
 
     def GetMinThickness(self):
+        if self._proto.WhichOneof("settings") == "rule_area_settings":
+            return self._rule_area_min_thickness()
         return self._proto.copper_settings.min_thickness.value_nm
+
+    def _rule_area_min_thickness(self):
+        session = getattr(self._board, "_session", None)
+        if session is None or not session.filename:
+            return 0
+        values = self._board._cache.setdefault("rule_area_min_thickness", _read_zone_min_thickness(session.filename))
+        return values.get(self.m_Uuid.AsString(), 0)
 
     def GetLocalClearance(self):
         return self._proto.copper_settings.clearance.value_nm

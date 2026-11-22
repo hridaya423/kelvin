@@ -71,6 +71,7 @@ fn field(p: &Preferences, (page, index): (usize, usize), unit: &'static str, wid
         .label("Value")
         .text_style(ty::LABEL)
         .height(28.0)
+        .disabled(p.greyed(page, index))
         .on_edit(move |s: &mut State| edit_of(s, page, index))
         .on_change(move |s: &mut State, _| s.preferences_edited(page, index))
         .build(&p.kit)
@@ -85,7 +86,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
     let item = &PAGES[page].rows[index];
     match item {
         Row::Group(title) => group_label(c, title).mt(10.0),
-        Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) => {
+        Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Sketch(label, _) => {
             let on = p.flag(item, file);
             let check = Checkbox::new(on).on_toggle(move |s: &mut State| s.preferences_toggle(page, index)).build(&p.kit).key(format!("preferences-check-{page}-{index}")).label(*label);
             row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(*label).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))

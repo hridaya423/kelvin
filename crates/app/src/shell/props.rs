@@ -246,7 +246,8 @@ pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
             actions.extend(has_alternates(one).then_some(ItemAction::PinAlternates));
             actions
         }
-        [one] if matches!(one.item, ItemRef::SchSheet(_) | ItemRef::SchLabel(_)) => vec![ItemAction::FieldProperties],
+        [one] if matches!(one.item, ItemRef::SchSheet(_)) => vec![ItemAction::FieldProperties, ItemAction::PageNumber],
+        [one] if matches!(one.item, ItemRef::SchLabel(_)) => vec![ItemAction::FieldProperties],
         [one] if matches!(one.item, ItemRef::Zone(zone) if !zone.is_rule_area) => vec![ItemAction::ZoneProperties],
         [one] if matches!(one.item, ItemRef::Zone(zone) if zone.is_rule_area) => vec![ItemAction::RuleAreaProperties],
         [one] if matches!(one.item, ItemRef::Footprint(_)) => vec![ItemAction::FootprintProperties],

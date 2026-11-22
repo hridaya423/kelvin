@@ -155,6 +155,26 @@ fn inline_skew_rule(min: &str, max: &str, subdir: &str) -> usize {
     violations.iter().filter(|v| v.code == DrcCode::SkewOutOfRange).count()
 }
 
+#[test]
+fn a_physical_clearance_marker_carries_the_path_between_the_two_shapes() {
+    let dir = std::env::temp_dir().join("kelvin-physical-clearance-path");
+    std::fs::create_dir_all(&dir).expect("create the rule directory");
+    let rules = dir.join("physical.kicad_dru");
+    std::fs::write(&rules, "(version 1)
+(rule \"physical\"
+    (constraint physical_clearance (min 3mm))
+)
+").expect("write the rule file");
+    let mut drc = qa_board("issue4139");
+    ignore(&mut drc, &DrcCode::ALL);
+    drc.design.set_severity(DrcCode::Clearance, Severity::Error);
+    let violations: Vec<Violation> = run_with_rules(&mut drc, &rules).into_iter().filter(|v| v.code == DrcCode::Clearance).collect();
+    let _ = std::fs::remove_file(&rules);
+    assert!(!violations.is_empty());
+    assert!(violations.iter().all(|violation| violation.path.is_some()));
+    assert!(violations.iter().any(|violation| violation.path.is_some_and(|(start, end)| start != end)));
+}
+
 fn run_with_rules(drc: &mut DrcBoard, rules: &Path) -> Vec<Violation> {
     drc.rebuild_connectivity();
     let board = drc.expr_board();

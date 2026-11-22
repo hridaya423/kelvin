@@ -87,6 +87,9 @@ mod pcb_track_via_net;
 mod pcb_track_via_properties;
 mod pcb_step_sizes;
 mod pcb_unused_pad_layers;
+mod pcb_footprint_fields;
+#[cfg(test)]
+mod pcb_footprint_fields_tests;
 mod pcb_footprint_properties;
 mod pcb_collect_models;
 mod pcb_migrate_3d;
@@ -139,10 +142,12 @@ pub mod sch_clipboard;
 pub mod sch_bom;
 pub mod sch_connection;
 pub mod sch_move_to_sheet;
+pub mod pcb_netclass_assign;
 pub mod sch_netclass_assign;
 pub mod sch_net_navigator;
 pub mod sch_copy_text;
 pub mod sch_create;
+pub mod sch_label_orientation;
 pub mod sch_cvpcb;
 pub mod sch_delete;
 pub mod sch_drag;
@@ -198,6 +203,8 @@ mod vcs;
 mod project_import_altium_tests;
 #[cfg(test)]
 mod project_import_settings_tests;
+#[cfg(test)]
+mod project_import_layers_tests;
 #[cfg(test)]
 mod pcb_connectivity_tests;
 #[cfg(test)]

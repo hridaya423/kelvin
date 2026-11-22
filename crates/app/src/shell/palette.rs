@@ -44,6 +44,8 @@ pub enum Target {
     Command(Action),
     Engine(&'static str),
     Menu(&'static str),
+    Language(usize),
+    Plugin(usize),
     Part(usize),
     Violation(u32),
     Net(i32),
@@ -70,6 +72,13 @@ pub struct Session {
     pub about: Option<about::About>,
     pub menu: Option<menu::Menu>,
     pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
+    pub import_layers: Option<ImportLayers>,
+}
+
+pub struct ImportLayers {
+    pub file: std::path::PathBuf,
+    pub layers: Vec<serde_json::Value>,
+    pub chosen: Option<(serde_json::Value, bool)>,
 }
 
 impl Session {
@@ -99,7 +108,7 @@ fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
     let binds = &s.keymap.binds;
     let own = |b: &Binding| b.scope != Scope::Everywhere && in_view(b.scope);
     let replaced = |b: &Binding| b.scope == Scope::Everywhere && binds.iter().any(|o| own(o) && o.name == b.name);
-    let actions = binds.iter().filter(|b| in_view(b.scope) && !replaced(b)).map(|b| Runnable { target: Target::Command(b.action), label: b.name.clone(), name: None, meta: meta(b) });
+    let actions = binds.iter().filter(|b| in_view(b.scope) && !replaced(b)).map(|b| Runnable { target: Target::Command(b.action), label: s.tr(&b.name).to_owned(), name: None, meta: meta(b) });
     let commands = COMMANDS.iter().filter(|def| in_view(command_scope(def)) && Dialog::of_command(def.name).is_none()).map(|def: &'static CommandDef| Runnable {
         target: Target::Engine(def.name),
         label: def.title.to_owned(),
@@ -120,7 +129,7 @@ fn hit(s: &State, r: Runnable, score: i32, matched: Vec<usize>) -> Hit {
 }
 
 pub struct Group {
-    pub title: &'static str,
+    pub title: String,
     pub hits: Vec<Hit>,
 }
 
@@ -198,9 +207,9 @@ pub fn search(s: &State) -> Vec<Group> {
         let pick = |targets: &[Target]| -> Vec<Hit> {
             targets.iter().filter_map(|t| all.iter().find(|r| r.target == *t)).map(|r| hit(s, r.clone(), 0, Vec::new())).collect()
         };
-        groups.push(Group { title: "Recent", hits: pick(&s.palette.recent) });
+        groups.push(Group { title: "Recent".to_owned(), hits: pick(&s.palette.recent) });
         let suggested: Vec<Target> = SUGGESTED.iter().map(|&a| Target::Command(a)).filter(|t| !s.palette.recent.contains(t)).collect();
-        groups.push(Group { title: "Suggested", hits: pick(&suggested) });
+        groups.push(Group { title: "Suggested".to_owned(), hits: pick(&suggested) });
         groups.retain(|g| !g.hits.is_empty());
         return groups;
     }
@@ -218,7 +227,7 @@ pub fn search(s: &State) -> Vec<Group> {
                 Some(hit(s, r, score, matched))
             })
             .collect();
-        groups.push(Group { title: "Commands", hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
+        groups.push(Group { title: "Commands".to_owned(), hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
     }
     if wants('@') {
         let hits = s
@@ -239,7 +248,7 @@ pub fn search(s: &State) -> Vec<Group> {
                 })
             })
             .collect();
-        groups.push(Group { title: "Parts", hits: ranked(hits, if prefix.is_some() { 12 } else { 5 }) });
+        groups.push(Group { title: "Parts".to_owned(), hits: ranked(hits, if prefix.is_some() { 12 } else { 5 }) });
     }
     if wants('#') && s.board_drawn() && (prefix.is_some() || !q.is_empty()) {
         let hits = s
@@ -251,7 +260,7 @@ pub fn search(s: &State) -> Vec<Group> {
                 fuzzy(q, &n.label()).map(|(score, matched)| Hit { target: Target::Net(n.code), label: n.label(), matched, meta: format!("{} pads \u{b7} {}", n.pads, n.class), score, disabled: None })
             })
             .collect();
-        groups.push(Group { title: "Nets", hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
+        groups.push(Group { title: "Nets".to_owned(), hits: ranked(hits, if prefix.is_some() { 12 } else { 4 }) });
     }
     if wants('!') {
         let hits = s
@@ -263,7 +272,7 @@ pub fn search(s: &State) -> Vec<Group> {
                 fuzzy(q, label).map(|(score, matched)| Hit { target: Target::Violation(v.id), label: label.clone(), matched, meta: v.rule.clone(), score, disabled: None })
             })
             .collect();
-        groups.push(Group { title: "Checks", hits: ranked(hits, if prefix.is_some() { 9 } else { 3 }) });
+        groups.push(Group { title: "Checks".to_owned(), hits: ranked(hits, if prefix.is_some() { 9 } else { 3 }) });
     }
     groups.retain(|g| !g.hits.is_empty());
     groups
@@ -286,6 +295,8 @@ fn verb(s: &State, hit: &Hit) -> String {
         Target::Command(a) => s.keymap.binding(*a).name.clone(),
         Target::Engine(_) => "Fill in the arguments".into(),
         Target::Menu(_) => String::new(),
+        Target::Language(_) => "Set the language".into(),
+        Target::Plugin(_) => "Run the plugin".into(),
         Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
         Target::Violation(id) => match s.doc.violations.iter().find(|v| v.id == *id).map(|v| &v.place) {
             Some(Place::Board { .. }) => "Show on the board".into(),
@@ -302,7 +313,7 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
             "Sheets" => &icons::SHEETS,
             _ => &icons::COMMAND,
         },
-        Target::Engine(_) | Target::Menu(_) => &icons::COMMAND,
+        Target::Engine(_) | Target::Menu(_) | Target::Language(_) | Target::Plugin(_) => &icons::COMMAND,
         Target::Part(_) => &icons::PART,
         Target::Violation(_) => &icons::CHECKS,
         Target::Net(_) => &icons::NET,
@@ -367,6 +378,8 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
             s.palette.remember(hit.target);
             s.run(a);
         }
+        Target::Language(index) => s.select_language(index),
+        Target::Plugin(index) => s.run_plugin(index),
         Target::Engine(_) | Target::Menu(_) => {}
         Target::Part(index) => s.travel_to_component(index, true),
         Target::Violation(id) => {
@@ -409,7 +422,7 @@ fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
 }
 
 enum Line {
-    Title(&'static str),
+    Title(String),
     Hit(Hit, usize),
 }
 
@@ -417,7 +430,7 @@ fn tree(s: &State, groups: Vec<Group>, index: usize) -> (El, Option<Hit>) {
     let mut lines = Vec::new();
     let mut n = 0;
     for g in groups {
-        lines.push(Line::Title(g.title));
+        lines.push(Line::Title(g.title.clone()));
         for hit in g.hits {
             lines.push(Line::Hit(hit, n));
             n += 1;
@@ -447,7 +460,7 @@ fn tree(s: &State, groups: Vec<Group>, index: usize) -> (El, Option<Hit>) {
             move |s: &State, i| {
                 let c = &s.theme.c;
                 match &lines[i] {
-                    Line::Title(title) => row().h(GROUP_H).px(12.0).items_end().pb(4.0).child(text(*title).font(ty::MICRO).color(c.ink_muted)),
+                    Line::Title(title) => row().h(GROUP_H).px(12.0).items_end().pb(4.0).child(text(title.clone()).font(ty::MICRO).color(c.ink_muted)),
                     Line::Hit(hit, n) => item(s, hit, *n, c).radius(radius::SHEET_ROW).fill(if *n == index { c.active } else { rune::Color::TRANSPARENT }).hover(c.hover),
                 }
             },
@@ -471,7 +484,7 @@ fn list(s: &State) -> El {
     let mut selected = None;
     let mut highlight_y = 0.0;
     for g in &groups {
-        rows.push(row().h(GROUP_H).px(12.0).items_center().child(text(g.title).font(ty::MICRO).color(c.ink_muted)));
+        rows.push(row().h(GROUP_H).px(12.0).items_center().child(text(g.title.clone()).font(ty::MICRO).color(c.ink_muted)));
         y += GROUP_H;
         for hit in &g.hits {
             if n == index {
@@ -666,6 +679,60 @@ pub mod scenes {
         super::menu::open(s, [720.0, 420.0]);
     }
 
+    pub fn context_select(s: &mut State) {
+        s.set_view(super::super::View::Board);
+        let track = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.tracks.first().map(|track| track.uuid())));
+        if let Some(track) = track {
+            s.set_selection([track].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 300.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Select", .. }));
+        }
+    }
+
+    pub fn context_footprint(s: &mut State) {
+        s.set_view(super::super::View::Board);
+        let footprint = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.footprints.iter().find(|f| !f.pads.is_empty()).map(|f| f.uuid)));
+        if let Some(footprint) = footprint {
+            s.set_selection([footprint].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 120.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Position", .. }));
+        }
+    }
+
+    pub fn context_zone(s: &mut State) {
+        s.set_view(super::super::View::Board);
+        let zone = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.zones.first().map(|z| z.uuid)));
+        if let Some(zone) = zone {
+            s.set_selection([zone].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 60.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Zones", .. }));
+        }
+    }
+
+    pub fn context_symbol(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        let symbol = s.sheets.as_ref().zip(s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).and_then(|(sheets, schematic)| {
+            let screen = sheets.screen(schematic);
+            screen.items.iter().find_map(|item| match item {
+                kelvin_engine::sch::screen::SchItem::Symbol(symbol) if screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.power == kelvin_engine::sch::lib_symbol::PowerKind::Normal) => Some(symbol.uuid),
+                _ => None,
+            })
+        });
+        if let Some(symbol) = symbol {
+            s.set_selection([symbol].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 60.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Attributes", .. }));
+        }
+    }
+
     pub fn symbol_context_menu(s: &mut State) {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);
@@ -773,7 +840,7 @@ mod tests {
         for (view, bar) in [(View::Board, ["File", "Edit", "View", "Place", "Route", "Inspect", "Tools", "Preferences", "Help"].as_slice()), (View::Schematic, &["File", "Edit", "View", "Place", "Inspect", "Tools", "Preferences", "Help"])] {
             s.ui.view = view;
             let groups = super::search(&s);
-            assert_eq!(groups.iter().map(|g| g.title).collect::<Vec<_>>(), bar);
+            assert_eq!(groups.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), bar);
             assert!(groups[1].hits.iter().any(|h| h.label == "Undo" && h.target == Target::Command(Action::Undo)));
             assert!(groups.iter().flat_map(|g| &g.hits).any(|h| h.target == Target::Command(Action::Hotkeys)));
         }

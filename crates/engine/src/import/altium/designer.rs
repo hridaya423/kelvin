@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::import::common::layer_mapping::LayerMapping;
 use crate::import::common::render_cache::fill_render_caches;
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
@@ -49,14 +50,17 @@ pub fn load_board_with(
     mapping: &BTreeMap<AltiumPcbDir, &str>,
     has_reporter: bool,
     schematics: &[PathBuf],
+    layer_mapping: &mut LayerMapping,
     reporter: &mut Reporter,
 ) -> Result<Board, AltiumError> {
     let mut board = Board::default();
     let mut file = AltiumPcbCompoundFile::open(path)?;
     let mut pcb = AltiumPcb::new(&mut board, true, "", "");
     pcb.has_reporter = has_reporter;
+    pcb.layer_mapping = std::mem::take(layer_mapping);
     pcb.map_schematic_net_names(schematics);
     let result = pcb.parse(&mut file, mapping);
+    *layer_mapping = std::mem::take(&mut pcb.layer_mapping);
     reporter.messages.append(&mut pcb.reporter.messages);
     let loaded_net_settings = pcb.net_classes_loaded.then(|| pcb.net_settings.loaded());
     result?;
@@ -66,7 +70,7 @@ pub fn load_board_with(
 }
 
 pub fn load_board(path: &Path, reporter: &mut Reporter) -> Result<Board, AltiumError> {
-    load_board_with(path, &designer_mapping(), true, &[], reporter)
+    load_board_with(path, &designer_mapping(), true, &[], &mut LayerMapping::default(), reporter)
 }
 
 fn check_file_header(path: &Path) -> bool {
@@ -89,9 +93,10 @@ pub fn load_board_for_job_with(
     mapping: &BTreeMap<AltiumPcbDir, &str>,
     has_reporter: bool,
     schematics: &[PathBuf],
+    layer_mapping: &mut LayerMapping,
 ) -> Result<Board, String> {
     let mut reporter = Reporter::default();
-    let result = load_board_with(path, mapping, has_reporter, schematics, &mut reporter);
+    let result = load_board_with(path, mapping, has_reporter, schematics, layer_mapping, &mut reporter);
     for (severity, message) in &reporter.messages {
         log.report(message, *severity);
     }
@@ -99,11 +104,11 @@ pub fn load_board_for_job_with(
 }
 
 pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
-    load_board_for_job_with(path, log, &designer_mapping(), true, &[])
+    load_board_for_job_with(path, log, &designer_mapping(), true, &[], &mut LayerMapping::default())
 }
 
-pub fn load_board_in_project(path: &Path, schematics: &[PathBuf], log: &mut WxLog) -> Result<Board, String> {
-    load_board_for_job_with(path, log, &designer_mapping(), true, schematics)
+pub fn load_board_in_project(path: &Path, schematics: &[PathBuf], log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<Board, String> {
+    load_board_for_job_with(path, log, &designer_mapping(), true, schematics, layer_mapping)
 }
 
 pub fn can_read_library(path: &Path) -> bool {

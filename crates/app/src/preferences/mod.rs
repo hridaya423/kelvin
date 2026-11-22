@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod maintenance;
-mod pages;
+pub(crate) mod pages;
 #[cfg(test)]
 mod common_tests;
 #[cfg(test)]
@@ -48,6 +48,8 @@ pub struct Preferences {
     pub gerbview: JsonSettings<GerbviewSettings>,
     pub kicad: JsonSettings<KicadSettings>,
     pub touched: [bool; 7],
+    pub sketch: [bool; 3],
+    pub sketch_changed: bool,
     pub notice: Option<&'static str>,
     pub confirm_reset: bool,
     pub edits: Vec<Vec<TextEdit>>,
@@ -128,10 +130,19 @@ impl Preferences {
         }
     }
 
+    pub fn greyed(&self, page: usize, index: usize) -> bool {
+        let file = PAGES[page].file;
+        match &PAGES[page].rows[index] {
+            Row::Number { path: "input.zoom_speed", .. } => self.number_of(file, "input.zoom_speed_auto") != 0,
+            _ => false,
+        }
+    }
+
     pub fn flag(&self, row: &Row, file: File) -> bool {
         match row {
             Row::Check(_, path) | Row::Flag(_, path, _) => self.number_of(file, path) != 0,
             Row::Inverted(_, path) => self.number_of(file, path) == 0,
+            Row::Sketch(_, index) => !self.sketch[*index],
             _ => false,
         }
     }
@@ -211,6 +222,8 @@ impl State {
             gerbview: loaded(new_gerbview_settings),
             kicad: loaded(new_kicad_settings),
             touched: [false; 7],
+            sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
+            sketch_changed: false,
             notice: None,
             confirm_reset: false,
             edits: Vec::new(),
@@ -254,6 +267,10 @@ impl State {
             Row::Inverted(_, path) => {
                 let on = preferences.flag(item, file);
                 preferences.put(file, path, Value::Bool(on));
+            }
+            Row::Sketch(_, index) => {
+                preferences.sketch[*index] = !preferences.sketch[*index];
+                preferences.sketch_changed = true;
             }
             Row::Flag(_, path, on) => {
                 let now = preferences.number_of(file, path) != 0;
@@ -376,6 +393,9 @@ impl State {
         }
         if preferences.touched[File::Gerbview as usize] {
             self.apply_gerbview_display(&preferences.gerbview.values);
+        }
+        if preferences.sketch_changed {
+            self.apply_gerbview_sketch(preferences.sketch);
         }
         if preferences.touched[File::Common as usize] {
             self.ui.common = Box::new(preferences.common.values.clone());

@@ -131,6 +131,9 @@ pub(super) const LABEL_ADD: CommandDef = CommandDef {
             .values(&["input", "output", "bidirectional", "tri_state", "passive", "dot", "round", "diamond", "rectangle"]),
         ArgDef::new("bold", ArgKind::Bool, "Bold text; a netclass flag takes none.").default("false"),
         ArgDef::new("italic", ArgKind::Bool, "Italic text; a netclass flag takes none.").default("false"),
+        ArgDef::new("component_class", ArgKind::Text, "The value of the Component Class field of a netclass flag."),
+        ArgDef::new("auto_rotate", ArgKind::Bool, "Whether a global or hierarchical label turns to face away from the wire, bus entry or pin at its place."),
+        ArgDef::new("show_intersheet_refs", ArgKind::Bool, "Whether the Intersheet References field of a global label shows; without it the schematic setting decides."),
         NEW_ID,
     ],
     kicad_actions: &[
@@ -289,7 +292,7 @@ pub(super) fn find_pin(design: &Design, doc: Option<DocId>, symbol_name: &str, p
     }
 }
 
-fn lib_pin_of<'a>(symbol: &Symbol, lib: Option<&'a LibSymbol>, pin_uuid: Kiid) -> Option<&'a crate::sch::lib_symbol::Pin> {
+pub(super) fn lib_pin_of<'a>(symbol: &Symbol, lib: Option<&'a LibSymbol>, pin_uuid: Kiid) -> Option<&'a crate::sch::lib_symbol::Pin> {
     let pin = symbol.pins.iter().find(|pin| pin.uuid == pin_uuid)?;
     match lib?.items.get(pin.lib_pin?)? {
         LibItem::Pin(lib_pin) => Some(lib_pin),
@@ -706,7 +709,7 @@ fn label_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         LabelKind::Global => {
             label.shape = args.opt_text("shape").map_or(LabelShape::Input, parse_shape);
             for field in label.fields.iter_mut().filter(|field| field.id == FieldId::IntersheetRefs) {
-                field.text.visible = design.drawing.intersheets_ref_show;
+                field.text.visible = args.opt_bool("show_intersheet_refs").unwrap_or(design.drawing.intersheets_ref_show);
             }
         }
         LabelKind::Hierarchical => label.shape = args.opt_text("shape").map_or(LabelShape::Input, parse_shape),
@@ -717,6 +720,9 @@ fn label_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             netclass.text.pos = position;
             label.fields.push(netclass);
             let mut component_class = Field::new(FieldId::User, "Component Class", label.next_field_ordinal());
+            if let Some(class) = args.opt_text("component_class") {
+                component_class.set_text(class);
+            }
             component_class.text.italic = true;
             component_class.text.pos = position;
             label.fields.push(component_class);
@@ -735,6 +741,11 @@ fn label_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         (Some(name), _) => parse_spin(name),
         (None, Some(pin)) => spin_for(pin.outward),
         (None, None) => SpinStyle::Right,
+    };
+    let spin = if matches!(kind, LabelKind::Global | LabelKind::Hierarchical) && args.opt_bool("auto_rotate").unwrap_or(false) {
+        super::sch_label_orientation::label_orientation_for_point(commit.design().screen(doc), position, spin)
+    } else {
+        spin
     };
     let centers = label.centers_vertically();
     set_spin_style(&mut label.text, spin, centers);

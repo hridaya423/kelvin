@@ -87,8 +87,7 @@ const NOT_DRAWN_YET: [&str; 14] = [
     "common.Interactive.ungroup",
 ];
 
-const NOT_IN_KELVIN: [&str; 3] = [
-    "common.Control.toggleGridOverrides",
+const NOT_IN_KELVIN: [&str; 2] = [
     "common.Control.toggleBoundingBoxes",
     "pcbnew.ModuleEditor.createFootprint",
 ];

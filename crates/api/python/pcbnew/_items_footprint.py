@@ -1,4 +1,5 @@
 from ._items import *
+from ._transform import rotate_point
 
 
 ZONE_CONNECTION_FROM_PROTO = {
@@ -187,8 +188,10 @@ class FOOTPRINT(BOARD_ITEM):
         self.SetOrientationDegrees(angle.AsDegrees() if hasattr(angle, "AsDegrees") else angle * 0.1)
 
     def SetOrientationDegrees(self, degrees):
-        old = self._proto.orientation.value_degrees
         requested = float(degrees)
+        if self._on_server(lambda session, kiid: session.rotate_items([kiid], (0, 0), requested, True).moved_items[0].item):
+            return
+        old = self._proto.orientation.value_degrees
         new = normalize_degrees_180(requested)
         change = requested - old
         x, y = self._proto.position.x_nm, self._proto.position.y_nm
@@ -197,15 +200,35 @@ class FOOTPRINT(BOARD_ITEM):
         self._touch()
         self._apply()
 
+    def _adopt_server_state(self):
+        self._load_children()
+
     def SetPosition(self, position):
         dx = position.x - self._proto.position.x_nm
         dy = position.y - self._proto.position.y_nm
+        if self._on_server(lambda session, kiid: session.move_items([kiid], dx, dy).moved_items[0].item):
+            return
         self._transform_children(lambda message: move_message(message, dx, dy))
         set_vector(self._proto.position, position)
         self._touch()
         self._apply()
 
     SetPos = SetPosition
+
+    def Rotate(self, centre, angle):
+        degrees = angle.AsDegrees()
+        if degrees == 0:
+            return
+        if self._on_server(lambda session, kiid: session.rotate_items([kiid], (centre.x, centre.y), degrees).moved_items[0].item):
+            return
+        orientation = self._proto.orientation.value_degrees
+        x, y = rotate_point(self._proto.position.x_nm, self._proto.position.y_nm, centre.x, centre.y, degrees)
+        self.SetPosition(VECTOR2I(x, y))
+        self.SetOrientationDegrees(orientation + degrees)
+
+    def SetLayerAndFlip(self, layer):
+        if layer != self.GetLayer():
+            self.Flip(self.GetPosition(), C.FLIP_DIRECTION_LEFT_RIGHT)
 
     def _apply(self):
         if self._board is not None:
@@ -308,6 +331,40 @@ class FOOTPRINT(BOARD_ITEM):
 
     def IsBoardOnly(self):
         return bool(self._proto.attributes.not_in_schematic)
+
+    def _set_attribute(self, name, value):
+        setattr(self._proto.attributes, name, bool(value))
+        self._touch()
+
+    def SetDNP(self, value=True):
+        self._set_attribute("do_not_populate", value)
+
+    def SetExcludedFromBOM(self, value=True):
+        self._set_attribute("exclude_from_bill_of_materials", value)
+
+    def SetExcludedFromPosFiles(self, value=True):
+        self._set_attribute("exclude_from_position_files", value)
+
+    def SetBoardOnly(self, value=True):
+        self._set_attribute("not_in_schematic", value)
+
+    def SetAttributes(self, bits):
+        attributes = self._proto.attributes
+        attributes.exclude_from_position_files = bool(bits & C.FP_EXCLUDE_FROM_POS_FILES)
+        attributes.exclude_from_bill_of_materials = bool(bits & C.FP_EXCLUDE_FROM_BOM)
+        attributes.do_not_populate = bool(bits & C.FP_DNP)
+        attributes.not_in_schematic = bool(bits & C.FP_BOARD_ONLY)
+        if bits & C.FP_THROUGH_HOLE:
+            attributes.mounting_style = proto.FootprintMountingStyle.FMS_THROUGH_HOLE
+        elif bits & C.FP_SMD:
+            attributes.mounting_style = proto.FootprintMountingStyle.FMS_SMD
+        else:
+            attributes.mounting_style = proto.FootprintMountingStyle.FMS_UNSPECIFIED
+        self._touch()
+
+    def SetKeywords(self, text):
+        self._proto.definition.attributes.keywords = text
+        self._touch()
 
     @staticmethod
     def _attribute_bits(attributes):

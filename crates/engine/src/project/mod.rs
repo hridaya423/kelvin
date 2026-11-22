@@ -1,7 +1,9 @@
+pub mod advanced_config;
 pub mod archiver;
 pub mod backup;
 pub mod create;
 pub mod drawing_sheet;
+pub mod env_paths;
 pub mod env_vars;
 pub mod history;
 pub mod json;
@@ -11,6 +13,7 @@ pub mod library_table;
 pub mod local_settings;
 pub mod lockfile;
 mod open;
+pub mod paths;
 pub mod pcm;
 pub mod pcm_data;
 pub mod pcm_libraries;

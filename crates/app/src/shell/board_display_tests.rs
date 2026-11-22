@@ -1,9 +1,12 @@
 use std::path::Path;
 
+use kelvin_engine::core::Call;
+use kelvin_engine::geom::V2;
+use kelvin_engine::settings::layer_ids::LAYER_DRAWINGSHEET;
 use kelvin_render::pcb::ZoneDisplayMode;
 
 use super::keymap::Action;
-use super::{State, View, open};
+use super::{BOARD, State, View, open};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -71,4 +74,134 @@ fn the_footprint_editor_keeps_its_own_pad_text_and_graphic_modes_and_has_no_trac
     assert_eq!(s.board_display_options().zone_display, ZoneDisplayMode::ShowFilled, "zones have no mode in the footprint editor");
     s.set_view(View::Board);
     assert_eq!(s.board_display_checked(Action::SketchPads), Some(false));
+}
+
+fn page_frame_handles(s: &State) -> usize {
+    s.canvases[BOARD].scene.query(V2::new(-1, -1), V2::new(1, 1)).len()
+}
+
+#[test]
+fn the_board_draws_the_drawing_sheet_and_the_page_limits_only_when_the_settings_ask_for_them() {
+    let Some(mut s) = board() else { return };
+    assert!(s.ui.pcbnew.pcb_display_show_page_borders);
+    assert!(s.appearance.visible(LAYER_DRAWINGSHEET));
+    let sheet_and_limits = s.canvases[BOARD].scene.primitive_count();
+    assert!(page_frame_handles(&s) >= 2, "the page limits meet at the page corner");
+
+    s.ui.pcbnew.pcb_display_show_page_borders = false;
+    s.apply_board_display();
+    assert_eq!(page_frame_handles(&s), 0, "the sheet frame lies inside the page limits");
+    let sheet_only = s.canvases[BOARD].scene.primitive_count();
+    assert_eq!(sheet_and_limits - sheet_only, 4, "the limits are four lines");
+
+    s.engine_call(Call { command: "board.set_title_block".into(), args: serde_json::json!({ "title": "Edited title", "comment1": "A new comment line" }) });
+    assert!(s.canvases[BOARD].scene.primitive_count() > sheet_only, "the title block of the board reaches the sheet");
+
+    s.appearance.set_visible(LAYER_DRAWINGSHEET, false);
+    s.show_appearance();
+    assert!(s.canvases[BOARD].scene.primitive_count() + 20 < sheet_only, "the hidden drawing sheet draws nothing");
+}
+
+fn primitives(s: &State) -> usize {
+    s.canvases[BOARD].scene.primitive_count()
+}
+
+#[test]
+fn the_display_options_of_the_preferences_change_what_the_board_scene_draws() {
+    let Some(mut s) = board() else { return };
+    let base = primitives(&s);
+    let mut changes = Vec::new();
+
+    s.ui.pcbnew.pcb_display_pad_numbers = false;
+    s.apply_board_display();
+    changes.push(("pad numbers", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_pad_numbers = true;
+
+    s.ui.pcbnew.pcb_display_net_names_mode = 0;
+    s.apply_board_display();
+    changes.push(("net names", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_net_names_mode = 3;
+
+    s.ui.pcbnew.pcb_display_pad_clearance = false;
+    s.apply_board_display();
+    changes.push(("pad clearance", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_pad_clearance = true;
+
+    s.ui.pcbnew.pcb_display_track_clearance_mode = 4;
+    s.apply_board_display();
+    changes.push(("track clearance", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_track_clearance_mode = 0;
+
+    s.apply_board_display();
+    assert_eq!(primitives(&s), base, "the settings back at their values give the first scene");
+    for (name, before, after) in changes {
+        assert_ne!(before, after, "{name} changes the scene");
+    }
+}
+
+#[test]
+fn ok_in_the_preferences_applies_the_pcb_display_options_to_the_open_board() {
+    let Some(mut s) = board() else { return };
+    let base = primitives(&s);
+    s.open_preferences();
+    s.preferences_page(8);
+    s.preferences_toggle(8, 2);
+    s.preferences_ok();
+    assert!(s.preferences.is_none());
+    assert!(!s.ui.pcbnew.pcb_display_pad_numbers);
+    assert!(primitives(&s) < base, "the pad numbers leave the board when the page switches them off");
+}
+
+fn readout_xy(s: &mut State) -> (f64, f64) {
+    s.update_readouts();
+    let text = s.cursor.get();
+    let number = |key: &str| text.split(key).nth(1).and_then(|rest| rest.split_whitespace().next()).and_then(|word| word.parse::<f64>().ok()).expect("the readout names the axis");
+    (number("X "), number("Y "))
+}
+
+#[test]
+fn the_cursor_readout_follows_the_display_origin_and_the_axis_directions_of_the_preferences() {
+    let Some(mut s) = board() else { return };
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    s.ui.pointer = Some([900.0, 300.0]);
+    s.run(Action::MetricUnits);
+    let (page_x, page_y) = readout_xy(&mut s);
+
+    let origin = kelvin_engine::geom::V2::new(40_000_000, 25_000_000);
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [origin.x, origin.y] }) });
+    s.ui.pcbnew.pcb_display_origin_mode = 2;
+    let (grid_x, grid_y) = readout_xy(&mut s);
+    assert!((grid_x - (page_x - 40.0)).abs() < 0.01 && (grid_y - (page_y - 25.0)).abs() < 0.01, "the grid origin is the zero of the readout: {grid_x} {grid_y} from {page_x} {page_y}");
+
+    s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+    s.ui.pcbnew.pcb_display_origin_invert_y_axis = true;
+    let (inverted_x, inverted_y) = readout_xy(&mut s);
+    assert!((inverted_x + grid_x).abs() < 0.01 && (inverted_y + grid_y).abs() < 0.01, "an inverted axis flips the sign: {inverted_x} {inverted_y}");
+
+    s.ui.pcbnew.pcb_display_origin_mode = 0;
+    s.ui.pcbnew.pcb_display_origin_invert_x_axis = false;
+    s.ui.pcbnew.pcb_display_origin_invert_y_axis = false;
+    assert_eq!(readout_xy(&mut s), (page_x, page_y), "the page origin and the default axes give the first readout");
+}
+
+#[test]
+fn the_wheel_gestures_of_the_canvas_follow_the_mouse_page_of_the_preferences() {
+    use kelvin_app::canvas::{Gesture, Scroll};
+    let mut s = State::blank();
+    let wheel = rune::WheelEvent::new(0.0, 12.0);
+    let ctrl = rune::WheelEvent::new(0.0, 12.0).mods(rune::Mods { ctrl: true, ..rune::Mods::default() });
+    assert_eq!(super::stage::scroll(&s).gestures(&wheel), [Gesture::Zoom(36)], "the defaults are those of a mouse");
+    s.open_preferences();
+    s.preferences_page(1);
+    s.preferences_preset(1, 20);
+    s.preferences_ok();
+    let trackpad: Scroll = super::stage::scroll(&s);
+    assert_eq!(trackpad.gestures(&wheel), [Gesture::Pan(0.0, 12.0)], "a trackpad scrolls the view");
+    assert_eq!(trackpad.gestures(&ctrl), [Gesture::Zoom(36)], "and Ctrl zooms it");
+    s.ui.common.input_zoom_speed_auto = false;
+    s.ui.common.input_zoom_acceleration = false;
+    s.ui.common.input_zoom_speed = 4;
+    assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Constant(0.004), "the zoom speed of the page picks the step of the wheel");
+    s.ui.common.input_zoom_acceleration = true;
+    assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Accelerating(4.0));
 }

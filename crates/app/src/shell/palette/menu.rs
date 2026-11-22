@@ -23,7 +23,10 @@ const CHAR_W: f32 = 7.4;
 const ROW_H: f32 = space::ROW_H;
 const RULE_H: f32 = 9.0;
 
+mod edit;
+mod board_tools;
 mod footprint;
+mod sch_tools;
 
 type Condition = fn(&State) -> bool;
 
@@ -165,60 +168,61 @@ fn router_menu() -> Vec<Entry> {
     e
 }
 
+fn select_entries() -> Vec<Entry> {
+    SELECT_MENU.iter().map(|name| Entry { kind: if name.is_empty() { Kind::Separator } else { Kind::Action(name) }, condition: always, order: -1 }).collect()
+}
+
+const SELECT_MENU: [&str; 8] = [
+    "pcbnew.InteractiveSelection.FilterSelection",
+    "",
+    "pcbnew.InteractiveSelection.SelectConnection",
+    "pcbnew.InteractiveSelection.SelectNet",
+    "pcbnew.InteractiveSelection.SelectSameSheet",
+    "pcbnew.InteractiveSelection.SelectOnSchematic",
+    "pcbnew.InteractiveSelection.SelectUnconnected",
+    "pcbnew.InteractiveSelection.GrabUnconnected",
+];
+
+fn tool_active(s: &State) -> bool {
+    tools::any_active(s)
+}
+
 fn board_menu() -> Vec<Entry> {
-    use Kind::*;
     let mut e = Vec::new();
-    add(&mut e, Separator, always, 1000);
-    add(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 1);
-    add(&mut e, Separator, have_highlight, 1);
-    add(&mut e, Separator, always, 1);
-    add(&mut e, Separator, always, 1000);
-    add(&mut e, Grid, always, 1000);
-    for (name, condition) in [
-        ("pcbnew.InteractiveMove.move", not_empty as Condition),
-        ("pcbnew.InteractiveEdit.moveIndividually", more_than_one),
-        ("pcbnew.InteractiveEdit.rotateCcw", not_empty),
-        ("pcbnew.InteractiveEdit.rotateCw", not_empty),
-        ("pcbnew.InteractiveEdit.flip", not_empty),
-        ("pcbnew.InteractiveEdit.mirrorHoriontally", not_empty),
-        ("pcbnew.InteractiveEdit.mirrorVertically", not_empty),
-        ("pcbnew.InteractiveEdit.swap", more_than_one),
-        ("pcbnew.InteractiveEdit.properties", board_properties),
+    for entries in [
+        board_tools::selection_tool_entries(),
+        edit::tool_entries(),
+        board_tools::pad_tool_entries(),
+        board_tools::point_editor_entries(),
+        board_tools::board_editor_control_entries(),
+        board_tools::inspection_entries(),
+        board_tools::align_entries(),
+        board_tools::convert_entries(),
+        board_tools::generator_entries(),
     ] {
-        add(&mut e, Action(name), condition, -1);
+        for entry in entries {
+            add_entry(&mut e, entry);
+        }
     }
-    add(&mut e, Separator, always, -1);
-    add(&mut e, Separator, always, 100);
-    add(&mut e, Separator, always, 150);
-    add(&mut e, Action("common.Interactive.paste"), always, 150);
-    add(&mut e, Action("common.Interactive.duplicate"), not_empty, 150);
-    add(&mut e, Action("common.Interactive.delete"), not_empty, 150);
-    add(&mut e, Separator, always, 150);
-    add(&mut e, Action("common.Interactive.selectAll"), board_has_items, 150);
     e
 }
 
 fn schematic_menu() -> Vec<Entry> {
-    use Kind::*;
     let mut e = Vec::new();
-    add(&mut e, Separator, always, 100);
-    add(&mut e, Separator, always, 100);
-    add(&mut e, Action("eeschema.NavigateTool.enterSheet"), sheet_selection, 150);
-    add(&mut e, Action("eeschema.NavigateTool.leaveSheet"), below_root_sheet, 150);
-    add(&mut e, Separator, always, 200);
-    add(&mut e, Separator, always, 400);
-    add(&mut e, Separator, always, 1000);
-    add(&mut e, Separator, always, 1000);
-    add(&mut e, Grid, always, 1000);
-    add(&mut e, Action("eeschema.InteractiveEdit.swap"), more_than_one, 200);
-    add(&mut e, Action("eeschema.InteractiveEdit.properties"), one, 200);
-    add(&mut e, Action("eeschema.InteractiveEdit.assignNetclass"), connected_selection, 250);
-    add(&mut e, Separator, always, 300);
-    add(&mut e, Action("common.Interactive.paste"), always, 300);
-    add(&mut e, Action("common.Interactive.delete"), not_empty, 300);
-    add(&mut e, Action("common.Interactive.duplicate"), not_empty, 300);
-    add(&mut e, Separator, always, 400);
-    add(&mut e, Action("common.Interactive.selectAll"), always, 400);
+    for entries in [
+        sch_tools::selection_tool_entries(),
+        sch_tools::bus_unfold_entries(),
+        sch_tools::move_entries(),
+        sch_tools::align_entries(),
+        sch_tools::edit_entries(),
+        sch_tools::table_entries(),
+        sch_tools::inspection_entries(),
+        sch_tools::point_editor_entries(),
+    ] {
+        for entry in entries {
+            add_entry(&mut e, entry);
+        }
+    }
     e
 }
 
@@ -227,7 +231,7 @@ fn symbol_selected(s: &State) -> Vec<&crate::shell::symbol_editor::Part> {
     s.symbol_editor.parts.iter().filter(|p| ids.contains(&p.id)).collect()
 }
 
-fn symbol_kind(part: &crate::shell::symbol_editor::Part) -> &'static str {
+pub(in crate::shell) fn symbol_kind(part: &crate::shell::symbol_editor::Part) -> &'static str {
     if part.field.is_some() {
         "field"
     } else if part.label.starts_with("Pin ") {
@@ -253,8 +257,8 @@ fn symbol_can_edit(s: &State) -> bool {
     have_symbol(s) && (s.symbol_editor.parent.is_empty() || symbol_only(s, &["field"]))
 }
 
-fn symbol_has_pin(s: &State) -> bool {
-    symbol_selected(s).iter().any(|p| symbol_kind(p) == "pin")
+fn symbol_has_expandable(s: &State) -> bool {
+    symbol_selected(s).iter().any(|p| matches!(symbol_kind(p), "pin" | "shape"))
 }
 
 fn symbol_only_pins(s: &State) -> bool {
@@ -307,7 +311,7 @@ fn symbol_explodable_pin(s: &State) -> bool {
 fn symbol_menu() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
-    add(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), symbol_has_pin, 2);
+    add(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), symbol_has_expandable, 2);
     add(&mut e, Separator, always, 100);
     add(&mut e, Separator, always, 100);
     add(&mut e, Separator, always, 200);
@@ -362,16 +366,6 @@ pub(crate) fn is_connected_item(s: &State, id: kelvin_engine::kiid::Kiid) -> boo
     })
 }
 
-fn connected_selection(s: &State) -> bool {
-    let selected = s.shown_selection();
-    !selected.is_empty() && selected.into_iter().all(|id| is_connected_item(s, id))
-}
-
-fn sheet_selection(s: &State) -> bool {
-    let shown = s.shown_selection();
-    shown.len() == 1 && s.sheets.as_ref().is_some_and(|sheets| sheets.child(shown[0]).is_some())
-}
-
 fn below_root_sheet(s: &State) -> bool {
     s.sheets.as_ref().and_then(|x| x.parent()).is_some()
 }
@@ -405,15 +399,19 @@ pub struct Menu {
 }
 
 pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
+    if s.ui.view == View::Symbol && matches!(name, "eeschema.InteractiveEdit.assignNetclass" | "eeschema.InteractiveEdit.findNetInInspector") {
+        return Some(Target::Net(-1));
+    }
     let name = if name == "eeschema.InteractiveMove.move" { "pcbnew.InteractiveMove.move" } else { name };
-    if let Some(b) = s.keymap.binds.iter().find(|b| b.id == name) {
+    let in_view = |scope: Scope| scope.applies(s.area());
+    let mut binds = s.keymap.binds.iter().filter(|b| b.id == name);
+    if let Some(b) = binds.clone().find(|b| in_view(b.scope)) {
         return Some(Target::Command(b.action));
     }
-    let in_view = |scope: Scope| scope.applies(s.area());
     let footprint_view = s.ui.view == View::Footprint;
     let mut found = COMMANDS.iter().filter(|def| def.kicad_actions.contains(&name) && in_view(command_scope(def)));
     let preferred = found.clone().find(|def| def.name.starts_with("footprint") == footprint_view);
-    preferred.or_else(|| found.next()).map(|def| Target::Engine(def.name))
+    preferred.or_else(|| found.next()).map(|def| Target::Engine(def.name)).or_else(|| binds.next().map(|b| Target::Command(b.action)))
 }
 
 fn grid_label(s: &State, nm: i64) -> String {
@@ -446,7 +444,60 @@ fn action_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
         Target::Command(a) => s.keymap.caps(a),
         _ => Vec::new(),
     };
-    Some(Row::Item { label: action.get_menu_label().to_owned(), keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked })
+    Some(Row::Item { label: s.tr(action.get_menu_label()).to_owned(), keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked })
+}
+
+fn symbol_toggle(s: &State, name: &str) -> Option<bool> {
+    if s.ui.view != View::Symbol {
+        return None;
+    }
+    let settings = &s.ui.symbol_editor;
+    match name {
+        "eeschema.SymbolLibraryControl.showElectricalTypes" => Some(!s.symbol_editor.hide_electrical_types),
+        "eeschema.SymbolLibraryControl.showHiddenPins" => Some(settings.show_hidden_lib_pins),
+        "eeschema.SymbolLibraryControl.showHiddenFields" => Some(settings.show_hidden_lib_fields),
+        "eeschema.SymbolLibraryControl.toggleSyncedPinsMode" => Some(s.synced_pins_on()),
+        _ => None,
+    }
+}
+
+fn symbol_toolbar_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    let groups: [&[&'static str]; 12] = [
+        &["eeschema.SymbolLibraryControl.newSymbol", "common.Control.saveAll", "common.Control.save"],
+        &["common.Interactive.undo", "common.Interactive.redo"],
+        &["common.Interactive.find", "common.Interactive.findAndReplace"],
+        &["common.Control.zoomRedraw", "common.Control.zoomInCenter", "common.Control.zoomOutCenter", "common.Control.zoomFitScreen", "common.Control.zoomTool"],
+        &["eeschema.InteractiveEdit.rotateCCW", "eeschema.InteractiveEdit.rotateCW", "eeschema.InteractiveEdit.mirrorV", "eeschema.InteractiveEdit.mirrorH"],
+        &["eeschema.InteractiveEdit.symbolProperties", "eeschema.InteractiveEdit.pinTable"],
+        &["common.Control.showDatasheet", "eeschema.InspectionTool.checkSymbol"],
+        &["eeschema.SymbolLibraryControl.toggleSyncedPinsMode"],
+        &["eeschema.SymbolLibraryControl.addSymbolToSchematic"],
+        &["common.Control.toggleGrid", "common.Control.toggleGridOverrides", "common.Control.metricUnits", "common.Control.imperialUnits", "common.Control.mils", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"],
+        &["eeschema.SymbolLibraryControl.showElectricalTypes", "eeschema.SymbolLibraryControl.showHiddenPins", "eeschema.SymbolLibraryControl.showHiddenFields"],
+        &["common.Control.showLibraryTree", "common.Control.showProperties"],
+    ];
+    for group in groups {
+        for &name in group {
+            add(&mut e, Action(name), always, -1);
+        }
+        add(&mut e, Separator, always, -1);
+    }
+    e
+}
+
+pub fn toolbar_rows(s: &State) -> Vec<Row> {
+    evaluate(s, &symbol_toolbar_menu())
+}
+
+pub fn toolbar_panel(s: &State) -> El {
+    let rows = toolbar_rows(s);
+    let half = height(&rows) / 2.0;
+    let split = (1..rows.len()).find(|&i| rows[i] == Row::Separator && height(&rows[..i]) >= half).unwrap_or(rows.len());
+    let (left, right) = rows.split_at(split);
+    let right = right.strip_prefix(&[Row::Separator]).unwrap_or(right);
+    row().gap(6.0).items_start().child(sheet(s, "sym-actions-left".into(), left, None, 0)).child(sheet(s, "sym-actions-right".into(), right, None, 0))
 }
 
 fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
@@ -458,7 +509,7 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
         }
         match entry.kind {
             Kind::Action(name) => {
-                let Some(item) = action_item(s, name, None) else { continue };
+                let Some(item) = action_item(s, name, symbol_toggle(s, name)) else { continue };
                 rows.push(item);
                 count += 1;
             }
@@ -488,7 +539,11 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                 count += 1;
             }
             Kind::Submenu(title, build) => {
-                let sub = evaluate(s, &build());
+                let mut resolved = Vec::new();
+                for entry in build() {
+                    add_entry(&mut resolved, entry);
+                }
+                let sub = evaluate(s, &resolved);
                 if !sub.is_empty() {
                     rows.push(Row::Submenu { title, rows: sub });
                     count += 1;
@@ -513,9 +568,65 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
 }
 
 #[cfg(test)]
-pub(crate) fn context_menu_actions(schematic: bool) -> Vec<&'static str> {
+fn action_names(entries: &[Entry]) -> Vec<&'static str> {
+    entries
+        .iter()
+        .flat_map(|entry| match entry.kind {
+            Kind::Action(name) => vec![name],
+            Kind::Submenu(_, entries) => action_names(&entries()),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut count = 0;
+    for entry in entries.iter().filter(|entry| (entry.condition)(s)) {
+        match entry.kind {
+            Kind::Action(name) => {
+                out.push(name.rsplit('.').next().unwrap().to_owned());
+                count += 1;
+            }
+            Kind::Submenu(title, builder) => {
+                let mut resolved = Vec::new();
+                for entry in builder() {
+                    add_entry(&mut resolved, entry);
+                }
+                let inner = declared(s, &resolved);
+                if !inner.is_empty() {
+                    out.push(format!("{title}[{}]", inner.join(" ")));
+                    count += 1;
+                }
+            }
+            Kind::CancelTool => {
+                out.push("cancel".to_owned());
+                count += 1;
+            }
+            Kind::Grid => {
+                out.push("Grid".to_owned());
+                count += 1;
+            }
+            Kind::Separator => {
+                if count > 0 {
+                    out.push("-".to_owned());
+                }
+                count = 0;
+            }
+            _ => {}
+        }
+    }
+    while out.last().is_some_and(|last| last == "-") {
+        out.pop();
+    }
+    out
+}
+
+#[cfg(test)]
+pub(crate) fn context_menu_actions(s: &State, schematic: bool) -> Vec<&'static str> {
     let sets = if schematic { vec![schematic_menu()] } else { vec![board_menu(), router_menu(), draw_menu()] };
-    sets.iter().flatten().filter_map(|entry| if let Kind::Action(name) = entry.kind { Some(name) } else { None }).collect()
+    sets.iter().flat_map(|entries| action_names(entries)).filter(|name| target_of(s, name).is_some()).collect()
 }
 
 enum Node {
@@ -637,8 +748,10 @@ pub fn toggle_flyout(s: &mut State, anchor: &'static str, groups: &[(&'static st
 
 pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.palette.menu = None;
+    s.symbol_editor.actions_open = false;
     match choice {
         Pick::Run(Target::Command(a)) => s.run(*a),
+        Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
         Pick::Run(Target::Engine(name)) => {
             s.ui.palette_open = true;
             open_form(s, name);
@@ -796,6 +909,179 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_select_menu_of_the_board_is_the_select_menu_of_kicad() {
+        use crate::shell::kicad_menu_source;
+        if !kicad_menu_source::available() {
+            return;
+        }
+        let kicad: Vec<String> = kicad_menu_source::class_menu("pcbnew/tools/pcb_selection_tool.cpp", "class SELECT_MENU");
+        let kelvin: Vec<String> = SELECT_MENU.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(kelvin, kicad);
+
+        let path = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+        if !std::path::Path::new(path).is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
+        s.set_view(View::Board);
+        assert!(rows(&s).iter().all(|row| !matches!(row, Row::Submenu { title: "Select", .. })), "nothing is selected: no Select menu");
+        let id = s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid();
+        s.set_selection([id].into_iter().collect());
+        let Some(Row::Submenu { rows: select, .. }) = rows(&s).into_iter().find(|row| matches!(row, Row::Submenu { title: "Select", .. })) else { panic!("a selected track shows the Select menu") };
+        let labels: Vec<String> = select.iter().map(|row| match row { Row::Item { label, .. } => label.clone(), _ => String::new() }).collect();
+        let expected: Vec<String> = SELECT_MENU.iter().map(|name| if name.is_empty() { String::new() } else { find_action(name).unwrap().get_menu_label().to_owned() }).collect();
+        assert_eq!(labels, expected, "every entry of the menu runs a command");
+    }
+
+    fn tokens(entries: &[Entry]) -> Vec<String> {
+        entries
+            .iter()
+            .map(|entry| match entry.kind {
+                Kind::Action(name) => format!("{name}@{}", entry.order),
+                Kind::Separator => format!("-@{}", entry.order),
+                Kind::Submenu(title, _) => format!("menu:{title}@{}", entry.order),
+                Kind::CancelTool => format!("common.Interactive.cancel@{}", entry.order),
+                Kind::Grid => format!("menu:Grid@{}", entry.order),
+                _ => panic!("an entry of the board menu is an action, a separator or a submenu"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_entries_of_the_edit_menu_of_the_board_are_the_entries_of_edit_tool_cpp_in_its_order() {
+        use crate::shell::kicad_menu_source::{available, conditional_menu};
+        if !available() {
+            return;
+        }
+        let file = "pcbnew/tools/edit_tool.cpp";
+        let menus = [("gateSwapSubMenu", "Swap Gate Nets..."), ("fpAttributesMenu", "Attributes"), ("shapeModificationSubMenu", "Shape Modification"), ("positioningToolsSubMenu", "Position")];
+        let menu = conditional_menu(file, "CONDITIONAL_MENU& menu = m_selectionTool->GetToolMenu().GetMenu();", "// clang-format on", "menu.", &menus);
+        assert_eq!(tokens(&edit::tool_entries()), menu);
+        let position = conditional_menu(file, "makePositioningToolsMenu( TOOL_INTERACTIVE* aTool )", "return menu;", "menu->", &menus);
+        let shape = conditional_menu(file, "makeShapeModificationMenu( TOOL_INTERACTIVE* aTool )", "return menu;", "menu->", &menus);
+        let attributes = conditional_menu(file, "fpAttributesMenu->SetUntranslatedTitle", "auto positioningToolsCondition", "fpAttributesMenu->", &menus);
+        let nested = |title: &str| edit::tool_entries().into_iter().find_map(|entry| match entry.kind {
+            Kind::Submenu(name, entries) if name == title => Some(tokens(&entries())),
+            _ => None,
+        });
+        assert_eq!(nested("Position").unwrap(), position);
+        assert_eq!(nested("Shape Modification").unwrap(), shape);
+        assert_eq!(nested("Attributes").unwrap(), attributes);
+    }
+
+    fn find_menu(entries: &[Entry], title: &str) -> Option<Vec<Entry>> {
+        entries.iter().find_map(|entry| match entry.kind {
+            Kind::Submenu(name, builder) if name == title => Some(builder()),
+            Kind::Submenu(_, builder) => find_menu(&builder(), title),
+            _ => None,
+        })
+    }
+
+    fn class_tokens(file: &str, class: &str, titles: &[(&str, &str)]) -> Vec<String> {
+        crate::shell::kicad_menu_source::class_menu(file, class)
+            .into_iter()
+            .map(|id| match id.strip_prefix("menu:") {
+                Some(name) => format!("menu:{}@-1", titles.iter().find(|(class, _)| *class == name).unwrap().1),
+                None if id.is_empty() => "-@-1".to_owned(),
+                None => format!("{id}@-1"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_whole_context_menu_of_the_board_is_what_the_tools_of_kicad_add_to_the_selection_tool_in_their_order() {
+        use crate::shell::kicad_menu_source::{available, conditional_menu};
+        if !available() {
+            return;
+        }
+        let selection = conditional_menu("pcbnew/tools/pcb_selection_tool.cpp", "bool PCB_SELECTION_TOOL::Init()", "void PCB_SELECTION_TOOL::Reset", "menu.", &[("selectMenu", "Select")]);
+        let standard = conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]);
+        let mut kicad: Vec<String> = selection;
+        kicad.extend(standard);
+        assert_eq!(tokens(&board_tools::selection_tool_entries()), kicad, "selection tool");
+
+        let pad = conditional_menu("pcbnew/tools/pad_tool.cpp", "menu.AddSeparator( 400 )", "auto& ctxMenu = m_menu->GetMenu();", "menu.", &[]);
+        assert_eq!(tokens(&board_tools::pad_tool_entries()), pad, "pad tool");
+        let point = conditional_menu("pcbnew/tools/pcb_point_editor.cpp", "bool PCB_POINT_EDITOR::Init()", "std::shared_ptr<EDIT_POINTS> PCB_POINT_EDITOR::makePoints", "menu.", &[]);
+        assert_eq!(tokens(&board_tools::point_editor_entries()), point, "point editor");
+        let control = conditional_menu("pcbnew/tools/board_editor_control.cpp", "// Add \"Get and Place Footprint\" when Selection tool", "DRAWING_TOOL* drawingTool", "menu.", &[("lockMenu", "Locking"), ("zoneMenu", "Zones")]);
+        assert_eq!(tokens(&board_tools::board_editor_control_entries()), control, "board editor control");
+        let inspection = conditional_menu("pcbnew/tools/board_inspection_tool.cpp", "CONDITIONAL_MENU& menu = selectionTool->GetToolMenu().GetMenu();", "return true;", "menu.", &[("netSubMenu", "Net Inspection Tools")]);
+        assert_eq!(tokens(&board_tools::inspection_entries()), inspection, "inspection");
+        let align = conditional_menu("pcbnew/tools/align_distribute_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("m_placementMenu", "Align/Distribute")]);
+        assert_eq!(tokens(&board_tools::align_entries()), align, "align");
+        let convert = conditional_menu("pcbnew/tools/convert_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("m_menu", "Create from Selection")]);
+        assert_eq!(tokens(&board_tools::convert_entries()), convert, "convert");
+        let generator = conditional_menu("pcbnew/tools/generator_tool.cpp", "CONDITIONAL_MENU& menu = toolMenu.GetMenu();", "ROUTER_TOOL* routerTool", "menu.", &[]);
+        assert_eq!(tokens(&board_tools::generator_entries()), generator, "generator");
+
+        let all = board_menu();
+        let titles = [("ZONE_PRIORITY_CONTEXT_MENU", "Zone Priority")];
+        let files = "pcbnew/tools/board_editor_control.cpp";
+        let locking = conditional_menu(files, "class LOCK_CONTEXT_MENU", "ACTION_MENU* create() const override", "", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Locking").unwrap()), locking, "locking submenu");
+        assert_eq!(tokens(&find_menu(&all, "Zones").unwrap()), class_tokens(files, "class ZONE_CONTEXT_MENU", &titles), "zones submenu");
+        assert_eq!(tokens(&find_menu(&all, "Zone Priority").unwrap()), class_tokens(files, "class ZONE_PRIORITY_CONTEXT_MENU", &titles), "zone priority submenu");
+        assert_eq!(tokens(&find_menu(&all, "Net Inspection Tools").unwrap()), class_tokens("pcbnew/tools/board_inspection_tool.cpp", "class NET_CONTEXT_MENU", &titles), "net submenu");
+        let placement = conditional_menu("pcbnew/tools/align_distribute_tool.cpp", "m_placementMenu = new CONDITIONAL_MENU", "CONDITIONAL_MENU& selToolMenu", "m_placementMenu->", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Align/Distribute").unwrap()), placement, "align submenu");
+        let create = conditional_menu("pcbnew/tools/convert_tool.cpp", "m_menu->AddItem( PCB_ACTIONS::convertToPoly", "CONDITIONAL_MENU& selToolMenu", "m_menu->", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Create from Selection").unwrap()), create, "convert submenu");
+    }
+
+    #[test]
+    fn the_whole_context_menu_of_the_schematic_is_what_the_tools_of_kicad_add_to_the_selection_tool_in_their_order() {
+        use crate::shell::kicad_menu_source::{available, conditional_menu};
+        if !available() {
+            return;
+        }
+        let selection = conditional_menu("eeschema/tools/sch_selection_tool.cpp", "auto& menu = m_menu->GetMenu();", "m_disambiguateTimer.SetOwner", "menu.", &[]);
+        let standard = conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]);
+        let mut kicad = selection;
+        kicad.extend(standard);
+        assert_eq!(tokens(&sch_tools::selection_tool_entries()), kicad, "selection tool");
+
+        let unfold = conditional_menu("eeschema/tools/sch_line_wire_bus_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("selBusUnfoldMenu", "Unfold from Bus")]);
+        assert_eq!(tokens(&sch_tools::bus_unfold_entries()), unfold, "bus unfold");
+        let movement = conditional_menu("eeschema/tools/sch_move_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[]);
+        assert_eq!(tokens(&sch_tools::move_entries()), movement, "move");
+        let align = conditional_menu("eeschema/tools/sch_align_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("m_alignMenu", "Align")]);
+        assert_eq!(tokens(&sch_tools::align_entries()), align, "align");
+        let edit_titles = [
+            ("makeSymbolUnitMenu( m_selectionTool )", "Symbol Unit"),
+            ("makeBodyStyleMenu( m_selectionTool )", "Body Style"),
+            ("makePinFunctionMenu( m_selectionTool )", "Pin Function"),
+            ("makePinTricksMenu( m_selectionTool )", "Pin Helpers"),
+            ("makeTransformMenu()", "Transform Selection"),
+            ("makeAttributesMenu()", "Attributes"),
+            ("makeEditFieldsMenu()", "Edit Main Fields"),
+            ("makeConvertToMenu()", "Change To"),
+        ];
+        let edit = conditional_menu("eeschema/tools/sch_edit_tool.cpp", "selToolMenu.AddMenu( makeSymbolUnitMenu( m_selectionTool )", "return true;", "selToolMenu.", &edit_titles);
+        assert_eq!(tokens(&sch_tools::edit_entries()), edit, "edit");
+        let inspection = conditional_menu("eeschema/tools/sch_inspection_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[]);
+        assert_eq!(tokens(&sch_tools::inspection_entries()), inspection, "inspection");
+        let point = conditional_menu("eeschema/tools/sch_point_editor.cpp", "auto& menu = m_selectionTool->GetToolMenu().GetMenu();", "return true;", "menu.", &[]);
+        assert_eq!(tokens(&sch_tools::point_editor_entries()), point, "point editor");
+        let table = conditional_menu("include/tool/edit_table_tool_base.h", "void addMenus( CONDITIONAL_MENU& selToolMenu )", "
+    }", "selToolMenu.", &[]);
+        assert_eq!(tokens(&sch_tools::table_entries()), table, "table");
+
+        let all = schematic_menu();
+        let transform = conditional_menu("eeschema/tools/sch_edit_tool.cpp", "menu->SetUntranslatedTitle( _HKI( \"Transform Selection\" ) );", "return menu;", "menu->", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Transform Selection").unwrap()), transform, "transform submenu");
+        let attributes = conditional_menu("eeschema/tools/sch_edit_tool.cpp", "menu->SetUntranslatedTitle( _HKI( \"Attributes\" ) );", "return menu;", "menu->", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Attributes").unwrap()), attributes, "attributes submenu");
+        let fields = conditional_menu("eeschema/tools/sch_edit_tool.cpp", "menu->SetUntranslatedTitle( _HKI( \"Edit Main Fields\" ) );", "return menu;", "menu->", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Edit Main Fields").unwrap()), fields, "edit fields submenu");
+        let change = conditional_menu("eeschema/tools/sch_edit_tool.cpp", "menu->SetUntranslatedTitle( _HKI( \"Change To\" ) );", "return menu;", "menu->", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Change To").unwrap()), change, "change to submenu");
+        let placement = conditional_menu("eeschema/tools/sch_align_tool.cpp", "m_alignMenu = new CONDITIONAL_MENU", "CONDITIONAL_MENU& selToolMenu", "m_alignMenu->", &[]);
+        assert_eq!(tokens(&find_menu(&all, "Align").unwrap()), placement, "align submenu");
+    }
 
     #[test]
     fn entries_keep_kicads_order() {

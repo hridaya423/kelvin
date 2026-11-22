@@ -1,0 +1,108 @@
+use kelvin_engine::action::find_action;
+use kelvin_engine::i18n::{MsgCatalog, locale_data_path};
+
+use super::palette::{self, Target, menubar};
+use super::{State, View};
+
+fn german() -> MsgCatalog {
+    let path = locale_data_path().expect("KICAD_CLI must point to an install that has share/kicad/internat").join("de").join("kicad.mo");
+    MsgCatalog::from_bytes(&std::fs::read(path).expect("the German catalogue reads")).expect("the German catalogue loads")
+}
+
+fn index_of(label: &str) -> usize {
+    super::language::languages().find(|(_, language)| *language == label).map(|(index, _)| index).expect("the language is in the list")
+}
+
+fn board() -> State {
+    let mut s = State::blank();
+    s.set_view(View::Board);
+    s
+}
+
+fn titles(s: &State) -> Vec<String> {
+    menubar::groups(s, "").into_iter().map(|group| group.title).collect()
+}
+
+#[test]
+fn the_menu_titles_and_labels_follow_the_language_and_return_to_english() {
+    let catalog = german();
+    let mut s = board();
+    let english = titles(&s);
+    assert!(english.contains(&"File".to_owned()) && english.contains(&"Preferences".to_owned()), "{english:?}");
+
+    s.select_language(index_of("Deutsch"));
+    let translated = titles(&s);
+    let file = catalog.get("File", None).expect("KiCad translates File");
+    let preferences = catalog.get("Preferences", None).expect("KiCad translates Preferences");
+    assert_ne!(file, "File");
+    assert!(translated.contains(&file.to_owned()) && translated.contains(&preferences.to_owned()), "{translated:?}");
+
+    let label = find_action("common.SuiteControl.openPreferences").expect("the action exists").get_menu_label();
+    let expected = catalog.get(label, None).expect("KiCad translates the label of the action");
+    let hits: Vec<_> = menubar::groups(&s, "").into_iter().flat_map(|group| group.hits).collect();
+    assert!(hits.iter().any(|hit| hit.label == expected), "the Preferences menu lists {expected}");
+
+    s.select_language(index_of("English"));
+    assert_eq!(titles(&s), english);
+}
+
+#[test]
+fn a_label_that_kicad_does_not_translate_stays_english_in_a_translated_menu() {
+    let catalog = german();
+    let mut s = board();
+    let labels = |s: &State| -> Vec<String> { menubar::groups(s, "").into_iter().flat_map(|group| group.hits).filter(|hit| !matches!(hit.target, Target::Language(_))).map(|hit| hit.label).collect() };
+    let before = labels(&s);
+    s.select_language(index_of("Deutsch"));
+    let after = labels(&s);
+    assert_eq!(before.len(), after.len());
+    let segments = |labels: &[String]| -> Vec<String> { labels.iter().flat_map(|label| label.split(menubar::STEP).map(str::to_owned).collect::<Vec<_>>()).collect() };
+    let (english, german) = (segments(&before), segments(&after));
+    assert_eq!(english.len(), german.len());
+    let untranslated: Vec<(&String, &String)> = english.iter().zip(&german).filter(|(word, _)| catalog.get(word, None).is_none()).collect();
+    assert!(!untranslated.is_empty(), "the menus hold a label that KiCad has no translation for");
+    assert!(untranslated.iter().all(|(word, kept)| word == kept), "{untranslated:?}");
+    let translated = before.iter().zip(&after).filter(|(english, german)| english != german).count();
+    assert!(translated > 100, "{translated} of {} labels changed", before.len());
+}
+
+#[test]
+fn the_language_entry_lists_the_languages_of_kicad_checks_the_current_one_and_a_pick_changes_it() {
+    let catalog = german();
+    let mut s = board();
+    let language_hits = |s: &State| -> Vec<palette::Hit> {
+        menubar::groups(s, "").into_iter().flat_map(|group| group.hits).filter(|hit| matches!(hit.target, Target::Language(_))).collect()
+    };
+    let hits = language_hits(&s);
+    assert_eq!(hits.len(), 45);
+    assert_eq!(hits[0].label, format!("Set Language{}Default", menubar::STEP));
+    assert_eq!(hits.iter().filter(|hit| hit.meta == "On").count(), 1);
+    assert_eq!(hits[0].meta, "On");
+
+    s.ui.query.text = "/Deutsch".to_owned();
+    s.ui.palette_open = true;
+    let position = palette::hits(&s).iter().position(|hit| hit.target == Target::Language(index_of("Deutsch"))).expect("the search finds Deutsch");
+    s.ui.palette_index = position;
+    palette::activate(&mut s, &mut rune::Tx::default());
+    assert!(!s.ui.palette_open);
+    assert!(s.translations.is_loaded());
+    assert_eq!(s.translations.language_label(), "Deutsch");
+
+    let hits = language_hits(&s);
+    let sprache = catalog.get("Set Language", None).expect("KiCad translates Set Language");
+    let default = catalog.get("Default", None).expect("KiCad translates Default");
+    assert!(hits[0].label.ends_with(&format!("{sprache}{}{default}", menubar::STEP)), "{}", hits[0].label);
+    assert_eq!(hits[0].meta, "Off");
+    let checked: Vec<&palette::Hit> = hits.iter().filter(|hit| hit.meta == "On").collect();
+    assert_eq!(checked.len(), 1);
+    assert!(checked[0].label.ends_with("Deutsch"));
+}
+
+#[test]
+fn a_language_without_a_catalogue_keeps_english_and_says_so() {
+    let mut s = board();
+    s.select_language(index_of("Norsk Bokmål"));
+    assert!(!s.translations.is_loaded());
+    assert_eq!(s.tr("Preferences"), "Preferences");
+    assert_eq!(s.translations.language_label(), "Norsk Bokmål");
+    assert!(s.ui.toasts.iter().any(|toast| toast.detail.contains("The KiCad language file for this language is not installed.")));
+}

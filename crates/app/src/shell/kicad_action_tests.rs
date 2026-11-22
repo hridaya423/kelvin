@@ -117,13 +117,14 @@ fn the_key_of_an_action_that_needs_a_selection_toasts_the_reason_and_the_key_of_
     assert!(s.ui.toasts.len() > toasts, "Delete Full Track without a selection says why");
     select(&mut s, &["U1"]);
     press(&mut s, "mod+e");
-    assert!(s.palette.form.as_ref().is_some_and(|form| form.name == "footprint.load_from_board"), "Ctrl+E with a footprint selected edits it in the footprint editor");
+    assert_eq!(s.ui.view, View::Footprint, "Ctrl+E with a footprint selected edits it in the footprint editor");
+    assert!(s.footprint_editor.open.is_some());
 }
 
 fn page() -> super::keymap::editor::Editor {
     use kelvin_engine::action::default_bindings;
     use kelvin_engine::action::hotkey_store::HotkeyStore;
-    let mut editor = super::keymap::editor::Editor { store: HotkeyStore::init(default_bindings(), true), filter: rune::TextEdit::new(""), shown: Vec::new(), selected: None, capture: None, conflict: None, notice: None };
+    let mut editor = super::keymap::editor::Editor { store: HotkeyStore::init(default_bindings(), true), filter: rune::TextEdit::new(""), shown: Vec::new(), selected: None, capture: None, conflict: None, notice: None, translations: kelvin_engine::i18n::Translations::english() };
     editor.update_shown_items();
     editor
 }

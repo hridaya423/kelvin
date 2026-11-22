@@ -7,6 +7,7 @@
 // (a click places a via of the default size, as the command does), over the `board.add_*` commands of the engine.
 // The dimension tools are in draw_dimension.rs.
 
+use kelvin_engine::action::grid_helper::GridHelperGrids;
 use kelvin_engine::core::pcb_import_graphics::Imported;
 use kelvin_engine::core::Call;
 use kelvin_engine::core::pcb_draw::{arc_geometry, line_thickness};
@@ -68,6 +69,14 @@ pub enum Kind {
 }
 
 impl Kind {
+    fn grid(self) -> GridHelperGrids {
+        match self {
+            Kind::Text | Kind::Barcode | Kind::Table => GridHelperGrids::Text,
+            Kind::Via | Kind::Point | Kind::Characteristics | Kind::StackupTable => GridHelperGrids::Current,
+            _ => GridHelperGrids::Graphics,
+        }
+    }
+
     pub fn action(self) -> Action {
         match self {
             Kind::Line => Action::DrawLine,
@@ -398,7 +407,8 @@ fn follow_arc(d: &mut Draw) {
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let mut snapper = draw(s).map(|d| d.snapper).unwrap_or_default();
     let snap_mods = if draw(s).is_some_and(|d| draw_dimension::free_height(d)) { Mods { cmd: true, ..mods } } else { mods };
-    let (cursor, anchor) = grid::best_snap(s, world(s, point), snap_mods, &mut snapper, &|_| true);
+    let kind = draw(s).map_or(GridHelperGrids::Current, |d| d.kind.grid());
+    let (cursor, anchor) = grid::best_snap_on(s, world(s, point), snap_mods, &mut snapper, &|_| true, kind);
     let at = editor(s).mirror(s, cursor);
     let Some(d) = draw(s) else { return false };
     d.snapper = snapper;

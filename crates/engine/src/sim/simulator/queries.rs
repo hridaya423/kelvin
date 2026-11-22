@@ -54,7 +54,7 @@ pub const RUN_ARGS: [ArgDef; 11] = [
     ArgDef::new("measurement_formats", ArgKind::Texts, "The value format of each measurement, as the Format value dialog writes it: the significant digits and the range, such as 3~V or 4mV; empty for the default."),
     ArgDef::new("user_signals", ArgKind::Texts, "User-defined signals as expressions, such as 'V(/out) / V(/in)'; list one in `signals` to get its trace."),
     ArgDef::new("fourier", ArgKind::Texts, "Fourier analyses as SIGNAL=FUNDAMENTAL, such as V(/out)=1k; ngspice prints each in the log of the reply."),
-    ArgDef::new("ngspice", ArgKind::Text, "The ngspice program to run. Without it: the KELVIN_NGSPICE variable, the folders beside the application, then the PATH."),
+    ArgDef::new("ngspice", ArgKind::Text, "The ngspice shared library to load. Without it: the KELVIN_NGSPICE variable, the folders beside the application, the folder of KiCad, then the PATH."),
 ];
 
 pub const PROBE_ARGS: [ArgDef; 3] = [
@@ -196,7 +196,7 @@ pub fn sim_tuner(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 
 pub fn sim_ngspice(_: &Engine, args: &Args) -> Result<Value, CommandError> {
     let found = Ngspice::locate_with(args.opt_text("path"));
-    Ok(json!({ "found": found.is_ok(), "path": found.as_ref().ok().map(|ngspice| ngspice.executable().display().to_string()), "problem": found.err().map(|error| error.0) }))
+    Ok(json!({ "found": found.is_ok(), "path": found.as_ref().ok().map(|ngspice| ngspice.library().display().to_string()), "problem": found.err().map(|error| error.0) }))
 }
 
 pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {

@@ -324,7 +324,7 @@ pub fn keep_connections(s: &mut State) {
 fn sheet_snap(s: &State, at: V2, mods: Mods, moving: &HashSet<Kiid>) -> Option<(V2, Option<Anchor>)> {
     let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return None };
     let skip: Vec<String> = moving.iter().map(Kiid::to_string).collect();
-    let args = json!({ "document": document, "at": [i64::from(at.x) * 100, i64::from(at.y) * 100], "snap_to_grid": !mods.cmd, "skip": skip });
+    let args = grid::with_sheet_grids(s, json!({ "document": document, "at": [i64::from(at.x) * 100, i64::from(at.y) * 100], "snap_to_grid": !mods.cmd && super::grid_snapping(s), "skip": skip }));
     let reply = engine.query("grid.snap", &args).ok()?;
     let [x, y] = [0, 1].map(|k| reply["at"][k].as_i64().unwrap_or(0) as i32 / 100);
     let pos = V2::new(x, y);
@@ -347,8 +347,9 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let at = world(s, point) + m.grip;
     let mut snapper = m.snapper;
     let moving = m.moving.clone();
+    let kind = grid::selection_grid(s, &m.ids);
     let sheet = if s.ui.view == View::Schematic { sheet_snap(s, at, mods, &moving) } else { None };
-    let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap(s, at, mods, &mut snapper, &|id| !moving.contains(&id)));
+    let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
     let Some(Active::Move(m)) = &mut s.tools.active else { return false };
     m.snapper = snapper;
     m.cursor = Some((cursor, anchor));

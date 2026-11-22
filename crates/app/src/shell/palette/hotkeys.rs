@@ -22,7 +22,10 @@ fn editor(s: &mut State) -> Option<&mut Editor> {
 pub fn open(s: &mut State) {
     s.ui.palette_open = true;
     s.palette.form = None;
-    s.palette.hotkeys = Some(Editor::new());
+    let mut editor = Editor::new();
+    editor.translations = s.translations.clone();
+    editor.update_shown_items();
+    s.palette.hotkeys = Some(editor);
 }
 
 fn user_file() -> Option<PathBuf> {

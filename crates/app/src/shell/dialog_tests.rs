@@ -1081,18 +1081,23 @@ fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_wi
 fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_the_view_on_ok() {
     let mut s = State::blank();
     assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
+    s.run(Action::GerbSketchFlashed);
     s.open_preferences();
     s.preferences_page(15);
+    assert_eq!(s.preferences.as_ref().unwrap().sketch, [false, true, true], "the page starts from the drawing modes of the view");
+    s.preferences_toggle(15, 3);
     s.preferences_toggle(15, 1);
     s.preferences_toggle(15, 2);
-    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("1.5");
-    s.preferences_edited(15, 3);
-    assert_eq!(s.preferences.as_ref().unwrap().edits[15][3].text, "1", "the opacity stays between 0 and 1");
-    s.preferences.as_mut().unwrap().edits[15][3] = rune::TextEdit::new("0.35");
-    s.preferences_edited(15, 3);
+    s.preferences.as_mut().unwrap().edits[15][6] = rune::TextEdit::new("1.5");
+    s.preferences_edited(15, 6);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[15][6].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[15][6] = rune::TextEdit::new("0.35");
+    s.preferences_edited(15, 6);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
-    s.preferences_name(15, 4, "A3");
+    s.preferences_name(15, 7, "A3");
+    s.preferences_toggle(15, 4);
     s.preferences_ok();
+    assert!(!s.gerbview.display.lines_fill && s.gerbview.display.flashed_items_fill && s.gerbview.display.polygons_fill, "the row Sketch lines sketches the lines and leaves the two other drawing modes");
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
     assert_eq!(s.gerbview.opacity, 0.35);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::A3, "the page size pick is the text A3 in the settings and the view opens that sheet");
@@ -1115,6 +1120,24 @@ fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defau
     s.preferences_pick(1, 13, 307);
     s.preferences_preset(1, mouse);
     assert_eq!(input(&s), (0, 308, 306, false, false, false), "no key zooms, Ctrl pans left/right, Shift pans up/down, horizontal panning off");
+}
+
+#[test]
+fn the_zoom_speed_of_the_mouse_page_is_greyed_while_automatic_is_on() {
+    use crate::preferences::pages::{PAGES, Row};
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(1);
+    let rows = PAGES[1].rows;
+    let automatic = rows.iter().position(|row| matches!(row, Row::Check(_, "input.zoom_speed_auto"))).expect("the page has the Automatic box");
+    let speed = rows.iter().position(|row| matches!(row, Row::Number { path: "input.zoom_speed", .. })).expect("the page has the Zoom speed field");
+    let greyed = |s: &State| s.preferences.as_ref().unwrap().greyed(1, speed);
+    let before = greyed(&s);
+    s.preferences_toggle(1, automatic);
+    assert_ne!(greyed(&s), before, "the Automatic box switches the field");
+    s.preferences_toggle(1, automatic);
+    assert_eq!(greyed(&s), before);
+    assert!(!s.preferences.as_ref().unwrap().greyed(1, automatic), "no other row is greyed by it");
 }
 
 #[test]
@@ -1324,6 +1347,36 @@ fn library_tables_check_the_nicknames_move_rows_and_ok_writes_the_project_table(
     assert_eq!(written.rows.len(), first + 1);
     let extra = written.row("extra").expect("the new row is written");
     assert_eq!((extra.uri.as_str(), extra.hidden, extra.disabled), ("${KIPRJMOD}/extra.kicad_sym", true, false));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn manage_design_block_libraries_edits_the_design_block_table_of_the_project() {
+    use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
+    let Some((directory, mut s)) = project_copy("design-block-tables") else { return };
+    std::fs::write(directory.join("design-block-lib-table"), "(design_block_lib_table
+	(version 7)
+	(lib (name \"Blocks\") (type \"KiCad\") (uri \"${KIPRJMOD}/Blocks.kicad_blocks\") (options \"\") (descr \"\"))
+)
+").unwrap();
+    s.run(Action::ManageDesignBlockLibraries);
+    assert_eq!(s.library_tables.as_ref().unwrap().title(), "Manage Design Block Libraries");
+    s.library_tables_tab(1);
+    let first = s.library_tables.as_ref().unwrap().side().unwrap().entries.len();
+    s.library_tables_add();
+    let added = s.library_tables.as_ref().unwrap().side().unwrap().entries.len() - 1;
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::NICKNAME).clone_from(&rune::TextEdit::new("Extra"));
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/extra.kicad_blocks"));
+    crate::library_tables::edit_of(&mut s, added, crate::library_tables::FORMAT).clone_from(&rune::TextEdit::new("KiCad"));
+    s.library_tables_select(added);
+    s.library_tables_migrate();
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Select one or more rows containing libraries to save as current KiCad format."));
+    s.library_tables_ok();
+    assert!(s.library_tables.is_none(), "{:?}", s.library_tables.as_ref().and_then(|t| t.status.clone()));
+    let written = LibraryTable::read(&directory.join("design-block-lib-table"), LibraryTableType::DesignBlock).expect("OK writes the design block table of the project");
+    assert_eq!(written.rows.len(), first + 1);
+    let blocks = written.row("Extra").expect("the new row is written");
+    assert_eq!((blocks.uri.as_str(), blocks.library_type.as_str()), ("${KIPRJMOD}/extra.kicad_blocks", "KiCad"));
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -2485,6 +2538,48 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
 }
 
 #[test]
+fn board_assign_netclass_selects_the_nets_of_the_selection_lists_the_matches_and_assigns_the_class() {
+    use kelvin_engine::pcb::track::BoardTrack;
+    let Some(mut s) = board() else { return };
+    s.run(Action::BoardAssignNetclass);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("No nets selected."));
+    let call = kelvin_engine::core::Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }) };
+    s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    let (track, net) = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        board
+            .tracks
+            .iter()
+            .find_map(|track| match track {
+                BoardTrack::Track(track) => usize::try_from(track.net).ok().map(|code| (track.uuid, board.nets[code].clone())).filter(|(_, name)| !name.is_empty() && !name.starts_with("Net-(")),
+                BoardTrack::Via(_) => None,
+            })
+            .expect("the board has a track on a named net")
+    };
+    s.selected = std::iter::once(track).collect();
+    s.run(Action::BoardAssignNetclass);
+    let form = s.palette.form.as_ref().expect("the dialog opens for a labeled net");
+    assert_eq!(form.values().get("pattern"), Some(&json!(net)));
+    assert_eq!(form.values().get("netclass"), Some(&json!("Power")));
+    assert!(form.messages.iter().any(|(_, name)| *name == net) && form.pool.len() > 3);
+    let on_net = s.selected.len();
+    assert!(on_net > 1, "every item of the net is selected, not only the track");
+    let form = s.palette.form.as_mut().unwrap();
+    form.fill("pattern", "no_such_net_*");
+    form::changed(&mut s, "pattern");
+    assert!(s.selected.is_empty(), "no match, nothing is selected");
+    let form = s.palette.form.as_mut().unwrap();
+    form.fill("pattern", &net);
+    form::changed(&mut s, "pattern");
+    assert_eq!(s.selected.len(), on_net);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
+    assert!(patterns.iter().any(|entry| entry.pattern == net && entry.netclass == "Power"));
+}
+
+#[test]
 fn the_reannotate_dialog_previews_the_change_log_and_reannotate_pcb_renumbers_in_one_undo_step() {
     let Some(mut s) = board() else { return };
     let references = |s: &State| -> Vec<String> { s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).collect() };
@@ -2881,4 +2976,55 @@ fn grid_origin_opens_with_the_current_origin_and_ok_sets_the_grid_origin_with_on
     assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin, kelvin_engine::geom::V2::ZERO);
     s.run(Action::GridOrigin);
     assert_eq!(args(&s)["point"], json!([0, 0]), "the dialog shows the origin again after the undo");
+}
+
+#[test]
+fn the_fields_button_of_the_board_footprint_dialog_edits_the_fields_of_the_footprint_in_one_undo_step_and_brings_the_dialog_back() {
+    use rune::Tx;
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    fill(&mut s, "x", "100");
+    let id = s.palette.form.as_ref().unwrap().ids[0].clone();
+    let fields = |s: &State| {
+        let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+        board.footprints.iter().find(|footprint| footprint.uuid.to_string() == id).unwrap().fields.iter().map(|field| (field.name(), field.text.base.text.clone(), field.text.base.visible)).collect::<Vec<_>>()
+    };
+    let before = fields(&s);
+    let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == "Fields").expect("the dialog has a Fields button");
+    (button.press)(&mut s);
+    assert!(s.palette.form.is_none() && s.fp_fields.as_ref().is_some_and(|table| table.board.is_some() && table.rows.len() == before.len()), "the Fields page takes the place of the dialog");
+    let mut tx = Tx::default();
+    s.fp_fields_begin(1, 1, Some("47k"), &mut tx);
+    s.fp_fields_commit(0, 0, &mut tx);
+    s.fp_fields_add(&mut tx);
+    s.fp_fields_commit(0, 1, &mut tx);
+    s.fp_fields_begin(before.len(), 1, Some("Acme"), &mut tx);
+    s.fp_fields_commit(0, 0, &mut tx);
+    assert_eq!(s.fp_fields.as_ref().unwrap().rows[before.len()].cells[2], "false", "a field that the board dialog adds is hidden, as KiCad makes it");
+    s.fp_fields_ok();
+    assert!(s.fp_fields.is_none(), "OK closes the page");
+    let after = fields(&s);
+    assert_eq!((after[1].1.as_str(), after.len(), after[before.len()].1.as_str()), ("47k", before.len() + 1, "Acme"));
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the edit is one undo step");
+    assert_eq!(args(&s)["x"], json!(100_000_000), "the dialog comes back with the typed value");
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(fields(&s), before, "one undo restores the fields");
+}
+
+#[test]
+fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint_editor() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    let (name, id) = {
+        let footprint = s.selected_footprint().expect("U1 is selected");
+        (footprint.fpid.format(), footprint.uuid.to_string())
+    };
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == "Edit Footprint").expect("the dialog has an Edit Footprint button");
+    (button.press)(&mut s);
+    assert!(s.palette.form.is_none(), "the dialog closes");
+    assert_eq!((s.ui.view, s.footprint_editor.open.as_deref()), (View::Footprint, Some(name.as_str())), "the button runs the action of the footprint editor, which shows the footprint of the board");
+    let again = s.engine.as_ref().unwrap().design().pcb().footprints.iter().any(|footprint| footprint.uuid.to_string() == id);
+    assert!(again, "the footprint stays on the board until the editor saves it back");
 }

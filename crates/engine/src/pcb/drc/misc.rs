@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_misc.cpp.
 
-use crate::drawing_sheet::{build_draw_items, DrawItem, PageInfo as SheetPageInfo, PageSizeType as SheetPageSizeType, SheetContext};
+use crate::drawing_sheet::{build_draw_items, DrawItem, SheetContext};
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::project::env_vars::Environment;
@@ -14,7 +14,6 @@ use super::super::item::{
 };
 use super::super::layer::{Lset, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
-use super::super::page::PageInfo;
 use super::super::text_vars::shown_text;
 use super::code::DrcCode;
 use super::describe::item_position;
@@ -174,7 +173,7 @@ fn test_text_vars(run: &mut DrcRun) {
     if run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) {
         return;
     }
-    for item in build_draw_items(sheet, &sheet_page(&pcb.page), &pcb.sheet_title_block(), &sheet_context(pcb)) {
+    for item in build_draw_items(sheet, &pcb.sheet_page_info(), &pcb.sheet_title_block(), &sheet_context(pcb)) {
         if run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) {
             break;
         }
@@ -183,15 +182,6 @@ fn test_text_vars(run: &mut DrcRun) {
             let violation = Violation::new(DrcCode::UnresolvedVariable, Vec::new(), text.position, MarkerLayer::DrawingSheet);
             run.report_violation(violation);
         }
-    }
-}
-
-fn sheet_page(page: &PageInfo) -> SheetPageInfo {
-    let page_type = SheetPageSizeType::from_name(page.type_name()).expect("every board page type is a drawing sheet page type");
-    if page_type == SheetPageSizeType::User {
-        SheetPageInfo::new(page_type, false, (page.width_mils, page.height_mils))
-    } else {
-        SheetPageInfo::standard(page_type, page.portrait)
     }
 }
 

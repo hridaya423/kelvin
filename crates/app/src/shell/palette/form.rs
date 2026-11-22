@@ -4,8 +4,10 @@ use std::path::Path;
 use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, Engine, find_command};
 use kelvin_engine::libeval::numeric::NumericEvaluator;
 use kelvin_engine::libeval::units::EdaUnits;
+use kelvin_engine::settings::color4d::{COLOR_REFS, Color4d, NBCOLORS};
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
-use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, spacer, text, text_input};
+use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, icon, row, spacer, text, text_input};
+use rune_kit::glyphs;
 use serde_json::{Map, Value, json};
 
 use super::form_export;
@@ -37,7 +39,7 @@ pub struct Field {
     pub input: Input,
     pub error: Option<String>,
     pub label: &'static str,
-    pub(super) choice_labels: &'static [&'static str],
+    pub(in crate::shell) choice_labels: &'static [&'static str],
     pub(super) follows: Vec<(&'static str, Vec<String>)>,
     pub hint: Option<String>,
     pub picks: Vec<Pick>,
@@ -46,6 +48,8 @@ pub struct Field {
     pub source: Option<Pick>,
     pub by_label: bool,
     pub movable: bool,
+    pub swatch: bool,
+    pub three_state: bool,
 }
 
 pub struct Pick {
@@ -188,7 +192,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, three_state: false };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -476,6 +480,7 @@ impl Form {
                 let mut field = Field::new(&control.def, schema);
                 field.label = control.label;
                 field.choice_labels = control.choices;
+                field.three_state = control.three_state;
                 field.source = control.source.and_then(|slot| {
                     let copper: Vec<_> = s.doc.layers.iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
                     let layer = if slot == 31 { copper.last() } else if slot + 1 < copper.len() { copper.get(slot) } else { None }?;
@@ -575,6 +580,14 @@ impl Form {
                                 let value = exact_length(i64::from(nm), units);
                                 Pick { label: value.clone(), value, color: None }
                             })
+                            .collect();
+                    }
+                    Picker::Colors(none) => {
+                        field.pick_empty = none;
+                        field.swatch = true;
+                        field.picks_shown = NBCOLORS as usize + 1;
+                        field.picks = std::iter::once(Pick { value: "default".to_owned(), label: "Default".to_owned(), color: None })
+                            .chain(COLOR_REFS.iter().map(|entry| Pick { value: format!("#{:02X}{:02X}{:02X}", entry.red, entry.green, entry.blue), label: entry.color_name.to_owned(), color: Some(display_color([f64::from(entry.red) / 255.0, f64::from(entry.green) / 255.0, f64::from(entry.blue) / 255.0, 1.0])) }))
                             .collect();
                     }
                     Picker::Font(none) => {
@@ -864,6 +877,11 @@ pub fn apply(s: &mut State) {
         crate::shell::tools::stage_label(s, call);
         return;
     }
+    if call.command == "board.import_layers" {
+        crate::dialogs::remember(s);
+        crate::shell::import_board::layers_settled(s, &call.args);
+        return;
+    }
     if call.command == "board.import_graphics" {
         if let Some(form) = s.palette.form.as_mut() {
             form_import::remember_file(form);
@@ -1029,6 +1047,9 @@ pub(crate) fn changed(s: &mut State, name: &'static str) {
         && let Some(dialog) = form.dialog
     {
         (dialog.changed)(form, name);
+    }
+    if let Some(form) = s.palette.form.as_mut().filter(|form| form.name == "pcb.export_ipc2581") {
+        crate::shell::board_files::ipc_changed(form, name);
     }
     check(s);
     crate::dialogs::sch::assign_netclass::sync_highlight(s);
@@ -1257,7 +1278,71 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, open: b
             }
         });
     let chips = open.then(|| row().flex_wrap().gap(6.0).items_center().children(empty).children(chips).children(tail));
-    col().gap(6.0).grow(1.0).min_w(0.0).child(row().gap(6.0).items_center().child(input.grow(1.0).min_w(0.0)).child(toggle)).children(chips)
+    let preview = field.swatch.then(|| swatch_preview(name, index, &edit.text, c));
+    col().gap(6.0).grow(1.0).min_w(0.0).child(row().gap(6.0).items_center().children(preview).child(input.grow(1.0).min_w(0.0)).child(toggle)).children(chips)
+}
+
+pub(in crate::shell) fn swatch_color(text: &str) -> Option<Color> {
+    let text = text.trim();
+    if text.is_empty() || text == "default" {
+        return None;
+    }
+    let parsed = Color4d::from_string(text);
+    (parsed.m_text.is_none() && parsed != Color4d::UNSPECIFIED).then(|| display_color([parsed.r, parsed.g, parsed.b, parsed.a]))
+}
+
+fn display_color([r, g, b, a]: [f64; 4]) -> Color {
+    Color { r: rune::color::srgb_decode(r as f32), g: rune::color::srgb_decode(g as f32), b: rune::color::srgb_decode(b as f32), a: a as f32 }
+}
+
+fn swatch_preview(name: &'static str, index: usize, text: &str, c: &Colors) -> El {
+    let shown = swatch_color(text);
+    el().key(format!("swatch-{name}"))
+        .size(FIELD_H, FIELD_H)
+        .radius(radius::ROW)
+        .fill(shown.unwrap_or(Color::TRANSPARENT))
+        .border(0.5, if shown.is_some() { c.edge } else { c.rule })
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("button")
+        .label("Show the colors")
+        .on_press(move |s: &mut State| {
+            if let Some(form) = s.palette.form.as_mut() {
+                form.picker = if form.picker == Some(index) { None } else { Some(index) };
+            }
+        })
+}
+
+const THREE_STATE_CYCLE: [usize; 3] = [2, 0, 1];
+
+pub(in crate::shell) fn three_state_next(chosen: Option<usize>) -> usize {
+    THREE_STATE_CYCLE[chosen.unwrap_or(0).min(2)]
+}
+
+fn three_state_field(field: &Field, index: usize, chosen: Option<usize>, c: &Colors) -> El {
+    let name = field.def.name;
+    let state = chosen.unwrap_or(0);
+    let words = field.choice_labels.get(state).copied().unwrap_or_default();
+    let mark = (state == 1).then(|| icon(&glyphs::CHECK_SMALL, 16.0).color(c.accent_ink));
+    let dash = (state == 0).then(|| el().size(8.0, 2.0).radius(1.0).fill(c.ink_muted));
+    let boxed = el().size(16.0, 16.0).radius(radius::KEYCAP).border(0.5, if state == 1 { c.accent } else { c.edge }).fill(if state == 1 { c.accent } else { c.well }).center().children(mark).children(dash);
+    row().key(format!("arg-{name}"))
+        .h(28.0)
+        .gap(8.0)
+        .items_center()
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("checkbox")
+        .label(format!("{}: {words}", field.label))
+        .checked(state == 1)
+        .on_press(move |s: &mut State| {
+            if let Some(Input::Choice(chosen)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
+                *chosen = Some(three_state_next(*chosen));
+            }
+            changed(s, name);
+        })
+        .child(boxed)
+        .child(text(words).font(ty::LABEL).color(c.ink_muted))
 }
 
 fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, c: &Colors) -> El {
@@ -1269,11 +1354,12 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         Input::Text(edit) if field.has_picker() => picker_field(field, index, edit, text_field(field, index, edit, form.units, c), form.picker == Some(index), c),
         Input::Text(edit) if field.def.kind == kelvin_engine::core::ArgKind::Text => text_field(field, index, edit, form.units, c).grow(1.0).min_w(0.0),
         Input::Text(edit) => text_field(field, index, edit, form.units, c).w(DIALOG_INPUT_W),
+        Input::Choice(chosen) if field.three_state => three_state_field(field, index, *chosen, c),
         Input::Choice(chosen) => choice_field(field, index, *chosen, inline.map(|(at, input)| (at, inline_input(form, input, c))), c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
         Input::Many(ticked) => col().grow(1.0).min_w(0.0).child(super::form_many::many_field(field, index, ticked, c)),
     };
-    let first_line = (matches!(field.input, Input::Choice(_)) || field.has_picker()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
+    let first_line = ((matches!(field.input, Input::Choice(_)) && !field.three_state) || field.has_picker()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
     let mut label = row().w(DIALOG_LABEL_W).items_center().gap(6.0);
     label = match &field.source {
         Some(source) => label.children(source.color.map(|color| el().size(10.0, 10.0).radius(2.0).fill(color).border(0.5, c.rule))).child(text(source.label.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap()),
@@ -1340,6 +1426,7 @@ fn footer(form: &Form, c: &Colors) -> El {
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.command == "netclass.assign") && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.apply.is_empty()) => (String::new(), c.ink),
+        Outcome::Preview(_) if form.dialog.is_some_and(|d| d.command == "board.import_layers") => ("Imports the board with these layers.".into(), c.ink),
         Outcome::Preview(_) if form.dialog.is_some_and(|d| kelvin_engine::core::find_query(d.command).is_some()) => {
             let count = form.ids.len();
             (format!("Keeps the checked kinds of the {count} selected {}.", if count == 1 { "item" } else { "items" }), c.ink)

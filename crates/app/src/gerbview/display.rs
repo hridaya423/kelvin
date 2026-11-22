@@ -137,14 +137,13 @@ impl State {
     }
 
     pub(super) fn launch_source(&mut self, editor: &str, path: &Path) {
-        let mut words = editor.split_whitespace();
-        let Some(program) = words.next() else {
+        let Some((program, arguments)) = editor_command(editor, path) else {
             self.manager.prompt = Some(crate::project_manager::Prompt::ChooseEditor { files: vec![path.to_path_buf()] });
             return;
         };
         if !path.is_file() {
             self.toast("Show Source", format!("Source file '{}' not found.", path.display()), false);
-        } else if let Err(error) = Command::new(program).args(words).arg(path).spawn() {
+        } else if let Err(error) = Command::new(program).args(arguments).spawn() {
             self.toast("Show Source", format!("{editor}: {error}"), false);
         }
     }
@@ -190,4 +189,10 @@ impl State {
         self.ui.toasts.retain(|t| !t.undo);
         self.rebuild_gerbers();
     }
+}
+
+pub(super) fn editor_command(editor: &str, path: &Path) -> Option<(String, Vec<String>)> {
+    let mut words = editor.split_whitespace();
+    let program = words.next()?.to_owned();
+    Some((program, words.map(str::to_owned).chain([path.to_string_lossy().into_owned()]).collect()))
 }

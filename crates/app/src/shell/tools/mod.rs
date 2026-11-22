@@ -4,8 +4,9 @@
 // in the status bar (`EDA_DRAW_FRAME::PushTool`).
 
 mod autoroute_card;
+pub mod edit_keys;
 mod block;
-mod board;
+pub(crate) mod board;
 mod clarify;
 mod courtyard;
 pub use courtyard::scene as courtyard_scene;
@@ -347,6 +348,10 @@ fn esc_clears_net_highlight(s: &State) -> bool {
         View::Schematic => s.ui.eeschema.input_esc_clears_net_highlight,
         _ => s.ui.pcbnew.editing_esc_clears_net_highlight,
     }
+}
+
+pub fn any_active(s: &State) -> bool {
+    s.tools.active.is_some()
 }
 
 pub fn moving(s: &State) -> bool {
@@ -754,6 +759,14 @@ pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
 }
 
+pub fn sheet_pin_template_scene(s: &mut State) {
+    sheet_draw::scene_sheet_pin_template(s);
+}
+
+pub fn class_label_form_scene(s: &mut State) {
+    sheet_draw::scene_class_label_form(s);
+}
+
 pub fn label_staged_scene(s: &mut State) {
     sheet_draw::scene_label_staged(s);
 }
@@ -1005,8 +1018,20 @@ pub fn grid_shown(s: &State) -> bool {
     grid_view::shown(s)
 }
 
+pub fn grid_snapping(s: &State) -> bool {
+    grid_view::snapping(s)
+}
+
 pub fn toggle_grid(s: &mut State) {
     grid_view::toggle(s);
+}
+
+pub fn grid_overridden(s: &State) -> bool {
+    grid_view::overridden(s)
+}
+
+pub fn toggle_grid_overrides(s: &mut State) {
+    grid_view::toggle_overrides(s);
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
@@ -1123,7 +1148,10 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Route(r)) if r.routing() => format!("{name} · {}{}", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::Route(_)) => format!("{name} · {}{} · click a pad, via or track to start", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::SymbolDraw(d)) => format!("{name} · {}", d.hint()),
-        Some(Active::SheetDraw(d)) => format!("{name} · {}", d.hint()),
+        Some(Active::SheetDraw(d)) => match super::sheet_sync::template(s, true) {
+            Some((_, pin, _)) if sheet_drawing_kind(s) == Some(SheetDrawKind::SheetPin) => format!("{name} · click on the edge of the sheet to place {pin}"),
+            _ => format!("{name} · {}", d.hint()),
+        },
         _ => name,
     })
 }

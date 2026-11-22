@@ -496,7 +496,21 @@ pub fn select_net(s: &mut State) {
     s.set_selection(selection);
 }
 
+fn symbol_part_is(s: &State, id: Kiid, kinds: &[&str]) -> bool {
+    s.symbol_editor.parts.iter().find(|part| part.id == id).is_some_and(|part| kinds.contains(&super::super::palette::menu::symbol_kind(part)))
+}
+
 pub fn select_node(s: &mut State) {
+    if s.ui.view == View::Symbol {
+        if let Some(point) = s.ui.pointer {
+            let before = s.selected.clone();
+            select_point_where(s, point, Modifiers::default(), |s, c| symbol_part_is(s, c.id, &["pin"]));
+            if s.shown_selection().is_empty() {
+                s.set_selection(before);
+            }
+        }
+        return;
+    }
     if s.ui.view != View::Schematic {
         return;
     }
@@ -506,9 +520,22 @@ pub fn select_node(s: &mut State) {
 }
 
 pub fn select_connection(s: &mut State) {
-    if s.ui.view != View::Schematic {
+    if s.ui.view == View::Symbol {
+        const EXPANDABLE: &[&str] = &["pin", "shape"];
+        if s.shown_selection().is_empty()
+            && let Some(point) = s.ui.pointer
+        {
+            select_point_where(s, point, Modifiers::default(), |s, c| symbol_part_is(s, c.id, EXPANDABLE));
+        }
+        let kept: HashSet<Kiid> = s.shown_selection().into_iter().filter(|id| symbol_part_is(s, *id, EXPANDABLE)).collect();
+        s.set_selection(kept);
         return;
     }
+    let board = match s.ui.view {
+        View::Schematic => false,
+        View::Board => true,
+        _ => return,
+    };
     if s.shown_selection().is_empty()
         && let Some(point) = s.ui.pointer
     {
@@ -519,12 +546,15 @@ pub fn select_connection(s: &mut State) {
         return;
     }
     let mut args = serde_json::json!({ "ids": ids });
-    if let Some(page) = super::super::palette::form::sheet_of(s).1 {
+    if board {
+        args["pixel"] = serde_json::json!(per_point(s));
+    } else if let Some(page) = super::super::palette::form::sheet_of(s).1 {
         args["page"] = serde_json::json!(page);
     }
-    let Some(Ok(answer)) = s.engine.as_ref().map(|engine| engine.query("schematic.expand_connection", &args)) else { return };
+    let (query, key) = if board { ("board.expand_connection", "ids") } else { ("schematic.expand_connection", "items") };
+    let Some(Ok(answer)) = s.engine.as_ref().map(|engine| engine.query(query, &args)) else { return };
     let mut selection = s.selected.clone();
-    selection.extend(answer["items"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)));
+    selection.extend(answer[key].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)));
     s.set_selection(selection);
 }
 

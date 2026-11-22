@@ -1,0 +1,934 @@
+import json
+import math
+import os
+import sys
+
+package_path = os.environ.get("KELVIN_PCBNEW_PATH")
+if package_path:
+    sys.path.insert(0, package_path)
+
+import pcbnew
+
+BOARD_PATH = sys.argv[1]
+SAMPLE = int(os.environ.get("KELVIN_PCBNEW_SAMPLE", "12"))
+
+
+def normalize(value):
+    name = type(value).__name__
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return ["f", repr(value)]
+    if name in ("VECTOR2I", "wxPoint", "wxSize", "VECTOR2L"):
+        return ["V", value.x, value.y]
+    if name == "BOX2I":
+        origin, size = value.GetOrigin(), value.GetSize()
+        return ["B", value.IsValid(), origin.x, origin.y, size.x, size.y]
+    if name == "EDA_ANGLE":
+        return ["A", repr(value.AsDegrees())]
+    if name == "KIID":
+        return ["K", value.AsString()]
+    if name == "LSET":
+        return ["L", sorted(int(layer) for layer in value.Seq())]
+    if name == "NETINFO_ITEM":
+        return ["N", value.GetNetname(), value.GetNetCode()]
+    if hasattr(value, "m_Uuid") and hasattr(value, "GetClass"):
+        return ["I", value.GetClass(), value.m_Uuid.AsString()]
+    if isinstance(value, tuple):
+        return ["T"] + [normalize(item) for item in value]
+    if isinstance(value, dict):
+        return ["D", sorted([str(key), normalize(item)] for key, item in value.items())]
+    if hasattr(value, "__iter__") or hasattr(value, "size"):
+        return ["S"] + [normalize(item) for item in value]
+    return ["?", name]
+
+
+results = []
+
+
+def call(name, function):
+    print(json.dumps({"begin": name}), flush=True)
+    try:
+        outcome = {"call": name, "ok": True, "value": normalize(function())}
+    except Exception as error:
+        outcome = {"call": name, "ok": False, "error": type(error).__name__}
+    results.append(outcome)
+    print(json.dumps(outcome), flush=True)
+
+
+def sample(items, key):
+    ordered = sorted(items, key=key)
+    if len(ordered) <= SAMPLE:
+        return ordered
+    step = len(ordered) / SAMPLE
+    return [ordered[int(index * step)] for index in range(SAMPLE)]
+
+
+def uuid_of(item):
+    return item.m_Uuid.AsString()
+
+
+def items_of(items, label, getters):
+    for item in sample(items, uuid_of):
+        identity = uuid_of(item)
+        for getter in getters:
+            method, arguments = (getter, ()) if isinstance(getter, str) else getter
+            call(f"{label}[{identity}].{method}{list(arguments) if arguments else ''}", lambda: getattr(item, method)(*arguments))
+
+
+UNIT_CASES = [0, 1, -1, 0.1, 0.0000004, 0.0000005, -0.0000005, 0.0000006, -0.0000006, 0.7, 1.27, 1.9999, 2.54, 3.3333333, 100.0, 100.5, 1e-7, 12345.6789]
+for value in UNIT_CASES:
+    call(f"FromMM({value})", lambda: pcbnew.FromMM(value))
+    call(f"ToMM({value})", lambda: pcbnew.ToMM(int(value * 1e6)))
+    call(f"FromMils({value})", lambda: pcbnew.FromMils(value))
+    call(f"ToMils({value})", lambda: pcbnew.ToMils(int(value * 1e6)))
+call("ToMM(VECTOR2I)", lambda: pcbnew.ToMM(pcbnew.VECTOR2I(1500000, -2500000)))
+call("ToMils(VECTOR2I)", lambda: pcbnew.ToMils(pcbnew.VECTOR2I(254000, 25400)))
+call("VECTOR2I_MM", lambda: pcbnew.VECTOR2I_MM(1.5, -2.25))
+call("VECTOR2I_Mils", lambda: pcbnew.VECTOR2I_Mils(10, 20))
+call("wxPointMM", lambda: pcbnew.wxPointMM(1.5, 2.5))
+call("wxSizeMM", lambda: pcbnew.wxSizeMM(1.5, 2.5))
+call("VECTOR2I.add", lambda: pcbnew.VECTOR2I(1, 2) + pcbnew.VECTOR2I(10, 20))
+call("VECTOR2I.sub", lambda: pcbnew.VECTOR2I(1, 2) - pcbnew.VECTOR2I(10, 20))
+call("VECTOR2I.mul", lambda: pcbnew.VECTOR2I(3, 5) * 2)
+call("VECTOR2I.eq", lambda: pcbnew.VECTOR2I(3, 5) == pcbnew.VECTOR2I(3, 5))
+call("VECTOR2I.EuclideanNorm", lambda: pcbnew.VECTOR2I(3000, 4000).EuclideanNorm())
+call("VECTOR2I.SquaredEuclideanNorm", lambda: pcbnew.VECTOR2I(3000, 4000).SquaredEuclideanNorm())
+call("VECTOR2I.Perpendicular", lambda: pcbnew.VECTOR2I(3000, 4000).Perpendicular())
+call("VECTOR2I.Resize", lambda: pcbnew.VECTOR2I(3000, 4000).Resize(1000))
+call("VECTOR2I.Cross", lambda: pcbnew.VECTOR2I(3, 4).Cross(pcbnew.VECTOR2I(5, 6)))
+call("VECTOR2I.Dot", lambda: pcbnew.VECTOR2I(3, 4).Dot(pcbnew.VECTOR2I(5, 6)))
+call("VECTOR2I.Distance", lambda: pcbnew.VECTOR2I(0, 0).Distance(pcbnew.VECTOR2I(3, 4)))
+call("EDA_ANGLE.degrees", lambda: pcbnew.EDA_ANGLE(90, pcbnew.DEGREES_T).AsDegrees())
+call("EDA_ANGLE.radians", lambda: pcbnew.EDA_ANGLE(math.pi, pcbnew.RADIANS_T).AsDegrees())
+call("EDA_ANGLE.tenths", lambda: pcbnew.EDA_ANGLE(900, pcbnew.TENTHS_OF_A_DEGREE_T).AsDegrees())
+call("EDA_ANGLE.AsTenthsOfADegree", lambda: pcbnew.EDA_ANGLE(45.55, pcbnew.DEGREES_T).AsTenthsOfADegree())
+call("EDA_ANGLE.Normalize", lambda: pcbnew.EDA_ANGLE(-90, pcbnew.DEGREES_T).Normalize().AsDegrees())
+call("EDA_ANGLE.Normalize180", lambda: pcbnew.EDA_ANGLE(270, pcbnew.DEGREES_T).Normalize180().AsDegrees())
+call("EDA_ANGLE.Normalize90", lambda: pcbnew.EDA_ANGLE(135, pcbnew.DEGREES_T).Normalize90().AsDegrees())
+call("EDA_ANGLE.IsCardinal", lambda: pcbnew.EDA_ANGLE(180, pcbnew.DEGREES_T).IsCardinal())
+call("EDA_ANGLE.IsHorizontal", lambda: pcbnew.EDA_ANGLE(180, pcbnew.DEGREES_T).IsHorizontal())
+call("EDA_ANGLE.Sin", lambda: pcbnew.EDA_ANGLE(30, pcbnew.DEGREES_T).Sin())
+call("EDA_ANGLE.Cos", lambda: pcbnew.EDA_ANGLE(30, pcbnew.DEGREES_T).Cos())
+call("EDA_ANGLE.add", lambda: (pcbnew.EDA_ANGLE(30, pcbnew.DEGREES_T) + pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T)).AsDegrees())
+call("BOX2I.ByCorners", lambda: pcbnew.BOX2I.ByCorners(pcbnew.VECTOR2I(10, 20), pcbnew.VECTOR2I(0, 5)))
+call("BOX2I.GetCenter", lambda: pcbnew.BOX2I(pcbnew.VECTOR2I(0, 0), pcbnew.VECTOR2I(11, 7)).GetCenter())
+call("BOX2I.Inflate", lambda: pcbnew.BOX2I(pcbnew.VECTOR2I(0, 0), pcbnew.VECTOR2I(10, 10)).Inflate(5))
+call("BOX2I.Contains", lambda: pcbnew.BOX2I(pcbnew.VECTOR2I(0, 0), pcbnew.VECTOR2I(10, 10)).Contains(pcbnew.VECTOR2I(10, 10)))
+call("BOX2I.Merge", lambda: pcbnew.BOX2I(pcbnew.VECTOR2I(0, 0), pcbnew.VECTOR2I(10, 10)).Merge(pcbnew.BOX2I(pcbnew.VECTOR2I(5, 5), pcbnew.VECTOR2I(20, 20))))
+call("BOX2I.GetEnd", lambda: pcbnew.BOX2I(pcbnew.VECTOR2I(1, 2), pcbnew.VECTOR2I(10, 10)).GetEnd())
+call("BOX2I.GetArea", lambda: pcbnew.BOX2I(pcbnew.VECTOR2I(1, 2), pcbnew.VECTOR2I(10, 10)).GetArea())
+call("LSET.Contains", lambda: pcbnew.LSET.AllCuMask().Contains(pcbnew.B_Cu))
+call("LSET.ExternalCuMask", lambda: pcbnew.LSET.ExternalCuMask())
+call("LSET.Name", lambda: pcbnew.LSET.Name(pcbnew.In3_Cu))
+call("Version", lambda: pcbnew.Version())
+call("GetMajorMinorVersion", lambda: pcbnew.GetMajorMinorVersion())
+call("constants", lambda: [pcbnew.F_Cu, pcbnew.B_Cu, pcbnew.In1_Cu, pcbnew.Edge_Cuts, pcbnew.PCB_TRACE_T, pcbnew.PCB_VIA_T, pcbnew.PAD_SHAPE_ROUNDRECT, pcbnew.PAD_ATTRIB_SMD, pcbnew.VIATYPE_THROUGH])
+
+board = pcbnew.LoadBoard(BOARD_PATH)
+FOOTPRINT_GETTERS = [
+    "GetReference",
+    "GetValue",
+    "GetFPIDAsString",
+    "GetPosition",
+    "GetX",
+    "GetY",
+    "GetOrientation",
+    "GetOrientationDegrees",
+    "GetLayer",
+    "GetLayerName",
+    "IsFlipped",
+    "IsLocked",
+    "GetPadCount",
+    "GetSheetname",
+    "GetSheetfile",
+    "GetLibDescription",
+    "GetDesc",
+    "GetFieldsText",
+    "GetLayerSet",
+    ("GetBoundingBox", (True,)),
+    "GetKeywords",
+    "GetAttributes",
+    "Type",
+    "GetClass",
+    ("IsOnLayer", (pcbnew.F_Cu,)),
+]
+PAD_GETTERS = [
+    "GetNumber",
+    "GetPadName",
+    "GetPosition",
+    "GetSize",
+    "GetShape",
+    "GetDrillSize",
+    "GetAttribute",
+    "GetOrientation",
+    "GetOrientationDegrees",
+    "GetNetCode",
+    "GetNetname",
+    "GetShortNetname",
+    "GetOffset",
+    "GetRoundRectRadiusRatio",
+    "GetPadToDieLength",
+    "GetLayer",
+    "GetLayerSet",
+    "GetParent",
+    "GetSizeX",
+    "GetSizeY",
+    "Type",
+    "GetClass",
+    "IsLocked",
+    "GetBoundingBox",
+]
+TRACK_GETTERS = [
+    "GetStart",
+    "GetEnd",
+    "GetStartX",
+    "GetStartY",
+    "GetEndX",
+    "GetEndY",
+    "GetWidth",
+    "GetLength",
+    "GetLayer",
+    "GetLayerName",
+    "GetNetCode",
+    "GetNetname",
+    "GetNetClassName",
+    "GetPosition",
+    "IsNull",
+    "IsLocked",
+    "GetLayerSet",
+    "Type",
+    "GetClass",
+    "GetBoundingBox",
+]
+VIA_GETTERS = [
+    "GetPosition",
+    "GetStart",
+    ("GetWidth", (pcbnew.F_Cu,)),
+    "GetDrill",
+    "GetDrillValue",
+    "GetViaType",
+    "GetNetCode",
+    "GetNetname",
+    "TopLayer",
+    "BottomLayer",
+    "IsBlindVia",
+    "IsBuriedVia",
+    "IsMicroVia",
+    "IsLocked",
+    "GetLayerSet",
+    "Type",
+    "GetClass",
+    "GetBoundingBox",
+]
+ARC_GETTERS = TRACK_GETTERS + ["GetMid", "GetRadius", "GetAngle"]
+ZONE_GETTERS = [
+    "GetZoneName",
+    "GetAssignedPriority",
+    "GetLayer",
+    "GetNetCode",
+    "GetNetname",
+    "IsFilled",
+    "GetIsRuleArea",
+    "GetNumCorners",
+    "GetMinThickness",
+    "IsLocked",
+    "Type",
+    "GetClass",
+    "GetLayerSet",
+    "GetFirstLayer",
+    "GetBoundingBox",
+]
+SHAPE_GETTERS = [
+    "GetShape",
+    "GetWidth",
+    "GetStart",
+    "GetEnd",
+    "GetLayer",
+    "GetLayerName",
+    "IsLocked",
+    "Type",
+    "GetClass",
+    "GetBoundingBox",
+]
+TEXT_GETTERS = [
+    "GetText",
+    "GetPosition",
+    "GetLayer",
+    "GetLayerName",
+    "GetTextAngle",
+    "GetTextHeight",
+    "GetTextWidth",
+    "GetTextThickness",
+    "IsVisible",
+    "IsMirrored",
+    "IsItalic",
+    "IsBold",
+    "Type",
+    "GetClass",
+    "GetBoundingBox",
+]
+
+call("board.GetFileName", lambda: os.path.basename(board.GetFileName()))
+call("board.GetCopperLayerCount", lambda: board.GetCopperLayerCount())
+call("board.GetEnabledLayers", lambda: board.GetEnabledLayers())
+call("board.GetNetCount", lambda: board.GetNetCount())
+call("board.GetNetInfo.GetNetCount", lambda: board.GetNetInfo().GetNetCount())
+call("board.GetNetsByName.keys", lambda: sorted(str(key) for key in board.GetNetsByName().keys()))
+call("board.GetNetsByName.codes", lambda: sorted((str(name), net.GetNetCode()) for name, net in board.GetNetsByName().items()))
+call("board.GetFootprints.type", lambda: type(board.GetFootprints()).__name__)
+call("board.GetTracks.type", lambda: type(board.GetTracks()).__name__)
+call("board.GetPads.type", lambda: type(board.GetPads()).__name__)
+call("board.GetDrawings.type", lambda: type(board.GetDrawings()).__name__)
+call("board.Footprints.type", lambda: type(board.Footprints()).__name__)
+call("board.Tracks.type", lambda: type(board.Tracks()).__name__)
+call("board.Drawings.type", lambda: type(board.Drawings()).__name__)
+call("board.Zones.type", lambda: type(board.Zones()).__name__)
+call("board.GetNetsByName.type", lambda: type(board.GetNetsByName()).__name__)
+call("board.GetVisibleLayers", lambda: board.GetVisibleLayers())
+call("board.footprints.size", lambda: len(board.GetFootprints()))
+call("board.footprints.uuids", lambda: sorted(uuid_of(item) for item in board.GetFootprints()))
+call("board.footprints.order", lambda: [uuid_of(item) for item in board.GetFootprints()])
+call("board.pads.size", lambda: len(board.GetPads()))
+call("board.tracks.size", lambda: board.Tracks().size())
+call("board.tracks.order", lambda: [uuid_of(item) for item in board.GetTracks()])
+call("board.tracks.types", lambda: sorted(set(item.Type() for item in board.GetTracks())))
+call("board.drawings.size", lambda: board.Drawings().size())
+call("board.drawings.order", lambda: [uuid_of(item) for item in board.GetDrawings()])
+call("board.drawings.classes", lambda: sorted(item.GetClass() for item in board.GetDrawings()))
+call("board.zones.size", lambda: len(board.Zones()))
+call("board.GetAreaCount", lambda: board.GetAreaCount())
+call("board.GetFirstFootprint", lambda: board.GetFirstFootprint())
+call("board.GetTitleBlock.GetTitle", lambda: board.GetTitleBlock().GetTitle())
+call("board.GetTitleBlock.GetDate", lambda: board.GetTitleBlock().GetDate())
+call("board.GetTitleBlock.GetRevision", lambda: board.GetTitleBlock().GetRevision())
+call("board.GetTitleBlock.GetCompany", lambda: board.GetTitleBlock().GetCompany())
+call("board.GetTitleBlock.GetComment0", lambda: board.GetTitleBlock().GetComment(0))
+call("board.GetBoardEdgesBoundingBox", lambda: board.GetBoardEdgesBoundingBox())
+call("board.ComputeBoundingBox", lambda: board.ComputeBoundingBox())
+call("board.ComputeBoundingBox.edges", lambda: board.ComputeBoundingBox(True))
+for layer in sorted(int(layer) for layer in board.GetEnabledLayers().Seq()):
+    call(f"board.GetLayerName({layer})", lambda: board.GetLayerName(layer))
+    call(f"board.GetLayerID.{layer}", lambda: board.GetLayerID(board.GetLayerName(layer)))
+call("board.GetLayerID.F.Cu", lambda: board.GetLayerID("F.Cu"))
+call("board.GetLayerID.none", lambda: board.GetLayerID("No.Such.Layer"))
+
+footprints = list(board.GetFootprints())
+for footprint in sample(footprints, uuid_of):
+    reference = footprint.GetReference()
+    call(f"board.FindFootprintByReference({reference})", lambda: board.FindFootprintByReference(reference))
+items_of(footprints, "FOOTPRINT", FOOTPRINT_GETTERS)
+for footprint in sample(footprints, uuid_of):
+    identity = uuid_of(footprint)
+    call(f"FOOTPRINT[{identity}].Pads", lambda: sorted(uuid_of(pad) for pad in footprint.Pads()))
+    call(f"FOOTPRINT[{identity}].Pads.numbers", lambda: sorted(pad.GetNumber() for pad in footprint.Pads()))
+    call(f"FOOTPRINT[{identity}].Pads.order", lambda: [uuid_of(pad) for pad in footprint.Pads()])
+    call(f"FOOTPRINT[{identity}].GraphicalItems.size", lambda: len(list(footprint.GraphicalItems())))
+    call(f"FOOTPRINT[{identity}].Reference.GetText", lambda: footprint.Reference().GetText())
+    call(f"FOOTPRINT[{identity}].Value.GetText", lambda: footprint.Value().GetText())
+    call(f"FOOTPRINT[{identity}].GetFPID.GetLibItemName", lambda: str(footprint.GetFPID().GetLibItemName()))
+    call(f"FOOTPRINT[{identity}].GetFPID.GetLibNickname", lambda: str(footprint.GetFPID().GetLibNickname()))
+    call(f"FOOTPRINT[{identity}].GetBoundingBox", lambda: footprint.GetBoundingBox(False))
+    call(f"FOOTPRINT[{identity}].Pads.type", lambda: type(footprint.Pads()).__name__)
+    call(f"FOOTPRINT[{identity}].GraphicalItems.type", lambda: type(footprint.GraphicalItems()).__name__)
+    call(f"FOOTPRINT[{identity}].GraphicalItems.classes", lambda: sorted(item.GetClass() for item in footprint.GraphicalItems()))
+
+pads = []
+for footprint in footprints:
+    pads.extend(footprint.Pads())
+items_of(pads, "PAD", PAD_GETTERS)
+items_of(pads, "PAD", [("GetSize", (pcbnew.F_Cu,)), ("GetShape", (pcbnew.F_Cu,)), ("GetOffset", (pcbnew.F_Cu,))])
+
+tracks = [item for item in board.GetTracks() if item.Type() == pcbnew.PCB_TRACE_T]
+vias = [item for item in board.GetTracks() if item.Type() == pcbnew.PCB_VIA_T]
+arcs = [item for item in board.GetTracks() if item.Type() == pcbnew.PCB_ARC_T]
+items_of(tracks, "PCB_TRACK", TRACK_GETTERS)
+items_of(vias, "PCB_VIA", VIA_GETTERS)
+items_of(arcs, "PCB_ARC", ARC_GETTERS)
+items_of(list(board.Zones()), "ZONE", ZONE_GETTERS)
+drawings = list(board.GetDrawings())
+items_of([item for item in drawings if item.GetClass() == "PCB_SHAPE"], "PCB_SHAPE", SHAPE_GETTERS)
+items_of([item for item in drawings if item.GetClass() == "PCB_TEXT"], "PCB_TEXT", TEXT_GETTERS)
+
+nets = sorted(board.GetNetsByName().items(), key=lambda pair: str(pair[0]))
+for name, net in nets[:SAMPLE]:
+    call(f"NETINFO_ITEM[{name}].GetNetCode", lambda: net.GetNetCode())
+    call(f"NETINFO_ITEM[{name}].GetNetname", lambda: net.GetNetname())
+    call(f"NETINFO_ITEM[{name}].GetShortNetname", lambda: net.GetShortNetname())
+    call(f"NETINFO_ITEM[{name}].GetNetClassName", lambda: net.GetNetClassName())
+    call(f"board.FindNet({name})", lambda: board.FindNet(str(name)))
+
+
+import hashlib
+
+VOLATILE_PREFIXES = ("%TF.GenerationSoftware", "%TF.CreationDate", "G04 #@! TF.GenerationSoftware", "G04 #@! TF.CreationDate", "G04 Created by KiCad")
+BOARD_FOLDER = os.path.dirname(os.path.abspath(BOARD_PATH))
+
+
+def relative(path):
+    return os.path.relpath(path, BOARD_FOLDER).replace("\\", "/") if path else path
+
+
+def plot_file_state(path):
+    if not os.path.isfile(path):
+        return None
+    with open(path, "rb") as handle:
+        lines = handle.read().decode("utf-8").replace("\r\n", "\n").split("\n")
+    kept = [line for line in lines if not line.startswith(VOLATILE_PREFIXES)]
+    return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
+
+
+controller = pcbnew.PLOT_CONTROLLER(board)
+call("plotctl.new.GetLayer", lambda: controller.GetLayer())
+call("plotctl.new.IsPlotOpen", lambda: controller.IsPlotOpen())
+call("plotctl.new.GetPlotFileName", lambda: controller.GetPlotFileName())
+call("plotctl.new.GetPlotDirName", lambda: controller.GetPlotDirName())
+call("plotctl.new.GetColorMode", lambda: controller.GetColorMode())
+call("plotctl.new.PlotLayer", lambda: controller.PlotLayer())
+call("plotctl.new.options.GetFormat", lambda: controller.GetPlotOptions().GetFormat())
+call("plotctl.new.options.GetUseGerberProtelExtensions", lambda: controller.GetPlotOptions().GetUseGerberProtelExtensions())
+call("plotctl.new.options.GetOutputDirectory", lambda: controller.GetPlotOptions().GetOutputDirectory())
+call("plotctl.SetLayer", lambda: (controller.SetLayer(pcbnew.B_Cu), controller.GetLayer())[1])
+
+PLOT_LAYERS = (
+    (pcbnew.F_Cu, "F_Cu"),
+    (pcbnew.B_Cu, "B_Cu"),
+    (pcbnew.F_SilkS, "F_SilkS"),
+    (pcbnew.B_Mask, "B_Mask"),
+    (pcbnew.F_Paste, "F_Paste"),
+    (pcbnew.Edge_Cuts, "Edge_Cuts"),
+)
+
+
+def plot_one(layer, suffix, configure=None, directory="plots"):
+    plotter = pcbnew.PLOT_CONTROLLER(board)
+    options = plotter.GetPlotOptions()
+    options.SetOutputDirectory(directory)
+    if configure:
+        configure(options)
+    plotter.SetLayer(layer)
+    opened = plotter.OpenPlotfile(suffix, pcbnew.PLOT_FORMAT_GERBER, "sheet")
+    state = [opened, plotter.IsPlotOpen(), relative(plotter.GetPlotFileName()), relative(plotter.GetPlotDirName())]
+    state.append(plotter.PlotLayer())
+    plotter.ClosePlot()
+    state.append(plotter.IsPlotOpen())
+    state.append(plot_file_state(plotter.GetPlotFileName()))
+    return ["T"] + state
+
+
+for layer, suffix in PLOT_LAYERS:
+    call(f"plotctl.gerber.{suffix}", lambda: plot_one(layer, suffix))
+call("plotctl.gerber.protel.F_Cu", lambda: plot_one(pcbnew.F_Cu, "F_Cu", lambda options: options.SetUseGerberProtelExtensions(True), "protel"))
+call("plotctl.gerber.protel.B_SilkS", lambda: plot_one(pcbnew.B_SilkS, "B_SilkS", lambda options: options.SetUseGerberProtelExtensions(True), "protel"))
+call("plotctl.gerber.protel.Edge_Cuts", lambda: plot_one(pcbnew.Edge_Cuts, "Edge", lambda options: options.SetUseGerberProtelExtensions(True), "protel"))
+call("plotctl.gerber.no_x2", lambda: plot_one(pcbnew.F_Cu, "nox2", lambda options: options.SetUseGerberAttributes(False), "variants"))
+call("plotctl.gerber.no_netlist", lambda: plot_one(pcbnew.F_Cu, "nonet", lambda options: options.SetIncludeGerberNetlistInfo(False), "variants"))
+call("plotctl.gerber.no_refs", lambda: plot_one(pcbnew.F_SilkS, "norefs", lambda options: options.SetPlotReference(False), "variants"))
+call("plotctl.gerber.no_values", lambda: plot_one(pcbnew.F_SilkS, "novalues", lambda options: options.SetPlotValue(False), "variants"))
+call("plotctl.gerber.precision5", lambda: plot_one(pcbnew.F_Cu, "p5", lambda options: options.SetGerberPrecision(5), "variants"))
+call("plotctl.gerber.no_macros", lambda: plot_one(pcbnew.F_Cu, "nomacro", lambda options: options.SetDisableGerberMacros(True), "variants"))
+call("plotctl.gerber.subtract_mask", lambda: plot_one(pcbnew.F_SilkS, "submask", lambda options: options.SetSubtractMaskFromSilk(True), "variants"))
+call("plotctl.gerber.suffix_sanitized", lambda: plot_one(pcbnew.F_Cu, "  a/b.c:d  ", None, "variants"))
+call("plotctl.gerber.empty_suffix", lambda: plot_one(pcbnew.F_Cu, "", None, "variants"))
+call("plotctl.gerber.no_directory", lambda: plot_one(pcbnew.F_Cu, "rootdir", None, ""))
+
+import re
+
+VOLATILE_PATTERN = re.compile(r"(date|CreationDate|GenerationSoftware|DRILL file|Created by|Created on|KiCad)", re.IGNORECASE)
+
+
+def text_digest(path):
+    with open(path, "rb") as handle:
+        lines = handle.read().decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
+    kept = [line for line in lines if not VOLATILE_PATTERN.search(line)]
+    return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
+
+
+def directory_state(directory):
+    full = os.path.join(BOARD_FOLDER, directory)
+    if not os.path.isdir(full):
+        return None
+    return ["D"] + [[name, text_digest(os.path.join(full, name))] for name in sorted(os.listdir(full))]
+
+
+def drill_run(label, make_writer, generate_drill=True, generate_map=False):
+    directory = os.path.join("drill", label)
+    writer = make_writer()
+    os.makedirs(os.path.join(BOARD_FOLDER, directory), exist_ok=True)
+    arguments = (generate_drill, generate_map, False) if isinstance(writer, pcbnew.GERBER_WRITER) else (generate_drill, generate_map)
+    result = writer.CreateDrillandMapFilesSet(os.path.join(BOARD_FOLDER, directory), *arguments)
+    return ["T", result, directory_state(directory)]
+
+
+def excellon(metric=True, zeros=None, mirror=False, minimal=False, merge=False, route=None, map_format=None):
+    def make():
+        writer = pcbnew.EXCELLON_WRITER(board)
+        if map_format is not None:
+            writer.SetMapFileFormat(map_format)
+        if route is not None:
+            writer.SetRouteModeForOvalHoles(route)
+        writer.SetOptions(mirror, minimal, pcbnew.VECTOR2I(0, 0), merge)
+        writer.SetFormat(metric, pcbnew.EXCELLON_WRITER.DECIMAL_FORMAT if zeros is None else zeros, 3, 3)
+        return writer
+
+    return make
+
+
+call("drill.constants", lambda: [pcbnew.GENDRILL_WRITER_BASE.DECIMAL_FORMAT, pcbnew.GENDRILL_WRITER_BASE.SUPPRESS_LEADING, pcbnew.GENDRILL_WRITER_BASE.SUPPRESS_TRAILING, pcbnew.GENDRILL_WRITER_BASE.KEEP_ZEROS, pcbnew.GENDRILL_WRITER_BASE.PTH_FILE, pcbnew.GENDRILL_WRITER_BASE.NPTH_FILE, pcbnew.GENDRILL_WRITER_BASE.MIXED_FILE])
+call("drill.excellon.GetDrillFileExt", lambda: pcbnew.EXCELLON_WRITER(board).GetDrillFileExt())
+call("drill.gerber.GetDrillFileExt", lambda: pcbnew.GERBER_WRITER(board).GetDrillFileExt())
+call("drill.excellon.GetOffset", lambda: pcbnew.EXCELLON_WRITER(board).GetOffset())
+call("drill.excellon.GetOffset.set", lambda: (lambda writer: (writer.SetOptions(False, False, pcbnew.VECTOR2I(100, 200), False), writer.GetOffset())[1])(pcbnew.EXCELLON_WRITER(board)))
+call("drill.excellon.default", lambda: drill_run("default", excellon()))
+call("drill.excellon.merged", lambda: drill_run("merged", excellon(merge=True)))
+call("drill.excellon.mirror", lambda: drill_run("mirror", excellon(mirror=True)))
+call("drill.excellon.minimal", lambda: drill_run("minimal", excellon(minimal=True)))
+call("drill.excellon.inch", lambda: drill_run("inch", excellon(metric=False)))
+call("drill.excellon.suppress_leading", lambda: drill_run("leading", excellon(zeros=pcbnew.EXCELLON_WRITER.SUPPRESS_LEADING)))
+call("drill.excellon.suppress_trailing", lambda: drill_run("trailing", excellon(zeros=pcbnew.EXCELLON_WRITER.SUPPRESS_TRAILING)))
+call("drill.excellon.keep_zeros", lambda: drill_run("keep", excellon(zeros=pcbnew.EXCELLON_WRITER.KEEP_ZEROS)))
+call("drill.excellon.alternate_oval", lambda: drill_run("alternate", excellon(route=False)))
+call("drill.excellon.map_gerber", lambda: drill_run("map_gerber", excellon(map_format=pcbnew.PLOT_FORMAT_GERBER), True, True))
+call("drill.excellon.map_only", lambda: drill_run("map_only", excellon(map_format=pcbnew.PLOT_FORMAT_GERBER), False, True))
+call("drill.excellon.nothing", lambda: drill_run("nothing", excellon(), False, False))
+call("drill.gerber.precision6", lambda: drill_run("gerber_p6", lambda: (lambda writer: (writer.SetFormat(6), writer)[1])(pcbnew.GERBER_WRITER(board))))
+call("drill.gerber.precision5", lambda: drill_run("gerber_p5", lambda: (lambda writer: (writer.SetFormat(5), writer)[1])(pcbnew.GERBER_WRITER(board))))
+call("drill.gerber.tenting_missing_argument", lambda: pcbnew.GERBER_WRITER(board).CreateDrillandMapFilesSet(BOARD_FOLDER, True, False))
+call("drill.gerber.map", lambda: drill_run("gerber_map", lambda: (lambda writer: (writer.SetMapFileFormat(pcbnew.PLOT_FORMAT_GERBER), writer.SetFormat(6), writer)[2])(pcbnew.GERBER_WRITER(board)), True, True))
+
+
+def report_state():
+    path = os.path.join(BOARD_FOLDER, "drill", "report.rpt")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    writer = excellon()()
+    result = writer.GenDrillReportFile(path)
+    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
+
+
+call("drill.excellon.GenDrillReportFile", report_state)
+
+EDIT_PATH = os.path.join(os.path.dirname(BOARD_PATH), "edited.kicad_pcb")
+
+
+def pick(items):
+    return sorted(items, key=uuid_of)[0] if items else None
+
+
+def pad_state(footprint):
+    return sorted((pad.GetNumber(), pad.GetPosition(), pad.GetOrientationDegrees()) for pad in footprint.Pads())
+
+
+footprint = pick(board.GetFootprints())
+if footprint is not None:
+    origin = footprint.GetPosition()
+    start = pcbnew.VECTOR2I(origin.x, origin.y)
+    call("edit.fp.before.pads", lambda: pad_state(footprint))
+    call("edit.fp.SetPosition", lambda: footprint.SetPosition(pcbnew.VECTOR2I(start.x + 1000000, start.y - 2000000)))
+    call("edit.fp.after_move.GetPosition", lambda: footprint.GetPosition())
+    call("edit.fp.after_move.pads", lambda: pad_state(footprint))
+    call("edit.fp.after_move.GetBoundingBox", lambda: footprint.GetBoundingBox(False))
+    call("edit.fp.SetOrientationDegrees", lambda: footprint.SetOrientationDegrees(90))
+    call("edit.fp.after_turn.GetOrientationDegrees", lambda: footprint.GetOrientationDegrees())
+    call("edit.fp.after_turn.pads", lambda: pad_state(footprint))
+    call("edit.fp.SetReference", lambda: footprint.SetReference("ZZ99"))
+    call("edit.fp.SetValue", lambda: footprint.SetValue("123k"))
+    call("edit.fp.GetReference", lambda: footprint.GetReference())
+    call("edit.fp.GetValue", lambda: footprint.GetValue())
+    call("edit.fp.Reference.GetText", lambda: footprint.Reference().GetText())
+    call("edit.fp.FindFootprintByReference", lambda: board.FindFootprintByReference("ZZ99") is not None and uuid_of(board.FindFootprintByReference("ZZ99")) == uuid_of(footprint))
+    pad = pick(footprint.Pads())
+    if pad is not None:
+        call("edit.pad.SetSize", lambda: pad.SetSize(pcbnew.VECTOR2I(1234000, 2345000)))
+        call("edit.pad.GetSize", lambda: pad.GetSize())
+        call("edit.pad.SetShape", lambda: pad.SetShape(pcbnew.PAD_SHAPE_OVAL))
+        call("edit.pad.GetShape", lambda: pad.GetShape())
+        call("edit.pad.SetNumber", lambda: pad.SetNumber("77"))
+        call("edit.pad.GetNumber", lambda: pad.GetNumber())
+        call("edit.pad.SetDrillSize", lambda: pad.SetDrillSize(pcbnew.VECTOR2I(500000, 500000)))
+        call("edit.pad.GetDrillSize", lambda: pad.GetDrillSize())
+
+track = pick([item for item in board.GetTracks() if item.Type() == pcbnew.PCB_TRACE_T])
+if track is not None:
+    first = track.GetStart()
+    start = pcbnew.VECTOR2I(first.x, first.y)
+    call("edit.track.SetWidth", lambda: track.SetWidth(333000))
+    call("edit.track.SetStart", lambda: track.SetStart(pcbnew.VECTOR2I(start.x + 100000, start.y + 200000)))
+    call("edit.track.SetEnd", lambda: track.SetEnd(pcbnew.VECTOR2I(start.x + 5000000, start.y + 200000)))
+    call("edit.track.SetLayer", lambda: track.SetLayer(pcbnew.B_Cu))
+    for getter in ("GetWidth", "GetStart", "GetEnd", "GetLayer", "GetLength", "GetBoundingBox", "GetNetname"):
+        call(f"edit.track.{getter}", lambda: getattr(track, getter)())
+
+via = pick([item for item in board.GetTracks() if item.Type() == pcbnew.PCB_VIA_T])
+if via is not None:
+    position = via.GetPosition()
+    call("edit.via.SetPosition", lambda: via.SetPosition(pcbnew.VECTOR2I(position.x + 300000, position.y + 400000)))
+    call("edit.via.SetDrill", lambda: via.SetDrill(310000))
+    call("edit.via.GetPosition", lambda: via.GetPosition())
+    call("edit.via.GetDrill", lambda: via.GetDrill())
+    call("edit.via.GetBoundingBox", lambda: via.GetBoundingBox())
+
+text = pick([item for item in board.GetDrawings() if item.GetClass() == "PCB_TEXT"])
+if text is not None:
+    call("edit.text.SetText", lambda: text.SetText("edited text"))
+    call("edit.text.GetText", lambda: text.GetText())
+    call("edit.text.GetShownText", lambda: text.GetShownText(False))
+
+added = None
+
+
+def add_track():
+    global added
+    added = pcbnew.PCB_TRACK(board)
+    added.SetStart(pcbnew.VECTOR2I(10000000, 10000000))
+    added.SetEnd(pcbnew.VECTOR2I(20000000, 10000000))
+    added.SetWidth(250000)
+    added.SetLayer(pcbnew.F_Cu)
+    board.Add(added)
+
+
+call("edit.new_track.default_width", lambda: pcbnew.PCB_TRACK(board).GetWidth())
+call("edit.new_track.default_layer", lambda: pcbnew.PCB_TRACK(board).GetLayer())
+before = board.Tracks().size()
+call("edit.new_track.Add", add_track)
+call("edit.new_track.count", lambda: board.Tracks().size() - before)
+call("edit.new_track.found", lambda: sorted((item.GetStart(), item.GetEnd(), item.GetWidth(), item.GetLayer()) for item in board.GetTracks() if item.GetStart() == pcbnew.VECTOR2I(10000000, 10000000)))
+call("edit.new_track.has_uuid", lambda: len(added.m_Uuid.AsString()) == 36)
+call("edit.new_track.Remove", lambda: board.Remove(added))
+call("edit.new_track.count_after_remove", lambda: board.Tracks().size() - before)
+
+title_block = board.GetTitleBlock()
+call("edit.title.SetTitle", lambda: title_block.SetTitle("Edited title"))
+call("edit.title.SetComment", lambda: title_block.SetComment(0, "edited comment"))
+call("edit.title.SetRevision", lambda: title_block.SetRevision("Z9"))
+call("edit.title.GetTitle", lambda: board.GetTitleBlock().GetTitle())
+call("edit.title.GetComment", lambda: board.GetTitleBlock().GetComment(0))
+
+call("edit.SaveBoard", lambda: pcbnew.SaveBoard(EDIT_PATH, board))
+reloaded = None
+
+
+def load_reloaded():
+    global reloaded
+    reloaded = pcbnew.LoadBoard(EDIT_PATH)
+
+
+def reloaded_items(getter):
+    try:
+        return list(getattr(reloaded, getter)())
+    except Exception:
+        return []
+
+
+call("edit.LoadBoard", load_reloaded)
+call("edit.reloaded.footprints", lambda: len(reloaded.GetFootprints()))
+call("edit.reloaded.tracks", lambda: reloaded.Tracks().size())
+call("edit.reloaded.title", lambda: reloaded.GetTitleBlock().GetTitle())
+call("edit.reloaded.comment", lambda: reloaded.GetTitleBlock().GetComment(0))
+call("edit.reloaded.revision", lambda: reloaded.GetTitleBlock().GetRevision())
+if footprint is not None:
+    uuid = uuid_of(footprint)
+    moved = [item for item in reloaded_items("GetFootprints") if uuid_of(item) == uuid]
+    call("edit.reloaded.fp.found", lambda: len(moved))
+    if moved:
+        call("edit.reloaded.fp.GetPosition", lambda: moved[0].GetPosition())
+        call("edit.reloaded.fp.GetOrientationDegrees", lambda: moved[0].GetOrientationDegrees())
+        call("edit.reloaded.fp.GetReference", lambda: moved[0].GetReference())
+        call("edit.reloaded.fp.GetValue", lambda: moved[0].GetValue())
+        call("edit.reloaded.fp.pads", lambda: pad_state(moved[0]))
+if track is not None:
+    uuid = uuid_of(track)
+    found = [item for item in reloaded_items("GetTracks") if uuid_of(item) == uuid]
+    call("edit.reloaded.track.found", lambda: len(found))
+    if found:
+        for getter in ("GetWidth", "GetStart", "GetEnd", "GetLayer", "GetLength"):
+            call(f"edit.reloaded.track.{getter}", lambda: getattr(found[0], getter)())
+if text is not None:
+    uuid = uuid_of(text)
+    found = [item for item in reloaded_items("GetDrawings") if uuid_of(item) == uuid]
+    call("edit.reloaded.text.found", lambda: len(found))
+    if found:
+        call("edit.reloaded.text.GetText", lambda: found[0].GetText())
+
+import shutil
+import tempfile
+
+
+class SampleAction(pcbnew.ActionPlugin):
+    def defaults(self):
+        self.name = "Sample action"
+        self.category = "Sample category"
+        self.description = "Sample description"
+        self.show_toolbar_button = True
+        self.icon_file_name = "light.png"
+        self.dark_icon_file_name = "dark.png"
+
+    def Run(self):
+        return "ran"
+
+
+class PlainAction(pcbnew.ActionPlugin):
+    pass
+
+
+action = SampleAction()
+plain = PlainAction()
+for getter in ("GetName", "GetCategoryName", "GetDescription", "GetShowToolbarButton", "GetClassName", "Run"):
+    call(f"plugin.action.{getter}", lambda: getattr(action, getter)())
+call("plugin.action.GetIconFileName.light", lambda: action.GetIconFileName(False))
+call("plugin.action.GetIconFileName.dark", lambda: action.GetIconFileName(True))
+call("plugin.action.plain.GetName", lambda: plain.GetName())
+call("plugin.action.plain.GetCategoryName", lambda: plain.GetCategoryName())
+call("plugin.action.plain.GetIconFileName.dark", lambda: plain.GetIconFileName(True))
+call("plugin.is_kicad_plugin", lambda: isinstance(action, pcbnew.KiCadPlugin))
+call("plugin.file_plugin.is_kicad_plugin", lambda: isinstance(pcbnew.FilePlugin(), pcbnew.KiCadPlugin))
+call("plugin.uUnits", lambda: list(pcbnew.uUnits))
+call("plugin.uNumeric", lambda: list(pcbnew.uNumeric))
+
+PARAMETER_CASES = [
+    ("mm", "1.5"),
+    ("mm", "1,5"),
+    ("mils", "10"),
+    ("integer", "7"),
+    ("float", "2.25"),
+    ("bool", "yes"),
+    ("bool", "off"),
+    ("string", "text"),
+    ("degrees", "45"),
+    ("percent", "50"),
+    (["a", "b", "c"], "b"),
+    (["a", "b", "c"], "z"),
+]
+for index, (units, default) in enumerate(PARAMETER_CASES):
+
+    def parameter_state(units=units, default=default):
+        parameter = pcbnew.FootprintWizardParameter("Page", "Name", units, default, hint="hint", designator="D")
+        before = [parameter.units, parameter.raw_value, parameter.default, str(parameter)]
+        try:
+            converted = parameter.value
+        except Exception as error:
+            converted = type(error).__name__
+        parameter.SetValue("")
+        parameter.SetValue("3")
+        after = [parameter.raw_value, str(parameter)]
+        parameter.DefaultValue()
+        return ["T", before, repr(converted), after, parameter.raw_value]
+
+    call(f"plugin.parameter.{index}.{units if isinstance(units, str) else 'list'}", parameter_state)
+
+
+def check_state(units, value, **limits):
+    parameter = pcbnew.FootprintWizardParameter("Page", "Name", units, value, **limits)
+    parameter.ClearErrors()
+    parameter.Check()
+    return list(parameter.error_list)
+
+
+call("plugin.check.integer_multiple", lambda: check_state("integer", "7", multiple=2))
+call("plugin.check.integer_text", lambda: check_state("integer", "x"))
+call("plugin.check.mm_minimum", lambda: check_state("mm", "1", min_value=2))
+call("plugin.check.mm_maximum", lambda: check_state("mm", "9", max_value=2))
+call("plugin.check.bool_bad", lambda: check_state("bool", "maybe"))
+call("plugin.check.unknown_units", lambda: check_state("furlong", "1"))
+
+
+class SampleWizard(pcbnew.FootprintWizardPlugin):
+    def defaults(self):
+        pcbnew.FootprintWizardPlugin.defaults(self)
+        self.name = "Sample wizard"
+        self.description = "Sample wizard description"
+        self.image = "sample.png"
+        self.AddParam("Pads", "count", "integer", 4, multiple=2, min_value=2, max_value=40, designator="n")
+        self.AddParam("Pads", "pitch", "mm", 1.27, hint="pad pitch", designator="p")
+        self.AddParam("Body", "width", "mils", 300)
+        self.AddParam("Body", "bold", "bool", "yes")
+        self.AddParam("Body", "label", "string", "abc")
+        self.AddParam("Body", "style", "round,square", "square")
+
+    def GetValue(self):
+        return "value"
+
+    def BuildFootprint(self):
+        self.module = "built"
+        self.buildmessages = "built message"
+
+
+wizard = SampleWizard()
+for getter in ("GetName", "GetDescription", "GetImage", "GetReferencePrefix", "GetValue", "GetNumParameterPages", "GetBuildMessages", "Show"):
+    call(f"plugin.wizard.{getter}", lambda: getattr(wizard, getter)())
+call("plugin.wizard.pages", lambda: wizard.pages)
+call("plugin.wizard.parameters", lambda: wizard.parameters)
+call("plugin.wizard.values", lambda: wizard.values)
+for page_index in range(2):
+    for getter in ("GetParameterPageName", "GetParameterNames", "GetParameterValues", "GetParameterTypes", "GetParameterHints", "GetParameterDesignators", "GetParameterErrors"):
+        call(f"plugin.wizard.page{page_index}.{getter}", lambda: getattr(wizard, getter)(page_index))
+call("plugin.wizard.AddParam.duplicate", lambda: (wizard.AddParam("Pads", "count", "integer", 9), len(wizard.params))[1])
+call("plugin.wizard.GetParam.missing", lambda: wizard.GetParam("Pads", "missing"))
+call("plugin.wizard.GetParam.name", lambda: wizard.GetParam("Pads", "count").name)
+call("plugin.wizard.SetParameterValues", lambda: wizard.SetParameterValues(0, ["8", "2,54", "extra"]))
+call("plugin.wizard.parameters.after_set", lambda: wizard.parameters)
+call("plugin.wizard.CheckParam", lambda: wizard.CheckParam("Pads", "count", min_value=10))
+call("plugin.wizard.GetParameterErrors.after_check", lambda: wizard.GetParameterErrors(0))
+call("plugin.wizard.AnyErrors", lambda: wizard.AnyErrors())
+call("plugin.wizard.Show.with_errors", lambda: wizard.Show())
+call("plugin.wizard.ResetWizard", lambda: wizard.ResetWizard())
+call("plugin.wizard.GetParameterValues.after_reset", lambda: wizard.GetParameterValues(0))
+call("plugin.wizard.GetFootprint", lambda: wizard.GetFootprint())
+call("plugin.wizard.GetBuildMessages.after_build", lambda: wizard.GetBuildMessages())
+call("plugin.wizard.base.GetValue", lambda: pcbnew.FootprintWizardPlugin().GetValue())
+call("plugin.wizard.register", lambda: wizard.register())
+call("plugin.wizard.deregister", lambda: wizard.deregister())
+
+PLUGIN_ROOT = tempfile.mkdtemp(prefix="plugins-", dir=os.environ.get("TMP"))
+GOOD_PLUGIN = """import pcbnew
+
+
+class LoadedAction(pcbnew.ActionPlugin):
+    def defaults(self):
+        self.name = "Loaded action"
+        self.category = "Loaded"
+
+    def Run(self):
+        return "loaded run"
+
+
+INSTANCE = LoadedAction()
+"""
+os.makedirs(os.path.join(PLUGIN_ROOT, "plugins", "package_plugin"))
+os.makedirs(os.path.join(PLUGIN_ROOT, "plugins", "not_a_package"))
+for relative, text in (
+    ("plugins/good_plugin.py", GOOD_PLUGIN),
+    ("plugins/broken_plugin.py", "def broken(:\n"),
+    ("plugins/raising_plugin.py", "raise ValueError('raised on import')\n"),
+    ("plugins/ignored.txt", "text"),
+    ("plugins/package_plugin/__init__.py", GOOD_PLUGIN),
+    ("plugins/not_a_package/module.py", ""),
+):
+    with open(os.path.join(PLUGIN_ROOT, relative), "w", newline="\n") as handle:
+        handle.write(text)
+
+
+def plugin_lines(text):
+    return sorted(line.replace(PLUGIN_ROOT, "<root>").replace("\\", "/") for line in text.split("\n") if PLUGIN_ROOT in line)
+
+
+def in_root(path):
+    return path.replace(PLUGIN_ROOT, "<root>").replace("\\", "/")
+
+
+call("plugin.LoadPlugins", lambda: pcbnew.LoadPlugins(PLUGIN_ROOT.replace("\\", "/")))
+call("plugin.KICAD_PLUGINS.names", lambda: sorted(pcbnew.KICAD_PLUGINS))
+call("plugin.KICAD_PLUGINS.entry_keys", lambda: sorted(pcbnew.KICAD_PLUGINS["good_plugin"]))
+call("plugin.KICAD_PLUGINS.filename", lambda: in_root(pcbnew.KICAD_PLUGINS["good_plugin"]["filename"]))
+call("plugin.KICAD_PLUGINS.package_filename", lambda: in_root(pcbnew.KICAD_PLUGINS["package_plugin"]["filename"]))
+call("plugin.KICAD_PLUGINS.dependencies", lambda: sorted(pcbnew.KICAD_PLUGINS["package_plugin"]["dependencies"]))
+call("plugin.loaded.GetName", lambda: pcbnew.KICAD_PLUGINS["good_plugin"]["ModuleName"].INSTANCE.GetName())
+call("plugin.loaded.Run", lambda: pcbnew.KICAD_PLUGINS["good_plugin"]["ModuleName"].INSTANCE.Run())
+call("plugin.GetUnLoadableWizards", lambda: plugin_lines(pcbnew.GetUnLoadableWizards()))
+call("plugin.GetWizardsSearchPaths", lambda: plugin_lines(pcbnew.GetWizardsSearchPaths()))
+call("plugin.GetWizardsBackTrace", lambda: sorted(line.strip() for line in pcbnew.GetWizardsBackTrace().split("\n") if line.startswith(("SyntaxError", "ValueError"))))
+call("plugin.NOT_LOADED_WIZARDS.attribute", lambda: plugin_lines(pcbnew.NOT_LOADED_WIZARDS))
+call("plugin.LoadPlugins.second_run", lambda: (pcbnew.LoadPlugins(PLUGIN_ROOT.replace("\\", "/")), sorted(pcbnew.KICAD_PLUGINS))[1])
+call("plugin.SETTINGS_MANAGER.GetUserSettingsPath.type", lambda: type(pcbnew.SETTINGS_MANAGER.GetUserSettingsPath()).__name__)
+shutil.rmtree(PLUGIN_ROOT, ignore_errors=True)
+
+PLOT_GETTERS = (
+    "GetA4Output",
+    "GetAutoScale",
+    "GetBlackAndWhite",
+    "GetCreateGerberJobFile",
+    "GetCrossoutDNPFPsOnFabLayers",
+    "GetDXFMultiLayeredExportOption",
+    "GetDXFPlotMode",
+    "GetDXFPlotPolygonMode",
+    "GetDXFPlotUnits",
+    "GetDashedLineDashRatio",
+    "GetDashedLineGapRatio",
+    "GetDisableGerberMacros",
+    "GetDrillMarksType",
+    "GetFineScaleAdjustX",
+    "GetFineScaleAdjustY",
+    "GetFormat",
+    "GetGerberPrecision",
+    "GetHideDNPFPsOnFabLayers",
+    "GetIncludeGerberNetlistInfo",
+    "GetLayer",
+    "GetLayerSelection",
+    "GetMirror",
+    "GetNegative",
+    "GetOutputDirectory",
+    "GetPlotFPText",
+    "GetPlotFrameRef",
+    "GetPlotOnAllLayersSequence",
+    "GetPlotPadNumbers",
+    "GetPlotReference",
+    "GetPlotValue",
+    "GetScale",
+    "GetScaleSelection",
+    "GetSketchDNPFPsOnFabLayers",
+    "GetSketchPadLineWidth",
+    "GetSketchPadsOnFabLayers",
+    "GetSkipPlotNPTH_Pads",
+    "GetSubtractMaskFromSilk",
+    "GetSvgFitPagetoBoard",
+    "GetSvgPrecision",
+    "GetTextMode",
+    "GetUseAuxOrigin",
+    "GetUseGerberProtelExtensions",
+    "GetUseGerberX2format",
+    "GetWidthAdjust",
+)
+plot_options = board.GetPlotOptions()
+for getter in PLOT_GETTERS:
+    call(f"plot.board.{getter}", lambda: getattr(plot_options, getter)())
+fresh_options = pcbnew.PCB_PLOT_PARAMS()
+for getter in PLOT_GETTERS:
+    call(f"plot.fresh.{getter}", lambda: getattr(fresh_options, getter)())
+call("plot.fresh.IsSameAs.fresh", lambda: fresh_options.IsSameAs(pcbnew.PCB_PLOT_PARAMS()))
+call("plot.fresh.IsSameAs.board", lambda: fresh_options.IsSameAs(plot_options))
+call("plot.board.IsSameAs.self", lambda: plot_options.IsSameAs(plot_options))
+PLOT_SETTERS = (
+    ("SetA4Output", "GetA4Output", (True, False, 1, 0)),
+    ("SetAutoScale", "GetAutoScale", (True,)),
+    ("SetBlackAndWhite", "GetBlackAndWhite", (False,)),
+    ("SetCreateGerberJobFile", "GetCreateGerberJobFile", (False,)),
+    ("SetDXFPlotMode", "GetDXFPlotMode", (0, 1)),
+    ("SetDXFPlotUnits", "GetDXFPlotUnits", (0, 1)),
+    ("SetDashedLineDashRatio", "GetDashedLineDashRatio", (5, 7.5)),
+    ("SetDrillMarksType", "GetDrillMarksType", (0, 2)),
+    ("SetFineScaleAdjustX", "GetFineScaleAdjustX", (2, 0.5)),
+    ("SetFormat", "GetFormat", (0, 3, 5)),
+    ("SetGerberPrecision", "GetGerberPrecision", (5, 4, 6, 7, 0)),
+    ("SetMirror", "GetMirror", (True,)),
+    ("SetOutputDirectory", "GetOutputDirectory", ("plots/", "")),
+    ("SetPlotFrameRef", "GetPlotFrameRef", (True,)),
+    ("SetScale", "GetScale", (2, 0.25)),
+    ("SetScaleSelection", "GetScaleSelection", (0, 4, 9)),
+    ("SetSketchPadLineWidth", "GetSketchPadLineWidth", (50000,)),
+    ("SetSvgFitPageToBoard", "GetSvgFitPagetoBoard", (1, 0)),
+    ("SetSvgPrecision", "GetSvgPrecision", (1, 3, 5, 6, 9)),
+    ("SetTextMode", "GetTextMode", (0, 1, 2)),
+    ("SetUseGerberAttributes", "GetUseGerberX2format", (False, True)),
+    ("SetUseGerberProtelExtensions", "GetUseGerberProtelExtensions", (False,)),
+    ("SetWidthAdjust", "GetWidthAdjust", (500, -3)),
+)
+for setter, getter, values in PLOT_SETTERS:
+    for value in values:
+        call(f"plot.set.{setter}.{value!r}", lambda: (getattr(fresh_options, setter)(value), getattr(fresh_options, getter)())[1])
+call("plot.fresh.IsSameAs.after_sets", lambda: fresh_options.IsSameAs(pcbnew.PCB_PLOT_PARAMS()))
+selection = pcbnew.LSET()
+selection.AddLayer(pcbnew.F_Cu)
+selection.AddLayer(pcbnew.Edge_Cuts)
+call("plot.LSET.list_constructor", lambda: pcbnew.LSET([pcbnew.F_Cu, pcbnew.Edge_Cuts]))
+call("plot.LSET.int_constructor", lambda: pcbnew.LSET(pcbnew.F_Cu))
+call("plot.LSET.FmtHex", lambda: selection.FmtHex())
+call("plot.LSET.FmtHex.copper", lambda: pcbnew.LSET.AllCuMask().FmtHex())
+call("plot.LSET.FmtHex.all", lambda: pcbnew.LSET.AllLayersMask().FmtHex())
+call("plot.LSET.FmtHex.empty", lambda: pcbnew.LSET().FmtHex())
+call("plot.set.SetLayerSelection", lambda: (fresh_options.SetLayerSelection(selection), fresh_options.GetLayerSelection())[1])
+call("plot.set.SetPlotOnAllLayersSequence", lambda: (fresh_options.SetPlotOnAllLayersSequence(pcbnew.LSEQ()), list(fresh_options.GetPlotOnAllLayersSequence()))[1])
+call("plot.board.SetPlotOptions", lambda: (board.SetPlotOptions(fresh_options), board.GetPlotOptions().GetFormat())[1])
+call("plot.board.GetPlotOptions.same", lambda: board.GetPlotOptions().IsSameAs(fresh_options))
+
+print("DONE", len(results), flush=True)

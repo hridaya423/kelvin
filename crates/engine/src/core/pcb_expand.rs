@@ -81,6 +81,7 @@ impl Selection {
 pub(super) enum StopCondition {
     StopAtJunction,
     StopAtPad,
+    StopAtSegment,
     StopNever,
 }
 
@@ -237,7 +238,7 @@ pub(super) fn select_all_connected_tracks(
                         count > 2 || hit_via.is_some() || got_non_start_pad
                     }
                     StopCondition::StopAtPad => got_non_start_pad,
-                    StopCondition::StopNever => false,
+                    StopCondition::StopAtSegment | StopCondition::StopNever => false,
                 };
                 if stops {
                     active.remove(i);
@@ -259,7 +260,9 @@ pub(super) fn select_all_connected_tracks(
                     if visited.insert(track) {
                         let other = if item.start == point { item.end } else { item.start };
                         active.push((other, board.item_layer_set(track)));
-                        expand = true;
+                        if stop != StopCondition::StopAtSegment {
+                            expand = true;
+                        }
                     }
                 }
                 for &shape in shape_map.get(&key(point)).into_iter().flatten() {
@@ -274,7 +277,9 @@ pub(super) fn select_all_connected_tracks(
                                 active.push((next, board.item_layer_set(shape)));
                             }
                         }
-                        expand = true;
+                        if stop != StopCondition::StopAtSegment {
+                            expand = true;
+                        }
                     }
                 }
                 if let Some(via) = hit_via {
@@ -302,7 +307,9 @@ pub(super) fn select_all_connected_tracks(
                                 active.push((track_point, via_layers));
                             }
                         }
-                        expand = true;
+                        if stop != StopCondition::StopAtSegment {
+                            expand = true;
+                        }
                     }
                 }
                 active.remove(i);
@@ -330,7 +337,7 @@ pub(super) fn select_all_connected_tracks(
     Ok(())
 }
 
-fn connected_refs(scope: &Scope) -> HashMap<Kiid, ItemRef> {
+pub(super) fn connected_refs(scope: &Scope) -> HashMap<Kiid, ItemRef> {
     let board = scope.board;
     let mut refs = HashMap::new();
     for (index, footprint) in board.footprints.iter().enumerate() {

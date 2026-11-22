@@ -11,7 +11,7 @@ use kelvin_engine::core::pcb_import_graphics::Imported;
 use kelvin_engine::core::Call;
 use kelvin_engine::core::pcb_draw::{arc_geometry, line_thickness};
 use kelvin_engine::geom::V2;
-use kelvin_engine::geom::geometry_utils::get_vector_snapped45;
+use kelvin_engine::geom::geometry_utils::{get_vector_snapped45, get_vector_snapped90};
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::item::Drawing;
@@ -170,6 +170,7 @@ pub struct Draw {
     pub(super) end: V2,
     pub(super) vertical: bool,
     angle_snap: bool,
+    ortho: bool,
     pub(super) height: i32,
     pub(super) inward: bool,
     segments: Vec<(V2, V2)>,
@@ -185,7 +186,7 @@ pub struct Draw {
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, height: 0, inward: false, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None, settings: None, source: None, table: Default::default(), import: None }
+        Draw { kind, snapper: Snapper::default(), cursor: None, points: Vec::new(), end: V2::ZERO, vertical: false, angle_snap: false, ortho: false, height: 0, inward: false, segments: Vec::new(), clockwise: false, locked: false, width: None, net: None, settings: None, source: None, table: Default::default(), import: None }
     }
 
     pub fn kind(&self) -> Kind {
@@ -238,10 +239,23 @@ impl Draw {
     }
 }
 
-fn fresh(kind: Kind) -> Draw {
+fn fresh(mode: i32, kind: Kind) -> Draw {
     let mut d = Draw::new(kind);
-    d.angle_snap = crate::preferences::pcb_angle_snap_mode() != 0;
+    d.set_mode(mode);
     d
+}
+
+impl Draw {
+    fn set_mode(&mut self, mode: i32) {
+        self.angle_snap = mode != 0;
+        self.ortho = mode == 2;
+    }
+}
+
+pub fn set_angle_snap_mode(s: &mut State, mode: i32) {
+    if let Some(d) = draw(s) {
+        d.set_mode(mode);
+    }
 }
 
 fn draw(s: &mut State) -> Option<&mut Draw> {
@@ -266,9 +280,10 @@ pub fn start(s: &mut State, kind: Kind) {
     if !(s.ui.view == View::Board || footprint) || s.engine.is_none() {
         return;
     }
+    let mode = s.angle_snap_mode();
     if let Some(d) = draw(s) {
         if d.kind != kind {
-            *d = fresh(kind);
+            *d = fresh(mode, kind);
         }
         return;
     }
@@ -283,7 +298,7 @@ pub fn start(s: &mut State, kind: Kind) {
     };
     super::selection_tool(s);
     s.tools.select.cancel();
-    let mut d = fresh(kind);
+    let mut d = fresh(mode, kind);
     d.source = source;
     if kind == Kind::Zone {
         d.net = super::zone_settings::start_net(s);
@@ -310,6 +325,7 @@ pub(super) fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
 fn constrained(d: &Draw, at: V2, mods: Mods) -> V2 {
     match d.points.first() {
         Some(&origin) if matches!(d.kind, Kind::Rectangle | Kind::Circle | Kind::TextBox) && mods.cmd => origin + get_vector_snapped45(at - origin, d.kind != Kind::Circle),
+        Some(&origin) if d.kind == Kind::Line && d.ortho && !mods.cmd => origin + get_vector_snapped90(at - origin),
         Some(&origin) if d.kind == Kind::Line && d.angle_snap && !mods.cmd => origin + get_vector_snapped45(at - origin, false),
         Some(&origin) if d.kind == Kind::Arc && d.angle_snap && !mods.cmd => snapped_direction(origin, at),
         _ => at,
@@ -820,7 +836,11 @@ pub fn status(s: &State, d: &Draw) -> String {
     if matches!(d.kind, Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar | Kind::Text | Kind::Barcode | Kind::ReferenceImage | Kind::Via | Kind::Point | Kind::Table | Kind::TextBox | Kind::Characteristics | Kind::StackupTable | Kind::ImportGraphics) {
         return format!("{name} · {next}");
     }
-    let snap = if d.angle_snap && matches!(d.kind, Kind::Line | Kind::Arc) { " · constrained to H, V, 45" } else { "" };
+    let snap = match (d.angle_snap && matches!(d.kind, Kind::Line | Kind::Arc), d.ortho && d.kind == Kind::Line) {
+        (true, true) => " · constrained to H, V",
+        (true, false) => " · constrained to H, V, 45",
+        _ => "",
+    };
     format!("{name} · {width}{snap} · {next}")
 }
 
@@ -1072,6 +1092,119 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
 mod tests {
     use super::*;
     use crate::shell::palette::form;
+
+    #[test]
+    fn the_line_mode_actions_set_free_45_and_90_and_a_line_in_progress_follows_the_new_mode() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = View::Board;
+        let mode = |s: &State| s.ui.pcbnew.editing_pcb_angle_snap_mode;
+        s.run(Action::BoardLineMode90);
+        assert_eq!(mode(&s), 2);
+        start(&mut s, Kind::Line);
+        draw(&mut s).unwrap().points = vec![V2::new(0, 0)];
+        let at = V2::new(1000, 300);
+        assert_eq!(constrained(draw(&mut s).unwrap(), at, Mods::default()), V2::new(1000, 0), "90 keeps the longer axis");
+        assert_eq!(constrained(draw(&mut s).unwrap(), V2::new(300, 1000), Mods::default()), V2::new(0, 1000));
+        s.run(Action::BoardLineMode45);
+        assert_eq!(mode(&s), 1);
+        assert_eq!(constrained(draw(&mut s).unwrap(), V2::new(1000, 900), Mods::default()), V2::new(1000, 1000), "45 allows the diagonal while the line is drawn");
+        s.run(Action::BoardLineModeFree);
+        assert_eq!(constrained(draw(&mut s).unwrap(), at, Mods::default()), at);
+        assert_eq!([Action::BoardLineModeFree, Action::BoardLineMode45, Action::BoardLineMode90].map(|a| s.board_display_checked(a)), [Some(true), Some(false), Some(false)]);
+        let next: Vec<i32> = (0..4).map(|_| {
+            s.run(Action::BoardLineModeNext);
+            mode(&s)
+        }).collect();
+        assert_eq!(next, [1, 2, 0, 1], "next goes free, 45, 90 and round");
+        s.ui.view = View::Footprint;
+        assert_eq!(s.ui.footprint_editor.editing_fp_angle_snap_mode, 1, "the footprint editor has its own setting");
+        s.run(Action::BoardLineMode90);
+        assert_eq!((mode(&s), s.ui.footprint_editor.editing_fp_angle_snap_mode), (1, 2));
+    }
+
+    fn board_state() -> Option<State> {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return None;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = View::Board;
+        s.doc.active_layer = s.doc.layers.iter().find(|row| row.name == "F.Silkscreen").unwrap().id;
+        Some(s)
+    }
+
+    fn drawings(s: &State) -> usize {
+        s.engine.as_ref().unwrap().design().pcb().drawings.len()
+    }
+
+    fn click_at(s: &mut State, x: i32, y: i32) {
+        draw(s).unwrap().end = V2::new(x * 1_000_000, y * 1_000_000);
+        click(s, false);
+    }
+
+    #[test]
+    fn the_width_keys_change_the_width_of_the_shapes_by_a_step_and_stop_above_the_step() {
+        let Some(mut s) = board_state() else { return };
+        start(&mut s, Kind::Line);
+        let width = |s: &mut State| {
+            let d = match s.tools.active.take() {
+                Some(Active::Draw(d)) => d,
+                _ => unreachable!("the line tool is active"),
+            };
+            let width = layer(s, &d).unwrap().1;
+            s.tools.active = Some(Active::Draw(d));
+            width
+        };
+        let base = width(&mut s);
+        s.run(Action::DrawWidthUp);
+        assert_eq!(width(&mut s), base + WIDTH_STEP);
+        s.run(Action::DrawWidthDown);
+        s.run(Action::DrawWidthDown);
+        assert_eq!(width(&mut s), (base - WIDTH_STEP).max(base.min(WIDTH_STEP)));
+        for _ in 0..20 {
+            s.run(Action::DrawWidthDown);
+        }
+        assert!(width(&mut s) > 0 && width(&mut s) <= WIDTH_STEP, "the width never goes to zero or below");
+    }
+
+    #[test]
+    fn the_arc_posture_key_flips_the_direction_and_locks_it_and_the_last_point_comes_back_with_backspace() {
+        let Some(mut s) = board_state() else { return };
+        start(&mut s, Kind::Arc);
+        assert!(!draw(&mut s).unwrap().clockwise);
+        click_at(&mut s, 100, 80);
+        click_at(&mut s, 110, 80);
+        s.run(Action::DrawArcPosture);
+        let d = draw(&mut s).unwrap();
+        assert_eq!((d.clockwise, d.locked), (true, true));
+        s.run(Action::DrawDeleteLastPoint);
+        let d = draw(&mut s).unwrap();
+        assert_eq!((d.points.len(), d.locked), (1, false), "the arc goes back one point and the posture is free again");
+        s.run(Action::DrawArcPosture);
+        assert!(!draw(&mut s).unwrap().clockwise);
+    }
+
+    #[test]
+    fn delete_last_point_takes_a_line_back_one_segment_and_undoes_its_commit() {
+        let Some(mut s) = board_state() else { return };
+        let before = drawings(&s);
+        start(&mut s, Kind::Line);
+        click_at(&mut s, 100, 80);
+        click_at(&mut s, 110, 80);
+        click_at(&mut s, 110, 90);
+        assert_eq!(drawings(&s), before + 2);
+        s.run(Action::DrawDeleteLastPoint);
+        assert_eq!(drawings(&s), before + 1);
+        assert_eq!(draw(&mut s).unwrap().points, vec![V2::new(110_000_000, 80_000_000)], "the chain continues from the start of the removed segment");
+        s.run(Action::DrawDeleteLastPoint);
+        assert_eq!(drawings(&s), before);
+    }
 
     #[test]
     fn a_zone_asks_for_its_properties_at_the_first_corner_and_commits_them_with_the_outline_in_one_step() {

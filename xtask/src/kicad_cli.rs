@@ -13,13 +13,24 @@ pub fn install() -> PathBuf {
     program().parent().and_then(Path::parent).expect("kicad-cli is in <install>/bin").to_path_buf()
 }
 
-pub fn command() -> Command {
+fn private_environment() -> [(&'static str, PathBuf); 2] {
     let private = PathBuf::from(env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml"));
     let set = |name: &str| env::var_os(name).filter(|folder| !folder.is_empty()).map(PathBuf::from);
+    [
+        ("KICAD_CONFIG_HOME", set("KICAD_CONFIG_HOME").unwrap_or_else(|| private.clone())),
+        ("KICAD_CACHE_HOME", set("KICAD_CACHE_HOME").unwrap_or_else(|| private.with_file_name("kicad-cache"))),
+    ]
+}
+
+pub fn command() -> Command {
     let mut command = Command::new(program());
-    command.env("KICAD_CONFIG_HOME", set("KICAD_CONFIG_HOME").unwrap_or_else(|| private.clone()));
-    command.env("KICAD_CACHE_HOME", set("KICAD_CACHE_HOME").unwrap_or_else(|| private.with_file_name("kicad-cache")));
+    command.envs(private_environment());
     command
+}
+
+pub fn python() -> (PathBuf, [(&'static str, PathBuf); 2]) {
+    let interpreter = install().join("bin").join(if cfg!(windows) { "python.exe" } else { "python3" });
+    (interpreter, private_environment())
 }
 
 fn names_the_program(name: &str, line: &str) -> bool {

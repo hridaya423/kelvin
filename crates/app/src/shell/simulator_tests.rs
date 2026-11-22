@@ -751,3 +751,53 @@ fn each_tab_keeps_its_own_plot_setup_and_the_workbook_brings_it_back() {
     assert!(!simulator.tabs[1].look.hide_grid && !simulator.tabs[1].look.dotted && simulator.tabs[1].look.margins.left == 70.0);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+fn schematic_copy(name: &str) -> Option<(PathBuf, State)> {
+    let source = Path::new(DEMO);
+    if !source.is_dir() {
+        return None;
+    }
+    let directory = std::env::temp_dir().join(format!("kelvin-simulator-test-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(&directory.join("sallen_key.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    Some((directory, s))
+}
+
+#[test]
+fn the_signal_menu_and_the_user_signal_scenes_do_not_panic_when_ngspice_is_not_found() {
+    let Some((directory, mut s)) = schematic_copy("nongspice") else { return };
+    s.open_simulator();
+    sim(&mut s).path_input = rune::TextEdit::new("D:/kelvin/tmp/no-such-ngspice.exe");
+    s.simulator_use_path();
+    sim(&mut s).command = rune::TextEdit::new(".tran 1u 10m");
+    s.simulator_run();
+    assert!(s.simulator.as_ref().unwrap().missing.is_some() && s.simulator.as_ref().unwrap().chosen.is_empty());
+    crate::simulator::scenes::add_user_signal(&mut s);
+    crate::simulator::scenes::open_signal_menu(&mut s);
+    assert!(s.simulator.as_ref().unwrap().missing.is_some(), "the simulator keeps the not found state");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn save_workbook_as_asks_for_a_file_and_save_workbook_then_writes_that_file() {
+    use super::keymap::Action;
+    let Some((directory, mut s)) = schematic_copy("saveas") else { return };
+    s.open_simulator();
+    s.run(Action::SimSaveWorkbookAs);
+    assert!(s.take_workbook_save_as(&mut rune::Tx::default()), "the file dialog is requested");
+    assert!(!s.take_workbook_save_as(&mut rune::Tx::default()), "the request is taken once");
+    s.simulator_workbook_to(directory.join("other"));
+    let file = directory.join("other.wbk");
+    assert!(file.is_file(), "Save As writes the chosen file with the extension");
+    std::fs::remove_file(&file).unwrap();
+    s.run(Action::SimSaveWorkbook);
+    assert!(file.is_file(), "Save writes the file that Save As chose");
+    assert!(!directory.join("sallen_key.wbk").exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}

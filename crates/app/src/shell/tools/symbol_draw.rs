@@ -243,7 +243,8 @@ pub(super) fn commit(s: &mut State, kind: Kind, mut points: Vec<V2>) {
                 Kind::Arc => "arc",
                 _ => "polyline",
             };
-            s.symbol_call("lib_shape.add", json!({ "id": id.to_string(), "kind": name, "points": nm }))
+            let stroke_width = i64::from(s.ui.symbol_editor.defaults_line_width) * 25_400;
+            s.symbol_call("lib_shape.add", json!({ "id": id.to_string(), "kind": name, "points": nm, "stroke_width": stroke_width }))
         }
     };
     if done {

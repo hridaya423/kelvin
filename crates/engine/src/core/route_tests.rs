@@ -674,3 +674,26 @@ fn a_selection_of_several_vias_drags_the_first_via_only() {
     assert_eq!(position(first), Some((10_000_000, 16_000_000)));
     assert_eq!(position(second), Some((30_000_000, 10_000_000)));
 }
+
+#[test]
+fn the_layer_pair_cycle_goes_through_the_enabled_presets_of_the_project_and_skips_a_disabled_one() {
+    let mut engine = super::pcb_tests::board_with_project("route-layer-pair-presets", &footprint(1, (10.0, 10.0), SMD_FRONT));
+    engine.project.as_mut().unwrap().file.set(
+        "board.layer_pairs",
+        json!([
+            { "topLayer": 0, "bottomLayer": 2, "enabled": true, "name": "Outer" },
+            { "topLayer": 2, "bottomLayer": 2, "enabled": true, "name": "Bottom only" },
+            { "topLayer": 0, "bottomLayer": 0, "enabled": false, "name": "Hidden" }
+        ]),
+    );
+    let pair = |engine: &Engine| {
+        let pair = engine.route_layer_pairs().current_layer_pair();
+        (pair.layer_a.0, pair.layer_b.0)
+    };
+    let first = step(&mut engine, "route.cycle_layer_pair", json!({}));
+    assert_eq!((first.note.as_deref(), pair(&engine)), (Some("Bottom only"), (2, 2)), "the cycle leaves the preset that is current for the next enabled one");
+    let second = step(&mut engine, "route.cycle_layer_pair", json!({}));
+    assert_eq!((second.note.as_deref(), pair(&engine)), (Some("Outer"), (0, 2)), "and wraps round; a disabled preset is skipped");
+    step(&mut engine, "route.set_layer_pair", json!({ "top": "B.Cu", "bottom": "F.Cu" }));
+    assert_eq!(pair(&engine), (2, 0), "a pair is set as given, also when a preset has its layers the other way round");
+}

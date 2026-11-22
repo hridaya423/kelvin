@@ -20,6 +20,7 @@ mod cli_jobs;
 mod core;
 mod design_blocks;
 mod kipy;
+mod pcbnew_compare;
 mod drawing_sheet;
 mod erc;
 mod import_misc;
@@ -31,6 +32,7 @@ mod library;
 mod project;
 mod fab;
 mod fab_export;
+mod gerber_export;
 mod import_cadstar_sch;
 mod import_pads_sch;
 mod import_project_sch;
@@ -166,6 +168,7 @@ fn run() -> ExitCode {
         ["plot-compare", rest @ ..] => plot::compare(rest),
         ["sym-compare", rest @ ..] => plot::sym_compare(rest),
         ["plot-order", rest @ ..] => plot_order::run(rest),
+        ["gerber-export-roundtrip", rest @ ..] if rest.len() <= 1 => gerber_export::run_gate(rest.first().copied()),
         ["variants", rest @ ..] if rest.len() <= 1 => variants::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["erc-compare", rest @ ..] => erc::compare(rest),
@@ -184,6 +187,7 @@ fn run() -> ExitCode {
         ["symbol-edit"] => symbol_edit::gate(),
         ["design-blocks"] => design_blocks::gate(),
         ["kipy"] => kipy::gate(),
+        ["pcbnew-compare", rest @ ..] => pcbnew_compare::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
         ["drc-rules", rest @ ..] => drc_rules::compare(rest),
@@ -403,6 +407,8 @@ fn publish_copy(report: &Path, to: &Path) {
     fs::copy(report, &temporary).expect("copy the report beside its cache file");
     fs::rename(&temporary, to).expect("publish the cache file");
 }
+
+pub(crate) use oracle_run::count_child_end;
 
 fn run_with_timeout(command: &mut Command, limit: Duration) -> bool {
     oracle_run::run_child(command, limit).is_ok()

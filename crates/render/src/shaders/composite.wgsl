@@ -5,6 +5,7 @@ struct Placement {
     layer_count: u32,
     background: vec4<f32>,
     mirror: u32,
+    used: vec2<u32>,
 };
 
 struct Tone {
@@ -49,7 +50,7 @@ fn over(under: vec3<f32>, tone: Tone, cover: vec2<f32>, px: vec2<i32>) -> vec3<f
 
 @fragment
 fn composite_fragment(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let size = vec2<i32>(textureDimensions(coverage));
+    let size = vec2<i32>(place.used);
     var px = clamp(vec2<i32>(floor(pos.xy - place.rect.xy)), vec2<i32>(0), size - 1);
     if place.mirror != 0u {
         px.x = size.x - 1 - px.x;

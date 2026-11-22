@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, ExitCode};
+use std::time::Duration;
 
 use kelvin_engine::gerber::{self, Bounds, ExportLayer, FileKind, UNDEFINED_LAYER, UNSELECTED_LAYER, Viewport};
 use kelvin_engine::pcb::layer::PcbLayerId;
@@ -13,35 +13,22 @@ const LAYERS: &str = "F.Cu,B.Cu,F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Ed
 const LONG_SIDE: f64 = 3000.0;
 const TIMEOUT: Duration = Duration::from_secs(600);
 
-fn run(command: &mut Command) -> bool {
-    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    let Ok(mut child) = command.spawn() else { return false };
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) if started.elapsed() < TIMEOUT => std::thread::sleep(Duration::from_millis(50)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-        }
-    }
+fn kicad_oracle(what: &str, command: &mut Command, limit: Duration, out: &Path) -> Result<(), String> {
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    crate::oracle_run::run_oracle(command, limit, &[0]).map_err(|reason| format!("kicad-cli {reason} while it wrote {what}"))?;
+    if fs::read_dir(out).is_ok_and(|mut entries| entries.next().is_some()) { Ok(()) } else { Err(format!("kicad-cli ended with exit code 0 and wrote no file of {what}")) }
 }
 
-fn plot(board: &Path, layers: &str, out: &Path) -> bool {
+fn plot(board: &Path, layers: &str, out: &Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(out);
     fs::create_dir_all(out).expect("create the plot directory");
-    run(crate::kicad_cli::command().args(["pcb", "export", "gerbers", "--no-x2", "--no-netlist", "--no-protel-ext", "--layers", layers, "--output"]).arg(out).arg(board))
+    kicad_oracle("the plot", crate::kicad_cli::command().args(["pcb", "export", "gerbers", "--no-x2", "--no-netlist", "--no-protel-ext", "--layers", layers, "--output"]).arg(out).arg(board), TIMEOUT, out)
 }
 
 fn drill(board: &Path, out: &Path) -> Result<PathBuf, String> {
     let _ = fs::remove_dir_all(out);
     fs::create_dir_all(out).expect("create the drill directory");
-    if !run(crate::kicad_cli::command().args(["pcb", "export", "drill", "--output"]).arg(out).arg(board)) {
-        return Err("kicad-cli did not write the drill file".into());
-    }
+    kicad_oracle("the drill file", crate::kicad_cli::command().args(["pcb", "export", "drill", "--output"]).arg(out).arg(board), TIMEOUT, out)?;
     let mut files: Vec<PathBuf> = fs::read_dir(out).map_err(|e| e.to_string())?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|e| e == "drl")).collect();
     match files.len() {
         1 => Ok(files.remove(0)),
@@ -81,9 +68,7 @@ fn round_trip(board: &Board) -> Result<Outcome, String> {
     let work = oracle_root().join("gerbview-ui/export-gate").join(&board.key);
     let source = private_copy(board);
     let (first, second) = (work.join("source-plot"), work.join("exported-plot"));
-    if !plot(&source, LAYERS, &first) {
-        return Err("kicad-cli did not plot the board".into());
-    }
+    plot(&source, LAYERS, &first)?;
     let mut files: Vec<PathBuf> = fs::read_dir(&first).map_err(|e| e.to_string())?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|e| e == "gbr")).collect();
     files.sort();
     let source_drill = drill(&source, &work.join("source-drill"))?;
@@ -99,9 +84,7 @@ fn round_trip(board: &Board) -> Result<Outcome, String> {
     let exported = work.join(format!("{}.kicad_pcb", board.key));
     fs::write(&exported, gerber::export_pcb(&layers, copper)).map_err(|e| e.to_string())?;
     let wanted: Vec<String> = mapping.iter().filter(|&&layer| layer != UNSELECTED_LAYER && layer != UNDEFINED_LAYER).map(|&layer| PcbLayerId(layer).name()).collect();
-    if !plot(&exported, &wanted.join(","), &second) {
-        return Err("kicad-cli did not plot the exported board".into());
-    }
+    plot(&exported, &wanted.join(","), &second).map_err(|error| format!("the exported board: {error}"))?;
     let (mut compared, mut failed) = (0, Vec::new());
     let holes_only = work.join(format!("{}-holes.kicad_pcb", board.key));
     fs::write(&holes_only, gerber::export_pcb(&[ExportLayer { image: &holes, excellon: true, pcb_layer: UNDEFINED_LAYER }], copper)).map_err(|e| e.to_string())?;
@@ -166,4 +149,28 @@ pub fn run_gate(filter: Option<&str>) -> ExitCode {
     }
     println!("gerber-export-roundtrip: {} boards, {layers} layers compared, {bad} failed", boards.len());
     if bad == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+    use std::time::Duration;
+
+    use super::kicad_oracle;
+    use crate::oracle_run::fakes;
+
+    #[test]
+    fn the_gerber_gate_fails_when_the_oracle_run_ends_early() {
+        let work = fakes::scratch("gerber-export");
+        let wrote = |command: &mut Command| kicad_oracle("the plot", command, Duration::from_secs(20), &work);
+        let error = wrote(&mut fakes::writes_then_exits_with(&work.join("cut.gbr"), 3)).expect_err("a run that ends with exit code 3 fails, also when it wrote a file");
+        assert!(error.contains("ended with exit code 3") && error.ends_with("while it wrote the plot"), "{error}");
+        let error = kicad_oracle("the plot", &mut fakes::never_ends(), Duration::from_millis(300), &work).expect_err("a run that does not end fails");
+        assert!(error.contains("stopped at the time limit") && error.ends_with("while it wrote the plot"), "{error}");
+        let empty = work.join("empty");
+        std::fs::create_dir_all(&empty).expect("create the empty directory");
+        let error = kicad_oracle("the plot", &mut fakes::exits_with(0), Duration::from_secs(20), &empty).expect_err("a run that wrote no file fails");
+        assert_eq!(error, "kicad-cli ended with exit code 0 and wrote no file of the plot");
+        wrote(&mut fakes::writes_and_ends(&work.join("ok.gbr"))).expect("a complete run succeeds");
+    }
 }

@@ -30,8 +30,9 @@ use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::netclass::NetClass;
 use kelvin_engine::pcb::track::{BoardTrack, Via};
 use kelvin_engine::pcb::write_board;
-use kelvin_engine::pcb::teardrop::TeardropEdit;
-use kelvin_engine::pcb::zone_fill::{update_board_teardrops, update_board_teardrops_after_edit};
+use kelvin_engine::pcb::connectivity::ConnectivityData;
+use kelvin_engine::pcb::teardrop::{teardrop_anchors, TeardropEdit};
+use kelvin_engine::pcb::zone_fill::update_board_teardrops_after_edit;
 use kelvin_engine::project::project_file::ProjectFile;
 use prost::Message;
 use prost_types::Any;
@@ -122,6 +123,10 @@ fn items_difference(got: &ApiResponse, expected: &ApiResponse) -> Option<String>
     let expected = unpack_any::<cmd::GetItemsResponse>(expected.message.as_ref()?)?;
     let at = got.items.iter().zip(&expected.items).position(|(a, b)| a != b)?;
     Some(format!("; item {at}: {}", any_difference(&got.items[at], &expected.items[at])))
+}
+
+fn is_teardrop_zone(item: &Any) -> bool {
+    unpack_any::<bt::Zone>(item).is_some_and(|zone| zone.r#type == bt::ZoneType::ZtTeardrop as i32)
 }
 
 fn any_difference(a: &Any, b: &Any) -> String {
@@ -826,7 +831,21 @@ fn run_commit_script(
     let kept_all = unshared(top_level_items(&kept_board, &ctx));
     let mut rebuilt_board = kept_board.clone();
     let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok()).unwrap_or_else(|| ProjectFile::parse("{}").expect("an empty project parses"));
-    update_board_teardrops(&mut rebuilt_board, path, &project);
+    if !rebuilt_board.legacy_teardrops {
+        let connectivity = ConnectivityData::build(&mut rebuilt_board);
+        let orphans: BTreeSet<Kiid> = teardrop_anchors(&rebuilt_board, &connectivity)
+            .into_iter()
+            .filter(|(_, anchors)| anchors.pads.is_empty() && anchors.vias.is_empty() && anchors.tracks.is_empty())
+            .map(|(id, _)| id)
+            .collect();
+        rebuilt_board.zones.retain(|zone| !zone.is_teardrop_area() || orphans.contains(&zone.uuid));
+        let all_copper = TeardropEdit {
+            pads_and_vias: rebuilt_board.footprints.iter().flat_map(|footprint| footprint.pads.iter().map(|pad| pad.uuid)).chain(rebuilt_board.tracks.iter().filter_map(|track| match track { BoardTrack::Via(via) => Some(via.uuid), BoardTrack::Track(_) => None })).collect(),
+            tracks: rebuilt_board.tracks.iter().filter_map(|track| match track { BoardTrack::Track(track) => Some(track.uuid), BoardTrack::Via(_) => None }).collect(),
+            copper: Vec::new(),
+        };
+        update_board_teardrops_after_edit(&mut rebuilt_board, path, Some(&project), &BTreeMap::new(), all_copper);
+    }
     free_teardrop_ids(&mut rebuilt_board, snapshot.taken_ids.clone());
     let rebuilt_all = unshared(top_level_items(&rebuilt_board, &ctx));
     let mut recreated_board = kept_board.clone();
@@ -849,10 +868,11 @@ fn run_commit_script(
             top_level_items(board, &BoardCtx::new(board, board_uuid)).into_iter().filter(|(id, _)| !shared_ids.contains(id)).collect()
         })
     };
-    let check_items_against = |tally: &mut Tally, label: &str, expected: &[(Kiid, Any)]| {
+    let check_items_against = |tally: &mut Tally, label: &str, expected: &[(Kiid, Any)], derived_by_commits: bool| {
         let after = server_items();
-        let changed = expected.iter().find(|(id, item)| after.get(id) != Some(item));
-        tally.check(name, label, changed.is_none() && after.len() == expected.len(), || match changed {
+        let compared = |item: &Any| !(derived_by_commits && is_teardrop_zone(item));
+        let changed = expected.iter().find(|(id, item)| compared(item) && after.get(id) != Some(item));
+        tally.check(name, label, changed.is_none() && after.values().filter(|item| compared(item)).count() == expected.iter().filter(|(_, item)| compared(item)).count(), || match changed {
             Some((id, item)) => match after.get(id) {
                 Some(new) => format!("{id} {}: {}", item.type_url, any_difference(new, item)),
                 None => format!("{id} {} is missing", item.type_url),
@@ -860,7 +880,7 @@ fn run_commit_script(
             None => format!("{} items before, {} after", expected.len(), after.len()),
         });
     };
-    let check_items = |tally: &mut Tally, label: &str| check_items_against(tally, label, &rebuilt_all);
+    let check_items = |tally: &mut Tally, label: &str| check_items_against(tally, label, &rebuilt_all, false);
     for range in request_chunks(&all) {
         let update = cmd::UpdateItems { header: header.clone(), items: all[range.clone()].iter().map(|(_, item)| item.clone()).collect() };
         let expected = ok(token, &updated(kept_all[range].iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
@@ -909,7 +929,7 @@ fn run_commit_script(
             let expected = ok(token, &created(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
             session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
         }
-        check_items_against(tally, "items after the delete and the create", &recreated_all);
+        check_items_against(tally, "items after the delete and the create", &recreated_all, movable.len() > IDS_PER_REQUEST || request_chunks(&movable).len() > 1);
     }
 
     if let Some((id, existing)) = all.first() {

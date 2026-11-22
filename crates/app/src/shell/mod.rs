@@ -114,6 +114,10 @@ mod sch_highlight_tests;
 #[cfg(test)]
 mod sheet_zoom_tests;
 #[cfg(test)]
+mod view_action_tests;
+#[cfg(test)]
+mod select_actions_tests;
+#[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
@@ -258,6 +262,7 @@ pub struct Ui {
     pub panels: bool,
     pub layers_open: bool,
     pub inspector_open: bool,
+    pub inspector_rows: usize,
     pub library_tree_open: bool,
     pub focus_properties: bool,
     pub checks_open: bool,
@@ -456,6 +461,7 @@ impl State {
                 panels: true,
                 layers_open: true,
                 inspector_open: true,
+                inspector_rows: usize::MAX,
                 library_tree_open: true,
                 focus_properties: false,
                 checks_open: true,
@@ -1260,10 +1266,15 @@ impl State {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Schematic, Some(sheets)) => sheets.items.iter().filter_map(|i| sheets.groups.promote(i.uuid, sheets.entered)).collect(),
                     (View::Symbol, _) => self.symbol_editor.parts.iter().map(|p| p.id).collect(),
+                    (View::Board | View::Footprint, _) => {
+                        let everything = tools::Area::Rect { lo: V2::new(i32::MIN, i32::MIN), hi: V2::new(i32::MAX, i32::MAX), touching: false };
+                        tools::editor(self).area(self, &everything).into_iter().collect()
+                    }
                     _ => self.doc.components.iter().filter_map(|c| c.footprint_id).collect(),
                 };
                 self.set_selection(ids);
             }
+            Action::UnselectAll => self.set_selection(HashSet::new()),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
             Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
@@ -1598,7 +1609,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
-    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail();
+    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
         (Some(session), Some(last)) => {
@@ -1719,7 +1730,7 @@ fn right(s: &State, room: f32) -> El {
                     GAP + checks::COMPACT_H
                 }
             };
-            inspector::view(s, sel, inspector::rows_within(sel, room - below))
+            inspector::view(s, sel, inspector::rows_within(sel, room - below).min(s.ui.inspector_rows))
         } else {
             collapsed(s, "inspector", &icons::INSPECT, format!("Inspector \u{b7} {}", sel.reference), Action::ToggleInspector)
         });
@@ -2605,6 +2616,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-drop", tools::drop_scene),
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
     ("sheet-sync", sheet_sync::scene),
+    ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
+    ("table-cell-selected", |s| sheets::scene_inside(s, true)),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),

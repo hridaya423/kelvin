@@ -12,7 +12,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::*;
 
 use super::context::Owner;
-use super::gal::{Gal, Prim};
+use super::gal::{tag_part, Gal, Prim};
 use super::painter::{color4d, ColorKey, Painter};
 use super::shapes::{is_solid_fill, shape_bounding_box, stroking_shapes};
 use super::stroke::{stroke, StrokeShape};
@@ -153,8 +153,10 @@ impl Painter<'_> {
         if table.cells.is_empty() {
             return;
         }
-        for cell in &table.cells {
+        for (index, cell) in table.cells.iter().enumerate() {
+            let start = out.len();
             self.draw_text_box(out, item, cell, Owner::Page, LAYER_NOTES, layer, false, true);
+            tag_part(out, start, index);
         }
         if layer == LAYER_SELECTION_SHADOWS {
             return;

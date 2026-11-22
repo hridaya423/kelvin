@@ -57,7 +57,7 @@ pub static EDIT_TRACKS_AND_VIAS: Dialog = Dialog {
     buttons: &[],
     default: None,
     modeless: false,
-    selection: true,
+    selection: false,
     load: no_load,
     closed: no_close,
 };

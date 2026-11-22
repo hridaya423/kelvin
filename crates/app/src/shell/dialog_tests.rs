@@ -1608,8 +1608,12 @@ fn the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_
 #[test]
 fn the_text_dialog_centers_footprint_text_only_when_it_sets_specified_values() {
     use super::palette::form::Form;
-    let Some(s) = board() else { return };
+    let Some(mut s) = board() else { return };
     let dialog = &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS;
+    s.set_selection(Default::default());
+    s.run(Action::EditTextAndGraphics);
+    assert!(s.palette.form.is_some(), "the dialog opens without a selection, as KiCad's does");
+    s.palette.form = None;
     let form = Form::of_dialog(&s, dialog).expect("the form");
     assert!(form.fields.iter().any(|f| f.def.name == "center_on_footprint"));
     let mut values = serde_json::Map::new();

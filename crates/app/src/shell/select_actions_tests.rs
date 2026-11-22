@@ -173,3 +173,24 @@ fn a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in() {
     assert!(s.palette.form.is_none(), "an editor without graphics import ignores the drop");
     let _ = std::fs::remove_file(file);
 }
+
+#[test]
+fn revert_asks_for_a_second_press_then_reloads_the_saved_project_and_any_other_command_cancels_it() {
+    let Some(mut s) = board_state() else { return };
+    let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin.x;
+    s.run(Action::Revert);
+    assert_eq!(s.ui.toasts.last().map(|t| t.title.as_str()), Some("Nothing to revert"));
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [4_000_000, 0] }) });
+    assert_eq!(origin(&s), 4_000_000);
+    s.run(Action::Revert);
+    assert!(s.revert_armed && origin(&s) == 4_000_000, "the first press only asks");
+    s.run(Action::ViewSchematic);
+    assert!(!s.revert_armed, "another command cancels the question");
+    s.run(Action::ViewBoard);
+    s.run(Action::Revert);
+    s.run(Action::Revert);
+    assert_eq!(origin(&s), 0, "the second press reloads the file");
+    assert_eq!(s.ui.view, View::Board, "the editor stays");
+    assert!(!s.engine.as_ref().is_some_and(super::plot::unsaved), "nothing is unsaved after the reload");
+    assert_eq!(s.ui.toasts.last().map(|t| t.title.as_str()), Some("Reverted"));
+}

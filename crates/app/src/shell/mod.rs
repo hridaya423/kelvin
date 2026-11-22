@@ -369,6 +369,7 @@ pub struct State {
     pub vcs: Box<crate::vcs::Vcs>,
     pub find_bar: Option<Box<find_bar::FindBar>>,
     pub local_origins: [V2; 5],
+    pub revert_armed: bool,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -563,6 +564,7 @@ impl State {
             vcs: Box::default(),
             find_bar: None,
             local_origins: [V2::ZERO; 5],
+            revert_armed: false,
         }
     }
 }
@@ -1015,6 +1017,19 @@ impl State {
         }
     }
 
+    fn revert(&mut self) {
+        if !self.engine.as_ref().is_some_and(plot::unsaved) {
+            self.toast("Nothing to revert", "The project has no unsaved changes.", false);
+        } else if std::mem::replace(&mut self.revert_armed, true) {
+            self.revert_armed = false;
+            self.keep_view = Some(self.ui.view);
+            self.reopen();
+            self.toast("Reverted", "The project is back to its last saved version.", false);
+        } else {
+            self.toast("Revert discards the unsaved changes", "Run Revert again to confirm. Any other command cancels it.", false);
+        }
+    }
+
     fn save(&mut self) {
         let Some(engine) = self.engine.as_mut() else { return };
         let saved = engine.save().map_err(|error| error.to_string());
@@ -1033,6 +1048,9 @@ impl State {
     }
 
     pub fn run(&mut self, a: Action) {
+        if a != Action::Revert {
+            self.revert_armed = false;
+        }
         if self.ds.is_some() && drawing_sheet_editor::run(self, a) {
             return;
         }
@@ -1298,6 +1316,7 @@ impl State {
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
+            Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),

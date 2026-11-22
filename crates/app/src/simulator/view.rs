@@ -417,7 +417,7 @@ fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
         .gap(4.0)
         .child(row().h(32.0).px(12.0).pt(4.0).gap(8.0).items_center().child(input).child(add).children(help))
         .children(chips)
-        .child(col().h((h - used).max(ROW_H)).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(empty).children(lines))
+        .child(col().h((h - used).max(ROW_H)).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).children(empty).children(lines))
 }
 
 fn expression_row(c: &Colors, key: &str, expression: &str, result: &str, extra: Option<El>, remove: impl Fn(&mut State) + 'static) -> El {

@@ -779,6 +779,14 @@ pub fn remember_placed(s: &mut State, call: &kelvin_engine::core::Call) {
     sheet_draw::remember(s, call);
 }
 
+pub fn sheet_cursor(s: &mut State, at: kelvin_engine::geom::V2) {
+    sheet_draw::put_cursor(s, at);
+}
+
+pub fn stage_sheet_import(s: &mut State, call: kelvin_engine::core::Call, at: kelvin_engine::geom::V2) {
+    sheet_draw::stage_import(s, call, at);
+}
+
 pub fn begin_import(s: &mut State, args: serde_json::Value) {
     draw_import::start(s, args);
 }

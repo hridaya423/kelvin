@@ -338,3 +338,23 @@ fn draw_bounding_boxes_toggles_only_with_the_advanced_key_and_boxes_the_visible_
     s.run(Action::ToggleBoundingBoxes);
     assert!(super::tools::bounding_boxes(&s).is_empty(), "a second press hides them");
 }
+
+#[test]
+fn the_bounding_box_entry_of_the_toolbar_flyout_shows_only_with_the_advanced_key_and_is_checked_while_the_boxes_show() {
+    let mut s = State::blank();
+    s.set_view(View::Board);
+    let entry = |s: &State| {
+        super::palette::menu::flyout_rows(s, &super::board_strip::BOARD_FLYOUT).into_iter().find_map(|row| match row {
+            super::palette::menu::Row::Submenu { title: "Display", rows } => rows.into_iter().find_map(|row| match row {
+                super::palette::menu::Row::Item { label, checked, .. } if label == "Draw Bounding Boxes" => Some(checked),
+                _ => None,
+            }),
+            _ => None,
+        })
+    };
+    assert_eq!(entry(&s), None, "hidden without the advanced key");
+    s.ui.advanced.draw_bounding_boxes = true;
+    assert_eq!(entry(&s), Some(Some(false)));
+    s.run(Action::ToggleBoundingBoxes);
+    assert_eq!(entry(&s), Some(Some(true)));
+}

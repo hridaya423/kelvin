@@ -92,3 +92,40 @@ fn text_item_properties_needs_one_selected_item() {
     assert!(s.palette.form.is_none());
     assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("Select one symbol, sheet or label first."));
 }
+
+fn field_names(s: &State, id: Kiid) -> Vec<String> {
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    let screen = s.sheets.as_ref().unwrap().screen(schematic);
+    screen
+        .items
+        .iter()
+        .find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.fields.iter().map(|field| field.display_name()).collect()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn press(s: &mut State, label: &str) {
+    let dialog = s.palette.form.as_ref().unwrap().dialog.unwrap();
+    (dialog.buttons.iter().find(|button| button.label == label).unwrap().press)(s);
+}
+
+#[test]
+fn the_field_dialog_adds_a_user_field_to_the_symbol_and_deletes_it_and_keeps_the_mandatory_fields() {
+    let Some((mut s, symbol)) = schematic() else { return };
+    s.item_action(ItemAction::FieldProperties);
+    let before = field_names(&s, symbol);
+    press(&mut s, "Add Field");
+    let after = field_names(&s, symbol);
+    assert_eq!(after.len(), before.len() + 1);
+    let added = after.last().unwrap().clone();
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("field"), Some(&json!(added)), "the new field is the chosen one");
+    assert_eq!(text(&s, "text"), "");
+    press(&mut s, "Delete Field");
+    assert_eq!(field_names(&s, symbol), before, "the added field is gone");
+    s.palette.form.as_mut().unwrap().choose("field", "Value");
+    press(&mut s, "Delete Field");
+    assert_eq!(field_names(&s, symbol), before, "a mandatory field stays");
+    assert!(s.ui.toasts.last().is_some_and(|t| t.detail.contains("The first 5 fields are mandatory.")));
+}

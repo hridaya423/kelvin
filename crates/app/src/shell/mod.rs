@@ -2711,6 +2711,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-sync", sheet_sync::scene),
     ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
     ("table-cell-selected", |s| sheets::scene_inside(s, true)),
+    ("sch-table-properties", |s| {
+        sheets::scene_inside(s, true);
+        s.item_action(model::ItemAction::TableProperties);
+    }),
     ("table-cell-selected-notes", |s| {
         sheets::scene_inside(s, true);
         for title in ["Add sheet", "Add sheet pin", "Add table"] {

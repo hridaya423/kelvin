@@ -157,6 +157,7 @@ pub mod sch_increment;
 pub mod sch_item;
 pub mod sch_bus_migration;
 pub mod sch_field_text;
+mod sch_symbol_field_rows;
 pub mod sch_global_edit;
 pub mod sch_justify;
 pub mod sch_label;
@@ -164,6 +165,8 @@ pub mod sch_point_editor;
 pub mod sch_properties;
 pub mod sch_repeat;
 pub mod sch_sheet;
+mod sch_table_cells;
+mod sch_table_edit;
 mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
@@ -260,6 +263,8 @@ mod sch_global_edit_tests;
 mod sch_import_graphics_tests;
 #[cfg(test)]
 mod sch_move_to_sheet_tests;
+#[cfg(test)]
+mod sch_table_cells_tests;
 #[cfg(test)]
 mod sch_text_tests;
 #[cfg(test)]

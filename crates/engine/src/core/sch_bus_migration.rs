@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/dialogs/dialog_migrate_buses.cpp (loadGraphData, getProposedLabels, onAcceptClicked), CONNECTION_GRAPH::GetBusesNeedingMigration and CONNECTION_SUBGRAPH::GetVectorBusLabels (eeschema/connection_graph.cpp).
+// Port of KiCad 10.0.8 eeschema/dialogs/dialog_migrate_buses.cpp (loadGraphData, getProposedLabels with the range of the real vectors, onAcceptClicked), CONNECTION_GRAPH::GetBusesNeedingMigration and CONNECTION_SUBGRAPH::GetVectorBusLabels (eeschema/connection_graph.cpp).
 
 use serde_json::{Value, json};
 
@@ -25,8 +25,9 @@ pub(super) const BUS_MIGRATIONS: QueryDef = QueryDef {
                   bus and that carries more than one vector bus label with different shown texts, as the schematics \
                   of KiCad before version 6 allowed. Each entry has the sheet, its human readable path, the labels \
                   (id and text), the proposed new labels, one for each label, and the position of the driver. A \
-                  proposal is the vector prefix of its label with the range of the vector, which KiCad 10.0.8 reads \
-                  from fields that stay 0: every proposal ends in [0..0].",
+                  proposal is the vector prefix of its label with the highest end and the lowest start of the \
+                  vectors of all the labels, as [end..start]. KiCad 10.0.8 meant this and proposes [0..0] for every \
+                  bus, because it reads the range from fields that stay 0; Kelvin computes the real range.",
     args: &[],
     run: bus_migrations,
 };
@@ -85,15 +86,17 @@ fn entries(graph: &ConnectionGraph, resolver: &Resolver) -> Vec<Entry> {
     found
 }
 
+fn vector_range(text: &str) -> Option<(String, i64, i64)> {
+    let (prefix, members) = parse_bus_vector(&unescape_string(text))?;
+    let number = |member: &String| member[prefix.len()..].chars().take_while(char::is_ascii_digit).collect::<String>().parse::<i64>().ok();
+    Some((prefix.clone(), number(members.first()?)?, number(members.last()?)?))
+}
+
 fn proposals(labels: &[(Kiid, String)]) -> Vec<String> {
-    let (lowest_start, highest_end) = (0, 0);
-    labels
-        .iter()
-        .map(|(_, text)| {
-            let prefix = parse_bus_vector(&unescape_string(text)).map(|(prefix, _)| prefix).unwrap_or_default();
-            format!("{prefix}[{highest_end}..{lowest_start}]")
-        })
-        .collect()
+    let ranges: Vec<(String, i64, i64)> = labels.iter().filter_map(|(_, text)| vector_range(text)).collect();
+    let lowest_start = ranges.iter().map(|(_, start, _)| *start).min().unwrap_or(0);
+    let highest_end = ranges.iter().map(|(_, _, end)| *end).max().unwrap_or(0);
+    ranges.into_iter().map(|(prefix, _, _)| format!("{prefix}[{highest_end}..{lowest_start}]")).collect()
 }
 
 fn listing(design: &super::design::Design) -> Vec<Value> {

@@ -501,6 +501,12 @@ impl Pcb {
         self.draw_markers(scene);
     }
 
+    #[cfg(test)]
+    pub fn drawing_sheet_items(&self) -> Option<usize> {
+        self.builder.view().drawing_sheet.as_ref().map(|sheet| sheet.items.len())
+    }
+
+    #[cfg(test)]
     pub fn field_prims(&self, footprint: usize, field: usize) -> usize {
         self.builder.handle_count(ItemId::FpField(footprint, field))
     }

@@ -17,7 +17,7 @@ fn right_panel(s: &State) -> f32 {
 }
 const FULL_WIDTH: f32 = 780.0;
 
-const GROUPS: [&[DrawKind]; 4] = [
+pub(super) const GROUPS: [&[DrawKind]; 4] = [
     &[DrawKind::Symbol, DrawKind::Power],
     &[DrawKind::Wire, DrawKind::Bus, DrawKind::BusEntry, DrawKind::Junction, DrawKind::NoConnect],
     &[DrawKind::Label, DrawKind::GlobalLabel, DrawKind::HierLabel, DrawKind::ClassLabel, DrawKind::Text, DrawKind::TextBox, DrawKind::Table, DrawKind::Sheet, DrawKind::SheetPin],

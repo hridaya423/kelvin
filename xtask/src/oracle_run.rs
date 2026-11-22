@@ -206,3 +206,130 @@ mod produce_tests {
         assert!(!stored(&output), "a file without the marker of a complete run is not stored");
     }
 }
+
+fn has_output_file(directory: &Path) -> bool {
+    fs::read_dir(directory).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            if path.is_dir() { has_output_file(&path) } else { !entry.file_name().to_string_lossy().starts_with('.') }
+        })
+    })
+}
+
+pub(crate) fn oracle_stored(directory: &Path, exit_code_is_the_result: bool) -> bool {
+    let Ok(done) = fs::read_to_string(directory.join(".done")) else { return false };
+    exit_code_is_the_result || ((done.is_empty() || done.lines().next().is_some_and(|line| line.trim() == "0")) && has_output_file(directory))
+}
+
+pub(crate) fn recorded_failure(directory: &Path) -> Option<String> {
+    let record = fs::read_to_string(directory.join(".failed")).ok()?;
+    let reason = record.lines().next().unwrap_or("no reason recorded");
+    Some(format!("a run ended early before ({reason}); delete {} to run it again", directory.join(".failed").display()))
+}
+
+pub(crate) fn store_run(command: &mut Command, limit: Duration, directory: &Path, exit_code_is_the_result: bool) -> Result<(), String> {
+    let _ = fs::remove_dir_all(directory);
+    fs::create_dir_all(directory).map_err(|e| format!("cannot create {}: {e}", directory.display()))?;
+    let (stdout_path, stderr_path) = (directory.with_extension("stdout"), directory.with_extension("stderr"));
+    let capture = |path: &Path| fs::File::create(path).map_err(|e| format!("cannot create {}: {e}", path.display()));
+    command.stdin(std::process::Stdio::null()).stdout(capture(&stdout_path)?).stderr(capture(&stderr_path)?);
+    let result = run_child(command, limit);
+    let stdout = fs::read_to_string(&stdout_path).unwrap_or_default();
+    let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
+    let _ = fs::remove_file(&stdout_path);
+    let _ = fs::remove_file(&stderr_path);
+    let code_text = result.as_ref().map_or_else(Clone::clone, |code| code.to_string());
+    let record = format!("{code_text}\n--- stdout\n{stdout}--- stderr\n{stderr}");
+    let failure = match result {
+        Err(reason) => Some(reason),
+        Ok(code) if !exit_code_is_the_result && code != 0 => Some(format!("ended with exit code {code}")),
+        Ok(_) if !exit_code_is_the_result && !has_output_file(directory) => Some("ended with exit code 0 and wrote no file".to_string()),
+        Ok(_) => None,
+    };
+    let (marker, outcome, record) = match failure {
+        None => (".done", Ok(()), record),
+        Some(reason) => {
+            let failed_record = format!("{reason}\n{}", record.split_once('\n').map_or("", |(_, rest)| rest));
+            (".failed", Err(reason), failed_record)
+        }
+    };
+    fs::write(directory.join(marker), record).map_err(|e| format!("cannot write {marker} in {}: {e}", directory.display()))?;
+    outcome
+}
+
+#[cfg(test)]
+mod store_tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn an_oracle_directory_is_stored_only_when_the_run_ended_with_exit_code_zero_and_wrote_a_file() {
+        let work = fakes::scratch("store");
+        let out = work.join("run");
+        let written = out.join("kicad.svg");
+        let error = store_run(&mut fakes::writes_then_exits_with(&written, 3), LIMIT, &out, false).expect_err("exit code 3 fails");
+        assert!(error.contains("exit code 3"), "{error}");
+        assert!(!oracle_stored(&out, false) && !oracle_stored(&out, true) && out.join(".failed").is_file(), "the failed run has no .done");
+        assert!(recorded_failure(&out).is_some_and(|text| text.contains("exit code 3")), "the failure is recorded");
+        let error = store_run(&mut fakes::never_ends(), Duration::from_millis(300), &out, false).expect_err("a run that does not end fails");
+        assert!(error.contains("time limit"), "{error}");
+        assert!(!oracle_stored(&out, true));
+        let error = store_run(&mut fakes::exits_with(0), LIMIT, &out, false).expect_err("exit code 0 without a file fails");
+        assert!(error.contains("no file"), "{error}");
+        assert!(!oracle_stored(&out, false));
+        store_run(&mut fakes::writes_and_ends(&written), LIMIT, &out, false).expect("a complete run is stored");
+        assert!(oracle_stored(&out, false));
+        store_run(&mut fakes::exits_with(3), LIMIT, &out, true).expect("a refusal case stores its exit code");
+        assert!(oracle_stored(&out, true) && !oracle_stored(&out, false), "exit code 3 counts as the result of a refusal case only");
+        let _ = fs::remove_dir_all(&work);
+    }
+}
+
+pub(crate) fn count_child_end(code: Option<i32>) {
+    let counter = match code {
+        Some(0) => &ENDED_WITH_ZERO,
+        Some(_) => &ENDED_WITH_OTHER,
+        None => &STOPPED_AT_LIMIT,
+    };
+    counter.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(crate) fn oracle_for(label: &str, directory: &Path, command: &mut Command, limit: Duration, exit_code_is_the_result: bool) -> Result<std::path::PathBuf, String> {
+    if oracle_stored(directory, exit_code_is_the_result) {
+        return Ok(directory.to_path_buf());
+    }
+    if let Some(reason) = recorded_failure(directory) {
+        return Err(format!("{label}: {reason}"));
+    }
+    let started = std::time::Instant::now();
+    let result = store_run(command, limit, directory, exit_code_is_the_result);
+    println!("oracle {label}: {}, {:.1} s", result.as_ref().map_or_else(Clone::clone, |()| "stored".to_string()), started.elapsed().as_secs_f64());
+    result.map(|()| directory.to_path_buf()).map_err(|reason| format!("{label}: {reason}"))
+}
+
+#[cfg(test)]
+mod oracle_for_tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_gate_gets_an_oracle_directory_only_from_a_run_that_ended_with_exit_code_zero_and_does_not_run_a_recorded_failure_again() {
+        let work = fakes::scratch("oracle-for");
+        let out = work.join("case");
+        let limit = Duration::from_secs(20);
+        let error = oracle_for("board gerbers-x2", &out, &mut fakes::exits_with(3), limit, false).expect_err("exit code 3 fails the gate");
+        assert!(error.starts_with("board gerbers-x2: ended with exit code 3"), "{error}");
+        let error = oracle_for("board gerbers-x2", &out, &mut fakes::writes_and_ends(&out.join("a.gbr")), limit, false).expect_err("the recorded failure is not run again");
+        assert!(error.contains("ended early before") && !out.join("a.gbr").exists(), "{error}");
+        std::fs::remove_file(out.join(".failed")).expect("delete the record");
+        assert_eq!(oracle_for("board gerbers-x2", &out, &mut fakes::writes_and_ends(&out.join("a.gbr")), limit, false), Ok(out.clone()));
+        assert_eq!(oracle_for("board gerbers-x2", &out, &mut fakes::exits_with(3), limit, false), Ok(out.clone()), "a stored directory is not run again");
+        let refusal = work.join("refusal");
+        assert_eq!(oracle_for("board refusal", &refusal, &mut fakes::exits_with(3), limit, true), Ok(refusal.clone()), "the exit code is the result of a refusal case");
+        let _ = fs::remove_dir_all(&work);
+    }
+}

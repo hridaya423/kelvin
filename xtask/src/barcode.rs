@@ -161,19 +161,7 @@ fn cases(filter: Option<&str>) -> Vec<Case> {
 
 fn run(command: &mut Command) -> bool {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    let Ok(mut child) = command.spawn() else { return false };
-    let started = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) if started.elapsed() < KICAD_CLI_TIMEOUT => std::thread::sleep(Duration::from_millis(50)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-        }
-    }
+    crate::oracle_run::run_oracle(command, KICAD_CLI_TIMEOUT, &[0]).is_ok()
 }
 
 fn read(path: &Path) -> String {
@@ -193,7 +181,9 @@ fn upgrade_unchanged(case: &Case, directory: &Path) -> bool {
     let finished = run(crate::kicad_cli::command().args(["pcb", "upgrade", "--force"]).arg(&board));
     let expected = case.board.replace("41.000001", "41").replace("25.000001", "25");
     let same = finished && read(&board) == expected;
-    fs::write(&marker, if same { "same" } else { "different" }).expect("write the marker");
+    if finished {
+        fs::write(&marker, if same { "same" } else { "different" }).expect("write the marker");
+    }
     let _ = fs::remove_dir_all(&work);
     same
 }
@@ -361,5 +351,6 @@ pub fn compare(args: &[&str]) -> ExitCode {
         println!("... and {} more", problems.len() - 60);
     }
     println!("cases: {}, different: {different}, harness failures: {failed}", all.len());
+    println!("{}", crate::oracle_run::child_process_line());
     if different == 0 && failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

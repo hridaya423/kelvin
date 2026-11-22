@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
-use std::{env, fs, thread};
+use std::{env, fs};
 
 use crate::fab::compare;
+use crate::oracle_run::{child_process_line, oracle_for, oracle_stored};
 
-const TIMEOUT: Duration = Duration::from_secs(900);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(900);
 
 struct Case {
     command: &'static str,
@@ -226,51 +227,19 @@ fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
 fn oracle_dir(board: &Board, case: &Case) -> PathBuf {
     if let Some(variant) = case.reuse {
         let reused = oracle_root().join("fab").join(&board.key).join(variant);
-        if reused.join(".done").exists() {
+        if oracle_stored(&reused, false) {
             return reused;
         }
     }
     oracle_root().join("fab-export").join(&board.key).join(format!("{}-{}", case.command, case.name))
 }
 
-fn run_oracle(board: &Board, case: &Case) -> PathBuf {
+fn run_oracle(board: &Board, case: &Case) -> Result<PathBuf, String> {
     let out = oracle_dir(board, case);
-    if out.join(".done").exists() {
-        return out;
-    }
-    let _ = fs::remove_dir_all(&out);
-    fs::create_dir_all(&out).expect("create oracle directory");
     let input = input_of(board, case);
-    let (stdout_path, stderr_path) = (out.with_extension("stdout"), out.with_extension("stderr"));
     let mut command = crate::kicad_cli::command();
     command.args(arguments(case, &out, &input));
-    command.stdout(fs::File::create(&stdout_path).expect("create stdout capture")).stderr(fs::File::create(&stderr_path).expect("create stderr capture")).stdin(Stdio::null());
-    let started = Instant::now();
-    let code = run(&mut command);
-    let stdout = fs::read_to_string(&stdout_path).unwrap_or_default();
-    let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
-    let _ = fs::remove_file(&stdout_path);
-    let _ = fs::remove_file(&stderr_path);
-    let code_text = code.map_or("timeout".to_string(), |c| c.to_string());
-    fs::write(out.join(".done"), format!("{code_text}\n--- stdout\n{stdout}--- stderr\n{stderr}")).expect("mark oracle run done");
-    println!("oracle {} {}-{}: exit {code_text}, {:.1} s", board.key, case.command, case.name, started.elapsed().as_secs_f64());
-    out
-}
-
-pub(crate) fn run(command: &mut Command) -> Option<i32> {
-    let mut child = command.spawn().ok()?;
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status.code().unwrap_or(-1)),
-            Ok(None) if started.elapsed() < TIMEOUT => thread::sleep(Duration::from_millis(100)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
+    oracle_for(&format!("{} {}-{}", board.key, case.command, case.name), &out, &mut command, TIMEOUT, case.expect != Expect::Output)
 }
 
 pub(crate) fn oracle_exit_code(dir: &Path) -> Option<i32> {
@@ -305,12 +274,18 @@ fn compare_refusal(expected: &Path, outcome: &kelvin_cli::cli::Outcome) -> Vec<S
 
 pub fn oracle(args: &[&str]) -> ExitCode {
     let (cases, boards) = selected(args);
+    let mut failed = 0;
     for board in &boards {
         for case in cases.iter().filter(|case| applies(case, board)) {
-            run_oracle(board, case);
+            if let Err(reason) = run_oracle(board, case) {
+                failed += 1;
+                println!("KICAD-FAILED {reason}");
+            }
         }
     }
-    ExitCode::SUCCESS
+    println!("oracle runs that failed: {failed}");
+    println!("{}", child_process_line());
+    if failed > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 #[derive(Default)]
@@ -331,14 +306,16 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
     }
     for board in &boards {
         for case in cases.iter().filter(|case| applies(case, board)) {
-            let expected = run_oracle(board, case);
             let tally = &mut tallies.iter_mut().find(|(c, _)| *c == case.command).expect("each command has a tally").1;
             let label = format!("{} {}-{}", board.key, case.command, case.name);
-            if case.expect == Expect::Output && oracle_exit_code(&expected) != Some(0) {
-                tally.kicad_failed += 1;
-                println!("KICAD-FAILED {label}");
-                continue;
-            }
+            let expected = match run_oracle(board, case) {
+                Ok(expected) => expected,
+                Err(reason) => {
+                    tally.kicad_failed += 1;
+                    println!("KICAD-FAILED {reason}");
+                    continue;
+                }
+            };
             let actual = kelvin_root().join("kelvin").join(&board.key).join(format!("{}-{}", case.command, case.name));
             let input = input_of(board, case);
             let _ = fs::remove_dir_all(&actual);
@@ -379,8 +356,9 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
     println!();
     for (command, tally) in &tallies {
         println!("{command}: equal {}, different {}, kicad failed {}", tally.equal, tally.different, tally.kicad_failed);
-        failing |= tally.different > 0;
+        failing |= tally.different > 0 || tally.kicad_failed > 0;
     }
+    println!("{}", child_process_line());
     if failing { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 

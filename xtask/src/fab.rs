@@ -1,19 +1,23 @@
 use std::path::{Path, PathBuf};
-use std::process::{ExitCode, Stdio};
+use std::process::ExitCode;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use kelvin_engine::gerber;
 
+use crate::oracle_run::{child_process_line, oracle_for};
+
 pub mod compare;
 mod mutate;
 mod pbm;
 mod render;
+mod store_check;
 
 pub fn run(command: &str, args: &[&str]) -> ExitCode {
     match (command, args) {
         ("fab-oracle", []) => oracle(),
+        ("fab-store-check", []) => store_check::run(),
         ("fab-parse", [first, rest @ ..]) => parse(&[first].into_iter().chain(rest).map(PathBuf::from).collect::<Vec<_>>()),
         ("fab-compare", _) => compare::run(args),
         ("fab-mutate", _) => mutate::run(args),
@@ -99,21 +103,14 @@ fn oracle() -> ExitCode {
                     let private_board = copy_project(&board, &work);
                     for variant in Variant::ALL {
                         let out = out_root.join(&stem).join(variant.name);
-                        if out.join(".done").exists() {
-                            continue;
-                        }
-                        let _ = fs::remove_dir_all(&out);
-                        fs::create_dir_all(&out).expect("create variant directory");
                         let mut command = crate::kicad_cli::command();
                         command.args(variant.arguments).arg("-o").arg(&out);
                         if variant.name.starts_with("gerber") {
                             command.args(["--layers", &layer_list()]);
                         }
-                        command.arg(&private_board).stdout(Stdio::null()).stderr(Stdio::null());
-                        if super::run_with_timeout(&mut command, Duration::from_secs(1800)) && fs::read_dir(&out).is_ok_and(|mut entries| entries.next().is_some()) {
-                            fs::write(out.join(".done"), "").expect("mark variant done");
-                        } else {
-                            failures.lock().expect("no worker panics while it holds the lock").push(format!("{stem}/{}", variant.name));
+                        command.arg(&private_board);
+                        if let Err(reason) = oracle_for(&format!("{stem}/{}", variant.name), &out, &mut command, Duration::from_secs(1800), false) {
+                            failures.lock().expect("no worker panics while it holds the lock").push(reason);
                         }
                     }
                     let _ = fs::remove_dir_all(&work);
@@ -124,6 +121,7 @@ fn oracle() -> ExitCode {
     });
     let failures = failures.into_inner().expect("no worker panics while it holds the lock");
     println!("failed variants: {}", failures.len());
+    println!("{}", child_process_line());
     for failure in &failures {
         println!("FAIL {failure}");
     }

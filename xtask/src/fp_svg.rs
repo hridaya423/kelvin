@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{ExitCode, Stdio};
+use std::process::ExitCode;
 use std::fs;
 
-use crate::fab_export::{compare_file, files_under, oracle_root, run};
+use crate::fab_export::{compare_file, files_under, oracle_root, TIMEOUT};
+use crate::oracle_run::{child_process_line, oracle_for};
 
 const LIBRARIES: &[&str] = &["Resistor_SMD", "Package_TO_SOT_SMD", "MountingHole", "RF_Antenna", "Button_Switch_SMD", "TestPoint", "Connector_JST"];
 
@@ -39,28 +40,27 @@ fn arguments(case: &Case, library: &Path, out: &Path) -> Vec<String> {
     argv
 }
 
-fn run_oracle(library: &Path, name: &str, case: &Case) -> PathBuf {
+fn run_oracle(library: &Path, name: &str, case: &Case) -> Result<PathBuf, String> {
     let out = oracle_root().join("fp-svg").join(name).join(case.name);
-    if out.join(".done").exists() {
-        return out;
-    }
-    let _ = fs::remove_dir_all(&out);
-    fs::create_dir_all(&out).expect("create oracle directory");
     let mut command = crate::kicad_cli::command();
-    command.args(arguments(case, library, &out)).stdout(Stdio::null()).stderr(Stdio::null()).stdin(Stdio::null());
-    let code = run(&mut command).map_or("timeout".to_string(), |c| c.to_string());
-    fs::write(out.join(".done"), format!("{code}\n")).expect("mark oracle run done");
-    println!("oracle {name} {}: exit {code}", case.name);
-    out
+    command.args(arguments(case, library, &out));
+    oracle_for(&format!("{name} {}", case.name), &out, &mut command, TIMEOUT, false)
 }
 
 pub fn compare(args: &[&str]) -> ExitCode {
-    let (mut equal, mut different) = (0, 0);
+    let (mut equal, mut different, mut kicad_failed) = (0, 0, 0);
     let kelvin_root = oracle_root().parent().expect("the oracle directory has a parent").join("fp-svg-kelvin");
     for name in LIBRARIES.iter().filter(|name| args.first().is_none_or(|filter| name.contains(filter))) {
         let library = private_library(name);
         for case in CASES {
-            let expected = run_oracle(&library, name, case);
+            let expected = match run_oracle(&library, name, case) {
+                Ok(expected) => expected,
+                Err(reason) => {
+                    kicad_failed += 1;
+                    println!("KICAD-FAILED {reason}");
+                    continue;
+                }
+            };
             let actual = kelvin_root.join(name).join(case.name);
             let _ = fs::remove_dir_all(&actual);
             fs::create_dir_all(&actual).expect("create kelvin output directory");
@@ -99,6 +99,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             }
         }
     }
-    println!("\nfp-svg: equal files {equal}, different files {different}");
-    if different == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    println!("\nfp-svg: equal files {equal}, different files {different}, kicad failed {kicad_failed}");
+    println!("{}", child_process_line());
+    if different == 0 && kicad_failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

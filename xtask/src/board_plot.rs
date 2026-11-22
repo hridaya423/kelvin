@@ -1,10 +1,11 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{ExitCode, Stdio};
+use std::process::ExitCode;
 use std::time::Instant;
 use std::{env, fs};
 
-use crate::fab_export::{compare_file, files_under, oracle_exit_code, oracle_root, private_copy, run, Board};
+use crate::fab_export::{compare_file, files_under, oracle_root, private_copy, Board, TIMEOUT};
+use crate::oracle_run::{child_process_line, oracle_for, oracle_stored};
 
 struct Case {
     command: &'static str,
@@ -122,35 +123,19 @@ fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
 fn oracle_dir(board: &Board, case: &Case) -> PathBuf {
     if let Some(variant) = case.reuse {
         let reused = oracle_root().join("fab").join(&board.key).join(variant);
-        if reused.join(".done").exists() {
+        if oracle_stored(&reused, false) {
             return reused;
         }
     }
     oracle_root().join("board-plot").join(&board.key).join(format!("{}-{}", case.command, case.name))
 }
 
-fn run_oracle(board: &Board, case: &Case) -> PathBuf {
+fn run_oracle(board: &Board, case: &Case) -> Result<PathBuf, String> {
     let out = oracle_dir(board, case);
-    if out.join(".done").exists() {
-        return out;
-    }
-    let _ = fs::remove_dir_all(&out);
-    fs::create_dir_all(&out).expect("create oracle directory");
     let input = private_copy(board);
-    let (stdout_path, stderr_path) = (out.with_extension("stdout"), out.with_extension("stderr"));
     let mut command = crate::kicad_cli::command();
     command.args(arguments(case, &out, &input));
-    command.stdout(fs::File::create(&stdout_path).expect("create stdout capture")).stderr(fs::File::create(&stderr_path).expect("create stderr capture")).stdin(Stdio::null());
-    let started = Instant::now();
-    let code = run(&mut command);
-    let stdout = fs::read_to_string(&stdout_path).unwrap_or_default();
-    let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
-    let _ = fs::remove_file(&stdout_path);
-    let _ = fs::remove_file(&stderr_path);
-    let code_text = code.map_or("timeout".to_string(), |c| c.to_string());
-    fs::write(out.join(".done"), format!("{code_text}\n--- stdout\n{stdout}--- stderr\n{stderr}")).expect("mark oracle run done");
-    println!("oracle {} {}-{}: exit {code_text}, {:.1} s", board.key, case.command, case.name, started.elapsed().as_secs_f64());
-    out
+    oracle_for(&format!("{} {}-{}", board.key, case.command, case.name), &out, &mut command, TIMEOUT, false)
 }
 
 fn comparable(name: &str, bytes: Vec<u8>) -> Vec<u8> {
@@ -195,13 +180,15 @@ pub fn compare(args: &[&str]) -> ExitCode {
             if !tallies.iter().any(|(k, _)| *k == key) {
                 tallies.push((key.clone(), Tally::default()));
             }
-            let expected = run_oracle(board, case);
             let tally = &mut tallies.iter_mut().find(|(k, _)| *k == key).expect("each case has a tally").1;
-            if oracle_exit_code(&expected) != Some(0) {
-                tally.kicad_failed += 1;
-                println!("KICAD-FAILED {label}");
-                continue;
-            }
+            let expected = match run_oracle(board, case) {
+                Ok(expected) => expected,
+                Err(reason) => {
+                    tally.kicad_failed += 1;
+                    println!("KICAD-FAILED {reason}");
+                    continue;
+                }
+            };
             for problem in missing_coverage(board, &key, &expected) {
                 tally.different_files += 1;
                 println!("DIFF {label}: {problem}");
@@ -256,7 +243,8 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let mut failing = false;
     for (key, tally) in &tallies {
         println!("{key}: equal files {}, different files {}, kicad failed {}", tally.equal_files, tally.different_files, tally.kicad_failed);
-        failing |= tally.different_files > 0;
+        failing |= tally.different_files > 0 || tally.kicad_failed > 0;
     }
+    println!("{}", child_process_line());
     if failing { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }

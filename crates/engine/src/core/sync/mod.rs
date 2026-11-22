@@ -85,13 +85,20 @@ fn top_names(design: &Design, project: Option<&Project>, schematic: &Schematic) 
 }
 
 pub(super) fn schematic_netlist(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
-    let Some(schematic) = design.schematic.clone() else {
+    let Some(schematic) = design.schematic.as_ref() else {
         return Err(CommandError::Refused("the project has no schematic".to_string()));
     };
-    let mut references = all_references(&schematic);
+    let mut references = all_references(schematic);
     if !annotate::check_annotation(&mut references, &design.annotation).is_empty() {
         return Err(CommandError::Refused("Updating PCB requires a fully annotated schematic.".to_string()));
     }
+    netlist_of_schematic(design, project)
+}
+
+fn netlist_of_schematic(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
+    let Some(schematic) = design.schematic.clone() else {
+        return Err(CommandError::Refused("the project has no schematic".to_string()));
+    };
     let top_names = top_names(design, project, &schematic);
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
@@ -102,6 +109,19 @@ pub(super) fn schematic_netlist(design: &Design, project: Option<&Project>) -> R
     let mut netlist = parse_netlist(&text).map_err(|error| CommandError::Refused(error.to_string()))?;
     netlist.sort_by_reference();
     Ok(netlist)
+}
+
+pub(super) fn push_new_links(commit: &mut Commit) -> Result<(), CommandError> {
+    let netlist = netlist_of_schematic(commit.design(), commit.project())?;
+    let options = UpdateOptions { lookup_by_timestamp: false, delete_unused_footprints: false, replace_footprints: false, transfer_groups: false, ..UpdateOptions::default() };
+    let project = commit.project();
+    let text_style = |layer| text_defaults(project, layer);
+    let mut updater = Updater::new(commit.design(), options, false, &text_style);
+    let added = updater.update_netlist(&netlist);
+    updater.finish();
+    let mut board = std::mem::take(&mut updater.board);
+    spread_new_footprints(&mut board, &added)?;
+    stage_board(commit, board)
 }
 
 fn options(args: &Args, lookup_by_timestamp: bool) -> UpdateOptions {

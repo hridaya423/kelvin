@@ -90,7 +90,7 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
         let id_of = |action| s.keymap.binding(action).id.to_owned();
         let toolbar: BTreeSet<String> = match view {
             View::Board => super::board_strip::GROUPS.iter().flat_map(|group| group.iter().map(|action| id_of(*action))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
-            View::Footprint => super::board_strip::GROUPS[1].iter().map(|action| id_of(*action)).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
+            View::Footprint => super::board_strip::FOOTPRINT_GROUPS.iter().flat_map(|group| group.iter().map(|action| id_of(*action))).chain(super::board_strip::FLYOUT.iter().flat_map(|(_, ids)| ids.iter().map(|id| (*id).to_owned()))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             View::Schematic => super::sheet_strip::GROUPS.iter().flat_map(|group| group.iter().map(|kind: &SheetDrawKind| id_of(kind.action()))).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             View::Symbol => super::symbol_editor::strip::KINDS.iter().map(|kind| id_of(kind.action())).chain([id_of(super::keymap::Action::ClearSelection)]).collect(),
             _ => BTreeSet::new(),

@@ -482,6 +482,9 @@ fn update_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         for sheet in &schematic.hierarchy {
             update_all_screen_references(commit, sheet)?;
         }
+        if options.match_by_reference {
+            super::sync::push_new_links(commit)?;
+        }
     }
     commit.output(json!({ "changes": count, "messages": reporter.rows() }));
     Ok(())

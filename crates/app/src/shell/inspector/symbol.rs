@@ -17,6 +17,7 @@ impl State {
             ItemAction::EditLibrarySymbol => self.edit_library_symbol(),
             ItemAction::SimulationModel => self.open_sim_model_dialog(),
             ItemAction::FieldProperties => crate::dialogs::sch::field_properties::open(self),
+            ItemAction::PageNumber => crate::shell::palette::open_form(self, "sheet.set_page_number"),
             ItemAction::PinAlternates => crate::dialogs::sch::pin_alternates::open(self),
             ItemAction::RuleAreaProperties => crate::dialogs::open(self, &crate::dialogs::pcb::RULE_AREA_PROPERTIES),
             ItemAction::ZoneProperties => crate::dialogs::pcb::open_zone_properties(self),

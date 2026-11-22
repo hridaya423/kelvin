@@ -19,6 +19,7 @@ pub enum Item {
     Sep,
     Close,
     Language,
+    Plugins,
     ViewAsPng,
 }
 
@@ -291,7 +292,7 @@ pub const BOARD: &[Menu] = &[
             A("pcbnew.Control.showPythonConsole"),
             S("Multi-Channel", &[A("pcbnew.Multichannel.generatePlacementRuleAreas"), A("pcbnew.Multichannel.repeatLayout")]),
             Sep,
-            S("External Plugins", &[A("common.API.pluginsReload"), A("pcbnew.ScriptingTool.pluginsShowFolder"), Sep]),
+            S("External Plugins", &[A("common.API.pluginsReload"), A("pcbnew.ScriptingTool.pluginsShowFolder"), Sep, Plugins]),
         ],
     ),
     Menu(
@@ -962,6 +963,7 @@ fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
         L(name, label) => Some((name, label)),
         Close => Some(("", "Close")),
         Language => Some(("", "Set Language")),
+        Plugins => None,
         ViewAsPng => Some(("", "View as PNG...")),
         S(..) | Sep => None,
     }
@@ -979,6 +981,10 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
             language_hits(s, q, path, hits);
             continue;
         }
+        if matches!(item, Plugins) {
+            plugin_hits(s, q, path, hits);
+            continue;
+        }
         let Some((name, menu_label)) = label_of(item) else { continue };
         if EXTRA_ZONE_DISPLAY_MODES.contains(&name) && !s.ui.advanced.extra_zone_display_modes {
             continue;
@@ -993,6 +999,14 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
             (_, None) => String::new(),
         };
         hits.push(Hit { target, label, matched, meta, score, disabled });
+    }
+}
+
+fn plugin_hits(s: &State, q: &str, path: &str, hits: &mut Vec<Hit>) {
+    for entry in &s.plugins.entries {
+        let label = format!("{path}{}", entry.name);
+        let Some((score, matched)) = fuzzy(q, &label) else { continue };
+        hits.push(Hit { target: Target::Plugin(entry.index), label, matched, meta: entry.description.clone(), score, disabled: None });
     }
 }
 
@@ -1028,7 +1042,7 @@ mod tests {
             match *item {
                 A(name) | L(name, _) => out.push(name),
                 S(_, sub) => names(sub, out),
-                Sep | Close | Language | ViewAsPng => {}
+                Sep | Close | Language | Plugins | ViewAsPng => {}
             }
         }
     }
@@ -1140,7 +1154,7 @@ mod gerber_menu_tests {
             match *item {
                 A(name) | L(name, _) => out.push(name),
                 S(_, sub) => names(sub, out),
-                Sep | Close | Language | ViewAsPng => {}
+                Sep | Close | Language | Plugins | ViewAsPng => {}
             }
         }
     }

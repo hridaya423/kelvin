@@ -26,6 +26,8 @@ use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableT
 use super::project_import::{IMPORT_CACHE_OPTION, kicad_row, project_table, write};
 use super::project_import_settings::store_loaded_settings;
 use super::project_import_sch::SchematicFormat;
+use super::args::{ArgDef, ArgKind};
+use super::queries::QueryDef;
 use super::CommandError;
 
 pub(super) struct BoardResult {
@@ -239,6 +241,14 @@ fn loading_error(input: &Path, error: LoadError) -> CommandError {
     };
     CommandError::Refused(format!("Error loading PCB '{}'.\n{reason}", input.display()))
 }
+
+pub(super) const IMPORT_LAYERS: QueryDef = QueryDef {
+    name: "board.import_layers",
+    title: "Edit Mapping of Imported Layers",
+    description: "Lists the layers that the importer of a board file hands to the layer dialog (DIALOG_MAP_LAYERS): for each the name, the KiCad layer that the importer guesses (empty when none), the KiCad layers that the layer may take and whether the layer must be matched. The list is empty for a format that has no layer dialog. Returns the format name and the layers.",
+    args: &[ArgDef::new("input", ArgKind::Text, "The board file to import (an absolute path).").required()],
+    run: |_, args| describe_board_layers(Path::new(args.text("input"))),
+};
 
 pub(super) fn describe_board_layers(input: &Path) -> Result<Value, CommandError> {
     let no_loader = || CommandError::Refused(format!("No loader can read the specified file: '{}'.", input.display()));

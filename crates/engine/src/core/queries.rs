@@ -498,6 +498,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::footprint_edit::PAD_TABLE,
     super::footprint_edit::FIELD_TABLE,
     super::pcb_footprint_fields::FOOTPRINT_FIELD_TABLE,
+    super::project_import_board::IMPORT_LAYERS,
     super::footprint_edit::EXPORT_FILE,
     super::symbol_edit::LIB_SYMBOL_TEXT,
     super::symbol_edit::LIB_SYMBOL_ITEMS,

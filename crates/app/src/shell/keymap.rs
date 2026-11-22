@@ -1362,13 +1362,16 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [[&str; 2]; 6] = [
+        const DOUBLE_BOUND: [[&str; 2]; 9] = [
             ["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
             ["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
             ["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
             ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad"],
             ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.recombinePad"],
             ["pcbnew.PadTool.explodePad", "pcbnew.PadTool.recombinePad"],
+            ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.EditorControl.EditFpInFpEditor"],
+            ["pcbnew.PadTool.explodePad", "pcbnew.EditorControl.EditFpInFpEditor"],
+            ["pcbnew.PadTool.recombinePad", "pcbnew.EditorControl.EditFpInFpEditor"],
         ];
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);

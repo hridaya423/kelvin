@@ -1398,6 +1398,23 @@ fn manage_design_block_libraries_edits_the_design_block_table_of_the_project() {
 }
 
 #[test]
+fn configure_paths_lists_the_variables_that_the_library_tables_use() {
+    let Some((directory, mut s)) = project_copy("configure-paths-tables") else { return };
+    std::fs::write(directory.join("fp-lib-table"), "(fp_lib_table
+	(version 7)
+	(lib (name \"Found\") (type \"KiCad\") (uri \"${KELVIN_FOUND_LIBS}/found.pretty\") (options \"\") (descr \"\"))
+	(lib (name \"Own\") (type \"KiCad\") (uri \"${KIPRJMOD}/own.pretty\") (options \"\") (descr \"\"))
+)
+").unwrap();
+    s.open_configure_paths();
+    let rows = &s.configure_paths.as_ref().unwrap().rows;
+    let found = rows.iter().find(|row| row.name.text == "KELVIN_FOUND_LIBS").expect("a variable of a library table is listed");
+    assert!(!found.external && !found.immutable && found.value.text.is_empty());
+    assert!(rows.iter().all(|row| row.name.text != "KIPRJMOD"), "the project variable is not listed");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn configure_paths_check_the_rows_and_ok_keeps_only_what_differs_from_the_defaults() {
     let mut s = State::blank();
     s.open_configure_paths();

@@ -121,6 +121,14 @@ pub fn hovers(s: &State, point: [f32; 2]) -> bool {
             .any(|c| drag_candidate(s, c))
 }
 
+pub fn unselected_under(s: &State, point: [f32; 2]) -> Option<Kiid> {
+    if s.shown_selection().is_empty() {
+        return None;
+    }
+    let found = editor(s).point(s, world(s, point), select::ACCURACY_PIXELS * per_point(s), Modifiers::default());
+    found.kept.iter().find(|c| drag_candidate(s, c)).map(|c| c.id).filter(|id| !s.selected.contains(id))
+}
+
 pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
     begin(s, point, from_drag, None);
 }

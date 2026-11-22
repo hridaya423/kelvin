@@ -71,10 +71,18 @@ pub const CHECK_RULES: QueryDef = QueryDef {
     run: check_rules,
 };
 
-fn check_rules(_: &Engine, args: &Args) -> Result<Value, CommandError> {
+fn check_rules(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let reporter = Reporter::default();
     let host = PcbExprHost;
-    let mut parser = DrcRulesParser::<PcbExpr>::new(args.text("text"), "DRC rules", &host);
+    let text = match engine.design().board.as_ref() {
+        Some((path, board)) => {
+            let mut board = board.clone();
+            crate::pcb::text_vars::set_project(&mut board, path);
+            crate::pcb::drc::engine::expand_rules_text(&board, args.text("text"))
+        }
+        None => args.text("text").to_owned(),
+    };
+    let mut parser = DrcRulesParser::<PcbExpr>::new(&text, "DRC rules", &host);
     let mut messages: Vec<Value> = Vec::new();
     let failure = parser.parse(Some(&reporter)).err();
     for (severity, message) in reporter.messages() {

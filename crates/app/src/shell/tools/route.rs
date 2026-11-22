@@ -277,6 +277,27 @@ pub fn break_track(s: &mut State) {
         return;
     }
     let Some(id) = break_target(s) else { return };
+    if track_locked(s, id) {
+        super::break_card::ask(s, id, point);
+        return;
+    }
+    break_at(s, id, point);
+}
+
+fn track_locked(s: &State, id: Kiid) -> bool {
+    let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b);
+    board.is_some_and(|board| board.tracks.iter().any(|t| t.uuid() == id && matches!(t, BoardTrack::Track(t) if t.locked)))
+}
+
+pub fn first_long_track(s: &State) -> Option<Kiid> {
+    let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b)?;
+    board.tracks.iter().find_map(|t| match t {
+        BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 8_000_000 => Some(t.uuid),
+        _ => None,
+    })
+}
+
+pub fn break_at(s: &mut State, id: Kiid, point: [f32; 2]) {
     s.tools.select.cancel();
     s.tools.active = Some(Active::Route(Route::default()));
     moved(s, point, Mods::default());

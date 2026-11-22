@@ -19,6 +19,7 @@ mod draw_marks;
 mod draw_import;
 mod draw_table;
 mod pair_card;
+mod break_card;
 mod via_card;
 mod via_net_card;
 mod size_card;
@@ -121,6 +122,7 @@ pub struct Tools {
     zone_net: Option<i32>,
     sizes: Option<size_card::SizeCard>,
     pair_card: bool,
+    break_ask: Option<break_card::BreakAsk>,
     via_card: Option<&'static str>,
     via_nets: Option<via_net_card::ViaNets>,
     autoroute_card: Option<autoroute_card::AutorouteCard>,
@@ -315,6 +317,9 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if pair_card::on_key(s, ev, tx) {
+        return true;
+    }
+    if break_card::on_key(s, ev, tx) {
         return true;
     }
     if super::layers_panel::presets::on_key(s, ev, tx) {
@@ -809,6 +814,7 @@ pub fn layer(s: &State) -> Vec<El> {
         out.extend(size_card::view(s, card));
     }
     out.extend(pair_card::view(s));
+    out.extend(break_card::view(s));
     out.extend(super::layers_panel::presets::view(s));
     out.extend(via_card::view(s));
     out.extend(via_net_card::view(s));
@@ -827,6 +833,10 @@ pub fn via_nets_scene(s: &mut State) {
 pub fn via_scene(s: &mut State) {
     route_scene(s, "head");
     via_card::open(s, "through");
+}
+
+pub fn break_scene(s: &mut State) {
+    break_card::scene(s);
 }
 
 pub fn pair_scene(s: &mut State, kind: &str) {

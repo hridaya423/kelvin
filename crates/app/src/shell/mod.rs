@@ -2,6 +2,8 @@
 mod drawing_sheet_editor;
 mod export;
 mod board_files;
+mod board_outputs;
+pub mod scene_dir;
 mod netlist;
 mod fab_board;
 mod export_3d;
@@ -118,6 +120,8 @@ mod footprint_to_board_tests;
 mod plot_tests;
 #[cfg(test)]
 mod plot_board_tests;
+#[cfg(test)]
+mod output_actions_tests;
 #[cfg(test)]
 mod netlist_tests;
 #[cfg(test)]
@@ -1237,7 +1241,9 @@ impl State {
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
             Action::ExportIdf | Action::ExportHyperlynx | Action::ExportVrml => self.export_board(a),
+            Action::GenerateGerbers => self.generate_gerbers(),
             Action::GenerateDrill | Action::GeneratePosition => self.fab_board(a),
+            Action::GenerateD356 | Action::GenerateReport | Action::GeneratePcbBom | Action::ExportGencad | Action::ExportCmp => self.board_outputs(a),
             Action::ExportIpc2581 | Action::ExportOdb => self.board_files(a),
             Action::ExportStep => self.export_3d_model(),
             Action::CollectModels => self.collect_3d_models(),
@@ -1371,6 +1377,11 @@ impl State {
             | Action::ArchiveProject
             | Action::UnarchiveProject
             | Action::BrowseProject
+            | Action::NewJobset
+            | Action::OpenJobset
+            | Action::ManagerSymbolEditor
+            | Action::ManagerFootprintEditor
+            | Action::OpenTextEditor
             | Action::EditSchematic
             | Action::EditPcb
             | Action::ManagerCalculator => crate::project_manager::run(self, a),
@@ -2501,6 +2512,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("manager-overwrite", |s| crate::project_manager::scene(s, "overwrite")),
     ("manager-error", |s| crate::project_manager::scene(s, "error")),
     ("manager-template", |s| crate::project_manager::scene(s, "template")),
+    ("manager-template-recent", |s| crate::project_manager::scene(s, "template-recent")),
+    ("manager-template-search", |s| crate::project_manager::scene(s, "template-search")),
     ("manager-calculator", |s| crate::project_manager::scene(s, "calculator")),
     ("manager-vcs-menu", |s| crate::project_manager::scene(s, "vcs-menu")),
     ("manager-clone", |s| crate::project_manager::scene(s, "clone")),

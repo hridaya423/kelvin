@@ -29,11 +29,32 @@ fn page_title(page: Page) -> &'static str {
     }
 }
 
-fn welcome(c: &Colors) -> El {
-    col().gap(12.0)
+fn step_summary(page: Page) -> &'static str {
+    match page {
+        Page::Welcome => "",
+        Page::Settings => "Import the settings of a previous version, or start with the defaults.",
+        Page::Libraries => "Choose how Kelvin creates the global symbol and footprint library tables.",
+        Page::Privacy => "Decide whether Kelvin checks for package updates. Kelvin sends no usage data.",
+    }
+}
+
+fn step_row(c: &Colors, number: usize, page: Page) -> El {
+    let badge = el().w(24.0).h(24.0).radius(12.0).fill(c.active).center().child(text(number.to_string()).font(ty::LABEL).color(c.ink));
+    row().gap(12.0)
+        .items_center()
+        .child(badge)
+        .child(col().gap(2.0).grow(1.0).min_w(0.0).child(text(page_title(page)).font(ty::BODY_STRONG).color(c.ink)).child(text(step_summary(page)).font(ty::LABEL).color(c.ink_muted).wrap()))
+}
+
+fn welcome(p: &StartWizard, c: &Colors) -> El {
+    let steps = p.pages.iter().skip(1).enumerate().map(|(at, page)| step_row(c, at + 1, *page));
+    col().gap(16.0)
         .child(text("Welcome to Kelvin").font(ty::QUERY).color(c.ink))
         .child(paragraph(c, "Kelvin is starting for the first time, or some of its configuration files are missing."))
         .child(paragraph(c, "Let us take a moment to configure some basic settings. You can change these settings later in the Preferences dialog."))
+        .child(el().h(0.5).fill(c.rule))
+        .child(heading(c, "What happens next"))
+        .child(col().gap(14.0).children(steps))
 }
 
 fn found_rows(p: &StartWizard, c: &Colors) -> Vec<El> {
@@ -63,10 +84,10 @@ fn found_rows(p: &StartWizard, c: &Colors) -> Vec<El> {
 
 fn settings(p: &StartWizard, c: &Colors) -> El {
     let previous = if p.found.is_empty() { "Import settings from a previous version (none found)" } else { "Import settings from a previous version at:" };
-    let choice = RadioGroup::new()
+    let import = RadioGroup::new()
         .item(RadioItem::new(previous, p.import_settings).disabled(p.found.is_empty() && p.path.text.trim().is_empty()).on_select(|s: &mut State| s.start_wizard_import(true)))
-        .item(RadioItem::new("Start with default settings", !p.import_settings).on_select(|s: &mut State| s.start_wizard_import(false)))
         .build(&p.kit);
+    let defaults = RadioGroup::new().item(RadioItem::new("Start with default settings", !p.import_settings).on_select(|s: &mut State| s.start_wizard_import(false))).build(&p.kit);
     let path = TextInput::new(&p.path)
         .width(None)
         .label("Settings path")
@@ -81,10 +102,15 @@ fn settings(p: &StartWizard, c: &Colors) -> El {
     let error = (p.import_settings && !p.path_is_valid()).then(|| text("The selected path does not contain valid Kelvin settings.").font(ty::LABEL).color(c.error));
     col().gap(12.0)
         .child(heading(c, "How would you like to configure Kelvin?"))
-        .child(choice)
-        .child(row().gap(8.0).items_center().child(el().grow(1.0).min_w(0.0).child(path)).child(browse))
-        .children(error)
-        .children((p.found.len() > 1).then(|| col().child(text("Previous versions").font(ty::MICRO).color(c.ink_muted)).children(found_rows(p, c))))
+        .child(import)
+        .child(
+            col().gap(8.0)
+                .pl(24.0)
+                .child(row().gap(8.0).items_center().child(el().grow(1.0).min_w(0.0).child(path)).child(browse))
+                .children(error)
+                .children((p.found.len() > 1).then(|| col().child(text("Previous versions").font(ty::MICRO).color(c.ink_muted)).children(found_rows(p, c)))),
+        )
+        .child(defaults)
 }
 
 fn libraries(p: &StartWizard, c: &Colors) -> El {
@@ -126,6 +152,31 @@ fn privacy(p: &StartWizard, c: &Colors) -> El {
         .child(paragraph(c, "Kelvin does not collect or send any usage data."))
 }
 
+fn question(s: &State, p: &StartWizard) -> El {
+    let c = &s.theme.c;
+    let sheet = col()
+        .key("start-wizard-question")
+        .w(440.0)
+        .px(24.0)
+        .py(24.0)
+        .fill(c.raised)
+        .radius(radius::SHEET)
+        .border(0.5, c.edge)
+        .shadow(24.0, 64.0, c.shadow)
+        .role("dialog")
+        .label("Cancel the setup?")
+        .child(asking(p, c));
+    el().key("start-wizard-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(c.scrim)
+        .modal_tx(false, |s: &mut State, tx| {
+            tx.instant();
+            s.start_wizard_keep_going();
+        })
+        .center()
+        .child(sheet)
+}
+
 fn asking(p: &StartWizard, c: &Colors) -> El {
     col().gap(16.0)
         .child(heading(c, "Cancel the setup?"))
@@ -149,21 +200,20 @@ fn footer(p: &StartWizard, c: &Colors) -> El {
 }
 
 pub fn view(s: &State, p: &StartWizard, window: [f32; 2]) -> El {
+    if p.asking_cancel {
+        return question(s, p);
+    }
     let c = &s.theme.c;
     let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
     let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
     let page = p.page();
     let step = text(format!("Step {} of {}", p.at + 1, p.pages.len())).font(ty::LABEL).color(c.ink_muted);
     let title = row().h(HEADER_H).px(16.0).gap(12.0).items_center().child(text(format!("{TITLE}: {}", page_title(page))).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(step);
-    let content = if p.asking_cancel {
-        asking(p, c)
-    } else {
-        match page {
-            Page::Welcome => welcome(c),
-            Page::Settings => settings(p, c),
-            Page::Libraries => libraries(p, c),
-            Page::Privacy => privacy(p, c),
-        }
+    let content = match page {
+        Page::Welcome => welcome(p, c),
+        Page::Settings => settings(p, c),
+        Page::Libraries => libraries(p, c),
+        Page::Privacy => privacy(p, c),
     };
     let sheet = col()
         .key("start-wizard")

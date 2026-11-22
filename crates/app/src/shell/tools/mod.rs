@@ -454,6 +454,7 @@ pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, t
 pub fn dynamic_ratsnest_lines(s: &State) -> usize {
     match &s.tools.active {
         Some(Active::Route(r)) => r.dynamic_ratsnest_lines(),
+        Some(Active::Move(m)) => m.dynamic_ratsnest.len(),
         _ => 0,
     }
 }

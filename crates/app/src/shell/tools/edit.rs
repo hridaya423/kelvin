@@ -22,7 +22,7 @@ use super::{Active, editor, per_point, pick, screen, world};
 const GRIP_MARGIN: f64 = 20.0;
 
 pub struct Move {
-    ids: Vec<Kiid>,
+    pub(super) ids: Vec<Kiid>,
     moving: HashSet<Kiid>,
     handles: Vec<Handle>,
     origin: V2,
@@ -37,6 +37,7 @@ pub struct Move {
     drop: Option<(Kiid, [V2; 2])>,
     individually: Option<Individually>,
     pub(super) shades: Vec<Vec<V2>>,
+    pub(super) dynamic_ratsnest: Vec<[V2; 2]>,
     axis: AxisLock,
 }
 
@@ -185,6 +186,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         drop: None,
         individually: None,
         shades: Vec::new(),
+        dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
     }));
 }
@@ -218,6 +220,7 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         drop: None,
         individually: None,
         shades: Vec::new(),
+        dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
     }));
     true
@@ -254,6 +257,7 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
         drop: None,
         individually: None,
         shades: Vec::new(),
+        dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
     }));
 }
@@ -338,6 +342,7 @@ fn next_item(s: &mut State, m: Move) {
         drop: None,
         individually: Some(each),
         shades: Vec::new(),
+        dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
     }));
     if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
@@ -447,8 +452,11 @@ fn drop_target(s: &State, ctrl: bool) -> Option<(Kiid, [V2; 2])> {
 fn refresh_shades(s: &mut State) {
     let Some(Active::Move(m)) = &s.tools.active else { return };
     let shades = super::courtyard::shades(s, &m.ids, offset(s, m), true);
+    let (ids, shown) = (m.ids.clone(), editor(s).mirror(s, m.shown));
+    let ratsnest = super::inline_drag::move_lines(s, &ids, shown);
     let Some(Active::Move(m)) = &mut s.tools.active else { return };
     m.shades = shades;
+    m.dynamic_ratsnest = ratsnest;
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -577,6 +585,7 @@ pub(super) fn commit(s: &mut State) {
 
 pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     let mut out = super::courtyard::overlay(s, &m.shades);
+    out.extend(super::inline_drag::overlay(s, &m.dynamic_ratsnest));
     if let Some((_, Some(anchor))) = m.cursor {
         out.push(grid::marker(s, anchor));
     }

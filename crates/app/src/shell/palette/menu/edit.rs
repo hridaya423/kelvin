@@ -390,7 +390,7 @@ mod tests {
     fn whole(middle: &str, copy_as_text: bool, pad_tool: bool) -> String {
         let text = if copy_as_text { " copyAsText" } else { "" };
         let pads = if pad_tool { " CopyPadSettings ApplyPadSettings PushPadSettings -" } else { "" };
-        format!("{SELECT} {middle} cut copy copyWithReference{text} paste pasteSpecial duplicate delete - selectAll unselectAll -{pads} Grid")
+        format!("{SELECT} {middle} cut copy copyWithReference{text} paste pasteSpecial duplicate delete - selectAll unselectAll -{pads} Zoom Grid")
     }
 
     #[test]
@@ -452,7 +452,7 @@ mod tests {
         check(vec![texts[0], texts[1]], whole(&two, true, false), "two texts");
         let three = format!("move moveWithReference moveIndividually {ROTATED} {MIRRORED} swap - {POSITION} Align/Distribute[alignLeft alignCenterX alignRight - alignTop alignCenterY alignBottom - distributeHorizontallyCenters distributeHorizontallyGaps distributeVerticallyCenters distributeVerticallyGaps] Create from Selection[convertToPoly convertToZone convertToKeepout - createArray] -");
         check(vec![texts[0], texts[1], texts[2]], whole(&three, true, false), "three texts");
-        check(Vec::new(), "FindMove - paste pasteSpecial - selectAll unselectAll - Grid".to_owned(), "nothing selected");
+        check(Vec::new(), "FindMove - paste pasteSpecial - selectAll unselectAll - Zoom Grid".to_owned(), "nothing selected");
 
         let kinds: HashMap<Kiid, i32> = item::all_items(&board).into_iter().map(|id| (id.uuid(&board), id.kicad_type(&board))).collect();
         assert!(group_mirrorable(&board, &kinds, &[texts[0], texts[1]], 0), "a group of texts mirrors");

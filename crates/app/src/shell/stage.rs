@@ -196,12 +196,12 @@ impl State {
             }
             (View::Board, _, _, Some((_, board))) => {
                 let picked = props::board_items(board, &self.selected);
-                (props::groups(&picked, Some(board), self.view_origin_transforms()), props::item_actions(&picked))
+                (props::groups(&picked, Some(board), Some(self.display_origin_transforms())), props::item_actions(&picked))
             }
             (View::Footprint, ..) => match self.footprint_editor.board.as_ref() {
                 Some(board) => {
                     let picked = props::board_items(board, &self.selected);
-                    (props::groups(&picked, Some(board), self.view_origin_transforms()), props::item_actions(&picked))
+                    (props::groups(&picked, Some(board), Some(self.display_origin_transforms())), props::item_actions(&picked))
                 }
                 None => (Vec::new(), Vec::new()),
             },
@@ -344,24 +344,19 @@ impl State {
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }
 
+    pub fn view_extent(&self, view: View) -> Option<(V2, V2)> {
+        match (view, &self.sheets, &self.pcb) {
+            (View::Schematic, Some(sheets), _) => Some((V2::ZERO, sheets.page_size)),
+            (View::Board, _, Some(pcb)) => Some(pcb.extent),
+            (View::Gerber, _, _) => self.gerber_bounds(),
+            (View::Footprint, _, _) => self.footprint_editor.pcb.as_ref().map(|pcb| pcb.extent),
+            (View::Symbol, _, _) => self.symbol_editor.extent,
+            _ => None,
+        }
+    }
+
     pub fn fit(&mut self, view: View, animate: bool) {
-        let extent = match (view, &self.sheets, &self.pcb) {
-            (View::Schematic, Some(sheets), _) => (V2::ZERO, sheets.page_size),
-            (View::Board, _, Some(pcb)) => pcb.extent,
-            (View::Gerber, _, _) => match self.gerber_bounds() {
-                Some(bounds) => bounds,
-                None => return,
-            },
-            (View::Footprint, _, _) => match &self.footprint_editor.pcb {
-                Some(pcb) => pcb.extent,
-                None => return,
-            },
-            (View::Symbol, _, _) => match self.symbol_editor.extent {
-                Some(extent) => extent,
-                None => return,
-            },
-            _ => return,
-        };
+        let Some(extent) = self.view_extent(view) else { return };
         self.frame(index_of(view), extent.0, extent.1, animate);
     }
 

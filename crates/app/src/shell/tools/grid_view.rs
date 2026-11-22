@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 common/gal/opengl/opengl_gal.cpp (OPENGL_GAL::DrawGrid) and include/gal/graphics_abstraction_layer.h (GetVisibleGridSize): the grid of the editor as dots, lines or small crosses, every tenth line heavier; a grid too fine for the minimum spacing steps up by ten.
 
 use kelvin_engine::geom::V2;
-use kelvin_engine::settings::app_settings::WindowSettings;
+use kelvin_engine::settings::app_settings::{GridSettings, WindowSettings};
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
 use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
@@ -107,9 +107,22 @@ pub fn view(s: &State) -> Option<El> {
     if grid_nm <= 0 {
         return None;
     }
-    let size = grid_nm as f64 / nm_per_iu;
     let (o, ux, uy) = (screen(s, V2::ZERO), screen(s, V2::new(1_000_000, 0)), screen(s, V2::new(0, 1_000_000)));
     let (per_x, per_y) = (f64::from(ux[0] - o[0]) / 1e6, f64::from(uy[1] - o[1]) / 1e6);
+    let lattice = Lattice { viewport, o, per: (per_x, per_y), size: grid_nm as f64 / nm_per_iu, origin: (f64::from(origin.x), f64::from(origin.y)) };
+    paint(settings, &lattice, s.theme.c.ink.alpha(0.28))
+}
+
+pub struct Lattice {
+    pub viewport: [f64; 2],
+    pub o: [f32; 2],
+    pub per: (f64, f64),
+    pub size: f64,
+    pub origin: (f64, f64),
+}
+
+pub fn paint(settings: &GridSettings, lattice: &Lattice, color: rune::Color) -> Option<El> {
+    let Lattice { viewport, o, per: (per_x, per_y), size, origin: (ox, oy) } = *lattice;
     if per_x == 0.0 || per_y == 0.0 {
         return None;
     }
@@ -118,7 +131,6 @@ pub fn view(s: &State) -> Option<El> {
     while step * per_x.abs().min(per_y.abs()) <= threshold {
         step *= TICK as f64;
     }
-    let (ox, oy) = (f64::from(origin.x), f64::from(origin.y));
     let index = |screen_start: f64, screen_end: f64, origin_screen: f32, per: f64, world_origin: f64| {
         let a = ((screen_start - f64::from(origin_screen)) / per - world_origin) / step;
         let b = ((screen_end - f64::from(origin_screen)) / per - world_origin) / step;
@@ -131,7 +143,6 @@ pub fn view(s: &State) -> Option<El> {
     }
     let at = |i: i64, j: i64| [o[0] + ((i as f64 * step + ox) * per_x) as f32, o[1] + ((j as f64 * step + oy) * per_y) as f32];
     let width = settings.line_width.max(1.0) as f32;
-    let color = s.theme.c.ink.alpha(0.28);
     let heavy = |on: bool| if on { width * 2.0 } else { width };
     let mut shape = Shape::new();
     match settings.style {

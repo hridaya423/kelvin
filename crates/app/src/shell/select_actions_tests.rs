@@ -498,6 +498,6 @@ fn a_dropped_footprint_file_opens_the_import_form_in_the_footprint_editor_and_th
     s.dropped_file(file);
     assert_eq!(form(&s), Some(("footprint.import", file.to_string_lossy().into_owned())));
     s.palette.form = None;
-    s.dropped_file(std::path::Path::new("C:/kelvin-build/tmp-output/logo.svg"));
-    assert_eq!(form(&s), None, "the footprint editor takes no graphics file");
+    s.dropped_file(std::path::Path::new("C:/kelvin-build/tmp-output/notes.txt"));
+    assert_eq!(form(&s), None, "the footprint editor takes no text file");
 }

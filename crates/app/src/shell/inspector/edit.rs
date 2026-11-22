@@ -70,7 +70,7 @@ impl State {
             Units::Mil => EdaUnits::Mils,
             Units::Inch => EdaUnits::Inch,
         };
-        Doc { schematic: self.ui.view == View::Schematic, units, origin: self.view_origin_transforms() }
+        Doc { schematic: self.ui.view == View::Schematic, units, origin: Some(self.display_origin_transforms()) }
     }
 
     fn picked(&self, ids: &[Kiid]) -> Vec<Picked<'_>> {
@@ -97,7 +97,12 @@ impl State {
 
     fn write(&mut self, name: &str, ids: &[Kiid], make: impl FnOnce(&'static Prop) -> Result<Value, String>) -> Result<(), String> {
         let doc = self.doc_kind();
-        let Some(tx) = prepare(&self.picked(ids), ids, name, doc, make)? else { return Ok(()) };
+        let carriers: Vec<Kiid> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.picked(&[*id]).first().is_some_and(|picked| properties::find_for(&picked.cx(), &picked.item, name).is_some()))
+            .collect();
+        let Some(tx) = prepare(&self.picked(&carriers), &carriers, name, doc, make)? else { return Ok(()) };
         self.send(tx)
     }
 
@@ -136,7 +141,8 @@ impl State {
     }
 
     fn is_field_row(&self, name: &str, ids: &[Kiid]) -> bool {
-        self.picked(ids).first().is_some_and(|p| properties::find_for(&p.cx(), &p.item, name).is_none())
+        let picked = self.picked(ids);
+        !picked.is_empty() && picked.iter().all(|p| properties::find_for(&p.cx(), &p.item, name).is_none())
     }
 
     fn send(&mut self, tx: Transaction) -> Result<(), String> {

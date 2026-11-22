@@ -1187,6 +1187,70 @@ fn edit_text_and_graphics_sets_values_by_scope_and_filter_and_falls_back_to_the_
 }
 
 #[test]
+fn edit_text_and_graphics_sets_and_resets_the_text_size_of_a_text_box() {
+    let text_box = "(gr_text_box \"T\" (start 0 0) (end 10 5) (layer \"F.SilkS\") (effects (font (size 2 2) (thickness 0.3))) (stroke (width 0.2) (type solid)) (uuid \"cccccccc-0000-4000-8000-000000000041\"))";
+    let mut engine = board("global-edit-box", &footprint(""));
+    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text_box }))]).unwrap();
+    let size = |engine: &Engine| match &engine.design().pcb().drawings[0] {
+        Drawing::TextBox(text_box) => text_box.text.size,
+        other => panic!("not a text box: {other:?}"),
+    };
+    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "references": false, "values": false, "other_fields": false, "text_width": 1_500_000, "text_height": 1_800_000 }))]).unwrap();
+    assert_eq!(size(&engine), V2::new(1_500_000, 1_800_000), "the text box takes the text size");
+    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "action": "defaults", "references": false, "values": false, "other_fields": false }))]).unwrap();
+    assert_eq!(size(&engine), V2::new(1_000_000, 1_000_000), "the text box takes the silk default size of the board setup");
+}
+
+#[test]
+fn edit_text_and_graphics_sets_the_text_size_of_table_cells_with_the_board_text() {
+    let mut engine = board("global-edit-table", &footprint(""));
+    let mm = |value: i32| value * 1_000_000;
+    engine.apply_batch(&[call("board.add_table", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [mm(50), mm(12)] }))]).unwrap();
+    let sizes = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Table(table) => table.cells.iter().map(|cell| cell.textbox.text.size).collect::<Vec<_>>(),
+        other => panic!("not a table: {other:?}"),
+    };
+    let args = |board_text: bool| json!({ "references": false, "values": false, "other_fields": false, "board_text": board_text, "text_width": 1_400_000, "text_height": 1_600_000 });
+    engine.apply_batch(&[call("board.edit_text_and_graphics", args(false))]).unwrap();
+    assert!(sizes(&engine).iter().all(|size| *size != V2::new(1_400_000, 1_600_000)), "board text is out of the scope");
+    engine.apply_batch(&[call("board.edit_text_and_graphics", args(true))]).unwrap();
+    assert!(sizes(&engine).iter().all(|size| *size == V2::new(1_400_000, 1_600_000)), "{:?}", sizes(&engine));
+}
+
+#[test]
+fn edit_text_and_graphics_sets_the_text_size_of_barcodes_with_the_graphics_and_moves_them_to_a_layer() {
+    let mut engine = board("global-edit-barcode", &footprint(""));
+    engine.apply_batch(&[call("board.add_barcode", json!({ "layer": "F.SilkS", "at": [0, 0], "text": "ABC" }))]).unwrap();
+    let barcode = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Barcode(barcode) => (barcode.text_size, barcode.layer),
+        other => panic!("not a barcode: {other:?}"),
+    };
+    let args = |graphics: bool| json!({ "references": false, "values": false, "other_fields": false, "board_graphics": graphics, "text_height": 2_200_000, "layer": "F.Fab" });
+    engine.apply_batch(&[call("board.edit_text_and_graphics", args(false))]).unwrap();
+    assert_ne!(barcode(&engine).0, 2_200_000, "board graphics are out of the scope");
+    engine.apply_batch(&[call("board.edit_text_and_graphics", args(true))]).unwrap();
+    let (size, layer) = barcode(&engine);
+    assert_eq!(size, 2_200_000);
+    assert_eq!(layer, crate::pcb::layer::F_FAB);
+    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "action": "defaults", "references": false, "values": false, "other_fields": false }))]).unwrap();
+    assert_eq!(barcode(&engine).0, 1_000_000, "the barcode takes the fab default text height of the board setup");
+}
+
+#[test]
+fn edit_text_and_graphics_resets_a_dimension_to_the_measurement_defaults_of_the_board_setup() {
+    let mut engine = board_with_project("global-edit-dimension", &footprint(""));
+    engine.apply_batch(&[call("board.add_dimension_aligned", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [10_000_000, 0], "height": 2_000_000 }))]).unwrap();
+    engine.apply_batch(&[call("board_defaults.set", json!({ "dimension_precision": 2, "dimension_units_format": 2 }))]).unwrap();
+    let measured = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Dimension(dimension) => (dimension.precision, dimension.units_format),
+        other => panic!("not a dimension: {other:?}"),
+    };
+    assert_ne!(measured(&engine), (2, 2));
+    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "action": "defaults", "references": false, "values": false, "other_fields": false, "board_dimensions": true }))]).unwrap();
+    assert_eq!(measured(&engine), (2, 2), "the dimension takes the precision and the units format of the board setup");
+}
+
+#[test]
 fn edit_text_and_graphics_centers_the_text_of_a_footprint_on_the_footprint() {
     let pad = format!("(pad \"1\" smd rect (at -2 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
     let mut engine = board("global-edit-center", &footprint(&pad));

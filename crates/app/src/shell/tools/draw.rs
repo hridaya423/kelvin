@@ -410,7 +410,7 @@ fn follow_arc(d: &mut Draw) {
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
-    let mut snapper = draw(s).map(|d| d.snapper).unwrap_or_default();
+    let mut snapper = draw(s).map(|d| d.snapper.clone()).unwrap_or_default();
     let snap_mods = if draw(s).is_some_and(|d| draw_dimension::free_height(d)) { Mods { cmd: true, ..mods } } else { mods };
     let kind = draw(s).map_or(GridHelperGrids::Current, |d| d.kind.grid());
     let (cursor, anchor) = grid::best_snap_on(s, world(s, point), snap_mods, &mut snapper, &|_| true, kind);
@@ -904,6 +904,7 @@ fn arc_points(origin: V2, start: V2, end: V2, clockwise: bool) -> Option<Vec<V2>
 pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     let c = &s.theme.c;
     let mut out = Vec::new();
+    out.extend(grid::guides(s, &d.snapper));
     if let Some((_, Some(anchor))) = d.cursor {
         out.push(grid::marker(s, anchor));
     }
@@ -1044,6 +1045,13 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
         ("arc-radius", _) => {
             d.points = vec![at(0.0, 0.0)];
             d.end = at(9.0, -6.0);
+        }
+        (_, Kind::Line) if state == "snap-line" => {
+            d.points = vec![world(s, [500.0, 420.0])];
+            d.end = world(s, [820.0, 420.0]);
+            d.cursor = Some((d.end, None));
+            d.snapper.lines.set_snap_line_origin(d.points[0]);
+            d.snapper.lines.set_snap_line_end(Some(d.end));
         }
         (_, Kind::Line) if state == "commit" => {
             d.points = vec![at(-12.0, 6.0)];

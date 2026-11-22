@@ -331,6 +331,7 @@ pub(super) fn menu() -> Vec<Entry> {
     add(&mut e, Separator, have_highlight, 1);
     add(&mut e, Separator, always, 1);
     add(&mut e, Separator, always, 1000);
+    add(&mut e, Zoom, always, 1000);
     add(&mut e, Grid, always, 1000);
 
     add(&mut e, Action("pcbnew.InteractiveMove.move"), selection_not_moving, -1);

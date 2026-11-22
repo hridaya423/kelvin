@@ -170,19 +170,20 @@ pub fn groups(items: &[Picked], board: Option<&Board>, origin: Option<OriginTran
             }
         }
     }
-    let common: Vec<&'static Prop> = properties::properties(kinds[0])
-        .into_iter()
-        .map(|listed| listed.prop)
-        .filter(|prop| kinds[1..].iter().all(|&kind| properties::find(kind, prop.name).is_some()))
-        .filter(|prop| !prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) && !prop.is_hidden_from(HIDE_DESIGN_EDITORS))
-        .collect();
+    let wire_bus_dialog = kinds.len() > 1 && kinds.iter().all(|kind| matches!(kind, properties::Kind::SchLine | properties::Kind::SchJunction));
+    let candidates: Vec<&'static Prop> = if wire_bus_dialog {
+        kinds.iter().flat_map(|&kind| properties::properties(kind)).map(|listed| listed.prop).collect()
+    } else {
+        properties::properties(kinds[0]).into_iter().map(|listed| listed.prop).filter(|prop| kinds[1..].iter().all(|&kind| properties::find(kind, prop.name).is_some())).collect()
+    };
+    let common: Vec<&'static Prop> = candidates.into_iter().filter(|prop| !prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) && !prop.is_hidden_from(HIDE_DESIGN_EDITORS)).collect();
     let mut shown: Vec<(&'static str, Property)> = Vec::new();
     for prop in common {
         if shown.iter().any(|(_, p)| p.name == prop.name) {
             continue;
         }
-        if let Some((value, current)) = common_value(items, prop, board, origin) {
-            let edit = edit_of(items, prop, &value, current);
+        if let Some((value, current)) = common_value(items, prop, board, wire_bus_dialog, origin) {
+            let edit = edit_of(items, prop, &value, current, wire_bus_dialog);
             shown.push((prop.group, Property { name: prop.name.into(), value, edit }));
         }
     }
@@ -329,9 +330,11 @@ fn field_rows(items: &[Picked]) -> Vec<Property> {
         .collect()
 }
 
-fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>, origin: Option<OriginTransforms>) -> Option<(PropValue, Option<Value>)> {
+fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>, skip_missing: bool, origin: Option<OriginTransforms>) -> Option<(PropValue, Option<Value>)> {
     let mut common: Option<Value> = None;
-    for picked in items {
+    let mut carriers = items.iter().filter(|picked| !skip_missing || properties::find_for(&picked.cx(), &picked.item, prop.name).is_some()).peekable();
+    let first = carriers.peek()?.cx();
+    for picked in carriers {
         let own = properties::find_for(&picked.cx(), &picked.item, prop.name)?;
         if own.prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) || choices(own.prop) != choices(prop) {
             return None;
@@ -344,8 +347,7 @@ fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>, origin: Op
         }
     }
     let value = common?;
-    let cx = items[0].cx();
-    Some((shown(prop, value.clone(), &cx, board, board.is_none(), origin), Some(value)))
+    Some((shown(prop, value.clone(), &first, board, board.is_none(), origin), Some(value)))
 }
 
 fn choices(prop: &Prop) -> Option<Choices> {
@@ -356,7 +358,7 @@ fn choices(prop: &Prop) -> Option<Choices> {
     }
 }
 
-fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>) -> Edit {
+fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>, skip_missing: bool) -> Edit {
     if *value == PropValue::Unavailable {
         return Edit::ReadOnly(Some("Kelvin cannot read this property yet.".into()));
     }
@@ -364,6 +366,9 @@ fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Op
     for picked in items {
         let cx = picked.cx();
         let (Some(listed), Some(class)) = (properties::find_for(&cx, &picked.item, prop.name), properties::class_of(picked.item.kind())) else {
+            if skip_missing && properties::find_for(&cx, &picked.item, prop.name).is_none() {
+                continue;
+            }
             return Edit::ReadOnly(None);
         };
         copper |= properties::layer_limit(listed.owner.name, listed.prop.name) == Some(properties::LayerLimit::EnabledCopper);

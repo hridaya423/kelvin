@@ -59,6 +59,22 @@ impl OriginTransforms {
 }
 
 impl State {
+    pub fn display_origin_transforms(&self) -> OriginTransforms {
+        match self.ui.view {
+            View::Board => self.board_origin_transforms(),
+            View::Footprint => {
+                let design = self.footprint_editor.board.as_ref().map(|board| &board.design);
+                let origin = match (self.ui.pcbnew.pcb_display_origin_mode, design) {
+                    (1, Some(design)) => design.aux_origin,
+                    (2, Some(design)) => design.grid_origin,
+                    _ => V2::ZERO,
+                };
+                OriginTransforms { origin, invert_x: self.ui.footprint_editor.origin_invert_x_axis, invert_y: self.ui.footprint_editor.origin_invert_y_axis }
+            }
+            _ => OriginTransforms { origin: V2::ZERO, invert_x: false, invert_y: false },
+        }
+    }
+
     pub fn board_origin_transforms(&self) -> OriginTransforms {
         let settings = &self.ui.pcbnew;
         let design = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &board.design);
@@ -68,19 +84,6 @@ impl State {
             _ => V2::ZERO,
         };
         OriginTransforms { origin, invert_x: settings.pcb_display_origin_invert_x_axis, invert_y: settings.pcb_display_origin_invert_y_axis }
-    }
-
-    pub fn footprint_origin_transforms(&self) -> OriginTransforms {
-        let settings = &self.ui.footprint_editor;
-        OriginTransforms { origin: V2::ZERO, invert_x: settings.origin_invert_x_axis, invert_y: settings.origin_invert_y_axis }
-    }
-
-    pub fn view_origin_transforms(&self) -> Option<OriginTransforms> {
-        match self.ui.view {
-            View::Board => Some(self.board_origin_transforms()),
-            View::Footprint => Some(self.footprint_origin_transforms()),
-            _ => None,
-        }
     }
 }
 
@@ -108,5 +111,18 @@ mod tests {
         assert_eq!(transforms.to_display(2600.0, CoordType::AbsY), -600.0);
         assert_eq!(transforms.from_display(-500.0, CoordType::AbsX), 1500.0);
         assert_eq!(transforms.to_display(5.0, CoordType::NotACoord), 5.0);
+    }
+
+    #[test]
+    fn the_footprint_editor_takes_the_axis_directions_of_its_own_settings_and_the_board_editor_those_of_the_pcb_settings() {
+        let mut s = State::blank();
+        s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+        s.ui.footprint_editor.origin_invert_y_axis = true;
+        s.set_view(View::Board);
+        assert_eq!((s.display_origin_transforms().invert_x, s.display_origin_transforms().invert_y), (true, false));
+        s.set_view(View::Footprint);
+        assert_eq!((s.display_origin_transforms().invert_x, s.display_origin_transforms().invert_y), (false, true));
+        s.set_view(View::Schematic);
+        assert_eq!((s.display_origin_transforms().invert_x, s.display_origin_transforms().invert_y), (false, false));
     }
 }

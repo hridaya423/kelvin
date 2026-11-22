@@ -86,7 +86,16 @@ fn valid_name(name: &str) -> bool {
 impl State {
     pub fn open_configure_paths(&mut self) {
         let common = loaded(new_common_settings);
-        let rows = rows_of(&common);
+        let mut rows = rows_of(&common);
+        let environment = crate::library_tables::environment(self);
+        for name in crate::library_tables::variables_in_use(self) {
+            if name == PROJECT_VAR_NAME || rows.iter().any(|row| row.name.text == name) {
+                continue;
+            }
+            let external = external_value(&name);
+            let shown = external.clone().or_else(|| environment.get(&name).map(str::to_owned)).unwrap_or_default();
+            rows.push(Variable { name: TextEdit::new(name), value: TextEdit::new(shown), immutable: false, external: external.is_some(), default: None, from_settings: None });
+        }
         self.configure_paths = Some(Box::new(ConfigurePaths { common, rows, selected: None, status: None, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
     }

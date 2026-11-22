@@ -57,7 +57,6 @@ const UNBOUND: &[(&str, &str)] = &[
     ("common.Control.cursorClick", "Kelvin has no keyboard cursor that clicks"),
     ("common.Control.cursorDblClick", "Kelvin has no keyboard cursor that double-clicks"),
     ("common.Interactive.cycleArcEditMode", "the arc point editor of the symbol editor has no mode cycle"),
-    ("common.Interactive.duplicate", "the symbol editor has no clipboard of items: no command copies, cuts, pastes or duplicates items"),
 ];
 
 fn event_of(code: i32) -> KeyEvent {

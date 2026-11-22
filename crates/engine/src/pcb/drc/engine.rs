@@ -459,7 +459,7 @@ fn tuning_profile_rules(rules: &mut Vec<DrcRule<PcbExpr>>, nc: &NetClass, bds: &
     }
 }
 
-fn expand_rules_text(board: &Board, text: &str) -> String {
+pub(crate) fn expand_rules_text(board: &Board, text: &str) -> String {
     let resolver = |token: &mut String| !is_component_class_selector(token) && board_resolve(board, token, 0);
     let mut expanded = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {

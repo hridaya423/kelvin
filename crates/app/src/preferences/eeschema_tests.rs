@@ -128,7 +128,7 @@ fn the_selection_group_of_the_display_options_notes_where_the_selection_color_li
 fn the_grid_and_cursor_rows_of_the_gal_panel_are_on_the_display_page_of_each_editor_and_write_the_file_of_that_editor() {
     let mut s = State::blank();
     s.open_preferences();
-    for (group, file) in [("PCB Editor", File::Pcbnew), ("Schematic Editor", File::Eeschema), ("Symbol Editor", File::SymbolEditor), ("Gerber Viewer", File::Gerbview), ("Footprint Editor", File::FootprintEditor)] {
+    for (group, file) in [("PCB Editor", File::Pcbnew), ("Schematic Editor", File::Eeschema), ("Symbol Editor", File::SymbolEditor), ("Gerber Viewer", File::Gerbview), ("Footprint Editor", File::FootprintEditor), ("Drawing Sheet Editor", File::DrawingSheetEditor)] {
         let page = PAGES.iter().position(|page| page.group == group && page.title == "Display Options").unwrap_or_else(|| panic!("{group} has a Display Options page"));
         let row_of = |path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, p, _) | Row::Check(_, p) | Row::Number { path: p, .. } if *p == path)).unwrap_or_else(|| panic!("{group}: no row for {path}"));
         s.preferences_page(page);
@@ -141,6 +141,7 @@ fn the_grid_and_cursor_rows_of_the_gal_panel_are_on_the_display_page_of_each_edi
             File::Eeschema => &preferences.eeschema.doc,
             File::SymbolEditor => &preferences.symbol_editor.doc,
             File::FootprintEditor => &preferences.footprint_editor.doc,
+            File::DrawingSheetEditor => &preferences.pl_editor.doc,
             _ => &preferences.gerbview.doc,
         };
         let numbers: Vec<_> = ["window.grid.style", "window.grid.snap", "window.cursor.cross_hair_mode"].iter().map(|path| doc.get_json(path).and_then(|value| value.as_i64())).collect();
@@ -164,4 +165,45 @@ fn the_grid_and_cursor_rows_of_the_footprint_editor_page_reach_its_window_settin
     let window = &s.ui.footprint_editor.base.window.inner;
     assert_eq!((window.grid.style, window.cursor.cross_hair_mode), (1, 1));
     assert_eq!(s.ui.pcbnew.base.window.inner.grid.style, 0, "the PCB editor keeps its own");
+}
+
+#[test]
+fn the_drawing_sheet_editor_page_sets_its_own_grid_and_the_editor_draws_it_in_that_style() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Drawing Sheet Editor" && page.title == "Display Options").expect("the page exists");
+    let row_of = |path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, p, _) | Row::Check(_, p) | Row::Number { path: p, .. } if *p == path)).unwrap_or_else(|| panic!("no row for {path}"));
+    s.preferences_page(page);
+    s.preferences_pick(page, row_of("window.grid.style"), 1);
+    s.preferences_ok();
+    assert_eq!(s.ui.pl_editor.base.window.inner.grid.style, 1);
+    assert_eq!(s.ui.footprint_editor.base.window.inner.grid.style, 0, "the footprint editor keeps its own");
+    s.canvases[crate::shell::SHEET].set_viewport([800.0, 600.0]);
+    s.ui.pl_editor.base.window.inner.grid.show = false;
+    assert!(crate::shell::drawing_sheet_editor::grid_overlay(&s).is_none(), "a hidden grid draws nothing");
+    s.ui.pl_editor.base.window.inner.grid.show = true;
+    assert!(crate::shell::drawing_sheet_editor::grid_overlay(&s).is_some(), "a shown grid draws its lines");
+}
+
+#[test]
+fn the_drawing_sheet_editor_takes_the_snap_and_the_crosshair_rows_of_its_page() {
+    use crate::shell::drawing_sheet_editor::{cursor_overlay, snap};
+    let mut s = State::blank();
+    s.canvases[crate::shell::SHEET].set_viewport([800.0, 600.0]);
+    s.canvases[crate::shell::SHEET].points_per_nm = 0.0137;
+    s.ui.pointer = Some([403.0, 277.0]);
+    s.ui.pl_editor.base.window.inner.grid.snap = 0;
+    let on_grid = snap(&s, [403.0, 277.0]);
+    s.ui.pl_editor.base.window.inner.grid.snap = 2;
+    let free = snap(&s, [403.0, 277.0]);
+    assert_ne!(on_grid, free, "Never snaps to the fine step of the free pointer and not to the grid");
+    s.ui.pl_editor.base.window.inner.grid.show = false;
+    s.ui.pl_editor.base.window.inner.grid.snap = 1;
+    assert_eq!(snap(&s, [403.0, 277.0]), free, "snapping only when the grid shows leaves a hidden grid alone");
+    s.ui.pl_editor.base.window.inner.grid.show = true;
+    assert_eq!(snap(&s, [403.0, 277.0]), on_grid);
+    s.ui.pl_editor.base.window.inner.cursor.always_show_cursor = false;
+    assert!(cursor_overlay(&s).is_none(), "no crosshairs without a tool or the setting");
+    s.ui.pl_editor.base.window.inner.cursor.always_show_cursor = true;
+    assert!(cursor_overlay(&s).is_some());
 }

@@ -22,8 +22,10 @@ impl State {
         let Some(extension) = file.extension().and_then(|extension| extension.to_str()) else { return };
         match (self.ui.view, extension) {
             (View::Board, "kicad_pcb") => self.append_board_file(file),
-            (View::Board, "dxf" | "svg") => self.drop_graphics_file(file),
-            (View::Schematic, "dxf" | "svg") => self.drop_graphics_file(file),
+            (View::Board | View::Footprint | View::Schematic | View::Symbol, "dxf" | "svg") => self.drop_graphics_file(file),
+            (View::Footprint, "pretty") => {
+                self.dropped_footprint_library(file);
+            }
             (View::Schematic, "kicad_sch") => tools::drop_sheet_file(self, file),
             (View::Schematic, "png" | "jpg" | "jpeg") => tools::drop_image_file(self, file),
             (View::Footprint, "kicad_mod") => self.drop_form_file("footprint.import", "file", file),
@@ -43,7 +45,7 @@ impl State {
 
     fn drop_graphics_file(&mut self, file: &std::path::Path) {
         match self.ui.view {
-            View::Board => self.run(crate::shell::keymap::Action::ImportGraphics),
+            View::Board | View::Footprint => self.run(crate::shell::keymap::Action::ImportGraphics),
             _ => self.run(crate::shell::keymap::Action::ImportSheetGraphics),
         }
         if let Some(form) = self.palette.form.as_mut() {

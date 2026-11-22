@@ -809,7 +809,7 @@ fn begin(s: &mut State) {
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
-    let mut snapper = route(s).map(|r| r.snapper).unwrap_or_default();
+    let mut snapper = route(s).map(|r| r.snapper.clone()).unwrap_or_default();
     let (cursor, anchor) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|_| true, GridHelperGrids::Wires);
     let Some(r) = route(s) else { return false };
     r.snapper = snapper;
@@ -908,6 +908,7 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
     let mut out = super::courtyard::overlay(s, &r.shades);
     out.extend(super::inline_drag::overlay(s, &r.dynamic_ratsnest));
+    out.extend(grid::guides(s, &r.snapper));
     if let Some((_, Some(anchor))) = r.cursor {
         out.push(grid::marker(s, anchor));
     }

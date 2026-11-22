@@ -2911,6 +2911,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             tools::moved(s, [900.0, 520.0], &mut Tx::default());
         }
     }),
+    ("duplicate-carry", |s| {
+        s.ui.view = View::Board;
+        select_footprints(s, &["U1"]);
+        s.ui.pointer = Some([700.0, 400.0]);
+        s.run(Action::Command("common.Interactive.duplicate"));
+        tools::moved(s, [980.0, 560.0], &mut Tx::default());
+    }),
     ("microwave-line-preview", |s| {
         s.ui.view = View::Board;
         tools::start_microwave_line(s);

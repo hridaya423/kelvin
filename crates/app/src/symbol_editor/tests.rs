@@ -821,6 +821,8 @@ fn copy_paste_and_duplicate_in_the_symbol_editor_add_the_items_and_leave_them_se
     assert!(s.symbol_editor.parts.iter().any(|part| part.label.starts_with("Pin 3")), "the duplicate takes the number after the highest");
     s.symbol_paste("plain words");
     assert_eq!(parts(&s), before + 3, "text that is no symbol becomes a graphic text");
+    s.run(crate::shell::keymap::Action::Command("common.Interactive.duplicate"));
+    assert_eq!(parts(&s), before + 4, "the duplicate action of Ctrl+D duplicates the selected item");
 }
 
 #[test]

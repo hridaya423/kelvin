@@ -89,6 +89,7 @@ enum Placing {
     Footprint(String),
     Command(Call),
     Paste(Call),
+    Duplicate(Call, Vec<Kiid>),
     Symbol(Call),
 }
 
@@ -236,6 +237,31 @@ pub fn carry_pasted(s: &mut State, call: Call, at: V2) {
     carry(s, Placing::Paste(call), at);
 }
 
+pub fn duplicate(s: &mut State) {
+    if s.tools.active.is_some() || !matches!(s.ui.view, View::Board | View::Footprint | View::Schematic) {
+        return;
+    }
+    let originals = s.shown_selection();
+    if originals.is_empty() {
+        return;
+    }
+    let command = match s.ui.view {
+        View::Footprint => "footprint_item.duplicate",
+        View::Schematic => "item.duplicate",
+        _ => "board_item.duplicate",
+    };
+    let call = Call { command: command.into(), args: json!({ "ids": originals.iter().map(Kiid::to_string).collect::<Vec<_>>() }) };
+    s.engine_call(call.clone());
+    let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
+    if added.is_empty() {
+        return;
+    }
+    s.set_selection(added);
+    if let Some(at) = super::pointer_snapped(s) {
+        carry(s, if s.ui.view == View::Schematic { Placing::Paste(call) } else { Placing::Duplicate(call, originals) }, at);
+    }
+}
+
 pub fn carry_symbol_item(s: &mut State, call: Call, at: V2) {
     carry(s, Placing::Symbol(call), at);
 }
@@ -292,6 +318,10 @@ impl Move {
 
     pub fn pasting(&self) -> bool {
         matches!(self.placing, Some(Placing::Paste(_)))
+    }
+
+    pub fn duplicating(&self) -> bool {
+        matches!(self.placing, Some(Placing::Duplicate(..)))
     }
 
     pub fn keeps_connections(&self) -> bool {
@@ -489,6 +519,9 @@ pub fn cancel(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     if let Some(placing) = &m.placing {
         put_back(s);
+        if let Placing::Duplicate(_, originals) = placing {
+            s.set_selection(originals.iter().copied().collect());
+        }
         if matches!(placing, Placing::Footprint(_)) {
             super::footprint_place::wait(s);
         }
@@ -560,6 +593,15 @@ pub(super) fn commit(s: &mut State) {
                 if again {
                     super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
                 }
+            }
+            Placing::Duplicate(call, _) => {
+                let (dx, dy) = offset(s, &m);
+                let mut call = call.clone();
+                call.args["dx"] = json!(dx);
+                call.args["dy"] = json!(dy);
+                s.engine_call(call);
+                let added = std::mem::take(&mut s.last_added).into_iter().collect();
+                s.set_selection(added);
             }
             Placing::Paste(call) => {
                 let mut call = call.clone();

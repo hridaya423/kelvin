@@ -551,6 +551,10 @@ pub fn carry_pasted(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
     edit::carry_pasted(s, call, at);
 }
 
+pub fn duplicate(s: &mut State) {
+    edit::duplicate(s);
+}
+
 pub fn carry_symbol_item(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
     edit::carry_symbol_item(s, call, at);
 }
@@ -1180,6 +1184,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::MicrowaveLine(line)) => return Some(microwave_line::status(line).to_owned()),
         Some(Active::Move(m)) if m.pasting() => return Some("Paste · click to place · Esc cancels the paste".to_owned()),
+        Some(Active::Move(m)) if m.duplicating() => return Some("Duplicate · click to place the copy · Esc cancels the duplicate".to_owned()),
         Some(Active::Move(m)) if m.placed_command().and_then(kelvin_engine::core::find_command).is_some() => {
             let title = m.placed_command().and_then(kelvin_engine::core::find_command).map_or("", |command| command.title);
             return Some(format!("{title} · click to place · Esc puts it back"));

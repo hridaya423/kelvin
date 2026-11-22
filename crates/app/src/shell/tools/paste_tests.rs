@@ -104,3 +104,64 @@ fn paste_special_asks_what_happens_to_the_references_and_pastes_the_clipboard_th
     let engine = s.engine.as_ref().unwrap();
     assert_eq!(engine.design().pcb().footprints.last().unwrap().reference(), "REF**", "the references are cleared");
 }
+
+#[test]
+fn duplicate_copies_the_selection_in_place_the_copy_follows_the_pointer_and_a_click_places_it_and_escape_takes_it_back() {
+    let Some(mut s) = board() else { return };
+    let before = count(&s);
+    select_footprints(&mut s, &["U1"]);
+    let original = s.shown_selection();
+    let home = pasted_origin(&s, "U1");
+    s.ui.pointer = Some([700.0, 400.0]);
+    s.run(super::super::keymap::Action::Command("common.Interactive.duplicate"));
+    assert_eq!(count(&s), before + 1, "the duplicate exists at once");
+    assert!(matches!(&s.tools.active, Some(Active::Move(m)) if m.duplicating()), "the copy follows the pointer");
+    assert_ne!(s.shown_selection(), original, "the copy is selected");
+    assert_eq!(super::status(&s).as_deref(), Some("Duplicate · click to place the copy · Esc cancels the duplicate"));
+
+    let target = [820.0, 470.0];
+    edit::moved(&mut s, target, Mods::default());
+    edit::commit(&mut s);
+    assert_eq!(count(&s), before + 1, "the click places the copy once");
+    assert!(s.tools.active.is_none());
+    let (x, y) = pasted_position(&s);
+    let (start, end) = (world(&s, [700.0, 400.0]), world(&s, target));
+    let (wanted_x, wanted_y) = (home.x + end.x - start.x, home.y + end.y - start.y);
+    assert!((x - wanted_x).abs() < 2_000_000 && (y - wanted_y).abs() < 2_000_000, "the copy moved by the pointer offset: {x} {y} against {wanted_x} {wanted_y}");
+    s.history_apply(false).unwrap();
+    assert_eq!(count(&s), before, "one undo takes the whole duplicate back");
+
+    select_footprints(&mut s, &["U1"]);
+    let original = s.shown_selection();
+    s.run(super::super::keymap::Action::Command("common.Interactive.duplicate"));
+    assert_eq!(count(&s), before + 1);
+    super::cancel(&mut s);
+    assert_eq!(count(&s), before, "Esc takes the duplicate back");
+    assert_eq!(s.shown_selection(), original, "and selects the original again");
+}
+
+#[test]
+fn duplicate_in_the_schematic_editor_copies_the_symbol_and_the_copy_follows_the_pointer() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board() else { return };
+    s.set_view(View::Schematic);
+    let symbols = |s: &State| {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        s.sheets.as_ref().unwrap().screen(schematic).items.iter().filter(|item| matches!(item, SchItem::Symbol(symbol) if !symbol.prefix.starts_with('#'))).count()
+    };
+    let first = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        s.sheets.as_ref().unwrap().screen(schematic).items.iter().find(|item| matches!(item, SchItem::Symbol(symbol) if !symbol.prefix.starts_with('#'))).map(SchItem::uuid).unwrap()
+    };
+    let before = symbols(&s);
+    s.set_selection(std::collections::HashSet::from([first]));
+    s.ui.pointer = Some([700.0, 400.0]);
+    s.run(super::super::keymap::Action::Command("common.Interactive.duplicate"));
+    assert_eq!(symbols(&s), before + 1, "the copy exists at once");
+    assert!(matches!(s.tools.active, Some(Active::Move(_))), "the copy follows the pointer");
+    edit::moved(&mut s, [820.0, 470.0], Mods::default());
+    edit::commit(&mut s);
+    assert_eq!(symbols(&s), before + 1, "the click places the copy once");
+    s.history_apply(false).unwrap();
+    assert_eq!(symbols(&s), before, "one undo takes the duplicate back");
+}

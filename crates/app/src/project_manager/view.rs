@@ -182,9 +182,9 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         .child(icon(&icons::MARK, 16.0).color(c.ink))
         .child(col().shrink().child(text(files.root.clone()).font(ty::BODY_STRONG).color(c.ink).truncate()).child(text(files.project.parent().map(|p| p.display().to_string()).unwrap_or_default()).font(ty::MICRO).color(c.ink_muted).truncate().help(files.watcher_info().unwrap_or_default())))
         .child(spacer())
-        .child(button("files-browse", "Browse", false, c).help(s.keymap.binding(Action::BrowseProject).name.clone()).on_press(|s: &mut State| s.run(Action::BrowseProject)))
+        .child(button("files-browse", "Browse", false, c).help(s.action_name(Action::BrowseProject)).on_press(|s: &mut State| s.run(Action::BrowseProject)))
         .child(button("files-archive", "Archive\u{2026}", false, c).on_press(|s: &mut State| s.run(Action::ArchiveProject)))
-        .child(button("files-close", "Close", false, c).help(s.keymap.binding(Action::CloseProject).name.clone()).on_press(|s: &mut State| s.run(Action::CloseProject)));
+        .child(button("files-close", "Close", false, c).help(s.action_name(Action::CloseProject)).on_press(|s: &mut State| s.run(Action::CloseProject)));
     let body = if !files.exists {
         col().padding(16.0).child(text("The project file is missing.").font(ty::BODY).color(c.ink_muted))
     } else if count == 0 {

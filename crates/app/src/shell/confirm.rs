@@ -294,13 +294,31 @@ fn glyph(c: &Colors, icon: Icon) -> Option<rune::El> {
     Some(row().w(ICON_SIZE).h(ICON_SIZE).radius(ICON_SIZE / 2.0).fill(color).items_center().justify_center().child(text(mark).font(ty::BODY_STRONG).color(c.ground)))
 }
 
+pub struct Shown {
+    pub title: String,
+    pub message: String,
+    pub extra: Option<String>,
+    pub buttons: Vec<String>,
+}
+
+pub fn shown_texts(s: &State) -> Option<Shown> {
+    let dialog = s.confirm.open.as_ref()?;
+    Some(Shown {
+        title: s.tr(&dialog.title).to_owned(),
+        message: s.tr(&dialog.message).to_owned(),
+        extra: dialog.extra.as_deref().map(|extra| s.tr(extra).to_owned()),
+        buttons: dialog.buttons.iter().map(|(_, label)| s.tr(label).to_owned()).collect(),
+    })
+}
+
 pub fn view(s: &State) -> Option<rune::El> {
     let dialog = s.confirm.open.as_ref()?;
     let c = &s.theme.c;
     let k = &kit(c);
-    let mut body = col().grow(1.0).gap(6.0).child(text(dialog.message.clone()).font(ty::BODY).color(c.ink).wrap());
-    if let Some(extra) = &dialog.extra {
-        body = body.child(text(extra.clone()).font(ty::LABEL).color(c.ink_muted).wrap());
+    let shown = shown_texts(s)?;
+    let mut body = col().grow(1.0).gap(6.0).child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
+    if let Some(extra) = shown.extra {
+        body = body.child(text(extra).font(ty::LABEL).color(c.ink_muted).wrap());
     }
     if !dialog.options.is_empty() {
         let mut group = RadioGroup::new();
@@ -326,12 +344,12 @@ pub fn view(s: &State) -> Option<rune::El> {
                 .key("confirm-check"),
         );
     }
-    let buttons = dialog.buttons.iter().map(|(reply, label)| {
+    let buttons = dialog.buttons.iter().zip(shown.buttons).map(|((reply, _), label)| {
         let reply = *reply;
         let variant = if dialog.default == Some(reply) { ButtonVariant::Submit } else { ButtonVariant::Ghost };
-        Button::new(label.clone()).variant(variant).on_press(move |s: &mut State| answer(s, reply)).build(k).key(format!("confirm-{reply:?}"))
+        Button::new(label).variant(variant).on_press(move |s: &mut State| answer(s, reply)).build(k).key(format!("confirm-{reply:?}"))
     });
-    let title = (!dialog.title.is_empty()).then(|| text(dialog.title.clone()).font(ty::BODY_STRONG).color(c.ink));
+    let title = (!shown.title.is_empty()).then(|| text(shown.title.clone()).font(ty::BODY_STRONG).color(c.ink));
     let card = col()
         .key("confirm-card")
         .w(if dialog.buttons.len() > 3 { CARD_W_MANY_BUTTONS } else { CARD_W })
@@ -342,7 +360,7 @@ pub fn view(s: &State) -> Option<rune::El> {
         .border(0.5, c.edge)
         .shadow(16.0, 48.0, c.shadow)
         .role("alertdialog")
-        .label(dialog.title.clone())
+        .label(shown.title)
         .children(title)
         .child(row().gap(space::ROW_PAD + 4.0).items_start().children(glyph(c, dialog.icon)).child(body))
         .child(row().gap(8.0).child(spacer()).children(buttons));

@@ -124,6 +124,30 @@ mod tests {
     }
 
     #[test]
+    fn select_node_takes_the_pin_under_the_cursor_and_nothing_else_as_kicad_does_with_its_connected_types() {
+        let Some(mut s) = open_resistor() else { return };
+        s.ui.pointer = Some(screen(&s, V2::new(0, -32_000)));
+        s.run(Action::SelectNode);
+        assert_eq!(labels(&s), ["Pin 1"]);
+        s.ui.pointer = Some(screen(&s, V2::new(10_160, 0)));
+        s.run(Action::SelectNode);
+        assert_eq!(labels(&s), ["Pin 1"]);
+    }
+
+    #[test]
+    fn select_connection_keeps_the_pins_and_shapes_of_the_selection_and_takes_the_item_under_the_cursor_when_nothing_is_selected() {
+        let Some(mut s) = open_resistor() else { return };
+        s.ui.pointer = Some(screen(&s, V2::new(10_160, 0)));
+        s.run(Action::SelectConnection);
+        assert_eq!(labels(&s), ["Rectangle"]);
+        s.run(Action::SelectAll);
+        s.run(Action::SelectConnection);
+        let kept = labels(&s);
+        assert!(kept.iter().any(|l| l == "Pin 1") && kept.iter().any(|l| l == "Rectangle"));
+        assert!(kept.iter().all(|l| l.starts_with("Pin ") || l == "Rectangle"), "{kept:?}");
+    }
+
+    #[test]
     fn select_all_takes_every_part_of_the_symbol_and_unselect_all_clears_them() {
         let Some(mut s) = open_resistor() else { return };
         s.run(Action::SelectAll);

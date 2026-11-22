@@ -132,6 +132,8 @@ fn the_context_menu_of_the_symbol_editor_lists_the_entries_of_the_selection_tool
     ]);
     select_where(&mut s, &["Rectangle"]);
     check(&s, &[
+        "eeschema.InteractiveSelection.SelectConnection",
+        RULE,
         "eeschema.InteractiveMove.move",
         "eeschema.AlignToGrid",
         RULE,

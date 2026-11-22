@@ -224,7 +224,7 @@ fn symbol_selected(s: &State) -> Vec<&crate::shell::symbol_editor::Part> {
     s.symbol_editor.parts.iter().filter(|p| ids.contains(&p.id)).collect()
 }
 
-fn symbol_kind(part: &crate::shell::symbol_editor::Part) -> &'static str {
+pub(in crate::shell) fn symbol_kind(part: &crate::shell::symbol_editor::Part) -> &'static str {
     if part.field.is_some() {
         "field"
     } else if part.label.starts_with("Pin ") {
@@ -250,8 +250,8 @@ fn symbol_can_edit(s: &State) -> bool {
     have_symbol(s) && (s.symbol_editor.parent.is_empty() || symbol_only(s, &["field"]))
 }
 
-fn symbol_has_pin(s: &State) -> bool {
-    symbol_selected(s).iter().any(|p| symbol_kind(p) == "pin")
+fn symbol_has_expandable(s: &State) -> bool {
+    symbol_selected(s).iter().any(|p| matches!(symbol_kind(p), "pin" | "shape"))
 }
 
 fn symbol_only_pins(s: &State) -> bool {
@@ -304,7 +304,7 @@ fn symbol_explodable_pin(s: &State) -> bool {
 fn symbol_menu() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
-    add(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), symbol_has_pin, 2);
+    add(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), symbol_has_expandable, 2);
     add(&mut e, Separator, always, 100);
     add(&mut e, Separator, always, 100);
     add(&mut e, Separator, always, 200);

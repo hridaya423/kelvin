@@ -396,7 +396,21 @@ pub fn select_net(s: &mut State) {
     s.set_selection(selection);
 }
 
+fn symbol_part_is(s: &State, id: Kiid, kinds: &[&str]) -> bool {
+    s.symbol_editor.parts.iter().find(|part| part.id == id).is_some_and(|part| kinds.contains(&super::super::palette::menu::symbol_kind(part)))
+}
+
 pub fn select_node(s: &mut State) {
+    if s.ui.view == View::Symbol {
+        if let Some(point) = s.ui.pointer {
+            let before = s.selected.clone();
+            select_point_where(s, point, Modifiers::default(), |s, c| symbol_part_is(s, c.id, &["pin"]));
+            if s.shown_selection().is_empty() {
+                s.set_selection(before);
+            }
+        }
+        return;
+    }
     if s.ui.view != View::Schematic {
         return;
     }
@@ -406,6 +420,17 @@ pub fn select_node(s: &mut State) {
 }
 
 pub fn select_connection(s: &mut State) {
+    if s.ui.view == View::Symbol {
+        const EXPANDABLE: &[&str] = &["pin", "shape"];
+        if s.shown_selection().is_empty()
+            && let Some(point) = s.ui.pointer
+        {
+            select_point_where(s, point, Modifiers::default(), |s, c| symbol_part_is(s, c.id, EXPANDABLE));
+        }
+        let kept: HashSet<Kiid> = s.shown_selection().into_iter().filter(|id| symbol_part_is(s, *id, EXPANDABLE)).collect();
+        s.set_selection(kept);
+        return;
+    }
     if s.ui.view != View::Schematic {
         return;
     }

@@ -1136,6 +1136,14 @@ impl State {
         }
     }
 
+    fn expand_all_libraries(&mut self, expand: bool) {
+        match self.ui.view {
+            View::Symbol => self.expand_all_symbol_libraries(expand),
+            View::Footprint => self.expand_all_footprint_libraries(expand),
+            _ => {}
+        }
+    }
+
     fn quit_editor(&mut self) {
         if self.ui.view == View::Board3d {
             self.set_view(View::Board);
@@ -1501,6 +1509,8 @@ impl State {
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
             Action::QuitEditor => self.quit_editor(),
+            Action::ExpandAll => self.expand_all_libraries(true),
+            Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomFitObjects => self.zoom_to_objects(),

@@ -822,3 +822,21 @@ fn copy_paste_and_duplicate_in_the_symbol_editor_add_the_items_and_leave_them_se
     s.symbol_paste("plain words");
     assert_eq!(parts(&s), before + 3, "text that is no symbol becomes a graphic text");
 }
+
+#[test]
+fn expand_all_opens_every_library_of_the_tree_and_collapse_all_closes_them() {
+    let Some(mut s) = editor() else { return };
+    let libraries = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { .. })).count();
+    assert!(libraries > 1);
+    let started = std::time::Instant::now();
+    s.run(crate::shell::keymap::Action::ExpandAll);
+    eprintln!("expand all: {} ms", started.elapsed().as_millis());
+    let symbols = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Symbol { .. })).count();
+    assert!(symbols > libraries, "every loaded library lists its symbols: {symbols}");
+    assert_eq!(s.symbol_editor.expanded.len() + s.symbol_editor.failed.len(), libraries);
+    s.run(crate::shell::keymap::Action::CollapseAll);
+    assert_eq!(s.symbol_editor.rows.len(), libraries, "only the library rows stay");
+    assert!(s.symbol_editor.expanded.is_empty());
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0]);
+    assert_eq!(s.palette.menu.as_ref().map(|menu| menu.rows.len()), Some(2), "the right-click menu of the tree offers both");
+}

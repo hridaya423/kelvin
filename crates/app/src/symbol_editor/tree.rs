@@ -201,5 +201,6 @@ pub fn panel(s: &State, room: f32) -> El {
         .w(WIDTH)
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
+        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y]))
         .child(face(col(), "sym-tree-face").gap(4.0).child(header).child(filter_field(s)).children(failure).child(body))
 }

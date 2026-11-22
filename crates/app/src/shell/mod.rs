@@ -368,7 +368,7 @@ pub struct State {
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
     pub find_bar: Option<Box<find_bar::FindBar>>,
-    pub local_origin: V2,
+    pub local_origins: [V2; 5],
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -562,7 +562,7 @@ impl State {
             last_added: Vec::new(),
             vcs: Box::default(),
             find_bar: None,
-            local_origin: V2::ZERO,
+            local_origins: [V2::ZERO; 5],
         }
     }
 }
@@ -1312,8 +1312,10 @@ impl State {
                 }
             }
             Action::ResetLocalCoordinates => {
-                if let Some(at) = tools::pointer_snapped(self) {
-                    self.local_origin = at;
+                if self.ui.view != View::Board3d
+                    && let Some(at) = tools::pointer_snapped(self)
+                {
+                    self.local_origins[self.ui.view.canvas()] = at;
                 }
             }
             Action::GridNext | Action::GridPrev => {
@@ -1536,8 +1538,9 @@ impl State {
                 let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
                 let (x, unit) = length((w[0] * unit_nm * mirror).round() as i64, units);
                 let y = length((w[1] * unit_nm).round() as i64, units).0;
-                if index == BOARD && self.local_origin != V2::ZERO {
-                    let (dx, dy) = ((w[0] * unit_nm - f64::from(self.local_origin.x)).round() as i64, (w[1] * unit_nm - f64::from(self.local_origin.y)).round() as i64);
+                let origin = self.local_origins[index];
+                if origin != V2::ZERO {
+                    let (dx, dy) = ((w[0] * unit_nm - f64::from(origin.x) * unit_nm).round() as i64, (w[1] * unit_nm - f64::from(origin.y) * unit_nm).round() as i64);
                     format!("X {x}  Y {y}  {unit}  dx {}  dy {}", length(dx * mirror as i64, units).0, length(dy, units).0)
                 } else {
                     format!("X {x}  Y {y}  {unit}")
@@ -1548,6 +1551,10 @@ impl State {
         self.cursor.set(cursor);
         let one_to_one = POINTS_PER_INCH / 25.4e6 * unit_nm;
         self.zoom.set(format!("{:.0}%", canvas.points_per_nm / one_to_one * 100.0));
+    }
+
+    pub fn local_origin(&self) -> V2 {
+        self.local_origins[self.ui.view.canvas()]
     }
 
     pub fn grid(&self) -> i64 {

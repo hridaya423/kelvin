@@ -120,3 +120,23 @@ fn the_settings_actions_open_the_preferences_the_path_table_and_the_two_library_
     s.run(Action::ManageFootprintLibraries);
     assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(LibraryKind::Footprint));
 }
+
+#[test]
+fn reset_local_coordinates_keeps_one_origin_for_each_editor_at_the_snapped_pointer() {
+    let Some(mut s) = board_state() else { return };
+    for (view, canvas) in [(View::Board, super::BOARD), (View::Schematic, super::SHEET)] {
+        s.set_view(view);
+        s.canvases[canvas].set_viewport([1200.0, 800.0]);
+        s.ui.pointer = Some([600.0, 400.0]);
+        assert_eq!(s.local_origin(), kelvin_engine::geom::V2::ZERO, "{view:?} starts at zero");
+        s.run(Action::ResetLocalCoordinates);
+        assert_ne!(s.local_origin(), kelvin_engine::geom::V2::ZERO, "{view:?} takes the pointer as its origin");
+    }
+    let sheet = s.local_origin();
+    s.set_view(View::Board);
+    assert_ne!(s.local_origin(), sheet, "the board keeps its own origin");
+    s.set_view(View::Schematic);
+    s.ui.pointer = Some([900.0, 400.0]);
+    s.update_readouts();
+    assert!(s.cursor.get().contains("dx"), "the readout of the sheet shows the offset from the origin: {}", s.cursor.get());
+}

@@ -623,7 +623,7 @@ const ROWS: &[Row] = &[
     Row(Action::ZoomIn, "common.Control.zoomIn", "", "View", Scope::Everywhere, "mod+equal"),
     Row(Action::ZoomOut, "common.Control.zoomOut", "", "View", Scope::Everywhere, "mod+minus"),
     Row(Action::ToggleUnits, "common.Control.toggleUnits", "", "View", Scope::Everywhere, "mod+u"),
-    Row(Action::ResetLocalCoordinates, "common.Control.resetLocalCoords", "", "View", Scope::Board, "space"),
+    Row(Action::ResetLocalCoordinates, "common.Control.resetLocalCoords", "", "View", Scope::Everywhere, "space"),
     Row(Action::GridNext, "common.Control.gridNext", "", "View", Scope::Everywhere, "n"),
     Row(Action::GridPrev, "common.Control.gridPrev", "", "View", Scope::Everywhere, "shift+n"),
     Row(Action::RouteSingleTrack, "pcbnew.InteractiveRouter.SingleTrack", "", "Route", Scope::Board, "x"),

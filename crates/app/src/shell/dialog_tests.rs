@@ -2116,7 +2116,7 @@ fn space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_u
     s.focus_on_selection();
     s.ui.pointer = Some(super::tools::screen(&s, u1));
     s.run(Action::ResetLocalCoordinates);
-    let origin = s.local_origin;
+    let origin = s.local_origin();
     assert!(origin != kelvin_engine::geom::V2::ZERO && (origin.x - u1.x).abs() < 3_000_000, "Space puts the local origin at the pointer");
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &MOVE_EXACT);

@@ -70,10 +70,8 @@ const KICAD_TOOLBAR: [&str; 51] = [
     "pcbnew.ModuleEditor.saveFootprintToBoard",
 ];
 
-const NOT_DRAWN_YET: [&str; 3] = [
+const NOT_DRAWN_YET: [&str; 1] = [
     "pcbnew.InteractiveDrawing.ruleArea",
-    "common.Interactive.group",
-    "common.Interactive.ungroup",
 ];
 
 const NOT_IN_KELVIN: [&str; 2] = [
@@ -159,7 +157,7 @@ fn the_entries_of_the_flyout_run_their_action_in_the_footprint_editor() {
 
     let rows = flyout_rows(&s, &FLYOUT);
     let group = items(&rows).into_iter().find(|(label, _, _)| *label == "Group Items").expect("the flyout has Group Items");
-    assert_eq!(group.2, Some("The footprint editor does not group items yet."), "the footprint editor says why it cannot group");
+    assert_eq!(group.2, None, "the footprint editor groups items");
 }
 
 #[test]

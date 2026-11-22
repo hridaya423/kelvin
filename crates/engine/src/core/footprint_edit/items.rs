@@ -69,6 +69,24 @@ pub(in super::super) const ITEM_DELETE: CommandDef = CommandDef {
     run: item_delete,
 };
 
+pub(in super::super) const ITEM_GROUP: CommandDef = CommandDef {
+    name: "footprint_item.group",
+    title: "Group footprint items",
+    description: "Makes a new unnamed group of children of a library footprint, as KiCad's Group Items does in the                   footprint editor: every kind of child can be grouped; a child that is in a group leaves it.                   Fewer than two distinct children are refused.",
+    args: &[ArgDef::new("ids", ArgKind::Ids, "The children to group.").required()],
+    kicad_actions: &["common.Interactive.group"],
+    run: item_group,
+};
+
+pub(in super::super) const ITEM_UNGROUP: CommandDef = CommandDef {
+    name: "footprint_item.ungroup",
+    title: "Ungroup footprint items",
+    description: "Removes groups of a library footprint, as KiCad's Ungroup Items does: their members stay where they are, in no group. A child that is in a group stands for the outermost group that holds it, as a click on it selects that group; a child in no group is left alone.",
+    args: &[ArgDef::new("ids", ArgKind::Ids, "The groups to remove, or children of them.").required()],
+    kicad_actions: &["common.Interactive.ungroup"],
+    run: item_ungroup,
+};
+
 pub(in super::super) const ITEM_MOVE: CommandDef = CommandDef {
     name: "footprint_item.move",
     title: "Move footprint items",
@@ -311,6 +329,50 @@ pub(super) fn move_child(child: ChildMut, delta: V2) {
         ChildMut::Point(point) => point.pos += delta,
         ChildMut::Group(_) => {}
     }
+}
+
+fn item_group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let doc = children_document(commit.design(), args.ids("ids"))?;
+    modify_footprint(commit, doc, |footprint| {
+        let mut members: Vec<Kiid> = Vec::new();
+        for &id in args.ids("ids") {
+            if !super::children(footprint).iter().any(|(child, _)| *child == id) {
+                return Err(CommandError::UnknownItem(id));
+            }
+            if !members.contains(&id) {
+                members.push(id);
+            }
+        }
+        if members.len() < 2 {
+            return Err(CommandError::argument("ids", "a group needs two items that can be grouped".to_string()));
+        }
+        for group in &mut footprint.groups {
+            group.members.retain(|member| !members.contains(member));
+        }
+        footprint.groups.push(Group { name: String::new(), uuid: Kiid::random(), locked: false, lib_id: None, members });
+        Ok(())
+    })
+}
+
+fn item_ungroup(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let doc = children_document(commit.design(), args.ids("ids"))?;
+    modify_footprint(commit, doc, |footprint| {
+        for &id in args.ids("ids") {
+            let mut outermost = None;
+            let mut current = id;
+            if footprint.groups.iter().any(|group| group.uuid == id) {
+                outermost = Some(id);
+            }
+            while let Some(parent) = footprint.groups.iter().find(|group| group.members.contains(&current)) {
+                outermost = Some(parent.uuid);
+                current = parent.uuid;
+            }
+            if let Some(group) = outermost {
+                remove_child(footprint, group);
+            }
+        }
+        Ok(())
+    })
 }
 
 fn item_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

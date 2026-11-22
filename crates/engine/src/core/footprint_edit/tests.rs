@@ -719,3 +719,23 @@ fn a_text_a_text_box_and_a_table_go_into_the_open_footprint_and_edit_table_sets_
     assert_eq!(engine.design().render(doc(&engine, "Test:R")), before, "four steps, four undos");
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
+
+#[test]
+fn children_of_the_open_footprint_are_grouped_and_ungrouped_in_one_step_each() {
+    let (mut engine, dir) = project("fp-group");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "board.add_line", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [0, 0], "end": [1_000_000, 0] }));
+    apply(&mut engine, "board.add_line", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [0, 1_000_000], "end": [1_000_000, 1_000_000] }));
+    let lines: Vec<String> = footprint(&engine, "Test:R").drawings.iter().rev().take(2).map(|drawing| drawing.uuid().to_string()).collect();
+    assert!(engine.apply_batch(&[call("footprint_item.group", json!({ "ids": [lines[0]] }))]).is_err(), "one child makes no group");
+    apply(&mut engine, "footprint_item.group", json!({ "ids": lines }));
+    let groups = footprint(&engine, "Test:R").groups.clone();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].members.len(), 2);
+    apply(&mut engine, "footprint_item.ungroup", json!({ "ids": [groups[0].members[0].to_string()] }));
+    assert!(footprint(&engine, "Test:R").groups.is_empty());
+    assert_eq!(footprint(&engine, "Test:R").drawings.len(), 2, "the members stay");
+    engine.undo().unwrap();
+    assert_eq!(footprint(&engine, "Test:R").groups.len(), 1, "one undo brings the group back");
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}

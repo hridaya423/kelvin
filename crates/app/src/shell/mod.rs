@@ -92,6 +92,8 @@ mod models_panel_tests;
 #[cfg(test)]
 mod fields_table_tests;
 #[cfg(test)]
+mod field_properties_tests;
+#[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
 mod sch_edit_text_tests;
@@ -2272,6 +2274,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
     ("assign-netclass", crate::dialogs::sch::assign_netclass::scene),
+    ("text-item-properties", crate::dialogs::sch::field_properties::scene),
     ("sheet-import-graphics", |s| import_sheet::scene(s, false)),
     ("sheet-import-graphics-placed", |s| import_sheet::scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),

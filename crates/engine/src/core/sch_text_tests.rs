@@ -319,6 +319,36 @@ fn a_sheet_pin_is_renamed_reshaped_and_resized_and_a_name_that_another_pin_has_i
     assert_eq!(pin(&engine, PIN_2).text.text, "D");
 }
 
+#[test]
+fn a_field_takes_the_text_attributes_of_the_field_dialog() {
+    let mut engine = engine("field-text", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]);
+    let value = |engine: &Engine| {
+        items(engine)
+            .into_iter()
+            .find_map(|item| if let SchItem::Symbol(symbol) = item { symbol.fields.into_iter().find(|field| field.name == "Value") } else { None })
+            .unwrap()
+    };
+    run(
+        &mut engine,
+        "field.set",
+        json!({
+            "id": A, "field": "Value", "size": 1_016_000, "bold": true, "italic": true, "orientation": "vertical",
+            "show_name": true, "can_autoplace": false, "private": true, "color": "#ff8000", "font": "Arial"
+        }),
+    );
+    let field = value(&engine);
+    assert_eq!((field.text.size, field.text.bold, field.text.italic, field.text.angle), (V2::new(10_160, 10_160), true, true, 90.0));
+    assert_eq!((field.show_name, field.can_autoplace, field.private, field.text.font.as_str()), (true, false, true, "Arial"));
+    assert_eq!((field.text.color.r, field.text.color.g, field.text.color.b), (1.0, 128.0 / 255.0, 0.0));
+    run(&mut engine, "field.set", json!({ "id": A, "field": "Value", "h_align": "left", "v_align": "top", "font": "Default Font", "orientation": "horizontal" }));
+    let field = value(&engine);
+    assert_eq!((field.text.angle, field.text.font.as_str()), (0.0, ""));
+    assert_eq!((field.text.h_align, field.text.v_align), (crate::sch::common::HAlign::Left, crate::sch::common::VAlign::Top));
+    for args in [json!({ "id": A, "field": "Value", "size": 1_000 }), json!({ "id": A, "field": "Value", "color": "red" }), json!({ "id": A, "field": "Value", "unit": 2 })] {
+        assert!(engine.apply_batch(&[Call { command: "field.set".to_string(), args }]).is_err());
+    }
+}
+
 fn sync_texts(engine: &Engine) -> (Vec<String>, Vec<String>, Vec<String>) {
     let result = engine.query("sheet.pin_sync", &json!({ "id": A })).unwrap();
     let texts = |key: &str| result[key].as_array().unwrap().iter().map(|entry| entry["text"].as_str().unwrap().to_string()).collect();

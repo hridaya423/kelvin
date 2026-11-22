@@ -98,6 +98,8 @@ mod migrate_3d_models_tests;
 mod autoplace_tests;
 #[cfg(test)]
 mod kicad_action_tests;
+#[cfg(test)]
+mod footprint_menu_tests;
 mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
@@ -2542,6 +2544,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("table-properties", |s| tools::table_properties_scene(s, true)),
     ("group-properties", tools::group_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
+    ("footprint-context-menu", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+        let ids = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].pads.iter().take(3).map(|pad| pad.uuid).collect()).unwrap_or_default();
+        s.set_selection(ids);
+        palette::menu::open(s, [640.0, 260.0]);
+    }),
     ("autoplace-selected", |s| {
         let ids = s.engine.as_ref().map(|engine| engine.design().pcb().footprints.iter().take(6).map(|footprint| footprint.uuid).collect()).unwrap_or_default();
         s.set_selection(ids);

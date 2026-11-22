@@ -7,6 +7,7 @@ fn has_elements(s: &State) -> bool {
     match (s.ui.view, &s.sheets, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
         (View::Schematic, Some(sheets), _) => !sheets.items.is_empty(),
         (View::Symbol, ..) => !s.symbol_editor.parts.is_empty(),
+        (View::Footprint, ..) => s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).is_some_and(|footprint| !(footprint.pads.is_empty() && footprint.drawings.is_empty() && footprint.fields.is_empty() && footprint.zones.is_empty())),
         (View::Board, _, Some((_, b))) => !(b.footprints.is_empty() && b.drawings.is_empty() && b.tracks.is_empty() && b.zones.is_empty() && b.points.is_empty()),
         _ => false,
     }

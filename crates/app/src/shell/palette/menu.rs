@@ -22,6 +22,8 @@ const CHAR_W: f32 = 7.4;
 const ROW_H: f32 = space::ROW_H;
 const RULE_H: f32 = 9.0;
 
+mod footprint;
+
 type Condition = fn(&State) -> bool;
 
 #[derive(Clone, Copy)]
@@ -32,6 +34,7 @@ enum Kind {
     CancelTool,
     CornerModes,
     SizeCard,
+    Submenu(&'static str, fn() -> Vec<Entry>),
 }
 
 #[derive(Clone, Copy)]
@@ -351,6 +354,13 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                 rows.push(Row::Item { label: "Track and Via Sizes...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RouteCustomSize)), disabled: None, checked: None });
                 count += 1;
             }
+            Kind::Submenu(title, build) => {
+                let sub = evaluate(s, &build());
+                if !sub.is_empty() {
+                    rows.push(Row::Submenu { title, rows: sub });
+                    count += 1;
+                }
+            }
             Kind::Grid => {
                 rows.push(Row::Submenu { title: "Grid", rows: grid_rows(s) });
                 count += 1;
@@ -373,7 +383,8 @@ pub fn rows(s: &State) -> Vec<Row> {
     let entries = match s.ui.view {
         View::Schematic => schematic_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
-        View::Board if tools::drawing_tool(s) => draw_menu(),
+        View::Board | View::Footprint if tools::drawing_tool(s) => draw_menu(),
+        View::Footprint => footprint::menu(),
         _ => board_menu(),
     };
     evaluate(s, &entries)

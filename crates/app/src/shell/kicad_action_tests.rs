@@ -3,7 +3,7 @@ use std::path::Path;
 use kelvin_engine::action::find_action;
 use rune::{Key, KeyEvent, Mods, Tx};
 
-use super::keymap::{Action, Area, Keymap, Preset, kicad_chord};
+use super::keymap::{Area, Keymap, Preset, kicad_chord};
 use super::{State, View, open};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";

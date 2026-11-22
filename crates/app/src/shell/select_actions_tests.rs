@@ -427,3 +427,16 @@ fn expand_all_and_collapse_all_run_on_the_library_tree_of_the_footprint_editor()
     s.run(Action::CollapseAll);
     assert_eq!(s.footprint_editor.rows.len(), libraries, "only the library rows stay");
 }
+
+#[test]
+fn the_library_browsers_show_the_library_trees_and_stay_where_they_are_when_open() {
+    let Some(mut s) = board_state() else { return };
+    s.run(Action::ShowSymbolBrowser);
+    assert_eq!(s.ui.view, View::Symbol);
+    s.run(Action::ShowSymbolBrowser);
+    assert_eq!(s.ui.view, View::Symbol, "a second run does not close the tree");
+    s.run(Action::ShowFootprintBrowser);
+    assert_eq!(s.ui.view, View::Footprint);
+    s.run(Action::ShowFootprintBrowser);
+    assert_eq!(s.ui.view, View::Footprint);
+}

@@ -315,7 +315,7 @@ pub fn pane(s: &State, height: f32) -> El {
         .child(checkbox(s.manager.new_folder, "Create a new folder for the project", c))
         .children(error)
         .child(row().gap(12.0).items_center().child(location.shrink().min_w(0.0)).child(spacer()).child(go));
-    face(col(), "pane-clone").key("pane-clone").h(height).child(col().key("clone-scroll").grow(1.0).shrink().child(form).scroll(ScrollSpec { stick_bottom: false }))
+    face(col(), "pane-clone").key("pane-clone").h(height).child(col().key("clone-scroll").grow(1.0).shrink().child(form).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0))
 }
 
 pub fn scene(s: &mut State, name: &str) {

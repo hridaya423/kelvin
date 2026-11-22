@@ -85,7 +85,7 @@ fn side(s: &State, height: f32) -> El {
             |s: &State, i| format!("recent-{}", s.manager.recent[i].file.display()).into(),
             |s: &State, i| recent_row(s, i, &s.theme.c),
         );
-        col().px(4.0).pb(4.0).child(glide(List::Recent, hovered(s, List::Recent), RECENT_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).shrink()
+        col().px(4.0).pb(4.0).child(glide(List::Recent, hovered(s, List::Recent), RECENT_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).shrink()
     };
     surface(c)
         .key("manager-side")
@@ -201,7 +201,7 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
                 None => el(),
             },
         );
-        col().key("file-list").padding(4.0).role("tree").label("Project files").child(glide(List::Files, hovered(s, List::Files), space::ROW_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).grow(1.0)
+        col().key("file-list").padding(4.0).role("tree").label("Project files").child(glide(List::Files, hovered(s, List::Files), space::ROW_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).grow(1.0)
     };
     face(col(), "pane-files").key("pane-files").h(height).child(header).child(body)
 }

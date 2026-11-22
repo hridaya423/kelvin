@@ -124,6 +124,8 @@ mod plot_board_tests;
 #[cfg(test)]
 mod output_actions_tests;
 #[cfg(test)]
+mod menu_reach_tests;
+#[cfg(test)]
 mod netlist_tests;
 #[cfg(test)]
 mod footprint_properties_tests;

@@ -1237,6 +1237,20 @@ fn edit_text_and_graphics_sets_the_text_size_of_barcodes_with_the_graphics_and_m
 }
 
 #[test]
+fn edit_text_and_graphics_resets_a_dimension_to_the_measurement_defaults_of_the_board_setup() {
+    let mut engine = board_with_project("global-edit-dimension", &footprint(""));
+    engine.apply_batch(&[call("board.add_dimension_aligned", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [10_000_000, 0], "height": 2_000_000 }))]).unwrap();
+    engine.apply_batch(&[call("board_defaults.set", json!({ "dimension_precision": 2, "dimension_units_format": 2 }))]).unwrap();
+    let measured = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Dimension(dimension) => (dimension.precision, dimension.units_format),
+        other => panic!("not a dimension: {other:?}"),
+    };
+    assert_ne!(measured(&engine), (2, 2));
+    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "action": "defaults", "references": false, "values": false, "other_fields": false, "board_dimensions": true }))]).unwrap();
+    assert_eq!(measured(&engine), (2, 2), "the dimension takes the precision and the units format of the board setup");
+}
+
+#[test]
 fn edit_text_and_graphics_centers_the_text_of_a_footprint_on_the_footprint() {
     let pad = format!("(pad \"1\" smd rect (at -2 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
     let mut engine = board("global-edit-center", &footprint(&pad));

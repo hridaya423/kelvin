@@ -132,6 +132,17 @@ impl State {
         fe.rows = rows;
     }
 
+    pub fn expand_all_footprint_libraries(&mut self, expand: bool) {
+        let Some(engine) = &self.engine else { return };
+        let fe = &mut self.footprint_editor;
+        fe.expanded.clear();
+        if expand {
+            let libraries = engine.libraries();
+            fe.expanded = libraries.chooser_rows(LibraryKind::Footprint).map(|library| library.nickname.clone()).filter(|nickname| libraries.footprint_library(nickname).is_ok()).collect();
+        }
+        self.footprint_rows();
+    }
+
     pub fn toggle_footprint_library(&mut self, nickname: String) {
         let Some(engine) = &self.engine else { return };
         let fe = &mut self.footprint_editor;
@@ -427,6 +438,7 @@ pub fn panel(s: &State, room: f32) -> El {
         .w(WIDTH)
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
+        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y]))
         .child(face(col(), "fp-tree-face").gap(4.0).child(header).child(filter_field(s)).child(body))
 }
 

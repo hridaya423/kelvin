@@ -1,3 +1,4 @@
 * text=auto eol=lf
 *.png binary
 docs/parity.md merge=ours
+docs/parity/reach-open.txt merge=union

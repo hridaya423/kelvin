@@ -21,6 +21,8 @@ use super::grid::{self, Anchor, Snapper};
 use super::{Active, editor, screen, world};
 
 mod autoroute;
+#[cfg(test)]
+mod action_tests;
 
 pub use autoroute::{autoroute_selected, finish_by_hand, hand_over};
 use crate::shell::palette::form::Creating;

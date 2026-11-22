@@ -79,3 +79,31 @@ fn a_cancelled_check_keeps_what_it_found_and_says_so() {
     finish(&mut s);
     assert_eq!(s.checks.finished().map(|(_, cancelled)| cancelled), Some(false));
 }
+
+#[test]
+fn find_next_marker_walks_the_erc_markers_in_position_order_and_wraps() {
+    let mut s = opened();
+    s.run(Action::RunErc);
+    finish(&mut s);
+    assert_eq!(s.checks.shown, Checker::Electrical);
+    let sheets = s.sheets.as_ref().unwrap();
+    let page: Vec<&str> = sheets.page_order().into_iter().map(|k| sheets.entries[k].path.as_str()).collect();
+    let mut expected: Vec<(usize, i32, i32, u32)> = s
+        .doc
+        .violations
+        .iter()
+        .filter_map(|v| match &v.place {
+            super::super::super::model::Place::Sheet(path) => page.iter().position(|p| p == path).map(|rank| (rank, v.at.x, v.at.y, v.id)),
+            super::super::super::model::Place::Board { .. } => None,
+        })
+        .collect();
+    assert!(expected.len() > 1, "the ERC of pic_programmer lists markers on the sheets");
+    expected.sort_unstable();
+    s.ui.selected_violation = None;
+    for &(.., id) in &expected {
+        s.run(Action::FindNextMarker);
+        assert_eq!(s.ui.selected_violation, Some(id), "the markers come in the order of the sheet pages, then x, then y");
+    }
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, Some(expected[0].3), "after the last marker the search wraps to the first");
+}

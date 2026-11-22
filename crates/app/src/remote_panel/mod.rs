@@ -13,6 +13,7 @@ mod tests;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
+#[cfg(not(test))]
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -33,7 +34,7 @@ use crate::dialogs::{save_app_settings, session_only};
 use kelvin_engine::project::user_settings_dir;
 use crate::remote_symbols::{open_in_browser, settings_of, store, work};
 use crate::shell::{State, View, tools};
-use crate::theme::kit;
+use crate::theme::{Colors, kit};
 use kelvin_engine::oauth::loopback::TIMEOUT;
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 
@@ -58,19 +59,41 @@ pub enum Command {
     Hide,
 }
 
+pub fn is_dark(colors: &Colors) -> bool {
+    colors.raised.luminance() < 0.5
+}
+
 pub enum Inbound {
     Page(String),
     Loaded,
 }
 
+#[cfg(not(test))]
 static INBOX: Mutex<VecDeque<Inbound>> = Mutex::new(VecDeque::new());
 
+#[cfg(test)]
+thread_local! {
+    static INBOX: std::cell::RefCell<VecDeque<Inbound>> = const { std::cell::RefCell::new(VecDeque::new()) };
+}
+
+#[cfg(not(test))]
 pub fn push_inbound(message: Inbound) {
     INBOX.lock().expect("the inbox lock is not poisoned").push_back(message);
 }
 
+#[cfg(test)]
+pub fn push_inbound(message: Inbound) {
+    INBOX.with_borrow_mut(|inbox| inbox.push_back(message));
+}
+
+#[cfg(not(test))]
 fn take_inbound() -> Vec<Inbound> {
     INBOX.lock().expect("the inbox lock is not poisoned").drain(..).collect()
+}
+
+#[cfg(test)]
+fn take_inbound() -> Vec<Inbound> {
+    INBOX.with_borrow_mut(|inbox| inbox.drain(..).collect())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

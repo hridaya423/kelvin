@@ -296,6 +296,63 @@ fn the_text_box_tool_opens_its_form_between_two_corners_and_the_anchor_tool_move
     assert_eq!((values["start"].clone(), values["end"].clone()), (serde_json::json!([1_524_000, -1_270_000]), serde_json::json!([3_556_000, 1_270_000])));
 }
 
+#[test]
+fn the_lines_and_the_polygon_tool_add_one_shape_each_with_the_default_line_width_and_one_undo_takes_each_back() {
+    use super::super::tools::{self, SymbolDrawKind};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().len();
+    let widths = |s: &State| -> Vec<i32> {
+        let library = s.engine.as_ref().unwrap().design().library_view("Device").unwrap();
+        library.symbol("R").unwrap().items.iter().filter_map(|item| match item { kelvin_engine::sch::lib_symbol::LibItem::Shape(shape) => Some(shape.stroke.width), _ => None }).collect()
+    };
+    let before = count(&s);
+    s.ui.symbol_editor.defaults_line_width = 20;
+    let mut tx = rune::Tx::default();
+    for (at, kind) in [SymbolDrawKind::Polyline, SymbolDrawKind::Polygon].into_iter().enumerate() {
+        tools::symbol_draw_scene(&mut s, kind, &[(0, 0), (12700, 0), (12700, 12700)], (12700, 12700));
+        tools::finish_symbol_draw(&mut s, &mut tx);
+        assert_eq!(count(&s), before + at + 1);
+    }
+    assert_eq!(widths(&s).iter().filter(|width| **width == 5080).count(), 2, "a new shape takes the default line width of the settings, 20 mils");
+    s.history_apply(false).unwrap();
+    assert_eq!(count(&s), before + 1);
+    s.history_apply(false).unwrap();
+    assert_eq!(count(&s), before);
+}
+
+#[test]
+fn the_symbol_editor_action_toggles_the_view_and_edit_library_symbol_opens_the_selected_symbol() {
+    use crate::shell::keymap::Action;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = editor() else { return };
+    s.run(Action::SymbolEditor);
+    assert_eq!(s.ui.view, View::Board, "the action returns to the view that it came from");
+    s.set_view(View::Schematic);
+    let (id, lib_id) = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .schematic
+        .as_ref()
+        .unwrap()
+        .screens
+        .iter()
+        .flat_map(|loaded| &loaded.screen.items)
+        .find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.lib_id.format().starts_with("pic_programmer:") => Some((symbol.uuid, symbol.lib_id.format())),
+            _ => None,
+        })
+        .expect("the schematic has a symbol of the project library");
+    s.selected = [id].into_iter().collect();
+    s.run(Action::EditLibSymbol);
+    assert_eq!(s.ui.view, View::Symbol);
+    assert_eq!(s.symbol_editor.open.as_deref(), Some(lib_id.as_str()));
+    s.run(Action::SymbolEditor);
+    assert_eq!(s.ui.view, View::Schematic);
+}
+
 fn pin_names(s: &State) -> Vec<(String, String)> {
     let answer = s.engine.as_ref().unwrap().query("lib_symbol.pin_table", &serde_json::json!({ "library": "Amplifier_Operational", "symbol": "LM2904" })).unwrap();
     let mut pins: Vec<(String, String)> = answer["pins"].as_array().unwrap().iter().map(|pin| (pin["number"].as_str().unwrap().to_owned(), pin["name"].as_str().unwrap().to_owned())).collect();
@@ -626,4 +683,37 @@ fn the_symbol_properties_dialog_edits_the_simulation_model_of_a_library_symbol()
     assert_eq!(symbol.field_by_name("Sim.Params").map(|field| (field.text.text.as_str(), field.text.visible)), Some(("r=4.7k", false)));
     s.lib_properties_ok();
     assert!(s.symbol_view("Device", "R").unwrap().field_by_name("Sim.Params").is_some(), "OK of the properties keeps the model fields");
+}
+
+#[test]
+fn the_library_tree_hides_and_shows_and_takes_the_search_focus() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    assert!(s.ui.library_tree_open);
+    s.run(Action::LibraryTreeHide);
+    assert!(!s.ui.library_tree_open);
+    s.run(Action::LibraryTreeToggle);
+    assert!(s.ui.library_tree_open);
+    s.run(Action::LibraryTreeHide);
+    s.run(Action::LibraryTreeSearch);
+    assert!(s.ui.library_tree_open && s.symbol_editor.focus, "the search shows the tree and asks for the focus of its field");
+}
+
+#[test]
+fn a_pinned_library_moves_to_the_top_of_the_tree_until_it_is_unpinned() {
+    use crate::shell::keymap::Action;
+    use crate::shell::palette::{Target, disabled};
+    let Some(mut s) = editor() else { return };
+    let libraries = |s: &State| -> Vec<String> { s.symbol_editor.rows.iter().filter_map(|row| match row { TreeRow::Library { nickname, .. } => Some(nickname.clone()), _ => None }).collect() };
+    let before = libraries(&s);
+    let last = before.last().cloned().unwrap();
+    s.symbol_editor.cursor = s.symbol_editor.rows.iter().rposition(|row| matches!(row, TreeRow::Library { .. })).unwrap();
+    assert_eq!(disabled(&s, &Target::Command(Action::LibraryUnpin)), Some("The library is not pinned."));
+    s.run(Action::LibraryPin);
+    assert_eq!(libraries(&s).first(), Some(&last), "a pinned library is listed first");
+    assert_eq!(libraries(&s).len(), before.len());
+    s.symbol_editor.cursor = 0;
+    assert_eq!(disabled(&s, &Target::Command(Action::LibraryPin)), Some("The library is pinned already."));
+    s.run(Action::LibraryUnpin);
+    assert_eq!(libraries(&s), before);
 }

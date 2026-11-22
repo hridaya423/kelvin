@@ -10,11 +10,14 @@ use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, radius, space, text as ty};
 
 const WIDTH: f32 = 1080.0;
+const LIBRARY_PATH_CHARS: usize = 34;
 const HEIGHT: f32 = 700.0;
 const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
 const SIDE_W: f32 = 340.0;
 const ROW_H: f32 = 28.0;
+const SIDE_LIST_ROWS: usize = 16;
+const TYPE_LIST_ROWS: usize = 8;
 const CODE_H: f32 = 132.0;
 const IBIS_CODE_H: f32 = 56.0;
 const PINS_H: f32 = 168.0;
@@ -38,6 +41,11 @@ fn choice_row(c: &Colors, key: String, label: String, on: bool, edit: Value) -> 
         .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
         .on_press(move |s: &mut State| s.sim_model_edit(edit.clone()))
         .child(text(label).font(ty::LABEL).color(c.ink).truncate().min_w(0.0))
+}
+
+fn whole_rows_list(key: &'static str, rows: Vec<El>, visible: usize) -> El {
+    let shown = rows.len().clamp(1, visible.max(1));
+    col().key(key).h(shown as f32 * ROW_H).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(rows)
 }
 
 fn scroll_list(key: &'static str, rows: Vec<El>) -> El {
@@ -67,6 +75,13 @@ fn choose_library(_: &mut State, tx: &mut Tx) {
     });
 }
 
+fn shortened(path: &str) -> String {
+    let chars: Vec<char> = path.chars().collect();
+    let head: String = chars[..12].iter().collect();
+    let tail: String = chars[chars.len() - (LIBRARY_PATH_CHARS - 13)..].iter().collect();
+    format!("{head}\u{2026}{tail}")
+}
+
 fn library_side(d: &SimModelDialog, c: &Colors) -> El {
     let input = TextInput::new(&d.library)
         .width(None)
@@ -77,12 +92,31 @@ fn library_side(d: &SimModelDialog, c: &Colors) -> El {
         .on_change(|s: &mut State, _| s.sim_model_library_edited())
         .build(&d.kit)
         .key("sim-library-path");
+    let cut = d.library.text.chars().count() > LIBRARY_PATH_CHARS && !d.library_editing;
+    let field = if cut {
+        el()
+            .key("sim-library-path-short")
+            .h(28.0)
+            .px(8.0)
+            .items_center()
+            .grow(1.0)
+            .min_w(0.0)
+            .cursor(Cursor::Text)
+            .on_press(|s: &mut State| {
+                if let Some(dialog) = s.sim_model_dialog.as_mut() {
+                    dialog.library_editing = true;
+                }
+            })
+            .child(text(shortened(&d.library.text)).font(ty::FIGURE).color(c.ink).truncate())
+    } else {
+        input.grow(1.0).min_w(0.0)
+    };
     let path = row()
         .h(44.0)
         .px(12.0)
         .gap(8.0)
         .items_center()
-        .child(row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).grow(1.0).min_w(0.0).child(input.grow(1.0).min_w(0.0)))
+        .child(row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).grow(1.0).min_w(0.0).help(d.library.text.clone()).items_center().child(field))
         .child(Button::new("Browse").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(choose_library).build(&d.kit).key("sim-library-browse"));
     let embed_label = if matches!(d.target, SimTarget::Library { .. }) { "Embed the file in the library symbol" } else { "Embed the file in the schematic" };
     let embed_box = Checkbox::new(d.embed).label(embed_label).on_toggle(|s: &mut State| s.sim_model_toggle_embed()).build(&d.kit).key("sim-library-embed");
@@ -130,13 +164,15 @@ fn builtin_side(d: &SimModelDialog, c: &Colors) -> El {
             choice_row(c, format!("sim-type-{row_index}"), label, model["selected"] == true, json!({ "op": "choose_type", "type": model["index"] }))
         })
         .collect();
+    let type_rows = types.len().min(TYPE_LIST_ROWS);
+    let device_rows = SIDE_LIST_ROWS - type_rows;
     col()
         .grow(1.0)
         .min_h(0.0)
         .child(group_label(c, "Device"))
-        .child(scroll_list("sim-devices", devices))
+        .child(whole_rows_list("sim-devices", devices, device_rows))
         .child(group_label(c, "Device type"))
-        .child(scroll_list("sim-types", types))
+        .child(whole_rows_list("sim-types", types, type_rows))
 }
 
 fn side(d: &SimModelDialog, c: &Colors) -> El {
@@ -155,6 +191,7 @@ fn param_input(d: &SimModelDialog, c: &Colors, index: usize, param: &Value) -> E
             .height(ROW_H)
             .on_edit(move |s: &mut State| &mut s.sim_model_dialog.as_mut().expect("open").params[index].edit)
             .on_change(move |s: &mut State, _| s.sim_model_param_edited(index))
+            .on_submit(|s: &mut State, _| s.sim_model_edit(json!({ "op": "evaluate_params" })))
             .build(&d.kit)
             .key(format!("sim-param-{name}"));
         return row().fill(c.well).radius(radius::ROW).border(0.5, c.edge).w(200.0).shrink().child(input.grow(1.0).min_w(0.0));

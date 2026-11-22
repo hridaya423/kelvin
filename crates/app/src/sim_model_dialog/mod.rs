@@ -58,6 +58,7 @@ pub struct SimModelDialog {
     pub library: TextEdit,
     pub toggled: HashSet<String>,
     pub embed: bool,
+    pub library_editing: bool,
     pub error: Option<String>,
     pub kit: Kit,
 }
@@ -131,6 +132,7 @@ impl State {
             library: TextEdit::new(""),
             toggled: HashSet::new(),
             embed: false,
+            library_editing: false,
             error: None,
             kit: kit(&self.theme.c),
         };
@@ -187,6 +189,7 @@ impl State {
     }
 
     pub fn apply_sim_model_dialog(&mut self) {
+        self.sim_model_edit(json!({ "op": "evaluate_params" }));
         let dialog = panel(self);
         let call = Call { command: dialog.target.command().into(), args: dialog.target.args(&dialog.session) };
         let library = matches!(dialog.target, SimTarget::Library { .. });

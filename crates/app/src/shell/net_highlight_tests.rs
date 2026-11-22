@@ -15,7 +15,7 @@ fn wait_for_connectivity(s: &mut State) {
     }
 }
 
-fn opened() -> Option<State> {
+pub(super) fn opened() -> Option<State> {
     Path::new(PIC).parent().filter(|directory| directory.is_dir())?;
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());

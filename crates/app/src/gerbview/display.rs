@@ -131,15 +131,18 @@ impl State {
             return;
         };
         let path = Path::new(&file.name).to_path_buf();
-        let editor = std::env::var("EDITOR").unwrap_or_default();
+        self.launch_source(&crate::project_manager::tree_ops::text_editor().unwrap_or_default(), &path);
+    }
+
+    pub(super) fn launch_source(&mut self, editor: &str, path: &Path) {
         let mut words = editor.split_whitespace();
         let Some(program) = words.next() else {
-            self.toast("No text editor", "Set the EDITOR environment variable to the text editor that shows source files.", false);
+            self.toast("No text editor", "Choose the text editor in Preferences (Common, Text editor) or set the EDITOR environment variable.", false);
             return;
         };
         if !path.is_file() {
             self.toast("Show Source", format!("Source file '{}' not found.", path.display()), false);
-        } else if let Err(error) = Command::new(program).args(words).arg(&path).spawn() {
+        } else if let Err(error) = Command::new(program).args(words).arg(path).spawn() {
             self.toast("Show Source", format!("{editor}: {error}"), false);
         }
     }

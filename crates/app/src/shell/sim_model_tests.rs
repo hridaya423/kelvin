@@ -51,6 +51,17 @@ fn the_simulation_model_editor_edits_a_parameter_and_ok_writes_it_into_the_symbo
 }
 
 #[test]
+fn the_simulation_model_editor_evaluates_an_expression_in_a_parameter_when_ok_is_pressed() {
+    let Some(mut s) = schematic() else { return };
+    crate::sim_model_dialog::scenes::open(&mut s);
+    s.sim_model_dialog.as_mut().unwrap().params[0].edit = rune::TextEdit::new("2200+500");
+    s.sim_model_param_edited(0);
+    s.sim_model_edit(json!({ "op": "set_stored_in_value", "on": false }));
+    s.apply_sim_model_dialog();
+    assert_eq!(symbol_field(&s, "R1", "Sim.Params").as_deref(), Some("r=2.7k"));
+}
+
+#[test]
 fn the_simulation_model_editor_picks_a_device_a_pin_assignment_and_a_library_model() {
     let Some(mut s) = schematic() else { return };
     crate::sim_model_dialog::scenes::transistor(&mut s);
@@ -62,18 +73,19 @@ fn the_simulation_model_editor_picks_a_device_a_pin_assignment_and_a_library_mod
     assert_eq!(s.sim_model_dialog.as_ref().unwrap().view["pins"][1]["model_pin"], Value::Null);
     s.close_sim_model_dialog();
 
-    crate::sim_model_dialog::scenes::library(&mut s);
+    let library = crate::sim_model_dialog::scenes::library_kept(&mut s);
     assert_eq!(s.sim_model_dialog.as_ref().unwrap().view["library"]["models"], json!(["DSWITCH", "DFAST", "DPOWER"]));
     s.apply_sim_model_dialog();
     assert_eq!(symbol_field(&s, "D1", "Sim.Name").as_deref(), Some("DFAST"));
     assert_eq!(symbol_field(&s, "D1", "Sim.Device").as_deref(), Some("D"));
     assert!(symbol_field(&s, "D1", "Sim.Library").is_some_and(|path| path.ends_with("kelvin-sim-model-scene.lib")));
+    let _ = std::fs::remove_file(library);
 }
 
 #[test]
 fn the_simulation_model_editor_picks_an_ibis_pin_model_and_waveform_and_ok_writes_the_ibis_fields() {
     let Some(mut s) = schematic() else { return };
-    crate::sim_model_dialog::scenes::ibis(&mut s);
+    let ibis_file = crate::sim_model_dialog::scenes::ibis_kept(&mut s);
     let ibis = s.sim_model_dialog.as_ref().expect("the editor opens on D1").view["ibis"].clone();
     assert_eq!(ibis["component"], "Virtual");
     assert_eq!(ibis["models"], json!(["Output"]));
@@ -90,6 +102,7 @@ fn the_simulation_model_editor_picks_an_ibis_pin_model_and_waveform_and_ok_write
     assert_eq!(symbol_field(&s, "D1", "Sim.Ibis.Model").as_deref(), Some("Output"));
     assert_eq!(symbol_field(&s, "D1", "Sim.Type").as_deref(), Some("RECTDRIVER"));
     assert_eq!(symbol_field(&s, "D1", "Sim.Name").as_deref(), Some("Virtual"));
+    let _ = std::fs::remove_file(ibis_file);
 }
 
 #[test]

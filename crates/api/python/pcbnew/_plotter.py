@@ -1,0 +1,176 @@
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+from . import _constants as C
+from ._layers import canonical_layer_name, is_copper_layer, copper_layers_in_order
+from ._plot import PCB_PLOT_PARAMS
+
+FORBIDDEN_FILE_CHARACTERS = '<>:"/\\|?*%.'
+DEFAULT_EXTENSIONS = {
+    C.PLOT_FORMAT_GERBER: "gbr",
+    C.PLOT_FORMAT_POST: "ps",
+    C.PLOT_FORMAT_SVG: "svg",
+    C.PLOT_FORMAT_PDF: "pdf",
+    C.PLOT_FORMAT_DXF: "dxf",
+}
+PROTEL_EXTENSIONS = {
+    C.B_Adhes: "gba",
+    C.F_Adhes: "gta",
+    C.B_Paste: "gbp",
+    C.F_Paste: "gtp",
+    C.B_SilkS: "gbo",
+    C.F_SilkS: "gto",
+    C.B_Mask: "gbs",
+    C.F_Mask: "gts",
+    C.Edge_Cuts: "gm1",
+}
+
+
+def GetGerberProtelExtension(layer):
+    if is_copper_layer(layer):
+        if layer == C.F_Cu:
+            return "gtl"
+        if layer == C.B_Cu:
+            return "gbl"
+        return "g" + str(copper_layers_in_order(32).index(layer) + 1)
+    return PROTEL_EXTENSIONS.get(layer, "gbr")
+
+
+def GetDefaultPlotExtension(plot_format):
+    return DEFAULT_EXTENSIONS.get(plot_format, "")
+
+
+def BuildPlotFileName(filename, output_directory, suffix, extension):
+    stem = os.path.splitext(os.path.basename(filename))[0]
+    suffix = suffix.strip()
+    for character in FORBIDDEN_FILE_CHARACTERS:
+        suffix = suffix.replace(character, "_")
+    name = stem + "-" + suffix if suffix else stem
+    return os.path.join(output_directory, name + "." + extension)
+
+
+class PLOT_CONTROLLER:
+    def __init__(self, board):
+        self._board = board
+        self._layer = C.UNDEFINED_LAYER
+        self._options = PCB_PLOT_PARAMS()
+        self._plot_file = ""
+        self._open = False
+        self._color_mode = False
+        self._plotted = False
+
+    def GetPlotOptions(self):
+        return self._options
+
+    def SetLayer(self, layer):
+        self._layer = int(layer)
+
+    def GetLayer(self):
+        return self._layer
+
+    def IsPlotOpen(self):
+        return self._open
+
+    def GetPlotFileName(self):
+        return self._plot_file
+
+    def GetPlotDirName(self):
+        return os.path.dirname(self._plot_file) + os.sep if self._plot_file else ""
+
+    def SetColorMode(self, color_mode):
+        if self._open:
+            self._color_mode = bool(color_mode)
+
+    def GetColorMode(self):
+        return self._color_mode if self._open else False
+
+    def GetPlotter(self):
+        raise NotImplementedError("PLOT_CONTROLLER.GetPlotter: Kelvin has no PLOTTER object in the Python package")
+
+    def ClosePlot(self):
+        self._open = False
+        self._color_mode = False
+
+    def OpenPlotfile(self, suffix, plot_format, sheet_name="", sheet_path=""):
+        self._options.SetFormat(plot_format)
+        self.ClosePlot()
+        board_file = self._board.GetFileName()
+        directory = self._options.GetOutputDirectory()
+        board_directory = os.path.dirname(os.path.abspath(board_file))
+        output_directory = os.path.normpath(os.path.join(board_directory, directory)) if directory else board_directory
+        os.makedirs(output_directory, exist_ok=True)
+        extension = GetDefaultPlotExtension(plot_format)
+        if plot_format == C.PLOT_FORMAT_GERBER and self._options.GetUseGerberProtelExtensions():
+            extension = GetGerberProtelExtension(self._layer)
+        self._plot_file = BuildPlotFileName(board_file, output_directory, suffix, extension)
+        self._open = True
+        self._plotted = False
+        return True
+
+    def PlotLayer(self):
+        return self.PlotLayers([self._layer])
+
+    def PlotLayers(self, layers):
+        if not self._open:
+            return False
+        layers = list(layers)
+        if self._options.GetFormat() != C.PLOT_FORMAT_GERBER:
+            raise NotImplementedError("PLOT_CONTROLLER plots only Gerber in the Kelvin package")
+        if len(layers) != 1:
+            raise NotImplementedError("PLOT_CONTROLLER plots one layer for each Gerber file in the Kelvin package")
+        _plot_gerber_layer(self._board, self._options, layers[0], self._plot_file)
+        self._plotted = True
+        return True
+
+
+def _program():
+    binary = os.environ.get("KELVIN_BINARY")
+    if not binary:
+        raise RuntimeError("plotting needs the Kelvin program: set KELVIN_BINARY")
+    return binary
+
+
+def _plot_gerber_layer(board, options, layer, target):
+    name = canonical_layer_name(layer)
+    if not name:
+        raise ValueError(f"no plot layer {layer}")
+    source = board._export_path()
+    arguments = [_program(), "pcb", "export", "gerbers", "--layers", name, "--no-protel-ext"]
+    if not options.GetUseGerberX2format():
+        arguments.append("--no-x2")
+    if not options.GetIncludeGerberNetlistInfo():
+        arguments.append("--no-netlist")
+    if options.GetSubtractMaskFromSilk():
+        arguments.append("--subtract-soldermask")
+    if options.GetDisableGerberMacros():
+        arguments.append("--disable-aperture-macros")
+    if options.GetUseAuxOrigin():
+        arguments.append("--use-drill-file-origin")
+    if not options.GetPlotReference():
+        arguments.append("--exclude-refdes")
+    if not options.GetPlotValue():
+        arguments.append("--exclude-value")
+    if options.GetPlotFrameRef():
+        arguments.append("--include-border-title")
+    if options.GetSketchPadsOnFabLayers():
+        arguments.append("--sketch-pads-on-fab-layers")
+    if options.GetHideDNPFPsOnFabLayers():
+        arguments.append("--hide-DNP-footprints-on-fab-layers")
+    if options.GetSketchDNPFPsOnFabLayers():
+        arguments.append("--sketch-DNP-footprints-on-fab-layers")
+    if options.GetCrossoutDNPFPsOnFabLayers():
+        arguments.append("--crossout-DNP-footprints-on-fab-layers")
+    arguments += ["--precision", str(options.GetGerberPrecision())]
+    folder = tempfile.mkdtemp(prefix="pcbnew-plot-")
+    try:
+        arguments += ["--output", folder, source]
+        result = subprocess.run(arguments, capture_output=True, text=True)
+        produced = [entry for entry in os.listdir(folder) if entry.endswith(".gbr")]
+        if result.returncode != 0 or len(produced) != 1:
+            raise RuntimeError(f"gerber export failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
+        shutil.move(os.path.join(folder, produced[0]), target)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)

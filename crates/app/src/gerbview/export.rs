@@ -116,7 +116,7 @@ impl State {
         self.gerbview.mru.join(format!("{NAMELESS_PROJECT}.kicad_pcb"))
     }
 
-    fn run_export(&mut self) {
+    pub(super) fn run_export(&mut self) {
         let Some(export) = self.gerbview.export.as_ref() else { return };
         let copper = normalized(self.gerbview.export_copper);
         let inner_max = export.mapping.iter().copied().filter(|&l| PcbLayerId(l).is_copper() && l != F_CU.0 && l != B_CU.0).max().unwrap_or(0);

@@ -9,7 +9,7 @@ use super::palette::form::{ExportSpec, Form, JobSpec, Runner, Task};
 use super::plot_board;
 use super::State;
 
-const JOB: JobSpec = JobSpec { title: "Print", verb: "Print", run: Runner::Worker(run), preview, extras: None, ..plot_board::JOB };
+const JOB: JobSpec = JobSpec { title: "Print", name: "pcb.print", verb: "Print", run: Runner::Worker(run), preview, extras: None, ..plot_board::JOB };
 
 const SPEC: ExportSpec = ExportSpec {
     shown,

@@ -140,6 +140,7 @@ pub struct Tools {
     tuning: Option<Box<serde_json::Value>>,
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
+    pub last_text: serde_json::Map<String, serde_json::Value>,
 }
 
 fn canvas(s: &State) -> &Canvas {

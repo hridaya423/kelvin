@@ -67,13 +67,13 @@ No entry yet.
 
 - Lane: schematic
 - Reason class: corrupts work, cannot exist outside KiCad
-- KiCad source: `eeschema/dialogs/dialog_table_properties.cpp`, lines 136 to 152 (the dialog fills each covered cell of the grid with `coveredColor.GetAsString()`, the button face colour of the desktop theme) and lines 322 to 345 (`TransferDataFromWindow` writes `m_grid->GetCellValue( row, col )` of every cell, covered or not, into `tableCell->SetText( txt )`)
-- KiCad does: when the dialog closes with OK, each cell that a merged cell covers (column span or row span 0) gets the colour string of the grid, for example `rgb(240,240,240)`, as its text. The string depends on the theme of the machine and on the dark mode of the desktop.
-- Kelvin does: `table.edit` (`crates/engine/src/core/sch_table_edit.rs`, `edit_table`) writes the empty text into each covered cell.
+- KiCad source: `eeschema/dialogs/dialog_table_properties.cpp`, lines 136 to 152 (the dialog fills each covered cell of the grid with `coveredColor.GetAsString()`, the button face colour of the desktop theme) and lines 322 to 345 (`TransferDataFromWindow` writes `m_grid->GetCellValue( row, col )` of every cell, covered or not, into `tableCell->SetText( txt )`). The reference for the behaviour is KiCad's own board dialog, `pcbnew/dialogs/dialog_table_properties.cpp`, lines 363 to 365 ("Don't insert grey colour value back in to table cell"): it sets the text to empty for a cell with a column span or a row span of 0.
+- KiCad does: when the schematic dialog closes with OK, each cell that a merged cell covers (column span or row span 0) gets the colour string of the grid, for example `rgb(240,240,240)`, as its text. The string depends on the theme of the machine and on the dark mode of the desktop.
+- Kelvin does: `table.edit` (`crates/engine/src/core/sch_table_edit.rs`, `edit_table`) writes the empty text into each covered cell, as the board dialog of KiCad does. The covered cell does not keep its old text and gets no colour text.
 - Why: the exact port would write a text that no person typed into a cell that no person can see, and the text would change from one machine to the next. KiCad has no such value outside its own window system (`wxSystemSettings`).
-- Test: `a_saved_table_with_a_merged_cell_keeps_the_covered_cells_without_text_after_table_edit` (`crates/engine/src/core/sch_table_cells_tests.rs`): it merges two cells, runs `table.edit`, saves, and reads the file.
-- Outputs: this is the one case where a written file differs from the file of KiCad. The difference is the text of the covered cells (`span 0` in a column or a row) of a table that was edited with Edit Table: KiCad writes the colour string, Kelvin writes an empty text. No other part of the file differs: the texts of the cells that are shown, the lines, the widths and the order of the cells are those of KiCad.
-- Decided: 2026-11-22 06:18, the orchestrator, as an exception to point 2; reported to the relay
+- Test: `a_covered_cell_that_holds_text_is_empty_in_the_saved_file_after_table_edit` (`crates/engine/src/core/sch_table_cells_tests.rs`): a table with a merged cell whose covered cell holds text is edited with `table.edit`, saved, and read; the covered cell is empty.
+- Outputs: a covered cell (span 0 in a column or a row) of an edited schematic table holds the empty text where the file of KiCad holds the colour text. Nothing else differs: the texts of the cells that are shown, the lines, the widths and the order of the cells are those of KiCad.
+- Decided: 2026-11-22 11:03, the relay
 
 ## Lane checks
 

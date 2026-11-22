@@ -518,10 +518,67 @@ impl Draw {
 }
 
 pub fn stage(s: &mut State, call: Call) {
+    remember(s, &call);
     if let Some(d) = draw(s) {
         d.staged = Some(call);
     }
     ghost(s);
+}
+
+fn remember(s: &mut State, call: &Call) {
+    let names: &[&str] = if call.command == "text.add" { &["bold", "italic", "h_justify", "v_justify", "vertical"] } else { &["bold", "italic", "orientation"] };
+    let last = &mut s.tools.last_text;
+    let directive = call.args["kind"] == "netclass_flag";
+    for &name in names {
+        match call.args.get(name) {
+            Some(value) if !(directive && matches!(name, "bold" | "italic")) => last.insert(name.to_owned(), value.clone()),
+            None if !directive || !matches!(name, "bold" | "italic") => last.remove(name),
+            _ => None,
+        };
+    }
+    if call.command == "label.add" {
+        let key = if directive { "shape_class" } else { "shape_global" };
+        if matches!(call.args["kind"].as_str(), Some("global_label" | "hierarchical_label" | "netclass_flag")) {
+            match call.args.get("shape") {
+                Some(value) => last.insert(key.to_owned(), value.clone()),
+                None => last.remove(key),
+            };
+        }
+    }
+}
+
+fn recalled(s: &State, kind: Kind) -> serde_json::Map<String, serde_json::Value> {
+    let skip: &[&str] = if kind == Kind::ClassLabel { &["bold", "italic", "shape_global"] } else { &["shape_class"] };
+    let mut values = s.tools.last_text.clone();
+    values.retain(|name, _| !skip.contains(&name.as_str()));
+    if let Some(shape) = values.remove(if kind == Kind::ClassLabel { "shape_class" } else { "shape_global" }) {
+        if matches!(kind, Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel) {
+            values.insert("shape".to_owned(), shape);
+        }
+    }
+    if kind == Kind::Text {
+        values.remove("orientation");
+    } else {
+        for name in ["h_justify", "v_justify", "vertical"] {
+            values.remove(name);
+        }
+    }
+    values
+}
+
+fn preset_recalled(form: &mut crate::shell::palette::form::Form, values: &serde_json::Map<String, serde_json::Value>) {
+    for (name, value) in values {
+        match value {
+            serde_json::Value::Bool(on) => form.toggle(name, *on),
+            serde_json::Value::String(text) => form.preset_choice(name, text),
+            _ => {}
+        }
+    }
+}
+
+fn wire_name(s: &State, document: &str, at: V2) -> Option<String> {
+    let reply = s.engine.as_ref()?.query("schematic.wire_label_name", &json!({ "document": document, "at": nm(at) })).ok()?;
+    reply["name"].as_str().filter(|name| !name.is_empty()).map(str::to_owned)
 }
 
 fn staged_at(call: &Call, at: V2) -> Call {
@@ -547,8 +604,10 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         return;
     }
     if kind == Kind::Text {
+        let last = recalled(s, kind);
         s.open_symbol_form("text.add", tx);
         if let Some(form) = s.palette.form.as_mut() {
+            preset_recalled(form, &last);
             form.preset_point("at", nm(at));
         }
         return;
@@ -570,8 +629,17 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         return;
     }
     if let Some(label) = kind.label() {
+        let mut last = recalled(s, kind);
+        if matches!(kind, Kind::Label | Kind::GlobalLabel)
+            && let Some(name) = wire_name(s, &document, at)
+        {
+            last.extend([("document".to_owned(), json!(document)), ("kind".to_owned(), json!(label)), ("text".to_owned(), json!(name)), ("at".to_owned(), json!(nm(at)))]);
+            stage(s, Call { command: "label.add".into(), args: serde_json::Value::Object(last) });
+            return;
+        }
         s.open_symbol_form("label.add", tx);
         if let Some(form) = s.palette.form.as_mut() {
+            preset_recalled(form, &last);
             form.preset_choice("kind", label);
             form.preset_point("at", nm(at));
         }
@@ -1747,5 +1815,45 @@ mod tests {
         cancel(&mut s);
         assert_eq!(labels(&s).len(), before + 1, "Esc drops the staged label");
         assert!(draw(&mut s).is_some(), "the tool stays");
+    }
+
+    #[test]
+    fn the_next_label_keeps_the_bold_italic_orientation_and_shape_of_the_last_one() {
+        let Some(mut s) = schematic() else { return };
+        s.run(Kind::GlobalLabel.action());
+        place(&mut s, Kind::GlobalLabel, v(100_000, 100_000), &mut rune::Tx::default());
+        let form = s.palette.form.as_mut().expect("the first click opens the form");
+        form.fill("text", "ONE");
+        form.preset_choice("orientation", "up");
+        form.preset_choice("shape", "output");
+        form.toggle("bold", true);
+        crate::shell::palette::form::apply(&mut s);
+        place(&mut s, Kind::GlobalLabel, v(150_000, 150_000), &mut rune::Tx::default());
+        place(&mut s, Kind::GlobalLabel, v(200_000, 200_000), &mut rune::Tx::default());
+        let args = s.palette.form.as_ref().expect("the second label opens the form again").call().args;
+        assert_eq!((args["orientation"].as_str(), args["shape"].as_str(), args["bold"].as_bool()), (Some("up"), Some("output"), Some(true)));
+        crate::shell::palette::form::apply(&mut s);
+        cancel(&mut s);
+        s.run(Kind::ClassLabel.action());
+        place(&mut s, Kind::ClassLabel, v(300_000, 300_000), &mut rune::Tx::default());
+        let args = s.palette.form.as_ref().unwrap().call().args;
+        assert_eq!((args["orientation"].as_str(), args["shape"].as_str(), args.get("bold").and_then(|b| b.as_bool())), (Some("up"), None, Some(false)), "a directive label shares the orientation only and keeps no bold");
+    }
+
+    #[test]
+    fn a_label_placed_on_a_wire_takes_the_net_name_of_the_label_that_drives_it_without_a_form() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let (document, _) = sheet_of(&s);
+        let document = document.unwrap();
+        s.engine_call(Call { command: "wire.add".into(), args: json!({ "document": document, "points": [[90_000_000, 90_000_000], [110_000_000, 90_000_000]] }) });
+        s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "WIRED", "at": [90_000_000, 90_000_000] }) });
+        let count = |s: &State| items(s).iter().filter(|item| matches!(item, SchItem::Label(label) if label.text.text == "WIRED")).count();
+        s.run(Kind::Label.action());
+        place(&mut s, Kind::Label, v(950_000, 900_000), &mut rune::Tx::default());
+        assert!(s.palette.form.is_none(), "no form: the wire gives the name");
+        assert!(draw(&mut s).is_some_and(|d| d.drawing()), "the label follows the cursor");
+        place(&mut s, Kind::Label, v(1_000_000, 900_000), &mut rune::Tx::default());
+        assert_eq!(count(&s), 2);
     }
 }

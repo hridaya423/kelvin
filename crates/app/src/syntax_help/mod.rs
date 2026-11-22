@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/sch_label.cpp (SCH_TEXT::ShowSyntaxHelp) and eeschema/tools/sch_inspection_tool.cpp (ShowBusSyntaxHelp): the modeless Syntax Help window of the schematic editor.
 
+mod rules;
 mod sch_text;
 pub mod scenes;
 mod view;
@@ -26,23 +27,31 @@ pub enum Line {
     Note(&'static str),
     Paragraph(&'static str, &'static str),
     Item(&'static str),
+    Heading(&'static str),
+    Bullet(&'static str),
+    Code(&'static str),
+    Quote(&'static str),
+    Text(&'static str),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Document {
     SchText,
+    DrcRules,
 }
 
 impl Document {
     pub fn title(self) -> &'static str {
         match self {
             Document::SchText => sch_text::TITLE,
+            Document::DrcRules => rules::TITLE,
         }
     }
 
     pub fn lines(self) -> &'static [Line] {
         match self {
             Document::SchText => sch_text::LINES,
+            Document::DrcRules => rules::lines(),
         }
     }
 }

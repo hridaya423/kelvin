@@ -14,6 +14,7 @@ const HEADER_H: f32 = 48.0;
 const FOOTER_H: f32 = 56.0;
 const MARKUP_W: f32 = 330.0;
 const ROW_H: f32 = 22.0;
+const BULLET: &str = "\u{2022}";
 const SMALL_MONO: TextStyle = TextStyle::new(9.0, 400.0).lh(12.0).mono();
 
 fn span(c: &Colors, item: &Span) -> El {
@@ -33,6 +34,11 @@ fn line(c: &Colors, item: &Line) -> El {
         Line::Gap => el().h(10.0),
         Line::Note(words) => text(*words).font(ty::LABEL).color(c.ink_muted).wrap(),
         Line::Paragraph(label, words) => col().gap(2.0).child(text(*label).font(ty::LABEL_STRONG).color(c.ink)).children((!words.is_empty()).then(|| text(*words).font(ty::LABEL).color(c.ink).wrap())),
+        Line::Heading(words) => text(*words).font(ty::BODY_STRONG).color(c.ink).pt(8.0),
+        Line::Bullet(words) => row().gap(8.0).child(text(BULLET).font(ty::LABEL).color(c.ink_muted)).child(text(*words).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0)),
+        Line::Code(block) => col().fill(c.well).radius(radius::ROW).border(0.5, c.edge).px(10.0).py(8.0).children(block.lines().map(|code| text(code).font(ty::MONO).color(c.ink))),
+        Line::Quote(words) => row().px(14.0).child(text(*words).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0)),
+        Line::Text(words) => text(*words).font(ty::LABEL).color(c.ink).wrap(),
         Line::Item(words) => row().gap(8.0).child(text("\u{2022}").font(ty::LABEL).color(c.ink_muted)).child(text(*words).font(ty::MONO).color(c.ink).wrap().grow(1.0).min_w(0.0)),
     }
 }

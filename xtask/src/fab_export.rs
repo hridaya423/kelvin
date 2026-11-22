@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use crate::fab::compare;
-use crate::oracle_run::{child_process_line, oracle_for, oracle_stored};
+use crate::oracle_run::{child_process_line, is_known_failure, oracle_for, oracle_stored};
 
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(900);
 
@@ -243,7 +243,14 @@ fn run_oracle(board: &Board, case: &Case) -> Result<PathBuf, String> {
 }
 
 fn oracle_with(board: &Board, case: &Case, command: &mut Command) -> Result<PathBuf, String> {
-    oracle_for(&format!("{} {}-{}", board.key, case.command, case.name), &oracle_dir(board, case), command, TIMEOUT, case.expect != Expect::Output)
+    let label = format!("{} {}-{}", board.key, case.command, case.name);
+    let empty_by_kicad = is_known_failure("fab-export-empty", &label);
+    let found = oracle_for(&label, &oracle_dir(board, case), command, TIMEOUT, case.expect != Expect::Output || empty_by_kicad)?;
+    match oracle_exit_code(&found) {
+        Some(0) => Ok(found),
+        code if empty_by_kicad => Err(format!("{label}: ended with exit code {code:?}")),
+        _ => Ok(found),
+    }
 }
 
 pub(crate) fn oracle_exit_code(dir: &Path) -> Option<i32> {
@@ -282,8 +289,12 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     for board in &boards {
         for case in cases.iter().filter(|case| applies(case, board)) {
             if let Err(reason) = run_oracle(board, case) {
-                failed += 1;
-                println!("KICAD-FAILED {reason}");
+                if is_known_failure("fab-export", &format!("{} {}-{}", board.key, case.command, case.name)) {
+                    println!("KICAD-KNOWN {reason}");
+                } else {
+                    failed += 1;
+                    println!("KICAD-FAILED {reason}");
+                }
             }
         }
     }
@@ -297,6 +308,7 @@ struct Tally {
     equal: usize,
     different: usize,
     kicad_failed: usize,
+    kicad_known: usize,
     first_differences: Vec<String>,
 }
 
@@ -315,8 +327,13 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
             let expected = match run_oracle(board, case) {
                 Ok(expected) => expected,
                 Err(reason) => {
-                    tally.kicad_failed += 1;
-                    println!("KICAD-FAILED {reason}");
+                    if is_known_failure("fab-export", &label) {
+                        tally.kicad_known += 1;
+                        println!("KICAD-KNOWN {reason}");
+                    } else {
+                        tally.kicad_failed += 1;
+                        println!("KICAD-FAILED {reason}");
+                    }
                     continue;
                 }
             };
@@ -359,7 +376,7 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
     let mut failing = false;
     println!();
     for (command, tally) in &tallies {
-        println!("{command}: equal {}, different {}, kicad failed {}", tally.equal, tally.different, tally.kicad_failed);
+        println!("{command}: equal {}, different {}, kicad failed {}, known kicad failures {}", tally.equal, tally.different, tally.kicad_failed, tally.kicad_known);
         failing |= tally.different > 0 || tally.kicad_failed > 0;
     }
     println!("{}", child_process_line());

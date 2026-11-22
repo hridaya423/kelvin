@@ -11,7 +11,7 @@ use kelvin_engine::project::json;
 use serde_json::Value;
 
 use super::corpus;
-use crate::oracle_run::count_child_end;
+use crate::oracle_run::count_child_code;
 
 struct Reference {
     code: i32,
@@ -21,7 +21,7 @@ struct Reference {
 fn kicad_cli_help(words: &[String]) -> Option<Reference> {
     let spawned = crate::kicad_cli::command().args(words).arg("--help").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let Ok(mut child) = spawned else {
-        count_child_end(Some(-1));
+        count_child_code(Some(-1));
         return None;
     };
     let mut stdout = child.stdout.take().expect("stdout is piped");
@@ -38,12 +38,12 @@ fn kicad_cli_help(words: &[String]) -> Option<Reference> {
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                count_child_end(None);
+                count_child_code(None);
                 return None;
             }
         }
     };
-    count_child_end(status.code());
+    count_child_code(status.code());
     let bytes = reader.join().expect("the reader thread does not panic");
     Some(Reference { code: status.code().unwrap_or(-1), text: normalize(&String::from_utf8_lossy(&bytes)) })
 }

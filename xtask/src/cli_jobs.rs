@@ -531,7 +531,7 @@ fn spawn_with_timeout(mut program: Command, arguments: &[String], work: &Path, t
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .inspect_err(|_| crate::oracle_run::count_child_end(Some(-1)))
+        .inspect_err(|_| crate::oracle_run::count_child_code(Some(-1)))
         .ok()?;
     let mut stdout = child.stdout.take()?;
     let mut stderr = child.stderr.take()?;
@@ -553,12 +553,12 @@ fn spawn_with_timeout(mut program: Command, arguments: &[String], work: &Path, t
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                crate::oracle_run::count_child_end(None);
+                crate::oracle_run::count_child_code(None);
                 return None;
             }
         }
     };
-    crate::oracle_run::count_child_end(status.code());
+    crate::oracle_run::count_child_code(status.code());
     Some((status.code().unwrap_or(-1), out_reader.join().ok()?, err_reader.join().ok()?))
 }
 

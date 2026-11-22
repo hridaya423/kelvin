@@ -303,7 +303,7 @@ mod store_tests {
     }
 }
 
-pub(crate) fn count_child_end(code: Option<i32>) {
+pub(crate) fn count_child_code(code: Option<i32>) {
     let counter = match code {
         Some(0) => &ENDED_WITH_ZERO,
         Some(_) => &ENDED_WITH_OTHER,

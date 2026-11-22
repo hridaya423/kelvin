@@ -6,7 +6,7 @@ use std::{env, fs, thread};
 
 use kelvin_engine::gerber;
 
-use crate::oracle_run::{child_process_line, oracle_for};
+use crate::oracle_run::{child_process_line, is_known_failure, oracle_for};
 
 pub mod compare;
 mod mutate;
@@ -109,7 +109,8 @@ fn oracle() -> ExitCode {
                             command.args(["--layers", &layer_list()]);
                         }
                         command.arg(&private_board);
-                        if let Err(reason) = oracle_for(&format!("{stem}/{}", variant.name), &out, &mut command, Duration::from_secs(1800), false) {
+                        let name = format!("{stem}/{}", variant.name);
+                        if let Err(reason) = oracle_for(&name, &out, &mut command, Duration::from_secs(1800), is_known_failure("fab-oracle-empty", &name)) {
                             failures.lock().expect("no worker panics while it holds the lock").push(reason);
                         }
                     }

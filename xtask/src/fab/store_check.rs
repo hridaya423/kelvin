@@ -115,7 +115,9 @@ pub fn run() -> ExitCode {
             checked += 1;
             let directory = root.join(&stem).join(variant.name);
             let found = problems(&directory, variant.name, expected);
-            if !found.is_empty() {
+            if !found.is_empty() && crate::oracle_run::is_known_failure("fab-oracle-empty", &format!("{stem}/{}", variant.name)) {
+                println!("KNOWN {stem}/{}: {}", variant.name, found.join("; "));
+            } else if !found.is_empty() {
                 incomplete += 1;
                 println!("INCOMPLETE {stem}/{}: {}", variant.name, found.join("; "));
             }

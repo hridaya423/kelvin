@@ -5,7 +5,7 @@
 | BASE_SET | 0 | 0 | none |
 | BOARD | 69 | 214 | 145 methods |
 | BOARD_CONNECTED_ITEM | 8 | 37 | 29 methods |
-| BOARD_DESIGN_SETTINGS | 0 | 131 | 131 methods |
+| BOARD_DESIGN_SETTINGS | 33 | 131 | 98 methods |
 | BOARD_ITEM | 25 | 62 | 37 methods |
 | BOARD_ITEM_CONTAINER | 0 | 6 | 6 methods |
 | BOARD_LISTENER | 0 | 10 | 10 methods |
@@ -17,7 +17,7 @@
 | CompareByUuid | 0 | 0 | none |
 | D356_RECORD | 0 | 17 | 17 methods |
 | DELETED_BOARD_ITEM | 0 | 2 | 2 methods |
-| DIFF_PAIR_DIMENSION | 0 | 3 | 3 methods |
+| DIFF_PAIR_DIMENSION | 3 | 3 | none |
 | DRAWINGS | 9 | 22 | 13 methods |
 | DRILL_PRECISION | 0 | 3 | 3 methods |
 | DRILL_SPAN | 0 | 9 | 9 methods |
@@ -159,7 +159,7 @@
 | VECTOR_FP_3DMODEL | 0 | 22 | 22 methods |
 | VECTOR_SHAPEPTR | 0 | 22 | 22 methods |
 | VECTOR_VECTOR2I | 0 | 22 | 22 methods |
-| VIA_DIMENSION | 0 | 2 | 2 methods |
+| VIA_DIMENSION | 2 | 2 | none |
 | VIA_DIMENSION_Vector | 0 | 22 | 22 methods |
 | ZONE | 13 | 131 | 118 methods |
 | ZONES | 0 | 22 | 22 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 70 of 180, class members 726 of 4077, functions 98 of 193, integers 870 of 870
+coverage: classes 73 of 180, class members 764 of 4077, functions 98 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

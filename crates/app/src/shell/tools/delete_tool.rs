@@ -1,14 +1,14 @@
-// Port of KiCad 10.0.8 eeschema/tools/sch_tool_base.h (SCH_TOOL_BASE::InteractiveDelete: a picker that deletes the one item under each click, until Escape).
+// Port of KiCad 10.0.8 eeschema/tools/sch_tool_base.h and pcbnew/tools/pcb_control.cpp (SCH_TOOL_BASE::InteractiveDelete and PCB_CONTROL::InteractiveDelete: a picker that deletes the one item under each click, until Escape).
 
 use rune::{Drag, Phase};
 
 use super::select::{self, ACCURACY_PIXELS, Modifiers};
 use super::{Active, editor, per_point, world};
 use crate::shell::keymap::Action;
-use crate::shell::{State, View};
+use crate::shell::State;
 
 pub fn start(s: &mut State) {
-    if matches!(s.ui.view, View::Schematic | View::Symbol) {
+    if s.tools.active.is_none() && super::editing(s) {
         s.tools.select.cancel();
         s.set_selection(Default::default());
         s.tools.active = Some(Active::Delete);

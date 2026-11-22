@@ -5,6 +5,7 @@ import sys
 
 K = (sys.argv[1] if len(sys.argv) > 1 else "D:/kelvin/ref/kicad").rstrip("/") + "/"
 OUT = sys.argv[2] if len(sys.argv) > 2 else "docs/parity/kicad-context.json"
+FRAME = json.load(open(sys.argv[3] if len(sys.argv) > 3 else "docs/parity/kicad-frame-actions.json"))
 
 actions = {}
 for path in glob.glob(K + "**/*.cpp", recursive=True):
@@ -156,6 +157,10 @@ for editor, patterns in CONTEXT.items():
                 if symbol is None and kind != "AddMenu":
                     entry["expression"] = first
                 entries.append(entry)
+    handled = FRAME[editor]["handled"]
+    dropped = [entry for entry in entries if entry.get("action") and entry["action"] not in handled]
+    entries = [entry for entry in entries if entry not in dropped]
+    print(editor, "entries dropped, no tool of the frame handles the action:", len(dropped), file=sys.stderr)
     out[editor] = {"entries": entries, "kinds": KINDS[editor]}
 
 json.dump(out, open(OUT, "w", newline="\n"), indent=1, sort_keys=True)

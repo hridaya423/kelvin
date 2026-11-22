@@ -124,16 +124,6 @@
     "types": []
    },
    {
-    "action": "common.Interactive.cancel",
-    "condition": "activeToolCondition 1",
-    "file": "pcbnew/tools/board_editor_control.cpp",
-    "line": 406,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/board_editor_control.cpp",
     "line": 407,
     "menu": "ctxMenu",
@@ -396,16 +386,6 @@
      "PCB_VIA_T",
      "PCB_ZONE_T"
     ]
-   },
-   {
-    "action": "common.Interactive.cancel",
-    "condition": "activeToolFunctor 1",
-    "file": "pcbnew/tools/drawing_tool.cpp",
-    "line": 266,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "pcbnew/tools/drawing_tool.cpp",
@@ -1438,26 +1418,6 @@
     "types": []
    },
    {
-    "action": "pcbnew.ModuleEditor.newFootprint",
-    "condition": "libSelectedCondition 10",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 130,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.ModuleEditor.createFootprint",
-    "condition": "libSelectedCondition 10",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 131,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/footprint_editor_control.cpp",
     "line": 133,
     "menu": "ctxMenu",
@@ -1500,100 +1460,10 @@
     "separator": true
    },
    {
-    "action": "pcbnew.ModuleEditor.cutFootprint",
-    "condition": "fpSelectedCondition 10",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 139,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.ModuleEditor.copyFootprint",
-    "condition": "fpSelectedCondition 10",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 140,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.ModuleEditor.pasteFootprint",
-    "condition": "libInferredCondition 10",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 141,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.ModuleEditor.duplicateFootprint",
-    "condition": "fpSelectedCondition 10",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 142,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.ModuleEditor.renameFootprint",
-    "condition": "fpSelectedCondition 10",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 143,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.ModuleEditor.deleteFootprint",
-    "condition": "fpSelectedCondition 10",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 144,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.ModuleEditor.footprintProperties",
-    "condition": "fpSelectedCondition 10",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 145,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/footprint_editor_control.cpp",
     "line": 147,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "pcbnew.ModuleEditor.importFootprint",
-    "condition": "libInferredCondition 100",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 148,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.ModuleEditor.exportFootprint",
-    "condition": "fpExportCondition 100",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 149,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "pcbnew/tools/footprint_editor_control.cpp",
@@ -1602,30 +1472,10 @@
     "separator": true
    },
    {
-    "action": "common.Control.openWithTextEditor",
-    "condition": "canOpenExternally && fpSelectedCondition 200",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 154,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/footprint_editor_control.cpp",
     "line": 159,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "common.Control.openDirectory",
-    "condition": "canOpenExternally && ( libSelectedCondition || fpSelectedCondition ) 200",
-    "file": "pcbnew/tools/footprint_editor_control.cpp",
-    "line": 160,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "action": "pcbnew.Generator.regenerateAllTuning",
@@ -1722,16 +1572,6 @@
     "line": 122,
     "menu": "menu",
     "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "common.Interactive.cancel",
-    "condition": "SELECTION_CONDITIONS::ShowAlways 1",
-    "file": "pcbnew/tools/pad_tool.cpp",
-    "line": 128,
-    "menu": "ctxMenu",
-    "selection": false,
     "submenu": null,
     "types": []
    },
@@ -1884,16 +1724,6 @@
     "separator": true
    },
    {
-    "action": "common.Interactive.cancel",
-    "condition": "SELECTION_CONDITIONS::ShowAlways 1",
-    "file": "pcbnew/tools/pcb_picker_tool.cpp",
-    "line": 63,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/pcb_picker_tool.cpp",
     "line": 65,
     "menu": "menu",
@@ -1953,16 +1783,6 @@
     "line": 215,
     "menu": "menu",
     "separator": true
-   },
-   {
-    "action": "common.Interactive.cancel",
-    "condition": "activeToolCondition 1",
-    "file": "pcbnew/tools/pcb_selection_tool.cpp",
-    "line": 219,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
    },
    {
     "action": "common.Interactive.groupEnter",
@@ -2081,30 +1901,10 @@
     "separator": true
    },
    {
-    "action": "common.Interactive.cancel",
-    "condition": "SELECTION_CONDITIONS::ShowAlways 1",
-    "file": "pcbnew/tools/pcb_tool_base.cpp",
-    "line": 328,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/pcb_tool_base.cpp",
     "line": 329,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "common.Interactive.cancel",
-    "condition": "activeToolCondition 1",
-    "file": "pcbnew/tools/pcb_viewer_tools.cpp",
-    "line": 59,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "pcbnew/tools/pcb_viewer_tools.cpp",
@@ -2133,16 +1933,6 @@
     "line": 66,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "common.Interactive.cancel",
-    "condition": "SELECTION_CONDITIONS::ShowAlways 1",
-    "file": "pcbnew/router/router_tool.cpp",
-    "line": 587,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "action": "pcbnew.InteractiveRouter.CancelCurrentItem",
@@ -2630,16 +2420,6 @@
     "types": []
    },
    {
-    "action": "common.Interactive.cancel",
-    "condition": "activeToolCondition 1",
-    "file": "pcbnew/tools/board_editor_control.cpp",
-    "line": 406,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/board_editor_control.cpp",
     "line": 407,
     "menu": "ctxMenu",
@@ -2904,30 +2684,10 @@
     ]
    },
    {
-    "action": "common.Interactive.cancel",
-    "condition": "activeToolFunctor 1",
-    "file": "pcbnew/tools/drawing_tool.cpp",
-    "line": 266,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/drawing_tool.cpp",
     "line": 267,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "pcbnew.EditorControl.clearHighlight",
-    "condition": "haveHighlight 2",
-    "file": "pcbnew/tools/drawing_tool.cpp",
-    "line": 269,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "pcbnew/tools/drawing_tool.cpp",
@@ -3329,26 +3089,6 @@
     "types": []
    },
    {
-    "action": "pcbnew.InteractiveRouter.RouteSelected",
-    "condition": "isRoutable",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 768,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.InteractiveRouter.RouteSelectedFromEnd",
-    "condition": "isRoutable",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 769,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
     "action": "pcbnew.InteractiveSelection.unrouteSelected",
     "condition": "isRoutable",
     "file": "pcbnew/tools/edit_tool.cpp",
@@ -3369,16 +3109,6 @@
     "types": []
    },
    {
-    "action": "pcbnew.InteractiveRouter.Autoroute",
-    "condition": "isRoutable",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 772,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
     "action": "pcbnew.InteractiveEdit.skip",
     "condition": "isSkippable",
     "file": "pcbnew/tools/edit_tool.cpp",
@@ -3387,20 +3117,6 @@
     "selection": true,
     "submenu": null,
     "types": []
-   },
-   {
-    "action": "pcbnew.InteractiveRouter.BreakTrack",
-    "condition": "SELECTION_CONDITIONS::Count( 1 ) && SELECTION_CONDITIONS::OnlyTypes( trackTypes )",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 775,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "PCB_ARC_T",
-     "PCB_TRACE_T",
-     "PCB_VIA_T"
-    ]
    },
    {
     "action": "pcbnew.InteractiveRouter.Drag45Degree",
@@ -3557,96 +3273,10 @@
     "types": []
    },
    {
-    "action": "pcbnew.EditorControl.assignNetclass",
-    "condition": "SELECTION_CONDITIONS::OnlyTypes( connectedTypes ) && !inFootprintEditor",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 799,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "PCB_ARC_T",
-     "PCB_PAD_T",
-     "PCB_TRACE_T",
-     "PCB_VIA_T",
-     "PCB_ZONE_T"
-    ]
-   },
-   {
-    "action": "pcbnew.InspectionTool.InspectClearance",
-    "condition": "SELECTION_CONDITIONS::Count( 2 )",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 801,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/edit_tool.cpp",
     "line": 804,
     "menu": "menu",
     "separator": true
-   },
-   {
-    "action": "pcbnew.EditorControl.EditFpInFpEditor",
-    "condition": "singleFootprintCondition",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 805,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "PCB_FOOTPRINT_T"
-    ]
-   },
-   {
-    "action": "pcbnew.GlobalEdit.updateFootprint",
-    "condition": "singleFootprintCondition",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 806,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "PCB_FOOTPRINT_T"
-    ]
-   },
-   {
-    "action": "pcbnew.GlobalEdit.updateFootprints",
-    "condition": "multipleFootprintsCondition",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 807,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "PCB_FOOTPRINT_T"
-    ]
-   },
-   {
-    "action": "pcbnew.GlobalEdit.changeFootprint",
-    "condition": "singleFootprintCondition",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 808,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "PCB_FOOTPRINT_T"
-    ]
-   },
-   {
-    "action": "pcbnew.GlobalEdit.changeFootprints",
-    "condition": "multipleFootprintsCondition",
-    "file": "pcbnew/tools/edit_tool.cpp",
-    "line": 809,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "PCB_FOOTPRINT_T"
-    ]
    },
    {
     "action": null,
@@ -4134,26 +3764,6 @@
     "types": []
    },
    {
-    "action": "pcbnew.Generator.regenerateAllTuning",
-    "condition": "tuningPatternCondition 100",
-    "file": "pcbnew/tools/generator_tool.cpp",
-    "line": 118,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.Generator.regenerateAllTuning",
-    "condition": "SELECTION_CONDITIONS::ShowAlways 100",
-    "file": "pcbnew/tools/generator_tool.cpp",
-    "line": 128,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/pad_tool.cpp",
     "line": 110,
     "menu": "menu",
@@ -4228,16 +3838,6 @@
     "line": 122,
     "menu": "menu",
     "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "common.Interactive.cancel",
-    "condition": "SELECTION_CONDITIONS::ShowAlways 1",
-    "file": "pcbnew/tools/pad_tool.cpp",
-    "line": 128,
-    "menu": "ctxMenu",
-    "selection": false,
     "submenu": null,
     "types": []
    },
@@ -4324,80 +3924,10 @@
     "separator": true
    },
    {
-    "action": "pcbnew.PcbDesignBlockControl.editDesignBlockProperties",
-    "condition": "isDesignBlock 100",
-    "file": "pcbnew/tools/pcb_design_block_control.cpp",
-    "line": 68,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.PcbDesignBlockControl.saveBoardAsDesignBlock",
-    "condition": "isInLibrary 100",
-    "file": "pcbnew/tools/pcb_design_block_control.cpp",
-    "line": 69,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.PcbDesignBlockControl.saveSelectionAsDesignBlock",
-    "condition": "isInLibrary && hasSelection 100",
-    "file": "pcbnew/tools/pcb_design_block_control.cpp",
-    "line": 70,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.PcbDesignBlockControl.updateDesignBlockFromBoard",
-    "condition": "isDesignBlock 100",
-    "file": "pcbnew/tools/pcb_design_block_control.cpp",
-    "line": 71,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.PcbDesignBlockControl.updateDesignBlockFromSelection",
-    "condition": "isDesignBlock && hasSelection 100",
-    "file": "pcbnew/tools/pcb_design_block_control.cpp",
-    "line": 72,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "pcbnew.PcbDesignBlockControl.deleteDesignBlock",
-    "condition": "isDesignBlock 100",
-    "file": "pcbnew/tools/pcb_design_block_control.cpp",
-    "line": 73,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/pcb_design_block_control.cpp",
     "line": 74,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "common.Interactive.cancel",
-    "condition": "SELECTION_CONDITIONS::ShowAlways 1",
-    "file": "pcbnew/tools/pcb_picker_tool.cpp",
-    "line": 63,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "pcbnew/tools/pcb_picker_tool.cpp",
@@ -4461,16 +3991,6 @@
     "separator": true
    },
    {
-    "action": "common.Interactive.cancel",
-    "condition": "activeToolCondition 1",
-    "file": "pcbnew/tools/pcb_selection_tool.cpp",
-    "line": 219,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
     "action": "common.Interactive.groupEnter",
     "condition": "groupEnterCondition 1",
     "file": "pcbnew/tools/pcb_selection_tool.cpp",
@@ -4529,16 +4049,6 @@
     ]
    },
    {
-    "action": "pcbnew.EditorControl.clearHighlight",
-    "condition": "haveHighlight 1",
-    "file": "pcbnew/tools/pcb_selection_tool.cpp",
-    "line": 225,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/pcb_selection_tool.cpp",
     "line": 226,
     "menu": "menu",
@@ -4587,30 +4097,10 @@
     "separator": true
    },
    {
-    "action": "common.Interactive.cancel",
-    "condition": "SELECTION_CONDITIONS::ShowAlways 1",
-    "file": "pcbnew/tools/pcb_tool_base.cpp",
-    "line": 328,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "pcbnew/tools/pcb_tool_base.cpp",
     "line": 329,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "common.Interactive.cancel",
-    "condition": "activeToolCondition 1",
-    "file": "pcbnew/tools/pcb_viewer_tools.cpp",
-    "line": 59,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "pcbnew/tools/pcb_viewer_tools.cpp",
@@ -6516,50 +6006,10 @@
     "separator": true
    },
    {
-    "action": "eeschema.InteractiveEdit.symbolProperties",
-    "condition": "haveSymbol && SCH_CONDITIONS::Empty 400",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 391,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.pinTable",
-    "condition": "haveSymbol && SCH_CONDITIONS::Empty 400",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 392,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/sch_selection_tool.cpp",
     "line": 394,
     "menu": "menu",
     "separator": true
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.newSymbol",
-    "condition": "libInferredCondition 10",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 196,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.deriveFromExistingSymbol",
-    "condition": "symbolSelectedCondition 10",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 197,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "eeschema/tools/symbol_editor_control.cpp",
@@ -6572,36 +6022,6 @@
     "condition": "symbolSelectedCondition || libInferredCondition 10",
     "file": "eeschema/tools/symbol_editor_control.cpp",
     "line": 200,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.saveLibraryAs",
-    "condition": "libSelectedCondition 10",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 201,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.saveSymbolAs",
-    "condition": "symbolSelectedCondition 10",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 202,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.saveSymbolCopyAs",
-    "condition": "symbolSelectedCondition 10",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 203,
     "menu": "ctxMenu",
     "selection": false,
     "submenu": null,
@@ -6624,80 +6044,10 @@
     "separator": true
    },
    {
-    "action": "eeschema.SymbolLibraryControl.importSymbol",
-    "condition": "libInferredCondition 20",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 207,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.exportSymbol",
-    "condition": "symbolSelectedCondition 20",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 208,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/symbol_editor_control.cpp",
     "line": 210,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.cutSymbol",
-    "condition": "symbolSelectedCondition || multiSymbolSelectedCondition 100",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 211,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.copySymbol",
-    "condition": "symbolSelectedCondition || multiSymbolSelectedCondition 100",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 212,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.pasteSymbol",
-    "condition": "libInferredCondition 100",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 213,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.duplicateSymbol",
-    "condition": "symbolSelectedCondition 100",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 214,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.deleteSymbol",
-    "condition": "symbolSelectedCondition || multiSymbolSelectedCondition 100",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 215,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "eeschema/tools/symbol_editor_control.cpp",
@@ -6706,86 +6056,16 @@
     "separator": true
    },
    {
-    "action": "eeschema.SymbolLibraryControl.renameFootprint",
-    "condition": "symbolSelectedCondition 120",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 218,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.symbolProperties",
-    "condition": "symbolSelectedCondition 120",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 219,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.flattenSymbol",
-    "condition": "derivedSymbolSelectedCondition 120",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 220,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/symbol_editor_control.cpp",
     "line": 223,
     "menu": "ctxMenu",
     "separator": true
    },
    {
-    "action": "common.Control.openWithTextEditor",
-    "condition": "canOpenExternally && ( symbolSelectedCondition || libSelectedCondition ) 200",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 226,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "common.Control.openDirectory",
-    "condition": "canOpenExternally && ( symbolSelectedCondition || libSelectedCondition ) 200",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 229,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/symbol_editor_control.cpp",
     "line": 231,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.showLibraryFieldsTable",
-    "condition": "libInferredCondition 300",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 232,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SymbolLibraryControl.showRelatedLibraryFieldsTable",
-    "condition": "relatedSymbolSelectedCondition 300",
-    "file": "eeschema/tools/symbol_editor_control.cpp",
-    "line": 233,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "eeschema/tools/symbol_editor_edit_tool.cpp",
@@ -7103,31 +6383,6 @@
     "separator": true
    },
    {
-    "action": "eeschema.InteractiveEdit.convertStackedPins",
-    "condition": "canEdit && canConvertStackedPins 250",
-    "file": "eeschema/tools/symbol_editor_edit_tool.cpp",
-    "line": 542,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_FIELD_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.explodeStackedPin",
-    "condition": "canEdit && canExplodeStackedPin 250",
-    "file": "eeschema/tools/symbol_editor_edit_tool.cpp",
-    "line": 543,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_FIELD_T",
-     "SCH_PIN_T"
-    ]
-   },
-   {
     "file": "eeschema/tools/symbol_editor_edit_tool.cpp",
     "line": 545,
     "menu": "selToolMenu",
@@ -7261,42 +6516,6 @@
     "line": 108,
     "menu": "selToolMenu",
     "separator": true
-   },
-   {
-    "action": "eeschema.PinEditing.pushPinLength",
-    "condition": "canEdit && singlePinCondition 250",
-    "file": "eeschema/tools/symbol_editor_pin_tool.cpp",
-    "line": 109,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_PIN_T"
-    ]
-   },
-   {
-    "action": "eeschema.PinEditing.pushPinNameSize",
-    "condition": "canEdit && singlePinCondition 250",
-    "file": "eeschema/tools/symbol_editor_pin_tool.cpp",
-    "line": 110,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_PIN_T"
-    ]
-   },
-   {
-    "action": "eeschema.PinEditing.pushPinNumSize",
-    "condition": "canEdit && singlePinCondition 250",
-    "file": "eeschema/tools/symbol_editor_pin_tool.cpp",
-    "line": 111,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_PIN_T"
-    ]
    }
   ],
   "kinds": {
@@ -7334,70 +6553,10 @@
  "symbol": {
   "entries": [
    {
-    "action": "eeschema.Align.alignLeft",
-    "condition": "canAlign",
-    "file": "eeschema/tools/sch_align_tool.cpp",
-    "line": 68,
-    "menu": "m_alignMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.Align.alignCenterX",
-    "condition": "canAlign",
-    "file": "eeschema/tools/sch_align_tool.cpp",
-    "line": 69,
-    "menu": "m_alignMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.Align.alignRight",
-    "condition": "canAlign",
-    "file": "eeschema/tools/sch_align_tool.cpp",
-    "line": 70,
-    "menu": "m_alignMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/sch_align_tool.cpp",
     "line": 72,
     "menu": "m_alignMenu",
     "separator": true
-   },
-   {
-    "action": "eeschema.Align.alignTop",
-    "condition": "canAlign",
-    "file": "eeschema/tools/sch_align_tool.cpp",
-    "line": 73,
-    "menu": "m_alignMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.Align.alignCenterY",
-    "condition": "canAlign",
-    "file": "eeschema/tools/sch_align_tool.cpp",
-    "line": 74,
-    "menu": "m_alignMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.Align.alignBottom",
-    "condition": "canAlign",
-    "file": "eeschema/tools/sch_align_tool.cpp",
-    "line": 75,
-    "menu": "m_alignMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "action": null,
@@ -7410,116 +6569,16 @@
     "types": []
    },
    {
-    "action": "eeschema.InteractiveDrawing.placeDesignBlock",
-    "condition": "isDesignBlock 50",
-    "file": "eeschema/tools/sch_design_block_control.cpp",
-    "line": 65,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/sch_design_block_control.cpp",
     "line": 66,
     "menu": "ctxMenu",
     "separator": true
    },
    {
-    "action": "eeschema.SchDesignBlockControl.editDesignBlockProperties",
-    "condition": "isDesignBlock 100",
-    "file": "eeschema/tools/sch_design_block_control.cpp",
-    "line": 68,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SchDesignBlockControl.saveSheetAsDesignBlock",
-    "condition": "isInLibrary 100",
-    "file": "eeschema/tools/sch_design_block_control.cpp",
-    "line": 69,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SchDesignBlockControl.saveSelectionAsDesignBlock",
-    "condition": "isInLibrary && hasSelection 100",
-    "file": "eeschema/tools/sch_design_block_control.cpp",
-    "line": 70,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SchDesignBlockControl.updateDesignBlockFromSheet",
-    "condition": "isDesignBlock 100",
-    "file": "eeschema/tools/sch_design_block_control.cpp",
-    "line": 71,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SchDesignBlockControl.updateDesignBlockFromSelection",
-    "condition": "isDesignBlock && hasSelection 100",
-    "file": "eeschema/tools/sch_design_block_control.cpp",
-    "line": 72,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.SchDesignBlockControl.deleteDesignBlock",
-    "condition": "isDesignBlock 100",
-    "file": "eeschema/tools/sch_design_block_control.cpp",
-    "line": 73,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/sch_design_block_control.cpp",
     "line": 74,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "eeschema.NavigateTool.leaveSheet",
-    "condition": "belowRootSheetCondition 150",
-    "file": "eeschema/tools/sch_drawing_tools.cpp",
-    "line": 126,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.closeOutline",
-    "condition": "inDrawingRuleArea 200",
-    "file": "eeschema/tools/sch_drawing_tools.cpp",
-    "line": 127,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.deleteLastPoint",
-    "condition": "inDrawingRuleArea 200",
-    "file": "eeschema/tools/sch_drawing_tools.cpp",
-    "line": 128,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "action": "eeschema.InteractiveEdit.rotateCCW",
@@ -7560,190 +6619,6 @@
     "selection": false,
     "submenu": null,
     "types": []
-   },
-   {
-    "action": "eeschema.EditorControl.setExcludeFromSimulation",
-    "condition": "S_C::ShowAlways",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 765,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.EditorControl.setExcludeFromBOM",
-    "condition": "S_C::ShowAlways",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 766,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.EditorControl.setExcludeFromBoard",
-    "condition": "S_C::ShowAlways",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 767,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.EditorControl.setExcludeFromPosFiles",
-    "condition": "S_C::HasType( SCH_SYMBOL_T )",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 768,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": [
-     "SCH_SYMBOL_T"
-    ]
-   },
-   {
-    "action": "eeschema.EditorControl.setDNP",
-    "condition": "S_C::ShowAlways",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 769,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.editReference",
-    "condition": "S_C::SingleSymbol 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 780,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.editValue",
-    "condition": "S_C::SingleSymbol 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 781,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.editFootprint",
-    "condition": "S_C::SingleSymbol 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 782,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toLabel",
-    "condition": "toLabelCondition",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 794,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": [
-     "SCH_DIRECTIVE_LABEL_T",
-     "SCH_GLOBAL_LABEL_T",
-     "SCH_HIER_LABEL_T",
-     "SCH_LABEL_T",
-     "SCH_TEXTBOX_T",
-     "SCH_TEXT_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toCLabel",
-    "condition": "toCLabelCondition",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 795,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": [
-     "SCH_DIRECTIVE_LABEL_T",
-     "SCH_GLOBAL_LABEL_T",
-     "SCH_HIER_LABEL_T",
-     "SCH_LABEL_T",
-     "SCH_TEXTBOX_T",
-     "SCH_TEXT_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toHLabel",
-    "condition": "toHLabelCondition",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 796,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": [
-     "SCH_DIRECTIVE_LABEL_T",
-     "SCH_GLOBAL_LABEL_T",
-     "SCH_HIER_LABEL_T",
-     "SCH_LABEL_T",
-     "SCH_TEXTBOX_T",
-     "SCH_TEXT_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toGLabel",
-    "condition": "toGLabelCondition",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 797,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": [
-     "SCH_DIRECTIVE_LABEL_T",
-     "SCH_GLOBAL_LABEL_T",
-     "SCH_HIER_LABEL_T",
-     "SCH_LABEL_T",
-     "SCH_TEXTBOX_T",
-     "SCH_TEXT_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toText",
-    "condition": "toTextCondition",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 798,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": [
-     "SCH_DIRECTIVE_LABEL_T",
-     "SCH_GLOBAL_LABEL_T",
-     "SCH_HIER_LABEL_T",
-     "SCH_LABEL_T",
-     "SCH_TEXTBOX_T",
-     "SCH_TEXT_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toTextBox",
-    "condition": "toTextBoxCondition",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 799,
-    "menu": "menu",
-    "selection": false,
-    "submenu": null,
-    "types": [
-     "SCH_DIRECTIVE_LABEL_T",
-     "SCH_GLOBAL_LABEL_T",
-     "SCH_HIER_LABEL_T",
-     "SCH_LABEL_T",
-     "SCH_TEXTBOX_T",
-     "SCH_TEXT_T"
-    ]
    },
    {
     "file": "eeschema/tools/sch_edit_tool.cpp",
@@ -7925,32 +6800,10 @@
     "types": []
    },
    {
-    "action": "eeschema.EditorControl.clearHighlight",
-    "condition": "haveHighlight && S_C::Idle 1",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 845,
-    "menu": "drawMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/sch_edit_tool.cpp",
     "line": 846,
     "menu": "drawMenu",
     "separator": true
-   },
-   {
-    "action": "eeschema.NavigateTool.enterSheet",
-    "condition": "sheetSelection && S_C::Idle 1",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 848,
-    "menu": "drawMenu",
-    "selection": false,
-    "submenu": null,
-    "types": [
-     "SCH_SHEET_T"
-    ]
    },
    {
     "file": "eeschema/tools/sch_edit_tool.cpp",
@@ -8040,76 +6893,6 @@
     "menu": "drawMenu",
     "selection": false,
     "submenu": "makeEditFieldsMenu()",
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.autoplaceFields",
-    "condition": "autoplaceCondition 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 858,
-    "menu": "drawMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.EditorControl.editWithSymbolEditor",
-    "condition": "S_C::SingleSymbolOrPower && S_C::Idle 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 860,
-    "menu": "drawMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toLabel",
-    "condition": "anyTextTool && S_C::Idle 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 862,
-    "menu": "drawMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toHLabel",
-    "condition": "anyTextTool && S_C::Idle 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 863,
-    "menu": "drawMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toGLabel",
-    "condition": "anyTextTool && S_C::Idle 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 864,
-    "menu": "drawMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toText",
-    "condition": "anyTextTool && S_C::Idle 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 865,
-    "menu": "drawMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.toTextBox",
-    "condition": "anyTextTool && S_C::Idle 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 866,
-    "menu": "drawMenu",
-    "selection": false,
-    "submenu": null,
     "types": []
    },
    {
@@ -8227,66 +7010,6 @@
     "types": []
    },
    {
-    "action": "eeschema.InteractiveEdit.autoplaceFields",
-    "condition": "autoplaceCondition 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 883,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.EditorControl.editWithSymbolEditor",
-    "condition": "S_C::SingleSymbolOrPower && S_C::Idle 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 885,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.changeSymbol",
-    "condition": "S_C::SingleSymbolOrPower 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 886,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.updateSymbol",
-    "condition": "S_C::SingleSymbolOrPower 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 887,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.changeSymbols",
-    "condition": "S_C::MultipleSymbolsOrPower 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 888,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.updateSymbols",
-    "condition": "S_C::MultipleSymbolsOrPower 200",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 889,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
     "action": null,
     "condition": "toChangeCondition 200",
     "file": "eeschema/tools/sch_edit_tool.cpp",
@@ -8301,18 +7024,6 @@
      "SCH_LABEL_T",
      "SCH_TEXTBOX_T",
      "SCH_TEXT_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.cleanupSheetPins",
-    "condition": "sheetHasUndefinedPins 250",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 892,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_SHEET_T"
     ]
    },
    {
@@ -8379,16 +7090,6 @@
     "condition": "S_C::Idle 300",
     "file": "eeschema/tools/sch_edit_tool.cpp",
     "line": 898,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "common.Interactive.pasteSpecial",
-    "condition": "S_C::Idle 300",
-    "file": "eeschema/tools/sch_edit_tool.cpp",
-    "line": 899,
     "menu": "selToolMenu",
     "selection": true,
     "submenu": null,
@@ -8462,16 +7163,6 @@
     "types": []
    },
    {
-    "action": "eeschema.EditorControl.clearHighlight",
-    "condition": "haveHighlight && SCH_CONDITIONS::Idle 1",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 291,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
     "line": 292,
     "menu": "ctxMenu",
@@ -8482,56 +7173,6 @@
     "line": 294,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "eeschema.InteractiveDrawingLineWireBus.drawWires",
-    "condition": "wireOrBusTool && SCH_CONDITIONS::Idle 10",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 295,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawingLineWireBus.drawBuses",
-    "condition": "wireOrBusTool && SCH_CONDITIONS::Idle 10",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 296,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawingLineWireBus.drawLines",
-    "condition": "lineTool && SCH_CONDITIONS::Idle 10",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 297,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawingLineWireBus.undoLastSegment",
-    "condition": "SCH_CONDITIONS::ShowAlways 10",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 299,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawingLineWireBus.switchPosture",
-    "condition": "SCH_CONDITIONS::ShowAlways 10",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 300,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "action": "common.Interactive.finish",
@@ -8558,86 +7199,6 @@
     "line": 305,
     "menu": "ctxMenu",
     "separator": true
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeJunction",
-    "condition": "wireOrBusTool && SCH_CONDITIONS::Idle 100",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 306,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeLabel",
-    "condition": "wireOrBusTool && SCH_CONDITIONS::Idle 100",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 307,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeClassLabel",
-    "condition": "wireOrBusTool && SCH_CONDITIONS::Idle 100",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 308,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeGlobalLabel",
-    "condition": "wireOrBusTool && SCH_CONDITIONS::Idle 100",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 309,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeHierarchicalLabel",
-    "condition": "wireOrBusTool && SCH_CONDITIONS::Idle 100",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 310,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.breakWire",
-    "condition": "wireOrBusTool && SCH_CONDITIONS::Idle 100",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 311,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.slice",
-    "condition": "( wireOrBusTool || lineTool ) && SCH_CONDITIONS::Idle 100",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 312,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.NavigateTool.leaveSheet",
-    "condition": "belowRootSheetCondition 150",
-    "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
-    "line": 314,
-    "menu": "ctxMenu",
-    "selection": false,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "eeschema/tools/sch_line_wire_bus_tool.cpp",
@@ -8690,18 +7251,6 @@
     ]
    },
    {
-    "action": "eeschema.InteractiveMove.drag",
-    "condition": "moveCondition 150",
-    "file": "eeschema/tools/sch_move_tool.cpp",
-    "line": 207,
-    "menu": "selToolMenu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_MARKER_T"
-    ]
-   },
-   {
     "action": "eeschema.AlignToGrid",
     "condition": "moveCondition 150",
     "file": "eeschema/tools/sch_move_tool.cpp",
@@ -8744,62 +7293,6 @@
     "types": [
      "SCH_SHAPE_T"
     ]
-   },
-   {
-    "action": "common.Interactive.groupEnter",
-    "condition": "groupEnterCondition 1",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 349,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_GROUP_T"
-    ]
-   },
-   {
-    "action": "common.Interactive.groupLeave",
-    "condition": "inGroupCondition 1",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 350,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeLinkedDesignBlock",
-    "condition": "groupEnterCondition 1",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 351,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_GROUP_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.saveToLinkedDesignBlock",
-    "condition": "groupEnterCondition 1",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 352,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_GROUP_T"
-    ]
-   },
-   {
-    "action": "eeschema.EditorControl.clearHighlight",
-    "condition": "haveHighlight && SCH_CONDITIONS::Idle 1",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 353,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "eeschema/tools/sch_selection_tool.cpp",
@@ -8877,26 +7370,6 @@
     "separator": true
    },
    {
-    "action": "eeschema.InteractiveDrawingLineWireBus.drawWires",
-    "condition": "schEditCondition && SCH_CONDITIONS::Empty 100",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 362,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveDrawingLineWireBus.drawBuses",
-    "condition": "schEditCondition && SCH_CONDITIONS::Empty 100",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 363,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/sch_selection_tool.cpp",
     "line": 365,
     "menu": "menu",
@@ -8913,263 +7386,10 @@
     "types": []
    },
    {
-    "action": "eeschema.NavigateTool.enterSheet",
-    "condition": "sheetSelection && SCH_CONDITIONS::Idle 150",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 368,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_SHEET_T"
-    ]
-   },
-   {
-    "action": "eeschema.EditorControl.selectOnPCB",
-    "condition": "crossProbingSelection && schEditCondition && SCH_CONDITIONS::Idle 150",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 369,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_PIN_T",
-     "SCH_SHEET_T",
-     "SCH_SYMBOL_T"
-    ]
-   },
-   {
-    "action": "eeschema.NavigateTool.leaveSheet",
-    "condition": "belowRootSheetCondition 150",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 370,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
     "file": "eeschema/tools/sch_selection_tool.cpp",
     "line": 372,
     "menu": "menu",
     "separator": true
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeJunction",
-    "condition": "wireOrBusSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 373,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_ITEM_LOCATE_BUS_T",
-     "SCH_ITEM_LOCATE_WIRE_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeLabel",
-    "condition": "wireOrBusSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 374,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_ITEM_LOCATE_BUS_T",
-     "SCH_ITEM_LOCATE_WIRE_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeClassLabel",
-    "condition": "wireOrBusSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 375,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_ITEM_LOCATE_BUS_T",
-     "SCH_ITEM_LOCATE_WIRE_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeGlobalLabel",
-    "condition": "wireOrBusSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 376,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_ITEM_LOCATE_BUS_T",
-     "SCH_ITEM_LOCATE_WIRE_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeHierarchicalLabel",
-    "condition": "wireOrBusSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 377,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_ITEM_LOCATE_BUS_T",
-     "SCH_ITEM_LOCATE_WIRE_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.breakWire",
-    "condition": "linesSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 378,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_LINE_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.slice",
-    "condition": "linesSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 379,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_LINE_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.placeSheetPin",
-    "condition": "sheetSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 380,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_SHEET_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.autoplaceAllSheetPins",
-    "condition": "sheetSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 381,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_SHEET_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveDrawing.syncSheetPins",
-    "condition": "sheetSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 382,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_SHEET_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.swapPinLabels",
-    "condition": "multiplePinsSelection && schEditCondition && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 383,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_PIN_T",
-     "SCH_SHEET_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.swapUnitLabels",
-    "condition": "multipleUnitsSelection && schEditCondition && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 384,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
-   },
-   {
-    "action": "eeschema.InteractiveEdit.swapPins",
-    "condition": "multiplePinsSelection && schEditCondition && SCH_CONDITIONS::Idle && allowPinSwaps 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 385,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_PIN_T",
-     "SCH_SHEET_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.assignNetclass",
-    "condition": "connectedSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 386,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_BUS_BUS_ENTRY_T",
-     "SCH_BUS_WIRE_ENTRY_T",
-     "SCH_DIRECTIVE_LABEL_T",
-     "SCH_GLOBAL_LABEL_T",
-     "SCH_HIER_LABEL_T",
-     "SCH_ITEM_LOCATE_BUS_T",
-     "SCH_ITEM_LOCATE_WIRE_T",
-     "SCH_JUNCTION_T",
-     "SCH_LABEL_T",
-     "SCH_PIN_T",
-     "SCH_SHEET_PIN_T",
-     "SCH_SYMBOL_LOCATE_POWER_T"
-    ]
-   },
-   {
-    "action": "eeschema.InteractiveEdit.findNetInInspector",
-    "condition": "connectedSelection && SCH_CONDITIONS::Idle 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 387,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": [
-     "SCH_BUS_BUS_ENTRY_T",
-     "SCH_BUS_WIRE_ENTRY_T",
-     "SCH_DIRECTIVE_LABEL_T",
-     "SCH_GLOBAL_LABEL_T",
-     "SCH_HIER_LABEL_T",
-     "SCH_ITEM_LOCATE_BUS_T",
-     "SCH_ITEM_LOCATE_WIRE_T",
-     "SCH_JUNCTION_T",
-     "SCH_LABEL_T",
-     "SCH_PIN_T",
-     "SCH_SHEET_PIN_T",
-     "SCH_SYMBOL_LOCATE_POWER_T"
-    ]
-   },
-   {
-    "action": "eeschema.EditorControl.editPageNumber",
-    "condition": "schEditSheetPageNumberCondition 250",
-    "file": "eeschema/tools/sch_selection_tool.cpp",
-    "line": 388,
-    "menu": "menu",
-    "selection": true,
-    "submenu": null,
-    "types": []
    },
    {
     "file": "eeschema/tools/sch_selection_tool.cpp",

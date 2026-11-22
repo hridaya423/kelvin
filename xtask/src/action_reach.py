@@ -90,6 +90,15 @@ for name, where in hotkeys.items():
     for editor in hotkey_editor.get(name.split(".")[0], []):
         hotkey[editor][name] = where
 
+FRAME = json.load(open(sys.argv[3] if len(sys.argv) > 3 else "docs/parity/kicad-frame-actions.json"))
+dropped = {}
+for kind, table in (("hotkey", hotkey), ("context menu", context)):
+    for editor, found in table.items():
+        handled = FRAME[editor]["handled"]
+        for name in [name for name in found if name not in handled]:
+            dropped.setdefault((kind, editor), []).append(name)
+            del found[name]
+
 ways = {}
 for editor in MENUBARS:
     for kind, table in (("menu bar", menu), ("toolbar", tool), ("context menu", context), ("hotkey", hotkey)):
@@ -100,3 +109,10 @@ json.dump(out, open(OUT, "w", newline=chr(10)), sort_keys=True, separators=(",",
 print("action ids with at least one way", len(out), file=sys.stderr)
 for kind, table in (("menu bar", menu), ("toolbar", tool), ("context menu", context), ("hotkey", hotkey)):
     print(kind, {e: len(v) for e, v in table.items()}, file=sys.stderr)
+for kind, table in (("menu bar", menu), ("toolbar", tool)):
+    for editor, found in table.items():
+        print("kept, not handled by a tool of the frame", kind, editor, sum(1 for name in found if name not in FRAME[editor]["handled"]), file=sys.stderr)
+for (kind, editor), names in sorted(dropped.items()):
+    print("dropped", kind, editor, len(names), file=sys.stderr)
+    if len(sys.argv) > 4 and sys.argv[4] == editor:
+        print(kind, editor, sorted(names), file=sys.stderr)

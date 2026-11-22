@@ -25,6 +25,6 @@ drc-clearance and drc-misc both edit `crates/engine/src/pcb/drc/`: expect confli
 5. **drc-rule-editor**. Brief `ui.md`, section `drc-rule-editor`. Slice 1 is on `dev`. Slice 2, the dialog under `crates/app/src/setup/rule_editor/`: show `hole_size` rules read-only instead of dropping them, and do not merge two rules without telling the user; the saver's "as KiCad" mode stays for the gate.
 6. **ui-checks** (new; starts when slice 2 of `app-wire` from lane `shell` is on `dev-next`; the orchestrator tells you). Brief `ui.md`, section `ui-checks`.
 
-## Scope move of 2026-11-22 16:25
+## Scope move of 2026-11-22 16:21
 
 The orchestrator moved the scope `setup-panels` from lane `shell` to this lane (25 open rows, weight 71: the preferences and setup panels of `docs/parity/11-dialogs.md`, Assign Netclass, Schematic Setup, Manage Design Block Libraries). Brief: `ui.md`, section `setup-panels`. The code is in `crates/app/src/setup/`, where this lane already keeps `setup/rule_editor/`. `python C:/kelvin-build/next-rows.py checks` lists the rows with the others of this lane.

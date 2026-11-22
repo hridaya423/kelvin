@@ -655,6 +655,16 @@ pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
     sheet_draw::start(s, kind);
 }
 
+#[cfg(test)]
+pub fn edit_start(s: &mut State, point: [f32; 2], from_drag: bool) {
+    edit::start(s, point, from_drag);
+}
+
+#[cfg(test)]
+pub fn move_keeps_connections(s: &State) -> Option<bool> {
+    edit::keeps_connections(s)
+}
+
 pub fn start_drag(s: &mut State) {
     if s.ui.view == View::Schematic {
         start_move(s);

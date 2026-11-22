@@ -9,6 +9,7 @@ use super::State;
 use crate::theme::{Colors, kit, radius, space, text as ty};
 
 const CARD_W: f32 = 440.0;
+const CARD_W_MANY_BUTTONS: f32 = 600.0;
 const ICON_SIZE: f32 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +156,7 @@ pub fn show(s: &mut State, dialog: Dialog) {
     s.confirm.open = Some(Box::new(dialog));
 }
 
-fn answer(s: &mut State, reply: Reply) {
+pub(crate) fn answer(s: &mut State, reply: Reply) {
     let Some(dialog) = s.confirm.open.take() else { return };
     let dialog = *dialog;
     let checked = dialog.check.as_ref().is_some_and(|check| check.checked);
@@ -333,7 +334,7 @@ pub fn view(s: &State) -> Option<rune::El> {
     let title = (!dialog.title.is_empty()).then(|| text(dialog.title.clone()).font(ty::BODY_STRONG).color(c.ink));
     let card = col()
         .key("confirm-card")
-        .w(CARD_W)
+        .w(if dialog.buttons.len() > 3 { CARD_W_MANY_BUTTONS } else { CARD_W })
         .padding(20.0)
         .gap(16.0)
         .fill(c.overlay)

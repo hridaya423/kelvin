@@ -442,6 +442,7 @@ pub struct State {
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
     pub repeat_items: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
+    pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
@@ -650,6 +651,7 @@ impl State {
             last_added: Vec::new(),
             repeat_items: Vec::new(),
             vcs: Box::default(),
+            autosave: Default::default(),
             find_bar: None,
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
@@ -719,6 +721,7 @@ impl State {
         self.vcs_refresh();
         crate::dialogs::sch::bus_migration::open_after_load(self);
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
+        self.autosave_check_after_open();
     }
 
     pub fn reopen(&mut self) {
@@ -1144,6 +1147,7 @@ impl State {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
                 self.doc.dirty = false;
+                self.autosave_saved();
                 self.vcs_refresh();
                 crate::project_manager::saved(self);
             }
@@ -1895,7 +1899,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.take_preferences_reveal(tx);
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_append_board(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
-    let versioned = s.vcs_take() | s.vcs_tick();
+    let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
@@ -3515,6 +3519,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-board", plot_board::scenes::open),
     ("print-board", print_board::scenes::open),
     ("print-schematic", print_sch::scenes::open),
+    ("autosave-recovery", crate::autosave::scenes::recovery),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),

@@ -2578,3 +2578,33 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
         }
     }
 }
+
+#[test]
+fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_number() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = schematic() else { return };
+    let sheet = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .schematic
+        .as_ref()
+        .unwrap()
+        .screens
+        .iter()
+        .flat_map(|loaded| &loaded.screen.items)
+        .find_map(|item| match item {
+            SchItem::Sheet(sheet) => Some(sheet.uuid),
+            _ => None,
+        })
+        .expect("the schematic has a sheet");
+    s.selected = std::iter::once(sheet).collect();
+    super::palette::open_form(&mut s, "sheet.set_page_number");
+    let form = s.palette.form.as_mut().expect("the command form opens");
+    assert_eq!(form.values().get("id"), Some(&json!(sheet.to_string())), "the selected sheet fills the sheet field");
+    form.fill("page", "9");
+    form::apply(&mut s);
+    let pages: Vec<String> = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.iter().map(|path| path.page_number.clone()).collect();
+    assert!(pages.contains(&"9".to_owned()), "{pages:?}");
+}

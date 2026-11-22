@@ -2700,6 +2700,19 @@ fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing(
 }
 
 #[test]
+fn the_board_find_bar_starts_with_the_value_of_a_single_selected_footprint() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    let value = s.selected_footprint().expect("U1 is selected").value().to_owned();
+    s.run(Action::Find);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, value, "Find preloads the value of the footprint");
+    select_footprints(&mut s, &["U1", "R1"]);
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("kept");
+    s.run(Action::Find);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "kept", "two selected items preload nothing");
+}
+
+#[test]
 fn get_and_move_footprint_selects_the_footprint_by_its_reference_in_any_case_and_carries_it() {
     let Some(mut s) = board() else { return };
     s.ui.pointer = Some([700.0, 400.0]);

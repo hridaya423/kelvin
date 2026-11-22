@@ -27,6 +27,7 @@ KNOWN_ON_BOARD = {
     "pic_programmer.kicad_pcb": {
         "board.get_footprints": NO_MAPPING,
         "board.get_items(FOOTPRINT)": NO_MAPPING,
+        "board.get_selection_as_string(footprint)": NO_MAPPING,
     },
 }
 
@@ -399,6 +400,18 @@ def check_selection_string():
     require(contents.count("(segment") + contents.count("(arc") == 2, "the text does not hold the two selected tracks")
 
 
+def check_selection_string_footprint():
+    footprints = board.get_footprints()
+    board.clear_selection()
+    board.add_to_selection(footprints[0])
+    contents = board.get_selection_as_string()
+    board.clear_selection()
+    require(contents.startswith("(footprint "), "a lone footprint is not written as a footprint")
+    require("(kicad_pcb" not in contents, "a lone footprint is written inside a board")
+    require("(locked" not in contents, "the copy of a lone footprint is locked")
+    require("(net " not in contents, "a pad of the copy of a lone footprint has a net")
+
+
 def check_known_interactive_move():
     board.interactive_move([state["tracks"][0].id])
 
@@ -458,6 +471,7 @@ run("board.set_enabled_layers", check_enabled_layers)
 run("board.editor_appearance_settings", check_appearance)
 run("board.selection", check_selection)
 run("board.get_selection_as_string", check_selection_string)
+run("board.get_selection_as_string(footprint)", check_selection_string_footprint)
 run("board.interactive_move", check_known_interactive_move)
 run("board.commit.update_items", check_commit_update)
 run("board.revert", check_revert)

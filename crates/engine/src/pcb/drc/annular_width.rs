@@ -137,6 +137,7 @@ fn check_constraint(run: &mut DrcRun, constraint: &Constraint, item: ItemId, pos
     }
     let name = constraint.name(run.engine);
     let mut violation = run.item(DrcCode::AnnularWidth, &[item], position, layer);
+    violation.path = Some((pt_a, pt_b));
     if fail_min {
         let detail = if mode == PadstackMode::Normal {
             run.format_msg("(%s min annular width %s; actual %s)", &name, v_min as f64, width as f64)

@@ -20,7 +20,15 @@ pub fn is_versioned_env_var(name: &str, base_name: &str) -> bool {
     !version.is_empty() && version.chars().all(|c| c.is_ascii_digit())
 }
 
+pub fn install_bin_dir() -> Option<PathBuf> {
+    PathBuf::from(std::env::var_os("KICAD_CLI")?).parent().map(PathBuf::from)
+}
+
 pub fn stock_data_dir() -> Option<PathBuf> {
+    super::paths::installed_stock_data_path().or_else(stock_data_dir_of_kicad_cli)
+}
+
+fn stock_data_dir_of_kicad_cli() -> Option<PathBuf> {
     let cli = PathBuf::from(std::env::var_os("KICAD_CLI")?);
     let stock = cli.parent()?.parent()?.join("share").join("kicad");
     stock.is_dir().then_some(stock)
@@ -40,7 +48,7 @@ impl Environment {
     }
 
     pub fn set_stock_defaults(&mut self, stock: &Path) {
-        for (base_name, folder) in [("SYMBOL_DIR", "symbols"), ("FOOTPRINT_DIR", "footprints"), ("3DMODEL_DIR", "3dmodels"), ("TEMPLATE_DIR", "template")]
+        for (base_name, folder) in [("SYMBOL_DIR", "symbols"), ("FOOTPRINT_DIR", "footprints"), ("3DMODEL_DIR", "3dmodels"), ("TEMPLATE_DIR", "template"), ("DESIGN_BLOCK_DIR", "blocks")]
         {
             let path_with_sep = format!("{}{}", stock.join(folder).to_string_lossy(), std::path::MAIN_SEPARATOR);
             self.variables.entry(versioned_env_var_name(base_name)).or_insert(path_with_sep);
@@ -230,6 +238,17 @@ mod tests {
         assert_eq!(environment.expand("$(KIPRJMOD)/x", true), "/work/board/x");
         assert_eq!(environment.expand("${NOPE}/a", true), "${NOPE}/a");
         assert_eq!(environment.expand("\\${NOPE}", true), "${NOPE}");
+    }
+
+    #[test]
+    fn the_stock_defaults_name_the_five_folders_of_the_stock_data_with_a_trailing_separator() {
+        let mut environment = Environment::new();
+        environment.set_stock_defaults(Path::new("/opt/kelvin/share/kicad"));
+        let separator = std::path::MAIN_SEPARATOR;
+        for (name, folder) in [("SYMBOL_DIR", "symbols"), ("FOOTPRINT_DIR", "footprints"), ("3DMODEL_DIR", "3dmodels"), ("TEMPLATE_DIR", "template"), ("DESIGN_BLOCK_DIR", "blocks")] {
+            let value = environment.get(&versioned_env_var_name(name)).expect("the variable is set");
+            assert!(value.ends_with(&format!("{folder}{separator}")), "{name}: {value}");
+        }
     }
 
     #[test]

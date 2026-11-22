@@ -222,7 +222,7 @@ pub static QUERIES: &[QueryDef] = &[
     QueryDef {
         name: "sim.ngspice",
         title: "Find ngspice",
-        description: "Says whether the simulator program, ngspice, is found, and where: the path given, the KELVIN_NGSPICE variable, the folders beside the application, then the PATH.",
+        description: "Says whether the simulator library, ngspice, is found, and where: the path given, the KELVIN_NGSPICE variable, the folders beside the application, the folder of KiCad, then the PATH.",
         args: &sim::NGSPICE_ARGS,
         run: sim::sim_ngspice,
     },
@@ -483,6 +483,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::RATSNEST,
     super::pcb_select_unconnected::SELECT_UNCONNECTED,
     super::pcb_migrate_3d::MIGRATE_3D_MODELS_MISSING,
+    super::pcb_migrate_3d::UNRESOLVED_WRL_REFERENCES,
     super::pcb_select_unconnected::GRAB_UNCONNECTED,
     super::pcb_unroute::UNROUTE_SEGMENT_REMAINDER,
     super::pcb_net_inspector::NET_INSPECTOR,

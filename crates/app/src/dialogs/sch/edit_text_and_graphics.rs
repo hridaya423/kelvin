@@ -21,7 +21,7 @@ const fn filter(name: &'static str, label: &'static str, help: &'static str) -> 
 }
 
 const fn tri(name: &'static str, label: &'static str) -> Control {
-    Control::new(ArgDef::new(name, ArgKind::Text, "").values(LEAVE).default("\"leave\""), label, "Set To").choices(LEAVE_LABELS)
+    Control::new(ArgDef::new(name, ArgKind::Text, "").values(LEAVE).default("\"leave\""), label, "Set To").choices(LEAVE_LABELS).three_state()
 }
 
 const fn length(name: &'static str, label: &'static str) -> Control {
@@ -29,7 +29,7 @@ const fn length(name: &'static str, label: &'static str) -> Control {
 }
 
 const fn color(name: &'static str, label: &'static str) -> Control {
-    Control::new(ArgDef::new(name, ArgKind::Text, ""), label, "Set To").help(COLOR)
+    Control::new(ArgDef::new(name, ArgKind::Text, ""), label, "Set To").help(COLOR).picker(Picker::Colors("No change"))
 }
 
 const fn choice(name: &'static str, label: &'static str, values: &'static [&'static str], labels: &'static [&'static str]) -> Control {

@@ -572,6 +572,7 @@ fn unoriented_rectangle(line: &str) -> String {
         .replacen(&format!(" height=\"{height}\""), &format!(" height=\"{width}\""), 1)
 }
 
+// Forced by KiCad: two runs of `pcb export ipc2581` on one board write the same blocks in another order and some rectangles with width and height swapped (12,568 differing lines on pic_programmer, 2026-11-22).
 fn canonical_ipc2581(text: &str) -> String {
     let text = mask_numbered_ids(text);
     let oriented: Vec<String> = text.lines().scan("", |previous, line| {
@@ -593,6 +594,7 @@ fn canonical_ipc2581(text: &str) -> String {
 
 const ODB_TEXT_ATTRIBUTES: [&str; 3] = [".string", ".geometry", ".net_name"];
 
+// Forced by KiCad: two runs of `pcb export odb` on one board write ZIP files of 160,264 and 160,104 bytes (pic_programmer, 2026-11-22); the numbered symbol, name and text tables and the record order follow the run.
 fn canonical_odb_features(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let (mut symbols, mut names, mut texts) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
@@ -676,6 +678,7 @@ fn canonical_odb_features(text: &str) -> String {
     out
 }
 
+// Forced by KiCad: the feature id at the end of each FID line is a number of the run.
 fn mask_odb_feature_ids(text: &str) -> String {
     text.split_inclusive('\n')
         .map(|line| match line.strip_prefix("FID ").and_then(|rest| rest.rsplit_once(' ')) {
@@ -685,6 +688,7 @@ fn mask_odb_feature_ids(text: &str) -> String {
         .collect()
 }
 
+// Forced by KiCad: the output names the folder of the run and KiCad's build version.
 fn normalize(bytes: &[u8], paths: &[&PathBuf]) -> String {
     let mut text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
     for path in paths {
@@ -704,6 +708,7 @@ pub(crate) fn canonical_fab_output(mut text: String) -> String {
     if text.contains("\nHDR KiCad EDA ") {
         text = mask_odb_feature_ids(&text);
     }
+    // Forced by KiCad: three runs of `pcb export gencad` on pic_programmer give PART "6.2K" or "5,1K" at line 45 and "220nF" or "10nF" at line 7: KiCad picks the value of one footprint of each package by heap address.
     let gencad = text.starts_with("$HEADER\nGENCAD");
     text = text
         .split_inclusive('\n')
@@ -744,6 +749,7 @@ fn replace_path(text: &str, path: &str) -> String {
     String::from_utf8(out).expect("the text stays UTF-8")
 }
 
+// Forced by KiCad: the files carry the date and time of the run.
 fn mask_dates(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());

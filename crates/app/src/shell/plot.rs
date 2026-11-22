@@ -216,6 +216,10 @@ impl State {
             self.open_gerber_print();
             return;
         }
+        if self.ui.view == View::Board {
+            self.print_board();
+            return;
+        }
         self.plot();
         if let Some(form) = self.palette.form.as_mut() {
             form.choose("format", "pdf");

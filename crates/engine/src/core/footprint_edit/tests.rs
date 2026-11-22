@@ -629,3 +629,31 @@ fn repair_footprint_reports_none_on_an_open_footprint_and_replaces_a_repeated_id
     assert_ne!(repeated.fields[0].text.uuid.to_string(), REFERENCE);
     assert_eq!(super::super::pcb_repair::repair_footprint_ids(&mut repeated), 0);
 }
+
+#[test]
+fn the_default_styles_of_the_board_apply_to_an_inserted_footprint_only_for_the_kinds_that_are_switched_on() {
+    use super::super::pcb_tests::board_with_project;
+    use crate::pcb::item::Drawing;
+    const ID: &str = "dddddddd-0000-4000-8000-000000000c01";
+    let text = format!(
+        "(footprint \"Test:S\" (layer \"F.Cu\") (uuid \"{ID}\") (at 5 5)          (property \"Reference\" \"S1\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000c02\") (effects (font (size 2 2) (thickness 0.3))))          (fp_line (start 0 0) (end 3 0) (stroke (width 0.4) (type solid)) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000c03\"))          (fp_text user \"note\" (at 0 3 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000c04\") (effects (font (size 2 2) (thickness 0.3)))))"
+    );
+    let mut engine = board_with_project("style-insert", &text);
+    apply(&mut engine, "footprint.load_from_board", json!({ "footprint": ID }));
+    let inserted = |engine: &Engine| engine.design().pcb().footprints.iter().find(|candidate| candidate.uuid.to_string() != ID).cloned().expect("the inserted footprint");
+    let seen = |footprint: &crate::pcb::footprint::Footprint| {
+        let line = footprint.drawings.iter().find_map(|drawing| if let Drawing::Shape(shape) = drawing { Some(shape.base.stroke.width) } else { None }).unwrap();
+        let note = footprint.drawings.iter().find_map(|drawing| if let Drawing::Text(text) = drawing { Some(text.base.size.x) } else { None }).unwrap();
+        (footprint.fields[0].text.base.size.x, line, note)
+    };
+    apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:S" }));
+    assert_eq!(seen(&inserted(&engine)), (2_000_000, 400_000, 2_000_000), "with every switch off the footprint keeps its own styles");
+    engine.undo().unwrap();
+    apply(&mut engine, "board_formatting.set", json!({ "style_fp_fields": true, "style_fp_shapes": true }));
+    apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:S" }));
+    assert_eq!(seen(&inserted(&engine)), (1_000_000, 100_000, 2_000_000), "fields and shapes take the defaults of their layer, text keeps its size");
+    engine.undo().unwrap();
+    apply(&mut engine, "board_formatting.set", json!({ "style_fp_text": true }));
+    apply(&mut engine, "footprint.save_to_board", json!({ "document": "Test:S" }));
+    assert_eq!(seen(&inserted(&engine)).2, 1_000_000, "text takes the default of the fab layer");
+}

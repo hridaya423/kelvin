@@ -1,0 +1,260 @@
+board|Footprint|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
+board|Footprint|pcbnew.EditorControl.EditFpInFpEditor	pcbnew/tools/edit_tool.cpp:805
+board|Footprint|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
+board|Footprint|pcbnew.GlobalEdit.changeFootprints	pcbnew/tools/edit_tool.cpp:809
+board|Footprint|pcbnew.GlobalEdit.updateFootprints	pcbnew/tools/edit_tool.cpp:807
+board|Footprint|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
+board|Footprint|pcbnew.InteractiveEdit.packAndMoveFootprints	pcbnew/tools/edit_tool.cpp:794
+board|Footprint|pcbnew.InteractiveEdit.properties	pcbnew/tools/edit_tool.cpp:797
+board|Footprint|pcbnew.InteractiveEdit.skip	pcbnew/tools/edit_tool.cpp:774
+board|Footprint|pcbnew.InteractiveEdit.swap	pcbnew/tools/edit_tool.cpp:789
+board|Footprint|pcbnew.InteractiveEdit.swapGateNets	pcbnew/tools/edit_tool.cpp:792
+board|Footprint|pcbnew.InteractiveMove.copyWithReference	pcbnew/tools/edit_tool.cpp:820
+board|Footprint|pcbnew.InteractiveMove.moveIndividually	pcbnew/tools/edit_tool.cpp:766
+board|Footprint|pcbnew.InteractiveMove.moveWithReference	pcbnew/tools/edit_tool.cpp:765
+board|Footprint|pcbnew.InteractiveRouter.Autoroute	pcbnew/tools/edit_tool.cpp:772
+board|Footprint|pcbnew.InteractiveRouter.Drag45Degree	pcbnew/tools/edit_tool.cpp:777
+board|Footprint|pcbnew.InteractiveRouter.DragFreeAngle	pcbnew/tools/edit_tool.cpp:779
+board|Footprint|pcbnew.InteractiveRouter.RouteSelected	pcbnew/tools/edit_tool.cpp:768
+board|Footprint|pcbnew.InteractiveRouter.RouteSelectedFromEnd	pcbnew/tools/edit_tool.cpp:769
+board|Footprint|pcbnew.InteractiveSelection.unrouteSegment	pcbnew/tools/edit_tool.cpp:771
+board|Footprint|pcbnew.InteractiveSelection.unrouteSelected	pcbnew/tools/edit_tool.cpp:770
+board|Footprint|pcbnew.PadTool.ApplyPadSettings	pcbnew/tools/pad_tool.cpp:121
+board|Footprint|pcbnew.PadTool.CopyPadSettings	pcbnew/tools/pad_tool.cpp:120
+board|Footprint|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
+board|Footprint|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
+board|Footprint|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
+board|Graphic shape|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
+board|Graphic shape|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
+board|Graphic shape|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
+board|Graphic shape|pcbnew.InteractiveEdit.properties	pcbnew/tools/edit_tool.cpp:797
+board|Graphic shape|pcbnew.InteractiveEdit.skip	pcbnew/tools/edit_tool.cpp:774
+board|Graphic shape|pcbnew.InteractiveEdit.swap	pcbnew/tools/edit_tool.cpp:789
+board|Graphic shape|pcbnew.InteractiveEdit.swapGateNets	pcbnew/tools/edit_tool.cpp:792
+board|Graphic shape|pcbnew.InteractiveMove.copyWithReference	pcbnew/tools/edit_tool.cpp:820
+board|Graphic shape|pcbnew.InteractiveMove.moveIndividually	pcbnew/tools/edit_tool.cpp:766
+board|Graphic shape|pcbnew.InteractiveMove.moveWithReference	pcbnew/tools/edit_tool.cpp:765
+board|Graphic shape|pcbnew.InteractiveRouter.Autoroute	pcbnew/tools/edit_tool.cpp:772
+board|Graphic shape|pcbnew.InteractiveRouter.Drag45Degree	pcbnew/tools/edit_tool.cpp:777
+board|Graphic shape|pcbnew.InteractiveRouter.RouteSelected	pcbnew/tools/edit_tool.cpp:768
+board|Graphic shape|pcbnew.InteractiveRouter.RouteSelectedFromEnd	pcbnew/tools/edit_tool.cpp:769
+board|Graphic shape|pcbnew.InteractiveSelection.unrouteSegment	pcbnew/tools/edit_tool.cpp:771
+board|Graphic shape|pcbnew.InteractiveSelection.unrouteSelected	pcbnew/tools/edit_tool.cpp:770
+board|Graphic shape|pcbnew.PadTool.ApplyPadSettings	pcbnew/tools/pad_tool.cpp:121
+board|Graphic shape|pcbnew.PadTool.CopyPadSettings	pcbnew/tools/pad_tool.cpp:120
+board|Graphic shape|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
+board|Graphic shape|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
+board|Graphic shape|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
+board|Text|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
+board|Text|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
+board|Text|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
+board|Text|pcbnew.InteractiveEdit.properties	pcbnew/tools/edit_tool.cpp:797
+board|Text|pcbnew.InteractiveEdit.skip	pcbnew/tools/edit_tool.cpp:774
+board|Text|pcbnew.InteractiveEdit.swap	pcbnew/tools/edit_tool.cpp:789
+board|Text|pcbnew.InteractiveEdit.swapGateNets	pcbnew/tools/edit_tool.cpp:792
+board|Text|pcbnew.InteractiveMove.copyWithReference	pcbnew/tools/edit_tool.cpp:820
+board|Text|pcbnew.InteractiveMove.moveIndividually	pcbnew/tools/edit_tool.cpp:766
+board|Text|pcbnew.InteractiveMove.moveWithReference	pcbnew/tools/edit_tool.cpp:765
+board|Text|pcbnew.InteractiveRouter.Autoroute	pcbnew/tools/edit_tool.cpp:772
+board|Text|pcbnew.InteractiveRouter.Drag45Degree	pcbnew/tools/edit_tool.cpp:777
+board|Text|pcbnew.InteractiveRouter.RouteSelected	pcbnew/tools/edit_tool.cpp:768
+board|Text|pcbnew.InteractiveRouter.RouteSelectedFromEnd	pcbnew/tools/edit_tool.cpp:769
+board|Text|pcbnew.InteractiveSelection.unrouteSegment	pcbnew/tools/edit_tool.cpp:771
+board|Text|pcbnew.InteractiveSelection.unrouteSelected	pcbnew/tools/edit_tool.cpp:770
+board|Text|pcbnew.PadTool.ApplyPadSettings	pcbnew/tools/pad_tool.cpp:121
+board|Text|pcbnew.PadTool.CopyPadSettings	pcbnew/tools/pad_tool.cpp:120
+board|Text|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
+board|Text|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
+board|Text|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
+board|Track|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
+board|Track|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
+board|Track|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
+board|Track|pcbnew.InteractiveEdit.filletTracks	pcbnew/tools/edit_tool.cpp:782
+board|Track|pcbnew.InteractiveEdit.properties	pcbnew/tools/edit_tool.cpp:797
+board|Track|pcbnew.InteractiveEdit.skip	pcbnew/tools/edit_tool.cpp:774
+board|Track|pcbnew.InteractiveEdit.swap	pcbnew/tools/edit_tool.cpp:789
+board|Track|pcbnew.InteractiveEdit.swapGateNets	pcbnew/tools/edit_tool.cpp:792
+board|Track|pcbnew.InteractiveMove.copyWithReference	pcbnew/tools/edit_tool.cpp:820
+board|Track|pcbnew.InteractiveMove.moveIndividually	pcbnew/tools/edit_tool.cpp:766
+board|Track|pcbnew.InteractiveMove.moveWithReference	pcbnew/tools/edit_tool.cpp:765
+board|Track|pcbnew.InteractiveRouter.Autoroute	pcbnew/tools/edit_tool.cpp:772
+board|Track|pcbnew.InteractiveRouter.BreakTrack	pcbnew/tools/edit_tool.cpp:775
+board|Track|pcbnew.InteractiveRouter.Drag45Degree	pcbnew/tools/edit_tool.cpp:777
+board|Track|pcbnew.InteractiveRouter.RouteSelected	pcbnew/tools/edit_tool.cpp:768
+board|Track|pcbnew.InteractiveRouter.RouteSelectedFromEnd	pcbnew/tools/edit_tool.cpp:769
+board|Track|pcbnew.InteractiveSelection.unrouteSegment	pcbnew/tools/edit_tool.cpp:771
+board|Track|pcbnew.InteractiveSelection.unrouteSelected	pcbnew/tools/edit_tool.cpp:770
+board|Track|pcbnew.PadTool.ApplyPadSettings	pcbnew/tools/pad_tool.cpp:121
+board|Track|pcbnew.PadTool.CopyPadSettings	pcbnew/tools/pad_tool.cpp:120
+board|Track|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
+board|Track|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
+board|Track|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
+board|Via|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
+board|Via|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
+board|Via|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
+board|Via|pcbnew.InteractiveEdit.filletTracks	pcbnew/tools/edit_tool.cpp:782
+board|Via|pcbnew.InteractiveEdit.properties	pcbnew/tools/edit_tool.cpp:797
+board|Via|pcbnew.InteractiveEdit.skip	pcbnew/tools/edit_tool.cpp:774
+board|Via|pcbnew.InteractiveEdit.swap	pcbnew/tools/edit_tool.cpp:789
+board|Via|pcbnew.InteractiveEdit.swapGateNets	pcbnew/tools/edit_tool.cpp:792
+board|Via|pcbnew.InteractiveMove.copyWithReference	pcbnew/tools/edit_tool.cpp:820
+board|Via|pcbnew.InteractiveMove.moveIndividually	pcbnew/tools/edit_tool.cpp:766
+board|Via|pcbnew.InteractiveMove.moveWithReference	pcbnew/tools/edit_tool.cpp:765
+board|Via|pcbnew.InteractiveRouter.Autoroute	pcbnew/tools/edit_tool.cpp:772
+board|Via|pcbnew.InteractiveRouter.BreakTrack	pcbnew/tools/edit_tool.cpp:775
+board|Via|pcbnew.InteractiveRouter.Drag45Degree	pcbnew/tools/edit_tool.cpp:777
+board|Via|pcbnew.InteractiveRouter.RouteSelected	pcbnew/tools/edit_tool.cpp:768
+board|Via|pcbnew.InteractiveRouter.RouteSelectedFromEnd	pcbnew/tools/edit_tool.cpp:769
+board|Via|pcbnew.InteractiveSelection.unrouteSegment	pcbnew/tools/edit_tool.cpp:771
+board|Via|pcbnew.InteractiveSelection.unrouteSelected	pcbnew/tools/edit_tool.cpp:770
+board|Via|pcbnew.PadTool.ApplyPadSettings	pcbnew/tools/pad_tool.cpp:121
+board|Via|pcbnew.PadTool.CopyPadSettings	pcbnew/tools/pad_tool.cpp:120
+board|Via|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
+board|Via|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
+board|Via|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
+board|Zone|common.Interactive.unselectAll	pcbnew/tools/edit_tool.cpp:832
+board|Zone|pcbnew.EditorControl.clearHighlight	pcbnew/tools/pcb_selection_tool.cpp:225
+board|Zone|pcbnew.InspectionTool.InspectClearance	pcbnew/tools/edit_tool.cpp:801
+board|Zone|pcbnew.InteractiveEdit.properties	pcbnew/tools/edit_tool.cpp:797
+board|Zone|pcbnew.InteractiveEdit.skip	pcbnew/tools/edit_tool.cpp:774
+board|Zone|pcbnew.InteractiveEdit.swap	pcbnew/tools/edit_tool.cpp:789
+board|Zone|pcbnew.InteractiveEdit.swapGateNets	pcbnew/tools/edit_tool.cpp:792
+board|Zone|pcbnew.InteractiveMove.copyWithReference	pcbnew/tools/edit_tool.cpp:820
+board|Zone|pcbnew.InteractiveMove.moveIndividually	pcbnew/tools/edit_tool.cpp:766
+board|Zone|pcbnew.InteractiveMove.moveWithReference	pcbnew/tools/edit_tool.cpp:765
+board|Zone|pcbnew.InteractiveRouter.Autoroute	pcbnew/tools/edit_tool.cpp:772
+board|Zone|pcbnew.InteractiveRouter.Drag45Degree	pcbnew/tools/edit_tool.cpp:777
+board|Zone|pcbnew.InteractiveRouter.RouteSelected	pcbnew/tools/edit_tool.cpp:768
+board|Zone|pcbnew.InteractiveRouter.RouteSelectedFromEnd	pcbnew/tools/edit_tool.cpp:769
+board|Zone|pcbnew.InteractiveSelection.unrouteSegment	pcbnew/tools/edit_tool.cpp:771
+board|Zone|pcbnew.InteractiveSelection.unrouteSelected	pcbnew/tools/edit_tool.cpp:770
+board|Zone|pcbnew.PadTool.ApplyPadSettings	pcbnew/tools/pad_tool.cpp:121
+board|Zone|pcbnew.PadTool.CopyPadSettings	pcbnew/tools/pad_tool.cpp:120
+board|Zone|pcbnew.PadTool.PushPadSettings	pcbnew/tools/pad_tool.cpp:122
+board|Zone|pcbnew.PadTool.enumeratePads	pcbnew/tools/pad_tool.cpp:115
+board|Zone|pcbnew.PadTool.recombinePad	pcbnew/tools/pad_tool.cpp:116
+schematic|Graphic shape|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
+schematic|Graphic shape|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
+schematic|Graphic shape|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
+schematic|Graphic shape|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
+schematic|Graphic shape|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
+schematic|Graphic shape|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_selection_tool.cpp:362
+schematic|Graphic shape|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_edit_tool.cpp:883
+schematic|Graphic shape|eeschema.InteractiveEdit.changeSymbol	eeschema/tools/sch_edit_tool.cpp:886
+schematic|Graphic shape|eeschema.InteractiveEdit.changeSymbols	eeschema/tools/sch_edit_tool.cpp:888
+schematic|Graphic shape|eeschema.InteractiveEdit.swap	eeschema/tools/sch_edit_tool.cpp:880
+schematic|Graphic shape|eeschema.InteractiveEdit.swapUnitLabels	eeschema/tools/sch_selection_tool.cpp:384
+schematic|Graphic shape|eeschema.InteractiveEdit.updateSymbol	eeschema/tools/sch_edit_tool.cpp:887
+schematic|Graphic shape|eeschema.InteractiveEdit.updateSymbols	eeschema/tools/sch_edit_tool.cpp:889
+schematic|Graphic shape|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_tool.cpp:370
+schematic|Graphic shape|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
+schematic|Graphic shape|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
+schematic|Junction|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
+schematic|Junction|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
+schematic|Junction|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
+schematic|Junction|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
+schematic|Junction|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
+schematic|Junction|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_selection_tool.cpp:362
+schematic|Junction|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_edit_tool.cpp:883
+schematic|Junction|eeschema.InteractiveEdit.changeSymbol	eeschema/tools/sch_edit_tool.cpp:886
+schematic|Junction|eeschema.InteractiveEdit.changeSymbols	eeschema/tools/sch_edit_tool.cpp:888
+schematic|Junction|eeschema.InteractiveEdit.findNetInInspector	eeschema/tools/sch_selection_tool.cpp:387
+schematic|Junction|eeschema.InteractiveEdit.swap	eeschema/tools/sch_edit_tool.cpp:880
+schematic|Junction|eeschema.InteractiveEdit.swapUnitLabels	eeschema/tools/sch_selection_tool.cpp:384
+schematic|Junction|eeschema.InteractiveEdit.updateSymbol	eeschema/tools/sch_edit_tool.cpp:887
+schematic|Junction|eeschema.InteractiveEdit.updateSymbols	eeschema/tools/sch_edit_tool.cpp:889
+schematic|Junction|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_tool.cpp:370
+schematic|Junction|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
+schematic|Junction|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
+schematic|Label|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
+schematic|Label|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
+schematic|Label|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
+schematic|Label|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
+schematic|Label|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
+schematic|Label|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_selection_tool.cpp:362
+schematic|Label|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_edit_tool.cpp:883
+schematic|Label|eeschema.InteractiveEdit.changeSymbol	eeschema/tools/sch_edit_tool.cpp:886
+schematic|Label|eeschema.InteractiveEdit.changeSymbols	eeschema/tools/sch_edit_tool.cpp:888
+schematic|Label|eeschema.InteractiveEdit.findNetInInspector	eeschema/tools/sch_selection_tool.cpp:387
+schematic|Label|eeschema.InteractiveEdit.swap	eeschema/tools/sch_edit_tool.cpp:880
+schematic|Label|eeschema.InteractiveEdit.swapUnitLabels	eeschema/tools/sch_selection_tool.cpp:384
+schematic|Label|eeschema.InteractiveEdit.updateSymbol	eeschema/tools/sch_edit_tool.cpp:887
+schematic|Label|eeschema.InteractiveEdit.updateSymbols	eeschema/tools/sch_edit_tool.cpp:889
+schematic|Label|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_tool.cpp:370
+schematic|Label|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
+schematic|Label|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
+schematic|Sheet|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
+schematic|Sheet|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
+schematic|Sheet|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
+schematic|Sheet|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
+schematic|Sheet|eeschema.EditorControl.selectOnPCB	eeschema/tools/sch_selection_tool.cpp:369
+schematic|Sheet|eeschema.InteractiveDrawing.autoplaceAllSheetPins	eeschema/tools/sch_selection_tool.cpp:381
+schematic|Sheet|eeschema.InteractiveDrawing.placeSheetPin	eeschema/tools/sch_selection_tool.cpp:380
+schematic|Sheet|eeschema.InteractiveDrawing.syncSheetPins	eeschema/tools/sch_selection_tool.cpp:382
+schematic|Sheet|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
+schematic|Sheet|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_selection_tool.cpp:362
+schematic|Sheet|eeschema.InteractiveEdit.assignNetclass	eeschema/tools/sch_selection_tool.cpp:386
+schematic|Sheet|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_edit_tool.cpp:883
+schematic|Sheet|eeschema.InteractiveEdit.changeSymbol	eeschema/tools/sch_edit_tool.cpp:886
+schematic|Sheet|eeschema.InteractiveEdit.changeSymbols	eeschema/tools/sch_edit_tool.cpp:888
+schematic|Sheet|eeschema.InteractiveEdit.cleanupSheetPins	eeschema/tools/sch_edit_tool.cpp:892
+schematic|Sheet|eeschema.InteractiveEdit.findNetInInspector	eeschema/tools/sch_selection_tool.cpp:387
+schematic|Sheet|eeschema.InteractiveEdit.swap	eeschema/tools/sch_edit_tool.cpp:880
+schematic|Sheet|eeschema.InteractiveEdit.swapPinLabels	eeschema/tools/sch_selection_tool.cpp:383
+schematic|Sheet|eeschema.InteractiveEdit.swapUnitLabels	eeschema/tools/sch_selection_tool.cpp:384
+schematic|Sheet|eeschema.InteractiveEdit.updateSymbol	eeschema/tools/sch_edit_tool.cpp:887
+schematic|Sheet|eeschema.InteractiveEdit.updateSymbols	eeschema/tools/sch_edit_tool.cpp:889
+schematic|Sheet|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_tool.cpp:370
+schematic|Sheet|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
+schematic|Sheet|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
+schematic|Symbol|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
+schematic|Symbol|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
+schematic|Symbol|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
+schematic|Symbol|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
+schematic|Symbol|eeschema.EditorControl.selectOnPCB	eeschema/tools/sch_selection_tool.cpp:369
+schematic|Symbol|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
+schematic|Symbol|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_selection_tool.cpp:362
+schematic|Symbol|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_edit_tool.cpp:883
+schematic|Symbol|eeschema.InteractiveEdit.changeSymbol	eeschema/tools/sch_edit_tool.cpp:886
+schematic|Symbol|eeschema.InteractiveEdit.changeSymbols	eeschema/tools/sch_edit_tool.cpp:888
+schematic|Symbol|eeschema.InteractiveEdit.swap	eeschema/tools/sch_edit_tool.cpp:880
+schematic|Symbol|eeschema.InteractiveEdit.swapUnitLabels	eeschema/tools/sch_selection_tool.cpp:384
+schematic|Symbol|eeschema.InteractiveEdit.updateSymbol	eeschema/tools/sch_edit_tool.cpp:887
+schematic|Symbol|eeschema.InteractiveEdit.updateSymbols	eeschema/tools/sch_edit_tool.cpp:889
+schematic|Symbol|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_tool.cpp:370
+schematic|Symbol|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
+schematic|Symbol|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
+schematic|Text|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
+schematic|Text|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
+schematic|Text|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
+schematic|Text|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
+schematic|Text|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
+schematic|Text|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_selection_tool.cpp:362
+schematic|Text|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_edit_tool.cpp:883
+schematic|Text|eeschema.InteractiveEdit.changeSymbol	eeschema/tools/sch_edit_tool.cpp:886
+schematic|Text|eeschema.InteractiveEdit.changeSymbols	eeschema/tools/sch_edit_tool.cpp:888
+schematic|Text|eeschema.InteractiveEdit.swap	eeschema/tools/sch_edit_tool.cpp:880
+schematic|Text|eeschema.InteractiveEdit.swapUnitLabels	eeschema/tools/sch_selection_tool.cpp:384
+schematic|Text|eeschema.InteractiveEdit.updateSymbol	eeschema/tools/sch_edit_tool.cpp:887
+schematic|Text|eeschema.InteractiveEdit.updateSymbols	eeschema/tools/sch_edit_tool.cpp:889
+schematic|Text|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_tool.cpp:370
+schematic|Text|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
+schematic|Text|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090
+schematic|Wire or bus|common.Interactive.finish	eeschema/tools/sch_selection_tool.cpp:366
+schematic|Wire or bus|common.Interactive.unselectAll	eeschema/tools/sch_edit_tool.cpp:905
+schematic|Wire or bus|eeschema.EditorControl.clearHighlight	eeschema/tools/sch_selection_tool.cpp:353
+schematic|Wire or bus|eeschema.EditorControl.editPageNumber	eeschema/tools/sch_selection_tool.cpp:388
+schematic|Wire or bus|eeschema.InteractiveDrawingLineWireBus.drawBuses	eeschema/tools/sch_selection_tool.cpp:363
+schematic|Wire or bus|eeschema.InteractiveDrawingLineWireBus.drawWires	eeschema/tools/sch_selection_tool.cpp:362
+schematic|Wire or bus|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_edit_tool.cpp:883
+schematic|Wire or bus|eeschema.InteractiveEdit.breakWire	eeschema/tools/sch_selection_tool.cpp:378
+schematic|Wire or bus|eeschema.InteractiveEdit.changeSymbol	eeschema/tools/sch_edit_tool.cpp:886
+schematic|Wire or bus|eeschema.InteractiveEdit.changeSymbols	eeschema/tools/sch_edit_tool.cpp:888
+schematic|Wire or bus|eeschema.InteractiveEdit.slice	eeschema/tools/sch_selection_tool.cpp:379
+schematic|Wire or bus|eeschema.InteractiveEdit.swap	eeschema/tools/sch_edit_tool.cpp:880
+schematic|Wire or bus|eeschema.InteractiveEdit.swapUnitLabels	eeschema/tools/sch_selection_tool.cpp:384
+schematic|Wire or bus|eeschema.InteractiveEdit.updateSymbol	eeschema/tools/sch_edit_tool.cpp:887
+schematic|Wire or bus|eeschema.InteractiveEdit.updateSymbols	eeschema/tools/sch_edit_tool.cpp:889
+schematic|Wire or bus|eeschema.NavigateTool.leaveSheet	eeschema/tools/sch_selection_tool.cpp:370
+schematic|Wire or bus|eeschema.PointEditor.addCorner	eeschema/tools/sch_point_editor.cpp:1089
+schematic|Wire or bus|eeschema.PointEditor.removeCorner	eeschema/tools/sch_point_editor.cpp:1090

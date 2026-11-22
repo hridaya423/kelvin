@@ -49,6 +49,8 @@ mod zone_properties_tests;
 #[cfg(test)]
 mod editing_options_tests;
 #[cfg(test)]
+mod symbol_keys_tests;
+#[cfg(test)]
 mod stackup_tests;
 #[cfg(test)]
 mod tool_events_tests;
@@ -1178,6 +1180,20 @@ impl State {
                 palette::open_form(self, if self.ui.view == View::Schematic { "schematic.set_page_settings" } else { "board.set_title_block" });
                 self.ui.palette_open = true;
                 palette::form::check(self);
+            }
+            Action::SymbolNewSymbol | Action::SymbolSaveLibraryAs => {
+                palette::open_form(self, if a == Action::SymbolNewSymbol { "lib_symbol.create" } else { "symbol_library.save_as" });
+                self.ui.palette_open = true;
+                palette::form::check(self);
+            }
+            Action::Swap if self.ui.view == View::Symbol => {
+                self.symbol_edit_selection("lib_item.swap", json!({}));
+            }
+            Action::Swap => {
+                let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
+                if ids.len() > 1 {
+                    self.engine_call(Call { command: "item.swap".into(), args: json!({ "ids": ids }) });
+                }
             }
             Action::SymbolPreviousUnit => self.step_symbol_unit(-1),
             Action::SymbolNextUnit => self.step_symbol_unit(1),

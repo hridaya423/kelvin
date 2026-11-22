@@ -3264,6 +3264,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">view");
     }),
     ("gerber-ghost", |s| s.run(Action::GerbNegative)),
+    ("gerber-grid-cursor", |s| {
+        s.ui.pointer = Some([640.0, 360.0]);
+        s.run(Action::CursorFullCrosshairs);
+    }),
     ("gerber-select", gerbview::select_middle_item),
     ("gerber-highlight", gerbview::highlight_middle_net),
     ("gerber-context-menu", gerbview::context_menu_scene),

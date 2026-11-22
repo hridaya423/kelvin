@@ -11,12 +11,14 @@ use serde_json::{Value, json};
 
 use crate::dialogs::save_app_settings;
 use crate::shell::State;
+use crate::shell::model::Place;
 use crate::shell::keymap::Action;
 use crate::shell::palette::form;
 
 const PLAIN: i32 = 0;
 const WHOLE_WORD: i32 = 1;
 const WILDCARD: i32 = 2;
+const REGEX: i32 = 3;
 
 #[derive(Default)]
 pub struct Tool {
@@ -74,6 +76,7 @@ pub struct Bar {
     pub match_case: bool,
     pub whole_word: bool,
     pub wildcards: bool,
+    pub regex: bool,
     pub hidden: bool,
     pub pins: bool,
     pub sheet_only: bool,
@@ -87,6 +90,7 @@ pub fn bar_settings(s: &State) -> Bar {
         match_case: params.find_replace_match_case,
         whole_word: params.find_replace_match_mode == WHOLE_WORD,
         wildcards: params.find_replace_match_mode == WILDCARD,
+        regex: params.find_replace_match_mode == REGEX,
         hidden: cfg.find_replace_search_all_fields,
         pins: cfg.find_replace_search_all_pins,
         sheet_only: cfg.find_replace_search_current_sheet_only,
@@ -98,7 +102,15 @@ pub fn bar_store(s: &mut State, bar: &Bar) {
     let cfg = &mut s.ui.eeschema;
     cfg.base.params.find_replace_find_string = bar.find.clone();
     cfg.base.params.find_replace_match_case = bar.match_case;
-    cfg.base.params.find_replace_match_mode = if bar.whole_word { WHOLE_WORD } else if bar.wildcards { WILDCARD } else { PLAIN };
+    cfg.base.params.find_replace_match_mode = if bar.whole_word {
+        WHOLE_WORD
+    } else if bar.wildcards {
+        WILDCARD
+    } else if bar.regex {
+        REGEX
+    } else {
+        PLAIN
+    };
     cfg.find_replace_search_all_fields = bar.hidden;
     cfg.find_replace_search_all_pins = bar.pins;
     cfg.find_replace_search_current_sheet_only = bar.sheet_only;
@@ -156,6 +168,7 @@ fn query(cfg: &EeschemaSettings) -> Value {
     let mode = match params.find_replace_match_mode {
         WHOLE_WORD => "whole_word",
         WILDCARD => "wildcard",
+        REGEX => "regex",
         _ => "plain",
     };
     json!({
@@ -242,6 +255,37 @@ pub fn next(s: &mut State, reversed: bool) {
         s.focus_on_selection();
     }
     s.find.after = Some(hit);
+    if wrapped {
+        s.toast("Find", if all_sheets { "Reached end of schematic." } else { "Reached end of sheet." }, false);
+    }
+}
+
+pub fn next_marker(s: &mut State) {
+    let Some(sheets) = s.sheets.as_ref() else { return };
+    let current = sheets.entries[sheets.current].path.as_str();
+    let all_sheets = !s.ui.eeschema.find_replace_search_current_sheet_only;
+    let rank: HashMap<&str, usize> = sheets.page_order().into_iter().enumerate().map(|(rank, k)| (sheets.entries[k].path.as_str(), rank)).collect();
+    let mut markers: Vec<(usize, i32, i32, u32)> = s
+        .doc
+        .violations
+        .iter()
+        .filter_map(|v| match &v.place {
+            Place::Sheet(path) if all_sheets || path == current => rank.get(path.as_str()).map(|&r| (r, v.at.x, v.at.y, v.id)),
+            _ => None,
+        })
+        .collect();
+    markers.sort_unstable();
+    let after = s.ui.selected_violation.and_then(|id| markers.iter().position(|m| m.3 == id));
+    let (index, wrapped) = match after {
+        Some(i) if i + 1 < markers.len() => (i + 1, false),
+        Some(_) => (0, true),
+        None => (0, false),
+    };
+    let Some(&(.., id)) = markers.get(index) else {
+        s.toast("Find", "No matches found.", false);
+        return;
+    };
+    s.travel_to_violation(id);
     if wrapped {
         s.toast("Find", if all_sheets { "Reached end of schematic." } else { "Reached end of sheet." }, false);
     }

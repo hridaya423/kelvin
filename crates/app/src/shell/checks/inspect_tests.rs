@@ -72,9 +72,9 @@ fn each_checker_offers_the_inspection_that_kicad_names_for_its_violations() {
 fn clearance_and_constraints_need_the_right_number_of_selected_items_and_say_so() {
     let (mut s, dir) = opened("selection", "pic_programmer");
     s.set_view(View::Board);
-    s.inspect_clearance();
+    s.run(Action::InspectClearance);
     assert!(s.checks.inspection.is_none());
-    s.inspect_constraints();
+    s.run(Action::InspectConstraints);
     assert!(s.checks.inspection.is_none());
     let _ = fs::remove_dir_all(dir);
 }
@@ -96,5 +96,30 @@ fn a_clearance_violation_opens_its_resolution_report_and_closing_it_clears_it() 
     let report = s.checks.inspection.as_ref().expect("the report opens");
     assert_eq!(report.marker, Some(id));
     assert!(!report.answer().is_empty());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_clearance_action_reports_the_rule_between_two_tracks_and_the_constraints_action_the_rules_of_one() {
+    use kelvin_engine::pcb::track::BoardTrack;
+    let (mut s, dir) = opened("resolution", "pic_programmer");
+    s.set_view(View::Board);
+    let (a, b) = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        let tracks: Vec<_> = board.tracks.iter().filter_map(|t| if let BoardTrack::Track(t) = t { Some((t.uuid, t.net, t.layer)) } else { None }).collect();
+        let first = tracks[0];
+        let other = tracks.iter().find(|t| t.1 != first.1 && t.2 == first.2).expect("two nets on one layer");
+        (first.0, other.0)
+    };
+    s.set_selection([a, b].into_iter().collect());
+    s.run(Action::InspectClearance);
+    let report = s.checks.inspection.as_ref().expect("two selected items open the clearance report");
+    assert_eq!(report.title, "Clearance Resolution");
+    assert!(!report.answer().is_empty(), "the report ends in a resolved clearance");
+    s.set_selection([a].into_iter().collect());
+    s.run(Action::InspectConstraints);
+    let report = s.checks.inspection.as_ref().expect("one selected item opens the constraints report");
+    assert_eq!(report.title, "Constraints Resolution");
+    assert!(!report.pages.is_empty());
     let _ = fs::remove_dir_all(dir);
 }

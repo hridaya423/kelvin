@@ -26,13 +26,13 @@ impl TreeRow {
     }
 }
 
-pub(super) fn rows(libraries: &LibraryManager, filter: &str, expanded: &[String]) -> Vec<TreeRow> {
+pub(super) fn rows(libraries: &LibraryManager, filter: &str, expanded: &[String], pinned: &[String]) -> Vec<TreeRow> {
     let filter = filter.trim();
     if !filter.is_empty() {
         return filtered_rows(libraries, filter);
     }
     let mut nicknames: Vec<&String> = libraries.chooser_rows(LibraryKind::Symbol).map(|library| &library.nickname).collect();
-    nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
+    nicknames.sort_by(|a, b| pinned.contains(*b).cmp(&pinned.contains(*a)).then_with(|| str_num_cmp_ignore_case(a, b)));
     let mut rows = Vec::new();
     for nickname in nicknames {
         rows.push(TreeRow::Library { nickname: nickname.clone(), matches: None });
@@ -78,6 +78,7 @@ fn tree_row(s: &State, i: usize) -> El {
         TreeRow::Library { nickname, matches } => {
             let open = matches.is_some() || editor.expanded.contains(nickname);
             let failed = editor.failed.iter().any(|(failed, _)| failed == nickname);
+            let pinned = editor.pinned.contains(nickname);
             let toggled = nickname.clone();
             let chevron = icon(&glyphs::CHEVRON_DOWN, 14.0).color(c.ink_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(motion::FAST);
             base.pl(6.0)
@@ -85,6 +86,7 @@ fn tree_row(s: &State, i: usize) -> El {
                 .on_press(move |s: &mut State| s.toggle_symbol_library(toggled.clone()))
                 .child(el().size(16.0, 16.0).center().child(chevron))
                 .child(el().grow(1.0).min_w(0.0).child(text(nickname.clone()).font(ty::LABEL).color(c.ink).truncate()))
+                .children(pinned.then(|| text("Pinned").font(ty::MICRO).color(c.ink_muted)))
                 .children(failed.then(|| text("Not loaded").font(ty::LABEL).color(c.error)))
                 .children(matches.map(|n| text(n.to_string()).font(ty::FIGURE).color(c.ink_muted)))
         }

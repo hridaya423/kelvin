@@ -262,6 +262,8 @@ pub struct Simulator {
     pub path: String,
     pub path_input: TextEdit,
     pub missing: Option<String>,
+    pub workbook: Option<PathBuf>,
+    pub save_as_requested: bool,
     pub bottom: Bottom,
     pub options: u32,
     pub compat: i64,
@@ -292,7 +294,7 @@ impl State {
             self.toast(TITLE, "Open a project with a schematic first.", false);
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, bottom: Bottom::Console, options: DEFAULT_OPTIONS, compat: job::project_compatibility(self.engine.as_ref()), cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, workbook: None, save_as_requested: false, bottom: Bottom::Console, options: DEFAULT_OPTIONS, compat: job::project_compatibility(self.engine.as_ref()), cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, side: true, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();

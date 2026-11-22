@@ -1,0 +1,154 @@
+use std::path::Path;
+
+use kelvin_engine::core::Call;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::label::LabelKind;
+use kelvin_engine::sch::screen::SchItem;
+use serde_json::json;
+
+use super::keymap::Action;
+use super::sheet_sync::{self, Change};
+use super::{State, View};
+
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+fn with_sheet() -> Option<(State, Kiid)> {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return None;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    let document = s.sheets.as_ref().map(|_| ()).and_then(|()| {
+        let engine = s.engine.as_ref()?;
+        let design = engine.design();
+        let current = design.schematic().hierarchy.first()?.screen;
+        Some(design.schematic().screens[current].file.file_name()?.to_string_lossy().into_owned())
+    })?;
+    s.engine_call(Call {
+        command: "sheet.add".into(),
+        args: json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": [12_700_000, 12_700_000], "size": [25_400_000, 25_400_000] }),
+    });
+    let sheet = sheet_id(&s)?;
+    Some((s, sheet))
+}
+
+fn sheet_id(s: &State) -> Option<Kiid> {
+    let design = s.engine.as_ref()?.design();
+    design.schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
+        SchItem::Sheet(sheet) if sheet.name() == "Power" => Some(sheet.uuid),
+        _ => None,
+    })
+}
+
+fn add_label(s: &mut State, text: &str, shape: &str, y: i64) {
+    s.engine_call(Call {
+        command: "label.add".into(),
+        args: json!({ "document": "power.kicad_sch", "kind": "hierarchical_label", "text": text, "at": [2_540_000, y], "shape": shape }),
+    });
+}
+
+fn add_pin(s: &mut State, sheet: Kiid, text: &str, shape: &str) {
+    s.engine_call(Call { command: "sheet_pin.add".into(), args: json!({ "sheet": sheet.to_string(), "name": text, "side": "left", "shape": shape }) });
+}
+
+fn pins(s: &State) -> Vec<(String, &'static str)> {
+    let design = s.engine.as_ref().unwrap().design();
+    design
+        .schematic()
+        .screens
+        .iter()
+        .flat_map(|loaded| loaded.screen.items.iter())
+        .find_map(|item| match item {
+            SchItem::Sheet(sheet) if sheet.name() == "Power" => {
+                Some(sheet.pins.iter().map(|pin| (pin.text.text.clone(), if pin.side == kelvin_engine::sch::sheet::SheetSide::Right { "right" } else { "left" })).collect())
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn label_texts(s: &State) -> Vec<String> {
+    let design = s.engine.as_ref().unwrap().design();
+    design
+        .schematic()
+        .screens
+        .iter()
+        .filter(|loaded| loaded.file.ends_with("power.kicad_sch"))
+        .flat_map(|loaded| loaded.screen.items.iter())
+        .filter_map(|item| match item {
+            SchItem::Label(label) if label.kind == LabelKind::Hierarchical => Some(label.text.text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn page(s: &State) -> &sheet_sync::Page {
+    let dialog = s.sheet_sync.as_ref().expect("the dialog is open");
+    &dialog.pages[dialog.page]
+}
+
+#[test]
+fn the_sync_dialog_lists_the_labels_and_the_pins_without_a_partner_and_its_buttons_change_the_design_at_once() {
+    let Some((mut s, sheet)) = with_sheet() else { return };
+    add_label(&mut s, "CLK", "input", 2_540_000);
+    add_label(&mut s, "DATA", "output", 5_080_000);
+    add_pin(&mut s, sheet, "STALE", "input");
+
+    s.run(Action::SyncSheetPins);
+    assert!(s.sheet_sync.is_none(), "no sheet is selected: the dialog does not open");
+    s.set_selection(std::iter::once(sheet).collect());
+    s.run(Action::SyncSheetPins);
+    let texts = |entries: &[sheet_sync::Entry]| entries.iter().map(|entry| entry.text.clone()).collect::<Vec<_>>();
+    assert_eq!((texts(&page(&s).labels), texts(&page(&s).pins)), (vec!["CLK".to_owned(), "DATA".to_owned()], vec!["STALE".to_owned()]));
+    assert_eq!(page(&s).matched.len(), 0);
+
+    sheet_sync::apply(&mut s, Change::AddSheetPins);
+    assert_eq!(pins(&s).len(), 1, "nothing is chosen: nothing changes");
+    sheet_sync::toggle_label(&mut s, 0);
+    sheet_sync::toggle_label(&mut s, 1);
+    sheet_sync::apply(&mut s, Change::AddSheetPins);
+    assert_eq!(pins(&s), vec![("STALE".to_owned(), "left"), ("CLK".to_owned(), "left"), ("DATA".to_owned(), "right")], "an output label gets its pin on the right edge");
+    assert_eq!((page(&s).labels.len(), page(&s).pins.len(), page(&s).matched.len()), (0, 1, 2));
+
+    sheet_sync::toggle_pin(&mut s, 0);
+    sheet_sync::apply(&mut s, Change::DeletePins);
+    assert_eq!(pins(&s).len(), 2);
+    assert!(page(&s).pins.is_empty());
+
+    add_pin(&mut s, sheet, "OUT", "output");
+    sheet_sync::open(&mut s, &[sheet]);
+    sheet_sync::toggle_pin(&mut s, 0);
+    sheet_sync::apply(&mut s, Change::AddLabels);
+    assert!(label_texts(&s).contains(&"OUT".to_owned()), "the pin got a hierarchical label in the sheet's schematic");
+    assert_eq!((page(&s).labels.len(), page(&s).pins.len(), page(&s).matched.len()), (0, 0, 3));
+
+    add_label(&mut s, "EXTRA", "input", 12_700_000);
+    add_pin(&mut s, sheet, "OTHER", "bidirectional");
+    sheet_sync::open(&mut s, &[sheet]);
+    sheet_sync::toggle_label(&mut s, 0);
+    sheet_sync::toggle_pin(&mut s, 0);
+    sheet_sync::apply(&mut s, Change::UsePinAsTemplate);
+    assert!(label_texts(&s).contains(&"OTHER".to_owned()) && !label_texts(&s).contains(&"EXTRA".to_owned()), "the label takes the text of the pin");
+    assert_eq!(page(&s).matched.len(), 4);
+
+    add_label(&mut s, "LOOSE", "input", 15_240_000);
+    sheet_sync::open(&mut s, &[sheet]);
+    sheet_sync::toggle_label(&mut s, 0);
+    sheet_sync::apply(&mut s, Change::DeleteLabels);
+    assert!(!label_texts(&s).contains(&"LOOSE".to_owned()));
+    sheet_sync::close(&mut s);
+    assert!(s.sheet_sync.is_none());
+}
+
+#[test]
+fn the_sync_all_action_opens_a_page_for_each_sheet_of_the_schematic_and_a_page_names_its_file() {
+    let Some((mut s, sheet)) = with_sheet() else { return };
+    add_label(&mut s, "CLK", "input", 2_540_000);
+    s.run(Action::SyncAllSheetsPins);
+    let dialog = s.sheet_sync.as_ref().expect("the dialog opens");
+    let power = dialog.pages.iter().find(|page| page.sheet == sheet).expect("the new sheet has a page");
+    assert_eq!((power.name.as_str(), power.file.as_str()), ("Power", "power.kicad_sch"));
+    assert!(dialog.pages.len() >= 1);
+}

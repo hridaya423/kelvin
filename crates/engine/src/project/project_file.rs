@@ -11,6 +11,10 @@ use serde_json::{Map, Value, json};
 use super::json;
 use crate::kiid::Kiid;
 
+mod migration;
+#[cfg(test)]
+mod migration_tests;
+
 pub const PROJECT_FILE_SCHEMA_VERSION: i64 = 3;
 
 #[derive(Debug, Clone, PartialEq)]

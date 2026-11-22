@@ -284,6 +284,17 @@ impl LocalHistory {
         save_time == 0 || head_time > save_time
     }
 
+    pub fn close_project(&self, size_limit: u64) {
+        if !self.config.enabled {
+            return;
+        }
+        if self.history_exists() && self.head_newer_than_last_save() {
+            self.commit_full_project_snapshot("Close");
+            self.tag_save("project");
+        }
+        self.enforce_size_limit(size_limit);
+    }
+
     pub fn commit_duplicate_of_last_save(&self, file_type: &str, message: &str) -> bool {
         if !self.config.enabled {
             return true;

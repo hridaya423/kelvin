@@ -2,7 +2,7 @@
 // SaveFootprintAssociation) and cvpcb/tools/cvpcb_association_tool.cpp over the engine's footprint assignment model.
 
 pub mod scenes;
-mod view;
+pub mod view;
 
 use kelvin_engine::core::Call;
 use kelvin_engine::core::sch_cvpcb::{auto_associate, filter_status, footprint_list_counting, footprint_list_timestamp, footprint_reader, read_components};

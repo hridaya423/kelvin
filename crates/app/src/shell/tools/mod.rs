@@ -12,6 +12,8 @@ pub use courtyard::scene as courtyard_scene;
 #[cfg(test)]
 pub use courtyard::conflicting_pair;
 mod draw;
+mod drill_origin;
+mod inline_drag;
 mod draw_dimension;
 mod draw_marks;
 mod draw_import;
@@ -35,8 +37,11 @@ mod measure;
 mod probe;
 mod route;
 mod select;
+mod unconnected;
 mod sheet;
 mod sheet_draw;
+#[cfg(test)]
+mod sheet_sub_tests;
 mod symbol;
 mod symbol_draw;
 
@@ -50,6 +55,7 @@ use super::keymap::Action;
 use super::{BOARD, FOOTPRINT, State, View};
 
 pub use board::{BoardEditor, description, engine_item};
+pub use draw::set_angle_snap_mode;
 pub use sheet_draw::Kind as SheetDrawKind;
 pub use symbol_draw::Kind as SymbolDrawKind;
 pub use filter::Row;
@@ -106,6 +112,7 @@ pub enum Active {
     Tune,
     HighlightNets,
     LocalRatsnest,
+    DrillOrigin,
 }
 
 #[derive(Default)]
@@ -155,14 +162,27 @@ pub enum ToolEvent {
 }
 
 pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
-    match event {
-        ToolEvent::Primary(d) => on_primary(s, &d, tx),
-        ToolEvent::Secondary(e) => on_secondary(s, e, tx),
-        ToolEvent::Moved(point) => on_moved(s, point, tx),
-        ToolEvent::Key(ev) => return on_tool_key(s, &ev, tx),
-        ToolEvent::Cancel => on_cancel(s),
-    }
-    true
+    let handled = match event {
+        ToolEvent::Primary(d) => {
+            on_primary(s, &d, tx);
+            true
+        }
+        ToolEvent::Secondary(e) => {
+            on_secondary(s, e, tx);
+            true
+        }
+        ToolEvent::Moved(point) => {
+            on_moved(s, point, tx);
+            true
+        }
+        ToolEvent::Key(ev) => on_tool_key(s, &ev, tx),
+        ToolEvent::Cancel => {
+            on_cancel(s);
+            true
+        }
+    };
+    inline_drag::sync_block(s);
+    handled
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
@@ -210,6 +230,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Probe) => probe::primary(s, d, false),
         Some(Active::Tune) => probe::primary(s, d, true),
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
+        Some(Active::DrillOrigin) => drill_origin::primary(s, d, tx.mods()),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
         None => select::primary(s, d, tx),
     }
@@ -242,7 +263,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::PlaceFootprint(_)) => false,
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -341,8 +362,22 @@ pub fn pick_click(s: &mut State, at: V2) {
 
 pub use pick::pointer_snapped;
 
+#[cfg(test)]
+pub fn drill_origin_click(s: &mut State, at: V2) {
+    let point = screen(s, at);
+    drill_origin::click(s, point, Mods::default());
+}
+
 pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
     pick::start(s, item, x, y, then);
+}
+
+#[cfg(test)]
+pub fn dynamic_ratsnest_lines(s: &State) -> usize {
+    match &s.tools.active {
+        Some(Active::Route(r)) => r.dynamic_ratsnest_lines(),
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -378,6 +413,14 @@ pub fn start_local_ratsnest(s: &mut State) {
 #[cfg(test)]
 pub fn local_ratsnest_active(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::LocalRatsnest))
+}
+
+pub fn start_drill_origin(s: &mut State) {
+    drill_origin::start(s);
+}
+
+pub fn set_drill_origin(s: &mut State, at: V2) {
+    drill_origin::set(s, at);
 }
 
 pub fn start_highlight_nets(s: &mut State) {
@@ -706,6 +749,18 @@ pub fn select_net(s: &mut State) {
     select::select_net(s);
 }
 
+pub fn select_unconnected(s: &mut State) {
+    unconnected::select(s);
+}
+
+pub fn grab_unconnected(s: &mut State) {
+    unconnected::grab(s);
+}
+
+pub fn deselect_net(s: &mut State) {
+    unconnected::deselect_net(s);
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     size_card::poll(s, tx);
     let expired = select::poll(s, now);
@@ -737,7 +792,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -811,6 +866,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
+        Some(Active::DrillOrigin) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),
         Some(Active::LocalRatsnest) => return Some(format!("{} · click a pad or a footprint to toggle its ratsnest, click on nothing to restore all · Esc ends", s.keymap.binding(Action::LocalRatsnest).name)),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };

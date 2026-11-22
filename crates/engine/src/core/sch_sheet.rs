@@ -16,7 +16,7 @@ use crate::sch::common::KiidPath;
 use crate::sch::format::mils_to_iu;
 use crate::sch::label_shape_token;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
-use crate::sch::label::{Label, LabelKind, LabelShape};
+use crate::sch::label::{Label, LabelKind, LabelShape, SpinStyle, set_spin_style};
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::{Sheet, SheetInstance, SheetPin, SheetSide};
 use crate::sch::std_sort;
@@ -87,6 +87,15 @@ pub(super) const SHEET_SYNC_PIN: CommandDef = CommandDef {
     ],
     kicad_actions: &["eeschema.InteractiveDrawing.syncSheetPins", "eeschema.InteractiveDrawing.syncAllSheetsPins"],
     run: sheet_sync_pin,
+};
+
+pub(super) const SHEET_ADD_LABELS: CommandDef = CommandDef {
+    name: "sheet.add_labels",
+    title: "Add hierarchical labels for sheet pins",
+    description: "Adds to the sheet's schematic a hierarchical label for each given pin of the sheet, with the text and                   shape of the pin, as the Add Hierarchical Labels button of KiCad's Sync Sheet Pins dialog does. The                   labels stack one pitch (twice the default text size, at least 100 mil, on the 50 mil grid) below the                   lowest hierarchical label of the schematic, in its column; a schematic without one gets them at                   100 mil from the page corner. KiCad lets the user place them with the cursor.",
+    args: &[ArgDef::new("id", ArgKind::Id, "The sheet.").required(), ArgDef::new("pins", ArgKind::Ids, "The pins of the sheet.").required()],
+    kicad_actions: &["eeschema.InteractiveDrawing.syncSheetPins"],
+    run: sheet_add_labels,
 };
 
 pub(super) const SHEET_SAVE_COPY: CommandDef = CommandDef {
@@ -169,16 +178,20 @@ fn sheet_set_page_number(commit: &mut Commit, args: &Args) -> Result<(), Command
     })
 }
 
-fn sheet_screen<'a>(design: &'a Design, doc: DocId, id: Kiid) -> Result<&'a Screen, CommandError> {
+fn sheet_screen_index(design: &Design, doc: DocId, id: Kiid) -> Result<usize, CommandError> {
     let mut path = current_path(design, doc)?;
     path.0.push(id);
-    let schematic = design.schematic();
-    schematic
+    design
+        .schematic()
         .hierarchy
         .iter()
         .find(|sheet_path| sheet_path.path == path)
-        .map(|sheet_path| &schematic.screens[sheet_path.screen].screen)
+        .map(|sheet_path| sheet_path.screen)
         .ok_or_else(|| CommandError::Refused("the sheet's schematic is not loaded".to_string()))
+}
+
+fn sheet_screen<'a>(design: &'a Design, doc: DocId, id: Kiid) -> Result<&'a Screen, CommandError> {
+    Ok(&design.schematic().screens[sheet_screen_index(design, doc, id)?].screen)
 }
 
 fn hier_labels(screen: &Screen) -> impl Iterator<Item = &Label> {
@@ -215,6 +228,46 @@ fn sheet_pin_sync(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let pins: Vec<Value> =
         pins.iter().map(|pin| json!({ "id": pin.uuid.to_string(), "text": pin.text.text, "shape": label_shape_token(pin.shape) })).collect();
     Ok(json!({ "matched": matched, "labels": unmatched, "pins": pins }))
+}
+
+fn sheet_add_labels(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    let (doc, sheet) = sheet_of(commit, id)?;
+    let design = commit.design();
+    let mut pins = Vec::new();
+    for pin_id in args.ids("pins") {
+        let pin = sheet.pins.iter().find(|pin| pin.uuid == *pin_id).ok_or_else(|| CommandError::argument("pins", format!("{pin_id} is not a pin of the sheet")))?;
+        pins.push((pin.text.text.clone(), pin.shape));
+    }
+    if pins.is_empty() {
+        return Err(CommandError::Refused("No sheet pins given.".to_string()));
+    }
+    let target = DocId::Screen(sheet_screen_index(design, doc, id)?);
+    let text_size = design.drawing.default_text_size;
+    let grid = mils_to_iu(50.0);
+    let pitch = ki_round(f64::from(ki_round(f64::from(text_size) * 2.0).max(mils_to_iu(100.0))) / f64::from(grid)) * grid;
+    let lowest = hier_labels(design.screen(target)).max_by_key(|label| label.text.pos.y);
+    let (x, mut y) = lowest.map_or((mils_to_iu(100.0), mils_to_iu(100.0) - pitch), |label| (label.text.pos.x, label.text.pos.y));
+    let used = design.reader_ids(target);
+    let mut added: Vec<Label> = Vec::new();
+    for (text, shape) in pins {
+        y += pitch;
+        let mut label = Label::new(LabelKind::Hierarchical);
+        label.text.text = text;
+        label.shape = shape;
+        label.text.pos = V2::new(x, y);
+        label.text.size = V2::new(text_size, text_size);
+        let centers = label.centers_vertically();
+        set_spin_style(&mut label.text, SpinStyle::Right, centers);
+        while used.contains(&label.uuid) || added.iter().any(|other| other.uuid == label.uuid) {
+            label.uuid = Kiid::random();
+        }
+        added.push(label);
+    }
+    for label in added {
+        commit.add(target, Item::Sch(SchItem::Label(label)))?;
+    }
+    Ok(())
 }
 
 fn sheet_sync_pin(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

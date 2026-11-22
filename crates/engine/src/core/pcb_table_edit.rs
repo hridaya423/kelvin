@@ -42,7 +42,7 @@ pub(super) const EDIT_TABLE: CommandDef = CommandDef {
         ArgDef::new("separators_style", ArgKind::Text, "The line style of the lines between cells.").values(&STYLES),
         ArgDef::new("cells", ArgKind::Texts, "The text of each cell, row by row."),
     ],
-    kicad_actions: &["pcbnew.InteractiveEdit.properties"],
+    kicad_actions: &["pcbnew.InteractiveEdit.properties", "pcbnew.TableEditor.editTable"],
     run: edit_table,
 };
 

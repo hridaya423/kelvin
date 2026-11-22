@@ -35,12 +35,17 @@ pub fn transistor(s: &mut State) {
 }
 
 pub fn library(s: &mut State) {
+    let _ = std::fs::remove_file(library_kept(s));
+}
+
+pub fn library_kept(s: &mut State) -> std::path::PathBuf {
     open_on(s, "D1");
     let path = std::env::temp_dir().join("kelvin-sim-model-scene.lib");
     let _ = std::fs::write(&path, ".model DSWITCH D(Is=2.5e-9 Rs=0.5 N=1.7 Cjo=4p)\n.model DFAST D(Is=1e-14 Rs=1.2 Cjo=1p)\n.model DPOWER D(Is=8e-9 Rs=0.02 Cjo=60p)\n");
     s.sim_model_edit(json!({ "op": "set_source", "source": "library" }));
     s.sim_model_edit(json!({ "op": "set_library", "path": path.to_string_lossy() }));
     s.sim_model_edit(json!({ "op": "choose_model", "name": "DFAST" }));
+    path
 }
 
 const IBIS_FILE: &str = r#"[IBIS Ver]      1.1  |Let's test a comment      
@@ -139,6 +144,10 @@ dV/dt_f         3.0/20n          2.8/20n          3.2/20n
 "#;
 
 pub fn ibis(s: &mut State) {
+    let _ = std::fs::remove_file(ibis_kept(s));
+}
+
+pub fn ibis_kept(s: &mut State) -> std::path::PathBuf {
     open_on(s, "D1");
     let path = std::env::temp_dir().join("kelvin-sim-model-scene.ibs");
     let _ = std::fs::write(&path, IBIS_FILE);
@@ -146,6 +155,7 @@ pub fn ibis(s: &mut State) {
     s.sim_model_edit(json!({ "op": "set_library", "path": path.to_string_lossy() }));
     s.sim_model_edit(json!({ "op": "choose_model", "name": "Virtual" }));
     s.sim_model_edit(json!({ "op": "set_ibis_pin", "pin": "4" }));
+    path
 }
 
 pub fn embedded(s: &mut State) {
@@ -156,4 +166,5 @@ pub fn embedded(s: &mut State) {
     s.sim_model_toggle_embed();
     s.sim_model_edit(json!({ "op": "set_library", "path": path.to_string_lossy(), "embed": true }));
     s.sim_model_edit(json!({ "op": "choose_model", "name": "DFAST" }));
+    let _ = std::fs::remove_file(&path);
 }

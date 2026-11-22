@@ -1,4 +1,6 @@
 pub mod files;
+#[cfg(test)]
+mod control_tests;
 mod jobs;
 pub mod jobset;
 mod jobset_options;
@@ -7,6 +9,9 @@ mod jobset_tests;
 #[cfg(test)]
 mod lock_tests;
 mod new;
+mod template_list;
+#[cfg(test)]
+mod template_list_tests;
 pub(crate) mod repository;
 pub mod tree_ops;
 mod view;
@@ -18,12 +23,13 @@ use kelvin_engine::project::backup::{self, AutoBackup};
 use kelvin_engine::project::history::ManagerSettings;
 use kelvin_engine::project::lockfile::Lockfile;
 use kelvin_engine::project::platform::{LocalTime, default_user_projects_path};
-use kelvin_engine::project::template::ProjectTemplate;
+use kelvin_engine::vcs::{HistoryConfig, LocalHistory};
+use kelvin_engine::project::template::{ProjectTemplate, TemplateFolders};
 use rune::{FileDialogOptions, TextEdit, Tx};
 use serde_json::json;
 
-use crate::shell::State;
 use crate::shell::keymap::Action;
+use crate::shell::{State, View};
 
 pub use files::Files;
 pub use view::{identity, prompt, view};
@@ -66,9 +72,12 @@ enum Ask {
     OpenProject,
     OpenDemo,
     Folder,
+    TemplateFolder,
     Archive,
     Unarchive,
     Editor,
+    NewJobset,
+    OpenJobset,
 }
 
 pub struct Manager {
@@ -77,6 +86,11 @@ pub struct Manager {
     pub recent: Vec<Recent>,
     pub templates: Vec<ProjectTemplate>,
     pub template: Option<usize>,
+    pub template_folders: TemplateFolders,
+    pub template_filter: template_list::Filter,
+    pub template_search: TextEdit,
+    pub template_browsed: Option<PathBuf>,
+    pub template_recent: Vec<PathBuf>,
     pub name: TextEdit,
     pub folder: TextEdit,
     pub new_folder: bool,
@@ -89,6 +103,7 @@ pub struct Manager {
     pub prompt: Option<Prompt>,
     jobs: Option<jobs::Run>,
     pub editor: Option<Box<jobset::Editor>>,
+    pub scene_dir: Option<crate::shell::scene_dir::SceneDir>,
     editing: Vec<PathBuf>,
     ask: Option<Ask>,
     locks: Vec<Lockfile>,
@@ -102,6 +117,11 @@ impl Default for Manager {
             recent: Vec::new(),
             templates: Vec::new(),
             template: None,
+            template_folders: TemplateFolders::default(),
+            template_filter: template_list::Filter::All,
+            template_search: TextEdit::new(""),
+            template_browsed: None,
+            template_recent: Vec::new(),
             name: TextEdit::new(""),
             folder: TextEdit::new(""),
             new_folder: true,
@@ -114,6 +134,7 @@ impl Default for Manager {
             prompt: None,
             jobs: None,
             editor: None,
+            scene_dir: None,
             editing: Vec::new(),
             ask: None,
             locks: Vec::new(),
@@ -229,6 +250,9 @@ fn close_current(s: &mut State) {
         && project.extension().is_some_and(|e| e == "kicad_pro")
     {
         let _ = backup::trigger_backup_if_needed(&project, &AutoBackup::load(), LocalTime::now());
+        if let Some(directory) = project.parent() {
+            LocalHistory::with_config(directory, HistoryConfig::load()).close_project(AutoBackup::load().limit_total_size);
+        }
     }
     s.manager.locks.clear();
     s.manager.files = None;
@@ -272,6 +296,17 @@ pub fn saved(s: &State) {
     });
 }
 
+fn browse_directory(project: Option<&Path>) -> Option<PathBuf> {
+    project.and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path)
+}
+
+fn open_directory(ask: Ask, project: Option<&Path>) -> Option<PathBuf> {
+    match ask {
+        Ask::OpenDemo => kelvin_engine::project::env_vars::stock_data_dir().map(|d| d.join("demos")),
+        _ => browse_directory(project),
+    }
+}
+
 fn default_folder(s: &State) -> PathBuf {
     s.manager.project().and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path).unwrap_or_default()
 }
@@ -301,10 +336,17 @@ pub fn run(s: &mut State, action: Action) {
         Action::ArchiveProject if s.manager.project().is_some() => s.manager.ask = Some(Ask::Archive),
         Action::UnarchiveProject => s.manager.ask = Some(Ask::Unarchive),
         Action::BrowseProject => {
-            if let Some(dir) = s.manager.project().and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path) {
+            if let Some(dir) = browse_directory(s.manager.project()) {
                 files::launch(&dir);
             }
         }
+        Action::NewJobset => s.manager.ask = Some(Ask::NewJobset),
+        Action::OpenJobset => s.manager.ask = Some(Ask::OpenJobset),
+        Action::ManagerSymbolEditor if s.ui.view == View::Symbol && s.manager.project().is_some() => s.manager.shown = false,
+        Action::ManagerSymbolEditor => show_editor(s, action, Action::SymbolEditor, "Create (or open) a project to edit a symbol."),
+        Action::ManagerFootprintEditor if s.ui.view == View::Footprint && s.manager.project().is_some() => s.manager.shown = false,
+        Action::ManagerFootprintEditor => show_editor(s, action, Action::FootprintEditor, "Create (or open) a project to edit a footprint."),
+        Action::OpenTextEditor => tree_ops::edit_in_text_editor(s, &[]),
         Action::EditSchematic => show_editor(s, action, Action::ViewSchematic, "Create (or open) a project to edit a schematic."),
         Action::EditPcb => show_editor(s, action, Action::ViewBoard, "Create (or open) a project to edit a pcb."),
         Action::ManagerCalculator => {
@@ -328,6 +370,10 @@ fn show_editor(s: &mut State, action: Action, view: Action, inactive: &str) {
 
 pub fn ask_folder(s: &mut State) {
     s.manager.ask = Some(Ask::Folder);
+}
+
+pub fn ask_template_folder(s: &mut State) {
+    s.manager.ask = Some(Ask::TemplateFolder);
 }
 
 fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_engine::core::CommandError>, done: impl FnOnce(&serde_json::Value) -> String) {
@@ -366,10 +412,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             });
         }
         Ask::OpenProject | Ask::OpenDemo => {
-            let directory = match ask {
-                Ask::OpenDemo => kelvin_engine::project::env_vars::stock_data_dir().map(|d| d.join("demos")),
-                _ => project.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path),
-            };
+            let directory = open_directory(ask, project.as_deref());
             let title = if ask == Ask::OpenDemo { "Open Demo Project" } else { "Open Existing Project" };
             let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad Project Files", &["kicad_pro", "pro"]);
             tx.open_file(options, |s: &mut State, result, _| {
@@ -378,11 +421,36 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 }
             });
         }
+        Ask::NewJobset => {
+            let options = FileDialogOptions { title: "Create New Jobset".into(), directory: project.as_deref().and_then(Path::parent).map(Path::to_path_buf), ..Default::default() }.filter("Jobset file", &["kicad_jobset"]);
+            tx.save_file(options, |s: &mut State, result, _| {
+                if let Ok(Some(path)) = result {
+                    jobset::create(s, &path);
+                }
+            });
+        }
+        Ask::OpenJobset => {
+            let options = FileDialogOptions { title: "Open Jobset".into(), directory: project.as_deref().and_then(Path::parent).map(Path::to_path_buf), ..Default::default() }.filter("Jobset file", &["kicad_jobset"]);
+            tx.open_file(options, |s: &mut State, result, _| {
+                if let Ok(Some(path)) = result {
+                    jobset::open(s, &path);
+                }
+            });
+        }
         Ask::Folder => {
             let options = FileDialogOptions { title: "New Project Folder".into(), directory: Some(PathBuf::from(&s.manager.folder.text)), ..Default::default() };
             tx.open_folder(options, |s: &mut State, result, _| {
                 if let Ok(Some(path)) = result {
                     s.manager.folder = TextEdit::new(path.display().to_string());
+                }
+            });
+        }
+        Ask::TemplateFolder => {
+            let directory = s.manager.template_browsed.clone().or_else(|| s.manager.template_folders.user.clone());
+            let options = FileDialogOptions { title: "Select Templates Directory".into(), directory, ..Default::default() };
+            tx.open_folder(options, |s: &mut State, result, _| {
+                if let Ok(Some(path)) = result {
+                    template_list::browse_to(s, &path);
                 }
             });
         }
@@ -451,6 +519,8 @@ pub fn scene(s: &mut State, name: &str) {
     let find = |s: &State, name: &str| s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| r.item.path.file_name().is_some_and(|n| n == name)).map(|r| r.item.path.clone()));
     match name {
         "jobset" => jobset::scene(s),
+        "jobset-drill" => jobset::scene_job(s, 2),
+        "jobset-pos" => jobset::scene_job(s, 3),
         "clone" | "clone-ssh" | "clone-local" | "clone-error" => repository::scene(s, name),
         "jobset-unsaved" => jobset::scene_unsaved(s),
         "files" => {
@@ -476,6 +546,20 @@ pub fn scene(s: &mut State, name: &str) {
         "template" => {
             new::select_template(s, "Arduino_Uno");
             s.manager.name = TextEdit::new("shield-rev-b");
+        }
+        "template-recent" => {
+            new::select_template(s, "Arduino_Uno");
+            s.manager.name = TextEdit::new("shield-rev-b");
+            let named = |name: &str| s.manager.templates.iter().find(|t| t.title == name).map(|t| t.base_path.clone());
+            s.manager.template_recent = ["Arduino_Uno", "RaspberryPi-HAT", "default"].iter().filter_map(|name| named(name)).collect();
+            s.manager.template_browsed = Some(std::env::temp_dir().join("my-templates"));
+            s.manager.template_search = TextEdit::new("");
+        }
+        "template-search" => {
+            new::select_template(s, "Arduino_Uno");
+            s.manager.name = TextEdit::new("shield-rev-b");
+            s.manager.template_search = TextEdit::new("arduino");
+            template_list::refilter(s);
         }
         "calculator" => s.run(Action::ManagerCalculator),
         "vcs-menu" => {

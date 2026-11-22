@@ -287,3 +287,53 @@ fn an_embedded_library_is_read_from_the_session_and_ok_stores_it_in_the_schemati
     engine.undo().unwrap();
     assert!(engine.design().schematic().embedded_files.0.is_empty());
 }
+
+#[test]
+fn a_type_keeps_its_parameters_while_another_type_is_chosen_and_a_device_returns_to_its_last_type() {
+    let (engine, _) = engine("memory");
+    let opened = open(&engine, Q1);
+    let device = edit(&engine, Q1, &opened["session"], json!({ "op": "choose_device", "device": "NPN" }));
+    let index_of = |view: &Value, description: &str| view["types"].as_array().unwrap().iter().find(|model| model["description"] == description).unwrap()["index"].clone();
+    let gummel = index_of(&device["view"], "Gummel-Poon");
+    let vbic = index_of(&device["view"], "VBIC");
+    let first = edit(&engine, Q1, &device["session"], json!({ "op": "choose_type", "type": gummel }));
+    let names: Vec<String> = first["view"]["groups"].as_array().unwrap().iter().flat_map(|group| group["params"].as_array().unwrap().iter()).map(|param| param["name"].as_str().unwrap().to_string()).collect();
+    assert!(names.iter().any(|name| name == "bf"), "{names:?}");
+    let changed = edit(&engine, Q1, &first["session"], json!({ "op": "set_param", "name": "bf", "value": "150" }));
+    assert_eq!(group_param(&changed["view"], "bf")["value"], "150");
+    let other = edit(&engine, Q1, &changed["session"], json!({ "op": "choose_type", "type": vbic }));
+    assert_eq!(field(&other["session"], "Sim.Type").as_deref(), Some("VBIC"));
+    let back = edit(&engine, Q1, &other["session"], json!({ "op": "choose_type", "type": gummel }));
+    assert_eq!(group_param(&back["view"], "bf")["value"], "150");
+    let away = edit(&engine, Q1, &back["session"], json!({ "op": "choose_device", "device": "R" }));
+    let again = edit(&engine, Q1, &away["session"], json!({ "op": "choose_device", "device": "NPN" }));
+    assert_eq!(field(&again["session"], "Sim.Type").as_deref(), Some("GUMMELPOON"));
+    assert_eq!(group_param(&again["view"], "bf")["value"], "150");
+}
+
+#[test]
+fn evaluating_the_parameters_replaces_an_expression_by_its_value_and_keeps_a_typed_value() {
+    let (engine, _) = engine("evaluate");
+    let opened = open(&engine, Q1);
+    let device = edit(&engine, Q1, &opened["session"], json!({ "op": "choose_device", "device": "NPN" }));
+    let vbic = device["view"]["types"].as_array().unwrap().iter().find(|model| model["description"] == "Gummel-Poon").unwrap()["index"].clone();
+    let picked = edit(&engine, Q1, &device["session"], json!({ "op": "choose_type", "type": vbic }));
+    let expression = edit(&engine, Q1, &picked["session"], json!({ "op": "set_param", "name": "bf", "value": "100+50" }));
+    let typed = edit(&engine, Q1, &expression["session"], json!({ "op": "set_param", "name": "vaf", "value": "75.0" }));
+    assert_eq!(group_param(&typed["view"], "bf")["value"], "100+50");
+    let evaluated = edit(&engine, Q1, &typed["session"], json!({ "op": "evaluate_params" }));
+    assert_eq!(group_param(&evaluated["view"], "bf")["value"], "150");
+    assert_eq!(group_param(&evaluated["view"], "vaf")["value"], "75.0");
+}
+
+#[test]
+fn an_expression_typed_in_the_value_of_a_passive_keeps_its_type_until_it_is_evaluated() {
+    let (engine, _) = engine("expression");
+    let opened = open(&engine, R1);
+    let typed = edit(&engine, R1, &opened["session"], json!({ "op": "set_param", "name": "r", "value": "2200+500" }));
+    let selected: Vec<&str> = typed["view"]["types"].as_array().unwrap().iter().filter(|model| model["selected"] == true).map(|model| model["description"].as_str().unwrap()).collect();
+    assert_eq!(selected, ["Ideal"]);
+    let evaluated = edit(&engine, R1, &typed["session"], json!({ "op": "evaluate_params" }));
+    assert_eq!(field(&evaluated["session"], "Value").as_deref(), Some("2.7k"));
+    assert_eq!(group_param(&evaluated["view"], "r")["value"], "2.7k");
+}

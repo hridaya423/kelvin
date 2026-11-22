@@ -62,7 +62,8 @@ pub fn neighboring_segment(s: &State, at: V2, kept: &mut Vec<Candidate>) {
 pub fn dragged_pads(s: &State, footprints: &[Kiid]) -> HashSet<Kiid> {
     let Some(engine) = s.engine.as_ref() else { return HashSet::new() };
     let board = engine.design().pcb();
-    board.footprints.iter().filter(|f| footprints.contains(&f.uuid)).flat_map(|f| f.pads.iter().map(|pad| pad.uuid)).collect()
+    let pads = board.footprints.iter().filter(|f| footprints.contains(&f.uuid)).flat_map(|f| f.pads.iter().map(|pad| pad.uuid));
+    pads.chain(board.tracks.iter().map(|track| track.uuid()).filter(|id| footprints.contains(id))).collect()
 }
 
 pub type Lines = Vec<(i32, [V2; 2])>;
@@ -76,7 +77,10 @@ pub fn lines(s: &mut State) -> Lines {
 
 pub fn move_lines(s: &mut State, ids: &[Kiid], offset: V2) -> Lines {
     let footprints: Vec<Kiid> = match s.engine.as_ref() {
-        Some(engine) if s.ui.view == View::Board && s.ui.pcbnew.pcb_display_ratsnest_footprint => engine.design().pcb().footprints.iter().map(|f| f.uuid).filter(|id| ids.contains(id)).collect(),
+        Some(engine) if s.ui.view == View::Board && s.ui.pcbnew.pcb_display_ratsnest_footprint => {
+            let board = engine.design().pcb();
+            board.footprints.iter().map(|f| f.uuid).chain(board.tracks.iter().map(|track| track.uuid())).filter(|id| ids.contains(id)).collect()
+        }
         _ => Vec::new(),
     };
     let Some(engine) = s.engine.as_mut() else { return Vec::new() };

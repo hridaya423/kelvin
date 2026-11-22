@@ -1,5 +1,5 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
-mod drawing_sheet_editor;
+pub(crate) mod drawing_sheet_editor;
 mod export;
 pub(crate) mod board_files;
 mod board_outputs;
@@ -263,6 +263,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
+use kelvin_engine::settings::pl_editor_settings::{PlEditorSettings, new_pl_editor_settings};
 use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
@@ -384,6 +385,7 @@ pub struct Ui {
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub footprint_editor: Box<FootprintEditorSettings>,
+    pub pl_editor: Box<PlEditorSettings>,
 }
 
 pub struct State {
@@ -518,6 +520,7 @@ pub fn init() -> State {
     s.check_start_wizard();
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     *s.ui.footprint_editor = crate::dialogs::app_settings(new_footprint_editor_settings);
+    *s.ui.pl_editor = crate::dialogs::app_settings(new_pl_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
@@ -602,6 +605,7 @@ impl State {
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 footprint_editor: Box::default(),
+                pl_editor: Box::default(),
             },
             doc: Document::default(),
             engine: None,
@@ -785,6 +789,15 @@ impl State {
             display: self.board_display_options(),
             hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor,
         }
+    }
+
+    pub fn layer_changed(&mut self) {
+        if matches!(self.tools.active, Some(tools::Active::Draw(_)))
+            && let Some(row) = self.doc.layers.iter_mut().find(|row| row.id == self.doc.active_layer)
+        {
+            row.visible = true;
+        }
+        self.show_layers();
     }
 
     pub fn show_layers(&mut self) {
@@ -1706,7 +1719,7 @@ impl State {
                 let layer = LayerId(2 + 2 * n);
                 if self.doc.active_layer != layer && self.copper().len() >= usize::from(n) + 2 {
                     self.doc.active_layer = layer;
-                    self.show_layers();
+                    self.layer_changed();
                 }
             }
             Action::TrackLayerNext => self.change_track_layer(1),
@@ -1723,7 +1736,7 @@ impl State {
                         self.doc.active_layer = if self.doc.active_layer == top { bottom } else { top };
                     }
                 }
-                self.show_layers();
+                self.layer_changed();
             }
             Action::OpacityUp | Action::OpacityDown => {
                 let layer = i32::from(self.doc.active_layer.0);
@@ -2909,6 +2922,23 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         tools::courtyard_scene(s);
     }),
+    ("move-track-ratsnest", |s| {
+        s.ui.view = View::Board;
+        while s.connecting.is_some() {
+            s.take_connected();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let Some(board) = s.engine.as_ref().map(|e| e.design().pcb()) else { return };
+        let Some((track, from)) = board.tracks.iter().find_map(|track| if let kelvin_engine::pcb::track::BoardTrack::Track(t) = track { (t.net > 0 && t.mid.is_none() && (t.end - t.start).x.abs() > 2_000_000).then_some((t.uuid, t.start)) } else { None }) else { return };
+        let away = from + V2::new(-14_000_000, 10_000_000);
+        s.ui.pcbnew.pcb_display_ratsnest_footprint = true;
+        s.set_selection(std::iter::once(track).collect());
+        s.canvases[BOARD].jump_to(([f64::from(from.x) - 7_000_000.0, f64::from(from.y) + 5_000_000.0], 300.0 / 30_000_000.0));
+        s.ui.pointer = Some(tools::screen(s, from));
+        tools::start_move(s);
+        let target = tools::screen(s, away);
+        tools::moved(s, target, &mut rune::Tx::default());
+    }),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),
@@ -3117,6 +3147,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("checks", |s| s.run(Action::RunErc)),
     ("bare", |s| s.ui.panels = false),
+    ("ds-grid", |s| {
+        let grid = &mut s.ui.pl_editor.base.window.inner.grid;
+        (grid.show, grid.style) = (true, 1);
+        drawing_sheet_editor::scene(s, "Line");
+    }),
+    ("ds-crosshair", |s| {
+        let cursor = &mut s.ui.pl_editor.base.window.inner.cursor;
+        (cursor.always_show_cursor, cursor.cross_hair_mode) = (true, 1);
+        s.ui.pointer = Some([700.0, 450.0]);
+        drawing_sheet_editor::scene(s, "Line");
+    }),
     ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
     ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
     ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),
@@ -3723,6 +3764,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-footprint-display", crate::preferences::scenes::footprint_display),
+    ("preferences-drawing-sheet-display", crate::preferences::scenes::drawing_sheet_display),
     ("preferences-plugins", crate::preferences::scenes::plugins),
     ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
     ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),

@@ -445,7 +445,7 @@ fn wire_and_bus_properties_colour_sets_a_wire_a_bus_and_a_junction_together() {
     let (wire, bus, dot) = (wire(&s), bus(&s), junction(&s));
     select(&mut s, &[wire, bus, dot]);
     assert!(rows(&s).contains(&"Color".to_owned()), "{:?}", rows(&s));
-    assert!(!rows(&s).contains(&"Diameter".to_owned()), "a wire and a junction share only the rows of both");
+    assert!(rows(&s).contains(&"Diameter".to_owned()), "a wire and a junction in one selection show the rows of both, as the dialog does");
     pick_colour(&mut s, "Color", "#336699");
     for id in [wire, bus, dot] {
         select(&mut s, &[id]);
@@ -472,6 +472,23 @@ fn wire_and_bus_properties_junction_size_sets_the_dots_of_the_selection() {
     select(&mut s, &[dot]);
     type_in(&mut s, "Diameter", "1.2");
     assert_eq!(int(&mut s, "Diameter"), 12000);
+}
+
+#[test]
+fn wire_and_bus_properties_of_a_wire_and_a_junction_show_the_width_and_the_junction_size_and_each_edit_reaches_its_items() {
+    let Some(mut s) = opened() else { return };
+    let (wire, dot) = (wire(&s), junction(&s));
+    select(&mut s, &[wire, dot]);
+    let listed = rows(&s);
+    for name in ["Line Width", "Diameter", "Color"] {
+        assert!(listed.contains(&name.to_owned()), "{name} is a row of the mixed selection: {listed:?}");
+    }
+    type_in(&mut s, "Line Width", "0.25");
+    type_in(&mut s, "Diameter", "1.1");
+    select(&mut s, &[wire]);
+    assert_eq!(int(&mut s, "Line Width"), 2500);
+    select(&mut s, &[dot]);
+    assert_eq!(int(&mut s, "Diameter"), 11000);
 }
 
 #[test]

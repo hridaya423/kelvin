@@ -19,6 +19,7 @@ use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
 use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
 use kelvin_engine::settings::json_settings::JsonSettings;
+use kelvin_engine::settings::pl_editor_settings::{PlEditorSettings, new_pl_editor_settings};
 use kelvin_engine::settings::kicad_settings::{KicadSettings, new_kicad_settings};
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
@@ -49,7 +50,8 @@ pub struct Preferences {
     pub gerbview: JsonSettings<GerbviewSettings>,
     pub kicad: JsonSettings<KicadSettings>,
     pub footprint_editor: JsonSettings<FootprintEditorSettings>,
-    pub touched: [bool; 8],
+    pub pl_editor: JsonSettings<PlEditorSettings>,
+    pub touched: [bool; 9],
     pub sketch: [bool; 3],
     pub sketch_changed: bool,
     pub notice: Option<&'static str>,
@@ -85,6 +87,7 @@ impl Preferences {
             File::Gerbview => self.gerbview.doc.get_json(path),
             File::Kicad => self.kicad.doc.get_json(path),
             File::FootprintEditor => self.footprint_editor.doc.get_json(path),
+            File::DrawingSheetEditor => self.pl_editor.doc.get_json(path),
         }
     }
 
@@ -124,6 +127,10 @@ impl Preferences {
             File::FootprintEditor => {
                 self.footprint_editor.doc.set(path, value);
                 self.footprint_editor.load();
+            }
+            File::DrawingSheetEditor => {
+                self.pl_editor.doc.set(path, value);
+                self.pl_editor.load();
             }
         }
         self.touched[file as usize] = true;
@@ -243,7 +250,8 @@ impl State {
             gerbview: loaded(new_gerbview_settings),
             kicad: loaded(new_kicad_settings),
             footprint_editor: loaded(new_footprint_editor_settings),
-            touched: [false; 8],
+            pl_editor: loaded(new_pl_editor_settings),
+            touched: [false; 9],
             sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
             sketch_changed: false,
             notice: None,
@@ -405,6 +413,9 @@ impl State {
             if preferences.touched[File::FootprintEditor as usize] {
                 preferences.footprint_editor.save_to_file(Some(&dir), false);
             }
+            if preferences.touched[File::DrawingSheetEditor as usize] {
+                preferences.pl_editor.save_to_file(Some(&dir), false);
+            }
             if !preferences.changed_viewer3d.is_empty() {
                 save_viewer3d_options(&preferences, &dir);
             }
@@ -435,6 +446,9 @@ impl State {
         }
         if preferences.touched[File::FootprintEditor as usize] {
             *self.ui.footprint_editor = preferences.footprint_editor.values.clone();
+        }
+        if preferences.touched[File::DrawingSheetEditor as usize] {
+            *self.ui.pl_editor = preferences.pl_editor.values.clone();
         }
         if preferences.touched[File::SymbolEditor as usize] {
             *self.ui.symbol_editor = preferences.symbol_editor.values.clone();

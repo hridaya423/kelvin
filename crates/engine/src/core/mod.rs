@@ -981,7 +981,7 @@ impl Engine {
 
     pub fn dynamic_ratsnest(&mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<RnDynamicLine> {
         let Some((board, connectivity)) = self.design.board_and_connectivity_mut() else { return Vec::new() };
-        let pads: Vec<ItemRef> = board
+        let mut pads: Vec<ItemRef> = board
             .footprints
             .iter()
             .enumerate()
@@ -989,6 +989,7 @@ impl Engine {
             .flat_map(|(footprint, moving)| (0..moving.pads.len()).map(move |pad| ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 }))
             .filter(|&pad| !connectivity.ratsnest_for_pad(board, pad).is_empty())
             .collect();
+        pads.extend(board.tracks.iter().enumerate().filter(|(_, track)| moved.contains(&track.uuid())).map(|(index, _)| ItemRef::Track(index as u32)));
         if pads.is_empty() {
             return Vec::new();
         }

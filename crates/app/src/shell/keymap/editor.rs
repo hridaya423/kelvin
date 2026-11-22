@@ -291,6 +291,15 @@ mod tests {
     }
 
     #[test]
+    fn the_hotkeys_page_shows_the_default_key_of_each_action_that_the_symbol_editor_handles() {
+        let editor = defaults();
+        for &id in crate::shell::symbol_keys_tests::SYMBOL_EDITOR_HOTKEYS {
+            let key = find_action(id).unwrap().get_default_hot_key();
+            assert_eq!(editor.columns(at(&editor, id))[1], key_name_from_key_code(key), "{id}");
+        }
+    }
+
+    #[test]
     fn the_filter_matches_names_and_keys() {
         let mut editor = defaults();
         editor.filter = TextEdit::new("zoom to fit");

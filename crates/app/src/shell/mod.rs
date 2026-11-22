@@ -50,6 +50,10 @@ mod zone_properties_tests;
 #[cfg(test)]
 mod editing_options_tests;
 #[cfg(test)]
+mod symbol_keys_tests;
+#[cfg(test)]
+mod symbol_menu_tests;
+#[cfg(test)]
 mod stackup_tests;
 #[cfg(test)]
 mod tool_events_tests;
@@ -1187,6 +1191,20 @@ impl State {
                 palette::open_form(self, if self.ui.view == View::Schematic { "schematic.set_page_settings" } else { "board.set_title_block" });
                 self.ui.palette_open = true;
                 palette::form::check(self);
+            }
+            Action::SymbolNewSymbol | Action::SymbolSaveLibraryAs => {
+                palette::open_form(self, if a == Action::SymbolNewSymbol { "lib_symbol.create" } else { "symbol_library.save_as" });
+                self.ui.palette_open = true;
+                palette::form::check(self);
+            }
+            Action::Swap if self.ui.view == View::Symbol => {
+                self.symbol_edit_selection("lib_item.swap", json!({}));
+            }
+            Action::Swap => {
+                let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
+                if ids.len() > 1 {
+                    self.engine_call(Call { command: "item.swap".into(), args: json!({ "ids": ids }) });
+                }
             }
             Action::SymbolPreviousUnit => self.step_symbol_unit(-1),
             Action::SymbolNextUnit => self.step_symbol_unit(1),
@@ -2641,6 +2659,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("hotkeys-capture", palette::hotkeys::scene_capture),
     ("hotkeys-changed", palette::hotkeys::scene_changed),
     ("context-menu", palette::scenes::context_menu),
+    ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("draw-menu", palette::scenes::draw_menu),
     ("draw-zone-cutout", |s| tools::draw_scene(s, "zone-cutout", "started")),
     ("draw-zone-cutout-commit", |s| tools::draw_scene(s, "zone-cutout", "commit")),
@@ -2823,8 +2842,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-junction", |s| sheet_tool(s, tools::SheetDrawKind::Junction, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-no-connect", |s| sheet_tool(s, tools::SheetDrawKind::NoConnect, &[], (1_905_000, 1_397_000), true)),
     ("sheet-tool-label", |s| sheet_tool(s, tools::SheetDrawKind::Label, &[], (1_905_000, 1_397_000), false)),
-    ("sheet-unfold-menu", |s| tools::unfold_scene(s, false)),
-    ("sheet-tool-unfold", |s| tools::unfold_scene(s, true)),
+    ("sheet-unfold-menu", |s| tools::unfold_scene(s, false, "D[0..7]")),
+    ("sheet-unfold-group", |s| tools::unfold_scene(s, false, "USB{DP[0..1] DM CLK}")),
+    ("sheet-tool-unfold", |s| tools::unfold_scene(s, true, "D[0..7]")),
     ("sheet-tool-next-unit", tools::next_unit_scene),
     ("sheet-tool-drag", tools::drag_scene),
     ("sheet-tool-drop", tools::drop_scene),

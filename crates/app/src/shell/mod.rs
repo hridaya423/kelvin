@@ -1,7 +1,7 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
 mod drawing_sheet_editor;
 mod export;
-mod board_files;
+pub(crate) mod board_files;
 mod board_outputs;
 pub mod job_specs;
 pub mod scene_dir;

@@ -102,6 +102,8 @@ mod clipboard_tests;
 #[cfg(test)]
 mod footprint_text_table_tests;
 #[cfg(test)]
+mod footprint_library_tests;
+#[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;
@@ -2954,6 +2956,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             s.paste_text(&text);
             tools::moved(s, [900.0, 520.0], &mut Tx::default());
         }
+    }),
+    ("duplicate-carry", |s| {
+        s.ui.view = View::Board;
+        select_footprints(s, &["U1"]);
+        s.ui.pointer = Some([700.0, 400.0]);
+        s.run(Action::Command("common.Interactive.duplicate"));
+        tools::moved(s, [980.0, 560.0], &mut Tx::default());
     }),
     ("microwave-line-preview", |s| {
         s.ui.view = View::Board;

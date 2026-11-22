@@ -505,6 +505,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_find::FIND_FOOTPRINT,
     super::footprint_edit::EXPORT_FOOTPRINTS,
     super::footprint_edit::NEW,
+    super::footprint_edit::LIBRARY_ADD,
+    super::footprint_edit::LIBRARY_CREATE,
     super::footprint_edit::EDIT,
     super::footprint_edit::CLOSE,
     super::footprint_edit::SAVE_AS,

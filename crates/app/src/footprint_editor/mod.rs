@@ -22,6 +22,8 @@ use super::stage::{notice, slot};
 use super::{FOOTPRINT, List, State, View};
 use crate::theme::{motion, radius, space, text as ty};
 
+mod libraries;
+
 pub const WIDTH: f32 = 300.0;
 const TREE: &str = "fp-tree";
 

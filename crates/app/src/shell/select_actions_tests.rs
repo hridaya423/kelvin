@@ -154,3 +154,22 @@ fn escape_cancels_a_lasso_in_progress_first_and_then_the_selection() {
     s.run(Action::ClearSelection);
     assert!(s.selected.is_empty(), "the next Escape clears the selection");
 }
+
+#[test]
+fn a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in() {
+    let Some(mut s) = board_state() else { return };
+    let file = std::path::Path::new("C:/kelvin-build/tmp-shell/dropped-logo.svg");
+    std::fs::write(file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" fill="none" stroke="#000000" stroke-width="0.2"/></svg>"##).unwrap();
+    let form_file = |s: &State| s.palette.form.as_ref().map(|form| (form.name, form.values()["file"].as_str().unwrap_or_default().to_owned()));
+    for (view, command) in [(View::Board, "board.import_graphics"), (View::Schematic, "graphics.import")] {
+        s.set_view(view);
+        s.palette.form = None;
+        s.import_dropped_graphics(file);
+        assert_eq!(form_file(&s), Some((command, file.to_string_lossy().into_owned())), "{view:?}");
+    }
+    s.set_view(View::Gerber);
+    s.palette.form = None;
+    s.import_dropped_graphics(file);
+    assert!(s.palette.form.is_none(), "an editor without graphics import ignores the drop");
+    let _ = std::fs::remove_file(file);
+}

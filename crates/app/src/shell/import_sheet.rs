@@ -12,6 +12,18 @@ impl State {
         }
     }
 
+    pub fn import_dropped_graphics(&mut self, file: &std::path::Path) {
+        match self.ui.view {
+            View::Board | View::Footprint => self.run(crate::shell::keymap::Action::ImportGraphics),
+            View::Schematic | View::Symbol => self.run(crate::shell::keymap::Action::ImportSheetGraphics),
+            _ => return,
+        }
+        if let Some(form) = self.palette.form.as_mut() {
+            form.fill("file", &file.to_string_lossy());
+            super::palette::form::check(self);
+        }
+    }
+
     pub fn import_sheet_graphics(&mut self, call: Call) {
         let mut args = call.args;
         if args.get("origin").is_none()

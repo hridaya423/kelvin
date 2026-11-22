@@ -434,7 +434,13 @@ fn file_name(path: &std::path::Path) -> String {
 }
 
 pub fn view(s: &State) -> El {
-    let area = el().key("canvas").pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H)).fill(s.theme.c.ground).clip_rounded(0.0);
+    let area = el()
+        .key("canvas")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
+        .fill(s.theme.c.ground)
+        .clip_rounded(0.0)
+        .accepts_extensions(&["svg", "dxf"])
+        .on_drop_files(|s: &mut State, files, _| s.import_dropped_graphics(&files[0]));
     let content = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => gerbview::stage(s),
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),

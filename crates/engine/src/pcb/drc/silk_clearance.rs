@@ -82,7 +82,11 @@ pub fn run(run: &mut DrcRun) -> bool {
         target_items.push(item);
         true
     });
-    for item in silk_items {
+    let items = silk_items.len() + target_items.len();
+    for (index, &item) in silk_items.iter().enumerate() {
+        if !run.report_progress_every(index, items, 500) {
+            return false;
+        }
         if is_rule_area(board, item) {
             continue;
         }
@@ -92,7 +96,10 @@ pub fn run(run: &mut DrcRun) -> bool {
             }
         }
     }
-    for item in target_items {
+    for (index, &item) in target_items.iter().enumerate() {
+        if !run.report_progress_every(silk_items.len() + index, items, 500) {
+            return false;
+        }
         if is_rule_area(board, item) {
             continue;
         }

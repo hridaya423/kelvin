@@ -508,7 +508,7 @@ fn the_track_width_via_diameter_courtyard_hole_to_hole_annular_width_and_edge_cl
 }
 
 #[test]
-fn the_connectivity_library_parity_disallow_matched_length_misc_and_physical_clearance_providers_end_the_run_at_a_cancel() {
+fn the_connectivity_library_parity_disallow_silk_solder_mask_matched_length_misc_and_physical_clearance_providers_end_the_run_at_a_cancel() {
     use super::provider::{DrcRun, RunOptions};
     use crate::progress_reporter::ProgressReporter;
     let mut drc = qa_board("multinetclasses_drc");
@@ -522,6 +522,8 @@ fn the_connectivity_library_parity_disallow_matched_length_misc_and_physical_cle
         let connectivity = super::connectivity::run(&mut run);
         let parity = super::library_parity::run(&mut run);
         let disallow = super::disallow::run(&mut run);
+        let silk = super::silk_clearance::run(&mut run);
+        let mask = super::solder_mask::run(&mut run);
         let matched = super::matched_length::run(&mut run);
         let misc = super::misc::run(&mut run);
         let physical = {
@@ -532,11 +534,11 @@ fn the_connectivity_library_parity_disallow_matched_length_misc_and_physical_cle
             let mut physical_run = DrcRun { engine: &keepout_engine, board: &keepout_board, caches, state: &keepout.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
             super::physical_clearance::run(&mut physical_run)
         };
-        ([connectivity, parity, disallow, matched, misc, physical], run.violations.len())
+        ([connectivity, parity, disallow, silk, mask, matched, misc, physical], run.violations.len())
     };
     let cancelled = ProgressReporter::new(1);
     cancelled.cancel();
-    assert_eq!(outcome(&cancelled).0, [false; 6]);
+    assert_eq!(outcome(&cancelled).0, [false; 8]);
     let free = outcome(&ProgressReporter::new(1));
-    assert_eq!(free.0, [true; 6], "a reporter that is not cancelled lets every provider finish");
+    assert_eq!(free.0, [true; 8], "a reporter that is not cancelled lets every provider finish");
 }

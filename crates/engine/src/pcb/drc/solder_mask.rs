@@ -251,7 +251,10 @@ impl SolderMask<'_, '_> {
             true
         });
         let mut solder_mask = [ShapePolySet::new(), ShapePolySet::new()];
-        for item in items {
+        for (index, &item) in items.iter().enumerate() {
+            if !self.run.report_progress_every(index, items.len(), 500) {
+                break;
+            }
             self.add_item_to_rtrees(item, &mut solder_mask);
         }
         if self.web_width > 0 {
@@ -307,8 +310,8 @@ impl SolderMask<'_, '_> {
             items.push(item);
             true
         });
-        'items: for item in items {
-            if self.run.is_error_limit_exceeded(DrcCode::SilkMaskClearance) {
+        'items: for (index, &item) in items.iter().enumerate() {
+            if self.run.is_error_limit_exceeded(DrcCode::SilkMaskClearance) || !self.run.report_progress_every(index, items.len(), 250) {
                 return;
             }
             if self.run.is_invisible_text(item) {
@@ -667,7 +670,13 @@ pub fn run(run: &mut DrcRun) -> bool {
         pending: Vec::new(),
     };
     mask.build_rtrees();
+    if mask.run.cancelled {
+        return false;
+    }
     mask.test_silk_to_mask_clearance();
+    if mask.run.cancelled {
+        return false;
+    }
     mask.test_mask_bridges();
     true
 }

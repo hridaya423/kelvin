@@ -10,13 +10,15 @@ use crate::pcb::net_settings::NetSettings;
 use crate::pcb::netclass::DEFAULT;
 use crate::pcb::layer::{
     LayerType as BoardLayerType, Lset, PcbLayerId, B_ADHES, B_CRTYD, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, CMTS_USER, DWGS_USER, ECO1_USER,
-    ECO2_USER, EDGE_CUTS, F_ADHES, F_CRTYD, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, IN1_CU, MARGIN, PCB_LAYER_ID_COUNT, UNDEFINED_LAYER, USER_1,
+    ECO2_USER, F_ADHES, F_CRTYD, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, IN1_CU, UNDEFINED_LAYER, USER_1,
 };
 use crate::pcb::setup::{DielectricPrms, Stackup, StackupItem, StackupItemType};
 use crate::pcb::trigo::EdaAngle;
 use crate::pcb::units::mm_to_iu;
 
 use super::archive::{IoError, Result};
+use crate::import::common::layer_mapping::{all_board_tech_mask, all_layers_mask, valid_remapping_layers, InputLayerDesc, LayerMapping};
+
 use super::archive_items::AttributeValue;
 use super::archive_parts::Part;
 use super::archive_parser::{HatchCode, LineCode, TextCode};
@@ -28,25 +30,9 @@ const ODD_LAYER_IDS: u128 = 0xAAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA_AAAA;
 const KEY_CORE: &str = "core";
 const KEY_PREPREG: &str = "prepreg";
 
-pub struct InputLayerDesc {
-    pub name: String,
-    pub permitted_layers: Lset,
-    pub auto_map_layer: PcbLayerId,
-}
-
-pub type LayerMappingHandler = fn(&[InputLayerDesc]) -> BTreeMap<String, PcbLayerId>;
-
-pub fn default_layer_mapping_callback(input_layers: &[InputLayerDesc]) -> BTreeMap<String, PcbLayerId> {
-    let mut retval = BTreeMap::new();
-    for desc in input_layers {
-        retval.entry(desc.name.clone()).or_insert(desc.auto_map_layer);
-    }
-    retval
-}
-
 pub struct CadstarPcbArchiveLoader {
     pub(super) a: CadstarPcbArchive,
-    pub(super) layer_mapping_handler: LayerMappingHandler,
+    pub(super) layer_mapping: LayerMapping,
     pub(super) log_layer_warnings: bool,
     pub(super) board: Board,
     pub(super) layermap: BTreeMap<String, PcbLayerId>,
@@ -94,27 +80,15 @@ enum LogLevel {
     Warn,
 }
 
-pub(super) fn all_board_tech_mask() -> Lset {
-    Lset::of(&[B_SILKS, B_MASK, B_ADHES, B_PASTE, B_CRTYD, B_FAB, F_SILKS, F_MASK, F_ADHES, F_PASTE, F_CRTYD, F_FAB])
-}
-
-fn user_mask() -> Lset {
-    Lset::of(&[DWGS_USER, CMTS_USER, ECO1_USER, ECO2_USER, EDGE_CUTS, MARGIN])
-}
-
-fn all_layers_mask() -> Lset {
-    Lset::of(&(0..PCB_LAYER_ID_COUNT).map(PcbLayerId).collect::<Vec<_>>())
-}
-
 pub(super) fn lset_name(layer: PcbLayerId) -> String {
     layer.name()
 }
 
 impl CadstarPcbArchiveLoader {
-    pub fn new(a: CadstarPcbArchive, layer_mapping_handler: LayerMappingHandler, log_layer_warnings: bool) -> CadstarPcbArchiveLoader {
+    pub fn new(a: CadstarPcbArchive, layer_mapping: LayerMapping, log_layer_warnings: bool) -> CadstarPcbArchiveLoader {
         CadstarPcbArchiveLoader {
             a,
-            layer_mapping_handler,
+            layer_mapping,
             log_layer_warnings,
             board: Board::default(),
             layermap: BTreeMap::new(),
@@ -466,7 +440,7 @@ impl CadstarPcbArchiveLoader {
 
     fn remap_unsure_layers(&mut self) {
         let mut enabled_layers = self.board.enabled_layers;
-        let valid_remapping_layers = enabled_layers.or(all_board_tech_mask()).or(user_mask()).or(Lset::user_defined_layers());
+        let valid_remapping_layers = valid_remapping_layers(enabled_layers);
         let mut input_layers = Vec::new();
         let mut cadstar_layer_name_map: BTreeMap<String, String> = BTreeMap::new();
         for (layer_id, kicad_layer) in &self.layermap {
@@ -476,6 +450,7 @@ impl CadstarPcbArchiveLoader {
                     name: cur_layer.name.clone(),
                     permitted_layers: valid_remapping_layers,
                     auto_map_layer: *kicad_layer,
+                    required: true,
                 });
                 cadstar_layer_name_map.entry(cur_layer.name.clone()).or_insert_with(|| cur_layer.id.clone());
             }
@@ -483,7 +458,7 @@ impl CadstarPcbArchiveLoader {
         if input_layers.is_empty() {
             return;
         }
-        let re_mapped_layers = (self.layer_mapping_handler)(&input_layers);
+        let re_mapped_layers = self.layer_mapping.handle(&input_layers);
         for (name, layer) in re_mapped_layers {
             if layer == UNDEFINED_LAYER {
                 continue;

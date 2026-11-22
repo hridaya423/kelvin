@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use crate::import::common::layer_mapping::LayerMapping;
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
 use crate::pcb::net_settings::NetSettings;
@@ -48,11 +49,17 @@ pub fn load_board_from_data(data: &[u8], board: &mut Board, log: &mut WxLog) -> 
 }
 
 pub fn load_board_with_net_settings(data: &[u8], board: &mut Board, log: &mut WxLog) -> Result<NetSettings, String> {
+    load_board_with_layer_mapping(data, board, log, &mut LayerMapping::default())
+}
+
+pub fn load_board_with_layer_mapping(data: &[u8], board: &mut Board, log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<NetSettings, String> {
     let raw = db::parse(data)?;
     let mut net_settings = NetSettings::default();
     let mut builder = Builder::new(&raw, board, log)?;
+    builder.layers.layer_mapping = std::mem::take(layer_mapping);
     builder.cache_font_defs();
     builder.setup_layers();
+    *layer_mapping = std::mem::take(&mut builder.layers.layer_mapping);
     builder.create_nets();
     builder.create_tracks();
     builder.create_board_shapes();
@@ -72,13 +79,17 @@ pub fn load_board_with_net_settings(data: &[u8], board: &mut Board, log: &mut Wx
 }
 
 pub fn load_board_file(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+    load_board_file_mapped(path, log, &mut LayerMapping::default())
+}
+
+pub fn load_board_file_mapped(path: &Path, log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<Board, String> {
     let data = fs::read(path).map_err(|error| error.to_string())?;
     if data.is_empty() {
         return Err(format!("File is empty: {}", path.to_string_lossy()));
     }
     let mut board = Board::default();
     board.file_name = path.to_string_lossy().into_owned();
-    load_board_from_data(&data, &mut board, log)?;
+    load_board_with_layer_mapping(&data, &mut board, log, layer_mapping)?;
     Ok(board)
 }
 

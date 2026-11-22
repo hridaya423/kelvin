@@ -6,6 +6,7 @@ use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{ArcMidData, EdaShape, ShapeType};
 
 use super::shape::{ArcMidCache, Shape, ShapeKind};
+use super::text::TextBox;
 
 pub const MIL: i32 = 254;
 const MAX_ERROR: i32 = 200;
@@ -58,23 +59,28 @@ fn chain(points: &[V2]) -> LineChain {
     LineChain { points: points.to_vec(), shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], arcs: Vec::new(), closed: true }
 }
 
+fn normalized_corners(start: V2, end: V2) -> (V2, V2) {
+    (V2::new(start.x.min(end.x), start.y.min(end.y)), V2::new(start.x.max(end.x), start.y.max(end.y)))
+}
+
 fn normalized(shape: &Shape) -> Shape {
     let mut out = shape.clone();
-    let (start, end) = (shape.start, shape.end);
-    out.start = V2::new(start.x.min(end.x), start.y.min(end.y));
-    out.end = V2::new(start.x.max(end.x), start.y.max(end.y));
+    (out.start, out.end) = normalized_corners(shape.start, shape.end);
     out
 }
 
 fn rectangle_points(rect: &Shape) -> EditPoints {
-    let (top_left, bot_right) = (rect.start, rect.end);
+    rectangle_corners(rect.start, rect.end, rect.corner_radius)
+}
+
+fn rectangle_corners(top_left: V2, bot_right: V2, corner_radius: i32) -> EditPoints {
     let mut points = EditPoints::default();
     points.add_point(top_left);
     points.add_point(V2::new(bot_right.x, top_left.y));
     points.add_point(V2::new(top_left.x, bot_right.y));
     points.add_point(bot_right);
     points.add_point(V2::new(top_left.x.wrapping_add(bot_right.x) / 2, top_left.y.wrapping_add(bot_right.y) / 2));
-    points.add_point(V2::new(bot_right.x - rect.corner_radius, top_left.y));
+    points.add_point(V2::new(bot_right.x - corner_radius, top_left.y));
     points.add_line(RECT_TOP_LEFT, RECT_TOP_RIGHT);
     points.add_line(RECT_TOP_RIGHT, RECT_BOT_RIGHT);
     points.add_line(RECT_BOT_RIGHT, RECT_BOT_LEFT);
@@ -83,6 +89,27 @@ fn rectangle_points(rect: &Shape) -> EditPoints {
 }
 
 fn update_rectangle(rect: &mut Shape, edited: Edited, points: &mut EditPoints) {
+    match edited {
+        Edited::Point(RECT_CENTER) => {
+            let old_center = V2::new(rect.start.x + (rect.end.x - rect.start.x) / 2, rect.start.y + (rect.end.y - rect.start.y) / 2);
+            let move_vector = points.points[RECT_CENTER] - old_center;
+            rect.start = rect.start + move_vector;
+            rect.end = rect.end + move_vector;
+        }
+        Edited::Point(RECT_RADIUS) => {
+            let (top_left, bot_right) = (points.points[RECT_TOP_LEFT], points.points[RECT_BOT_RIGHT]);
+            let width = (bot_right.x - top_left.x).abs();
+            let height = (bot_right.y - top_left.y).abs();
+            let max_radius = width.min(height) / 2;
+            let x = points.points[RECT_RADIUS].x.clamp(bot_right.x - max_radius, bot_right.x);
+            points.points[RECT_RADIUS] = V2::new(x, top_left.y);
+            rect.set_corner_radius(bot_right.x - x);
+        }
+        _ => update_edges(&mut rect.start, &mut rect.end, edited, points, V2::ZERO),
+    }
+}
+
+fn update_edges(start: &mut V2, end: &mut V2, edited: Edited, points: &EditPoints, min_size: V2) {
     let mut top_left = points.points[RECT_TOP_LEFT];
     let mut top_right = points.points[RECT_TOP_RIGHT];
     let mut bot_left = points.points[RECT_BOT_LEFT];
@@ -92,32 +119,34 @@ fn update_rectangle(rect: &mut Shape, edited: Edited, points: &mut EditPoints) {
         Edited::Point(RECT_BOT_RIGHT) => Edited::Point(2),
         other => other,
     };
-    pin_edited_corner(pinned, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right, MIL);
-    let old_center = V2::new(rect.start.x + (rect.end.x - rect.start.x) / 2, rect.start.y + (rect.end.y - rect.start.y) / 2);
+    pin_edited_corner(pinned, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right, MIL.max(min_size.x), MIL.max(min_size.y));
     match edited {
         Edited::Point(RECT_TOP_LEFT | RECT_TOP_RIGHT | RECT_BOT_RIGHT | RECT_BOT_LEFT) => {
-            rect.start = top_left;
-            rect.end = bot_right;
+            *start = top_left;
+            *end = bot_right;
         }
-        Edited::Point(RECT_CENTER) => {
-            let move_vector = points.points[RECT_CENTER] - old_center;
-            rect.start = rect.start + move_vector;
-            rect.end = rect.end + move_vector;
-        }
-        Edited::Point(RECT_RADIUS) => {
-            let width = (bot_right.x - top_left.x).abs();
-            let height = (bot_right.y - top_left.y).abs();
-            let max_radius = width.min(height) / 2;
-            let x = points.points[RECT_RADIUS].x.clamp(bot_right.x - max_radius, bot_right.x);
-            points.points[RECT_RADIUS] = V2::new(x, top_left.y);
-            rect.set_corner_radius(bot_right.x - x);
-        }
-        Edited::Line(RECT_TOP) => rect.start.y = top_left.y,
-        Edited::Line(RECT_LEFT) => rect.start.x = top_left.x,
-        Edited::Line(RECT_BOT) => rect.end.y = bot_right.y,
-        Edited::Line(RECT_RIGHT) => rect.end.x = bot_right.x,
+        Edited::Line(RECT_TOP) => start.y = top_left.y,
+        Edited::Line(RECT_LEFT) => start.x = top_left.x,
+        Edited::Line(RECT_BOT) => end.y = bot_right.y,
+        Edited::Line(RECT_RIGHT) => end.x = bot_right.x,
         _ => {}
     }
+}
+
+pub fn text_box_points(text_box: &TextBox) -> EditPoints {
+    let (start, end) = normalized_corners(text_box.start, text_box.end);
+    rectangle_corners(start, end, 0)
+}
+
+pub fn move_text_box_point(text_box: &mut TextBox, edited: Edited, to: V2, min_size: V2) -> bool {
+    let mut points = text_box_points(text_box);
+    if !points.has(edited) {
+        return false;
+    }
+    points.set_position(edited, to);
+    (text_box.start, text_box.end) = normalized_corners(text_box.start, text_box.end);
+    update_edges(&mut text_box.start, &mut text_box.end, edited, &points, min_size);
+    true
 }
 
 fn to_eda(shape: &Shape) -> EdaShape {
@@ -230,5 +259,22 @@ mod tests {
         assert_eq!(poly.points[2], v(1200, 1100));
         assert!(move_point(&mut poly, Edited::Line(0), v(500, 100), ArcEditMode::KeepCenterAdjustAngleRadius));
         assert_eq!(poly.points[..2], [v(0, 100), v(1000, 100)], "a side moves both its corners");
+    }
+
+    #[test]
+    fn a_text_box_keeps_the_height_of_its_text_and_has_no_centre_or_radius_effect() {
+        use super::super::text::TextBoxLayer;
+        let mut text_box = TextBox::new(TextBoxLayer::Notes, Kiid::random());
+        text_box.start = v(1000, 500);
+        text_box.end = v(0, 0);
+        let min = v(0, 800);
+        assert_eq!(text_box_points(&text_box).points[RECT_TOP_LEFT], v(0, 0), "the corners are normalized");
+        assert!(move_text_box_point(&mut text_box, Edited::Point(RECT_BOT_RIGHT), v(1200, 300), min));
+        assert_eq!((text_box.start, text_box.end), (v(0, 0), v(1200, 800)), "the box stays as high as its text");
+        assert!(move_text_box_point(&mut text_box, Edited::Point(RECT_CENTER), v(300, 300), min));
+        assert!(move_text_box_point(&mut text_box, Edited::Point(RECT_RADIUS), v(300, 300), min));
+        assert_eq!((text_box.start, text_box.end), (v(0, 0), v(1200, 800)), "the centre and the radius move nothing");
+        assert!(move_text_box_point(&mut text_box, Edited::Line(RECT_LEFT), v(300, 100), min));
+        assert_eq!(text_box.start, v(300, 0));
     }
 }

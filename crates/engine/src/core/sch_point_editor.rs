@@ -8,6 +8,7 @@ use crate::pcb::point_editor::{EditPoints, Edited};
 use crate::sch::point_editor;
 use crate::sch::screen::SchItem;
 use crate::sch::shape::{Shape, ShapeKind};
+use crate::sch::text::TextBox;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -15,7 +16,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_corner::{ARC_MODES, arc_mode, edited_handle};
 use super::queries::QueryDef;
-use super::{CommandError, Engine, sch_create};
+use super::{CommandError, Engine, sch_create, sch_draw};
 
 pub(super) const POINT: ArgDef = ArgDef::new("point", ArgKind::Integer, "The index of the edit point; give point or line.");
 pub(super) const LINE: ArgDef = ArgDef::new("line", ArgKind::Integer, "The index of the side whose centre moves; give point or line.");
@@ -27,8 +28,8 @@ pub(super) const ARC_MODE: ArgDef = ArgDef::new("arc_mode", ArgKind::Text, "How 
 pub(super) const ITEM_EDIT_POINTS: QueryDef = QueryDef {
     name: "sch_item.edit_points",
     title: "Edit points of a schematic shape",
-    description: "The handles of KiCad's point editor on a graphic shape or a rule area of a schematic sheet: the points,                   and the sides, each with its two points and the centre that sch_item.move_point moves, in nanometres.                   A rectangle has its four corners, its centre and its corner radius, an arc its start, midpoint, end and                   centre, a circle its centre and a point on it, a Bezier curve its ends and control points, a polyline                   and a rule area their corners. An indicator side has no centre.",
-    args: &[ArgDef::new("id", ArgKind::Id, "The graphic shape or the rule area.").required()],
+    description: "The handles of KiCad's point editor on a graphic shape, a rule area or a text box of a schematic sheet: the points,                   and the sides, each with its two points and the centre that sch_item.move_point moves, in nanometres.                   A rectangle has its four corners, its centre and its corner radius, an arc its start, midpoint, end and                   centre, a circle its centre and a point on it, a Bezier curve its ends and control points, a polyline                   and a rule area their corners. An indicator side has no centre.",
+    args: &[ArgDef::new("id", ArgKind::Id, "The graphic shape, the rule area or the text box.").required()],
     run: item_edit_points,
 };
 
@@ -36,7 +37,7 @@ pub(super) const ITEM_MOVE_POINT: CommandDef = CommandDef {
     name: "sch_item.move_point",
     title: "Move a point of a schematic shape",
     description: "One step of a drag of the point editor on a graphic shape or a rule area of a schematic sheet: the edit                   point, or the centre of the side, goes to `to`, and the shape follows as KiCad's point editor updates                   it. A moved point of a polyline turns no arc into a corner, as the schematic has none.                   sch_item.edit_points lists the points and the sides.",
-    args: &[ArgDef::new("id", ArgKind::Id, "The graphic shape or the rule area.").required(), POINT, LINE, TO, ARC_MODE],
+    args: &[ArgDef::new("id", ArgKind::Id, "The graphic shape, the rule area or the text box.").required(), POINT, LINE, TO, ARC_MODE],
     kicad_actions: &["eeschema.PointEditor.addCorner", "pcbnew.PointEditor.arcKeepCenter", "pcbnew.PointEditor.arcKeepRadius", "pcbnew.PointEditor.arcKeepEndpoint"],
     run: item_move_point,
 };
@@ -55,35 +56,50 @@ pub(super) fn edit_points_value(points: &EditPoints) -> Value {
     json!({ "points": points.points.iter().map(|p| [nm(p.x), nm(p.y)]).collect::<Vec<_>>(), "lines": lines })
 }
 
-fn sheet_shape(design: &super::design::Design, id: Kiid) -> Result<(DocId, Shape), CommandError> {
+enum Target {
+    Shape(Shape),
+    TextBox(TextBox),
+}
+
+fn sheet_target(design: &super::design::Design, id: Kiid) -> Result<(DocId, Target), CommandError> {
     let (doc, _) = design.find_one(id)?;
     let found = match doc {
         DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id),
         DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
     };
     match found {
-        Some(SchItem::Shape(shape)) => Ok((doc, shape.clone())),
-        Some(SchItem::RuleArea(area)) => Ok((doc, area.polyline.clone())),
-        _ => Err(CommandError::Refused(format!("{id} is not a graphic shape or a rule area"))),
+        Some(SchItem::Shape(shape)) => Ok((doc, Target::Shape(shape.clone()))),
+        Some(SchItem::RuleArea(area)) => Ok((doc, Target::Shape(area.polyline.clone()))),
+        Some(SchItem::TextBox(text_box)) => Ok((doc, Target::TextBox(text_box.clone()))),
+        _ => Err(CommandError::Refused(format!("{id} is not a graphic shape, a rule area or a text box"))),
     }
 }
 
 fn item_edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let (_, shape) = sheet_shape(engine.design(), args.id("id"))?;
-    Ok(edit_points_value(&point_editor::edit_points(&shape)))
+    let (_, target) = sheet_target(engine.design(), args.id("id"))?;
+    Ok(edit_points_value(&match target {
+        Target::Shape(shape) => point_editor::edit_points(&shape),
+        Target::TextBox(text_box) => point_editor::text_box_points(&text_box),
+    }))
 }
 
 fn item_move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
-    let (doc, mut shape) = sheet_shape(commit.design(), id)?;
+    let (doc, target) = sheet_target(commit.design(), id)?;
     let to = sch_create::point_iu("to", args.point("to"))?;
     let edited = edited_handle(args)?;
-    if !point_editor::move_point(&mut shape, edited, to, arc_mode(args.text("arc_mode"))) {
-        return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}")));
-    }
-    commit.modify(doc, id, |item| match item {
-        Item::Sch(SchItem::Shape(old)) => *old = shape,
-        Item::Sch(SchItem::RuleArea(area)) => area.polyline = shape,
+    let moved = match target {
+        Target::Shape(mut shape) => point_editor::move_point(&mut shape, edited, to, arc_mode(args.text("arc_mode"))).then_some(Target::Shape(shape)),
+        Target::TextBox(mut text_box) => {
+            let min_size = sch_draw::text_box_min_size(commit.design(), doc, &text_box);
+            point_editor::move_text_box_point(&mut text_box, edited, to, min_size).then_some(Target::TextBox(text_box))
+        }
+    };
+    let Some(moved) = moved else { return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}"))) };
+    commit.modify(doc, id, |item| match (item, moved) {
+        (Item::Sch(SchItem::Shape(old)), Target::Shape(shape)) => *old = shape,
+        (Item::Sch(SchItem::RuleArea(area)), Target::Shape(shape)) => area.polyline = shape,
+        (Item::Sch(SchItem::TextBox(old)), Target::TextBox(text_box)) => *old = text_box,
         _ => {}
     })
 }
@@ -276,5 +292,28 @@ mod tests {
         assert!(!apply(&mut engine, POLY, ("point", 7), (0, 0)));
         while engine.undo().is_some() {}
         assert_eq!(handles(&engine, AREA), before);
+    }
+
+    #[test]
+    fn the_point_editor_resizes_a_text_box_but_never_below_its_text() {
+        let mut engine = engine("text-box", &[(0, 0), (10, 0)], &[(0, 0), (10, 0), (10, 10)]);
+        let nm = |value: i32| i64::from(value * G) * 100;
+        engine
+            .apply_batch(&[Call { command: "text_box.add".to_string(), args: json!({ "document": "t.kicad_sch", "text": "one
+two
+three", "start": [nm(20), nm(20)], "end": [nm(60), nm(40)], "size": 1_270_000 }) }])
+            .unwrap();
+        let id = engine.design().screen(engine.design().documents()[0]).items.iter().find_map(|item| match item {
+            SchItem::TextBox(text_box) => Some(text_box.uuid.to_string()),
+            _ => None,
+        });
+        let id = id.expect("the text box is on the sheet");
+        let handles = engine.query("sch_item.edit_points", &json!({ "id": id })).unwrap();
+        assert_eq!(handles["points"].as_array().unwrap().len(), 6);
+        let moved = engine.apply_batch(&[Call { command: "sch_item.move_point".to_string(), args: json!({ "id": id, "point": 3, "to": [nm(80), nm(21)] }) }]);
+        assert!(moved.is_ok());
+        let after = engine.query("sch_item.edit_points", &json!({ "id": id })).unwrap();
+        assert_eq!(after["points"][3][0], json!(nm(80)));
+        assert!(after["points"][3][1].as_i64().unwrap() > nm(21), "the bottom stops where the three lines of text end: {after}");
     }
 }

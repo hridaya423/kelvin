@@ -272,6 +272,7 @@ fn length(s: &State, delay: bool, value: i64) -> String {
     match s.doc.cursor.units {
         Units::Mm => format!("{:.3} mm", value as f64 / 1e6),
         Units::Mil => format!("{:.1} mil", value as f64 / 25_400.0),
+        Units::Inch => format!("{:.4} in", value as f64 / 25_400_000.0),
     }
 }
 

@@ -970,6 +970,26 @@ fn update_pcb_reports_a_dry_run_changes_nothing_and_update_pcb_keeps_the_dialog_
 }
 
 #[test]
+fn update_schematic_from_pcb_opens_with_kicads_options_reports_a_dry_run_and_the_update_changes_the_symbols_it_names() {
+    let Some((directory, mut s)) = project_copy("update-sch") else { return };
+    s.run(Action::UpdateSchematicFromPcb);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!(form.name, "schematic.update_from_board");
+    let values = form.values();
+    assert_eq!(
+        ["relink_footprints", "references", "footprints", "values", "net_names", "attributes", "other_fields"].map(|name| values[name].clone()),
+        [json!(false), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true)],
+        "KiCad's checkboxes: all on except the re-link"
+    );
+    (crate::dialogs::sch::UPDATE_FROM_PCB.buttons[0].press)(&mut s);
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "the dry run changes nothing");
+    assert_eq!(s.last_output["changes"], 0, "a demo whose board follows its schematic has nothing to back-annotate: {:?}", s.last_output);
+    form::apply(&mut s);
+    assert!(s.last_output["messages"].is_array(), "the update reports its rows: {:?}", s.last_output);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_options_to_the_session() {
     let mut s = State::blank();
     let (wires, mode, pitch) = (s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x);
@@ -2697,4 +2717,23 @@ fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_numb
     form::apply(&mut s);
     let pages: Vec<String> = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.iter().map(|path| path.page_number.clone()).collect();
     assert!(pages.contains(&"9".to_owned()), "{pages:?}");
+}
+
+#[test]
+fn grid_origin_opens_with_the_current_origin_and_ok_sets_the_grid_origin_with_one_undo_step() {
+    let Some(mut s) = board() else { return };
+    s.set_view(View::Board);
+    s.run(Action::GridOrigin);
+    assert_eq!(s.palette.form.as_ref().map(|f| f.dialog.unwrap().title), Some("Grid Origin"));
+    assert_eq!(args(&s), json!({ "type": "grid", "point": [0, 0] }));
+    fill(&mut s, "x", "12.5");
+    fill(&mut s, "y", "-3");
+    assert_eq!(args(&s)["point"], json!([12_500_000, -3_000_000]));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin, kelvin_engine::geom::V2::new(12_500_000, -3_000_000));
+    s.run(Action::Undo);
+    assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin, kelvin_engine::geom::V2::ZERO);
+    s.run(Action::GridOrigin);
+    assert_eq!(args(&s)["point"], json!([0, 0]), "the dialog shows the origin again after the undo");
 }

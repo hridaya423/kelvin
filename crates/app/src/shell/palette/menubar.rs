@@ -4,6 +4,7 @@ use kelvin_engine::action::find_action;
 use kelvin_render::pcb::HighContrastMode;
 
 use super::super::keymap::Action;
+use super::super::model::Units;
 use super::super::{State, View};
 use super::menu::target_of;
 use super::{Group, Hit, Target, disabled, fuzzy};
@@ -757,6 +758,11 @@ const CHECKS: &[&str] = &[
     "gerbview.Control.flipGerberView",
     "gerbview.Control.toggleLayerManager",
     "common.Control.showProperties",
+    "common.Control.toggleGrid",
+    "common.Control.togglePolarCoords",
+    "common.Control.imperialUnits",
+    "common.Control.mils",
+    "common.Control.metricUnits",
     "common.Control.showLibraryTree",
     "common.Interactive.search",
     "pcbnew.Control.showLayersManager",
@@ -794,7 +800,7 @@ const CHECKS: &[&str] = &[
     "eeschema.SymbolLibraryControl.toggleSyncedPinsMode",
 ];
 
-fn checked(s: &State, action: Action) -> Option<bool> {
+pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
     match action {
         Action::ToggleInspector => Some(s.ui.inspector_open),
         Action::ToggleLayers => Some(s.ui.layers_open),
@@ -809,8 +815,18 @@ fn checked(s: &State, action: Action) -> Option<bool> {
         Action::SymbolShowPinNumbers => Some(s.symbol_editor.pin_numbers_forced),
         Action::SymbolSyncedPins => Some(s.synced_pins_on()),
         Action::LibraryTreeToggle => Some(s.ui.library_tree_open),
+        Action::HighContrastToggle if s.ui.view == View::Gerber => s.gerbview_checked(action),
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
+        Action::ToggleGrid => Some(super::super::tools::grid_shown(s)),
+        Action::TogglePolarCoords => Some(match s.ui.view {
+            View::Board => s.ui.pcbnew.editing_polar_coords,
+            View::Footprint => s.ui.footprint_editor.editing_polar_coords,
+            _ => false,
+        }),
+        Action::InchUnits => Some(s.doc.cursor.units == Units::Inch),
+        Action::MilUnits => Some(s.doc.cursor.units == Units::Mil),
+        Action::MetricUnits => Some(s.doc.cursor.units == Units::Mm),
         _ => s.checked(action),
     }
 }
@@ -1132,12 +1148,6 @@ mod gerber_menu_tests {
         assert_eq!(
             inert,
             [
-                "common.Control.print",
-                "common.Control.toggleGrid",
-                "common.Control.togglePolarCoords",
-                "common.Control.imperialUnits",
-                "common.Control.mils",
-                "common.Control.metricUnits",
                 "common.SuiteControl.getInvolved",
                 "common.SuiteControl.donate",
                 "common.SuiteControl.reportBug",

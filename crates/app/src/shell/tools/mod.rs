@@ -14,6 +14,8 @@ pub use courtyard::conflicting_pair;
 mod draw;
 mod drill_origin;
 mod zoom_area;
+mod cursor_view;
+mod grid_view;
 mod inline_drag;
 mod draw_dimension;
 mod draw_marks;
@@ -140,6 +142,7 @@ pub struct Tools {
     tuning: Option<Box<serde_json::Value>>,
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
+    pub last_text: serde_json::Map<String, serde_json::Value>,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -252,7 +255,17 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 }
 
 fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
-    if s.agents.pending.is_some() || !editing(s) {
+    if s.agents.pending.is_some() {
+        return;
+    }
+    if s.ui.view == View::Gerber && s.gerbview.measure.is_none() {
+        tx.instant();
+        s.select_gerber_at([e.x, e.y]);
+        let at = e.window();
+        super::palette::menu::open(s, [at.x, at.y]);
+        return;
+    }
+    if !editing(s) {
         return;
     }
     tx.instant();
@@ -284,7 +297,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
-    if !changed {
+    if !changed && !cursor_view::visible(s) {
         tx.live_only();
     }
 }
@@ -594,8 +607,8 @@ pub fn start_drag(s: &mut State) {
     }
 }
 
-pub fn unfold_scene(s: &mut State, chain: bool) {
-    sheet_draw::scene_unfold(s, chain);
+pub fn unfold_scene(s: &mut State, chain: bool, label: &str) {
+    sheet_draw::scene_unfold(s, chain, label);
 }
 
 pub fn refresh_sheet_draw(s: &mut State) {
@@ -709,6 +722,18 @@ pub fn finish_failed_autoroute(s: &mut State) {
 
 pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
+}
+
+pub fn label_staged_scene(s: &mut State) {
+    sheet_draw::scene_label_staged(s);
+}
+
+pub fn stage_label(s: &mut State, call: kelvin_engine::core::Call) {
+    sheet_draw::stage(s, call);
+}
+
+pub fn remember_placed(s: &mut State, call: &kelvin_engine::core::Call) {
+    sheet_draw::remember(s, call);
 }
 
 pub fn begin_import(s: &mut State, args: serde_json::Value) {
@@ -874,6 +899,18 @@ pub fn select_net(s: &mut State) {
     select::select_net(s);
 }
 
+pub fn select_node(s: &mut State) {
+    select::select_node(s);
+}
+
+pub fn select_connection(s: &mut State) {
+    select::select_connection(s);
+}
+
+pub fn select_same_sheet(s: &mut State) {
+    select::select_same_sheet(s);
+}
+
 pub fn select_unconnected(s: &mut State) {
     unconnected::select(s);
 }
@@ -904,6 +941,34 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let moved = camera.is_some() && camera != s.tools.camera;
     s.tools.camera = camera;
     expired || moved || flash_ended
+}
+
+pub fn grid(s: &State) -> Option<El> {
+    grid_view::view(s)
+}
+
+pub fn cursor(s: &State) -> Option<El> {
+    cursor_view::view(s)
+}
+
+pub fn set_cursor_mode(s: &mut State, mode: i32) {
+    cursor_view::set_mode(s, mode);
+}
+
+pub fn toggle_cursor(s: &mut State) {
+    cursor_view::toggle_always(s);
+}
+
+pub fn window(s: &State) -> Option<&kelvin_engine::settings::app_settings::WindowSettings> {
+    grid_view::window(s)
+}
+
+pub fn grid_shown(s: &State) -> bool {
+    grid_view::shown(s)
+}
+
+pub fn toggle_grid(s: &mut State) {
+    grid_view::toggle(s);
 }
 
 pub fn overlay(s: &State) -> Vec<El> {

@@ -213,7 +213,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, early, never_ends, scratch};
+    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, early, ends, never_ends, scratch};
 
     const FOOTPRINT: &str = "(footprint \"R\" (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (layer \"F.Cu\") (attr smd) \
         (property \"Reference\" \"REF**\" (at 0 -1.5 0) (layer \"F.SilkS\") (uuid \"00000000-0000-4000-8000-000000000001\") (effects (font (size 1 1) (thickness 0.15)))) \
@@ -230,8 +230,8 @@ mod tests {
     #[test]
     fn an_oracle_that_ends_early_is_an_error_of_the_footprint_never_equal_or_skipped() {
         let folder = scratch("fp-edit");
-        for (command, reason) in [(dies_with_code_7 as fn() -> std::process::Command, "exit code 7"), (never_ends, "time limit"), (dies_with_code_0, "output")] {
-            let reached = (1..40).filter_map(|seed| run(&folder, seed, early(command)).err()).collect::<Vec<_>>();
+        for (command, reason, oracle) in [(dies_with_code_7 as fn() -> std::process::Command, "exit code 7", ends as fn(fn() -> std::process::Command) -> Oracle), (never_ends, "time limit", early), (dies_with_code_0, "output", ends)] {
+            let reached = (1..40).filter_map(|seed| run(&folder, seed, oracle(command)).err()).collect::<Vec<_>>();
             assert!(!reached.is_empty(), "no seed took an edit to the oracle");
             assert!(reached.iter().all(|error| error.contains(reason)), "{reached:?}");
         }

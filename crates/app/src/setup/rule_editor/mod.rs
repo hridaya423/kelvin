@@ -130,6 +130,7 @@ impl State {
         let units = match self.doc.cursor.units {
             Units::Mm => EdaUnits::Mm,
             Units::Mil => EdaUnits::Mils,
+            Units::Inch => EdaUnits::Inch,
         };
         let mut editor = RuleEditor {
             tree,

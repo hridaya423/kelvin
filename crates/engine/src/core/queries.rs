@@ -440,6 +440,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::sch_move_to_sheet::SHEET_DROP_TARGET,
     super::sch_clipboard::CLIPBOARD_COPY,
     super::sch_copy_text::COPY_AS_TEXT,
+    super::sch_wire_label::WIRE_LABEL_NAME,
     QueryDef {
         name: "variants",
         title: "Show design variants",
@@ -481,6 +482,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
     super::pcb_select_unconnected::SELECT_UNCONNECTED,
+    super::pcb_migrate_3d::MIGRATE_3D_MODELS_MISSING,
     super::pcb_select_unconnected::GRAB_UNCONNECTED,
     super::pcb_unroute::UNROUTE_SEGMENT_REMAINDER,
     super::pcb_net_inspector::NET_INSPECTOR,

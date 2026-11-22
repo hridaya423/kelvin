@@ -114,6 +114,8 @@ impl State {
             Action::GerbNegative => g.ghost,
             Action::GerbDcodeDisplay => g.show_dcodes,
             Action::GerbForceOpacity => g.force_opacity,
+            Action::HighContrastToggle => g.high_contrast,
+            Action::GerbMeasure => g.measure.is_some(),
             Action::GerbXor => g.xor,
             Action::GerbFlipView => g.flip,
             Action::GerbPageLimits => g.page_limits,
@@ -137,7 +139,7 @@ impl State {
     pub(super) fn launch_source(&mut self, editor: &str, path: &Path) {
         let mut words = editor.split_whitespace();
         let Some(program) = words.next() else {
-            self.toast("No text editor", "Choose the text editor in Preferences (Common, Text editor) or set the EDITOR environment variable.", false);
+            self.manager.prompt = Some(crate::project_manager::Prompt::ChooseEditor { files: vec![path.to_path_buf()] });
             return;
         };
         if !path.is_file() {

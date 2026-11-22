@@ -236,3 +236,23 @@ fn sym_upgrade(job: &SymUpgrade, reporter: &mut Reporter) -> i32 {
     }
     OK
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upgrading_a_board_that_does_not_load_reports_the_failure_and_ends_with_the_invalid_input_code() {
+        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-unreadable-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let broken = folder.join("broken.kicad_pcb");
+        fs::write(&broken, "(kicad_pcb (version 20241229) (general").unwrap();
+        let job = Job::PcbUpgrade(PcbUpgrade { filename: broken.to_string_lossy().into_owned(), ..PcbUpgrade::default() });
+        let outcome = run(&job).expect("the upgrade job has a handler");
+        assert_eq!(outcome.code, ERR_INVALID_INPUT_FILE, "KiCad 10.0.8 dereferences a null board here and the process crashes");
+        assert!(outcome.reporter.messages.iter().any(|(severity, message)| *severity == Severity::Error && message.starts_with("Failed to load board")), "{:?}", outcome.reporter.messages);
+        assert_eq!(fs::read_to_string(&broken).unwrap(), "(kicad_pcb (version 20241229) (general", "the file is not touched");
+        let _ = fs::remove_dir_all(&folder);
+    }
+}

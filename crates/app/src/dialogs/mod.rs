@@ -116,7 +116,7 @@ impl Dialog {
     }
 
     pub fn of_command(command: &str) -> Option<&'static Dialog> {
-        pcb::DIALOGS.iter().chain(&sch::DIALOGS).copied().find(|d| d.command == command)
+        pcb::DIALOGS.iter().chain(sch::DIALOGS).copied().find(|d| d.command == command)
     }
 }
 
@@ -205,7 +205,7 @@ pub fn save_app_settings<T: Params + Default + Clone>(new: fn() -> JsonSettings<
     }
 }
 
-fn write_app_settings<T: Params + Default + Clone>(new: fn() -> JsonSettings<T>, values: &T, dir: &Path) {
+pub(crate) fn write_app_settings<T: Params + Default + Clone>(new: fn() -> JsonSettings<T>, values: &T, dir: &Path) {
     let mut settings = new();
     let _ = settings.load_from_file(Some(dir));
     settings.values = values.clone();

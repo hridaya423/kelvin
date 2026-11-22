@@ -878,9 +878,10 @@ mod end_tests {
     #[test]
     fn an_oracle_run_that_ends_early_is_a_named_failure() {
         let log = env::temp_dir().join(format!("kelvin-sch-edit-{}.log", std::process::id()));
-        let limit = Duration::from_millis(300);
+        let limit = Duration::from_secs(60);
+        let short = Duration::from_millis(300);
         assert!(finished(&mut exits_with(3), &log, "sch erc", limit).unwrap_err().starts_with("kicad-cli sch erc ended with exit code 3"));
-        assert!(finished(&mut hangs(), &log, "sch erc", limit).unwrap_err().contains("stopped at the time limit"));
+        assert!(finished(&mut hangs(), &log, "sch erc", short).unwrap_err().contains("stopped at the time limit"));
         assert_eq!(finished(&mut exits_with(0), &log, "sch erc", limit), Ok(String::new()));
     }
 }

@@ -96,7 +96,7 @@ const GENCAD_JOB: JobSpec = JobSpec {
     extras: None,
 };
 
-const GENCAD: ExportSpec = ExportSpec {
+pub(super) const GENCAD: ExportSpec = ExportSpec {
     shown: always,
     job: Some(&GENCAD_JOB),
     query: "",
@@ -306,7 +306,7 @@ impl State {
             return;
         };
         if action == Action::GenerateReport {
-            form.choose("units", if self.doc.cursor.units == super::Units::Mil { "in" } else { "mm" });
+            form.choose("units", if self.doc.cursor.units == super::Units::Mm { "mm" } else { "in" });
         }
         self.ui.palette_open = true;
         self.palette.form = Some(form);

@@ -64,12 +64,17 @@ impl Default for Opacities {
     }
 }
 
+pub fn takes_net_color(layer: i32) -> bool {
+    is_copper_layer(layer) || is_pad_copper_layer(layer) || is_via_copper_layer(layer) || is_clearance_layer(layer) || is_zone_fill_layer(layer)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Paint {
     pub layer: i32,
     pub class: ItemClass,
     pub inactive: bool,
     pub opaque: bool,
+    pub net_color: u16,
 }
 
 pub struct RenderSettings {
@@ -82,6 +87,7 @@ pub struct RenderSettings {
     pub opacity: Opacities,
     pub zone_fill_mix: Option<f64>,
     pub faint_text_alpha: f64,
+    pub net_color_table: Vec<Color4d>,
 }
 
 impl RenderSettings {
@@ -123,6 +129,7 @@ impl RenderSettings {
             opacity: Opacities::default(),
             zone_fill_mix: (palette == Palette::Kelvin).then_some(kelvin::ZONE_FILL_MIX),
             faint_text_alpha: if palette == Palette::Kelvin { kelvin::FAINT_TEXT_ALPHA } else { 1.0 },
+            net_color_table: Vec::new(),
         }
     }
 
@@ -166,6 +173,11 @@ impl RenderSettings {
             layer = LAYER_VIA_HOLES;
         }
         let mut color = self.layer_color(layer);
+        if paint.net_color != 0 && is_copper_layer(layer) {
+            if let Some(net_color) = self.net_color_table.get(usize::from(paint.net_color) - 1) {
+                color = net_color.clone();
+            }
+        }
         if let Some(mix) = self.zone_fill_mix.filter(|_| paint.class == ItemClass::Zone && is_zone_fill_layer(original)) {
             color = color.mix(&self.background, mix);
         }

@@ -1,0 +1,118 @@
+// Port of KiCad 10.0.8 eeschema/tools/sch_inspection_tool.cpp (SCH_INSPECTION_TOOL::ShowDatasheet), pcbnew/tools/footprint_editor_control.cpp (FOOTPRINT_EDITOR_CONTROL::ShowDatasheet) and pcbnew/generate_footprint_info.cpp (GetFootprintDocumentationURL): the datasheet of the selected symbol, of the symbol in the symbol editor or of the footprint in the footprint editor opens in the system program; an empty text or ~ reports that no datasheet is defined.
+
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::sch::screen::SchItem;
+use kelvin_engine::sch::field::FieldId;
+use kelvin_engine::sch::netlist::base::field_text;
+
+use super::{State, View};
+
+const NO_DATASHEET: &str = "No datasheet defined.";
+const NO_FOOTPRINT_DATASHEET: &str = "No datasheet found in the footprint.";
+
+pub enum Document {
+    Url(String),
+    File(PathBuf),
+}
+
+fn is_url(text: &str) -> bool {
+    text.split_once("://").is_some_and(|(scheme, _)| !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphabetic()))
+}
+
+fn description_url(description: &str) -> Option<String> {
+    let start = description.find("http:").or_else(|| description.find("https:"))?;
+    let mut nesting = 0;
+    let mut url = String::new();
+    for ch in description[start..].chars() {
+        if ch <= ' ' || ch >= '\x7f' || ch == '"' {
+            break;
+        }
+        if ch == '(' {
+            nesting += 1;
+        } else if ch == ')' {
+            nesting -= 1;
+            if nesting < 0 {
+                break;
+            }
+        }
+        url.push(ch);
+    }
+    Some(url)
+}
+
+fn document(text: &str, project: &Path, none: &str) -> Result<Document, String> {
+    if text.is_empty() || text == "~" {
+        return Err(none.to_owned());
+    }
+    if is_url(text) {
+        return Ok(Document::Url(text.to_owned()));
+    }
+    let named = Path::new(text);
+    let file = if named.is_absolute() { named.to_path_buf() } else { project.join(named) };
+    if file.is_file() { Ok(Document::File(file)) } else { Err(format!("Document not found: {text}")) }
+}
+
+impl State {
+    fn datasheet_text(&self) -> Option<String> {
+        match self.ui.view {
+            View::Footprint => {
+                let design = self.engine.as_ref()?.design();
+                let doc = self.footprint_document(self.footprint_editor.open.as_deref()?)?;
+                let footprint = design.footprint(doc);
+                let field = footprint.field_text("Datasheet").unwrap_or_default();
+                Some(if field.is_empty() { description_url(&footprint.lib_description).unwrap_or_default() } else { field.to_owned() })
+            }
+            View::Symbol => self.symbol_editor.fields.iter().find(|row| row.name == "Datasheet").map(|row| row.text.clone()),
+            View::Schematic => {
+                let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+                let sheets = self.sheets.as_ref()?;
+                sheets.screen(schematic).items.iter().find_map(|item| match item {
+                    SchItem::Symbol(symbol) if self.selected.contains(&symbol.uuid) => Some(field_text(symbol, FieldId::Datasheet).to_owned()),
+                    _ => None,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub fn datasheet(&self) -> Option<Result<Document, String>> {
+        let text = self.datasheet_text()?;
+        let project = self.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
+        let none = if self.ui.view == View::Footprint { NO_FOOTPRINT_DATASHEET } else { NO_DATASHEET };
+        Some(document(text.trim(), &project, none))
+    }
+
+    pub fn show_datasheet(&mut self) {
+        match self.datasheet() {
+            None => {}
+            Some(Err(reason)) => self.toast("Show Datasheet", reason, false),
+            Some(Ok(found)) if !rune::is_headless() && !cfg!(test) => {
+                match found {
+                    Document::Url(url) => crate::project_manager::files::open_in_system(url.as_ref()),
+                    Document::File(file) => crate::project_manager::files::open_in_system(file.as_os_str()),
+                };
+            }
+            Some(Ok(_)) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_documentation_link_of_a_description_stops_at_an_unmatched_parenthesis_a_space_or_a_quote() {
+        assert_eq!(description_url("Body style from: https://this.url/part.pdf").as_deref(), Some("https://this.url/part.pdf"));
+        assert_eq!(description_url("(Body style from: https://this.url/part.pdf)").as_deref(), Some("https://this.url/part.pdf"));
+        assert_eq!(description_url("see http://a.b/c_(d)e and more").as_deref(), Some("http://a.b/c_(d)e"));
+        assert_eq!(description_url("link \"https://a.b/c\"").as_deref(), Some("https://a.b/c"));
+        assert_eq!(description_url("no link here"), None);
+    }
+
+    #[test]
+    fn a_footprint_without_a_datasheet_reports_the_footprint_message() {
+        assert_eq!(document("", Path::new("."), NO_FOOTPRINT_DATASHEET).err().as_deref(), Some("No datasheet found in the footprint."));
+    }
+}

@@ -70,6 +70,7 @@ impl State {
             let nets: Vec<i32> = self.net.into_iter().chain(self.also_nets.iter().copied()).collect();
             pcb.emphasize(&mut self.canvases[BOARD].scene, &brightened, &nets);
         }
+        self.sync_marker_path();
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
         let fe = &mut self.footprint_editor;
@@ -451,8 +452,8 @@ pub fn view(s: &State) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
         .fill(s.theme.c.ground)
         .clip_rounded(0.0)
-        .accepts_extensions(&["svg", "dxf"])
-        .on_drop_files(|s: &mut State, files, _| s.import_dropped_graphics(&files[0]));
+        .accepts_extensions(&["svg", "dxf", "kicad_pcb"])
+        .on_drop_files(|s: &mut State, files, _| s.dropped_file(&files[0]));
     let content = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => gerbview::stage(s),
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),
@@ -468,5 +469,5 @@ pub fn view(s: &State) -> El {
     };
     let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d | View::Footprint | View::Symbol)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
     let area = if centered { area.center().child(content) } else { area.child(content) };
-    area.children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s))
+    area.children(tools::grid(s)).children(tools::cursor(s)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s))
 }

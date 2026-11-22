@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/tool/conditional_menu.cpp, with the entries of the board and schematic canvas menus
 // from pcbnew/tools/pcb_selection_tool.cpp, pcbnew/tools/edit_tool.cpp, eeschema/tools/sch_selection_tool.cpp,
-// eeschema/tools/sch_edit_tool.cpp, common/tool/grid_menu.cpp and EDA_DRAW_FRAME::AddStandardSubMenus.
+// eeschema/tools/sch_edit_tool.cpp, gerbview/tools/gerbview_selection_tool.cpp, 3d-viewer/3d_viewer/tools/eda_3d_controller.cpp,
+// common/tool/grid_menu.cpp and EDA_DRAW_FRAME::AddStandardSubMenus.
 
 use kelvin_engine::action::find_action;
 use kelvin_engine::core::{COMMANDS, DocId};
@@ -218,23 +219,149 @@ fn schematic_menu() -> Vec<Entry> {
     e
 }
 
-fn connected_selection(s: &State) -> bool {
+fn symbol_selected(s: &State) -> Vec<&crate::shell::symbol_editor::Part> {
+    let ids = s.shown_selection();
+    s.symbol_editor.parts.iter().filter(|p| ids.contains(&p.id)).collect()
+}
+
+fn symbol_kind(part: &crate::shell::symbol_editor::Part) -> &'static str {
+    if part.field.is_some() {
+        "field"
+    } else if part.label.starts_with("Pin ") {
+        "pin"
+    } else if part.label.starts_with("Text box") {
+        "text_box"
+    } else if part.label.starts_with("Text ") {
+        "text"
+    } else {
+        "shape"
+    }
+}
+
+fn symbol_only(s: &State, kinds: &[&str]) -> bool {
+    symbol_selected(s).iter().all(|p| kinds.contains(&symbol_kind(p)))
+}
+
+fn have_symbol(s: &State) -> bool {
+    s.symbol_editor.open.is_some()
+}
+
+fn symbol_can_edit(s: &State) -> bool {
+    have_symbol(s) && (s.symbol_editor.parent.is_empty() || symbol_only(s, &["field"]))
+}
+
+fn symbol_has_pin(s: &State) -> bool {
+    symbol_selected(s).iter().any(|p| symbol_kind(p) == "pin")
+}
+
+fn symbol_only_pins(s: &State) -> bool {
+    not_empty(s) && symbol_only(s, &["pin"])
+}
+
+fn symbol_nothing_selected(s: &State) -> bool {
+    have_symbol(s) && s.shown_selection().is_empty()
+}
+
+fn symbol_edit_selection(s: &State) -> bool {
+    symbol_can_edit(s) && not_empty(s)
+}
+
+fn symbol_edit_one(s: &State) -> bool {
+    symbol_can_edit(s) && one(s)
+}
+
+fn symbol_edit_swap(s: &State) -> bool {
+    symbol_can_edit(s) && more_than_one(s)
+}
+
+fn symbol_one_pin_edit(s: &State) -> bool {
+    symbol_can_edit(s) && one(s) && symbol_only(s, &["pin"])
+}
+
+fn symbol_copy_text(s: &State) -> bool {
+    not_empty(s) && symbol_only(s, &["text", "text_box", "field", "pin"])
+}
+
+fn symbol_arc_edited(s: &State) -> bool {
+    one(s) && symbol_selected(s).first().is_some_and(|p| p.label == "Arc")
+}
+
+fn symbol_stacked_pins(s: &State) -> bool {
+    let pins = symbol_selected(s);
+    let position = |p: &crate::shell::symbol_editor::Part| p.anchors.first().map(|a| a.pos);
+    if pins.len() >= 2 {
+        return pins.iter().all(|p| symbol_kind(p) == "pin") && pins.iter().all(|p| position(p) == position(pins[0]));
+    }
+    let [only] = pins[..] else { return false };
+    symbol_kind(only) == "pin" && s.symbol_editor.parts.iter().filter(|p| symbol_kind(p) == "pin" && position(p) == position(only)).count() >= 2
+}
+
+fn symbol_explodable_pin(s: &State) -> bool {
+    let [only] = symbol_selected(s)[..] else { return false };
+    s.symbol_editor.pin_rows.iter().find(|r| r.id == only.id).is_some_and(|r| kelvin_engine::sch::connectivity::items::expand_stacked_pin_notation(&r.number).0.len() > 1)
+}
+
+fn symbol_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    add(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), symbol_has_pin, 2);
+    add(&mut e, Separator, always, 100);
+    add(&mut e, Separator, always, 100);
+    add(&mut e, Separator, always, 200);
+    add(&mut e, Action("eeschema.InteractiveEdit.assignNetclass"), symbol_only_pins, 250);
+    add(&mut e, Action("eeschema.InteractiveEdit.findNetInInspector"), symbol_only_pins, 250);
+    add(&mut e, Separator, always, 400);
+    add(&mut e, Action("eeschema.InteractiveEdit.symbolProperties"), symbol_nothing_selected, 400);
+    add(&mut e, Action("eeschema.InteractiveEdit.pinTable"), symbol_nothing_selected, 400);
+    add(&mut e, Separator, always, 1000);
+    add(&mut e, Separator, always, 1000);
+    add(&mut e, Grid, always, 1000);
+    add(&mut e, Separator, always, 250);
+    for name in ["eeschema.PinEditing.pushPinLength", "eeschema.PinEditing.pushPinNameSize", "eeschema.PinEditing.pushPinNumSize"] {
+        add(&mut e, Action(name), symbol_one_pin_edit, 250);
+    }
+    add(&mut e, Action("common.Interactive.cycleArcEditMode"), symbol_arc_edited, 52);
+    add(&mut e, Action("eeschema.InteractiveMove.move"), symbol_edit_selection, 150);
+    add(&mut e, Action("eeschema.AlignToGrid"), symbol_edit_selection, 150);
+    for name in ["eeschema.InteractiveEdit.rotateCCW", "eeschema.InteractiveEdit.rotateCW", "eeschema.InteractiveEdit.mirrorV", "eeschema.InteractiveEdit.mirrorH"] {
+        add(&mut e, Action(name), symbol_edit_selection, 200);
+    }
+    add(&mut e, Action("eeschema.InteractiveEdit.swap"), symbol_edit_swap, 200);
+    add(&mut e, Action("eeschema.InteractiveEdit.properties"), symbol_edit_one, 200);
+    add(&mut e, Separator, always, 250);
+    add(&mut e, Action("eeschema.InteractiveEdit.convertStackedPins"), |s| symbol_can_edit(s) && symbol_stacked_pins(s), 250);
+    add(&mut e, Action("eeschema.InteractiveEdit.explodeStackedPin"), |s| symbol_can_edit(s) && symbol_explodable_pin(s), 250);
+    add(&mut e, Separator, always, 300);
+    add(&mut e, Action("common.Interactive.cut"), not_empty, 300);
+    add(&mut e, Action("common.Interactive.copy"), not_empty, 300);
+    add(&mut e, Action("common.Interactive.copyAsText"), symbol_copy_text, 300);
+    add(&mut e, Action("common.Interactive.paste"), symbol_can_edit, 300);
+    add(&mut e, Action("common.Interactive.duplicate"), symbol_edit_selection, 300);
+    add(&mut e, Action("common.Interactive.delete"), symbol_edit_selection, 300);
+    add(&mut e, Separator, always, 400);
+    add(&mut e, Action("common.Interactive.selectAll"), have_symbol, 400);
+    add(&mut e, Action("common.Interactive.unselectAll"), have_symbol, 400);
+    e
+}
+
+pub(crate) fn is_connected_item(s: &State, id: kelvin_engine::kiid::Kiid) -> bool {
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;
-    let selected = s.shown_selection();
     let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return false };
-    let connected = |id| {
-        design.documents().into_iter().filter(|doc| matches!(doc, kelvin_engine::core::DocId::Screen(_))).any(|doc| {
-            design.screen(doc).items.iter().any(|item| match item {
-                SchItem::Symbol(symbol) => symbol.pins.iter().any(|pin| pin.uuid == id),
-                SchItem::Sheet(sheet) => sheet.pins.iter().any(|pin| pin.uuid == id),
-                SchItem::Line(line) => item.uuid() == id && matches!(line.layer, LineLayer::Wire | LineLayer::Bus),
-                SchItem::BusEntry(_) | SchItem::Label(_) | SchItem::Junction(_) => item.uuid() == id,
-                _ => false,
-            })
+    design.documents().into_iter().filter(|doc| matches!(doc, kelvin_engine::core::DocId::Screen(_))).any(|doc| {
+        design.screen(doc).items.iter().any(|item| match item {
+            SchItem::Symbol(symbol) => symbol.pins.iter().any(|pin| pin.uuid == id),
+            SchItem::Sheet(sheet) => sheet.pins.iter().any(|pin| pin.uuid == id),
+            SchItem::Line(line) => item.uuid() == id && matches!(line.layer, LineLayer::Wire | LineLayer::Bus),
+            SchItem::BusEntry(_) | SchItem::Label(_) | SchItem::Junction(_) => item.uuid() == id,
+            _ => false,
         })
-    };
-    !selected.is_empty() && selected.into_iter().all(connected)
+    })
+}
+
+fn connected_selection(s: &State) -> bool {
+    let selected = s.shown_selection();
+    !selected.is_empty() && selected.into_iter().all(|id| is_connected_item(s, id))
 }
 
 fn sheet_selection(s: &State) -> bool {
@@ -273,6 +400,7 @@ pub struct Menu {
 }
 
 pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
+    let name = if name == "eeschema.InteractiveMove.move" { "pcbnew.InteractiveMove.move" } else { name };
     if let Some(b) = s.keymap.binds.iter().find(|b| b.id == name) {
         return Some(Target::Command(b.action));
     }
@@ -288,6 +416,7 @@ fn grid_label(s: &State, nm: i64) -> String {
     let (primary, secondary) = match s.doc.cursor.units {
         Units::Mm => (EdaUnits::Mm, EdaUnits::Mils),
         Units::Mil => (EdaUnits::Mils, EdaUnits::Mm),
+        Units::Inch => (EdaUnits::Inch, EdaUnits::Mm),
     };
     let text = |units| message_text_from_value(scale, units, value, true, EdaDataType::Distance);
     format!("{} ({})", text(primary), text(secondary))
@@ -368,9 +497,88 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
     rows
 }
 
+#[cfg(test)]
+pub(crate) fn context_menu_actions(schematic: bool) -> Vec<&'static str> {
+    let sets = if schematic { vec![schematic_menu()] } else { vec![board_menu(), router_menu(), draw_menu()] };
+    sets.iter().flatten().filter_map(|entry| if let Kind::Action(name) = entry.kind { Some(name) } else { None }).collect()
+}
+
+enum Node {
+    Item(&'static str),
+    Separator,
+    Submenu(&'static str, &'static [Node]),
+}
+
+const ROTATE_BOARD: &[Node] = &[
+    Node::Item("3DViewer.Control.rotateXclockwise"),
+    Node::Item("3DViewer.Control.rotateXcounterclockwise"),
+    Node::Separator,
+    Node::Item("3DViewer.Control.rotateYclockwise"),
+    Node::Item("3DViewer.Control.rotateYcounterclockwise"),
+    Node::Separator,
+    Node::Item("3DViewer.Control.rotateZclockwise"),
+    Node::Item("3DViewer.Control.rotateZcounterclockwise"),
+];
+
+const MOVE_BOARD: &[Node] = &[
+    Node::Item("3DViewer.Control.moveLeft"),
+    Node::Item("3DViewer.Control.moveRight"),
+    Node::Item("3DViewer.Control.moveUp"),
+    Node::Item("3DViewer.Control.moveDown"),
+];
+
+const VIEWER3D_MENU: &[Node] = &[
+    Node::Item("common.Control.zoomInCenter"),
+    Node::Item("common.Control.zoomOutCenter"),
+    Node::Separator,
+    Node::Item("3DViewer.Control.viewTop"),
+    Node::Item("3DViewer.Control.viewBottom"),
+    Node::Item("3DViewer.Control.viewRight"),
+    Node::Item("3DViewer.Control.viewLeft"),
+    Node::Item("3DViewer.Control.viewFront"),
+    Node::Item("3DViewer.Control.viewBack"),
+    Node::Separator,
+    Node::Submenu("Rotate Board", ROTATE_BOARD),
+    Node::Item("3DViewer.Control.flipView"),
+    Node::Submenu("Move Board", MOVE_BOARD),
+];
+
+fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
+    nodes
+        .iter()
+        .filter_map(|node| match node {
+            Node::Item(name) => action_item(s, name, None),
+            Node::Separator => Some(Row::Separator),
+            Node::Submenu(title, nodes) => Some(Row::Submenu { title: *title, rows: node_rows(s, nodes) }),
+        })
+        .collect()
+}
+
+fn gerber_rows(s: &State) -> Vec<Row> {
+    let entries = s.highlight_menu_entries();
+    let mut sub: Vec<Row> = entries
+        .into_iter()
+        .filter_map(|(action, label)| {
+            let Some(Row::Item { keys, pick, disabled, checked, .. }) = action_item(s, s.keymap.binding(action).id, None) else { return None };
+            Some(Row::Item { label, keys, pick, disabled, checked })
+        })
+        .collect();
+    if !sub.is_empty() {
+        sub.push(Row::Separator);
+    }
+    sub.extend(action_item(s, "gerbview.Control.highlightClear", None));
+    vec![Row::Submenu { title: "Highlight", rows: sub }]
+}
+
 pub fn rows(s: &State) -> Vec<Row> {
+    match s.ui.view {
+        View::Gerber => return gerber_rows(s),
+        View::Board3d => return node_rows(s, VIEWER3D_MENU),
+        _ => {}
+    }
     let entries = match s.ui.view {
         View::Schematic => schematic_menu(),
+        View::Symbol => symbol_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
         View::Board if tools::drawing_tool(s) => draw_menu(),
         _ => board_menu(),
@@ -551,6 +759,69 @@ mod tests {
         assert_eq!(orders, vec![1, 1, 2, 4, 150, 1000]);
     }
 
+    #[derive(Debug, PartialEq)]
+    enum Shape {
+        Item(String),
+        Separator,
+        Submenu(String, Vec<Shape>),
+    }
+
+    fn kicad_3d_context_menu() -> Vec<Shape> {
+        let source = crate::shell::kicad_source::read("3d-viewer/3d_viewer/tools/eda_3d_controller.cpp");
+        let init = &source[source.find("bool EDA_3D_CONTROLLER::Init()").unwrap()..];
+        let init = &init[..init.find("return true;").unwrap()];
+        let argument = |line: &str| {
+            let open = line.find("( ").unwrap() + 2;
+            let name = line[open..].split([' ', ')']).next().unwrap();
+            crate::shell::kicad_source::action_id(name.trim_end_matches(','))
+        };
+        let (mut rotate, mut moving, mut main): (Vec<Shape>, Vec<Shape>, Vec<Shape>) = (Vec::new(), Vec::new(), Vec::new());
+        for line in init.lines().map(str::trim) {
+            if line.starts_with("rotateSubmenu->Add(") {
+                rotate.push(Shape::Item(argument(line)));
+            } else if line.starts_with("rotateSubmenu->AppendSeparator") {
+                rotate.push(Shape::Separator);
+            } else if line.starts_with("moveSubmenu->Add(") {
+                moving.push(Shape::Item(argument(line)));
+            } else if line.starts_with("ctxMenu.AddItem(") {
+                main.push(Shape::Item(argument(line)));
+            } else if line.starts_with("ctxMenu.AddSeparator") {
+                main.push(Shape::Separator);
+            } else if line.starts_with("ctxMenu.AddMenu( rotateSubmenu") {
+                main.push(Shape::Submenu("Rotate Board".to_owned(), std::mem::take(&mut rotate)));
+            } else if line.starts_with("ctxMenu.AddMenu( moveSubmenu") {
+                main.push(Shape::Submenu("Move Board".to_owned(), std::mem::take(&mut moving)));
+            }
+        }
+        main
+    }
+
+    fn shape_of(s: &State, rows: &[Row]) -> Vec<Shape> {
+        rows.iter()
+            .map(|row| match row {
+                Row::Item { pick: Pick::Run(Target::Command(action)), .. } => Shape::Item(s.keymap.binding(*action).id.to_owned()),
+                Row::Item { label, .. } => panic!("the entry {label} has no command"),
+                Row::Separator => Shape::Separator,
+                Row::Submenu { title, rows } => Shape::Submenu((*title).to_owned(), shape_of(s, rows)),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_context_menu_of_the_3d_viewer_has_the_entries_of_the_kicad_source_in_its_order() {
+        if !crate::shell::kicad_source::has("3d-viewer/3d_viewer/tools/eda_3d_controller.cpp") {
+            return;
+        }
+        let mut s = State::blank();
+        s.set_view(View::Board3d);
+        let kicad = kicad_3d_context_menu();
+        assert_eq!(kicad.iter().filter(|shape| matches!(shape, Shape::Item(_))).count(), 9);
+        assert_eq!(shape_of(&s, &rows(&s)), kicad);
+        s.palette.menu = None;
+        open(&mut s, [300.0, 200.0]);
+        assert!(s.palette.menu.is_some(), "the right button opens the menu");
+    }
+
     #[test]
     fn a_menu_that_acts_on_an_item_opens_beside_it_or_else_above_or_below() {
         let menu = |clear: [f32; 4]| Menu { at: [clear[0], clear[3]], rows: Vec::new(), open: None, open_sub: None, clear: Some(clear) };
@@ -562,5 +833,47 @@ mod tests {
         assert_eq!(placement(&menu(narrow), [320.0, 900.0], 240.0, 300.0), [4.0, 600.0 - 6.0 - 300.0]);
         let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, open_sub: None, clear: None };
         assert_eq!(placement(&plain, [1440.0, 900.0], 240.0, 300.0), [10.0, 20.0]);
+    }
+
+    #[test]
+    fn the_microwave_entries_of_the_board_menu_open_the_form_of_their_command_and_adding_places_a_footprint() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let footprints = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints.len();
+        let entries = [
+            ("pcbnew.MicrowaveTool.createGap", "board.add_microwave_gap", "size"),
+            ("pcbnew.MicrowaveTool.createStub", "board.add_microwave_stub", "size"),
+            ("pcbnew.MicrowaveTool.createStubArc", "board.add_microwave_stub_arc", "angle"),
+            ("pcbnew.MicrowaveTool.createFunctionShape", "board.add_microwave_polygon", "file"),
+            ("pcbnew.MicrowaveTool.createLine", "board.add_microwave_inductor", "length"),
+        ];
+        for (action, command, field) in entries {
+            let Some(Target::Engine(name)) = target_of(&s, action) else { panic!("{action} has no command in the board editor") };
+            assert_eq!(name, command);
+            pick(&mut s, &Pick::Run(Target::Engine(name)), &mut rune::Tx::default());
+            let form = s.palette.form.as_ref().unwrap_or_else(|| panic!("{action} opens a form"));
+            assert!(form.fields.iter().any(|f| f.def.name == field), "{command} asks for {field}");
+        }
+        let before = footprints(&s);
+        pick(&mut s, &Pick::Run(Target::Engine("board.add_microwave_gap")), &mut rune::Tx::default());
+        let form = s.palette.form.as_mut().expect("the form of the gap");
+        form.fill("at", "10, 10");
+        form.fill("size", "300000");
+        crate::shell::palette::form::check(&mut s);
+        let outcome = match &s.palette.form.as_ref().unwrap().outcome {
+            crate::shell::palette::form::Outcome::Missing(names) => format!("missing {names:?}"),
+            crate::shell::palette::form::Outcome::Preview(_) => "preview".to_owned(),
+            crate::shell::palette::form::Outcome::Ready(text) => format!("ready {text}"),
+            crate::shell::palette::form::Outcome::Invalid => format!("invalid {:?}", s.palette.form.as_ref().unwrap().fields.iter().map(|f| (f.def.name, f.error.clone())).collect::<Vec<_>>()),
+            crate::shell::palette::form::Outcome::Failed(text) => format!("failed {text}"),
+        };
+        assert_eq!(outcome, "preview");
+        crate::shell::palette::form::apply(&mut s);
+        assert_eq!(footprints(&s), before + 1, "the form adds the gap");
     }
 }

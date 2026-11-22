@@ -41,11 +41,11 @@ pub fn ray_seg_intersect_segment(seg: &RaySeg2d, start: Vec2, end_minus_start: V
         let inv_rxs = 1.0 / rxs;
         let pq = sub(start, seg.start);
         let t = (pq[0] * end_minus_start[1] - pq[1] * end_minus_start[0]) * inv_rxs;
-        if !(0.0..=1.0).contains(&t) {
+        if t < 0.0 || t > 1.0 {
             return None;
         }
         let u = (pq[0] * seg.end_minus_start[1] - pq[1] * seg.end_minus_start[0]) * inv_rxs;
-        if !(0.0..=1.0).contains(&u) {
+        if u < 0.0 || u > 1.0 {
             return None;
         }
         return Some(t);
@@ -61,9 +61,6 @@ pub struct CircleHits {
 }
 
 pub fn ray_seg_intersect_circle(seg: &RaySeg2d, center: Vec2, radius: f32) -> Option<CircleHits> {
-    if seg.length == 0.0 {
-        return None;
-    }
     let qx = seg.start[0] - center[0];
     let qy = seg.start[1] - center[1];
     let qd = qx * seg.dir[0] + qy * seg.dir[1];
@@ -471,9 +468,21 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_length_ray_segment_hits_no_round_segment() {
+    fn a_zero_length_ray_segment_outside_a_round_segment_hits_it_at_the_largest_float_with_a_zero_normal_as_kicads_nan_arithmetic_does() {
         let diagonal = Object2dTraced::from_round_segment(&RoundSegment2d::new([0.0, 0.0], [4.0, 4.0], 0.2));
-        assert!(diagonal.intersect(&RaySeg2d::new([3.0, 0.5], [3.0, 0.5])).is_none());
+        let zero = RaySeg2d::new([3.0, 0.5], [3.0, 0.5]);
+        assert!(zero.dir[0].is_nan() && zero.length == 0.0);
+        assert!(ray_seg_intersect_circle(&zero, [0.0, 0.0], 0.2).is_some_and(|hits| hits.t0.is_nan() && hits.t1.is_nan()), "the circle test passes on NaN, as the C++ comparisons do");
+        assert_eq!(diagonal.intersect(&zero), Some((f32::MAX, [0.0, 0.0])));
+        assert!(diagonal.intersect(&RaySeg2d::new([2.0, 2.0], [2.0, 2.0])).is_none(), "a zero-length segment inside the shape has no hit");
+    }
+
+    #[test]
+    fn a_segment_test_with_a_nan_value_returns_what_the_cpp_comparisons_return() {
+        assert!(super::super::ray::intersect_segment([0.0, 0.0], [2.0, 0.0], [f32::NAN, 0.0], [0.0, 2.0]), "a NaN parameter fails no comparison, so the segments count as crossing");
+        assert!(!super::super::ray::intersect_segment([0.0, 0.0], [f32::NAN, 0.0], [1.0, -1.0], [0.0, 2.0]), "a NaN determinant is not larger than epsilon");
+        let seg = RaySeg2d::new([0.0, 0.0], [2.0, 0.0]);
+        assert_eq!(ray_seg_intersect_segment(&seg, [1.0, -1.0], [0.0, 2.0]), Some(0.5));
     }
 
     #[test]

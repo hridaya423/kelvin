@@ -92,6 +92,45 @@ impl FilenameResolver {
         })
     }
 
+    pub fn search_directories(&self) -> Vec<String> {
+        self.paths.iter().map(|path| path.path_exp.clone()).collect()
+    }
+
+    pub fn project_path(&self) -> &str {
+        &self.paths[0].path_exp
+    }
+
+    pub fn shorten_path(&self, full_path_name: &str) -> String {
+        let mut file_name = full_path_name.to_string();
+        for path in &self.paths {
+            if path.path_exp.is_empty() {
+                continue;
+            }
+            let base = if path.alias.starts_with("${") || path.alias.starts_with("$(") {
+                let expanded = self.expand(&path.alias);
+                if expanded.is_empty() {
+                    continue;
+                }
+                expanded
+            } else {
+                path.path_exp.clone()
+            };
+            let mut prefix = base.trim_end_matches(['/', '\\']).to_string();
+            if cfg!(windows) {
+                prefix = prefix.replace('/', "\\");
+            }
+            prefix.push(std::path::MAIN_SEPARATOR);
+            if let Some(rest) = file_name.strip_prefix(&prefix) {
+                let rest = if cfg!(windows) { rest.replace('\\', "/") } else { rest.to_string() };
+                return if path.alias.starts_with("${") || path.alias.starts_with("$(") { format!("{}/{rest}", path.alias) } else { format!("${{{}}}/{rest}", path.alias) };
+            }
+        }
+        if cfg!(windows) {
+            file_name = file_name.replace('\\', "/");
+        }
+        file_name
+    }
+
     fn resolve_unexpanded_alias(&self, file_name: &str) -> Option<PathBuf> {
         let brace = file_name.starts_with("${");
         let alias_end = file_name.find(if brace { '}' } else { ')' })?;

@@ -396,6 +396,52 @@ pub fn select_net(s: &mut State) {
     s.set_selection(selection);
 }
 
+pub fn select_node(s: &mut State) {
+    if s.ui.view != View::Schematic {
+        return;
+    }
+    if let Some(point) = s.ui.pointer {
+        select_point_where(s, point, Modifiers::default(), |s, c| super::super::palette::menu::is_connected_item(s, c.id));
+    }
+}
+
+pub fn select_connection(s: &mut State) {
+    if s.ui.view != View::Schematic {
+        return;
+    }
+    if s.shown_selection().is_empty()
+        && let Some(point) = s.ui.pointer
+    {
+        select_point(s, point, Modifiers::default());
+    }
+    let ids: Vec<String> = s.shown_selection().iter().map(Kiid::to_string).collect();
+    if ids.is_empty() {
+        return;
+    }
+    let mut args = serde_json::json!({ "ids": ids });
+    if let Some(page) = super::super::palette::form::sheet_of(s).1 {
+        args["page"] = serde_json::json!(page);
+    }
+    let Some(Ok(answer)) = s.engine.as_ref().map(|engine| engine.query("schematic.expand_connection", &args)) else { return };
+    let mut selection = s.selected.clone();
+    selection.extend(answer["items"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)));
+    s.set_selection(selection);
+}
+
+pub fn select_same_sheet(s: &mut State) {
+    if s.ui.view != View::Board {
+        return;
+    }
+    let Some(engine) = s.engine.as_ref() else { return };
+    let Some((_, board)) = engine.design().board.as_ref() else { return };
+    let Some(footprint) = board.footprints.iter().find(|footprint| s.selected.contains(&footprint.uuid)).map(|footprint| footprint.uuid) else { return };
+    let Ok(answer) = engine.query("board.select_sheet", &serde_json::json!({ "footprint": footprint.to_string() })) else { return };
+    let ids: HashSet<Kiid> = answer["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
+    if !ids.is_empty() {
+        s.set_selection(ids);
+    }
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
     let Some(lasso) = &s.tools.select.lasso else { return Vec::new() };
     let c = &s.theme.c;
@@ -409,4 +455,51 @@ pub fn overlay(s: &State) -> Vec<El> {
     }
     shape = shape.stroke_with(screen_points, true, 1.0, LineCap::Round, c.accent.alpha(if touching { 0.5 } else { 0.9 }));
     vec![canvas(shape).key("lasso").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::keymap::Action;
+
+    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+    #[test]
+    fn the_selection_events_select_add_unselect_toggle_and_clear_and_an_overlap_opens_the_clarify_menu() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
+        let ids: Vec<Kiid> = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().take(3).map(|f| f.uuid).collect();
+        let none = Modifiers::default();
+        apply(&mut s, &ids[..1], none);
+        assert!(s.selected.contains(&ids[0]) && !s.selected.contains(&ids[1]), "select item");
+        apply(&mut s, &ids[1..], Modifiers { additive: true, ..none });
+        assert!(ids.iter().all(|id| s.selected.contains(id)), "select items adds to the selection");
+        apply(&mut s, &ids[..1], Modifiers { subtractive: true, ..none });
+        assert!(!s.selected.contains(&ids[0]) && s.selected.contains(&ids[1]) && s.selected.contains(&ids[2]), "unselect item");
+        apply(&mut s, &ids[1..2], Modifiers { exclusive_or: true, ..none });
+        assert!(!s.selected.contains(&ids[1]), "a toggle takes a selected item out");
+        apply(&mut s, &ids[1..2], Modifiers { exclusive_or: true, ..none });
+        assert!(s.selected.contains(&ids[1]), "a toggle puts an unselected item in");
+        apply(&mut s, &ids[..1], none);
+        assert!(s.selected.contains(&ids[0]) && !s.selected.contains(&ids[1]) && !s.selected.contains(&ids[2]), "a plain select replaces the selection");
+        s.run(Action::ClearSelection);
+        assert!(s.selected.is_empty(), "clear");
+
+        let pads: Vec<V2> = {
+            let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+            board.footprints.iter().flat_map(|f| f.pads.iter().map(|p| p.pos)).collect()
+        };
+        let opened = pads.into_iter().any(|at| {
+            let point = screen(&s, at);
+            select_point(&mut s, point, none);
+            s.tools.select.clarify.take().is_some()
+        });
+        assert!(opened, "a pad that a track ends on offers the clarify menu");
+    }
 }

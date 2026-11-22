@@ -152,6 +152,7 @@ pub struct Draw {
     posture: bool,
     pins: Vec<(V2, bool)>,
     grid: i32,
+    staged: Option<Call>,
 }
 
 const LINE_MODE_FREE: i32 = 0;
@@ -159,11 +160,11 @@ const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false, pins: Vec::new(), grid: 0 }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode, posture: false, pins: Vec::new(), grid: 0 };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -182,7 +183,7 @@ impl Draw {
     }
 
     pub fn drawing(&self) -> bool {
-        !self.segments.is_empty() || !self.corners.is_empty()
+        !self.segments.is_empty() || !self.corners.is_empty() || self.staged.is_some()
     }
 
     pub fn hint(&self) -> String {
@@ -194,6 +195,9 @@ impl Draw {
                 return format!("click to place the design block {}", placing.lib_id);
             }
             return format!("click to place {}; R turns it, X and Y mirror it", placing.lib_id);
+        }
+        if self.staged.is_some() {
+            return "click where it goes; Esc drops it".to_owned();
         }
         if self.unfold.is_some() {
             return "click where the label goes; more clicks bend the wire; a pin, double-click or Enter ends it".to_owned();
@@ -507,8 +511,94 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     d.follow(at);
 }
 
+impl Draw {
+    pub fn stages(&self) -> bool {
+        matches!(self.kind, Kind::Text | Kind::Label | Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel)
+    }
+}
+
+pub fn stage(s: &mut State, call: Call) {
+    remember(s, &call);
+    if let Some(d) = draw(s) {
+        d.staged = Some(call);
+    }
+    ghost(s);
+}
+
+pub fn remember(s: &mut State, call: &Call) {
+    let names: &[&str] = match call.command.as_str() {
+        "text.add" => &["bold", "italic", "h_justify", "v_justify", "vertical"],
+        "text_box.add" => &["bold", "italic", "box_h_justify", "box_v_justify", "box_vertical", "box_border", "box_border_width", "box_line_style", "box_filled"],
+        _ => &["bold", "italic", "orientation"],
+    };
+    let last = &mut s.tools.last_text;
+    let directive = call.args["kind"] == "netclass_flag";
+    for &name in names {
+        let argument = name.strip_prefix("box_").unwrap_or(name);
+        match call.args.get(argument) {
+            Some(value) if !(directive && matches!(name, "bold" | "italic")) => last.insert(name.to_owned(), value.clone()),
+            None if !directive || !matches!(name, "bold" | "italic") => last.remove(name),
+            _ => None,
+        };
+    }
+    if call.command == "label.add" {
+        let key = if directive { "shape_class" } else { "shape_global" };
+        if matches!(call.args["kind"].as_str(), Some("global_label" | "hierarchical_label" | "netclass_flag")) {
+            match call.args.get("shape") {
+                Some(value) => last.insert(key.to_owned(), value.clone()),
+                None => last.remove(key),
+            };
+        }
+    }
+}
+
+fn recalled(s: &State, kind: Kind) -> serde_json::Map<String, serde_json::Value> {
+    let skip: &[&str] = if kind == Kind::ClassLabel { &["bold", "italic", "shape_global"] } else { &["shape_class"] };
+    let mut values = s.tools.last_text.clone();
+    values.retain(|name, _| !skip.contains(&name.as_str()));
+    if let Some(shape) = values.remove(if kind == Kind::ClassLabel { "shape_class" } else { "shape_global" }) {
+        if matches!(kind, Kind::GlobalLabel | Kind::HierLabel | Kind::ClassLabel) {
+            values.insert("shape".to_owned(), shape);
+        }
+    }
+    values.retain(|name, _| matches!(name.as_str(), "bold" | "italic") || name.starts_with("box_") == (kind == Kind::TextBox));
+    if kind == Kind::Text {
+        values.remove("orientation");
+    } else if kind != Kind::TextBox {
+        for name in ["h_justify", "v_justify", "vertical"] {
+            values.remove(name);
+        }
+    }
+    values.into_iter().map(|(name, value)| (name.strip_prefix("box_").map_or(name.clone(), str::to_owned), value)).collect()
+}
+
+fn preset_recalled(form: &mut crate::shell::palette::form::Form, values: &serde_json::Map<String, serde_json::Value>) {
+    for (name, value) in values {
+        match value {
+            serde_json::Value::Bool(on) => form.toggle(name, *on),
+            serde_json::Value::String(text) => form.preset_choice(name, text),
+            _ => {}
+        }
+    }
+}
+
+fn wire_name(s: &State, document: &str, at: V2) -> Option<String> {
+    let reply = s.engine.as_ref()?.query("schematic.wire_label_name", &json!({ "document": document, "at": nm(at) })).ok()?;
+    reply["name"].as_str().filter(|name| !name.is_empty()).map(str::to_owned)
+}
+
+fn staged_at(call: &Call, at: V2) -> Call {
+    let mut call = call.clone();
+    call.args["at"] = json!(nm(at));
+    call
+}
+
 fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let Some(document) = sheet_of(s).0 else { return };
+    if let Some(call) = draw(s).and_then(|d| d.staged.take()) {
+        s.engine_call(staged_at(&call, at));
+        return;
+    }
     if let Some(call) = place_call(s, at) {
         let once = draw(s).and_then(|d| d.placing.as_ref()).is_some_and(|p| p.unit_of.is_some() || p.block);
         s.engine_call(call);
@@ -520,8 +610,10 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         return;
     }
     if kind == Kind::Text {
+        let last = recalled(s, kind);
         s.open_symbol_form("text.add", tx);
         if let Some(form) = s.palette.form.as_mut() {
+            preset_recalled(form, &last);
             form.preset_point("at", nm(at));
         }
         return;
@@ -543,8 +635,17 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         return;
     }
     if let Some(label) = kind.label() {
+        let mut last = recalled(s, kind);
+        if matches!(kind, Kind::Label | Kind::GlobalLabel)
+            && let Some(name) = wire_name(s, &document, at)
+        {
+            last.extend([("document".to_owned(), json!(document)), ("kind".to_owned(), json!(label)), ("text".to_owned(), json!(name)), ("at".to_owned(), json!(nm(at)))]);
+            stage(s, Call { command: "label.add".into(), args: serde_json::Value::Object(last) });
+            return;
+        }
         s.open_symbol_form("label.add", tx);
         if let Some(form) = s.palette.form.as_mut() {
+            preset_recalled(form, &last);
             form.preset_choice("kind", label);
             form.preset_point("at", nm(at));
         }
@@ -580,8 +681,10 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
         return;
     }
     if kind == Kind::TextBox {
+        let last = recalled(s, kind);
         s.open_symbol_form("text_box.add", tx);
         if let Some(form) = s.palette.form.as_mut() {
+            preset_recalled(form, &last);
             form.preset_point("start", nm(corners[0]));
             form.preset_point("end", nm(corners[1]));
         }
@@ -765,14 +868,14 @@ fn staged(s: &mut State, command: &str, args: serde_json::Value) {
     s.engine_call(Call { command: command.into(), args });
 }
 
-pub fn scene_unfold(s: &mut State, chain: bool) {
+pub fn scene_unfold(s: &mut State, chain: bool, label: &str) {
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;
     s.set_view(View::Schematic);
     let Some(document) = sheet_of(s).0 else { return };
     let (start, end) = (V2::new(1_270_000, 1_016_000), V2::new(2_540_000, 1_016_000));
     staged(s, "bus.add", json!({ "document": document, "points": [nm(start), nm(end)] }));
-    staged(s, "label.add", json!({ "document": document, "text": "D[0..7]", "at": nm(start) }));
+    staged(s, "label.add", json!({ "document": document, "text": label, "at": nm(start) }));
     let bus = {
         let Some(engine) = s.engine.as_ref() else { return };
         let design = engine.design();
@@ -847,6 +950,17 @@ pub fn scene_drag(s: &mut State) {
     super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
 }
 
+pub fn scene_label_staged(s: &mut State) {
+    s.set_view(View::Schematic);
+    start(s, Kind::Label);
+    place(s, Kind::Label, V2::new(1_016_000, 1_016_000), &mut Tx::default());
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("text", "VREF");
+    }
+    crate::shell::palette::form::apply(s);
+    put_cursor(s, V2::new(1_270_000, 1_143_000));
+}
+
 pub fn scene_sheet_form(s: &mut State, browse: bool) {
     s.set_view(View::Schematic);
     start(s, Kind::Sheet);
@@ -906,6 +1020,10 @@ pub fn put_cursor(s: &mut State, at: V2) {
 
 fn ghost(s: &mut State) {
     let Some(cursor) = draw(s).and_then(|d| d.cursor).map(|(at, _)| at) else { return };
+    if let Some(call) = draw(s).and_then(|d| d.staged.as_ref()).map(|call| staged_at(call, cursor)) {
+        show_preview(s, call);
+        return;
+    }
     let Some(call) = place_call(s, cursor) else { return };
     show_preview(s, call);
 }
@@ -976,8 +1094,12 @@ pub fn on_key(s: &mut State, key: &Key) -> bool {
 pub fn cancel(s: &mut State) {
     match draw(s) {
         Some(d) if d.drawing() => {
+            let staged = d.staged.take().is_some();
             d.segments.clear();
             d.corners.clear();
+            if staged {
+                s.rebuild_sheet();
+            }
         }
         _ => {
             let placing = draw(s).is_some_and(|d| d.placing.is_some());
@@ -1675,5 +1797,108 @@ mod tests {
         assert!(d.undo_last_segment());
         assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)]);
         assert!(!d.undo_last_segment());
+    }
+
+    #[test]
+    fn a_label_follows_the_cursor_after_its_form_and_the_second_click_places_it() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let labels = |s: &State| items(s).iter().filter_map(|item| if let SchItem::Label(label) = item { Some((label.text.text.clone(), label.text.pos)) } else { None }).collect::<Vec<_>>();
+        let before = labels(&s).len();
+        s.run(Kind::Label.action());
+        place(&mut s, Kind::Label, v(300_000, 300_000), &mut rune::Tx::default());
+        s.palette.form.as_mut().expect("the first click opens the form").fill("text", "STAGED");
+        crate::shell::palette::form::apply(&mut s);
+        assert!(s.palette.form.is_none());
+        assert_eq!(labels(&s).len(), before, "the label is not in the schematic yet");
+        assert!(draw(&mut s).is_some_and(|d| d.drawing() && d.hint().contains("Esc")), "the label waits for the second click");
+        place(&mut s, Kind::Label, v(500_000, 400_000), &mut rune::Tx::default());
+        let after = labels(&s);
+        assert_eq!(after.len(), before + 1);
+        assert_eq!(after.last().map(|(text, at)| (text.as_str(), *at)), Some(("STAGED", v(500_000, 400_000))), "the second click sets the place");
+        assert!(draw(&mut s).is_some_and(|d| !d.drawing()), "the tool is ready for the next label");
+        place(&mut s, Kind::Label, v(300_000, 300_000), &mut rune::Tx::default());
+        s.palette.form.as_mut().unwrap().fill("text", "DROPPED");
+        crate::shell::palette::form::apply(&mut s);
+        cancel(&mut s);
+        assert_eq!(labels(&s).len(), before + 1, "Esc drops the staged label");
+        assert!(draw(&mut s).is_some(), "the tool stays");
+    }
+
+    #[test]
+    fn the_next_label_keeps_the_bold_italic_orientation_and_shape_of_the_last_one() {
+        let Some(mut s) = schematic() else { return };
+        s.run(Kind::GlobalLabel.action());
+        place(&mut s, Kind::GlobalLabel, v(100_000, 100_000), &mut rune::Tx::default());
+        let form = s.palette.form.as_mut().expect("the first click opens the form");
+        form.fill("text", "ONE");
+        form.preset_choice("orientation", "up");
+        form.preset_choice("shape", "output");
+        form.toggle("bold", true);
+        crate::shell::palette::form::apply(&mut s);
+        place(&mut s, Kind::GlobalLabel, v(150_000, 150_000), &mut rune::Tx::default());
+        place(&mut s, Kind::GlobalLabel, v(200_000, 200_000), &mut rune::Tx::default());
+        let args = s.palette.form.as_ref().expect("the second label opens the form again").call().args;
+        assert_eq!((args["orientation"].as_str(), args["shape"].as_str(), args["bold"].as_bool()), (Some("up"), Some("output"), Some(true)));
+        crate::shell::palette::form::apply(&mut s);
+        cancel(&mut s);
+        s.run(Kind::ClassLabel.action());
+        place(&mut s, Kind::ClassLabel, v(300_000, 300_000), &mut rune::Tx::default());
+        let args = s.palette.form.as_ref().unwrap().call().args;
+        assert_eq!((args["orientation"].as_str(), args["shape"].as_str(), args.get("bold").and_then(|b| b.as_bool())), (Some("up"), None, Some(false)), "a directive label shares the orientation only and keeps no bold");
+    }
+
+    #[test]
+    fn a_label_placed_on_a_wire_takes_the_net_name_of_the_label_that_drives_it_without_a_form() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let (document, _) = sheet_of(&s);
+        let document = document.unwrap();
+        s.engine_call(Call { command: "wire.add".into(), args: json!({ "document": document, "points": [[90_000_000, 90_000_000], [110_000_000, 90_000_000]] }) });
+        s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "WIRED", "at": [90_000_000, 90_000_000] }) });
+        let count = |s: &State| items(s).iter().filter(|item| matches!(item, SchItem::Label(label) if label.text.text == "WIRED")).count();
+        s.run(Kind::Label.action());
+        place(&mut s, Kind::Label, v(950_000, 900_000), &mut rune::Tx::default());
+        assert!(s.palette.form.is_none(), "no form: the wire gives the name");
+        assert!(draw(&mut s).is_some_and(|d| d.drawing()), "the label follows the cursor");
+        place(&mut s, Kind::Label, v(1_000_000, 900_000), &mut rune::Tx::default());
+        assert_eq!(count(&s), 2);
+    }
+
+    #[test]
+    fn the_next_text_box_keeps_the_justification_border_and_fill_of_the_last_one() {
+        let Some(mut s) = schematic() else { return };
+        s.run(Kind::TextBox.action());
+        draw(&mut s).unwrap().corners = vec![v(100_000, 100_000), v(200_000, 150_000)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        let form = s.palette.form.as_mut().expect("the second corner opens the form");
+        form.fill("text", "BOX");
+        form.preset_choice("h_justify", "right");
+        form.preset_choice("v_justify", "bottom");
+        form.toggle("filled", true);
+        form.toggle("italic", true);
+        crate::shell::palette::form::apply(&mut s);
+        s.run(Kind::TextBox.action());
+        draw(&mut s).unwrap().corners = vec![v(300_000, 300_000), v(400_000, 350_000)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        let args = s.palette.form.as_ref().expect("the next box opens its form").call().args;
+        assert_eq!((args["h_justify"].as_str(), args["v_justify"].as_str(), args["filled"].as_bool(), args["italic"].as_bool()), (Some("right"), Some("bottom"), Some(true), Some(true)));
+    }
+
+    #[test]
+    fn the_unfold_menu_of_a_group_bus_names_the_submenu_path_of_each_member() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let document = sheet_of(&s).0.unwrap();
+        s.engine_call(Call { command: "bus.add".into(), args: json!({ "document": document, "points": [nm(v(600_000, 600_000)), nm(v(900_000, 600_000))] }) });
+        s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "G{A[0..1] CLK}", "at": nm(v(600_000, 600_000)) }) });
+        let bus = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Line(line) if line.layer == kelvin_engine::sch::items::LineLayer::Bus && line.start == v(600_000, 600_000) => Some(line.uuid),
+            _ => None,
+        }).expect("the bus is placed");
+        s.set_selection([bus].into_iter().collect());
+        s.run(Action::UnfoldBus);
+        let hits: Vec<(String, String)> = s.chooser.as_ref().expect("the member menu opens").hits.iter().map(|hit| (hit.library.clone(), hit.name.clone())).collect();
+        assert_eq!(hits, [("G.A[0..1]".to_owned(), "G.A0".to_owned()), ("G.A[0..1]".to_owned(), "G.A1".to_owned()), (String::new(), "G.CLK".to_owned())]);
     }
 }

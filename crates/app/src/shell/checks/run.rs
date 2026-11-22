@@ -370,6 +370,7 @@ impl State {
         match self.doc.cursor.units {
             Units::Mm => (EdaUnits::Mm, ErcUnits::Mm),
             Units::Mil => (EdaUnits::Mils, ErcUnits::Mils),
+            Units::Inch => (EdaUnits::Inch, ErcUnits::Inch),
         }
     }
 
@@ -566,6 +567,18 @@ impl State {
             .collect();
         if let Some(pcb) = self.pcb.as_mut() {
             pcb.mark(&mut self.canvases[BOARD].scene, markers);
+        }
+        self.sync_marker_path();
+    }
+
+    pub(in crate::shell) fn sync_marker_path(&mut self) {
+        let selected = if self.checks.shown == Checker::Design { self.ui.selected_violation } else { None };
+        let path = selected
+            .and_then(|id| self.checks.drc.as_ref()?.markers.markers.get(id.checked_sub(1)? as usize))
+            .filter(|m| m.drawn())
+            .and_then(|m| Some((m.path?, severity_of(&m.node))));
+        if let Some(pcb) = self.pcb.as_mut() {
+            pcb.show_path(&mut self.canvases[BOARD].scene, path);
         }
     }
 

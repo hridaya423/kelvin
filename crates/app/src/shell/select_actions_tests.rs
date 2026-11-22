@@ -164,12 +164,12 @@ fn a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in() {
     for (view, command) in [(View::Board, "board.import_graphics"), (View::Schematic, "graphics.import")] {
         s.set_view(view);
         s.palette.form = None;
-        s.import_dropped_graphics(file);
+        s.dropped_file(file);
         assert_eq!(form_file(&s), Some((command, file.to_string_lossy().into_owned())), "{view:?}");
     }
     s.set_view(View::Gerber);
     s.palette.form = None;
-    s.import_dropped_graphics(file);
+    s.dropped_file(file);
     assert!(s.palette.form.is_none(), "an editor without graphics import ignores the drop");
     let _ = std::fs::remove_file(file);
 }
@@ -193,4 +193,166 @@ fn revert_asks_for_a_second_press_then_reloads_the_saved_project_and_any_other_c
     assert_eq!(s.ui.view, View::Board, "the editor stays");
     assert!(!s.engine.as_ref().is_some_and(super::plot::unsaved), "nothing is unsaved after the reload");
     assert_eq!(s.ui.toasts.last().map(|t| t.title.as_str()), Some("Reverted"));
+}
+
+#[test]
+fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_reports_a_missing_one() {
+    use super::datasheet::Document;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    let symbol = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().find(|item| matches!(item, SchItem::Symbol(sym) if !sym.prefix.starts_with('#'))).map(SchItem::uuid).unwrap()
+    };
+    assert!(s.datasheet().is_none(), "no selection, nothing to show");
+    s.set_selection([symbol].into_iter().collect());
+    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined." || reason.starts_with("Document not found")), "a symbol with no datasheet reports it");
+    s.run(Action::ShowDatasheet);
+    assert!(s.ui.toasts.iter().any(|t| t.title == "Show Datasheet"), "the report shows as a toast");
+
+    s.set_view(View::Symbol);
+    s.symbol_editor.fields = vec![super::symbol_editor::FieldRow { name: "Datasheet".into(), text: "https://example.com/r.pdf".into(), visible: false }];
+    assert!(matches!(s.datasheet(), Some(Ok(Document::Url(url))) if url == "https://example.com/r.pdf"));
+    s.symbol_editor.fields[0].text = "~".into();
+    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined."));
+    s.symbol_editor.fields[0].text = "missing/none.pdf".into();
+    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason.starts_with("Document not found")));
+
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    if s.footprint_editor.board.is_some() {
+        assert!(matches!(s.datasheet(), Some(Ok(Document::Url(_))) | Some(Err(_))), "the open footprint has a datasheet answer");
+        s.run(Action::ShowDatasheet);
+        assert!(s.ui.toasts.iter().any(|t| t.title == "Show Datasheet"));
+    }
+}
+
+#[test]
+fn a_dropped_board_file_appends_its_items_in_the_board_editor_and_other_editors_ignore_it() {
+    let Some(mut s) = board_state() else { return };
+    let file = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pcb");
+    let footprints = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.len();
+    let before = footprints(&s);
+    s.set_view(View::Schematic);
+    s.dropped_file(file);
+    assert_eq!(footprints(&s), before, "the schematic editor does not take a board");
+    s.set_view(View::Board);
+    s.dropped_file(file);
+    assert_eq!(footprints(&s), before * 2, "the board's footprints are appended");
+    assert!(!s.selected.is_empty(), "the appended items are selected, as after Append Board");
+    s.run(Action::Undo);
+    assert_eq!(footprints(&s), before, "one undo takes the appended board back");
+}
+
+#[test]
+fn the_snap_actions_set_the_layer_scope_of_snapping_per_editor_and_the_toggle_flips_it() {
+    let Some(mut s) = board_state() else { return };
+    assert!(!s.ui.pcbnew.editing_magnetic_all_layers, "KiCad snaps to the active layer by default");
+    s.run(Action::MagneticSnapAllLayers);
+    assert!(s.ui.pcbnew.editing_magnetic_all_layers);
+    assert!(s.ui.toasts.iter().any(|t| t.title == "Object Snapping" && t.detail == "All Layers"));
+    s.run(Action::MagneticSnapToggle);
+    assert!(!s.ui.pcbnew.editing_magnetic_all_layers);
+    s.run(Action::MagneticSnapToggle);
+    s.run(Action::MagneticSnapActiveLayer);
+    assert!(!s.ui.pcbnew.editing_magnetic_all_layers);
+    s.show_footprint_editor();
+    s.run(Action::MagneticSnapToggle);
+    assert!(s.ui.footprint_editor.editing_magnetic_all_layers && !s.ui.pcbnew.editing_magnetic_all_layers, "the footprint editor keeps its own flag");
+    s.ui.common.input_hotkey_feedback = false;
+    s.ui.toasts.clear();
+    s.run(Action::MagneticSnapToggle);
+    assert!(s.ui.toasts.is_empty(), "no popup when the feedback setting is off");
+}
+
+#[test]
+fn select_same_sheet_selects_the_footprints_of_the_sheet_of_the_selected_footprint_and_their_connections() {
+    let Some(mut s) = board_state() else { return };
+    let (first, sheet_count) = {
+        let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+        let sheet = |path: &str| path.rfind('/').filter(|&end| end > 0).map_or("/", |end| &path[..end]).to_owned();
+        let first = board.footprints.iter().find(|footprint| !footprint.path.is_empty()).unwrap();
+        let wanted = sheet(&first.path);
+        (first.uuid, board.footprints.iter().filter(|footprint| !footprint.path.is_empty() && sheet(&footprint.path) == wanted).count())
+    };
+    s.set_selection([first].into_iter().collect());
+    s.run(Action::SelectSameSheet);
+    let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+    let selected = board.footprints.iter().filter(|footprint| s.selected.contains(&footprint.uuid)).count();
+    assert_eq!(selected, sheet_count, "every footprint of the sheet is selected");
+    assert!(s.selected.len() >= selected, "the connections come with them");
+    s.set_selection(std::collections::HashSet::new());
+    s.run(Action::SelectSameSheet);
+    assert!(s.selected.is_empty(), "no selection, nothing happens");
+}
+
+#[test]
+fn a_selected_footprint_selects_its_symbol_and_the_other_editor_shows_the_pair() {
+    let Some(mut s) = board_state() else { return };
+    let (footprint, symbol) = {
+        let component = s.doc.components.iter().find(|c| c.footprint_id.is_some() && !c.symbols.is_empty()).expect("a symbol with a footprint");
+        (component.footprint_id.unwrap(), component.symbols[0].id)
+    };
+    s.set_selection([footprint].into_iter().collect());
+    assert!(s.selected.contains(&symbol), "the symbol of the footprint joins the selection (Select on Schematic)");
+    s.set_view(View::Schematic);
+    assert!(s.shown_selection().contains(&symbol) && s.doc.selection.is_some(), "the schematic shows the symbol selected");
+    s.set_selection([symbol].into_iter().collect());
+    assert!(s.selected.contains(&footprint), "and the other way round (Select on PCB)");
+    s.set_view(View::Board);
+    assert!(s.shown_selection().contains(&footprint), "the board shows the footprint selected");
+}
+
+#[test]
+fn select_connection_expands_a_selected_wire_to_its_connection_and_a_second_press_goes_further() {
+    use kelvin_engine::sch::items::LineLayer;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    let wire = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().filter_map(|item| match item { SchItem::Line(line) if line.layer == LineLayer::Wire => Some(item.uuid()), _ => None }).next().expect("a wire")
+    };
+    s.set_selection([wire].into_iter().collect());
+    s.run(Action::SelectConnection);
+    let first = s.selected.len();
+    assert!(first > 1 && s.selected.contains(&wire), "the wire brings the items of its connection: {first}");
+    s.run(Action::SelectConnection);
+    assert!(s.selected.len() >= first && s.selected.contains(&wire), "a second press keeps what it has and may add");
+    s.set_selection(std::collections::HashSet::new());
+    s.ui.pointer = None;
+    s.run(Action::SelectConnection);
+    assert!(s.selected.is_empty(), "nothing selected and no pointer: nothing happens");
+}
+
+#[test]
+fn select_node_selects_the_connection_item_under_the_pointer_and_no_other_kind() {
+    use kelvin_engine::geom::V2;
+    use kelvin_engine::sch::items::LineLayer;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    let (wire, middle) = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen
+            .items
+            .iter()
+            .find_map(|item| match item {
+                SchItem::Line(line) if line.layer == LineLayer::Wire && line.start.y == line.end.y && (line.end.x - line.start.x).abs() > 20_000 => Some((item.uuid(), V2::new((line.start.x + line.end.x) / 2, line.start.y))),
+                _ => None,
+            })
+            .expect("a horizontal wire")
+    };
+    s.ui.pointer = Some(super::tools::screen(&s, middle));
+    s.run(Action::SelectNode);
+    assert_eq!(s.selected, [wire].into_iter().collect(), "the wire under the pointer");
+    s.set_selection(std::collections::HashSet::new());
+    s.ui.pointer = Some(super::tools::screen(&s, V2::new(-50_000_000, -50_000_000)));
+    s.run(Action::SelectNode);
+    assert!(s.selected.is_empty(), "nothing connected there");
 }

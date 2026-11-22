@@ -665,6 +665,14 @@ pub mod scenes {
         super::menu::open(s, [720.0, 420.0]);
     }
 
+    pub fn symbol_context_menu(s: &mut State) {
+        s.show_symbol_editor();
+        s.open_library_symbol("Device:R".into(), true);
+        let pin = s.symbol_editor.parts.iter().find(|p| p.label.starts_with("Pin 1")).map(|p| p.id);
+        s.set_selection(pin.into_iter().collect());
+        super::menu::open(s, [720.0, 420.0]);
+    }
+
     pub fn route_menu(s: &mut State) {
         super::super::tools::route_scene(s, "head");
         super::menu::open(s, [720.0, 300.0]);

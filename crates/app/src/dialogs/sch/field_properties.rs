@@ -8,7 +8,7 @@ use kelvin_engine::properties::symbol_view::Owner;
 use kelvin_engine::sch::annotate::symbol_ref;
 use kelvin_engine::sch::bounding_box::field_drawn_pos;
 use kelvin_engine::sch::common::{Color, HAlign, KiidPath, VAlign, unescape_string};
-use kelvin_engine::sch::field::{Field, FieldParent};
+use kelvin_engine::sch::field::{Field, FieldId, FieldParent};
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
@@ -120,7 +120,7 @@ fn rows(item: &SchItem, path: &KiidPath) -> Vec<Value> {
                 .fields
                 .iter()
                 .map(|field| {
-                    let text = if field.id == kelvin_engine::sch::field::FieldId::Reference { symbol_ref(symbol, path) } else { field.text.text.clone() };
+                    let text = if field.id == FieldId::Reference { symbol_ref(symbol, path) } else { field.text.text.clone() };
                     row(field, FieldParent::Symbol, text, &owner, field_drawn_pos(symbol, field.text.pos))
                 })
                 .collect()
@@ -138,7 +138,20 @@ fn selected_rows(s: &State, id: Kiid) -> Vec<Value> {
     let (Some(engine), Some(sheets)) = (s.engine.as_ref(), s.sheets.as_ref()) else { return Vec::new() };
     let Some(schematic) = engine.design().schematic.as_ref() else { return Vec::new() };
     let path = &schematic.hierarchy[sheets.current].path;
-    sheets.screen(schematic).items.iter().find(|item| item.uuid() == id).map(|item| rows(item, path)).unwrap_or_default()
+    let design = engine.design();
+    let Some(item) = sheets.screen(schematic).items.iter().find(|item| item.uuid() == id) else { return Vec::new() };
+    let mut rows = rows(item, path);
+    if let SchItem::Symbol(symbol) = item {
+        let owner = Owner { position: symbol.position, transform: symbol.transform };
+        for (name, visible) in design.drawing.template_field_names.iter().filter(|(name, _)| symbol.fields.iter().all(|field| field.display_name() != *name)) {
+            let mut field = Field::new(FieldId::User, name, symbol.next_field_ordinal());
+            field.text.size.x = design.drawing.default_text_size;
+            field.text.size.y = design.drawing.default_text_size;
+            field.text.visible = *visible;
+            rows.push(row(&field, FieldParent::Symbol, String::new(), &owner, symbol.position));
+        }
+    }
+    rows
 }
 
 pub fn open(s: &mut State) {
@@ -179,8 +192,7 @@ fn add_field(s: &mut State) {
     let Some(id) = s.palette.form.as_ref().and_then(|form| form.ids.first().cloned()) else { return };
     let known = s.palette.form.as_ref().map_or(0, |form| form.pool.len());
     s.engine_call(Call { command: "symbol.field_add".into(), args: json!({ "id": id }) });
-    let added = Kiid::parse(&id).and_then(|id| selected_rows(s, id).get(known).and_then(|row| row["name"].as_str().map(str::to_owned)));
-    reload(s, added.as_deref());
+    reload(s, Some(&format!("Field{known}")));
 }
 
 fn delete_field(s: &mut State) {

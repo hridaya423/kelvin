@@ -1885,6 +1885,7 @@ impl State {
             Action::GridOrigin => crate::dialogs::open(self, &crate::dialogs::pcb::GRID_ORIGIN),
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::PositionRelative => crate::dialogs::open(self, &crate::dialogs::pcb::POSITION_RELATIVE),
+            Action::InteractiveOffset => tools::start_offset(self),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::EditTextAndGraphics if self.ui.view == View::Footprint => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS_FOOTPRINT),
             Action::EditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS),
@@ -2660,7 +2661,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("schematic-selection-filter", sch_selection_filter_scene),
     ("board-bounding-boxes", |s| {
         s.set_view(View::Board);
-        s.canvases[BOARD].set_viewport([2000.0, 1250.0]);
+        s.ui.advanced.draw_bounding_boxes = true;
+        s.run(Action::ToggleBoundingBoxes);
+    }),
+    ("sheet-bounding-boxes", |s| {
+        s.set_view(View::Schematic);
         s.ui.advanced.draw_bounding_boxes = true;
         s.run(Action::ToggleBoundingBoxes);
     }),
@@ -3051,6 +3056,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.pointer = Some([700.0, 400.0]);
         s.run(Action::Command("common.Interactive.duplicate"));
         tools::moved(s, [980.0, 560.0], &mut Tx::default());
+    }),
+    ("offset-tool", |s| {
+        s.ui.view = View::Board;
+        select_footprints(s, &["U1"]);
+        tools::offset_scene(s, [620.0, 440.0], [760.0, 400.0]);
     }),
     ("microwave-line-preview", |s| {
         s.ui.view = View::Board;
@@ -3809,6 +3819,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
     ("preferences-pcb-grids", crate::preferences::scenes::pcb_grids),
+    ("preferences-footprint-editing", crate::preferences::scenes::footprint_editing),
+    ("preferences-footprint-origin", crate::preferences::scenes::footprint_origin),
+    ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-footprint-display", crate::preferences::scenes::footprint_display),

@@ -235,6 +235,35 @@ fn sheet_pin_rows(pin: &kelvin_engine::sch::sheet::SheetPin) -> Vec<Property> {
     ]
 }
 
+pub const HIERARCHICAL_PATH: &str = "Hierarchical path";
+pub const EXCLUDE_FROM_SIM: &str = "Exclude From Simulation";
+
+fn excluded_from_sim(item: &Picked) -> Option<bool> {
+    match item.item {
+        ItemRef::SchText(text) => Some(text.excluded_from_sim),
+        ItemRef::SchTextBox(text_box) if item.cx().cell_column_width == 0 => Some(text_box.excluded_from_sim),
+        _ => None,
+    }
+}
+
+pub fn is_text_exclusion_row(name: &str, items: &[Picked]) -> bool {
+    name == EXCLUDE_FROM_SIM && !items.is_empty() && items.iter().all(|item| excluded_from_sim(item).is_some())
+}
+
+pub fn text_exclusion_row(items: &[Picked]) -> Option<Property> {
+    let states: Vec<bool> = items.iter().map(excluded_from_sim).collect::<Option<_>>()?;
+    let first = *states.first()?;
+    let value = if states.iter().all(|state| *state == first) { PropValue::Flag(first) } else { PropValue::Mixed };
+    Some(Property { name: EXCLUDE_FROM_SIM.into(), value, edit: Edit::Toggle })
+}
+
+pub fn sheet_hierarchical_path(items: &[Picked], schematic: &kelvin_engine::sch::hierarchy::Schematic, text_vars: &std::collections::BTreeMap<String, String>, open_sheet: usize) -> Option<Property> {
+    let [Picked { item: ItemRef::SchSheet(sheet), .. }] = items else { return None };
+    let resolver = kelvin_engine::sch::connectivity::design::Design::new(schematic, Vec::new(), text_vars.clone());
+    let path = resolver.path_human_readable_with_file_name(open_sheet) + &resolver.field_shown_text(sheet.name(), open_sheet);
+    Some(Property { name: HIERARCHICAL_PATH.into(), value: PropValue::Text(path), edit: Edit::ReadOnly(None) })
+}
+
 fn has_alternates(item: &Picked) -> bool {
     let ItemRef::SchSymbol(symbol) = &item.item else { return false };
     let Some(part) = item.cx().part else { return false };

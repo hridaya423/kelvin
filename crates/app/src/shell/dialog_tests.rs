@@ -2916,9 +2916,8 @@ fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint
     crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
     let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == "Edit Footprint").expect("the dialog has an Edit Footprint button");
     (button.press)(&mut s);
-    assert!(s.palette.form.as_ref().is_some_and(|form| form.name == "footprint.load_from_board"), "the button runs the action of the footprint editor");
-    form::apply(&mut s);
-    assert!(s.engine.as_ref().unwrap().design().document(&name).is_ok(), "the footprint of the board is a document of the footprint editor");
+    assert!(s.palette.form.is_none(), "the dialog closes");
+    assert_eq!((s.ui.view, s.footprint_editor.open.as_deref()), (View::Footprint, Some(name.as_str())), "the button runs the action of the footprint editor, which shows the footprint of the board");
     let again = s.engine.as_ref().unwrap().design().pcb().footprints.iter().any(|footprint| footprint.uuid.to_string() == id);
     assert!(again, "the footprint stays on the board until the editor saves it back");
 }

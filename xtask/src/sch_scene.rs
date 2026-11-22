@@ -197,7 +197,7 @@ fn run(command: &mut Command, limit: Duration) -> bool {
 }
 
 fn kicad_oracle(command: &mut Command, limit: Duration, output: &Path) -> Result<(), String> {
-    crate::oracle_end::produce(command, limit, output)
+    crate::oracle_run::produce(command, limit, output)
 }
 
 fn project_roots(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -320,7 +320,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         if fixture {
             let _ = fs::remove_dir_all(&case_dir);
         }
-        if !crate::oracle_end::stored(&svg) {
+        if !crate::oracle_run::stored(&svg) {
             let work = session.join("work").join(&name);
             let _ = fs::remove_dir_all(&work);
             copy_project(file.parent().expect("a file has a parent"), &work);
@@ -341,7 +341,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         };
         let (px, py) = ((w_mm * PIXELS_PER_MM).round() as i64, (h_mm * PIXELS_PER_MM).round() as i64);
         let theirs_pbm = case_dir.join("kicad.pbm");
-        if !crate::oracle_end::stored(&theirs_pbm) {
+        if !crate::oracle_run::stored(&theirs_pbm) {
             let mut command = Command::new("powershell");
             command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script);
             command.args(["-Mode", "svg", "-In"]).arg(&svg);
@@ -394,7 +394,7 @@ mod end_tests {
     use std::process::Command;
     use std::time::Duration;
 
-    use crate::oracle_end::{fakes, stored};
+    use crate::oracle_run::{fakes, stored};
 
     #[test]
     fn the_schematic_scene_gate_fails_when_the_oracle_run_ends_early() {
@@ -407,7 +407,7 @@ mod end_tests {
         let error = call(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
         assert!(error.contains("stopped at the time limit"), "{error}");
         let error = call(&mut fakes::exits_with(0), Duration::from_secs(20), &output).expect_err("a run that writes no output fails");
-        assert!(error.contains("wrote no"), "{error}");
+        assert!(error.contains("missing"), "{error}");
         call(&mut fakes::writes_and_ends(&output), Duration::from_secs(20), &output).expect("a complete run succeeds");
         assert!(stored(&output));
     }

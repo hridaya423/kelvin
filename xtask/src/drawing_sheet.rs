@@ -387,7 +387,7 @@ fn compare_page(label: &str, ours: &Expected, theirs: &SvgContent, prefix_only: 
 const ORACLE_LIMIT: Duration = Duration::from_secs(1800);
 
 fn kicad_oracle(command: &mut Command, limit: Duration, first_output: &Path) -> Result<(), String> {
-    crate::oracle_end::produce(command, limit, first_output)
+    crate::oracle_run::produce(command, limit, first_output)
 }
 
 fn work_root() -> PathBuf {
@@ -396,7 +396,7 @@ fn work_root() -> PathBuf {
 
 fn export_schematics(work: &Path, source: &SheetSource, specs: &[PageSpec]) -> Result<(), String> {
     let svg_dir = work.join("svg");
-    if crate::oracle_end::stored(&svg_dir.join("root.svg")) {
+    if crate::oracle_run::stored(&svg_dir.join("root.svg")) {
         return Ok(());
     }
     let _ = fs::remove_dir_all(work);
@@ -578,7 +578,7 @@ fn compare_boards(root: &Path) -> bool {
             let svg_dir = work.join("svg");
             let label = format!("{name} {}{}", spec.kind, if spec.portrait { " portrait" } else { "" });
             let block = title_block_for(number + 1, spec);
-            if !crate::oracle_end::stored(&svg_dir.join("board-F_Cu.svg")) {
+            if !crate::oracle_run::stored(&svg_dir.join("board-F_Cu.svg")) {
                 let _ = fs::remove_dir_all(&work);
                 fs::create_dir_all(&work).expect("create work directory");
                 fs::write(work.join("board.kicad_pcb"), board_text(spec, &block)).expect("write board");
@@ -631,7 +631,7 @@ mod end_tests {
     use std::process::Command;
     use std::time::Duration;
 
-    use crate::oracle_end::{fakes, stored};
+    use crate::oracle_run::{fakes, stored};
 
     #[test]
     fn the_drawing_sheet_gate_fails_when_the_oracle_run_ends_early() {
@@ -644,7 +644,7 @@ mod end_tests {
         let error = call(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
         assert!(error.contains("stopped at the time limit"), "{error}");
         let error = call(&mut fakes::exits_with(0), Duration::from_secs(20), &output).expect_err("a run that writes no output fails");
-        assert!(error.contains("wrote no"), "{error}");
+        assert!(error.contains("missing"), "{error}");
         call(&mut fakes::writes_and_ends(&output), Duration::from_secs(20), &output).expect("a complete run succeeds");
         assert!(stored(&output));
     }

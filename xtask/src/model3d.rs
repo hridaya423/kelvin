@@ -6,7 +6,7 @@ use std::{env, fs};
 
 use kelvin_engine::pcb::model3d::vrml::load_vrml;
 
-use crate::oracle_end::{produce, stored};
+use crate::oracle_run::{produce, stored};
 
 pub(crate) const BOARDS: &[&str] = &[
     "ecc83/ecc83-pp_v2.kicad_pcb",
@@ -765,19 +765,19 @@ mod tests {
 #[cfg(test)]
 mod end_tests {
     use super::*;
-    use crate::oracle_end::{fakes, stored};
+    use crate::oracle_run::{fakes, stored};
 
     #[test]
     fn the_model_gate_fails_a_board_when_its_oracle_run_ends_early() {
         let work = fakes::scratch("model3d");
         let expected = work.join("kicad.wrl");
         let error = kicad_oracle("ecc83", &mut fakes::writes_then_exits_with(&expected, 3), Duration::from_secs(20), &expected).expect_err("a run with exit code 3 fails");
-        assert_eq!(error, "ecc83: kicad-cli ended with exit code 3");
+        assert!(error.starts_with("ecc83: kicad-cli ended with exit code 3"), "{error}");
         assert!(!expected.exists() && !stored(&expected), "the cut file is not kept as an oracle");
         let error = kicad_oracle("ecc83", &mut fakes::never_ends(), Duration::from_millis(300), &expected).expect_err("a run that does not end fails");
-        assert_eq!(error, "ecc83: kicad-cli stopped at the time limit");
+        assert!(error.starts_with("ecc83: kicad-cli stopped at the time limit"), "{error}");
         let error = kicad_oracle("ecc83", &mut fakes::exits_with(0), Duration::from_secs(20), &expected).expect_err("a run that writes no file fails");
-        assert!(error.contains("wrote no"), "{error}");
+        assert!(error.contains("missing"), "{error}");
         kicad_oracle("ecc83", &mut fakes::writes_and_ends(&expected), Duration::from_secs(20), &expected).expect("a complete run succeeds");
         assert!(stored(&expected));
     }

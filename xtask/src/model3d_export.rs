@@ -4,7 +4,7 @@ use std::time::Instant;
 use std::{env, fs};
 
 use crate::model3d::{kicad_oracle, prepare, Models, BOARDS, STEP_BOARDS, TIMEOUT};
-use crate::oracle_end::stored;
+use crate::oracle_run::stored;
 
 const BOARD_LAYERS: &[&str] = &["--include-tracks", "--include-pads", "--include-zones", "--include-inner-copper", "--include-silkscreen", "--include-soldermask"];
 
@@ -769,7 +769,7 @@ mod end_tests {
     use std::process::Command;
     use std::time::Duration;
 
-    use crate::oracle_end::{fakes, stored};
+    use crate::oracle_run::{fakes, stored};
 
     #[test]
     fn the_export_gate_fails_when_the_oracle_run_ends_early() {
@@ -782,7 +782,7 @@ mod end_tests {
         let error = call(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
         assert!(error.contains("stopped at the time limit"), "{error}");
         let error = call(&mut fakes::exits_with(0), Duration::from_secs(20), &output).expect_err("a run that writes no output fails");
-        assert!(error.contains("wrote no"), "{error}");
+        assert!(error.contains("missing"), "{error}");
         call(&mut fakes::writes_and_ends(&output), Duration::from_secs(20), &output).expect("a complete run succeeds");
         assert!(stored(&output));
     }

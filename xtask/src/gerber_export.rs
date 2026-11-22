@@ -14,11 +14,9 @@ const LONG_SIDE: f64 = 3000.0;
 const TIMEOUT: Duration = Duration::from_secs(600);
 
 fn kicad_oracle(what: &str, command: &mut Command, limit: Duration, out: &Path) -> Result<(), String> {
-    match crate::oracle_end::run_to_end(command, limit).failure() {
-        Some(failure) => Err(format!("kicad-cli {failure} while it wrote {what}")),
-        None if fs::read_dir(out).is_ok_and(|mut entries| entries.next().is_some()) => Ok(()),
-        None => Err(format!("kicad-cli ended with exit code 0 and wrote no file of {what}")),
-    }
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    crate::oracle_run::run_oracle(command, limit, &[0]).map_err(|reason| format!("kicad-cli {reason} while it wrote {what}"))?;
+    if fs::read_dir(out).is_ok_and(|mut entries| entries.next().is_some()) { Ok(()) } else { Err(format!("kicad-cli ended with exit code 0 and wrote no file of {what}")) }
 }
 
 fn plot(board: &Path, layers: &str, out: &Path) -> Result<(), String> {
@@ -159,16 +157,16 @@ mod tests {
     use std::time::Duration;
 
     use super::kicad_oracle;
-    use crate::oracle_end::fakes;
+    use crate::oracle_run::fakes;
 
     #[test]
     fn the_gerber_gate_fails_when_the_oracle_run_ends_early() {
         let work = fakes::scratch("gerber-export");
         let wrote = |command: &mut Command| kicad_oracle("the plot", command, Duration::from_secs(20), &work);
         let error = wrote(&mut fakes::writes_then_exits_with(&work.join("cut.gbr"), 3)).expect_err("a run that ends with exit code 3 fails, also when it wrote a file");
-        assert_eq!(error, "kicad-cli ended with exit code 3 while it wrote the plot");
+        assert!(error.contains("ended with exit code 3") && error.ends_with("while it wrote the plot"), "{error}");
         let error = kicad_oracle("the plot", &mut fakes::never_ends(), Duration::from_millis(300), &work).expect_err("a run that does not end fails");
-        assert_eq!(error, "kicad-cli stopped at the time limit while it wrote the plot");
+        assert!(error.contains("stopped at the time limit") && error.ends_with("while it wrote the plot"), "{error}");
         let empty = work.join("empty");
         std::fs::create_dir_all(&empty).expect("create the empty directory");
         let error = kicad_oracle("the plot", &mut fakes::exits_with(0), Duration::from_secs(20), &empty).expect_err("a run that wrote no file fails");

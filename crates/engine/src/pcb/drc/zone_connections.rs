@@ -214,8 +214,15 @@ pub fn run(run: &mut DrcRun) -> bool {
             }
         }
     }
+    let total = zone_layers.iter().map(|&(zone, layer)| run.board.zone_fill(zone, layer).full_point_count().max(0) as usize).sum::<usize>().max(1);
+    let mut done = 1;
     for (zone, layer) in zone_layers {
+        if run.cancelled {
+            break;
+        }
         test_zone_layer(run, zone, layer);
+        done += run.board.zone_fill(zone, layer).full_point_count().max(0) as usize;
+        run.report_progress(done, total);
     }
-    true
+    !run.cancelled
 }

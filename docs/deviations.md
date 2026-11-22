@@ -107,11 +107,11 @@ Each lane edits only its own section, so that merges stay clean.
 - Reason class: cannot exist outside KiCad (the toolkit of Kelvin has no query for the display size)
 - KiCad source: `pcbnew/dialogs/dialog_render_job.cpp`, lines 212 to 220
 - KiCad does: a job with no width and height shows the size of the display that holds the dialog (`wxDisplay::GetFromWindow`, `GetGeometry`).
-- Kelvin does: the fields start at 1920 by 1080 (`DEFAULT_SIZE` in `crates/app/src/render_job/mod.rs`, with the note `Forced by Rune`).
-- Why: Rune at the pinned revision gives no display size. The value is only the start of two fields that the person can change.
-- Test: `crates/app/src/render_job/tests.rs` (the shown width and height of an unset job are 1920 and 1080).
-- Outputs: a job with a set size is written and rendered as in KiCad. A job that the person saves from the dialog without a change holds 1920 by 1080 where KiCad holds the display size; on a display of that size the two are equal.
-- Decided: 2026-11-21, lane output proposed it (`docs/progress/project-manager.md`), accepted with the row.
+- Kelvin does: the fields start at 1920 by 1080 (`DEFAULT_SIZE` in `crates/app/src/render_job/mod.rs`, with the note `Forced by Rune`). The job keeps its size unset (0 by 0) until the person changes a field. A field that the person types is written as typed.
+- Why: Rune at the pinned revision gives an `AppSpec` app no display query. `on_window` gives a `WindowHandle` with `placement()` and `with_raw_handle` only. The app has no `winit` dependency, and the `windows` crate is a dev-dependency only. A query of the display size needs a new dependency or a Rune patch, and both are barred.
+- Test: `crates/app/src/render_job/tests.rs` (the shown width and height of an unset job are 1920 and 1080; OK without a change leaves the job at 0 by 0; a changed field is written and the other stays unset).
+- Outputs: a job with a set size is written and rendered as in KiCad. An unset job that the person saves without a change of the size is written unset, as in KiCad before the dialog. Edge: if the person types exactly 1920 or 1080 in a field of an unset job, that field stays unset.
+- Decided: 2026-11-21, lane output proposed it (`docs/progress/project-manager.md`), accepted with the row. Ruling of 2026-11-22 05:46: use winit's current monitor if it needs no dependency and no Rune patch; else leave the size unset. Kelvin took the second way.
 
 ## Lane shell
 

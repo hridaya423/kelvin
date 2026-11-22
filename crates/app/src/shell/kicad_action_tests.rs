@@ -187,3 +187,24 @@ fn edit_vertices_opens_the_corners_of_the_selected_zone_and_applying_moves_them_
     s.engine.as_mut().unwrap().undo().unwrap();
     assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], corners[0]);
 }
+
+#[test]
+fn select_rows_columns_and_table_extend_the_selected_cells_to_whole_rows_columns_and_the_table() {
+    use kelvin_engine::pcb::item::Drawing;
+    let Some(mut s) = loaded() else { return };
+    super::tools::table_cells_scene(&mut s);
+    let (table, columns, count) = match s.engine.as_ref().unwrap().design().pcb().drawings.iter().rev().find_map(|d| match d { Drawing::Table(t) => Some(t), _ => None }) {
+        Some(t) => (t.uuid, t.col_count as usize, t.cells.iter().map(|c| c.textbox.uuid).collect::<Vec<_>>()),
+        None => panic!("the scene adds a table"),
+    };
+    s.set_selection([count[columns + 1]].into_iter().collect());
+    s.run_kicad_action("common.InteractiveSelection.Rows");
+    let rows: Vec<_> = (0..count.len()).filter(|k| s.selected.contains(&count[*k])).collect();
+    assert_eq!(rows, (columns..2 * columns).collect::<Vec<_>>(), "the row of the cell");
+    s.set_selection([count[columns + 1]].into_iter().collect());
+    s.run_kicad_action("common.InteractiveSelection.SelectColumns");
+    let cols: Vec<_> = (0..count.len()).filter(|k| s.selected.contains(&count[*k])).collect();
+    assert_eq!(cols, (0..count.len()).filter(|k| k % columns == 1).collect::<Vec<_>>(), "the column of the cell");
+    s.run_kicad_action("common.InteractiveSelection.SelectTable");
+    assert_eq!(s.selected.iter().copied().collect::<Vec<_>>(), vec![table], "the table replaces the cells");
+}

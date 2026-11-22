@@ -91,3 +91,26 @@ fn while_a_net_is_highlighted_its_ratsnest_is_brighter_and_the_ratsnest_of_every
     s.clear_highlight();
     assert_eq!(colored(&s), [[1.0, 0.0, 0.0, 1.0]], "the highlight ends: the colour of the net is back");
 }
+
+#[test]
+fn in_the_mode_all_a_board_level_copper_shape_with_a_net_is_drawn_in_the_colour_of_that_net() {
+    use kelvin_engine::core::Call;
+    let Some((directory, mut s)) = project_copy("net-color-shape") else { return };
+    s.set_view(super::View::Board);
+    s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "all": true }) });
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(Call { command: "board.add_line".into(), args: json!({ "layer": layer, "start": [0, 0], "end": [20_000_000, 0] }) });
+    let line = std::mem::take(&mut s.last_added).into_iter().next().expect("the line is drawn");
+    let net = s.doc.nets.iter().find(|net| net.code > 0).expect("the board lists nets").name.clone();
+    s.engine.as_mut().unwrap().project.as_mut().unwrap().file.set("net_settings.net_colors", json!({ net.clone(): "rgb(255, 0, 0)" }));
+    s.appearance.net_color_mode = NetColorMode::All;
+    s.refresh_net_colors();
+    assert!(s.pcb.as_ref().unwrap().net_painted().is_empty(), "a shape without a net takes the colour of its layer");
+    s.engine_call(Call { command: "item.set".into(), args: json!({ "id": line.to_string(), "property": "Net", "value": net }) });
+    s.refresh_net_colors();
+    assert_eq!(s.pcb.as_ref().unwrap().net_painted().iter().map(|(_, color)| *color).collect::<Vec<_>>(), [[1.0, 0.0, 0.0]], "the copper line takes the colour of its net");
+    s.appearance.net_color_mode = NetColorMode::Ratsnest;
+    s.refresh_net_colors();
+    assert!(s.pcb.as_ref().unwrap().net_painted().iter().all(|(_, color)| *color != [1.0, 0.0, 0.0]), "the other modes draw the layer colour");
+    let _ = std::fs::remove_dir_all(directory);
+}

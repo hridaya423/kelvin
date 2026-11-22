@@ -56,7 +56,7 @@ impl Measure {
 fn snap(s: &mut State, point: [f32; 2], mods: Mods) -> V2 {
     let at = world(s, point);
     let Some(super::Active::Measure(m)) = s.tools.active.as_mut() else { return at };
-    let mut snapper = m.snapper;
+    let mut snapper = m.snapper.clone();
     let (pos, anchor) = grid::best_snap(s, at, mods, &mut snapper, &|_| true);
     if let Some(super::Active::Measure(m)) = s.tools.active.as_mut() {
         m.snapper = snapper;
@@ -145,6 +145,7 @@ pub fn tick_format(pixels_per_iu: f64, units: EdaUnits) -> (f64, i32, i32) {
 pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
     let c = &s.theme.c;
     let mut out = Vec::new();
+    out.extend(grid::guides(s, &m.snapper));
     if let Some((_, Some(anchor))) = m.cursor {
         out.push(grid::marker(s, anchor));
     }

@@ -37,7 +37,7 @@ pub struct Move {
     drop: Option<(Kiid, [V2; 2])>,
     individually: Option<Individually>,
     pub(super) shades: Vec<Vec<V2>>,
-    pub(super) dynamic_ratsnest: Vec<[V2; 2]>,
+    pub(super) dynamic_ratsnest: super::inline_drag::Lines,
     axis: AxisLock,
 }
 
@@ -404,11 +404,14 @@ fn drag_origin(s: &State, handles: &[Handle], moving: &HashSet<Kiid>, mouse: V2)
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::Move(m)) = &s.tools.active else { return false };
     let at = world(s, point) + m.grip;
-    let mut snapper = m.snapper;
+    let mut snapper = m.snapper.clone();
     let moving = m.moving.clone();
     let kind = grid::selection_grid(s, &m.ids);
     if s.ui.view != View::Schematic {
-        snapper.lines = Some(grid::SnapLines { origin: m.origin, mode: s.angle_snap_mode(), end: snapper.lines.and_then(|lines| lines.end) });
+        snapper.lines.set_directions(grid::snap_line_directions(s.angle_snap_mode()));
+        if snapper.lines.get_snap_line_origin().is_none() {
+            snapper.lines.set_snap_line_origin(m.origin);
+        }
     }
     let sheet = if s.ui.view == View::Schematic { sheet_snap(s, at, mods, &moving) } else { None };
     let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
@@ -607,6 +610,7 @@ pub(super) fn commit(s: &mut State) {
 pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     let mut out = super::courtyard::overlay(s, &m.shades);
     out.extend(super::inline_drag::overlay(s, &m.dynamic_ratsnest));
+    out.extend(grid::guides(s, &m.snapper));
     if let Some((_, Some(anchor))) = m.cursor {
         out.push(grid::marker(s, anchor));
     }

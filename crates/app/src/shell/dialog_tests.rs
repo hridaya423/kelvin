@@ -394,6 +394,23 @@ fn find_next_walks_the_matches_in_page_order_and_wraps_and_replace_all_leaves_th
 }
 
 #[test]
+fn the_replace_all_action_replaces_every_match_with_the_stored_strings_and_says_how_many() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::ReplaceAll);
+    assert!(s.find_bar.is_some(), "no find text opens the bar");
+    s.ui.eeschema.base.params.find_replace_find_string = "BAT43".into();
+    s.ui.eeschema.base.params.find_replace_replace_string = "BAT54".into();
+    let count = |s: &State, text: &str| s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": text })).unwrap()["matches"].as_array().unwrap().len();
+    let (old, new) = (count(&s, "BAT43"), count(&s, "BAT54"));
+    assert!(old > 1);
+    s.run(Action::ReplaceAll);
+    assert_eq!((count(&s, "BAT43"), count(&s, "BAT54")), (0, old + new));
+    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some(format!("{old} replaced").as_str()));
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(count(&s, "BAT43"), old, "one undo takes it back");
+}
+
+#[test]
 fn a_dialog_sends_the_found_item_to_the_middle_of_the_largest_free_part_of_the_canvas() {
     let screen = [0.0, 0.0, 1440.0, 900.0];
     assert_eq!(super::stage::unobscured_centre(screen, &[]), [720.0, 450.0]);
@@ -1603,6 +1620,38 @@ fn the_text_dialog_offers_the_layers_of_the_board_and_the_fonts_instead_of_free_
     }
     assert_eq!(field("layer").pick_empty, "No change");
     assert!(field("font").picks.iter().any(|pick| pick.value == "KiCad Font"));
+}
+
+#[test]
+fn the_text_dialog_centers_footprint_text_only_when_it_sets_specified_values() {
+    use super::palette::form::Form;
+    let Some(s) = board() else { return };
+    let dialog = &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS;
+    let form = Form::of_dialog(&s, dialog).expect("the form");
+    assert!(form.fields.iter().any(|f| f.def.name == "center_on_footprint"));
+    let mut values = serde_json::Map::new();
+    values.insert("action".into(), serde_json::json!("specified"));
+    values.insert("center_on_footprint".into(), serde_json::json!(true));
+    assert!((dialog.shown)(&values, "center_on_footprint"));
+    assert_eq!((dialog.args)(&values, &form).get("center_on_footprint"), Some(&serde_json::json!(true)));
+    values.insert("action".into(), serde_json::json!("defaults"));
+    assert!(!(dialog.shown)(&values, "center_on_footprint"));
+}
+
+#[test]
+fn the_track_dialog_offers_the_via_protection_presets_and_sends_the_chosen_one_for_specified_values_only() {
+    use super::palette::form::Form;
+    let Some(s) = board() else { return };
+    let dialog = &crate::dialogs::pcb::EDIT_TRACKS_AND_VIAS;
+    let mut form = Form::of_dialog(&s, dialog).expect("the form");
+    let field = form.fields.iter().find(|f| f.def.name == "protection").expect("the protection control");
+    assert_eq!(field.choices().len(), kelvin_engine::pcb::via_protection::KEYS.len());
+    form.choose("protection", "v");
+    let mut values = form.values();
+    assert_eq!((dialog.args)(&values, &form).get("protection"), Some(&serde_json::json!("v")));
+    assert!((dialog.shown)(&values, "protection"));
+    values.insert("action".into(), serde_json::json!("netclass"));
+    assert!(!(dialog.shown)(&values, "protection"));
 }
 
 #[test]

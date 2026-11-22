@@ -1489,6 +1489,14 @@ fn footer(form: &Form, c: &Colors) -> El {
     });
     let primary = dialog.default.is_none();
     let run = super::hotkeys::button("dialog-apply", dialog.apply, primary, c).on_press(apply).opacity(if ready { 1.0 } else { 0.4 });
+    if dialog.buttons.len() > 4 {
+        let mut others: Vec<El> = others.collect();
+        let rest = others.split_off(others.len().div_ceil(2));
+        let strip = |items: Vec<El>| row().gap(8.0).items_center().children(items);
+        let strips = col().gap(6.0).px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(strip(others)).child(strip(rest));
+        let bar = bar.border_sides([0.0; 4], c.rule);
+        return col().child(strips).child(bar.child(row().gap(6.0).items_center().children(primary.then(enter_cap)).child(run)));
+    }
     if dialog.apply.is_empty() {
         return bar.children(others);
     }

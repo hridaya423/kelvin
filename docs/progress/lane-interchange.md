@@ -69,6 +69,8 @@ One line each: the row, the cause, the closing criterion that I propose. I close
 
 ## For the orchestrator
 
+- 2026-11-22 19:50, built: Paste Special (row `done`: Ctrl+Shift+V reads the clipboard, dialog sets `mode` and `clear_nets`; `cargo test -p kelvin-app paste_special`; `unverified:` no oracle) and the Update/Change Footprint buttons of the board Footprint Properties dialog (remainder 5; footers with more than four buttons use two rows). `every_command_and_handled_action_is_reachable` passes. Next row of `next-rows.py interchange`.
+
 - 2026-11-22 19:01, built: Generate Multichannel Rule Areas (row `done`: query `board.rule_area_sources`, command `board.generate_rule_areas`, dialog; tests `cargo te pcb_multichannel`, `cargo test -p kelvin-app the_generate_rule_areas_dialog`; `unverified:` no oracle). Both multichannel actions now have keymap rows (`pcbnew.Multichannel.repeatLayout`, `...generatePlacementRuleAreas`); `every_command_and_handled_action_is_reachable` passes. Next row of `next-rows.py interchange`. Build dir `C:/kelvin-build/target-interchange` about 8 GB.
 
 - 2026-11-22 18:40, built: Repeat Multichannel Layout (row `done`: query `board.multichannel_areas`, command `board.repeat_layout`, dialog `Repeat Multichannel Layout`; tests `cargo te pcb_multichannel`, `cargo test -p kelvin-app the_repeat_layout_dialog`; `unverified:` no oracle, tuning patterns and design blocks not copied). Also fixed the failing test `every_command_and_handled_action_is_reachable` (Cleanup Graphics of the footprint editor: the command names the action `pcbnew.GlobalEdit.cleanupGraphics`, the palette test accepts a dialog by the action of its command). Next row of `next-rows.py interchange`. Build dir `C:/kelvin-build/target-interchange` about 8 GB.

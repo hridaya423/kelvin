@@ -67,6 +67,7 @@ mod probe;
 mod props;
 mod chooser;
 mod append_board;
+mod repair_board;
 mod clipboard;
 mod sheet_image;
 mod import_sheet;
@@ -88,6 +89,8 @@ mod move_variants_tests;
 mod delete_tool_tests;
 #[cfg(test)]
 mod append_board_tests;
+#[cfg(test)]
+mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
 #[cfg(test)]
@@ -1116,6 +1119,7 @@ impl State {
             Action::LocalRatsnest => tools::start_local_ratsnest(self),
             Action::DeleteTool => tools::start_delete_tool(self),
             Action::AppendBoard => self.request_append_board(),
+            Action::RepairBoard => self.repair_board(),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,

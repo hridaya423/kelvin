@@ -29,6 +29,7 @@ mod pcb_select;
 mod pcb_select_point;
 mod pcb_select_unconnected;
 mod pcb_append;
+mod pcb_repair;
 mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
@@ -237,6 +238,8 @@ mod pcb_table_cells_tests;
 mod pcb_unroute_tests;
 #[cfg(test)]
 mod pcb_append_tests;
+#[cfg(test)]
+mod pcb_repair_tests;
 #[cfg(test)]
 mod pcb_group_members_tests;
 #[cfg(test)]

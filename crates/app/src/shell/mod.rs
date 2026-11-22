@@ -2471,6 +2471,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         find_bar::search(s, true);
     }),
+    ("find-net-names", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("GND");
+            bar.options.net_names = true;
+            bar.more = true;
+        }
+        find_bar::search(s, true);
+    }),
     ("find-regex", |s| {
         s.set_view(View::Schematic);
         s.run(Action::Find);

@@ -68,6 +68,7 @@ mod pcb_swap;
 mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
+mod pcb_sync_selection;
 mod pcb_find;
 mod pcb_net_query;
 mod pcb_net_colors;
@@ -236,6 +237,8 @@ mod pcb_delete_tests;
 mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
+#[cfg(test)]
+mod pcb_embedded_tests;
 #[cfg(test)]
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]

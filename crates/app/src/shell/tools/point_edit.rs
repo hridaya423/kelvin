@@ -77,7 +77,7 @@ pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::PointEdit(edit)) = &s.tools.active else { return false };
     let (id, target, steps) = (edit.id, edit.target, edit.steps);
-    let mut snapper = edit.snapper;
+    let mut snapper = edit.snapper.clone();
     let kind = grid::selection_grid(s, &[id]);
     let (to, _) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|other| other != id, kind);
     let arc_mode = match s.ui.pcbnew.editing_arc_edit_mode {

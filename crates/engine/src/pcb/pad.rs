@@ -121,6 +121,37 @@ impl Pad {
         !self.is_aperture_pad() && self.attribute != PadAttrib::Npth
     }
 
+    pub fn set_size_x(&mut self, x: i32) {
+        if x > 0 {
+            let y = if self.shape(F_CU) == PadShape::Circle { x } else { self.size(F_CU).y };
+            self.padstack.set_size(V2 { x, y }, F_CU);
+        }
+    }
+
+    pub fn set_size_y(&mut self, y: i32) {
+        if y > 0 {
+            let x = if self.shape(F_CU) == PadShape::Circle { y } else { self.size(F_CU).x };
+            self.padstack.set_size(V2 { x, y }, F_CU);
+        }
+    }
+
+    pub fn default_ipc_rounding_ratio(&self, layer: PcbLayerId) -> f64 {
+        let size = self.size(layer);
+        let min_size = size.x.min(size.y);
+        f64::from(mm_to_iu(0.25)).min(f64::from(min_size) * 0.25) / f64::from(min_size)
+    }
+
+    pub fn has_meaningful_rounding_radius(&self, layer: PcbLayerId) -> bool {
+        matches!(self.shape(layer), PadShape::RoundRect | PadShape::ChamferedRect)
+    }
+
+    pub fn swap_shape_positions(lhs: &mut Pad, rhs: &mut Pad) {
+        let (lhs_shape_pos, rhs_shape_pos) = (lhs.shape_pos(F_CU), rhs.shape_pos(F_CU));
+        let (lhs_offset, rhs_offset) = (lhs_shape_pos - lhs.pos, rhs_shape_pos - rhs.pos);
+        lhs.pos = rhs_shape_pos - lhs_offset;
+        rhs.pos = lhs_shape_pos - rhs_offset;
+    }
+
     pub fn set_attribute(&mut self, attribute: PadAttrib) {
         if self.attribute == attribute {
             return;

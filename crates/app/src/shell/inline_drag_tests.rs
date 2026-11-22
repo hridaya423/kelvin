@@ -163,3 +163,25 @@ fn with_nothing_selected_a_drag_on_the_corner_of_two_tracks_of_one_net_picks_one
     s.run(Action::DragTrack45);
     assert!(dragging(&s), "the neighbouring segment filter trims the two tracks to one, so no menu opens");
 }
+
+#[test]
+fn while_a_footprint_moves_its_ratsnest_is_brighter_and_the_static_lines_take_half_their_opacity() {
+    let Some(mut s) = loaded() else { return };
+    s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });
+    wait_for_connectivity(&mut s);
+    let (moving, from, onto) = super::tools::conflicting_pair(&s).unwrap();
+    let static_colors = |s: &State| s.pcb.as_ref().unwrap().ratsnest_colors();
+    assert!(static_colors(&s).is_empty(), "the lines have the layer colour while nothing moves");
+    s.ui.pcbnew.pcb_display_ratsnest_footprint = true;
+    s.set_selection([moving].into_iter().collect());
+    s.ui.pointer = Some(super::tools::screen(&s, from));
+    s.run(Action::Move);
+    moved(&mut s, onto);
+    assert!(super::tools::dynamic_ratsnest_lines(&s) > 0);
+    let dimmed = static_colors(&s);
+    assert!(!dimmed.is_empty(), "the static lines take their own colour while a local ratsnest exists");
+    let dynamic = s.pcb.as_ref().unwrap().dynamic_ratsnest_color(1);
+    assert!(dimmed.iter().all(|color| color[3] < dynamic[3]), "the moving lines have the opacity of the layer plus 0.3 and the static lines half of it: {dimmed:?} against {dynamic:?}");
+    super::tools::cancel(&mut s);
+    assert!(static_colors(&s).is_empty(), "the colour of the layer comes back when the move ends");
+}

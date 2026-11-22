@@ -9,6 +9,7 @@ use crate::pcb::layer::{F_CU, PcbLayerId};
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::padstack::UnconnectedLayerMode;
 use crate::pcb::track::{BoardTrack, ViaType};
+use crate::pcb::via_protection;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::{CommandDef, set_item_property};
@@ -26,9 +27,9 @@ pub(super) const EDIT_TRACKS_AND_VIAS: CommandDef = CommandDef {
     description: "Edits tracks and vias of the board in one step, as KiCad's Set Track and Via Properties dialog does. The scope \
                   arguments choose tracks and the types of via, the filter arguments narrow them (a net, a net class, a layer, a \
                   track width, a via diameter, a list of selected items). With action specified, track_width, layer (tracks), \
-                  via_diameter, via_drill and annular_rings are applied to the items that have them. With action netclass, each \
-                  item takes the track width, or the via diameter and drill, of its net class. Not ported: the preset lists of \
-                  the board setup (the values are numbers), the via protection features and the custom rule values.",
+                  via_diameter, via_drill, annular_rings and protection (an IPC-4761 preset) are applied to the items that have \
+                  them. With action netclass, each item takes the track width, or the via diameter and drill, of its net class. \
+                  Not ported: the preset lists of the board setup (the values are numbers) and the custom rule values.",
     args: &[
         ArgDef::new("tracks", ArgKind::Bool, SCOPE).default("true"),
         ArgDef::new("through_vias", ArgKind::Bool, SCOPE).default("true"),
@@ -47,6 +48,8 @@ pub(super) const EDIT_TRACKS_AND_VIAS: CommandDef = CommandDef {
         ArgDef::new("via_drill", ArgKind::Integer, "The via drill in nanometres."),
         ArgDef::new("annular_rings", ArgKind::Text, "The copper rings that vias keep.").values(&["keep_all", "remove_unused_except_start_and_end", "remove_all_unused", "start_and_end_only"]),
         ArgDef::new("layer", ArgKind::Text, "Move the tracks to this copper layer: a layer name of the board."),
+        ArgDef::new("protection", ArgKind::Text, "The IPC-4761 via protection preset of the vias.").values(&via_protection::KEYS),
+        ArgDef::new("protection", ArgKind::Text, "The IPC-4761 via protection preset of the vias.").values(&via_protection::KEYS),
     ],
     kicad_actions: &["pcbnew.GlobalEdit.editTracksAndVias"],
     run: edit_tracks_and_vias,
@@ -154,6 +157,13 @@ fn edit_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandE
                 commit.modify(DocId::Board, item.id, |slot| {
                     if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
                         via.padstack.unconnected_layer_mode = mode;
+                    }
+                })?;
+            }
+            if let (false, Some(preset)) = (by_class, args.opt_text("protection")) {
+                commit.modify(DocId::Board, item.id, |slot| {
+                    if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
+                        via_protection::set_via_configuration(via, preset);
                     }
                 })?;
             }

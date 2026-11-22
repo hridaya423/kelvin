@@ -451,10 +451,10 @@ fn the_zoom_menu_of_the_viewer_lists_the_zoom_factors_of_kicad_marks_those_near_
     use super::super::palette::menu::{Pick, Row, rows};
     let mut s = viewer();
     let list = kelvin_engine::settings::app_settings::default_zoom_list("gerbview");
-    assert_eq!(s.gerber_zoom_factors(), list);
+    assert_eq!(s.zoom_factors(), list);
     let canvas = &mut s.canvases[super::super::GERBER];
     canvas.jump_to((canvas.center, 0.6 * 91.0 / (1e5 * 25.4)));
-    assert!((s.gerber_zoom_indicator() - 0.6).abs() < 1e-9, "zoom 1.0 is 91 pixels for an inch");
+    assert!((s.zoom_indicator() - 0.6).abs() < 1e-9, "zoom 1.0 is 91 pixels for an inch");
     let menu = rows(&s);
     let Some(Row::Submenu { rows: zoom, .. }) = menu.iter().find(|row| matches!(row, Row::Submenu { title: "Zoom", .. })) else { panic!("the menu has the submenu Zoom") };
     let labels: Vec<&str> = zoom.iter().map(|row| if let Row::Item { label, .. } = row { label.as_str() } else { "" }).collect();
@@ -464,8 +464,8 @@ fn the_zoom_menu_of_the_viewer_lists_the_zoom_factors_of_kicad_marks_those_near_
     assert_eq!(checked, [7], "only the factor 0.6 is within 10 % of the zoom");
     let Row::Item { pick, .. } = &zoom[9] else { panic!("an entry") };
     assert_eq!(*pick, Pick::ZoomPreset(9));
-    s.zoom_gerber_preset(9);
-    assert!((s.gerber_zoom_indicator() - list[9]).abs() < 1e-9);
+    s.zoom_preset(9);
+    assert!((s.zoom_indicator() - list[9]).abs() < 1e-9);
 }
 
 #[test]

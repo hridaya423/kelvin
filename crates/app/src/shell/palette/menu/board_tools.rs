@@ -167,7 +167,7 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
     push(&mut e, Action("common.InteractiveSelection.SelectTable"), table_cell_selection, 2);
     push(&mut e, Separator, always, 1);
     push(&mut e, Separator, always, 1000);
-    push(&mut e, Submenu("Zoom", Vec::new), always, 1000);
+    push(&mut e, Zoom, always, 1000);
     push(&mut e, Grid, always, 1000);
     e
 }
@@ -220,7 +220,7 @@ pub(super) fn router_entries() -> Vec<Entry> {
     push(&mut e, Action("pcbnew.InteractiveRouter.SettingsDialog"), always, -1);
     push(&mut e, Separator, always, -1);
     push(&mut e, Separator, always, 1000);
-    push(&mut e, Submenu("Zoom", Vec::new), always, 1000);
+    push(&mut e, Zoom, always, 1000);
     push(&mut e, Grid, always, 1000);
     e
 }
@@ -267,7 +267,7 @@ pub(super) fn drawing_entries() -> Vec<Entry> {
     push(&mut e, ViaSizeCard, via_tool, 500);
     push(&mut e, Separator, always, 500);
     push(&mut e, Separator, always, 1000);
-    push(&mut e, Submenu("Zoom", Vec::new), always, 1000);
+    push(&mut e, Zoom, always, 1000);
     push(&mut e, Grid, always, 1000);
     e
 }

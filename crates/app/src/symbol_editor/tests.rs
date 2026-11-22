@@ -908,3 +908,28 @@ fn the_shape_properties_dialog_sets_the_line_the_fill_and_private_of_a_selected_
     let back = shape(&s);
     assert_eq!((back.stroke.width, back.fill.kind, back.private), (before.stroke.width, before.fill.kind, before.private));
 }
+
+#[test]
+fn a_file_chosen_for_new_library_creates_it_and_one_chosen_for_add_library_fills_the_form() {
+    let Some(mut s) = editor() else { return };
+    let dir = s.engine.as_ref().unwrap().design().dir.clone();
+    let tables = |s: &State| s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { nickname, .. } if nickname == "ChosenNew")).count();
+    assert_eq!(tables(&s), 0);
+    s.library_file_chosen(true, dir.join("ChosenNew"), &mut rune::Tx::default());
+    assert!(s.engine.as_ref().unwrap().design().library("ChosenNew").is_some(), "a name without extension becomes a .kicad_sym library");
+    s.engine.as_mut().unwrap().undo().unwrap();
+    s.library_file_chosen(false, dir.join("some.kicad_sym"), &mut rune::Tx::default());
+    let form = s.palette.form.as_ref().expect("the add form opens");
+    assert_eq!(form.name, "symbol_library.add");
+    assert_eq!(form.call().args["path"].as_str().map(|p| p.ends_with("some.kicad_sym")), Some(true));
+}
+
+#[test]
+fn a_dropped_library_file_opens_the_add_library_form_with_its_path() {
+    let Some(mut s) = editor() else { return };
+    let file = std::path::Path::new("C:/kelvin-build/tmp-schematic/dropped.kicad_sym");
+    s.dropped_file(file);
+    let form = s.palette.form.as_ref().expect("the add form opens");
+    assert_eq!(form.name, "symbol_library.add");
+    assert_eq!(form.call().args["path"].as_str(), Some("C:/kelvin-build/tmp-schematic/dropped.kicad_sym"));
+}

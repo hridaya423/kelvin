@@ -134,3 +134,27 @@ fn the_fast_grid_actions_select_the_two_grids_of_the_settings_and_the_cycle_alte
     s.run(Action::GridFast1);
     assert_eq!(s.ui.grid[BOARD], s.ui.grids[BOARD].len() - 1, "an index past the list takes the last grid");
 }
+
+#[test]
+fn show_grid_draws_the_grid_of_the_editor_and_the_action_hides_and_shows_it_again() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    assert!(super::tools::grid(&s).is_some(), "the grid shows by default (window.grid.show is true in KiCad)");
+    s.run(Action::ToggleGrid);
+    assert!(super::tools::grid(&s).is_none(), "the action hides it");
+    assert!(!s.ui.pcbnew.base.window.inner.grid.show && s.ui.eeschema.base.window.inner.grid.show, "each editor keeps its own flag");
+    s.run(Action::ToggleGrid);
+    assert!(super::tools::grid(&s).is_some());
+    for style in [0, 1, 2] {
+        s.ui.pcbnew.base.window.inner.grid.style = style;
+        assert!(super::tools::grid(&s).is_some(), "style {style}");
+    }
+    s.set_view(View::Gerber);
+    assert!(super::tools::grid(&s).is_none(), "the Gerber viewer has no grid of the editors");
+}

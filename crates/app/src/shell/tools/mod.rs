@@ -14,6 +14,7 @@ pub use courtyard::conflicting_pair;
 mod draw;
 mod drill_origin;
 mod zoom_area;
+mod grid_view;
 mod inline_drag;
 mod draw_dimension;
 mod draw_marks;
@@ -818,6 +819,14 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let moved = camera.is_some() && camera != s.tools.camera;
     s.tools.camera = camera;
     expired || moved || flash_ended
+}
+
+pub fn grid(s: &State) -> Option<El> {
+    grid_view::view(s)
+}
+
+pub fn toggle_grid(s: &mut State) {
+    grid_view::toggle(s);
 }
 
 pub fn overlay(s: &State) -> Vec<El> {

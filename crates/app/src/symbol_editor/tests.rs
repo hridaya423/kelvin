@@ -921,3 +921,13 @@ fn a_file_chosen_for_new_library_creates_it_and_one_chosen_for_add_library_fills
     assert_eq!(form.name, "symbol_library.add");
     assert_eq!(form.call().args["path"].as_str().map(|p| p.ends_with("some.kicad_sym")), Some(true));
 }
+
+#[test]
+fn a_dropped_library_file_opens_the_add_library_form_with_its_path() {
+    let Some(mut s) = editor() else { return };
+    let file = std::path::Path::new("C:/kelvin-build/tmp-schematic/dropped.kicad_sym");
+    s.dropped_file(file);
+    let form = s.palette.form.as_ref().expect("the add form opens");
+    assert_eq!(form.name, "symbol_library.add");
+    assert_eq!(form.call().args["path"].as_str(), Some("C:/kelvin-build/tmp-schematic/dropped.kicad_sym"));
+}

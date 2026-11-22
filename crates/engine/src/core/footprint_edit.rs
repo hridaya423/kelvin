@@ -20,6 +20,8 @@ mod pads;
 mod properties;
 mod to_board;
 #[cfg(test)]
+mod orphan_layers_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;

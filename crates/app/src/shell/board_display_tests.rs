@@ -369,3 +369,47 @@ fn the_fields_of_a_selected_footprint_show_with_their_layer_off_only_with_show_a
     s.set_selection(HashSet::from([id]));
     assert_eq!(prims(&s), 0, "the setting is off");
 }
+
+#[test]
+fn the_zoom_submenu_of_the_board_and_schematic_menus_lists_the_zoom_factors_of_kicad_checks_the_current_one_and_a_choice_sets_the_zoom() {
+    use super::palette::menu::{Pick, Row, rows};
+    use kelvin_engine::settings::app_settings::default_zoom_list;
+    let Some(mut s) = board() else { return };
+    for (view, canvas, iu_per_mm, app, current) in [(View::Board, BOARD, 1e6, "pcbnew", 8), (View::Schematic, super::SHEET, 1e4, "eeschema", 9)] {
+        s.set_view(view);
+        s.selected.clear();
+        s.doc.selection = None;
+        let list = default_zoom_list(app);
+        assert_eq!(s.zoom_factors(), list, "{app}");
+        let c = &mut s.canvases[canvas];
+        c.jump_to((c.center, list[current] * 91.0 / (iu_per_mm * 25.4)));
+        let menu = rows(&s);
+        let Some(Row::Submenu { rows: zoom, .. }) = menu.iter().find(|row| matches!(row, Row::Submenu { title: "Zoom", .. })) else { panic!("the menu of {app} has the submenu Zoom") };
+        assert_eq!(zoom.len(), list.len(), "{app}");
+        let checked: Vec<usize> = zoom.iter().enumerate().filter(|(_, row)| matches!(row, Row::Item { checked: Some(true), .. })).map(|(index, _)| index).collect();
+        assert_eq!(checked, [current], "{app}: only the current zoom is checked");
+        let Row::Item { pick, label, .. } = &zoom[2] else { panic!("an entry") };
+        assert_eq!((pick, label.as_str()), (&Pick::ZoomPreset(2), format!("Zoom: {:.2}", list[2]).as_str()), "{app}");
+        s.zoom_preset(2);
+        assert!((s.zoom_indicator() - list[2]).abs() < 1e-9, "{app}: the choice sets the zoom factor");
+    }
+}
+
+#[test]
+fn the_board_takes_the_drawing_sheet_file_of_the_project_at_each_rebuild() {
+    use kelvin_engine::project::drawing_sheet::{DEFAULT_DRAWING_SHEET, DrawingSheet};
+    let Some(mut s) = board() else { return };
+    let path = std::env::temp_dir().join("kelvin-board-sheet-test.kicad_wks");
+    let sheet_items = |s: &State| s.pcb.as_ref().unwrap().drawing_sheet_items();
+    let default_items = DrawingSheet::parse(DEFAULT_DRAWING_SHEET).unwrap().items.len();
+    std::fs::write(&path, DEFAULT_DRAWING_SHEET).unwrap();
+    s.engine.as_mut().unwrap().project.as_mut().unwrap().board_drawing_sheet_file = Some(path.clone());
+    s.rebuild_board();
+    assert_eq!(sheet_items(&s), Some(default_items), "the rebuild reads the file of the project");
+    let extra = DEFAULT_DRAWING_SHEET.trim_end().trim_end_matches(')').to_owned() + "(line (name \"\") (start 0 0) (end 10 10))\n)\n";
+    std::fs::write(&path, extra).unwrap();
+    assert_eq!(sheet_items(&s), Some(default_items), "the open board keeps the sheet that it drew");
+    s.rebuild_board();
+    assert_eq!(sheet_items(&s), Some(default_items + 1), "the next rebuild draws the changed file");
+    let _ = std::fs::remove_file(&path);
+}

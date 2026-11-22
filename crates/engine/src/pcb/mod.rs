@@ -47,12 +47,17 @@ pub mod overbar;
 pub mod pad;
 pub mod pad_geom;
 pub mod pad_margins;
+pub mod netinfo;
 pub mod padstack;
 pub mod padstack_backdrill;
 #[cfg(test)]
 mod padstack_backdrill_tests;
 #[cfg(test)]
+mod netinfo_tests;
+#[cfg(test)]
 mod board_outline_area_tests;
+#[cfg(test)]
+mod pad_setters_tests;
 pub mod via_protection;
 pub mod post_machining;
 pub mod page;

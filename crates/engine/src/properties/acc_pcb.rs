@@ -4,9 +4,8 @@ use crate::pcb::barcode::{Barcode, BarcodeEcc, BarcodeKind};
 use crate::pcb::layer::F_CU;
 use crate::pcb::dimension::{ArrowDirection, Dimension, DimensionKind};
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
-use crate::geom::V2;
 use crate::pcb::padstack::{DrillShape, PadShape, UnconnectedLayerMode};
-use crate::pcb::units::{ki_round, mm_to_iu};
+use crate::pcb::units::ki_round;
 use crate::pcb::trigo::EdaAngle;
 use crate::pcb::zone::{IslandRemovalMode, PlacementSource, Zone, ZoneConnection, ZoneFillMode};
 
@@ -119,10 +118,7 @@ fn set_front_shape(pad: &mut Pad, shape: PadShape) {
     let was_roundable = roundable(pad);
     pad.padstack.copper_layer_mut(F_CU).shape.shape = shape;
     if !was_roundable && roundable(pad) {
-        let size = pad.size(F_CU);
-        let min_size = f64::from(size.x.min(size.y));
-        let radius = f64::from(mm_to_iu(0.25)).min(min_size * 0.25);
-        pad.padstack.copper_layer_mut(F_CU).shape.round_rect_radius_ratio = radius / min_size;
+        pad.padstack.copper_layer_mut(F_CU).shape.round_rect_radius_ratio = pad.default_ipc_rounding_ratio(F_CU);
     }
 }
 
@@ -158,21 +154,11 @@ fn pad(name: &str) -> Option<Accessor> {
             Ok(())
         }),
         "Size X" => read_write(|_, i| Ok(Value::Int(pad_of(i).size(F_CU).x)), |_, i, v| {
-            let x = int(v);
-            if x > 0 {
-                let pad = pad_mut(i);
-                let y = if pad.shape(F_CU) == PadShape::Circle { x } else { pad.size(F_CU).y };
-                pad.padstack.set_size(V2 { x, y }, F_CU);
-            }
+            pad_mut(i).set_size_x(int(v));
             Ok(())
         }),
         "Size Y" => read_write(|_, i| Ok(Value::Int(pad_of(i).size(F_CU).y)), |_, i, v| {
-            let y = int(v);
-            if y > 0 {
-                let pad = pad_mut(i);
-                let x = if pad.shape(F_CU) == PadShape::Circle { y } else { pad.size(F_CU).x };
-                pad.padstack.set_size(V2 { x, y }, F_CU);
-            }
+            pad_mut(i).set_size_y(int(v));
             Ok(())
         }),
         "Corner Radius Ratio" => read_write(

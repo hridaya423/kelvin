@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/string_utils.cpp (EscapeString, UnescapeString, PrintableCharCount) and common/common.cpp (ExpandTextVars, ResolveTextVars).
+// Port of KiCad 10.0.8 common/string_utils.cpp (EscapeString, UnescapeString, PrintableCharCount, EscapeHTML) and common/common.cpp (ExpandTextVars, ResolveTextVars).
 const MAX_RESOLVE_DEPTH: i32 = 6;
 const ESCAPED_DOLLAR: &str = "<<<ESC_DOLLAR:";
 const ESCAPED_AT: &str = "<<<ESC_AT:";
@@ -293,4 +293,19 @@ pub fn printable_char_count(text: &str) -> i32 {
         i += 1;
     }
     char_count
+}
+
+pub fn escape_html(text: &str) -> String {
+    let mut converted = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' => converted.push_str("&quot;"),
+            '\'' => converted.push_str("&apos;"),
+            '&' => converted.push_str("&amp;"),
+            '<' => converted.push_str("&lt;"),
+            '>' => converted.push_str("&gt;"),
+            _ => converted.push(c),
+        }
+    }
+    converted
 }

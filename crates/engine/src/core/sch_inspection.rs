@@ -7,7 +7,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 use crate::kiid::Kiid;
-use crate::pcb::drc::engine::escape_html;
+use crate::font::strings::escape_html;
 use crate::sch::erc::diff_report::compare_with_report;
 use crate::sch::erc::library::{Libraries, SymbolLookup};
 use crate::sch::field::FieldId;

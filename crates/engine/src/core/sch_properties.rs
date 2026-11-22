@@ -519,3 +519,30 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod file_uri_tests {
+    use super::convert_path_to_file_uri;
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    fn convert(text: &str) -> String {
+        convert_path_to_file_uri(Path::new("."), &BTreeMap::new(), text)
+    }
+
+    #[test]
+    fn text_that_is_not_an_existing_path_passes_through() {
+        for text in ["https://example.com", "file:///path", "", "~", "/nonexistent/file.pdf", "LM358", "100nF"] {
+            assert_eq!(convert(text), text);
+        }
+    }
+
+    #[test]
+    fn an_existing_path_with_a_drive_becomes_a_file_uri() {
+        let existing = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+        if existing.len() > 2 && existing.as_bytes()[1] == b':' {
+            assert_eq!(convert(&existing), format!("file:///{existing}"));
+        }
+    }
+}
+

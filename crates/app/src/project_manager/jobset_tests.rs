@@ -131,3 +131,28 @@ fn the_options_of_a_plot_job_follow_the_sections_of_the_plot_dialog() {
     jobset::select(&mut s, 6);
     assert!(jobset::option_order(&s).iter().all(|(_, section)| section.is_none()));
 }
+
+#[test]
+fn the_options_of_the_drill_and_position_jobs_carry_the_labels_and_the_sections_of_their_dialogs() {
+    let mut s = gerber_options();
+    jobset::select(&mut s, 2);
+    let order = jobset::option_order(&s);
+    let section_of = |key: &str| order.iter().find(|(name, _)| name == key).map(|(_, section)| *section).expect("the drill job has the option");
+    assert_eq!(section_of("format"), Some("Format"));
+    assert_eq!(section_of("map_format"), Some("Generate map"));
+    assert_eq!(section_of("zero_format"), Some("Options"));
+    assert_eq!(section_of("report_filename"), Some("Report file"));
+    let shape = |s: &State, key: &str| jobset::option_shape(s, key).expect("the job has the option");
+    assert_eq!(shape(&s, "units").0, "Units");
+    assert_eq!(shape(&s, "excellon.oval_drill_route").0, "Use alternate drill mode for oval holes");
+    assert_eq!(shape(&s, "zero_format").2, ["Decimal format (recommended)", "Suppress leading zeros", "Suppress trailing zeros", "Keep zeros"]);
+    assert_eq!(shape(&s, "format").2, ["Excellon", "Gerber X2"]);
+    jobset::select(&mut s, 3);
+    let (label, kind, choices) = shape(&s, "format");
+    assert_eq!((label.as_str(), kind), ("Format", "choice"));
+    assert_eq!(choices, ["ASCII", "CSV", "Gerber X3"]);
+    assert_eq!(shape(&s, "negate_bottom_x").0, "Use negative X coordinates for footprints on bottom layer");
+    let positions = jobset::option_order(&s);
+    assert!(positions.iter().any(|(key, section)| key == "side" && *section == Some("Other options")));
+    assert!(positions.iter().any(|(key, section)| key == "single_file" && *section == Some("")));
+}

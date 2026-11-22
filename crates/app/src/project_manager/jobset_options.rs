@@ -63,6 +63,26 @@ const LABELS: &[(&str, &str)] = &[
     ("background_color", "Background color"),
     ("use_global_settings", "Use global settings"),
     ("exclude_dnp", "Exclude DNP footprints"),
+    ("excellon.mirror_y", "Mirror Y axis"),
+    ("excellon.minimal_header", "Minimal header"),
+    ("excellon.combine_pth_npth", "PTH and NPTH in single file"),
+    ("excellon.oval_drill_route", "Use alternate drill mode for oval holes"),
+    ("generate_tenting", "Generate tenting layers"),
+    ("generate_map", "Generate map"),
+    ("map_format", "Map file format"),
+    ("gerber_precision", "Precision"),
+    ("generate_report", "Generate report file"),
+    ("report_filename", "Report file"),
+    ("drill_origin", "Origin"),
+    ("zero_format", "Zeros"),
+    ("smd_only", "Include only SMD footprints"),
+    ("exclude_footprints_with_th", "Exclude all footprints with through hole pads"),
+    ("exclude_bom", "Exclude all footprints with the Exclude from BOM flag set"),
+    ("gerber_board_edge", "Include board edge layer"),
+    ("use_drill_place_file_origin", "Use drill/place file origin"),
+    ("negate_bottom_x", "Use negative X coordinates for footprints on bottom layer"),
+    ("single_file", "Generate single file with both front and back positions"),
+    ("side", "Side"),
 ];
 
 const ACRONYMS: &[&str] = &["dnp", "pdf", "svg", "dxf", "bom", "pth", "npth", "th", "smd", "ipc", "odb", "pcb", "erc", "drc", "id", "pn", "mfg", "dist", "x", "y", "z", "3d", "fp"];
@@ -135,20 +155,83 @@ fn format_options(job_type: &str) -> (&'static str, &'static [&'static str]) {
     }
 }
 
-pub fn placement(job_type: &str, key: &str) -> Option<(&'static str, usize)> {
-    if !PLOT_TYPES.contains(&job_type) {
-        return None;
+type Group = (&'static str, &'static [&'static str]);
+
+fn groups(job_type: &str) -> Option<Vec<Group>> {
+    match job_type {
+        _ if PLOT_TYPES.contains(&job_type) => Some(vec![("Include Layers", INCLUDE_LAYERS), ("General Options", GENERAL_OPTIONS), format_options(job_type)]),
+        "pcb_export_drill" => Some(vec![
+            ("Format", &["format", "excellon.mirror_y", "excellon.minimal_header", "excellon.combine_pth_npth", "excellon.oval_drill_route", "generate_tenting", "gerber_precision"]),
+            ("Generate map", &["generate_map", "map_format"]),
+            ("Options", &["drill_origin", "units", "zero_format"]),
+            ("Report file", &["generate_report", "report_filename"]),
+        ]),
+        "pcb_export_pos" => Some(vec![(
+            "",
+            &[
+                "variant",
+                "format",
+                "units",
+                "smd_only",
+                "exclude_footprints_with_th",
+                "exclude_dnp",
+                "exclude_bom",
+                "gerber_board_edge",
+                "use_drill_place_file_origin",
+                "negate_bottom_x",
+                "single_file",
+            ],
+        )]),
+        _ => None,
     }
-    let (format_title, format_keys) = format_options(job_type);
-    let groups: [(&'static str, &[&str]); 3] = [("Include Layers", INCLUDE_LAYERS), ("General Options", GENERAL_OPTIONS), (format_title, format_keys)];
+}
+
+pub fn placement(job_type: &str, key: &str) -> Option<(&'static str, usize)> {
     let mut before = 0;
-    for (title, keys) in groups {
+    for (title, keys) in groups(job_type)? {
         if let Some(at) = keys.iter().position(|name| *name == key) {
             return Some((title, before + at));
         }
         before += keys.len();
     }
     Some(("Other options", before))
+}
+
+const JOB_LABELS: &[(&str, &str, &str)] = &[
+    ("pcb_export_drill", "units", "Units"),
+    ("pcb_export_drill", "format", "Format"),
+    ("pcb_export_pos", "units", "Units"),
+    ("pcb_export_pos", "format", "Format"),
+    ("pcb_export_pos", "exclude_dnp", "Exclude all footprints with the Do Not Populate flag set"),
+];
+
+const JOB_CHOICE_LABELS: &[(&str, &str, &str, &str)] = &[
+    ("pcb_export_drill", "format", "gerber", "Gerber X2"),
+    ("pcb_export_pos", "format", "gerber", "Gerber X3"),
+    ("pcb_export_drill", "map_format", "gerberx2", "Gerber X2"),
+    ("pcb_export_drill", "map_format", "postscript", "PostScript"),
+    ("pcb_export_drill", "zero_format", "decimal", "Decimal format (recommended)"),
+    ("pcb_export_drill", "zero_format", "surpress_leading", "Suppress leading zeros"),
+    ("pcb_export_drill", "zero_format", "surpress_trailing", "Suppress trailing zeros"),
+    ("pcb_export_drill", "zero_format", "keep_zeros", "Keep zeros"),
+    ("pcb_export_drill", "drill_origin", "plot", "Drill/place file origin"),
+    ("pcb_export_pos", "format", "ascii", "ASCII"),
+    ("pcb_export_pos", "format", "csv", "CSV"),
+];
+
+pub fn job_label(job_type: &str, key: &str) -> String {
+    match JOB_LABELS.iter().find(|(kind, name, _)| *kind == job_type && *name == key) {
+        Some((_, _, label)) => (*label).to_owned(),
+        None => label(key),
+    }
+}
+
+fn job_choice_label(job_type: &str, key: &str, value: &Value) -> String {
+    let name = value.as_str().unwrap_or_default();
+    match JOB_CHOICE_LABELS.iter().find(|(kind, option, raw, _)| *kind == job_type && *option == key && *raw == name) {
+        Some((_, _, _, label)) => (*label).to_owned(),
+        None => choice_label(value),
+    }
 }
 
 pub fn label(key: &str) -> String {
@@ -242,7 +325,7 @@ pub fn kind_of(job: &Job, job_type: &str, key: &str, value: &Value) -> Kind {
         return Kind::Fixed;
     }
     if let Some(choices) = job.option_choices(key) {
-        return Kind::Choice(choices.into_iter().map(|choice| (choice.clone(), choice_label(&choice))).collect());
+        return Kind::Choice(choices.into_iter().map(|choice| (choice.clone(), job_choice_label(job_type, key, &choice))).collect());
     }
     match value {
         Value::Array(_) => Kind::List,

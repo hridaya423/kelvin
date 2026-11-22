@@ -35,13 +35,13 @@ fn the_zoom_preset_event_zooms_to_the_listed_factor_and_the_first_entry_fits_the
         let factors = s.zoom_factors();
         assert!(factors.len() > 5, "{view:?} has the zoom list of its settings");
         let canvas = view.canvas();
-        s.zoom_preset(3);
-        let wanted = s.points_per_nm_of_zoom(factors[2]);
-        assert!((s.canvases[canvas].destination().1 - wanted).abs() / wanted < 1e-9, "{view:?}: entry 3 is the factor {}", factors[2]);
-        s.zoom_preset(0);
+        s.zoom_to_preset(3);
+        let wanted = s.canvases[canvas].destination().1;
+        assert!((s.zoom_indicator() - factors[2]).abs() / factors[2] < 1e-9, "{view:?}: entry 3 is the factor {}", factors[2]);
+        s.zoom_to_preset(0);
         let fitted = s.canvases[canvas].destination().1;
         assert!((fitted - wanted).abs() / wanted > 1e-3, "{view:?}: entry 0 fits the contents and leaves the preset");
-        s.zoom_preset(factors.len() + 5);
+        s.zoom_to_preset(factors.len() + 5);
         assert_eq!(s.canvases[canvas].destination().1, fitted, "an index outside the list changes nothing");
     }
 }

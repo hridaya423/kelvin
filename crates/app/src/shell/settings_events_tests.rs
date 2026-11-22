@@ -1,7 +1,7 @@
 use super::keymap::Action;
 use super::kiway::{Frame, Mail};
 use super::plot_board_tests::board_copy;
-use super::{State, View};
+use super::View;
 use crate::preferences::pages::{File, PAGES, Row};
 
 #[test]

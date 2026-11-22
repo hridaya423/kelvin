@@ -1,9 +1,6 @@
 // Port of KiCad 10.0.8 common/tool/common_tools.cpp (COMMON_TOOLS::GridPreset, ZoomPreset, doZoomToPreset, CenterContents, doCenter).
 
-use super::{State, View, grid_slot};
-
-const SCREEN_DPI: f64 = 91.0;
-const MM_PER_INCH: f64 = 25.4;
+use super::{State, grid_slot};
 
 impl State {
     pub fn grid_preset(&mut self, index: i64) {
@@ -16,32 +13,12 @@ impl State {
         self.grid_feedback();
     }
 
-    pub fn zoom_factors(&self) -> Vec<f64> {
-        match self.ui.view {
-            View::Board | View::Footprint => self.ui.pcbnew.base.window.inner.zoom_factors.clone(),
-            View::Schematic | View::Symbol => self.ui.eeschema.base.window.inner.zoom_factors.clone(),
-            View::Gerber => self.gerber_zoom_factors(),
-            View::Board3d => Vec::new(),
-        }
-    }
-
-    pub fn points_per_nm_of_zoom(&self, factor: f64) -> f64 {
-        let (iu_per_mm, nm_per_iu) = match self.ui.view {
-            View::Schematic | View::Symbol => (1e4, 100.0),
-            _ => (1e6, 1.0),
-        };
-        factor * SCREEN_DPI / (iu_per_mm * MM_PER_INCH) / nm_per_iu
-    }
-
-    pub fn zoom_preset(&mut self, index: usize) {
+    pub fn zoom_to_preset(&mut self, index: usize) {
         if index == 0 {
             self.fit(self.ui.view, true);
             return;
         }
-        let Some(&factor) = self.zoom_factors().get(index - 1) else { return };
-        let scale = self.points_per_nm_of_zoom(factor);
-        let canvas = &mut self.canvases[self.ui.view.canvas()];
-        canvas.jump_to((canvas.center, scale));
+        self.zoom_preset(index - 1);
     }
 
     pub fn center_contents(&mut self) {

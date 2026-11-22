@@ -1636,6 +1636,27 @@ fn set_pad_properties_applies_the_dialog_values_with_its_checks_in_one_undo_step
 }
 
 #[test]
+fn set_pad_properties_edits_a_pad_of_a_back_footprint_as_seen_from_the_front() {
+    use crate::pcb::layer::{B_CU, B_MASK, F_CU, F_MASK, Lset};
+    const BACK: &str = "cccccccc-0000-4000-8000-000000000091";
+    let pad = format!("(pad \"1\" smd rect (at 0 0) (size 1 2) (layers \"B.Cu\" \"B.Mask\") (uuid \"{BACK}\"))");
+    let text = footprint(&pad).replacen("(layer \"F.Cu\")", "(layer \"B.Cu\")", 1);
+    let mut engine = board("pad-properties-back", &text);
+    let stored = |engine: &Engine| engine.design().pcb().footprints[0].pads[0].clone();
+    let before = stored(&engine);
+    engine.apply_batch(&[call("board.set_pad_properties", json!({ "selection": [BACK], "number": "5" }))]).unwrap();
+    let renumbered = stored(&engine);
+    assert_eq!((renumbered.number.as_str(), renumbered.padstack.layer_set, renumbered.padstack.orientation), ("5", before.padstack.layer_set, before.padstack.orientation), "an edit that leaves the side alone keeps the stored pad");
+    assert!(renumbered.padstack.layer_set.contains(B_CU) && renumbered.padstack.layer_set.contains(B_MASK));
+    engine.apply_batch(&[call("board.set_pad_properties", json!({ "selection": [BACK], "orientation": 30, "copper_layers": "back", "technical_layers": ["F.Mask"], "offset_y": 100_000 }))]).unwrap();
+    let edited = stored(&engine);
+    assert_eq!(edited.padstack.layer_set.and(Lset::all_cu()), Lset::of(&[F_CU]), "the dialog's back side is the front for a pad of a back footprint");
+    assert!(edited.padstack.layer_set.contains(B_MASK) && !edited.padstack.layer_set.contains(F_MASK));
+    assert_eq!(edited.padstack.orientation.degrees(), 330.0);
+    assert_eq!(edited.padstack.copper_layer(F_CU).shape.offset.y, -100_000);
+}
+
+#[test]
 fn edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_unique() {
     use crate::pcb::layer::{B_CU, F_CU, Lset};
     use crate::pcb::zone::PlacementSource;

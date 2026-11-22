@@ -2054,6 +2054,33 @@ fn the_pad_dialog_loads_the_pad_and_sends_back_values_that_change_nothing() {
 }
 
 #[test]
+fn the_pad_dialog_shows_a_pad_of_a_back_footprint_as_seen_from_the_front() {
+    use super::model::ItemAction;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "pad", false);
+    s.item_action(ItemAction::PadProperties);
+    let id = args(&s)["selection"][0].as_str().unwrap().to_owned();
+    let find = |s: &State| {
+        let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+        let footprint = board.footprints.iter().find(|f| f.pads.iter().any(|p| p.uuid.to_string() == id)).cloned().unwrap();
+        let pad = footprint.pads.iter().find(|p| p.uuid.to_string() == id).cloned().unwrap();
+        (footprint, pad)
+    };
+    let (footprint, front_pad) = find(&s);
+    let shown_before = args(&s);
+    s.engine_call(kelvin_engine::core::Call { command: "board_item.flip".into(), args: serde_json::json!({ "ids": [footprint.uuid.to_string()] }) });
+    let (flipped, back_pad) = find(&s);
+    assert!(flipped.is_flipped() && back_pad != front_pad, "the footprint is on the back now");
+    s.item_action(ItemAction::PadProperties);
+    let shown_after = args(&s);
+    for name in ["orientation", "size_x", "size_y", "offset_y", "copper_smd", "copper_through", "copper_npth"] {
+        assert_eq!(shown_before.get(name), shown_after.get(name), "{name} is shown as for a footprint on the front");
+    }
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_pad_properties".into(), args: shown_after });
+    assert_eq!(find(&s).1, back_pad, "the loaded values give the same pad back");
+}
+
+#[test]
 fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_step() {
     use super::model::ItemAction;
     for (kind, action, command) in [("footprint", ItemAction::FootprintProperties, "board.set_footprint_properties"), ("zone", ItemAction::ZoneProperties, "board.edit_zone")] {

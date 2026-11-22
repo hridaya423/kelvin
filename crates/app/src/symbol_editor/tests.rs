@@ -874,3 +874,35 @@ fn save_all_writes_every_changed_library_and_says_so_when_none_changed() {
     assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Nothing to save"), "a second run finds nothing left");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_shape_properties_dialog_sets_the_line_the_fill_and_private_of_a_selected_shape_and_one_undo_takes_them_back() {
+    use crate::shell::keymap::Action;
+    use crate::shell::palette::form;
+    use kelvin_engine::sch::common::FillType;
+    use kelvin_engine::sch::lib_symbol::LibItem;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    let shape = |s: &State| {
+        let library = s.engine.as_ref().unwrap().design().library_view("Device").unwrap();
+        library.symbol("R").unwrap().items.iter().find_map(|item| match item { LibItem::Shape(shape) => Some(shape.clone()), _ => None }).unwrap()
+    };
+    let before = shape(&s);
+    s.set_selection([before.uuid].into_iter().collect());
+    s.run(Action::Properties);
+    let open = s.palette.form.as_mut().expect("the dialog opens on the selected shape");
+    assert_eq!(open.dialog.map(|d| d.title), Some("Shape Properties"));
+    open.fill_length("stroke_width", 300_000);
+    open.choose("line_style", "dash");
+    open.choose("fill", "background");
+    open.toggle("private", true);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>());
+    let after = shape(&s);
+    assert_eq!((after.stroke.width, after.fill.kind, after.private), (3000, FillType::Background, true));
+    assert_ne!(after.stroke.style, before.stroke.style);
+    assert_eq!((after.start, after.end), (before.start, before.end), "the geometry stays");
+    s.history_apply(false).unwrap();
+    let back = shape(&s);
+    assert_eq!((back.stroke.width, back.fill.kind, back.private), (before.stroke.width, before.fill.kind, before.private));
+}

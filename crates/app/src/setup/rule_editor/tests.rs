@@ -376,3 +376,17 @@ fn every_numeric_panel_has_its_bitmap_with_the_field_inside_it() {
         assert!(0 < found.y_center && (found.y_center as u32) < found.size[1], "{name:?}");
     }
 }
+
+#[test]
+fn show_matches_brightens_the_matches_after_the_selection_goes_and_an_empty_focus_clears_them() {
+    let Some(mut s) = board() else { return };
+    super::scenes::matches(&mut s);
+    let count = s.focus_items.len();
+    assert!(count > 0, "the pads of the board match");
+    let lit = s.pcb.as_ref().unwrap().highlighted_count();
+    assert!(lit >= count);
+    s.set_selection(std::collections::HashSet::new());
+    assert_eq!(s.pcb.as_ref().unwrap().highlighted_count(), lit, "the matches stay brightened without the selection");
+    s.focus_on_items(Vec::new());
+    assert_eq!(s.pcb.as_ref().unwrap().highlighted_count(), 0);
+}

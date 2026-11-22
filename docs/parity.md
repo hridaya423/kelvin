@@ -14,30 +14,30 @@ State of the row files on 2026-11-22, computed by `cargo xtask parity 2026-11-22
 | Surface | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | engine | 1517 | 3251 | 89.8 % | 93.4 % | 89.5 % |
-| app | 876 | 2150 | 66.1 % | 78.7 % | 67.7 % |
-| **both** | 2393 | 5401 | 80.4 % | 87.6 % | 81.5 % |
+| app | 876 | 2150 | 66.4 % | 79.1 % | 68.0 % |
+| **both** | 2393 | 5401 | 80.4 % | 87.7 % | 81.6 % |
 
 A `done` row is without a KiCad oracle when its oracle column starts with `none` or its note starts with `No KiCad oracle: `; `cargo xtask parity-without-oracle` prints those rows.
 
 | Surface | Weighted done | Done with a KiCad oracle | Done without a KiCad oracle | `done` rows without | Their weight |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | engine | 89.8 % | 68.7 % | 21.0 % | 356 | 683 |
-| app | 66.1 % | 14.2 % | 52.0 % | 431 | 1117 |
-| **both** | 80.4 % | 47.0 % | 33.3 % | 787 | 1800 |
+| app | 66.4 % | 14.2 % | 52.2 % | 434 | 1122 |
+| **both** | 80.4 % | 47.0 % | 33.4 % | 790 | 1805 |
 
 | Area | Rows | Weight | Weighted done | Weighted done + half of partial | Unweighted done |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | kicad-cli commands | 43 | 127 | 88.2 % | 94.1 % | 88.4 % |
-| Actions: PCB editor and footprint editor | 363 | 604 | 88.1 % | 91.2 % | 87.3 % |
+| Actions: PCB editor and footprint editor | 363 | 604 | 88.2 % | 91.4 % | 87.6 % |
 | Actions: schematic editor, symbol editor and simulator | 227 | 346 | 78.6 % | 87.3 % | 84.6 % |
-| Actions: shared framework | 211 | 281 | 49.5 % | 65.5 % | 57.3 % |
+| Actions: shared framework | 211 | 281 | 49.8 % | 65.8 % | 57.8 % |
 | Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment | 124 | 134 | 94.8 % | 97.4 % | 94.4 % |
 | Design rule checks | 186 | 275 | 94.5 % | 97.3 % | 96.8 % |
 | Electrical rule checks | 80 | 136 | 99.3 % | 99.6 % | 98.8 % |
 | File formats, importers, exporters, plotters, netlists | 108 | 722 | 93.6 % | 96.1 % | 84.3 % |
 | Item types | 59 | 212 | 90.1 % | 94.3 % | 88.1 % |
 | Item properties (`PROPERTY_MANAGER` registrations) | 360 | 360 | 100.0 % | 100.0 % | 100.0 % |
-| Dialogs and panels | 267 | 788 | 56.6 % | 72.2 % | 49.1 % |
+| Dialogs and panels | 267 | 788 | 57.0 % | 73.1 % | 49.4 % |
 | Other programs and services | 209 | 702 | 76.4 % | 85.2 % | 75.1 % |
 | Core libraries and engines | 156 | 714 | 77.6 % | 86.8 % | 73.7 % |
 | { | 0 | 0 | 0.0 % | 0.0 % | 0.0 % |

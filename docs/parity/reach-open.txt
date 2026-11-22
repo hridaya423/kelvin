@@ -9,30 +9,11 @@
 board|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 board|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
 board|hotkey|common.Interactive.findNextMarker	common/tool/actions.cpp:661
-board|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
-board|hotkey|pcbnew.Control.changeTrackLayerNext	pcbnew/tools/pcb_actions.cpp:752
-board|hotkey|pcbnew.Control.changeTrackLayerPrev	pcbnew/tools/pcb_actions.cpp:759
-board|hotkey|pcbnew.InteractiveDrawing.zone	pcbnew/tools/pcb_actions.cpp:319
-board|hotkey|pcbnew.InteractiveEdit.duplicateIncrementPads	pcbnew/tools/pcb_actions.cpp:631
-board|hotkey|pcbnew.ModuleEditor.newFootprint	pcbnew/tools/pcb_actions.cpp:871
-board|hotkey|pcbnew.PadTool.explodePad	pcbnew/tools/pcb_actions.cpp:1172
-board|hotkey|pcbnew.PadTool.recombinePad	pcbnew/tools/pcb_actions.cpp:1180
-board|hotkey|pcbnew.PositionRelative.positionRelative	pcbnew/tools/pcb_actions.cpp:2361
 board|menu bar|pcbnew.Control.zoneDisplayOutlines	pcbnew/menubar_pcb_editor.cpp:253
 board|menu bar|pcbnew.Control.zoneDisplayTesselation	pcbnew/menubar_pcb_editor.cpp:254
 footprint|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 footprint|hotkey|common.Interactive.findAndReplace	common/tool/actions.cpp:637
 footprint|hotkey|common.Interactive.findNextMarker	common/tool/actions.cpp:661
-footprint|hotkey|common.SuiteControl.openPreferences	common/tool/actions.cpp:1353
-footprint|hotkey|pcbnew.Control.changeTrackLayerNext	pcbnew/tools/pcb_actions.cpp:752
-footprint|hotkey|pcbnew.Control.changeTrackLayerPrev	pcbnew/tools/pcb_actions.cpp:759
-footprint|hotkey|pcbnew.InteractiveDrawing.zone	pcbnew/tools/pcb_actions.cpp:319
-footprint|hotkey|pcbnew.InteractiveEdit.duplicateIncrementPads	pcbnew/tools/pcb_actions.cpp:631
-footprint|hotkey|pcbnew.ModuleEditor.newFootprint	pcbnew/tools/pcb_actions.cpp:871
-footprint|hotkey|pcbnew.PadTool.explodePad	pcbnew/tools/pcb_actions.cpp:1172
-footprint|hotkey|pcbnew.PadTool.recombinePad	pcbnew/tools/pcb_actions.cpp:1180
-footprint|hotkey|pcbnew.PositionRelative.positionRelative	pcbnew/tools/pcb_actions.cpp:2361
-gerber|hotkey|common.Control.highContrastModeCycle	common/tool/actions.cpp:1215
 gerber|hotkey|common.Control.magneticSnapToggle	pcbnew/tools/pcb_actions.cpp:439
 gerber|hotkey|common.Control.updatePcbFromSchematic	common/tool/actions.cpp:1337
 gerber|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
@@ -77,7 +58,6 @@ symbol|hotkey|eeschema.InteractiveEdit.autoplaceFields	eeschema/tools/sch_action
 symbol|hotkey|eeschema.InteractiveEdit.editFootprint	eeschema/tools/sch_actions.cpp:855
 symbol|hotkey|eeschema.InteractiveEdit.editReference	eeschema/tools/sch_actions.cpp:839
 symbol|hotkey|eeschema.InteractiveEdit.editValue	eeschema/tools/sch_actions.cpp:847
-symbol|hotkey|eeschema.InteractiveEdit.swap	eeschema/tools/sch_actions.cpp:801
 symbol|hotkey|eeschema.InteractiveMove.drag	eeschema/tools/sch_actions.cpp:1557
 symbol|hotkey|eeschema.Simulation.newAnalysisTab	eeschema/tools/sch_actions.cpp:1644
 symbol|hotkey|eeschema.Simulation.openWorkbook	eeschema/tools/sch_actions.cpp:1653

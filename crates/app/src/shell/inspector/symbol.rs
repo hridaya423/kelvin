@@ -16,6 +16,7 @@ impl State {
             }
             ItemAction::EditLibrarySymbol => self.edit_library_symbol(),
             ItemAction::SimulationModel => self.open_sim_model_dialog(),
+            ItemAction::FieldProperties => crate::dialogs::sch::field_properties::open(self),
             ItemAction::RuleAreaProperties => crate::dialogs::open(self, &crate::dialogs::pcb::RULE_AREA_PROPERTIES),
             ItemAction::ZoneProperties => crate::dialogs::pcb::open_zone_properties(self),
             ItemAction::FootprintProperties => crate::dialogs::open(self, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES),

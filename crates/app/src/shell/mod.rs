@@ -106,6 +106,8 @@ mod models_panel_tests;
 #[cfg(test)]
 mod fields_table_tests;
 #[cfg(test)]
+mod field_properties_tests;
+#[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
 mod sch_edit_text_tests;
@@ -131,6 +133,7 @@ mod sheet_zoom_tests;
 mod view_action_tests;
 #[cfg(test)]
 mod select_actions_tests;
+mod web_help;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -383,7 +386,8 @@ pub struct State {
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
     pub find_bar: Option<Box<find_bar::FindBar>>,
-    pub local_origin: V2,
+    pub local_origins: [V2; 5],
+    pub revert_armed: bool,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -578,7 +582,8 @@ impl State {
             last_added: Vec::new(),
             vcs: Box::default(),
             find_bar: None,
-            local_origin: V2::ZERO,
+            local_origins: [V2::ZERO; 5],
+            revert_armed: false,
         }
     }
 }
@@ -1031,6 +1036,19 @@ impl State {
         }
     }
 
+    fn revert(&mut self) {
+        if !self.engine.as_ref().is_some_and(plot::unsaved) {
+            self.toast("Nothing to revert", "The project has no unsaved changes.", false);
+        } else if std::mem::replace(&mut self.revert_armed, true) {
+            self.revert_armed = false;
+            self.keep_view = Some(self.ui.view);
+            self.reopen();
+            self.toast("Reverted", "The project is back to its last saved version.", false);
+        } else {
+            self.toast("Revert discards the unsaved changes", "Run Revert again to confirm. Any other command cancels it.", false);
+        }
+    }
+
     fn save(&mut self) {
         let Some(engine) = self.engine.as_mut() else { return };
         let saved = engine.save().map_err(|error| error.to_string());
@@ -1049,6 +1067,9 @@ impl State {
     }
 
     pub fn run(&mut self, a: Action) {
+        if a != Action::Revert {
+            self.revert_armed = false;
+        }
         if self.ds.is_some() && drawing_sheet_editor::run(self, a) {
             return;
         }
@@ -1235,6 +1256,9 @@ impl State {
             Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
             Action::AnnotateAuto => self.ui.eeschema.annotation_automatic = !self.ui.eeschema.annotation_automatic,
             Action::DrillOrigin => tools::start_drill_origin(self),
+            Action::GridSetOrigin => tools::start_grid_origin(self),
+            Action::ZoomTool => tools::start_zoom_area(self),
+            Action::GridResetOrigin => tools::reset_grid_origin(self),
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
@@ -1297,6 +1321,7 @@ impl State {
                 self.set_selection(ids);
             }
             Action::UnselectAll => self.set_selection(HashSet::new()),
+            Action::HelpOnline | Action::GettingStarted => self.open_help(a),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
             Action::DeleteTool => tools::start_delete_tool(self),
@@ -1322,7 +1347,9 @@ impl State {
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
+            Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
+            Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
                 let canvas = &mut self.canvases[view];
@@ -1336,8 +1363,10 @@ impl State {
                 }
             }
             Action::ResetLocalCoordinates => {
-                if let Some(at) = tools::pointer_snapped(self) {
-                    self.local_origin = at;
+                if self.ui.view != View::Board3d
+                    && let Some(at) = tools::pointer_snapped(self)
+                {
+                    self.local_origins[self.ui.view.canvas()] = at;
                 }
             }
             Action::GridNext | Action::GridPrev => {
@@ -1530,6 +1559,8 @@ impl State {
             Action::SymbolExportView => self.export_symbol_view(),
             Action::SymbolExportSvg => self.symbol_editor.svg_requested = true,
             Action::FindAndReplace => find_bar::open_replacing(self),
+            Action::FindNext if self.ui.view == View::Board => find_bar::step(self, true),
+            Action::FindPrevious if self.ui.view == View::Board => find_bar::step(self, false),
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
@@ -1564,8 +1595,9 @@ impl State {
                 let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
                 let (x, unit) = length((w[0] * unit_nm * mirror).round() as i64, units);
                 let y = length((w[1] * unit_nm).round() as i64, units).0;
-                if index == BOARD && self.local_origin != V2::ZERO {
-                    let (dx, dy) = ((w[0] * unit_nm - f64::from(self.local_origin.x)).round() as i64, (w[1] * unit_nm - f64::from(self.local_origin.y)).round() as i64);
+                let origin = self.local_origins[index];
+                if origin != V2::ZERO {
+                    let (dx, dy) = ((w[0] * unit_nm - f64::from(origin.x) * unit_nm).round() as i64, (w[1] * unit_nm - f64::from(origin.y) * unit_nm).round() as i64);
                     format!("X {x}  Y {y}  {unit}  dx {}  dy {}", length(dx * mirror as i64, units).0, length(dy, units).0)
                 } else {
                     format!("X {x}  Y {y}  {unit}")
@@ -1576,6 +1608,10 @@ impl State {
         self.cursor.set(cursor);
         let one_to_one = POINTS_PER_INCH / 25.4e6 * unit_nm;
         self.zoom.set(format!("{:.0}%", canvas.points_per_nm / one_to_one * 100.0));
+    }
+
+    pub fn local_origin(&self) -> V2 {
+        self.local_origins[self.ui.view.canvas()]
     }
 
     pub fn grid(&self) -> i64 {
@@ -2300,6 +2336,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("annotate-reset", |s| sch_dialog_scene(s, Action::Annotate, &[], &["options", "order"])),
     ("annotate-error", |s| sch_dialog_scene(s, Action::Annotate, &[("start_number", "ten")], &[])),
     ("assign-netclass", crate::dialogs::sch::assign_netclass::scene),
+    ("text-item-properties", crate::dialogs::sch::field_properties::scene),
     ("sheet-import-graphics", |s| import_sheet::scene(s, false)),
     ("sheet-import-graphics-placed", |s| import_sheet::scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
@@ -2612,6 +2649,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-chooser-blocks", chooser::blocks_scene),
     ("sheet-design-blocks", design_blocks::scene),
     ("board-design-blocks", design_blocks::board_scene),
+    ("board-design-block-ghost", design_blocks::board_ghost_scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
@@ -2625,6 +2663,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-table", |s| sheet_tool(s, tools::SheetDrawKind::Table, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-text-box", |s| sheet_tool(s, tools::SheetDrawKind::TextBox, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
+    ("sheet-form", |s| tools::sheet_form_scene(s, false)),
+    ("sheet-form-browse", |s| tools::sheet_form_scene(s, true)),
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), true)),

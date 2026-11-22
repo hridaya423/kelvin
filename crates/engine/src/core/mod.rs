@@ -156,6 +156,7 @@ pub mod sch_grid;
 pub mod sch_terminal;
 pub mod sch_increment;
 pub mod sch_item;
+pub mod sch_field_text;
 pub mod sch_global_edit;
 pub mod sch_justify;
 pub mod sch_label;

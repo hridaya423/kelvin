@@ -403,7 +403,7 @@ fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog(
     };
     s.set_selection(std::collections::HashSet::from([symbol]));
     let selection = s.doc.selection.clone().expect("the symbol is described");
-    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel]);
+    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel, ItemAction::FieldProperties]);
     let pins = selection.groups.iter().find(|g| g.title == "Pins").expect("a Pins group");
     let numbers: Vec<&str> = pins.props.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(numbers, ["Pin 1", "Pin 2", "Pin 3", "Pin 4", "Pin 5", "Pin 6", "Pin 7", "Pin 8", "Pin 9"]);
@@ -2116,7 +2116,7 @@ fn space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_u
     s.focus_on_selection();
     s.ui.pointer = Some(super::tools::screen(&s, u1));
     s.run(Action::ResetLocalCoordinates);
-    let origin = s.local_origin;
+    let origin = s.local_origin();
     assert!(origin != kelvin_engine::geom::V2::ZERO && (origin.x - u1.x).abs() < 3_000_000, "Space puts the local origin at the pointer");
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &MOVE_EXACT);
@@ -2625,6 +2625,25 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
             kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
         }
     }
+}
+
+#[test]
+fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hits_afterwards() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::FindNext);
+    assert!(s.find_bar.is_some(), "without text F3 opens the Find bar");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    s.run(Action::FindNext);
+    let first = s.selected.clone();
+    assert!(find_words(&s).starts_with("1 of ") && !first.is_empty(), "{}", find_words(&s));
+    s.run(Action::FindNext);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    s.run(Action::FindPrevious);
+    assert_eq!(s.selected, first, "Shift+F3 goes back");
+    super::find_bar::close(&mut s);
+    s.run(Action::FindNext);
+    assert!(s.find_bar.as_ref().is_some_and(|bar| bar.text() == "R1"), "the bar remembers the text of the last search");
+    assert!(find_words(&s).starts_with("2 of "), "F3 goes on from the hit it left: {}", find_words(&s));
 }
 
 #[test]

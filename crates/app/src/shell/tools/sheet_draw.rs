@@ -570,9 +570,11 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
             return;
         }
         s.open_symbol_form("sheet.add", tx);
+        let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
         if let Some(form) = s.palette.form.as_mut() {
             form.preset_point("at", nm(lo));
             form.preset_point("size", nm(size));
+            form.import = Some(Box::new(crate::shell::palette::form_import::ImportDraft::for_sheet_files(dir)));
         }
         return;
     }
@@ -842,6 +844,23 @@ pub fn scene_drag(s: &mut State) {
     s.run(Action::DragKeep);
     super::edit::moved(s, [700.0, 450.0], rune::Mods::default());
     super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
+}
+
+pub fn scene_sheet_form(s: &mut State, browse: bool) {
+    s.set_view(View::Schematic);
+    start(s, Kind::Sheet);
+    if let Some(d) = draw(s) {
+        d.corners = vec![V2::new(1_270_000, 1_016_000), V2::new(3_810_000, 2_540_000)];
+    }
+    finish_corners(s, &mut Tx::default());
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("name", "Power");
+        form.fill("file", "power.kicad_sch");
+        if browse {
+            crate::shell::palette::form_import::show_browse(form);
+        }
+    }
+    crate::shell::palette::form::check(s);
 }
 
 pub fn scene_sheet_pin(s: &mut State, labelled: bool, typed: &str) {
@@ -1243,6 +1262,38 @@ mod tests {
         assert_eq!(after.len(), before + 2);
         let next = after.iter().find(|symbol| symbol.position == v(127_000, 50_800)).expect("the unit is at the click");
         assert_ne!(next.unit, placed.unit);
+    }
+
+    #[test]
+    fn the_second_corner_of_a_sheet_opens_the_form_with_a_file_chooser_and_a_page_number() {
+        use kelvin_engine::sch::screen::SchItem;
+        let dir = std::env::temp_dir().join(format!("kelvin-sheet-form-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
+        let file = |uuid: &str| {
+            format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{uuid}\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n")
+        };
+        std::fs::write(dir.join("p.kicad_sch"), file("eeeeeeee-0000-4000-8000-0000000000ff")).unwrap();
+        std::fs::write(dir.join("power.kicad_sch"), file("eeeeeeee-0000-4000-8000-0000000000fe")).unwrap();
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        start(&mut s, Kind::Sheet);
+        draw(&mut s).unwrap().corners = vec![v(25_400, 25_400), v(76_200, 50_800)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        let form = s.palette.form.as_ref().expect("the corners open the sheet form");
+        assert_eq!(form.name, "sheet.add");
+        assert!(form.fields.iter().any(|field| field.def.name == "page"), "the form asks for the page number");
+        let draft = form.import.as_ref().expect("the file field has a chooser");
+        assert!(draft.lists(&dir.join("power.kicad_sch")) && !draft.lists(&dir.join("power.svg")));
+        let form = s.palette.form.as_mut().unwrap();
+        assert!(form.fill("name", "Power") && form.fill("file", "power.kicad_sch") && form.fill("page", "7A"));
+        crate::shell::palette::form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "the form applied");
+        let sheet = items(&s).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).expect("the sheet is drawn");
+        assert_eq!((sheet.name(), sheet.file_name(), sheet.instances[0].page_number.as_str()), ("Power", "power.kicad_sch", "7A"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1112,6 +1112,9 @@ fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El
 
 fn field_view(form: &Form, index: usize, c: &Colors) -> El {
     let field = &form.fields[index];
+    if let Some(file) = form_import::file_row(form, index, c) {
+        return file;
+    }
     if let (Some(_), Input::Toggle(on)) = (&form.export, &field.input) {
         return row()
             .key(format!("field-{}", field.def.name))
@@ -1299,7 +1302,7 @@ fn footer(form: &Form, c: &Colors) -> El {
             let count = form.ids.len();
             (format!("Keeps the checked kinds of the {count} selected {}.", if count == 1 { "item" } else { "items" }), c.ink)
         }
-        Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
+        Outcome::Preview(_) if form.import.as_ref().is_some_and(|draft| draft.imports_graphics()) => (form_import::summary(form), c.ink),
         Outcome::Preview(_) if form.creating.is_some() => (creating_summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),

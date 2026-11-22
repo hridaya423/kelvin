@@ -760,13 +760,17 @@ fn the_symbol_checker_entry_opens_the_messages_of_the_query_for_the_open_symbol(
     s.open_library_symbol("Device:R".into(), true);
     s.run(crate::shell::keymap::Action::SymbolChecker);
     let checker = s.symbol_checker.as_ref().expect("the entry opens the checker");
-    assert_eq!(checker.lines, [crate::symbol_checker::NO_ISSUES], "a clean symbol shows KiCad's information");
+    assert_eq!(checker.plain(), [crate::symbol_checker::NO_ISSUES], "a clean symbol shows KiCad's information");
     s.close_symbol_checker();
     assert!(s.symbol_call("lib_pin.add", serde_json::json!({ "at": [0, 0], "number": "1", "name": "again" })), "the duplicate pin is added");
     s.run(crate::shell::keymap::Action::SymbolChecker);
-    let lines = &s.symbol_checker.as_ref().expect("the entry opens the checker again").lines;
+    let checker = s.symbol_checker.as_ref().expect("the entry opens the checker again");
+    let lines = checker.plain();
     assert!(lines.iter().any(|line| line.starts_with("Duplicate pin 1")), "the duplicate pin is named: {lines:?}");
     assert!(lines.iter().all(|line| !line.contains('<')), "the HTML markup is gone");
+    let first = checker.lines.iter().find(|line| line.first().is_some_and(|(text, _)| text.starts_with("Duplicate pin 1"))).expect("the line of the duplicate pin");
+    assert_eq!(first[0], ("Duplicate pin 1".to_owned(), true), "the words that KiCad marks bold stay bold");
+    assert!(first.iter().any(|(_, bold)| !bold), "the rest of the line is plain");
 }
 
 #[test]

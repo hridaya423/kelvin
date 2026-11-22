@@ -377,6 +377,9 @@ pub fn start(s: &mut State, kind: Kind) {
         return;
     }
     s.tools.select.cancel();
+    if let Some(dialog) = s.sheet_sync.as_mut() {
+        dialog.placing = None;
+    }
     s.tools.active = Some(Active::SheetDraw(Draw::new(kind)));
 }
 
@@ -597,6 +600,7 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     let Some(document) = sheet_of(s).0 else { return };
     if let Some(call) = draw(s).and_then(|d| d.staged.take()) {
         s.engine_call(staged_at(&call, at));
+        super::super::sheet_sync::placed(s);
         return;
     }
     if let Some(call) = place_call(s, at) {
@@ -636,6 +640,13 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     }
     if let Some(label) = kind.label() {
         let mut last = recalled(s, kind);
+        if kind == Kind::HierLabel
+            && let Some((_, name, shape)) = super::super::sheet_sync::template(s, false)
+        {
+            last.extend([("document".to_owned(), json!(document)), ("kind".to_owned(), json!(label)), ("text".to_owned(), json!(name)), ("shape".to_owned(), json!(shape)), ("at".to_owned(), json!(nm(at)))]);
+            stage(s, Call { command: "label.add".into(), args: serde_json::Value::Object(last) });
+            return;
+        }
         if matches!(kind, Kind::Label | Kind::GlobalLabel)
             && let Some(name) = wire_name(s, &document, at)
         {
@@ -742,6 +753,15 @@ fn sheet_edge(s: &State, at: V2) -> Option<SheetHit> {
 }
 
 fn sheet_pin(s: &mut State, at: V2) {
+    if let Some((sheet, name, shape)) = super::super::sheet_sync::template(s, true) {
+        let Some(hit) = sheet_edge(s, at).filter(|hit| hit.id == sheet) else {
+            s.toast("No sheet here", "Click over the sheet.", false);
+            return;
+        };
+        s.engine_call(Call { command: "sheet_pin.add".into(), args: json!({ "sheet": sheet.to_string(), "name": name, "side": hit.side, "shape": shape, "offset": hit.offset }) });
+        super::super::sheet_sync::placed(s);
+        return;
+    }
     let Some(hit) = sheet_edge(s, at) else {
         s.toast("No sheet here", "Click over a sheet.", false);
         return;
@@ -971,6 +991,16 @@ pub fn scene_class_label_form(s: &mut State) {
     }
 }
 
+pub fn scene_sheet_pin_template(s: &mut State) {
+    crate::shell::sheet_sync::scene(s);
+    crate::shell::sheet_sync::toggle_pin(s, 0);
+    crate::shell::sheet_sync::toggle_label(s, 1);
+    crate::shell::sheet_sync::apply(s, crate::shell::sheet_sync::Change::AddSheetPins);
+    if let Some(d) = draw(s) {
+        d.cursor = Some((V2::new(127_004, 200_000), false));
+    }
+}
+
 pub fn scene_sheet_form(s: &mut State, browse: bool) {
     s.set_view(View::Schematic);
     start(s, Kind::Sheet);
@@ -1114,6 +1144,7 @@ pub fn cancel(s: &mut State) {
         _ => {
             let placing = draw(s).is_some_and(|d| d.placing.is_some());
             s.tools.active = None;
+            super::super::sheet_sync::end_placement(s);
             if placing {
                 s.rebuild_sheet();
             }
@@ -1462,6 +1493,94 @@ mod tests {
             _ => None,
         });
         assert_eq!(pin, Some(("CLK".to_owned(), v(127_000, 190_000))));
+    }
+
+    #[test]
+    fn add_sheet_pins_of_the_sync_dialog_hides_it_and_places_one_pin_for_each_chosen_label_by_click() {
+        use crate::shell::sheet_sync;
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let document = sheet_of(&s).0.unwrap();
+        s.canvases[SHEET].points_per_nm = 0.01;
+        s.engine_call(Call {
+            command: "sheet.add".into(),
+            args: json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": nm(v(127_000, 127_000)), "size": nm(v(254_000, 254_000)) }),
+        });
+        for (text, shape, y) in [("CLK", "input", 2_540_000), ("DATA", "output", 5_080_000)] {
+            s.engine_call(Call { command: "label.add".into(), args: json!({ "document": "power.kicad_sch", "kind": "hierarchical_label", "text": text, "at": [2_540_000, y], "shape": shape }) });
+        }
+        let sheet = items(&s).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { (sheet.name() == "Power").then_some(sheet.uuid) } else { None }).unwrap();
+        let pins = |s: &State| -> Vec<(String, V2)> {
+            items(s).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { (sheet.name() == "Power").then(|| sheet.pins.iter().map(|pin| (pin.text.text.clone(), pin.text.pos)).collect()) } else { None }).unwrap()
+        };
+        sheet_sync::open(&mut s, &[sheet]);
+        sheet_sync::toggle_label(&mut s, 0);
+        sheet_sync::toggle_label(&mut s, 1);
+        sheet_sync::apply(&mut s, sheet_sync::Change::AddSheetPins);
+        assert!(pins(&s).is_empty(), "the pins wait for the clicks");
+        assert!(sheet_sync::view(&s, 800.0).is_none(), "the dialog is hidden while the pins are placed");
+        assert_eq!(sheet_sync::template(&s, true), Some((sheet, "CLK".to_owned(), "input".to_owned())));
+        place(&mut s, Kind::SheetPin, v(500_000, 500_000), &mut rune::Tx::default());
+        assert!(pins(&s).is_empty() && sheet_sync::template(&s, true).is_some(), "a click off the sheet places nothing");
+        place(&mut s, Kind::SheetPin, v(127_004, 190_000), &mut rune::Tx::default());
+        assert_eq!(pins(&s), vec![("CLK".to_owned(), v(127_000, 190_000))]);
+        assert_eq!(sheet_sync::template(&s, true), Some((sheet, "DATA".to_owned(), "output".to_owned())));
+        place(&mut s, Kind::SheetPin, v(381_000, 200_000), &mut rune::Tx::default());
+        assert_eq!(pins(&s), vec![("CLK".to_owned(), v(127_000, 190_000)), ("DATA".to_owned(), v(381_000, 200_000))], "the side comes from the click");
+        assert!(s.tools.active.is_none() && sheet_sync::view(&s, 800.0).is_some(), "the last pin ends the tool and shows the dialog again");
+        let page = &s.sheet_sync.as_ref().unwrap().pages[0];
+        assert_eq!((page.labels.len(), page.matched.len()), (0, 2));
+
+        let placed: Vec<String> = items(&s).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { (sheet.name() == "Power").then(|| sheet.pins.iter().map(|pin| pin.uuid.to_string()).collect()) } else { None }).unwrap();
+        s.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": placed }) });
+        sheet_sync::open(&mut s, &[sheet]);
+        sheet_sync::toggle_label(&mut s, 0);
+        sheet_sync::apply(&mut s, sheet_sync::Change::AddSheetPins);
+        assert!(sheet_sync::view(&s, 800.0).is_none());
+        cancel(&mut s);
+        assert!(pins(&s).is_empty() && s.tools.active.is_none() && sheet_sync::view(&s, 800.0).is_some(), "Esc ends the placement and shows the dialog with the label still unplaced");
+    }
+
+    #[test]
+    fn add_hierarchical_labels_of_the_sync_dialog_enters_the_sheet_and_places_one_label_for_each_chosen_pin_by_two_clicks() {
+        use crate::shell::sheet_sync;
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let document = sheet_of(&s).0.unwrap();
+        s.canvases[SHEET].points_per_nm = 0.01;
+        s.engine_call(Call {
+            command: "sheet.add".into(),
+            args: json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": nm(v(127_000, 127_000)), "size": nm(v(254_000, 254_000)) }),
+        });
+        let sheet = items(&s).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { (sheet.name() == "Power").then_some(sheet.uuid) } else { None }).unwrap();
+        for (name, shape, side) in [("IN", "input", "left"), ("OUT", "output", "right")] {
+            s.engine_call(Call { command: "sheet_pin.add".into(), args: json!({ "sheet": sheet.to_string(), "name": name, "side": side, "shape": shape }) });
+        }
+        let labels = |s: &State| -> Vec<(String, V2)> {
+            let design = s.engine.as_ref().unwrap().design();
+            let doc = design.document("power.kicad_sch").unwrap();
+            design.screen(doc).items.iter().filter_map(|item| if let SchItem::Label(label) = item { Some((label.text.text.clone(), label.text.pos)) } else { None }).collect()
+        };
+        sheet_sync::open(&mut s, &[sheet]);
+        sheet_sync::toggle_pin(&mut s, 0);
+        sheet_sync::toggle_pin(&mut s, 1);
+        sheet_sync::apply(&mut s, sheet_sync::Change::AddLabels);
+        assert!(labels(&s).is_empty(), "the labels wait for the clicks");
+        assert!(sheet_sync::view(&s, 800.0).is_none(), "the dialog is hidden while the labels are placed");
+        assert!(s.sheets.as_ref().is_some_and(|sheets| sheets.entries[sheets.current].path.ends_with(&format!("/{sheet}"))), "the sheet of the pins is open");
+        assert_eq!(sheet_sync::template(&s, false), Some((sheet, "IN".to_owned(), "input".to_owned())));
+        assert!(sheet_sync::template(&s, true).is_none());
+        place(&mut s, Kind::HierLabel, v(100_000, 100_000), &mut rune::Tx::default());
+        assert!(labels(&s).is_empty() && draw(&mut s).is_some_and(|d| d.staged.is_some()), "the first click makes the label follow the cursor");
+        place(&mut s, Kind::HierLabel, v(120_000, 100_000), &mut rune::Tx::default());
+        assert_eq!(labels(&s), vec![("IN".to_owned(), v(120_000, 100_000))]);
+        assert_eq!(sheet_sync::template(&s, false), Some((sheet, "OUT".to_owned(), "output".to_owned())));
+        place(&mut s, Kind::HierLabel, v(100_000, 200_000), &mut rune::Tx::default());
+        place(&mut s, Kind::HierLabel, v(140_000, 200_000), &mut rune::Tx::default());
+        assert_eq!(labels(&s).len(), 2);
+        assert!(s.tools.active.is_none() && sheet_sync::view(&s, 800.0).is_some(), "the last label ends the tool and shows the dialog again");
+        let page = &s.sheet_sync.as_ref().unwrap().pages[0];
+        assert_eq!((page.pins.len(), page.matched.len()), (0, 2));
     }
 
     #[test]

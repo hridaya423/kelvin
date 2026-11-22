@@ -728,6 +728,10 @@ pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
 }
 
+pub fn sheet_pin_template_scene(s: &mut State) {
+    sheet_draw::scene_sheet_pin_template(s);
+}
+
 pub fn class_label_form_scene(s: &mut State) {
     sheet_draw::scene_class_label_form(s);
 }
@@ -1086,7 +1090,10 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Route(r)) if r.routing() => format!("{name} · {}{}", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::Route(_)) => format!("{name} · {}{} · click a pad, via or track to start", s.tools.router_mode.label(), pair_card::suffix(s)),
         Some(Active::SymbolDraw(d)) => format!("{name} · {}", d.hint()),
-        Some(Active::SheetDraw(d)) => format!("{name} · {}", d.hint()),
+        Some(Active::SheetDraw(d)) => match super::sheet_sync::template(s, true) {
+            Some((_, pin, _)) if sheet_drawing_kind(s) == Some(SheetDrawKind::SheetPin) => format!("{name} · click on the edge of the sheet to place {pin}"),
+            _ => format!("{name} · {}", d.hint()),
+        },
         _ => name,
     })
 }

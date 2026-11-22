@@ -71,6 +71,7 @@ symbol|hotkey|eeschema.EditorControl.lineModeNext	eeschema/tools/sch_actions.cpp
 symbol|hotkey|eeschema.InteractiveDrawing.drawSheet	eeschema/tools/sch_actions.cpp:579
 symbol|hotkey|eeschema.InteractiveDrawing.placeBusWireEntry	eeschema/tools/sch_actions.cpp:540
 symbol|hotkey|eeschema.InteractiveDrawing.placeDesignBlock	eeschema/tools/sch_actions.cpp:491
+symbol|hotkey|eeschema.InteractiveDrawing.placeHierarchicalLabel	eeschema/tools/sch_actions.cpp:569
 symbol|hotkey|eeschema.InteractiveDrawing.placeJunction	eeschema/tools/sch_actions.cpp:529
 symbol|hotkey|eeschema.InteractiveDrawing.placeNoConnect	eeschema/tools/sch_actions.cpp:518
 symbol|hotkey|eeschema.InteractiveDrawing.placePowerSymbol	eeschema/tools/sch_actions.cpp:480

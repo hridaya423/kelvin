@@ -329,3 +329,17 @@ fn the_grids_pages_pick_the_fast_grids_and_the_override_grids_of_the_list_of_the
     let symbol = &PAGES[page_of("Symbol Editor")];
     assert!(symbol.rows.iter().all(|row| !matches!(row, Row::Grid(_, "window.grid.override_vias_idx"))), "the symbol editor has no vias");
 }
+
+#[test]
+fn the_3d_view_rebuilds_after_a_board_change_only_with_refresh_3d_view_automatically() {
+    let Some(mut s) = board() else { return };
+    let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+    let edit = |s: &mut State| s.engine_call(kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [id.to_string()], "dx": 1_000_000, "dy": 0 }) });
+    s.set_view(View::Board3d);
+    s.ui.pcbnew.pcb_display_live_3d_refresh = false;
+    edit(&mut s);
+    assert!(!s.viewer3d.building(), "with the setting off the 3D view keeps its model until the user reloads it");
+    s.ui.pcbnew.pcb_display_live_3d_refresh = true;
+    edit(&mut s);
+    assert!(s.viewer3d.building(), "with the setting on the 3D view starts to build the changed board");
+}

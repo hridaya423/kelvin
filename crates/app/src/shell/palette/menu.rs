@@ -288,6 +288,7 @@ fn grid_label(s: &State, nm: i64) -> String {
     let (primary, secondary) = match s.doc.cursor.units {
         Units::Mm => (EdaUnits::Mm, EdaUnits::Mils),
         Units::Mil => (EdaUnits::Mils, EdaUnits::Mm),
+        Units::Inch => (EdaUnits::Inch, EdaUnits::Mm),
     };
     let text = |units| message_text_from_value(scale, units, value, true, EdaDataType::Distance);
     format!("{} ({})", text(primary), text(secondary))

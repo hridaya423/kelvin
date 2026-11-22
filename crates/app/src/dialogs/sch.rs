@@ -26,7 +26,20 @@ pub use import_graphics::{IMPORT_GRAPHICS, LIB_IMPORT_GRAPHICS};
 pub use increment::INCREMENT;
 pub use table_properties::TABLE_PROPERTIES;
 
-pub static DIALOGS: [&Dialog; 12] = [&IMPORT_GRAPHICS, &LIB_IMPORT_GRAPHICS, &ANNOTATE, &INCREMENT, &UPDATE_SYMBOLS, &CHANGE_SYMBOLS, &ASSIGN_NETCLASS, &SCH_EDIT_TEXT_AND_GRAPHICS, &FIELD_PROPERTIES, &MIGRATE_BUSES, &PIN_ALTERNATES, &TABLE_PROPERTIES];
+pub static DIALOGS: &[&Dialog] = &[
+    &IMPORT_GRAPHICS,
+    &LIB_IMPORT_GRAPHICS,
+    &ANNOTATE,
+    &INCREMENT,
+    &UPDATE_SYMBOLS,
+    &CHANGE_SYMBOLS,
+    &ASSIGN_NETCLASS,
+    &SCH_EDIT_TEXT_AND_GRAPHICS,
+    &FIELD_PROPERTIES,
+    &MIGRATE_BUSES,
+    &TABLE_PROPERTIES,
+    &PIN_ALTERNATES,
+];
 
 fn text<'a>(values: &'a Values, name: &str) -> &'a str {
     values.get(name).and_then(Value::as_str).unwrap_or_default()

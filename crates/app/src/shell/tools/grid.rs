@@ -12,6 +12,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::geom::point_types::{PT_CENTER, PT_CORNER, PT_END, PT_MID, PT_NONE, PT_QUADRANT};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::expr::item::ItemId;
+use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::properties::ItemRef;
 use rune::{Color, El, LineCap, Mods, Shape, canvas};
@@ -87,6 +88,10 @@ pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> 
     let mut items: Vec<ItemId> = scene.query(lo, hi).into_iter().filter_map(|h| pcb.item_of(h).and_then(board::engine_item)).filter(|&i| keep(top(i))).collect();
     items.sort();
     items.dedup();
+    if !s.snap_all_layers() {
+        let active = PcbLayerId(i32::from(s.doc.active_layer.0));
+        items.retain(|item| item.is_on_layer(b, active));
+    }
     let footprints: BTreeSet<usize> = items.iter().filter_map(|i| i.parent_footprint()).collect();
     let mut out = Vec::new();
     for f in footprints {

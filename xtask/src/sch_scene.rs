@@ -196,6 +196,10 @@ fn run(command: &mut Command, limit: Duration) -> bool {
     super::run_with_timeout(command, limit)
 }
 
+fn kicad_oracle(command: &mut Command, limit: Duration, output: &Path) -> Result<(), String> {
+    crate::oracle_run::produce(command, limit, output)
+}
+
 fn project_roots(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
@@ -316,16 +320,16 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         if fixture {
             let _ = fs::remove_dir_all(&case_dir);
         }
-        if !svg.is_file() {
+        if !crate::oracle_run::stored(&svg) {
             let work = session.join("work").join(&name);
             let _ = fs::remove_dir_all(&work);
             copy_project(file.parent().expect("a file has a parent"), &work);
             let mut command = crate::kicad_cli::command();
             command.args(["sch", "export", "svg", "-b", "--pages", "1"]).args(&kicad_args).arg("-o").arg(&case_dir).arg(work.join(file.file_name().expect("a file has a name")));
-            let finished = run(&mut command, Duration::from_secs(300));
+            let produced = kicad_oracle(&mut command, Duration::from_secs(300), &svg);
             let _ = fs::remove_dir_all(&work);
-            if !finished || !svg.is_file() {
-                println!("{name:<64} KiCad wrote no SVG");
+            if let Err(error) = produced {
+                println!("{name:<64} FAIL {error}");
                 failed += 1;
                 continue;
             }
@@ -337,12 +341,16 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         };
         let (px, py) = ((w_mm * PIXELS_PER_MM).round() as i64, (h_mm * PIXELS_PER_MM).round() as i64);
         let theirs_pbm = case_dir.join("kicad.pbm");
-        if !theirs_pbm.is_file() {
+        if !crate::oracle_run::stored(&theirs_pbm) {
             let mut command = Command::new("powershell");
             command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script);
             command.args(["-Mode", "svg", "-In"]).arg(&svg);
             command.args(["-W", &w_mm.to_string(), "-H", &h_mm.to_string(), "-Px", &px.to_string(), "-Py", &py.to_string(), "-Out"]).arg(&theirs_pbm);
-            run(&mut command, Duration::from_secs(300));
+            if let Err(error) = kicad_oracle(&mut command, Duration::from_secs(300), &theirs_pbm) {
+                println!("{name:<64} FAIL the raster of the oracle: {error}");
+                failed += 1;
+                continue;
+            }
         }
         let ours_pbm = case_dir.join("kelvin.pbm");
         let _ = fs::remove_file(&ours_pbm);
@@ -377,4 +385,30 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     let _ = fs::remove_dir_all(&session);
     println!("passed {passed}, failed {failed}; agreement >= {MIN_AGREEMENT} within {MATCH_RADIUS} px at {PIXELS_PER_MM} px/mm, largest differing region <= {MAX_REGION_PIXELS} px; diffs under {}", root.join("cases").display());
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::Duration;
+
+    use crate::oracle_run::{fakes, stored};
+
+    #[test]
+    fn the_schematic_scene_gate_fails_when_the_oracle_run_ends_early() {
+        let work = fakes::scratch("sch-scene");
+        let output = work.join("case.svg");
+        let call = |command: &mut Command, limit: Duration, output: &Path| kicad_oracle(command, limit, output);
+        let error = call(&mut fakes::writes_then_exits_with(&output, 3), Duration::from_secs(20), &output).expect_err("a run that ends with exit code 3 fails");
+        assert!(error.contains("ended with exit code 3"), "{error}");
+        assert!(!output.exists() && !stored(&output), "the cut output is not kept as an oracle");
+        let error = call(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
+        assert!(error.contains("stopped at the time limit"), "{error}");
+        let error = call(&mut fakes::exits_with(0), Duration::from_secs(20), &output).expect_err("a run that writes no output fails");
+        assert!(error.contains("missing"), "{error}");
+        call(&mut fakes::writes_and_ends(&output), Duration::from_secs(20), &output).expect("a complete run succeeds");
+        assert!(stored(&output));
+    }
 }

@@ -356,6 +356,40 @@ class FOOTPRINT(BOARD_ITEM):
     def IsBoardOnly(self):
         return bool(self._proto.attributes.not_in_schematic)
 
+    def _set_attribute(self, name, value):
+        setattr(self._proto.attributes, name, bool(value))
+        self._touch()
+
+    def SetDNP(self, value=True):
+        self._set_attribute("do_not_populate", value)
+
+    def SetExcludedFromBOM(self, value=True):
+        self._set_attribute("exclude_from_bill_of_materials", value)
+
+    def SetExcludedFromPosFiles(self, value=True):
+        self._set_attribute("exclude_from_position_files", value)
+
+    def SetBoardOnly(self, value=True):
+        self._set_attribute("not_in_schematic", value)
+
+    def SetAttributes(self, bits):
+        attributes = self._proto.attributes
+        attributes.exclude_from_position_files = bool(bits & C.FP_EXCLUDE_FROM_POS_FILES)
+        attributes.exclude_from_bill_of_materials = bool(bits & C.FP_EXCLUDE_FROM_BOM)
+        attributes.do_not_populate = bool(bits & C.FP_DNP)
+        attributes.not_in_schematic = bool(bits & C.FP_BOARD_ONLY)
+        if bits & C.FP_THROUGH_HOLE:
+            attributes.mounting_style = proto.FootprintMountingStyle.FMS_THROUGH_HOLE
+        elif bits & C.FP_SMD:
+            attributes.mounting_style = proto.FootprintMountingStyle.FMS_SMD
+        else:
+            attributes.mounting_style = proto.FootprintMountingStyle.FMS_UNSPECIFIED
+        self._touch()
+
+    def SetKeywords(self, text):
+        self._proto.definition.attributes.keywords = text
+        self._touch()
+
     @staticmethod
     def _attribute_bits(attributes):
         bits = 0

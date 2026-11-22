@@ -1553,6 +1553,7 @@ impl State {
                     _ => first,
                 };
                 self.ui.grid[index] = target.min(self.ui.grids[index].len() - 1);
+                self.grid_feedback();
             }
             Action::PanUp | Action::PanDown | Action::PanLeft | Action::PanRight if self.ui.view != View::Board3d => {
                 let step = 10.0 * self.grid() as f64;
@@ -1604,6 +1605,7 @@ impl State {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };
                 self.ui.grid[view] = (self.ui.grid[view] + step) % n;
+                self.grid_feedback();
             }
             Action::LayerInner(n) => {
                 let layer = LayerId(2 + 2 * n);
@@ -1861,6 +1863,24 @@ impl State {
 
     pub fn local_origin(&self) -> V2 {
         self.local_origins[self.ui.view.canvas()]
+    }
+
+    pub fn grid_feedback(&mut self) {
+        if self.ui.view != View::Schematic || !self.ui.common.input_hotkey_feedback {
+            return;
+        }
+        let units = self.doc.cursor.units;
+        let current = self.ui.grid[SHEET];
+        let list: Vec<String> = self.ui.grids[SHEET]
+            .iter()
+            .enumerate()
+            .map(|(index, &nm)| {
+                let (value, unit) = model::length(nm, units);
+                format!("{}{value} {unit}", if index == current { "> " } else { "  " })
+            })
+            .collect();
+        self.toast("Grid", list.join("
+"), false);
     }
 
     pub fn grid(&self) -> i64 {
@@ -3016,6 +3036,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),
     ("inspect-sheet-edit", |s| inspector::scene(s, "sheet", true)),
+    ("sheet-fields-dialog", |s| {
+        inspector::scene(s, "sheet", false);
+        for _ in 0..2 {
+            s.engine_call(Call { command: "symbol.field_add".into(), args: json!({ "id": s.shown_selection()[0].to_string() }) });
+        }
+        s.item_action(model::ItemAction::FieldProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("field", "Sheetname");
+        }
+    }),
     ("inspect-mixed", |s| inspector::scene(s, "mixed", false)),
     ("inspect-mixed-edit", |s| inspector::scene(s, "mixed", true)),
     ("inspect-error", |s| inspector::scene(s, "error", true)),

@@ -11,29 +11,25 @@ const OPTIONAL_STOCK_FOLDERS: [&str; 3] = ["3dmodels", "demos", "colors"];
 struct Options {
     folder: PathBuf,
     stock_source: PathBuf,
-    ngspice: Option<PathBuf>,
     with_3dmodels: bool,
 }
 
 fn parse(args: &[&str]) -> Result<Options, String> {
     let mut folder = None;
     let mut stock_source = None;
-    let mut ngspice = None;
     let mut with_3dmodels = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match *arg {
             "--stock-from" => stock_source = Some(PathBuf::from(rest.next().ok_or("--stock-from takes a folder")?)),
-            "--ngspice" => ngspice = Some(PathBuf::from(rest.next().ok_or("--ngspice takes a file")?)),
             "--with-3dmodels" => with_3dmodels = true,
             other if folder.is_none() => folder = Some(PathBuf::from(other)),
             other => return Err(format!("unknown argument {other}")),
         }
     }
     Ok(Options {
-        folder: folder.ok_or("usage: cargo xtask package <folder> [--stock-from <share/kicad folder>] [--ngspice <executable>] [--with-3dmodels]")?,
+        folder: folder.ok_or("usage: cargo xtask package <folder> [--stock-from <share/kicad folder>] [--with-3dmodels]")?,
         stock_source: stock_source.unwrap_or_else(|| crate::kicad_cli::install().join("share").join("kicad")),
-        ngspice,
         with_3dmodels,
     })
 }
@@ -111,20 +107,15 @@ fn stage(options: &Options) -> Result<(), String> {
         }
         _ => println!("plugins beside the programs: none"),
     }
-    match &options.ngspice {
-        Some(executable) => {
-            let destination = options.folder.join("ngspice").join("bin");
-            fs::create_dir_all(&destination).map_err(io("create ngspice"))?;
-            let source_folder = executable.parent().ok_or("the ngspice file has no folder")?;
-            for entry in fs::read_dir(source_folder).map_err(io("read ngspice folder"))? {
-                let entry = entry.map_err(io("read ngspice folder"))?;
-                if entry.file_type().map_err(io("read ngspice folder"))?.is_file() {
-                    fs::copy(entry.path(), destination.join(entry.file_name())).map_err(io("copy ngspice"))?;
-                }
-            }
-            println!("ngspice from {}", source_folder.display());
-        }
-        None => println!("ngspice not packaged: pass --ngspice <executable>"),
+    let install = options.stock_source.parent().and_then(Path::parent).ok_or("the stock source has no install folder")?;
+    let library = install.join("bin").join(if cfg!(windows) { "ngspice.dll" } else { "libngspice.so" });
+    let code_models = install.join("lib").join("ngspice");
+    if library.is_file() {
+        fs::copy(&library, bin.join(library.file_name().ok_or("no library name")?)).map_err(io("copy ngspice"))?;
+        let bytes = if code_models.is_dir() { copy_tree(&code_models, &options.folder.join("lib").join("ngspice")).map_err(io("copy code models"))? } else { 0 };
+        println!("ngspice library and {} KB of code models", bytes / 1000);
+    } else {
+        println!("ngspice not packaged: {} is missing", library.display());
     }
     let licenses = options.folder.join("share").join("doc").join("kelvin").join("licenses");
     fs::create_dir_all(&licenses).map_err(io("create licenses"))?;
@@ -167,12 +158,19 @@ pub fn check(folder: &str) -> ExitCode {
         eprintln!("package-check: cannot create {}", scratch.display());
         return ExitCode::FAILURE;
     }
-    let project = scratch.join("check.kicad_pro");
-    if fs::write(&project, "{}").is_err() {
-        eprintln!("package-check: cannot write {}", project.display());
+    let demo = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad").join("demos").join("simulation").join("rectifier");
+    if copy_tree(&demo, &scratch.join("rectifier")).is_err() {
+        eprintln!("package-check: cannot copy {}", demo.display());
         return ExitCode::FAILURE;
     }
-    let calls = [("open", json!({"path": project.to_string_lossy()})), ("library_list", json!({"kind": "symbol"})), ("library_list", json!({"kind": "footprint"})), ("sim_ngspice", json!({}))];
+    let project = scratch.join("rectifier").join("rectifier.kicad_pro");
+    let calls = [
+        ("open", json!({"path": project.to_string_lossy()})),
+        ("library_list", json!({"kind": "symbol"})),
+        ("library_list", json!({"kind": "footprint"})),
+        ("sim_ngspice", json!({})),
+        ("sim_run", json!({})),
+    ];
     let answers = query(&folder, &scratch, &calls);
     let _ = fs::remove_dir_all(&scratch);
     let answers = match answers {
@@ -187,9 +185,9 @@ pub fn check(folder: &str) -> ExitCode {
         let text = answer["result"]["content"][0]["text"].as_str().unwrap_or("");
         let inside = text.replace('\\', "/").replace("//", "/").contains(&folder.to_string_lossy().replace('\\', "/"));
         let error = answer["error"].is_object() || answer["result"]["isError"].as_bool().unwrap_or(false);
-        let verdict = if error { "failed" } else if *name == "sim_ngspice" { if inside { "found in the package" } else { "not in the package" } } else if inside { "libraries in the package" } else { "libraries not in the package" };
+        let verdict = if error { "failed" } else if *name == "sim_run" { "ran" } else if *name == "sim_ngspice" { if inside { "found in the package" } else { "not in the package" } } else if inside { "libraries in the package" } else { "libraries not in the package" };
         println!("{name}: {verdict} ({} bytes){}", text.len(), if error { format!(": {answer}") } else { String::new() });
-        failed |= error || (*name != "sim_ngspice" && !inside);
+        failed |= error || (*name != "sim_ngspice" && *name != "sim_run" && !inside);
     }
     if answers.len() != calls.len() {
         println!("package-check: {} of {} answers", answers.len(), calls.len());

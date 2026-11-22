@@ -196,3 +196,33 @@ fn the_sheet_scopes_change_the_fields_the_pins_and_the_border_of_a_sheet() {
     edit(&mut engine, serde_json::Value::Object(turned));
     assert_eq!(spin_style(&sheet_of(&engine).pins[0].text), SpinStyle::Up, "a sheet pin is a label and takes the orientation list");
 }
+
+#[test]
+fn a_screen_that_two_sheets_share_changes_when_the_filter_matches_one_instance() {
+    let (_dir, mut engine) = drawn_project("shared-screen");
+    engine
+        .apply_batch(&[Call { command: "symbol.place".into(), args: json!({ "document": "sub.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000], "annotate": true }) }])
+        .unwrap();
+    let sheet = items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet.uuid) } else { None }).unwrap();
+    engine.apply_batch(&[Call { command: "item.duplicate".into(), args: json!({ "ids": [sheet.to_string()], "at": [127_000_000, 76_200_000] }) }]).unwrap();
+    let schematic = engine.design().schematic();
+    let children: Vec<_> = schematic.hierarchy.iter().filter(|path| path.path.0.len() > 1).collect();
+    assert_eq!(children.len(), 2);
+    assert_eq!(children[0].screen, children[1].screen, "the copy shares the screen");
+    let shared = children[0].screen;
+    let screen = &schematic.screens[shared].screen;
+    let child_symbol = screen.items.iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.clone()) } else { None }).unwrap();
+    let references: Vec<String> = children.iter().map(|path| crate::sch::annotate::symbol_ref(&child_symbol, &path.path)).collect();
+    assert_ne!(references[0], references[1], "{references:?}");
+    let size = |engine: &Engine| {
+        let schematic = engine.design().schematic();
+        let screen = &schematic.screens[shared].screen;
+        screen.items.iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.fields[0].text.size.x) } else { None }).unwrap()
+    };
+    let before = size(&engine);
+    assert_ne!(before, 20_000);
+    edit(&mut engine, json!({ "text_size": 2_000_000, "filter_reference": "ZZ*" }));
+    assert_eq!(size(&engine), before, "no instance matches");
+    edit(&mut engine, json!({ "text_size": 2_000_000, "filter_reference": references[1] }));
+    assert_eq!(size(&engine), 20_000, "the instance that matches the filter changes the shared item");
+}

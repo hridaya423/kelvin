@@ -291,18 +291,23 @@ fn d356_oracle(board: &std::path::Path, copy: &std::path::Path) -> Result<Vec<u8
     }
     let mut command = crate::kicad_cli::command();
     command.args(["pcb", "export", "ipcd356", "--output"]).arg(&out).arg(copy).stdout(Stdio::null()).stderr(Stdio::null());
-    let finished = super::run_with_timeout(&mut command, D356_TIMEOUT);
+    let ended = run_d356(&mut command, D356_TIMEOUT, &out);
     for file in &files {
         let _ = fs::remove_file(dir.join(file.file_name().expect("a file name")));
     }
-    match fs::read(&out) {
-        Ok(text) if finished => Ok(text),
-        _ => {
-            let failure = if finished { "no output".to_string() } else { "timed out or failed to start".to_string() };
+    match ended.and_then(|()| fs::read(&out).map_err(|e| e.to_string())) {
+        Ok(text) => Ok(text),
+        Err(failure) => {
             let _ = fs::write(&fail, &failure);
             Err(failure)
         }
     }
+}
+
+fn run_d356(command: &mut std::process::Command, limit: std::time::Duration, out: &std::path::Path) -> Result<(), String> {
+    let _ = fs::remove_file(out);
+    crate::oracle_run::run_oracle(command, limit, &[0])?;
+    crate::oracle_run::non_empty_output(out)
 }
 
 fn d356_records(text: &[u8]) -> Vec<String> {
@@ -420,3 +425,25 @@ fn multiset_difference(mut theirs: Vec<String>, mut ours: Vec<String>) -> Vec<St
     out
 }
 
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn an_oracle_run_of_the_connectivity_gate_that_ends_early_gives_no_netlist_and_a_named_failure() {
+        let folder = std::env::temp_dir().join(format!("d356-run-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let out = folder.join("board.d356");
+        let limit = Duration::from_secs(20);
+        assert!(run_d356(&mut exits_with(0), limit, &out).unwrap_err().contains("missing"));
+        fs::write(&out, "").unwrap();
+        assert!(run_d356(&mut exits_with(0), limit, &out).unwrap_err().contains("missing"), "a stale file does not count");
+        assert!(run_d356(&mut exits_with(2), limit, &out).unwrap_err().contains("exit code 2"));
+        assert!(run_d356(&mut hangs(), Duration::from_millis(800), &out).unwrap_err().contains("time limit"));
+        let _ = fs::remove_dir_all(&folder);
+    }
+}

@@ -118,3 +118,77 @@ fn a_text_size_outside_one_mil_to_ten_inches_is_refused() {
         assert!(result.is_err(), "{size}");
     }
 }
+
+fn drawn_project(name: &str) -> (std::path::PathBuf, Engine) {
+    let (dir, mut engine) = super::sch_import_tests::project(name);
+    engine
+        .apply_batch(&[
+            Call { command: "symbol.place".into(), args: json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000], "annotate": true }) },
+            Call { command: "symbol.place".into(), args: json!({ "document": "p.kicad_sch", "lib_id": "power:GND", "at": [76_200_000, 25_400_000], "annotate": true }) },
+            Call { command: "sheet.add".into(), args: json!({ "document": "p.kicad_sch", "name": "Sub", "file": "sub.kicad_sch", "at": [127_000_000, 25_400_000], "size": [25_400_000, 12_700_000] }) },
+        ])
+        .unwrap();
+    let sheet = items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet.uuid) } else { None }).unwrap();
+    engine.apply_batch(&[Call { command: "sheet_pin.add".into(), args: json!({ "sheet": sheet.to_string(), "name": "IN" }) }]).unwrap();
+    (dir, engine)
+}
+
+fn symbol_sizes(engine: &Engine) -> (Vec<(String, i32)>, Vec<(String, i32)>) {
+    let mut ordinary = Vec::new();
+    let mut power = Vec::new();
+    for item in items(engine) {
+        if let SchItem::Symbol(symbol) = item {
+            let into = if symbol.lib_id.lib_nickname == "power" { &mut power } else { &mut ordinary };
+            into.extend(symbol.fields.iter().map(|field| (field.name.clone(), field.text.size.x)));
+        }
+    }
+    (ordinary, power)
+}
+
+#[test]
+fn the_power_symbol_filter_and_the_field_name_filter_narrow_the_fields_that_change() {
+    let (_dir, mut engine) = drawn_project("filters");
+    let (ordinary, power) = symbol_sizes(&engine);
+    let (ordinary_before, power_before) = (ordinary.clone(), power.clone());
+    edit(&mut engine, json!({ "text_size": 2_000_000, "filter_symbol_type": "power" }));
+    let (ordinary, power) = symbol_sizes(&engine);
+    assert_eq!(ordinary, ordinary_before, "the other symbols keep their size");
+    assert!(power.iter().any(|(_, size)| *size == 20_000) && power != power_before, "the power symbol fields change");
+    edit(&mut engine, json!({ "text_size": 1_500_000, "filter_symbol_type": "non_power", "references": false, "values": false, "filter_field_name": "Data*" }));
+    let (ordinary, _) = symbol_sizes(&engine);
+    for (name, size) in &ordinary {
+        assert_eq!(*size == 15_000, name == "Datasheet", "only the other field named Datasheet changes: {name} {size}");
+    }
+}
+
+#[test]
+fn the_sheet_scopes_change_the_fields_the_pins_and_the_border_of_a_sheet() {
+    let (_dir, mut engine) = drawn_project("sheet-scopes");
+    let sheet_of = |engine: &Engine| items(engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).unwrap();
+    let before = sheet_of(&engine);
+    let only = |scope: &str| {
+        let mut args = serde_json::Map::new();
+        for name in ["references", "values", "other_fields", "wires", "buses", "global_labels", "hier_labels", "label_fields", "sheet_titles", "sheet_fields", "sheet_pins", "sheet_borders", "schematic_graphics"] {
+            args.insert(name.to_owned(), json!(name == scope));
+        }
+        args
+    };
+    let mut pins = only("sheet_pins");
+    pins.insert("text_size".into(), json!(2_000_000));
+    edit(&mut engine, serde_json::Value::Object(pins));
+    let after = sheet_of(&engine);
+    assert_eq!(after.pins[0].text.size.x, 20_000, "the pin follows the pins scope");
+    assert_eq!(after.fields.iter().map(|f| f.text.size.x).collect::<Vec<_>>(), before.fields.iter().map(|f| f.text.size.x).collect::<Vec<_>>(), "the fields keep their size");
+    let mut titles = only("sheet_titles");
+    titles.insert("text_size".into(), json!(3_000_000));
+    edit(&mut engine, serde_json::Value::Object(titles));
+    let after = sheet_of(&engine);
+    for field in &after.fields {
+        assert_eq!(field.text.size.x == 30_000, field.id == crate::sch::field::FieldId::SheetName, "only the title changes: {}", field.name);
+    }
+    let mut border = only("sheet_borders");
+    border.insert("line_width".into(), json!(500_000));
+    edit(&mut engine, serde_json::Value::Object(border));
+    assert_eq!(sheet_of(&engine).border_width, 5_000, "the border follows the borders scope");
+    assert_eq!(sheet_of(&engine).pins[0].text.size.x, 20_000, "the pin keeps the size of the earlier step");
+}

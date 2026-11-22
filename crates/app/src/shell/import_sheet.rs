@@ -37,7 +37,11 @@ impl State {
         }
         if call.command == "lib_graphics.import" {
             args["unit"] = json!(self.symbol_editor.unit);
-            self.symbol_call(&call.command, args);
+            if args.get("at").is_some() && args.get("origin").is_none() {
+                self.symbol_placed(Call { command: call.command, args });
+            } else {
+                self.symbol_call(&call.command, args);
+            }
             return;
         }
         if call.command == "graphics.import" && args.get("origin").is_none() {
@@ -96,6 +100,25 @@ pub fn scene(s: &mut State, state: &str) {
     if state == "placed" {
         super::palette::form::apply(s);
         s.zoom_to_selection(false);
+    }
+}
+
+pub fn symbol_scene(s: &mut State, follow: bool) {
+    s.show_symbol_editor();
+    s.open_library_symbol("Device:R".into(), true);
+    let Some(dir) = s.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+    if std::fs::write(dir.join("logo.svg"), SCENE_SVG).is_err() {
+        return;
+    }
+    s.ui.pointer = Some([760.0, 360.0]);
+    s.run(crate::shell::keymap::Action::ImportSheetGraphics);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("file", "logo.svg");
+    }
+    super::palette::form::check(s);
+    if follow {
+        super::palette::form::apply(s);
+        tools::moved_edit(s, [820.0, 420.0]);
     }
 }
 

@@ -89,7 +89,7 @@ enum Placing {
     Footprint(String),
     Command(Call),
     Paste(Call),
-    Text(Call),
+    Symbol(Call),
 }
 
 struct Individually {
@@ -236,8 +236,8 @@ pub fn carry_pasted(s: &mut State, call: Call, at: V2) {
     carry(s, Placing::Paste(call), at);
 }
 
-pub fn carry_text(s: &mut State, call: Call, at: V2) {
-    carry(s, Placing::Text(call), at);
+pub fn carry_symbol_item(s: &mut State, call: Call, at: V2) {
+    carry(s, Placing::Symbol(call), at);
 }
 
 fn carry(s: &mut State, placing: Placing, at: V2) {
@@ -285,7 +285,7 @@ impl Move {
 
     pub fn placed_command(&self) -> Option<&str> {
         match &self.placing {
-            Some(Placing::Command(call) | Placing::Text(call)) => Some(&call.command),
+            Some(Placing::Command(call) | Placing::Symbol(call)) => Some(&call.command),
             _ => None,
         }
     }
@@ -492,7 +492,7 @@ pub fn cancel(s: &mut State) {
         if matches!(placing, Placing::Footprint(_)) {
             super::footprint_place::wait(s);
         }
-        if matches!(placing, Placing::Text(_)) {
+        if matches!(placing, Placing::Symbol(call) if call.command == "lib_text.add") {
             super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
         }
         return;
@@ -551,12 +551,15 @@ pub(super) fn commit(s: &mut State) {
                 s.ui.palette_open = true;
                 super::super::palette::open_form(s, &command);
             }
-            Placing::Text(call) => {
+            Placing::Symbol(call) => {
                 let mut call = call.clone();
                 call.args["at"] = json!([i64::from(at.x) * 100, i64::from(at.y) * 100]);
+                let again = call.command == "lib_text.add";
                 s.symbol_call(&call.command, call.args);
                 s.set_selection(HashSet::new());
-                super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
+                if again {
+                    super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
+                }
             }
             Placing::Paste(call) => {
                 let mut call = call.clone();

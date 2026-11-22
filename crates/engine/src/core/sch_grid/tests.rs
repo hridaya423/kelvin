@@ -65,3 +65,19 @@ fn the_items_that_move_do_not_attract_the_cursor() {
     assert_eq!(skipped["snapped_to"], json!("none"));
     assert_eq!(skipped["at"], at);
 }
+
+#[test]
+fn the_sizes_of_the_grids_come_from_the_arguments() {
+    let engine = engine("sizes");
+    let at = [700_000, 1_900_000];
+    let ask = |extra: Value| {
+        let mut args = json!({ "document": "t.kicad_sch", "at": at, "grid": "graphics", "snap_to_grid": true });
+        args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        engine.query("grid.snap", &args).unwrap()
+    };
+    assert_eq!(ask(json!({}))["at"], json!([1_270_000, 1_270_000]), "the stock current grid is 50 mils");
+    let fine = ask(json!({ "grid_current": 254_000 }));
+    assert_eq!((fine["at"].clone(), fine["grid"].clone()), (json!([762_000, 1_778_000]), json!(254_000)), "graphics follow the current grid");
+    let connectable = engine.query("grid.snap", &json!({ "document": "t.kicad_sch", "at": at, "grid": "connectable", "grid_current": 254_000, "grid_connectable": 2_540_000 })).unwrap();
+    assert_eq!(connectable["grid"], json!(2_540_000), "an item grid is its own size and not the current one");
+}

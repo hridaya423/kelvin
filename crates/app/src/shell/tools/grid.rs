@@ -66,6 +66,20 @@ pub fn grid_size(s: &State, kind: GridHelperGrids) -> i64 {
     listed.filter(|_| on).map_or(current, |grid| super::super::grid_nm(&grid.x))
 }
 
+pub fn with_sheet_grids(s: &State, mut args: serde_json::Value) -> serde_json::Value {
+    let sizes = [
+        ("grid_current", GridHelperGrids::Current),
+        ("grid_connectable", GridHelperGrids::Connectable),
+        ("grid_wires", GridHelperGrids::Wires),
+        ("grid_text", GridHelperGrids::Text),
+        ("grid_graphics", GridHelperGrids::Graphics),
+    ];
+    for (name, kind) in sizes {
+        args[name] = grid_size(s, kind).into();
+    }
+    args
+}
+
 pub fn selection_grid(s: &State, ids: &[Kiid]) -> GridHelperGrids {
     let Some(host) = board::host(s) else { return GridHelperGrids::Current };
     let b = host.board;
@@ -357,5 +371,28 @@ mod tests {
 
         s.run(Action::ToggleGridOverrides);
         assert_eq!(grid_size(&s, GridHelperGrids::Connectable), current, "the toggle turns the overrides off again");
+    }
+
+    #[test]
+    fn the_schematic_snaps_to_the_grids_of_the_overrides_and_to_the_current_grid_without_them() {
+        let Some(mut s) = board() else { return };
+        s.set_view(crate::shell::View::Schematic);
+        let sizes = |s: &State| {
+            let args = with_sheet_grids(s, serde_json::json!({}));
+            ["grid_current", "grid_connectable", "grid_wires", "grid_text", "grid_graphics"].map(|name| args[name].as_i64().unwrap())
+        };
+        let current = s.grid();
+        assert!(s.ui.eeschema.base.window.inner.grid.overrides_enabled, "the stock schematic overrides are on");
+        let stock = sizes(&s);
+        assert_eq!((stock[1], stock[2], stock[3], stock[4]), (1_270_000, 1_270_000, 254_000, current), "connectable items and wires on 50 mils, text on 10 mils, graphics on the current grid");
+        s.ui.eeschema.base.window.inner.grid.overrides_enabled = false;
+        assert_eq!(sizes(&s), [current; 5], "without the overrides every item takes the current grid");
+        let slot = crate::shell::grid_slot(crate::shell::View::Schematic);
+        s.ui.grid[slot] = s.ui.grids[slot].iter().position(|&size| size < 1_270_000).unwrap();
+        let finer = s.grid();
+        assert!(finer < current);
+        let (document, _) = crate::shell::palette::form::sheet_of(&s);
+        let reply = s.engine.as_ref().unwrap().query("grid.snap", &with_sheet_grids(&s, serde_json::json!({ "document": document.unwrap(), "at": [700_000, 1_900_000], "grid": "connectable" }))).unwrap();
+        assert_eq!(reply["grid"].as_i64(), Some(finer), "the engine snaps to the grid that the editor shows");
     }
 }

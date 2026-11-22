@@ -1,4 +1,5 @@
 * text=auto eol=lf
 *.png binary
 docs/parity.md merge=ours
-docs/parity/reach-open.txt merge=union
+docs/parity/reach-*open.txt merge=lineset
+docs/parity/[0-9][0-9]-*.md merge=ledger

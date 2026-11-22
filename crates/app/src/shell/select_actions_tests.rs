@@ -125,7 +125,7 @@ fn the_lasso_mode_selects_the_footprints_inside_a_polygon_of_the_board_and_nothi
 
 #[test]
 fn the_settings_actions_open_the_preferences_the_path_table_and_the_two_library_tables() {
-    use kelvin_engine::library::LibraryKind;
+    use crate::library_tables::TableKind;
     let mut s = State::blank();
     s.run(Action::OpenPreferences);
     assert!(s.preferences.is_some());
@@ -134,9 +134,11 @@ fn the_settings_actions_open_the_preferences_the_path_table_and_the_two_library_
     assert!(s.configure_paths.is_some());
     s.configure_paths = None;
     s.run(Action::ManageSymbolLibraries);
-    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(LibraryKind::Symbol));
+    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(TableKind::Symbol));
     s.run(Action::ManageFootprintLibraries);
-    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(LibraryKind::Footprint));
+    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(TableKind::Footprint));
+    s.run(Action::ManageDesignBlockLibraries);
+    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(TableKind::DesignBlock));
 }
 
 #[test]
@@ -324,6 +326,24 @@ fn select_same_sheet_selects_the_footprints_of_the_sheet_of_the_selected_footpri
 }
 
 #[test]
+fn the_sheet_menu_of_the_hierarchy_selects_the_footprints_of_that_sheet_on_the_board() {
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    let path = s.sheets.as_ref().unwrap().entries[0].path.clone();
+    super::hierarchy::row_menu(&mut s, &path, [10.0, 10.0]);
+    let menu = s.palette.menu.take().expect("the sheet row opens a menu");
+    let super::palette::menu::Row::Item { label, pick, disabled, .. } = &menu.rows[0] else { panic!("an item") };
+    assert_eq!((label.as_str(), *disabled), ("Select on Board", None));
+    let super::palette::menu::Pick::SelectSheetOnBoard(sheet) = pick else { panic!("the pick selects the sheet") };
+    super::tools::select_sheet_on_board(&mut s, sheet);
+    assert_eq!(s.ui.view, View::Board, "the board shows the selection");
+    let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+    let on_root = board.footprints.iter().filter(|footprint| !footprint.path.is_empty() && footprint.path.rfind('/') == Some(0)).count();
+    let selected = board.footprints.iter().filter(|footprint| s.selected.contains(&footprint.uuid)).count();
+    assert!(on_root > 0 && selected == on_root, "every footprint of the root sheet is selected: {selected} of {on_root}");
+}
+
+#[test]
 fn a_selected_footprint_selects_its_symbol_and_the_other_editor_shows_the_pair() {
     let Some(mut s) = board_state() else { return };
     let (footprint, symbol) = {
@@ -390,4 +410,20 @@ fn select_node_selects_the_connection_item_under_the_pointer_and_no_other_kind()
     s.ui.pointer = Some(super::tools::screen(&s, V2::new(-50_000_000, -50_000_000)));
     s.run(Action::SelectNode);
     assert!(s.selected.is_empty(), "nothing connected there");
+}
+
+#[test]
+fn expand_all_and_collapse_all_run_on_the_library_tree_of_the_footprint_editor() {
+    use crate::shell::footprint_editor::TreeRow;
+    let Some(mut s) = board_state() else { return };
+    s.show_footprint_editor();
+    let libraries = s.footprint_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { .. })).count();
+    assert!(libraries > 1);
+    let started = std::time::Instant::now();
+    s.run(Action::ExpandAll);
+    eprintln!("footprint expand all: {} ms", started.elapsed().as_millis());
+    let footprints = s.footprint_editor.rows.iter().filter(|row| matches!(row, TreeRow::Footprint { .. })).count();
+    assert!(footprints > libraries, "every loaded library lists its footprints: {footprints}");
+    s.run(Action::CollapseAll);
+    assert_eq!(s.footprint_editor.rows.len(), libraries, "only the library rows stay");
 }

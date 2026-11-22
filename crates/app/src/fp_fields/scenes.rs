@@ -8,6 +8,12 @@ fn open_on_footprint(s: &mut State, lib_id: &str) {
     s.open_fp_fields();
 }
 
+pub fn cleanup(s: &mut State) {
+    s.show_footprint_editor();
+    s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+    s.run(crate::shell::keymap::Action::CleanupGraphics);
+}
+
 pub fn open(s: &mut State) {
     open_on_footprint(s, "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm");
 }

@@ -60,3 +60,35 @@ fn a_text_and_a_text_box_placed_by_their_forms_are_selected() {
         assert_eq!(s.shown_selection().len(), 1, "{command}: the new item is the selection");
     }
 }
+
+#[test]
+fn the_text_box_form_takes_the_size_style_angle_lock_and_border_before_the_commit() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.ui.view = super::View::Board;
+    let layer = s.doc.layers.iter().find(|row| row.name.contains("Silk")).expect("the board has a silkscreen layer").name.clone();
+    s.open_symbol_form("board.add_text_box", &mut Tx::default());
+    let form = s.palette.form.as_mut().expect("the form opens");
+    form.fill("layer", &layer);
+    form.fill("text", "KELVIN");
+    form.preset_point("start", [10_000_000, 10_000_000]);
+    form.preset_point("end", [30_000_000, 20_000_000]);
+    assert!(form.fill("size", "2, 3"), "the size is a field of the form");
+    assert!(form.fill("thickness", "0.3"));
+    form.toggle("italic", true);
+    assert!(form.fill("angle", "90"));
+    form.toggle("locked", true);
+    form.toggle("border", false);
+    form::check(&mut s);
+    form::apply(&mut s);
+    let drawings = &s.engine.as_ref().unwrap().design().pcb().drawings;
+    let Some(kelvin_engine::pcb::item::Drawing::TextBox(text_box)) = drawings.iter().rev().find(|drawing| matches!(drawing, kelvin_engine::pcb::item::Drawing::TextBox(_))) else { panic!("no text box") };
+    assert_eq!(text_box.text.size, kelvin_engine::geom::V2::new(2_000_000, 3_000_000));
+    assert_eq!(text_box.text.stroke_width, 300_000);
+    assert!(text_box.text.italic && text_box.locked && !text_box.border_enabled);
+    assert_eq!(text_box.text.angle.0, 90.0);
+}

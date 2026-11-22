@@ -3,6 +3,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
 use kelvin_app::canvas::fit_scale;
+use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
@@ -12,6 +13,8 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::track::BoardTrack;
+use kelvin_engine::project::drawing_sheet::DrawingSheet;
+use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_PCB_BACKGROUND, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
@@ -57,6 +60,12 @@ pub struct Pcb {
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
     nets: HashMap<i32, Vec<ItemId>>,
+}
+
+pub fn board_page_source(engine: &Engine) -> (Option<std::sync::Arc<DrawingSheet>>, String) {
+    let sheet = engine.project.as_ref().and_then(|project| project.board_drawing_sheet_file.as_deref()).and_then(|path| read_drawing_sheet(Some(path)).ok());
+    let file_name = engine.design().board.is_some().then(|| engine.design().file(DocId::Board).to_string_lossy().into_owned());
+    (sheet.map(std::sync::Arc::new), file_name.unwrap_or_default())
 }
 
 pub struct Connected {
@@ -255,6 +264,10 @@ impl Pcb {
         }
     }
 
+    pub fn ratsnest_width(&self) -> i32 {
+        (self.builder.view().display.ratsnest_thickness / self.builder.pixels_per_nm()).round() as i32
+    }
+
     fn draw_ratsnest(&mut self, scene: &mut Scene) {
         for (handle, _) in self.ratsnest_shapes.drain(..) {
             scene.remove(handle);
@@ -268,9 +281,10 @@ impl Pcb {
             &unblocked
         };
         let lines = ratsnest::segments(self.rules, edges, &self.hidden_nets, &self.local, self.visible_copper());
+        let width = self.ratsnest_width();
         for (net, [a, b]) in lines {
             let layer = self.ratsnest_layer(scene, net);
-            let handle = scene.insert(layer, &Shape::Hairline { a: side(a), b: side(b) });
+            let handle = scene.insert(layer, &Shape::Segment { a: side(a), b: side(b), width });
             scene.set_emphasis(handle, Emphasis::Keep);
             self.ratsnest_shapes.push((handle, layer));
         }
@@ -426,6 +440,11 @@ impl Pcb {
     }
 
     #[cfg(test)]
+    pub fn builder_zoom(&self) -> f64 {
+        self.builder.pixels_per_nm()
+    }
+
+    #[cfg(test)]
     pub fn hi_contrast_factor(&self) -> f64 {
         self.builder.settings().hi_contrast_factor
     }
@@ -437,6 +456,7 @@ impl Pcb {
         self.with(scene, |b, _| b.set_zoom(points_per_nm));
         if (points_per_nm / self.marker_zoom).ln().abs() >= MARKER_ZOOM_STEP {
             self.draw_markers(scene);
+            self.draw_ratsnest(scene);
         }
         true
     }
@@ -699,6 +719,13 @@ fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
     let points = board.points.iter().map(|p| p.uuid);
     for id in footprints.chain(drawings).chain(tracks).chain(zones).chain(points) {
         add(id, None);
+    }
+    for drawing in &board.drawings {
+        if let Drawing::Table(table) = drawing {
+            for cell in &table.cells {
+                add(cell.textbox.uuid, None);
+            }
+        }
     }
     for item in board_items(board) {
         let own = engine_item(item).map(|i| i.uuid(board));

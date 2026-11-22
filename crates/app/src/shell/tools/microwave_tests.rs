@@ -40,6 +40,44 @@ fn the_shape_file_of_the_polygon_and_the_image_of_the_reference_image_have_a_bro
 }
 
 #[test]
+fn place_reference_images_asks_for_the_file_first_then_the_image_follows_the_cursor_and_a_click_places_it() {
+    let path = std::path::Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+    s.ui.view = View::Board;
+    let images = |s: &State| s.engine.as_ref().unwrap().design().pcb().drawings.iter().filter_map(|drawing| if let kelvin_engine::pcb::item::Drawing::ReferenceImage(image) = drawing { Some(image.pos) } else { None }).collect::<Vec<_>>();
+    let dir = std::env::temp_dir().join("kelvin-reference-image-carry");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+    png.extend(40u32.to_be_bytes());
+    png.extend(20u32.to_be_bytes());
+    png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    let file = dir.join("ref.png");
+    std::fs::write(&file, png).unwrap();
+    let before = images(&s).len();
+    assert!(super::draw::action(&mut s, crate::shell::keymap::Action::DrawReferenceImage));
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.name == "board.add_reference_image"), "the action asks for the file first");
+    assert!(s.tools.active.is_none() && images(&s).len() == before, "nothing is placed before the file is chosen");
+    s.palette.form.as_mut().unwrap().fill("file", &file.to_string_lossy());
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert_eq!(images(&s).len(), before + 1, "the form adds the image");
+    assert!(matches!(s.tools.active, Some(Active::Move(_))), "the image follows the cursor");
+    assert_eq!(super::status(&s).as_deref(), Some("Place a reference image \u{b7} click to place \u{b7} Esc puts it back"));
+    let point = s.ui.pointer.unwrap_or([600.0, 400.0]);
+    edit::moved(&mut s, [point[0] + 80.0, point[1] + 40.0], Mods::default());
+    edit::commit(&mut s);
+    let placed = images(&s);
+    assert_eq!(placed.len(), before + 1, "the click places the image once");
+    assert_ne!((placed.last().unwrap().x, placed.last().unwrap().y), (0, 0), "the image is where the click put it");
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.name == "board.add_reference_image"), "the form asks for the next image");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_microwave_footprint_follows_the_cursor_a_click_places_it_and_the_form_asks_again_until_escape() {
     let path = std::path::Path::new(PIC);
     if !path.is_file() {

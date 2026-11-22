@@ -303,7 +303,8 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Block(_)) => block::moved(s, point, tx.mods()),
         Some(Active::InspectPick(_)) => inspect_pick::moved(s, point),
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
-        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
+        Some(Active::Probe) => probe::moved(s, point),
+        Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed && !cursor_view::visible(s) {
@@ -333,6 +334,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::LocalRatsnest) => local_ratsnest::cancel(s),
         Some(Active::InspectPick(_)) => inspect_pick::cancel(s),
         Some(Active::ZoomArea) => zoom_area::cancel(s),
+        Some(Active::Probe) => probe::cancel(s),
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
@@ -674,6 +676,14 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
 }
 
+pub fn arrow_key(s: &mut State, dx: i8, dy: i8, fast: bool) {
+    edit::arrow(s, dx, dy, fast);
+}
+
+pub fn start_linked_sheet_block(s: &mut State, group: String) {
+    sheet_draw::start_linked_block(s, group);
+}
+
 pub fn start_block(s: &mut State, block: String, sheet: bool) {
     sheet_draw::start_block(s, block, sheet);
 }
@@ -824,6 +834,14 @@ pub fn import_scene(s: &mut State, state: &str) {
     draw_import::scene(s, state);
 }
 
+pub fn cell_of(board: &kelvin_engine::pcb::board::Board, id: kelvin_engine::kiid::Kiid) -> Option<(usize, usize)> {
+    board::cell_of(board, id)
+}
+
+pub fn table_cells_scene(s: &mut State) {
+    select::table_cells_scene(s);
+}
+
 pub fn draw_action(s: &mut State, a: Action) -> bool {
     draw::action(s, a)
 }
@@ -960,6 +978,10 @@ pub fn select_connection(s: &mut State) {
 
 pub fn select_same_sheet(s: &mut State) {
     select::select_same_sheet(s);
+}
+
+pub fn select_sheet_on_board(s: &mut State, path: &str) {
+    select::select_sheet_on_board(s, path);
 }
 
 pub fn select_unconnected(s: &mut State) {
@@ -1113,6 +1135,10 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::MicrowaveLine(line)) => return Some(microwave_line::status(line).to_owned()),
         Some(Active::Move(m)) if m.pasting() => return Some("Paste · click to place · Esc cancels the paste".to_owned()),
+        Some(Active::Move(m)) if m.placed_command().and_then(kelvin_engine::core::find_command).is_some() => {
+            let title = m.placed_command().and_then(kelvin_engine::core::find_command).map_or("", |command| command.title);
+            return Some(format!("{title} · click to place · Esc puts it back"));
+        }
         Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
         Some(Active::Move(m)) if m.individually() => return Some(edit::individual_status(s, m)),
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,

@@ -297,7 +297,9 @@ fn the_entries_of_a_context_menu_that_kicad_gives_an_item_kind_for_a_done_row_an
     let new: Vec<String> = found.difference(&baseline).map(|key| format!("{key} ({})", lacking[key])).collect();
     let closed: Vec<&String> = baseline.difference(&found).collect();
     assert!(new.is_empty(), "a row is `done` while the context menu of an item kind lacks the entry that KiCad gives it: add the entry, or set the row back to `partial` (editor|kind|action, KiCad source):\n{}", new.join("\n"));
-    assert!(closed.is_empty(), "Kelvin has these context menu entries now: delete the lines from docs/parity/reach-context-open.txt (run the ignored test write_the_context_baseline):\n{}", closed.iter().map(|key| key.as_str()).collect::<Vec<_>>().join("\n"));
+    for key in closed {
+        super::gap_list::stale("docs/parity/reach-context-open.txt (run the ignored test write_the_context_baseline)", key);
+    }
 }
 
 #[test]

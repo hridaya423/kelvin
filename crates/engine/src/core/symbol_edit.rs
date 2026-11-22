@@ -3,6 +3,7 @@
 // eeschema/symbol_editor/symbol_editor.cpp (CreateNewSymbol, DeleteSymbolFromLibrary, CopySymbolToClipboard,
 // DuplicateSymbol, ensureUniqueName) and SYMBOL_EDIT_FRAME::AddLibraryFile with SYMBOL_LIBRARY_MANAGER::addLibrary.
 
+mod clipboard;
 mod draw;
 mod edit;
 mod export;
@@ -46,6 +47,7 @@ use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
 pub(super) use import_graphics::LIB_IMPORT_GRAPHICS;
+pub(super) use clipboard::{LIB_ITEM_COPY, LIB_ITEM_DUPLICATE, LIB_ITEM_PASTE};
 pub(super) use draw::{LIB_PIN_ADD, LIB_PIN_REPEAT, LIB_PIN_SET, LIB_SHAPE_ADD, LIB_TEXT_ADD, LIB_TEXT_BOX_ADD};
 pub(super) use export::SCHEMATIC_EXPORT_SYMBOLS;
 pub(super) use fields_table::{SYMBOL_LIBRARY_APPLY_FIELDS_TABLE, SYMBOL_LIBRARY_FIELDS_TABLE};
@@ -222,7 +224,7 @@ impl Edit {
     }
 }
 
-fn symbol_in<'a>(lib: &'a SymbolLib, name: &str) -> Result<&'a LibSymbol, CommandError> {
+pub(super) fn symbol_in<'a>(lib: &'a SymbolLib, name: &str) -> Result<&'a LibSymbol, CommandError> {
     lib.symbol(name).ok_or_else(|| CommandError::Refused(format!("the library has no symbol {name:?}")))
 }
 

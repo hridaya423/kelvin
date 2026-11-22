@@ -100,7 +100,7 @@ impl Form {
             return;
         }
         let Some(run) = simulator.run.as_ref() else { return };
-        for slot in 0..2 {
+        for slot in 0..3 {
             if !run.traces.iter().any(|trace| trace.axis == slot) {
                 continue;
             }

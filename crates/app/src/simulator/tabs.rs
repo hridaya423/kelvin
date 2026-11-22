@@ -212,7 +212,7 @@ impl State {
                 let defaults = Margins::default();
                 let fixed = |slot: usize| Some((setup["fixed"][slot][0].as_f64()?, setup["fixed"][slot][1].as_f64()?));
                 let legend = setup["legend"].as_bool().unwrap_or(false);
-                opened.look = Look { dotted: setup["dotted"].as_bool().unwrap_or(false), hide_grid: !setup["grid"].as_bool().unwrap_or(true), legend, docked: legend, margins: Margins { top: margin("top", defaults.top), right: margin("right", defaults.right), bottom: margin("bottom", defaults.bottom), left: margin("left", defaults.left) }, fixed: [fixed(0), fixed(1)], ..Look::default() };
+                opened.look = Look { dotted: setup["dotted"].as_bool().unwrap_or(false), hide_grid: !setup["grid"].as_bool().unwrap_or(true), legend, docked: legend, margins: Margins { top: margin("top", defaults.top), right: margin("right", defaults.right), bottom: margin("bottom", defaults.bottom), left: margin("left", defaults.left) }, fixed: [fixed(0), fixed(1), fixed(2)], ..Look::default() };
                 opened.measurements = tab["measurements"].as_array().into_iter().flatten().filter_map(|measurement| Some(Measurement { expr: measurement["expr"].as_str()?.to_owned(), format: measurement["format"].as_str().unwrap_or_default().to_owned() })).collect();
                 opened
             })

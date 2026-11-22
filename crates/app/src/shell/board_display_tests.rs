@@ -101,3 +101,194 @@ fn the_board_draws_the_drawing_sheet_and_the_page_limits_only_when_the_settings_
     s.show_appearance();
     assert!(s.canvases[BOARD].scene.primitive_count() + 20 < sheet_only, "the hidden drawing sheet draws nothing");
 }
+
+fn primitives(s: &State) -> usize {
+    s.canvases[BOARD].scene.primitive_count()
+}
+
+#[test]
+fn the_display_options_of_the_preferences_change_what_the_board_scene_draws() {
+    let Some(mut s) = board() else { return };
+    let base = primitives(&s);
+    let mut changes = Vec::new();
+
+    s.ui.pcbnew.pcb_display_pad_numbers = false;
+    s.apply_board_display();
+    changes.push(("pad numbers", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_pad_numbers = true;
+
+    s.ui.pcbnew.pcb_display_net_names_mode = 0;
+    s.apply_board_display();
+    changes.push(("net names", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_net_names_mode = 3;
+
+    s.ui.pcbnew.pcb_display_pad_clearance = false;
+    s.apply_board_display();
+    changes.push(("pad clearance", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_pad_clearance = true;
+
+    s.ui.pcbnew.pcb_display_track_clearance_mode = 4;
+    s.apply_board_display();
+    changes.push(("track clearance", base, primitives(&s)));
+    s.ui.pcbnew.pcb_display_track_clearance_mode = 0;
+
+    s.apply_board_display();
+    assert_eq!(primitives(&s), base, "the settings back at their values give the first scene");
+    for (name, before, after) in changes {
+        assert_ne!(before, after, "{name} changes the scene");
+    }
+}
+
+#[test]
+fn ok_in_the_preferences_applies_the_pcb_display_options_to_the_open_board() {
+    let Some(mut s) = board() else { return };
+    let base = primitives(&s);
+    s.open_preferences();
+    s.preferences_page(9);
+    s.preferences_toggle(9, 2);
+    s.preferences_ok();
+    assert!(s.preferences.is_none());
+    assert!(!s.ui.pcbnew.pcb_display_pad_numbers);
+    assert!(primitives(&s) < base, "the pad numbers leave the board when the page switches them off");
+}
+
+fn readout_xy(s: &mut State) -> (f64, f64) {
+    s.update_readouts();
+    let text = s.cursor.get();
+    let number = |key: &str| text.split(key).nth(1).and_then(|rest| rest.split_whitespace().next()).and_then(|word| word.parse::<f64>().ok()).expect("the readout names the axis");
+    (number("X "), number("Y "))
+}
+
+#[test]
+fn the_cursor_readout_follows_the_display_origin_and_the_axis_directions_of_the_preferences() {
+    let Some(mut s) = board() else { return };
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    s.ui.pointer = Some([900.0, 300.0]);
+    s.run(Action::MetricUnits);
+    let (page_x, page_y) = readout_xy(&mut s);
+
+    let origin = kelvin_engine::geom::V2::new(40_000_000, 25_000_000);
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [origin.x, origin.y] }) });
+    s.ui.pcbnew.pcb_display_origin_mode = 2;
+    let (grid_x, grid_y) = readout_xy(&mut s);
+    assert!((grid_x - (page_x - 40.0)).abs() < 0.01 && (grid_y - (page_y - 25.0)).abs() < 0.01, "the grid origin is the zero of the readout: {grid_x} {grid_y} from {page_x} {page_y}");
+
+    s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+    s.ui.pcbnew.pcb_display_origin_invert_y_axis = true;
+    let (inverted_x, inverted_y) = readout_xy(&mut s);
+    assert!((inverted_x + grid_x).abs() < 0.01 && (inverted_y + grid_y).abs() < 0.01, "an inverted axis flips the sign: {inverted_x} {inverted_y}");
+
+    s.ui.pcbnew.pcb_display_origin_mode = 0;
+    s.ui.pcbnew.pcb_display_origin_invert_x_axis = false;
+    s.ui.pcbnew.pcb_display_origin_invert_y_axis = false;
+    assert_eq!(readout_xy(&mut s), (page_x, page_y), "the page origin and the default axes give the first readout");
+}
+
+#[test]
+fn the_wheel_gestures_of_the_canvas_follow_the_mouse_page_of_the_preferences() {
+    use kelvin_app::canvas::{Gesture, Scroll};
+    let mut s = State::blank();
+    let wheel = rune::WheelEvent::new(0.0, 12.0);
+    let ctrl = rune::WheelEvent::new(0.0, 12.0).mods(rune::Mods { ctrl: true, ..rune::Mods::default() });
+    assert_eq!(super::stage::scroll(&s).gestures(&wheel), [Gesture::Zoom(36)], "the defaults are those of a mouse");
+    s.open_preferences();
+    s.preferences_page(1);
+    s.preferences_preset(1, 20);
+    s.preferences_ok();
+    let trackpad: Scroll = super::stage::scroll(&s);
+    assert_eq!(trackpad.gestures(&wheel), [Gesture::Pan(0.0, 12.0)], "a trackpad scrolls the view");
+    assert_eq!(trackpad.gestures(&ctrl), [Gesture::Zoom(36)], "and Ctrl zooms it");
+    s.ui.common.input_zoom_speed_auto = false;
+    s.ui.common.input_zoom_acceleration = false;
+    s.ui.common.input_zoom_speed = 4;
+    assert_eq!(super::stage::scroll(&s).middle_drag, kelvin_app::canvas::DragAction::Pan, "the middle button pans by default");
+    s.ui.common.input_mouse_middle = 1;
+    assert_eq!(super::stage::scroll(&s).middle_drag, kelvin_app::canvas::DragAction::Zoom, "the mouse page sets the middle button to zoom");
+    s.ui.common.input_mouse_middle = 2;
+    assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Constant(0.004), "the zoom speed of the page picks the step of the wheel");
+    s.ui.common.input_zoom_acceleration = true;
+    assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Accelerating(4.0));
+}
+
+fn board_with_sheet(directory: &Path, sheet: &str) -> State {
+    std::fs::create_dir_all(directory).unwrap();
+    let source = Path::new(PIC).parent().unwrap();
+    std::fs::copy(source.join("pic_programmer.kicad_pcb"), directory.join("pic_programmer.kicad_pcb")).unwrap();
+    std::fs::write(directory.join("own.kicad_wks"), sheet).unwrap();
+    let mut project: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(PIC).unwrap()).unwrap();
+    project["pcbnew"]["page_layout_descr_file"] = serde_json::json!("own.kicad_wks");
+    std::fs::write(directory.join("pic_programmer.kicad_pro"), project.to_string()).unwrap();
+    let mut s = State::blank();
+    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s
+}
+
+#[test]
+fn the_board_draws_the_drawing_sheet_that_the_project_names_with_the_file_name_variable() {
+    let Some(default) = board() else { return };
+    let root = std::env::temp_dir().join("board-own-sheet");
+    let sheet = |text: &str| format!("(kicad_wks (version 20240618) (generator \"pl_editor\")\n(tbtext \"{text}\" (name \"\") (pos 20 20 rbcorner)))\n");
+    let variable = primitives(&board_with_sheet(&root.join("variable"), &sheet("${FILENAME}")));
+    let literal = primitives(&board_with_sheet(&root.join("literal"), &sheet("pic_programmer.kicad_pcb")));
+    assert_eq!(variable, literal, "${{FILENAME}} is the file name of the board");
+    assert!(variable + 100 < primitives(&default), "the sheet of the project replaces the default sheet: {variable} against {}", primitives(&default));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn the_pcb_editing_page_has_the_row_always_show_selected_ratsnest_and_its_ok_reaches_the_footprint_drag() {
+    use crate::preferences::pages::{PAGES, Row};
+    let mut s = State::blank();
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_footprint, "KiCad shows the module ratsnest by default");
+    let page = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Editing Options").expect("the page exists");
+    let row = PAGES[page].rows.iter().position(|row| matches!(row, Row::Check("Always show selected ratsnest", "pcb_display.ratsnest_footprint"))).expect("the row exists");
+    s.open_preferences();
+    s.preferences_page(page);
+    s.preferences_toggle(page, row);
+    s.preferences_ok();
+    assert!(!s.ui.pcbnew.pcb_display_ratsnest_footprint);
+}
+
+#[test]
+fn the_ratsnest_thickness_of_the_preferences_is_the_line_width_in_pixels_at_every_zoom() {
+    let Some(mut s) = board() else { return };
+    s.ui.pcbnew.pcb_display_ratsnest_thickness = 4.0;
+    s.apply_board_display();
+    let pcb = s.pcb.as_mut().unwrap();
+    let narrow = pcb.ratsnest_width();
+    assert!(narrow > 0);
+    let scene = &mut s.canvases[BOARD].scene;
+    let zoom = pcb.builder_zoom();
+    pcb.set_zoom(scene, zoom * 2.0);
+    assert!((pcb.ratsnest_width() * 2 - narrow).abs() <= 1, "twice the zoom halves the width in board units: {} against {narrow}", pcb.ratsnest_width());
+    s.ui.pcbnew.pcb_display_ratsnest_thickness = 8.0;
+    s.apply_board_display();
+    assert!((s.pcb.as_ref().unwrap().ratsnest_width() - narrow).abs() <= 1, "twice the thickness at twice the zoom is the first width again");
+}
+
+#[test]
+fn the_hotkey_feedback_setting_decides_whether_the_cycling_hotkeys_show_their_indicator() {
+    let toast = |s: &State, title: &str| s.ui.toasts.iter().find(|toast| toast.title == title).map(|toast| toast.detail.clone());
+    let Some(mut s) = board() else { return };
+    s.ui.common.input_hotkey_feedback = true;
+    s.run(Action::HighContrastCycle);
+    assert_eq!(toast(&s, "Inactive Layer Display").as_deref(), Some("Dimmed"));
+    s.ui.toasts.clear();
+    s.ui.common.input_hotkey_feedback = false;
+    s.run(Action::HighContrastCycle);
+    assert_eq!(toast(&s, "Inactive Layer Display"), None, "the setting off shows no indicator");
+
+    s.set_view(View::Schematic);
+    s.ui.common.input_hotkey_feedback = true;
+    let before = s.ui.grid[super::SHEET];
+    s.run(Action::GridNext);
+    let list = toast(&s, "Grid").expect("the grid hotkey shows the list of grids");
+    let marked: Vec<&str> = list.lines().filter(|line| line.starts_with("> ")).collect();
+    assert_eq!(marked.len(), 1, "one grid is marked");
+    assert_ne!(s.ui.grid[super::SHEET], before);
+    s.ui.toasts.clear();
+    s.ui.common.input_hotkey_feedback = false;
+    s.run(Action::GridNext);
+    assert_eq!(toast(&s, "Grid"), None);
+}

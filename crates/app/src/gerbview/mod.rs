@@ -493,7 +493,7 @@ impl State {
                 LayerPalette::Kelvin => (rgba(&to_color4d(self.theme.c.ink)), rgba(&to_color4d(self.theme.c.ink_muted.alpha(0.6)))),
                 _ => (rgba(&theme()[&LAYER_GERBVIEW_DRAWINGSHEET]), rgba(&theme()[&LAYER_GERBVIEW_PAGE_LIMITS])),
             };
-            PageLook { info: PageInfo::standard(g.page_size, false), vars: SheetVars::default(), iu_per_mm: IU_PER_MM, limits: g.page_limits, mirrored: g.flip, line, limits_color }
+            PageLook { sheet: None, info: PageInfo::standard(g.page_size, false), vars: SheetVars::default(), iu_per_mm: IU_PER_MM, limits: g.page_limits, mirrored: g.flip, line, limits_color }
         })
     }
 

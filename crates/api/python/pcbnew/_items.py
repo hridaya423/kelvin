@@ -408,6 +408,13 @@ class BOARD_CONNECTED_ITEM(BOARD_ITEM):
             return self._board._net_class_name(self.GetNetname())
         return "Default"
 
+    def GetEffectiveNetClass(self):
+        if self._board is not None:
+            return self._board._effective_net_class(self.GetNetname())
+        from ._netclass import NETCLASS
+
+        return NETCLASS()
+
 
 class NETINFO_ITEM(BOARD_ITEM):
     _class_name = "NETINFO_ITEM"

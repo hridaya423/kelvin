@@ -116,6 +116,15 @@ fn the_symbol_chooser_group_writes_the_footprint_preview_and_the_rescue_switch()
 }
 
 #[test]
+fn the_selection_group_of_the_display_options_notes_where_the_selection_color_lives() {
+    let display = PAGES.iter().find(|page| page.group == "Schematic Editor" && page.title == "Display Options").expect("the page exists");
+    let thickness = display.rows.iter().position(|row| label_of(row) == Some("Selection thickness")).expect("the row exists");
+    let Row::Note(note) = &display.rows[thickness + 1] else { panic!("the note follows the thickness") };
+    assert_eq!(*note, "(selection color can be edited in the \"Colors\" page)");
+    assert_eq!(display.rows[thickness + 1].label(), None, "a note is no setting");
+}
+
+#[test]
 fn the_grid_and_cursor_rows_of_the_gal_panel_are_on_the_display_page_of_each_editor_and_write_the_file_of_that_editor() {
     let mut s = State::blank();
     s.open_preferences();

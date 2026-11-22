@@ -107,6 +107,8 @@ mod field_properties_tests;
 #[cfg(test)]
 mod bus_migration_tests;
 #[cfg(test)]
+mod pin_alternates_tests;
+#[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
 mod sch_edit_text_tests;
@@ -2339,6 +2341,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("assign-netclass-wide", crate::dialogs::sch::assign_netclass::scene_wide),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
+    ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),
     ("sheet-import-graphics", |s| import_sheet::scene(s, false)),
     ("sheet-import-graphics-placed", |s| import_sheet::scene(s, true)),

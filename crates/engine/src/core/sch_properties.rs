@@ -21,6 +21,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::sch_field_text::FieldText;
+use super::sch_fields::new_field;
 use super::{CommandError, sch_create, sch_edit};
 
 const ATTRIBUTES: &[&str] = &["dnp", "exclude_from_bom", "exclude_from_board", "exclude_from_sim", "exclude_from_pos_files"];
@@ -344,6 +345,14 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("id", format!("{id} is not a schematic symbol, sheet, or label")));
     };
     let name = args.text("field");
+    if field_index(&mut item, parent, name).is_none()
+        && let SchItem::Symbol(symbol) = &mut item
+        && design.drawing.template_field_names.iter().any(|(template, _)| template == name)
+    {
+        let mut field = new_field(design, symbol, name);
+        field.text.angle = 0.0;
+        symbol.fields.push(field);
+    }
     let Some(index) = field_index(&mut item, parent, name) else {
         return Err(CommandError::argument("field", format!("{id} has no field named {name:?}")));
     };

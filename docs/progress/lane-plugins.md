@@ -17,6 +17,11 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Reports
 
+### Report 8 (2026-11-22 19:05 by `date`): prototype mode
+- Plugin runner (`shell/plugin_runner.rs`, `pcbnew/_runner.py`): the scene `plugins-run` listed and ran a plugin on a copy of `pic_programmer` from the app (backup made, one line changed, board loaded again); the row has no `unverified:` note. Open Plugin Directory is `done` (`confirm::is_ok`, tests for Yes and No).
+- Set Language: Windows `Default` follows the user locale (test). Remainder: tooltips, dialog strings.
+- Package `pcbnew`: `NETCLASS`, `NET_SETTINGS`, `GetAllNetClasses`, `GetEffectiveNetClass`, `PCB_GROUP` members, layer functions (`Is*Layer`, `FlipLayer`), `Cast_to_*`, `PutOnGrid*`, `BOARD.GetLayerType` and relatives. The calls for them are in `calls.py`; they are not compared yet (the gate `plugins-final2` ran from 16:56 and holds the oracle). Next step: `pcbnew-compare --cache` on four boards, fix the differences.
+
 ### Report 7 (2026-11-22 16:55 by `date`): tag, ledger split, Set Language
 - Tag `ok/plugins` at `9e6a5dcc` (one merge of `dev` at `19a92fce`, 15:00): `cargo te` 2,397 passed 0 failed; `cargo ti` 100 passed 0 failed; `cargo to` 926 passed 0 failed; `cargo xtask comments` 0; `cargo xtask kicad-cli-check` 0; `cargo xtask parity` runs clean on the merged head.
 - Gates: `pcbnew-compare` on four boards (before the arc-centre and merge messages) `9458 calls, 9458 equal, 0 different, 0 missing`; full `api-compare` (12:50) `responses: 165328, equal: 165328, failures: 0`. The five-board run of 13:49 (package without the last two messages) had 18 lines different: 12 IBOM, 5 `extended_edge` (lane cli), 1 Round Tracks; the run `plugins-final` with the final package and the server of the head started at 16:05 (result in `C:/kelvin-build/gates-plugins/summary.txt`).

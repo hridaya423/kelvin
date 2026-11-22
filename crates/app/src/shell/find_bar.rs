@@ -40,11 +40,12 @@ pub struct Options {
     pub pins: bool,
     pub sheet_only: bool,
     pub selected_only: bool,
+    pub net_names: bool,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { match_case: false, whole_word: false, wildcards: false, regex: false, wrap: true, references: true, values: true, nets: true, texts: true, hidden: false, pins: false, sheet_only: false, selected_only: false }
+        Options { match_case: false, whole_word: false, wildcards: false, regex: false, wrap: true, references: true, values: true, nets: true, texts: true, hidden: false, pins: false, sheet_only: false, selected_only: false, net_names: false }
     }
 }
 
@@ -81,17 +82,40 @@ fn schematic(s: &State) -> bool {
     s.ui.view == View::Schematic
 }
 
+fn preload(s: &State) -> Option<String> {
+    let [id] = s.selected.iter().copied().collect::<Vec<_>>()[..] else { return None };
+    let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
+    let first_line = |text: &str| kelvin_engine::font::strings::unescape_string(text.lines().next().unwrap_or_default());
+    if let Some(footprint) = board.footprints.iter().find(|footprint| footprint.uuid == id) {
+        return Some(kelvin_engine::font::strings::unescape_string(footprint.value()));
+    }
+    let field = board.footprints.iter().flat_map(|footprint| &footprint.fields).find(|field| field.text.uuid == id).map(|field| &field.text);
+    let text = field.or_else(|| {
+        board.drawings.iter().find_map(|drawing| match drawing {
+            kelvin_engine::pcb::item::Drawing::Text(text) if text.uuid == id => Some(text),
+            _ => None,
+        })
+    });
+    text.map(|text| first_line(&text.base.text))
+}
+
 pub fn open(s: &mut State) {
+    if !schematic(s) {
+        let preloaded = preload(s).filter(|text| !text.is_empty());
+        if let (Some(text), Some(bar)) = (preloaded, s.find_bar.as_mut()) {
+            bar.edit = TextEdit::new(&text);
+        }
+    }
     if s.find_bar.is_some() {
         return;
     }
     let mut options = Options::default();
     let text = if schematic(s) {
         let kept = find::bar_settings(s);
-        options = Options { match_case: kept.match_case, whole_word: kept.whole_word, wildcards: kept.wildcards, regex: kept.regex, hidden: kept.hidden, pins: kept.pins, sheet_only: kept.sheet_only, selected_only: kept.selected_only, references: kept.references, ..options };
+        options = Options { match_case: kept.match_case, whole_word: kept.whole_word, wildcards: kept.wildcards, regex: kept.regex, hidden: kept.hidden, pins: kept.pins, sheet_only: kept.sheet_only, selected_only: kept.selected_only, net_names: kept.net_names, references: kept.references, ..options };
         kept.find
     } else {
-        s.find.pcb.text.clone()
+        preload(s).filter(|text| !text.is_empty()).unwrap_or_else(|| s.find.pcb.text.clone())
     };
     s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false }));
 }
@@ -114,7 +138,7 @@ pub fn close(s: &mut State) {
 
 fn schematic_query(bar: &FindBar) -> find::Bar {
     let o = bar.options;
-    find::Bar { find: bar.text().to_owned(), match_case: o.match_case, whole_word: o.whole_word, wildcards: o.wildcards, regex: o.regex, hidden: o.hidden, pins: o.pins, sheet_only: o.sheet_only, selected_only: o.selected_only, references: o.references }
+    find::Bar { find: bar.text().to_owned(), match_case: o.match_case, whole_word: o.whole_word, wildcards: o.wildcards, regex: o.regex, hidden: o.hidden, pins: o.pins, sheet_only: o.sheet_only, selected_only: o.selected_only, net_names: o.net_names, references: o.references }
 }
 
 pub fn replace(s: &mut State, all: bool) {
@@ -356,6 +380,7 @@ pub fn view(s: &State) -> Option<El> {
         ];
         let schematic_only = [
             chip("find-pins", "Pin names and numbers", o.pins, c, |o| o.pins = !o.pins),
+            chip("find-net-names", "Net names", o.net_names, c, |o| o.net_names = !o.net_names),
             chip("find-sheet", "Current sheet only", o.sheet_only, c, |o| o.sheet_only = !o.sheet_only),
             chip("find-selection", "Search the current selection only", o.selected_only, c, |o| o.selected_only = !o.selected_only),
             chip("find-replace-references", "Replace in references", o.references, c, |o| o.references = !o.references),

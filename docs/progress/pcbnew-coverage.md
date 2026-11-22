@@ -3,10 +3,10 @@
 | ARC_MID | 0 | 4 | 4 methods |
 | ActionPlugin | 8 | 8 | none |
 | BASE_SET | 0 | 0 | none |
-| BOARD | 38 | 214 | 176 methods |
-| BOARD_CONNECTED_ITEM | 7 | 37 | 30 methods |
+| BOARD | 47 | 214 | 167 methods |
+| BOARD_CONNECTED_ITEM | 8 | 37 | 29 methods |
 | BOARD_DESIGN_SETTINGS | 0 | 131 | 131 methods |
-| BOARD_ITEM | 17 | 62 | 45 methods |
+| BOARD_ITEM | 19 | 62 | 43 methods |
 | BOARD_ITEM_CONTAINER | 0 | 6 | 6 methods |
 | BOARD_LISTENER | 0 | 10 | 10 methods |
 | BOX2I | 35 | 47 | 12 methods |
@@ -33,7 +33,7 @@
 | EXPORTER_VRML | 0 | 1 | 1 methods |
 | FILE_LINE_READER | 0 | 3 | 3 methods |
 | FILE_OUTPUTFORMATTER | 0 | 0 | none |
-| FOOTPRINT | 49 | 195 | 146 methods |
+| FOOTPRINT | 56 | 195 | 139 methods |
 | FOOTPRINTS | 0 | 22 | 22 methods |
 | FOOTPRINT_COURTYARD_CACHE_DATA | 0 | 4 | 4 methods |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
@@ -75,12 +75,12 @@
 | MAP_STRING_STRING | 0 | 25 | 25 methods |
 | MARKERS | 0 | 22 | 22 methods |
 | MARKER_BASE | 0 | 23 | 23 methods |
-| NETCLASS | 0 | 105 | 105 methods |
+| NETCLASS | 33 | 105 | 72 methods |
 | NETCODES_MAP | 0 | 25 | 25 methods |
 | NETINFO_ITEM | 10 | 18 | 8 methods |
 | NETINFO_LIST | 4 | 10 | 6 methods |
 | NETNAMES_MAP | 9 | 25 | 16 methods |
-| NET_SETTINGS | 0 | 32 | 32 methods |
+| NET_SETTINGS | 5 | 32 | 27 methods |
 | OUTPUTFORMATTER | 0 | 5 | 5 methods |
 | PAD | 37 | 234 | 197 methods |
 | PADS | 9 | 22 | 13 methods |
@@ -97,7 +97,7 @@
 | PCB_FIELD | 8 | 19 | 11 methods |
 | PCB_FIELDS | 0 | 22 | 22 methods |
 | PCB_FIELD_VEC | 0 | 22 | 22 methods |
-| PCB_GROUP | 2 | 14 | 12 methods |
+| PCB_GROUP | 4 | 14 | 10 methods |
 | PCB_IO | 0 | 23 | 23 methods |
 | PCB_IO_KICAD_SEXPR | 0 | 20 | 20 methods |
 | PCB_IO_MGR | 0 | 28 | 28 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 67 of 180, class members 636 of 4077, functions 42 of 193, integers 870 of 870
+coverage: classes 69 of 180, class members 695 of 4077, functions 98 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

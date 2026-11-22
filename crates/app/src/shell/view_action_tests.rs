@@ -191,7 +191,7 @@ fn show_grid_draws_the_grid_of_the_editor_and_the_action_hides_and_shows_it_agai
         assert!(super::tools::grid(&s).is_some(), "style {style}");
     }
     s.set_view(View::Gerber);
-    assert!(super::tools::grid(&s).is_none(), "the Gerber viewer has no grid of the editors");
+    assert!(super::tools::grid(&s).is_none(), "no Gerber layer open, no viewport yet");
 }
 
 #[test]

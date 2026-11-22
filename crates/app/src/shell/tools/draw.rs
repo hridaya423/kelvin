@@ -800,6 +800,10 @@ fn tool_action(s: &mut State, a: Action) -> bool {
     match a {
         Action::RouteViaSizeNext | Action::RouteViaSizePrev if d.kind == Kind::Via => step_via_size(s, a == Action::RouteViaSizeNext),
         Action::RouteViaSizeNext | Action::RouteViaSizePrev => return false,
+        Action::RouteCustomSize if d.kind == Kind::Via => {
+            super::size_card::open(s);
+            return true;
+        }
         Action::DrawDeleteLastPoint | Action::RouteUndoSegment => delete_last_point(s),
         Action::DrawCloseOutline if d.can_close_outline() => {
             if started {
@@ -1109,6 +1113,8 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             form.fill("text", "KELVIN");
         }
         crate::shell::palette::form::apply(s);
+    } else if state == "commit" && kind == Kind::TextBox {
+        place_text_box(s, &mut Tx::default());
     } else if state == "commit" {
         if kind.outline() {
             finish_outline(s);
@@ -1337,5 +1343,20 @@ mod tests {
         let mods = Mods { cmd: true, ..Mods::default() };
         assert_eq!(constrained(&d, V2::new(1000, 400), mods), V2::new(1000, 1000));
         assert_eq!(constrained(&d, V2::new(1000, 400), Mods::default()), V2::new(1000, 400));
+    }
+
+    #[test]
+    fn the_via_tool_places_a_via_per_click_stays_active_and_one_undo_takes_the_via_back() {
+        let Some(mut s) = board_state() else { return };
+        let vias = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks.iter().filter(|track| matches!(track, kelvin_engine::pcb::track::BoardTrack::Via(_))).count();
+        let before = vias(&s);
+        start(&mut s, Kind::Via);
+        click_at(&mut s, 100, 80);
+        assert_eq!(vias(&s), before + 1, "a click places a via");
+        assert!(matches!(s.tools.active, Some(Active::Draw(_))), "the tool stays for the next via");
+        click_at(&mut s, 105, 80);
+        assert_eq!(vias(&s), before + 2);
+        s.engine.as_mut().unwrap().undo().unwrap();
+        assert_eq!(vias(&s), before + 1, "one undo step per via");
     }
 }

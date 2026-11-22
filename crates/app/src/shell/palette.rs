@@ -751,6 +751,16 @@ pub mod scenes {
         super::menu::open(s, [720.0, 420.0]);
     }
 
+    pub fn tune_menu(s: &mut State) {
+        super::super::tools::tune_scene(s, "hover");
+        super::menu::open(s, [720.0, 420.0]);
+    }
+
+    pub fn via_menu(s: &mut State) {
+        super::super::tools::draw_scene(s, "via", "started");
+        super::menu::open(s, [720.0, 420.0]);
+    }
+
     pub fn route_menu_corners(s: &mut State) {
         route_menu(s);
         if let Some(menu) = s.palette.menu.as_mut() {
@@ -804,7 +814,8 @@ mod tests {
         for dialog in crate::dialogs::pcb::DIALOGS {
             let by_properties = COMMANDS.iter().any(|def| def.name == dialog.command && def.kicad_actions.contains(&"pcbnew.InteractiveEdit.properties"));
             let by_query = kelvin_engine::core::find_query(dialog.command).is_some() && s.keymap.binds.iter().any(|b| b.id == "pcbnew.InteractiveSelection.FilterSelection");
-            assert!(by_properties || by_query || s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
+            let by_action = COMMANDS.iter().any(|def| def.name == dialog.command && def.kicad_actions.iter().any(|id| s.keymap.binds.iter().any(|b| b.id == *id)));
+            assert!(by_properties || by_query || by_action || s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
         }
         let sheet = std::env::temp_dir().join(format!("kelvin-palette-{}.kicad_wks", std::process::id()));
         std::fs::write(&sheet, kelvin_engine::project::drawing_sheet::DEFAULT_DRAWING_SHEET).expect("the drawing sheet is written");

@@ -35,6 +35,17 @@ pub fn locale_data_path() -> Option<PathBuf> {
     path.is_dir().then_some(path)
 }
 
+#[cfg(windows)]
+pub fn system_locale() -> Option<String> {
+    let mut buffer = [0u16; 85];
+    let length = unsafe { windows_sys::Win32::Globalization::GetUserDefaultLocaleName(buffer.as_mut_ptr(), buffer.len() as i32) };
+    if length <= 1 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&buffer[..length as usize - 1]).replace('-', "_"))
+}
+
+#[cfg(not(windows))]
 pub fn system_locale() -> Option<String> {
     ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()

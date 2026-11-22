@@ -89,6 +89,8 @@ mod import_board_tests;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
+mod footprint_text_table_tests;
+#[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;
@@ -384,6 +386,7 @@ pub struct State {
     pub waker: Option<Waker>,
     pending: Option<PathBuf>,
     clipboard: Option<clipboard::Clip>,
+    paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
     keep_view: Option<View>,
     first_frame: bool,
@@ -442,6 +445,7 @@ pub struct State {
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
     pub repeat_items: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
+    pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
@@ -592,6 +596,7 @@ impl State {
             waker: None,
             pending: None,
             clipboard: None,
+            paste_special: None,
             append_board_requested: false,
             keep_view: None,
             first_frame: false,
@@ -650,6 +655,7 @@ impl State {
             last_added: Vec::new(),
             repeat_items: Vec::new(),
             vcs: Box::default(),
+            autosave: Default::default(),
             find_bar: None,
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
@@ -719,6 +725,7 @@ impl State {
         self.vcs_refresh();
         crate::dialogs::sch::bus_migration::open_after_load(self);
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
+        self.autosave_check_after_open();
     }
 
     pub fn reopen(&mut self) {
@@ -1134,6 +1141,70 @@ impl State {
         }
     }
 
+    fn save_all(&mut self) {
+        if !matches!(self.ui.view, View::Symbol | View::Footprint) {
+            return self.save();
+        }
+        if self.ui.view == View::Symbol && !self.commit_symbol_field() {
+            return;
+        }
+        let symbols = self.ui.view == View::Symbol;
+        let Some(engine) = self.engine.as_mut() else { return };
+        let docs: Vec<DocId> = engine.modified().iter().copied().filter(|doc| if symbols { matches!(doc, DocId::SymbolLib(_)) } else { matches!(doc, DocId::Footprint(_)) }).collect();
+        let mut written = Vec::new();
+        for doc in docs {
+            if !symbols && engine.design().library_footprint(doc).board_origin.is_some() {
+                continue;
+            }
+            match if symbols { engine.save_library(doc) } else { engine.save_footprint(doc) } {
+                Ok(files) => written.extend(files),
+                Err(error) => return self.toast("Not saved", error.to_string(), false),
+            }
+        }
+        if written.is_empty() {
+            return self.toast("Nothing to save", "No library changed since the last save.", false);
+        }
+        let names: Vec<String> = written.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
+        self.toast("Saved", names.join(", "), false);
+        self.refresh(false);
+    }
+
+    fn expand_all_libraries(&mut self, expand: bool) {
+        match self.ui.view {
+            View::Symbol => self.expand_all_symbol_libraries(expand),
+            View::Footprint => self.expand_all_footprint_libraries(expand),
+            _ => {}
+        }
+    }
+
+    fn quit_editor(&mut self) {
+        if self.ui.view == View::Board3d {
+            self.set_view(View::Board);
+            return;
+        }
+        let Some(engine) = self.engine.as_ref() else { return };
+        let go = |s: &mut State| s.manager.shown = true;
+        if !plot::unsaved(engine) {
+            go(self);
+            return;
+        }
+        let name = self.manager.project().and_then(|project| project.file_name()).map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        confirm::handle_unsaved_changes(
+            self,
+            &format!("Save changes to \"{name}\" before closing?"),
+            |s| {
+                s.save();
+                s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine))
+            },
+            move |s| {
+                if s.engine.as_ref().is_some_and(plot::unsaved) {
+                    s.reopen();
+                }
+                go(s);
+            },
+        );
+    }
+
     fn save(&mut self) {
         let Some(engine) = self.engine.as_mut() else { return };
         let saved = engine.save().map_err(|error| error.to_string());
@@ -1144,6 +1215,7 @@ impl State {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
                 self.doc.dirty = false;
+                self.autosave_saved();
                 self.vcs_refresh();
                 crate::project_manager::saved(self);
             }
@@ -1451,6 +1523,7 @@ impl State {
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
             Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
             Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
+            Action::PasteSpecial => self.request_clipboard(clipboard::Clip::PasteSpecial),
             Action::Delete if self.ui.view == View::Symbol => {
                 if self.symbol_edit_selection("lib_item.delete", json!({})) {
                     self.selected.clear();
@@ -1470,6 +1543,10 @@ impl State {
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
+            Action::QuitEditor => self.quit_editor(),
+            Action::SaveAll => self.save_all(),
+            Action::ExpandAll => self.expand_all_libraries(true),
+            Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomFitObjects => self.zoom_to_objects(),
@@ -1522,6 +1599,7 @@ impl State {
                     _ => first,
                 };
                 self.ui.grid[index] = target.min(self.ui.grids[index].len() - 1);
+                self.grid_feedback();
             }
             Action::PanUp | Action::PanDown | Action::PanLeft | Action::PanRight if self.ui.view != View::Board3d => {
                 let step = 10.0 * self.grid() as f64;
@@ -1573,6 +1651,7 @@ impl State {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };
                 self.ui.grid[view] = (self.ui.grid[view] + step) % n;
+                self.grid_feedback();
             }
             Action::LayerInner(n) => {
                 let layer = LayerId(2 + 2 * n);
@@ -1832,6 +1911,24 @@ impl State {
         self.local_origins[self.ui.view.canvas()]
     }
 
+    pub fn grid_feedback(&mut self) {
+        if self.ui.view != View::Schematic || !self.ui.common.input_hotkey_feedback {
+            return;
+        }
+        let units = self.doc.cursor.units;
+        let current = self.ui.grid[SHEET];
+        let list: Vec<String> = self.ui.grids[SHEET]
+            .iter()
+            .enumerate()
+            .map(|(index, &nm)| {
+                let (value, unit) = model::length(nm, units);
+                format!("{}{value} {unit}", if index == current { "> " } else { "  " })
+            })
+            .collect();
+        self.toast("Grid", list.join("
+"), false);
+    }
+
     pub fn grid(&self) -> i64 {
         let index = grid_slot(self.ui.view);
         self.ui.grids[index].get(self.ui.grid[index]).copied().unwrap_or(0)
@@ -1896,7 +1993,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.take_preferences_reveal(tx);
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
-    let versioned = s.vcs_take() | s.vcs_tick();
+    let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
@@ -2138,6 +2235,44 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
     fill_dialog(s, action, typed, switched);
+}
+
+fn repeat_layout_scene(s: &mut State) {
+    multichannel_scene(s, "pcbnew.Multichannel.repeatLayout", true);
+}
+
+fn generate_rule_areas_scene(s: &mut State) {
+    multichannel_scene(s, "pcbnew.Multichannel.generatePlacementRuleAreas", false);
+}
+
+fn multichannel_scene(s: &mut State, action: &'static str, select_reference: bool) {
+    let source = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
+    let dir = std::env::temp_dir().join(format!("kelvin-scene-repeat-layout-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    for name in ["issue21184.kicad_pcb", "issue21184.kicad_pro", "issue21184.kicad_sch", "Test.kicad_sch"] {
+        let _ = std::fs::copy(source.join(name), dir.join(name));
+    }
+    let Ok(opened) = open::open(&dir.join("issue21184.kicad_pro"), s.look(), None) else { return };
+    s.install(opened);
+    s.set_view(View::Board);
+    let reference = s.engine.as_ref().and_then(|engine| engine.design().pcb().zones.iter().find(|zone| zone.is_rule_area && zone.name == "Test1").map(|zone| zone.uuid));
+    s.set_selection(reference.into_iter().filter(|_| select_reference).collect());
+    s.run(Action::Command(action));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn paste_special_scene(s: &mut State) {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    let Ok(opened) = open::open(path, s.look(), None) else { return };
+    s.install(opened);
+    s.set_view(View::Board);
+    select_footprints(s, &["U1"]);
+    if let Some(text) = s.selection_text_at(None) {
+        s.open_paste_special(&text, None);
+    }
 }
 
 fn board_fields_scene(s: &mut State, edited: bool) {
@@ -2481,6 +2616,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             (crate::dialogs::pcb::IMPORT_NETLIST.buttons[0].press)(s);
         }
     }),
+    ("import-netlist-browse", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::pcb::IMPORT_NETLIST);
+        if let Some(form) = s.palette.form.as_mut() {
+            palette::form_import::show_browse(form);
+        }
+    }),
     ("find-schematic", |s| {
         s.set_view(View::Schematic);
         s.run(Action::Find);
@@ -2488,6 +2630,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             bar.edit = TextEdit::new("BAT43");
             bar.replace = TextEdit::new("BAT54");
             bar.replacing = true;
+            bar.more = true;
+        }
+        find_bar::search(s, true);
+    }),
+    ("find-net-names", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("GND");
+            bar.options.net_names = true;
             bar.more = true;
         }
         find_bar::search(s, true);
@@ -2700,6 +2852,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
+    ("draw-textbox-form", |s| tools::draw_scene(s, "textbox", "commit")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
     ("draw-image-idle", |s| tools::draw_scene(s, "image", "idle")),
     ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),
@@ -2751,6 +2904,24 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
     ("table-cells-selected", tools::table_cells_scene),
+    ("edit-vertices", |s| {
+        s.set_view(View::Board);
+        let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid)) else { return };
+        s.set_selection(std::iter::once(id).collect());
+        s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
+    }),
+    ("footprint-text-table", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_text".into(), args: serde_json::json!({ "document": document, "layer": "F.SilkS", "at": [0, 2_500_000], "text": "TO-92" }) });
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-4_000_000, 4_000_000], "end": [4_000_000, 7_000_000] }) });
+        let table = s.engine.as_ref().and_then(|engine| {
+            let doc = engine.design().document(&document).ok()?;
+            engine.design().footprint(doc).drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.uuid) } else { None })
+        });
+        s.set_selection(table.into_iter().collect());
+    }),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;
         s.ui.palette_open = true;
@@ -2898,6 +3069,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.symbol_editor.actions_open = true;
     }),
     ("draw-menu", palette::scenes::draw_menu),
+    ("tune-menu", palette::scenes::tune_menu),
+    ("via-menu", palette::scenes::via_menu),
     ("draw-zone-cutout", |s| tools::draw_scene(s, "zone-cutout", "started")),
     ("draw-zone-cutout-commit", |s| tools::draw_scene(s, "zone-cutout", "commit")),
     ("draw-zone-similar", |s| tools::draw_scene(s, "zone-similar", "started")),
@@ -2935,6 +3108,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),
     ("inspect-sheet-edit", |s| inspector::scene(s, "sheet", true)),
+    ("sheet-fields-dialog", |s| {
+        inspector::scene(s, "sheet", false);
+        for _ in 0..2 {
+            s.engine_call(Call { command: "symbol.field_add".into(), args: json!({ "id": s.shown_selection()[0].to_string() }) });
+        }
+        s.item_action(model::ItemAction::FieldProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("field", "Sheetname");
+        }
+    }),
     ("inspect-mixed", |s| inspector::scene(s, "mixed", false)),
     ("inspect-mixed-edit", |s| inspector::scene(s, "mixed", true)),
     ("inspect-error", |s| inspector::scene(s, "error", true)),
@@ -3232,6 +3415,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">view");
     }),
     ("gerber-ghost", |s| s.run(Action::GerbNegative)),
+    ("gerber-grid-cursor", |s| {
+        s.ui.pointer = Some([640.0, 360.0]);
+        s.run(Action::CursorFullCrosshairs);
+    }),
     ("gerber-select", gerbview::select_middle_item),
     ("gerber-highlight", gerbview::highlight_middle_net),
     ("gerber-context-menu", gerbview::context_menu_scene),
@@ -3376,6 +3563,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-dimming", crate::preferences::scenes::dimming),
     ("preferences-mouse", crate::preferences::scenes::mouse),
     ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
+    ("preferences-spacemouse", crate::preferences::scenes::spacemouse),
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
@@ -3519,6 +3707,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-board", plot_board::scenes::open),
     ("print-board", print_board::scenes::open),
     ("print-schematic", print_sch::scenes::open),
+    ("autosave-recovery", crate::autosave::scenes::recovery),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),
@@ -3636,6 +3825,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
     ("footprint-fields", crate::fp_fields::scenes::open),
     ("footprint-cleanup-graphics", crate::fp_fields::scenes::cleanup),
+    ("repeat-multichannel-layout", repeat_layout_scene),
+    ("paste-special", paste_special_scene),
+    ("generate-multichannel-rule-areas", generate_rule_areas_scene),
     ("board-footprint-fields", |s| board_fields_scene(s, false)),
     ("board-footprint-fields-edited", |s| board_fields_scene(s, true)),
     ("footprint-fields-edited", crate::fp_fields::scenes::edited),

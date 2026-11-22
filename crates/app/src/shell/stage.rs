@@ -382,6 +382,8 @@ pub(super) fn scroll(s: &State) -> canvas::Scroll {
     let common = &s.ui.common;
     canvas::Scroll {
         zoom: canvas::ZoomController::from_settings(common.input_zoom_speed_auto, common.input_zoom_acceleration, common.input_zoom_speed),
+        zoom_speed: f64::from(common.input_zoom_speed),
+        middle_drag: canvas::DragAction::from_setting(common.input_mouse_middle),
         zoom_modifier: common.input_scroll_modifier_zoom,
         pan_horizontal_modifier: common.input_scroll_modifier_pan_h,
         reverse_zoom: common.input_reverse_scroll_zoom,
@@ -395,7 +397,12 @@ pub(super) fn slot(index: usize) -> El {
         .key(format!("canvas{index}"))
         .cursor(Cursor::Crosshair)
         .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT))
-        .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| tools::moved(s, [e.x, e.y], tx))
+        .on_pointer_move_local(move |s: &mut State, e: PointerEvent, tx: &mut Tx| {
+            if let Some(last) = s.ui.pointer.filter(|_| canvas::modifier_held(s.ui.common.input_motion_pan_modifier, &tx.mods())) {
+                canvases(s)[index].pan_by(f64::from(e.x - last[0]), f64::from(e.y - last[1]));
+            }
+            tools::moved(s, [e.x, e.y], tx)
+        })
         .on_secondary_press_local(tools::secondary)
         .on_hover_change(|s: &mut State, inside, tx| {
             if !inside {

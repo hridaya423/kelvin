@@ -155,7 +155,7 @@ pub struct Tools {
 }
 
 fn canvas(s: &State) -> &Canvas {
-    &s.canvases[editor(s).canvas()]
+    &s.canvases[grid_view::frame(s).0]
 }
 
 pub fn world(s: &State, point: [f32; 2]) -> V2 {
@@ -889,6 +889,14 @@ pub fn route_corner_mode(s: &State) -> Option<String> {
 
 pub fn via_tool(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Draw(d)) if d.kind() == draw::Kind::Via)
+}
+
+pub fn route_looping(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Route(r)) if r.looping())
+}
+
+pub fn routing_diff_pair(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Route(r)) if r.diff_pair())
 }
 
 pub fn routing_tool(s: &State) -> bool {

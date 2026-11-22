@@ -59,7 +59,7 @@ fn contains_all(layers: Lset, wanted: Lset) -> bool {
     layers.and(wanted) == wanted
 }
 
-fn parent_group(board: &Board, id: Kiid) -> Option<Kiid> {
+pub(super) fn parent_group(board: &Board, id: Kiid) -> Option<Kiid> {
     board.groups.iter().find(|group| group.members.contains(&id)).map(|group| group.uuid)
 }
 
@@ -80,7 +80,7 @@ fn net_of(board: &Board, id: Kiid) -> Option<i32> {
     board.zones.iter().find(|zone| zone.uuid == id).map(|zone| zone.net)
 }
 
-fn drawing_id(drawing: &Drawing) -> Kiid {
+pub(super) fn drawing_id(drawing: &Drawing) -> Kiid {
     match drawing {
         Drawing::Shape(shape) => shape.uuid,
         Drawing::Text(text) => text.uuid,

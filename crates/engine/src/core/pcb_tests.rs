@@ -615,6 +615,29 @@ fn add_text_takes_the_layer_defaults_and_cross_references() {
 }
 
 #[test]
+fn a_text_and_a_text_box_take_the_size_thickness_style_angle_lock_and_border_of_their_dialogs() {
+    let mut engine = board("text_options", &footprint(""));
+    let options = json!({ "size": [2_000_000, 3_000_000], "thickness": 300_000, "bold": true, "italic": true, "angle": 450.0, "locked": true });
+    let mut text_args = json!({ "layer": "F.SilkS", "at": [1_000_000, 1_000_000], "text": "T" });
+    let mut box_args = json!({ "layer": "F.SilkS", "start": [0, 0], "end": [5_000_000, 4_000_000], "text": "B", "border": false });
+    for (target, extra) in [(&mut text_args, &options), (&mut box_args, &options)] {
+        target.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    }
+    engine.apply_batch(&[call("board.add_text", text_args), call("board.add_text_box", box_args)]).unwrap();
+    let drawings = engine.design().pcb().drawings.clone();
+    let Drawing::Text(text) = &drawings[drawings.len() - 2] else { panic!("not a text") };
+    let Drawing::TextBox(text_box) = &drawings[drawings.len() - 1] else { panic!("not a text box") };
+    for base in [&text.base, &text_box.text] {
+        assert_eq!((base.size, base.stroke_width, base.bold, base.italic), (V2::new(2_000_000, 3_000_000), 300_000, true, true));
+        assert_eq!(base.angle.0, 90.0);
+    }
+    assert!(text.locked && text_box.locked);
+    assert!(!text_box.border_enabled);
+    let bad = json!({ "layer": "F.SilkS", "at": [0, 0], "text": "T", "size": [0, 1_000_000] });
+    assert!(engine.apply_batch(&[call("board.add_text", bad)]).is_err());
+}
+
+#[test]
 fn add_text_box_normalizes_the_corners_and_takes_the_layer_defaults() {
     let mut engine = board("text_box", &footprint(""));
     let before = engine.design().render(DocId::Board);

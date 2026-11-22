@@ -197,6 +197,15 @@ class Session:
         )
         return self.send(command, board_commands_pb2.FlipItemsResponse)
 
+    def refill_zones(self):
+        from kipy.proto.board import board_commands_pb2
+
+        from google.protobuf.empty_pb2 import Empty
+
+        command = board_commands_pb2.RefillZones()
+        command.board.CopyFrom(self.document)
+        self.client.send(command, Empty)
+
     def update_items(self, messages):
         self._commit(editor_commands_pb2.UpdateItems, editor_commands_pb2.UpdateItemsResponse, messages)
 

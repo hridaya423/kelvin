@@ -748,6 +748,23 @@ def reloaded_items(getter):
         return []
 
 
+ZONE_FILL_SOURCE = os.path.join(os.path.dirname(BOARD_PATH), "zone_fill.kicad_pcb")
+ZONE_FILL_PATH = os.path.join(os.path.dirname(BOARD_PATH), "zone_filled.kicad_pcb")
+zone_count = len(board.Zones())
+if 1 <= zone_count <= 6:
+    zone_fill = {}
+
+    def fill_zones():
+        import shutil as _shutil
+
+        _shutil.copyfile(BOARD_PATH, ZONE_FILL_SOURCE)
+        zone_fill["board"] = pcbnew.LoadBoard(ZONE_FILL_SOURCE)
+        return pcbnew.ZONE_FILLER(zone_fill["board"]).Fill(zone_fill["board"].Zones())
+
+    call("edit.zone_fill.Fill", fill_zones)
+    call("edit.zone_fill.save", lambda: pcbnew.SaveBoard(ZONE_FILL_PATH, zone_fill["board"]))
+    call("edit.zone_fill.digest", lambda: text_digest(ZONE_FILL_PATH))
+
 call("edit.LoadBoard", load_reloaded)
 call("edit.reloaded.footprints", lambda: len(reloaded.GetFootprints()))
 call("edit.reloaded.tracks", lambda: reloaded.Tracks().size())

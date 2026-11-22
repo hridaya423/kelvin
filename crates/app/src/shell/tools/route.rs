@@ -908,6 +908,7 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
     let mut out = super::courtyard::overlay(s, &r.shades);
     out.extend(super::inline_drag::overlay(s, &r.dynamic_ratsnest));
+    out.extend(grid::guides(s, &r.snapper));
     if let Some((_, Some(anchor))) = r.cursor {
         out.push(grid::marker(s, anchor));
     }

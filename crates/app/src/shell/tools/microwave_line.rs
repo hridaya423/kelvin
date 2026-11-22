@@ -141,6 +141,7 @@ fn outline(origin: V2, end: V2) -> [[f64; 2]; 4] {
 
 pub fn overlay(s: &State, line: &Line) -> Vec<El> {
     let mut out = Vec::new();
+    out.extend(grid::guides(s, &line.snapper));
     if let Some((_, Some(anchor))) = line.cursor {
         out.push(grid::marker(s, anchor));
     }

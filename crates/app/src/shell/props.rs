@@ -111,7 +111,7 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
     let few: Vec<Kiid> = if ids.len() <= LINEAR_IDS { ids.iter().copied().collect() } else { Vec::new() };
     let wanted = |id: &Kiid| if few.is_empty() { ids.contains(id) } else { few.contains(id) };
     let footprints = board.footprints.iter().filter(|f| wanted(&f.uuid)).map(|f| (ItemRef::Footprint(f), f.uuid));
-    let drawings = board.drawings.iter().filter(|d| wanted(&d.uuid())).map(|d| {
+    let drawings = board.drawings.iter().chain(board.footprints.iter().flat_map(|f| f.drawings.iter())).filter(|d| wanted(&d.uuid())).map(|d| {
         let item = match d {
             Drawing::Shape(s) => ItemRef::PcbShape(s),
             Drawing::Text(t) => ItemRef::PcbText(t),
@@ -131,7 +131,7 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
     let zones = board.zones.iter().filter(|z| wanted(&z.uuid)).map(|z| (ItemRef::Zone(z), z.uuid));
     let points = board.points.iter().filter(|p| wanted(&p.uuid)).map(|p| (ItemRef::Point(p), p.uuid));
     let pads = board.footprints.iter().flat_map(|f| &f.pads).filter(|p| wanted(&p.uuid)).map(|p| (ItemRef::Pad(p), p.uuid));
-    let cells = board.drawings.iter().filter_map(|d| if let Drawing::Table(t) = d { Some(t) } else { None }).flat_map(|table| {
+    let cells = board.drawings.iter().chain(board.footprints.iter().flat_map(|f| f.drawings.iter())).filter_map(|d| if let Drawing::Table(t) = d { Some(t) } else { None }).flat_map(|table| {
         let columns = usize::try_from(table.col_count).unwrap_or(1).max(1);
         table.cells.iter().enumerate().filter(|(_, cell)| wanted(&cell.textbox.uuid)).map(move |(index, cell)| Picked {
             item: ItemRef::PcbTableCell(cell),

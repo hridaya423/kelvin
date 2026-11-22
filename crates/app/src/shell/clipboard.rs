@@ -12,11 +12,13 @@ pub enum Clip {
     Copy,
     Cut,
     Paste,
+    CopyAsText,
+    SheetImage,
 }
 
 impl State {
     pub fn request_clipboard(&mut self, clip: Clip) {
-        if matches!(self.ui.view, View::Board | View::Schematic | View::Footprint) {
+        if matches!(self.ui.view, View::Board | View::Schematic | View::Footprint) || (clip == Clip::CopyAsText && self.ui.view == View::Symbol) {
             self.clipboard = Some(clip);
         }
     }
@@ -32,6 +34,12 @@ impl State {
                     self.run(super::keymap::Action::Delete);
                 }
             }
+            Clip::CopyAsText => {
+                if let Some(text) = self.selection_as_text().filter(|text| !text.is_empty()) {
+                    tx.copy(text);
+                }
+            }
+            Clip::SheetImage => self.copy_sheet_image(tx),
             Clip::Paste => tx.read_clipboard(|s: &mut State, content, _| s.paste_text(content.text())),
         }
         true
@@ -49,6 +57,30 @@ impl State {
             return None;
         }
         match self.engine.as_ref()?.query("clipboard.copy", &json!({ "ids": ids })) {
+            Ok(result) => Some(result["text"].as_str().unwrap_or_default().to_owned()),
+            Err(error) => {
+                self.toast("Not done", error.to_string(), false);
+                None
+            }
+        }
+    }
+
+    pub(super) fn selection_as_text(&mut self) -> Option<String> {
+        let mut args = json!({});
+        let ids: Vec<String> = if self.ui.view == View::Symbol {
+            let (library, symbol) = self.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':'))?;
+            args["library"] = json!(library);
+            args["symbol"] = json!(symbol);
+            let shown = self.shown_selection();
+            self.symbol_editor.parts.iter().filter(|part| part.field.is_none() && shown.contains(&part.id)).map(|part| part.id.to_string()).collect()
+        } else {
+            self.shown_selection().iter().map(ToString::to_string).collect()
+        };
+        if ids.is_empty() {
+            return None;
+        }
+        args["ids"] = json!(ids);
+        match self.engine.as_ref()?.query("clipboard.copy_as_text", &args) {
             Ok(result) => Some(result["text"].as_str().unwrap_or_default().to_owned()),
             Err(error) => {
                 self.toast("Not done", error.to_string(), false);

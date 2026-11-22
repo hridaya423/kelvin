@@ -61,9 +61,9 @@ fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
     assert_eq!(s.ui.symbol_editor.show_hidden_lib_fields, hidden_fields);
     s.run(crate::shell::keymap::Action::SymbolShowPinNumbers);
     assert!(s.symbol_editor.pin_numbers_forced);
-    let synced = s.synced_pins_on();
+    assert!(s.symbol_editor.units_locked && !s.synced_pins_on(), "the units of an op amp are locked, so they do not synchronize");
     s.run(crate::shell::keymap::Action::SymbolSyncedPins);
-    assert_eq!(s.synced_pins_on(), !synced);
+    assert!(!s.synced_pins_on());
     s.run(crate::shell::keymap::Action::SymbolNextUnit);
     assert_eq!(s.symbol_editor.unit, 1);
     s.run(crate::shell::keymap::Action::SymbolPreviousUnit);
@@ -351,6 +351,41 @@ fn the_symbol_editor_action_toggles_the_view_and_edit_library_symbol_opens_the_s
     assert_eq!(s.symbol_editor.open.as_deref(), Some(lib_id.as_str()));
     s.run(Action::SymbolEditor);
     assert_eq!(s.ui.view, View::Schematic);
+}
+
+#[test]
+fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.run(Action::SymbolExportSvg);
+    assert!(s.take_symbol_svg(&mut rune::Tx::default()), "the request is taken");
+    assert!(!s.take_symbol_svg(&mut rune::Tx::default()), "the request is taken once");
+    s.open_library_symbol("Device:R".into(), true);
+    s.run(Action::SymbolExportSvg);
+    assert!(s.take_symbol_svg(&mut rune::Tx::default()), "the file dialog is requested");
+    let directory = std::env::temp_dir().join(format!("kelvin-symbol-svg-test-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    s.export_symbol_svg_to("Device", "R", &directory.join("resistor"));
+    let svg = std::fs::read_to_string(directory.join("resistor.svg")).expect("the chosen file gets the extension");
+    assert!(svg.contains("<svg"), "{svg}");
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1, "one file, not one for each unit");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_synchronized_pins_mode_returns_to_its_default_when_another_symbol_opens() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R_Network03_Split".into(), true);
+    assert!(s.symbol_editor.units > 1 && !s.symbol_editor.units_locked && s.synced_pins_on(), "interchangeable units start synchronized: units {} locked {} parent {:?}", s.symbol_editor.units, s.symbol_editor.units_locked, s.symbol_editor.parent);
+    s.run(Action::SymbolSyncedPins);
+    assert!(!s.synced_pins_on());
+    s.open_library_symbol("Device:R".into(), true);
+    assert!(!s.synced_pins_on(), "a single unit symbol has no synchronized pins");
+    s.open_library_symbol("Device:R_Network03_Split".into(), true);
+    assert!(s.synced_pins_on(), "the mode is not kept from the last symbol");
+    s.symbol_editor.units_locked = true;
+    assert!(!s.synced_pins_on(), "units that are locked do not synchronize");
 }
 
 fn pin_names(s: &State) -> Vec<(String, String)> {
@@ -716,4 +751,36 @@ fn a_pinned_library_moves_to_the_top_of_the_tree_until_it_is_unpinned() {
     assert_eq!(disabled(&s, &Target::Command(Action::LibraryPin)), Some("The library is pinned already."));
     s.run(Action::LibraryUnpin);
     assert_eq!(libraries(&s), before);
+}
+
+#[test]
+fn the_symbol_checker_entry_opens_the_messages_of_the_query_for_the_open_symbol() {
+    let Some(mut s) = editor() else { return };
+    assert!(s.keymap.binds.iter().any(|b| b.id == "eeschema.InspectionTool.checkSymbol" && b.action == crate::shell::keymap::Action::SymbolChecker), "the Inspect menu entry resolves to an action");
+    s.open_library_symbol("Device:R".into(), true);
+    s.run(crate::shell::keymap::Action::SymbolChecker);
+    let checker = s.symbol_checker.as_ref().expect("the entry opens the checker");
+    assert_eq!(checker.lines, [crate::symbol_checker::NO_ISSUES], "a clean symbol shows KiCad's information");
+    s.close_symbol_checker();
+    assert!(s.symbol_call("lib_pin.add", serde_json::json!({ "at": [0, 0], "number": "1", "name": "again" })), "the duplicate pin is added");
+    s.run(crate::shell::keymap::Action::SymbolChecker);
+    let lines = &s.symbol_checker.as_ref().expect("the entry opens the checker again").lines;
+    assert!(lines.iter().any(|line| line.starts_with("Duplicate pin 1")), "the duplicate pin is named: {lines:?}");
+    assert!(lines.iter().all(|line| !line.contains('<')), "the HTML markup is gone");
+}
+
+#[test]
+fn copy_as_text_requests_the_names_of_the_selected_pins_in_the_symbol_editor() {
+    use crate::shell::clipboard::Clip;
+    let Some(mut s) = editor() else { return };
+    assert!(s.keymap.binds.iter().any(|b| b.id == "common.Interactive.copyAsText" && b.action == crate::shell::keymap::Action::CopyAsText), "the Edit menu entry resolves to an action");
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    assert!(s.selection_as_text().is_none(), "nothing selected, nothing to copy");
+    let pins: std::collections::HashSet<_> = s.symbol_editor.parts.iter().filter(|part| part.label.starts_with("Pin") && part.label.contains('\u{b7}')).take(2).map(|part| part.id).collect();
+    assert_eq!(pins.len(), 2, "the amplifier has named pins");
+    s.set_selection(pins);
+    s.run(crate::shell::keymap::Action::CopyAsText);
+    assert_eq!(s.clipboard, Some(Clip::CopyAsText));
+    let text = s.selection_as_text().unwrap_or_else(|| panic!("the selected pins give text: {:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>()));
+    assert_eq!(text.lines().count(), 2, "one line for each pin: {text:?}");
 }

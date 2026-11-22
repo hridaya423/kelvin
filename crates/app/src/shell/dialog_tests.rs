@@ -403,7 +403,7 @@ fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog(
     };
     s.set_selection(std::collections::HashSet::from([symbol]));
     let selection = s.doc.selection.clone().expect("the symbol is described");
-    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel]);
+    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel, ItemAction::FieldProperties]);
     let pins = selection.groups.iter().find(|g| g.title == "Pins").expect("a Pins group");
     let numbers: Vec<&str> = pins.props.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(numbers, ["Pin 1", "Pin 2", "Pin 3", "Pin 4", "Pin 5", "Pin 6", "Pin 7", "Pin 8", "Pin 9"]);
@@ -2628,6 +2628,7 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
 }
 
 #[test]
+<<<<<<< HEAD
 fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hits_afterwards() {
     let Some(mut s) = board() else { return };
     s.run(Action::FindNext);
@@ -2644,4 +2645,33 @@ fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hi
     s.run(Action::FindNext);
     assert!(s.find_bar.as_ref().is_some_and(|bar| bar.text() == "R1"), "the bar remembers the text of the last search");
     assert!(find_words(&s).starts_with("2 of "), "F3 goes on from the hit it left: {}", find_words(&s));
+=======
+fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_number() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = schematic() else { return };
+    let sheet = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .schematic
+        .as_ref()
+        .unwrap()
+        .screens
+        .iter()
+        .flat_map(|loaded| &loaded.screen.items)
+        .find_map(|item| match item {
+            SchItem::Sheet(sheet) => Some(sheet.uuid),
+            _ => None,
+        })
+        .expect("the schematic has a sheet");
+    s.selected = std::iter::once(sheet).collect();
+    super::palette::open_form(&mut s, "sheet.set_page_number");
+    let form = s.palette.form.as_mut().expect("the command form opens");
+    assert_eq!(form.values().get("id"), Some(&json!(sheet.to_string())), "the selected sheet fills the sheet field");
+    form.fill("page", "9");
+    form::apply(&mut s);
+    let pages: Vec<String> = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.iter().map(|path| path.page_number.clone()).collect();
+    assert!(pages.contains(&"9".to_owned()), "{pages:?}");
+>>>>>>> dev
 }

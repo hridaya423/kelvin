@@ -22,8 +22,8 @@ use super::sch_create::to_iu;
 use super::CommandError;
 
 const SCOPE: &str = "Visit these items, as the Scope check boxes of the dialog.";
-const MIN_TEXT_SIZE: i64 = 25_400;
-const MAX_TEXT_SIZE: i64 = 254_000_000;
+pub(super) const MIN_TEXT_SIZE: i64 = 25_400;
+pub(super) const MAX_TEXT_SIZE: i64 = 254_000_000;
 
 pub(super) const SCH_EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
     name: "schematic.edit_text_and_graphics",
@@ -88,7 +88,7 @@ enum Part {
 
 type Targets = Vec<((usize, Kiid), Part)>;
 
-fn parse_color(args: &Args, name: &str) -> Result<Option<Color>, CommandError> {
+pub(super) fn parse_color(args: &Args, name: &str) -> Result<Option<Color>, CommandError> {
     let Some(text) = args.opt_text(name) else { return Ok(None) };
     let text = text.trim();
     if text.eq_ignore_ascii_case("default") || text.is_empty() {

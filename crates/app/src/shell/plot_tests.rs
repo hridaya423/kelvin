@@ -213,3 +213,36 @@ fn the_pdf_options_switch_the_property_popups_the_links_and_the_metadata_of_the_
     assert!(!without.contains("Test Author"), "the PDF without metadata does not");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_schematic_print_dialog_lists_the_print_options_and_writes_a_pdf_in_color_or_black_and_white() {
+    let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(mut s) = schematic() else { return };
+    s.print_schematic();
+    let form = s.palette.form.as_mut().expect("Print opens its form on the schematic view");
+    form.choose("black_and_white", "Color");
+    let values = serde_json::Value::Object(form.values());
+    let mut shown: Vec<&str> = form.fields.iter().filter(|field| super::print_sch::shown(&values, field.def.name)).map(|field| field.label).collect();
+    shown.sort_unstable();
+    assert_eq!(shown, ["Output mode", "Print background color", "Print drawing sheet", "Use a different color theme for printing"]);
+    form.choose("black_and_white", "Black and white");
+    let values = serde_json::Value::Object(form.values());
+    assert!(!super::print_sch::shown(&values, "use_background_color"), "the background color is a color option");
+    let mut written = Vec::new();
+    for mode in ["Color", "Black and white"] {
+        let directory = std::env::temp_dir().join(format!("kelvin-print-sch-{}-{}", mode.len(), std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        s.print_schematic();
+        let form = s.palette.form.as_mut().unwrap();
+        form.export.as_mut().unwrap().path = rune::TextEdit::new(directory.to_string_lossy().as_ref());
+        form.choose("black_and_white", mode);
+        form::check(&mut s);
+        form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "the print ran and closed the form");
+        let file = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "pdf")).expect("the print wrote a PDF file");
+        written.push(std::fs::read(file).unwrap());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+    assert!(written.iter().all(|bytes| bytes.starts_with(b"%PDF")));
+    assert_ne!(written[0], written[1], "the output mode changes the file");
+}

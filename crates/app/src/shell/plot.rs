@@ -34,7 +34,7 @@ const ARGS: [ArgDef; 14] = [
     ArgDef::new("open_file_after_plot", ArgKind::Bool, "Open the output file with its associated application after the plot.").default("false"),
 ];
 
-const JOB: JobSpec = JobSpec {
+pub(super) const JOB: JobSpec = JobSpec {
     title: "Plot Schematic",
     name: "sch.plot",
     args: &ARGS,
@@ -55,7 +55,7 @@ const JOB: JobSpec = JobSpec {
     extras: None,
 };
 
-const SPEC: ExportSpec = ExportSpec {
+pub(super) const SPEC: ExportSpec = ExportSpec {
     shown: shown,
     job: Some(&JOB),
     query: "",
@@ -81,7 +81,7 @@ const SPEC: ExportSpec = ExportSpec {
     choices: &[("format", &["PDF", "SVG", "DXF", "PostScript"]), ("page_size", &["Each sheet's size", "A4", "A"]), ("dxf_units", &["Inches", "Millimeters"])],
 };
 
-fn options(engine: &Engine) -> Vec<JobOption> {
+pub(super) fn options(engine: &Engine) -> Vec<JobOption> {
     let directory = user_settings_dir();
     let mut editor = new_eeschema_settings();
     let _ = editor.load_from_file(directory.as_deref());
@@ -177,7 +177,7 @@ pub(super) fn to_open(args: &Value, files: &[String]) -> Option<PathBuf> {
     wanted.then(|| files.first().map(PathBuf::from)).flatten()
 }
 
-fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+pub(super) fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, Vec<String>), String> {
     let root = root_file(engine).ok_or("The project has no schematic.")?;
     let format = args["format"].as_str().unwrap_or("pdf");
     let plot_format = match format {
@@ -218,6 +218,10 @@ impl State {
         }
         if self.ui.view == View::Board {
             self.print_board();
+            return;
+        }
+        if self.ui.view == View::Schematic {
+            self.print_schematic();
             return;
         }
         self.plot();

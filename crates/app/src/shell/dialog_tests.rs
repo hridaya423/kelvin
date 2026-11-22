@@ -2889,3 +2889,22 @@ fn the_fields_button_of_the_board_footprint_dialog_edits_the_fields_of_the_footp
     s.engine.as_mut().unwrap().undo().unwrap();
     assert_eq!(fields(&s), before, "one undo restores the fields");
 }
+
+#[test]
+fn the_edit_footprint_button_opens_the_footprint_of_the_board_in_the_footprint_editor() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    let (name, id) = {
+        let footprint = s.selected_footprint().expect("U1 is selected");
+        (footprint.fpid.format(), footprint.uuid.to_string())
+    };
+    crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == "Edit Footprint").expect("the dialog has an Edit Footprint button");
+    (button.press)(&mut s);
+    assert!(s.palette.form.is_none(), "the dialog closes");
+    assert_eq!((s.ui.view, s.footprint_editor.open.as_deref()), (View::Footprint, Some(name.as_str())), "the footprint editor holds the footprint of the board");
+    let held = s.footprint_editor.board.as_ref().map(|board| board.footprints.len());
+    assert_eq!(held, Some(1));
+    let again = s.engine.as_ref().unwrap().design().pcb().footprints.iter().any(|footprint| footprint.uuid.to_string() == id);
+    assert!(again, "the footprint stays on the board until the editor saves it back");
+}

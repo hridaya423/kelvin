@@ -14,10 +14,9 @@ const SECTIONS: [&str; 3] = ["violations", "unconnected_items", "schematic_parit
 
 const HASH_ORDERED_ITEMS: [&str; 1] = ["connection_width"];
 
-const RACE_CHOSEN_ITEMS: [&str; 2] = ["creepage", "solder_mask_bridge"];
+const RACE_CHOSEN_ITEMS: [&str; 1] = ["solder_mask_bridge"];
 
-const POINTER_ORDERED_ITEMS: [&str; 4] =
-    ["diff_pair_uncoupled_length_too_long", "length_out_of_range", "skew_out_of_range", "too_many_vias"];
+const POINTER_ORDERED_ITEMS: [&str; 1] = ["diff_pair_uncoupled_length_too_long"];
 
 pub(super) fn stored_uuids(source: &str) -> HashSet<&str> {
     let bytes = source.as_bytes();
@@ -28,6 +27,10 @@ pub(super) fn stored_uuids(source: &str) -> HashSet<&str> {
 }
 
 fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
+    marker_key_in(marker, stored, true)
+}
+
+fn marker_key_in(marker: &Value, stored: &HashSet<&str>, masked: bool) -> (String, String) {
     let ty = marker["type"].as_str().unwrap_or_default().to_string();
     let mut items: Vec<Value> = marker["items"]
         .as_array()
@@ -46,7 +49,7 @@ fn marker_key(marker: &Value, stored: &HashSet<&str>) -> (String, String) {
     if HASH_ORDERED_ITEMS.contains(&ty.as_str()) || random_uuid {
         items.sort_by_key(Value::to_string);
     }
-    if RACE_CHOSEN_ITEMS.contains(&ty.as_str()) || POINTER_ORDERED_ITEMS.contains(&ty.as_str()) {
+    if masked && (RACE_CHOSEN_ITEMS.contains(&ty.as_str()) || POINTER_ORDERED_ITEMS.contains(&ty.as_str())) {
         items = vec![Value::from(items.len())];
     }
     let key = serde_json::json!([
@@ -224,6 +227,73 @@ fn private_copy(board: &Path, work: &Path, copied: &mut Option<PathBuf>) -> Path
     work.join(board.file_name().expect("a board file has a name"))
 }
 
+fn types_that_differ(reports: &[Value], stored: &HashSet<&str>) -> BTreeSet<String> {
+    let per_type = |report: &Value| {
+        let mut set = BTreeMap::<(String, String), usize>::new();
+        for section in SECTIONS {
+            for marker in report[section].as_array().into_iter().flatten() {
+                let (ty, key) = marker_key_in(marker, stored, false);
+                *set.entry((ty, format!("{section} {key}"))).or_insert(0) += 1;
+            }
+        }
+        set
+    };
+    let sets: Vec<_> = reports.iter().map(per_type).collect();
+    let mut differing = BTreeSet::new();
+    for other in &sets[1..] {
+        for (key, count) in &sets[0] {
+            if other.get(key) != Some(count) {
+                differing.insert(key.0.clone());
+            }
+        }
+        for key in other.keys().filter(|key| !sets[0].contains_key(*key)) {
+            differing.insert(key.0.clone());
+        }
+    }
+    differing
+}
+
+pub fn proof(args: &[&str]) -> ExitCode {
+    let Some(&filter) = args.first() else {
+        eprintln!("usage: cargo xtask drc-proof <filter> [runs]");
+        return ExitCode::FAILURE;
+    };
+    let runs: usize = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(3);
+    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"));
+    let Some(path) = super::corpus(&["kicad_pcb"]).into_iter().find(|b| b.to_string_lossy().replace('\\', "/").contains(filter)) else {
+        eprintln!("no corpus board matches {filter}");
+        return ExitCode::FAILURE;
+    };
+    let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
+    let name = relative.to_string_lossy().replace('\\', "/");
+    let out_dir = super::tmp_root().join(super::run_name("drc-proof"));
+    let keep = oracle.join("drc-runs").join(relative.with_extension(""));
+    fs::create_dir_all(&keep).expect("create the proof directory");
+    let board = private_copy(&path, &out_dir.join("work"), &mut None);
+    let stored_source = fs::read_to_string(&path).unwrap_or_default();
+    let mut reports = Vec::new();
+    for run in 0..runs {
+        let out = out_dir.join(format!("run{run}.json"));
+        let mut command = crate::kicad_cli::command();
+        command.args(["pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]).arg(&out).arg(&board);
+        command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        let outcome = crate::oracle_run::run_oracle(&mut command, std::time::Duration::from_secs(900), &[0]).and_then(|()| crate::oracle_run::json_output(&out));
+        if let Err(reason) = outcome {
+            eprintln!("run {run} failed on {name}: {reason}");
+            return ExitCode::FAILURE;
+        }
+        super::publish_copy(&out, &keep.join(format!("proof{run}.json")));
+        reports.push(serde_json::from_str::<Value>(&fs::read_to_string(&out).expect("read the report")).expect("the report is JSON"));
+    }
+    let differing = types_that_differ(&reports, &stored_uuids(&stored_source));
+    let _ = fs::remove_dir_all(&out_dir);
+    println!("drc-proof {name}: {runs} runs; types that differ between runs: {differing:?}");
+    println!("runs: {}", keep.display());
+    println!("{}", crate::oracle_run::child_process_line());
+    ExitCode::SUCCESS
+}
+
 pub fn compare(args: &[&str]) -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("drc");
@@ -336,5 +406,31 @@ pub fn compare(args: &[&str]) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn report(length_items: [&str; 2], clearance_pos: i64) -> Value {
+        let item = |text: &str, x: i64| json!({ "description": text, "pos": { "x": x, "y": 0 }, "uuid": "00000000-0000-0000-0000-000000000001" });
+        json!({
+            "violations": [
+                { "type": "length_out_of_range", "severity": "error", "description": "length", "items": [item(length_items[0], 1), item(length_items[1], 2)] },
+                { "type": "clearance", "severity": "error", "description": "clearance", "items": [item("track", clearance_pos)] }
+            ]
+        })
+    }
+
+    #[test]
+    fn a_proof_names_the_types_whose_markers_differ_between_two_runs_and_only_those() {
+        let stored = HashSet::new();
+        let same = types_that_differ(&[report(["pad A", "pad B"], 5), report(["pad A", "pad B"], 5)], &stored);
+        assert!(same.is_empty(), "{same:?}");
+        let other_items = types_that_differ(&[report(["pad A", "pad B"], 5), report(["pad C", "pad B"], 5)], &stored);
+        assert_eq!(other_items, BTreeSet::from(["length_out_of_range".to_owned()]), "the mask of the gate does not hide the item names from the proof");
     }
 }

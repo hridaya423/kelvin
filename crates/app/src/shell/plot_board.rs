@@ -19,7 +19,7 @@ use super::palette::hotkeys::button;
 use super::State;
 use crate::theme::{Colors, text as ty};
 
-const ARGS: [ArgDef; 35] = [
+const ARGS: [ArgDef; 37] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["gerber", "post", "svg", "dxf", "pdf"]).default("\"gerber\""),
     ArgDef::new("layers", ArgKind::Texts, "").required(),
     ArgDef::new("layers_to_include_on_all_layers", ArgKind::Texts, "Layers that print on every plotted layer, in this order"),
@@ -55,9 +55,11 @@ const ARGS: [ArgDef; 35] = [
     ArgDef::new("disable_aperture_macros", ArgKind::Bool, "Use only for broken Gerber viewers").default("false"),
     ArgDef::new("gerber_precision", ArgKind::Text, "").values(&["5", "6"]).default("\"5\""),
     ArgDef::new("variant", ArgKind::Text, "None chosen plots the default variant."),
+    ArgDef::new("print_edges_on_all_pages", ArgKind::Bool, "").default("false"),
+    ArgDef::new("print_page_per_layer", ArgKind::Bool, "").default("true"),
 ];
 
-const JOB: JobSpec = JobSpec {
+pub(super) const JOB: JobSpec = JobSpec {
     title: "Plot",
     name: "pcb.plot",
     args: &ARGS,
@@ -78,7 +80,7 @@ const JOB: JobSpec = JobSpec {
     extras: Some(&EXTRAS),
 };
 
-const SPEC: ExportSpec = ExportSpec {
+pub(super) const SPEC: ExportSpec = ExportSpec {
     shown,
     job: Some(&JOB),
     query: "",
@@ -144,6 +146,7 @@ pub(super) fn shown(values: &Value, name: &str) -> bool {
         "use_x2_format" | "include_netlist_attributes" | "use_protel_file_extension" | "create_gerber_job_file" | "disable_aperture_macros" | "gerber_precision" => format == "gerber",
         "svg_precision" | "fit_page_to_board" => format == "svg",
         "dxf_units" | "polygon_mode" => format == "dxf",
+        "print_edges_on_all_pages" | "print_page_per_layer" => false,
         "single_file" => is(&["pdf", "dxf"]),
         "pdf_metadata" | "front_fp_property_popups" | "back_fp_property_popups" => format == "pdf",
         "background_color" => format == "pdf" && values["black_and_white"].as_str() != Some("Black and white"),
@@ -311,7 +314,9 @@ fn job_settings(args: &Value) -> Value {
             settings.insert("use_global_settings".into(), json!(false));
         }
         _ => {
-            settings.insert("pdf_gen_mode".into(), json!(if single { "one-page-per-layer-one-file" } else { "all-layers-separate-files" }));
+            if !settings.contains_key("pdf_gen_mode") {
+                settings.insert("pdf_gen_mode".into(), json!(if single { "one-page-per-layer-one-file" } else { "all-layers-separate-files" }));
+            }
             settings.insert("single_document".into(), json!(single));
         }
     }
@@ -332,7 +337,7 @@ fn single_file(args: &Value) -> bool {
     args["single_file"].as_bool() == Some(true) && matches!(args["format"].as_str(), Some("pdf" | "dxf"))
 }
 
-fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
+pub(super) fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     let (board_path, _) = board_of(engine).ok_or("The project has no board.")?;
     let format = args["format"].as_str().unwrap_or("gerber");
     let settings = job_settings(args);
@@ -384,7 +389,7 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> 
     }))
 }
 
-fn preview(engine: &Engine, args: &Value) -> Vec<String> {
+pub(super) fn preview(engine: &Engine, args: &Value) -> Vec<String> {
     let Some((path, board)) = board_of(engine) else { return Vec::new() };
     let format = args["format"].as_str().unwrap_or("gerber");
     let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
@@ -407,7 +412,7 @@ fn preview(engine: &Engine, args: &Value) -> Vec<String> {
     files
 }
 
-fn board_defaults(form: &mut Form, engine: &Engine) {
+pub(super) fn board_defaults(form: &mut Form, engine: &Engine) {
     let Some((_, board)) = board_of(engine) else { return };
     let params = &board.plot_params;
     for (name, on) in [

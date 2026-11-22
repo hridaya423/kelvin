@@ -13,6 +13,7 @@ mod import;
 mod job_run;
 mod plot;
 mod plot_board;
+mod print_board;
 mod agent;
 mod attach;
 mod checks;
@@ -3228,6 +3229,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-schematic", plot::scenes::open),
     ("plot-schematic-current", plot::scenes::current),
     ("plot-board", plot_board::scenes::open),
+    ("print-board", print_board::scenes::open),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-none", plot_board::scenes::none),
     ("plot-board-drc", plot_board::scenes::drc),

@@ -49,6 +49,50 @@ impl State {
         self.symbol_edit_parts(command, &ids, extra)
     }
 
+    fn symbol_item_ids(&self) -> Vec<String> {
+        let shown = self.shown_selection();
+        self.symbol_editor.parts.iter().filter(|part| part.field.is_none() && shown.contains(&part.id)).map(|part| part.id.to_string()).collect()
+    }
+
+    pub fn symbol_items_text(&mut self) -> Option<String> {
+        let (library, symbol) = self.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')).map(|(a, b)| (a.to_owned(), b.to_owned()))?;
+        let ids = self.symbol_item_ids();
+        if ids.is_empty() {
+            return None;
+        }
+        match self.engine.as_ref()?.query("lib_item.copy", &json!({ "library": library, "symbol": symbol, "ids": ids })) {
+            Ok(result) => Some(result["text"].as_str().unwrap_or_default().to_owned()),
+            Err(error) => {
+                self.toast("Not done", error.to_string(), false);
+                None
+            }
+        }
+    }
+
+    fn symbol_parts_added(&mut self, command: &str, args: Value) {
+        let before: std::collections::HashSet<Kiid> = self.symbol_editor.parts.iter().map(|part| part.id).collect();
+        if !self.symbol_call(command, args) {
+            return;
+        }
+        let added: std::collections::HashSet<Kiid> = self.symbol_editor.parts.iter().map(|part| part.id).filter(|id| !before.contains(id)).collect();
+        if !added.is_empty() {
+            self.set_selection(added);
+            crate::shell::tools::start_move(self);
+        }
+    }
+
+    pub fn symbol_paste(&mut self, text: &str) {
+        let (unit, body_style) = (self.symbol_editor.unit, self.symbol_editor.body_style);
+        self.symbol_parts_added("lib_item.paste", json!({ "text": text, "unit": unit, "body_style": body_style }));
+    }
+
+    pub fn symbol_duplicate(&mut self) {
+        let ids = self.symbol_item_ids();
+        if !ids.is_empty() {
+            self.symbol_parts_added("lib_item.duplicate", json!({ "ids": ids }));
+        }
+    }
+
     pub fn select_symbol_part(&mut self, id: Kiid) {
         self.set_selection([id].into_iter().collect());
     }

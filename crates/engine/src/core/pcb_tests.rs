@@ -1657,6 +1657,43 @@ fn set_pad_properties_edits_a_pad_of_a_back_footprint_as_seen_from_the_front() {
 }
 
 #[test]
+fn set_pad_properties_edits_the_layers_of_a_front_inner_back_padstack_and_leaves_the_others_as_they_are() {
+    use crate::pcb::layer::{B_CU, F_CU};
+    use crate::pcb::padstack::{INNER_LAYERS, PadShape, PadstackMode};
+    const THROUGH: &str = "cccccccc-0000-4000-8000-000000000095";
+    let pad = format!("(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (uuid \"{THROUGH}\"))");
+    let mut engine = board("pad-properties-padstack", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    let edit = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([THROUGH]);
+        engine.apply_batch(&[call("board.set_pad_properties", args)])
+    };
+    let size = |engine: &Engine, layer| {
+        let pad = &engine.design().pcb().footprints[0].pads[0];
+        (pad.padstack.mode, pad.padstack.copper_layer(layer).shape.shape, pad.padstack.copper_layer(layer).shape.size)
+    };
+    edit(&mut engine, json!({ "padstack_mode": "front_inner_back", "edit_layer": "B.Cu", "size_x": 2_400_000 })).unwrap();
+    assert_eq!(size(&engine, B_CU), (PadstackMode::FrontInnerBack, PadShape::Circle, V2::new(2_400_000, 2_400_000)));
+    assert_eq!(size(&engine, F_CU).2, V2::new(1_600_000, 1_600_000), "the front layer keeps its size");
+    assert_eq!(size(&engine, INNER_LAYERS).2, V2::new(1_600_000, 1_600_000), "a new layer starts as a copy of the front layer");
+    edit(&mut engine, json!({ "edit_layer": "In3.Cu", "shape": "oval", "size_x": 2_000_000, "size_y": 1_200_000 })).unwrap();
+    assert_eq!(size(&engine, INNER_LAYERS), (PadstackMode::FrontInnerBack, PadShape::Oval, V2::new(2_000_000, 1_200_000)), "an inner layer edits the inner layers");
+    assert_eq!(size(&engine, F_CU).1, PadShape::Circle);
+    assert_eq!(size(&engine, B_CU).2, V2::new(2_400_000, 2_400_000));
+    edit(&mut engine, json!({ "edit_layer": "F.Cu", "size_x": 1_500_000, "layers": { "B.Cu": { "size_x": 3_000_000 }, "In1.Cu": { "shape": "rectangle", "size_x": 1_000_000, "size_y": 900_000 } } })).unwrap();
+    assert_eq!((size(&engine, F_CU).2.x, size(&engine, B_CU).2.x, size(&engine, INNER_LAYERS).1), (1_500_000, 3_000_000, PadShape::Rectangle), "one call sets the shape of several layers");
+    edit(&mut engine, json!({ "padstack_mode": "normal", "size_x": 1_700_000 })).unwrap();
+    assert_eq!(size(&engine, B_CU), (PadstackMode::Normal, PadShape::Circle, V2::new(1_700_000, 1_700_000)), "the normal mode has one size");
+    assert!(edit(&mut engine, json!({ "padstack_mode": "stacked" })).is_err());
+    assert!(edit(&mut engine, json!({ "edit_layer": "F.Mask" })).is_err());
+    for _ in 0..4 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_unique() {
     use crate::pcb::layer::{B_CU, F_CU, Lset};
     use crate::pcb::zone::PlacementSource;

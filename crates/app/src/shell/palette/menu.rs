@@ -274,11 +274,13 @@ pub struct Menu {
 }
 
 pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
-    if let Some(b) = s.keymap.binds.iter().find(|b| b.id == name) {
+    let in_view = |scope: Scope| scope.applies(s.area());
+    let mut binds = s.keymap.binds.iter().filter(|b| b.id == name);
+    if let Some(b) = binds.clone().find(|b| in_view(b.scope)) {
         return Some(Target::Command(b.action));
     }
-    let in_view = |scope: Scope| scope.applies(s.area());
-    COMMANDS.iter().find(|def| def.kicad_actions.contains(&name) && in_view(command_scope(def))).map(|def| Target::Engine(def.name))
+    let engine = COMMANDS.iter().find(|def| def.kicad_actions.contains(&name) && in_view(command_scope(def))).map(|def| Target::Engine(def.name));
+    engine.or_else(|| binds.next().map(|b| Target::Command(b.action)))
 }
 
 fn grid_label(s: &State, nm: i64) -> String {

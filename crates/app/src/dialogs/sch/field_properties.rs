@@ -167,6 +167,13 @@ pub fn open(s: &mut State) {
     crate::dialogs::open(s, &FIELD_PROPERTIES);
 }
 
+pub fn open_field(s: &mut State, name: &str) {
+    open(s);
+    if s.palette.form.is_some() {
+        reload(s, Some(name));
+    }
+}
+
 fn load(s: &State, form: &mut Form) {
     let Some(id) = form.ids.first().and_then(|id| Kiid::parse(id)) else { return };
     let rows = selected_rows(s, id);

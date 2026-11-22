@@ -8,6 +8,8 @@ use kelvin_engine::action::{default_bindings, find_action};
 use kelvin_engine::project::user_settings_dir;
 use rune::{KeyEvent, KeyPlatform, Keybind, Tx};
 
+use super::tools::edit_keys::Edit;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Palette,
@@ -138,6 +140,7 @@ pub enum Action {
     SelectNet,
     SelectConnection,
     SelectNode,
+    BoardEdit(Edit),
     SelectSameSheet,
     DeselectNet,
     SelectUnconnected,
@@ -854,7 +857,7 @@ const ROWS: &[Row] = &[
     Row(Action::InspectClearance, "pcbnew.InspectionTool.InspectClearance", "", "Inspect", Scope::Board, ""),
     Row(Action::InspectConstraints, "pcbnew.InspectionTool.InspectConstraints", "", "Inspect", Scope::Board, ""),
     Row(Action::DiffFootprint, "pcbnew.InspectionTool.DiffFootprint", "", "Inspect", Scope::Board, ""),
-    Row(Action::UpdatePcbFromSchematic, "common.Control.updatePcbFromSchematic", "", "Tools", Scope::Board, ""),
+    Row(Action::UpdatePcbFromSchematic, "common.Control.updatePcbFromSchematic", "", "Tools", Scope::Board, "f8"),
     Row(Action::UpdateSchematicFromPcb, "common.Control.updateSchematicFromPCB", "", "Tools", Scope::Everywhere, ""),
     Row(Action::ImportNetlist, "pcbnew.EditorControl.importNetlist", "", "File", Scope::Board, ""),
     Row(Action::OpenPreferences, "common.SuiteControl.openPreferences", "", "Preferences", Scope::Everywhere, ""),
@@ -870,6 +873,26 @@ const ROWS: &[Row] = &[
     Row(Action::SelectionTool, "common.InteractiveSelection.selectionTool", "", "Select", Scope::Everywhere, ""),
     Row(Action::SelectRect, "common.Interactive.selectSetRect", "", "Select", Scope::Everywhere, ""),
     Row(Action::SelectLasso, "common.Interactive.selectSetLasso", "", "Select", Scope::Everywhere, ""),
+    Row(Action::BoardEdit(Edit::RotateCcw), "pcbnew.InteractiveEdit.rotateCcw", "", "Edit", Scope::Board, "r"),
+    Row(Action::BoardEdit(Edit::RotateCw), "pcbnew.InteractiveEdit.rotateCw", "", "Edit", Scope::Board, "shift+r"),
+    Row(Action::BoardEdit(Edit::Flip), "pcbnew.InteractiveEdit.flip", "", "Edit", Scope::Board, "f"),
+    Row(Action::BoardEdit(Edit::DeleteFull), "pcbnew.InteractiveEdit.deleteFull", "", "Edit", Scope::Board, "shift+delete"),
+    Row(Action::BoardEdit(Edit::Pack), "pcbnew.InteractiveEdit.packAndMoveFootprints", "", "Edit", Scope::Board, "p"),
+    Row(Action::BoardEdit(Edit::Swap), "pcbnew.InteractiveEdit.swap", "", "Edit", Scope::Board, "alt+s"),
+    Row(Action::BoardEdit(Edit::ToggleLock), "pcbnew.EditorControl.toggleLock", "", "Edit", Scope::Board, "l"),
+    Row(Action::BoardEdit(Edit::ZoneFillAll), "pcbnew.ZoneFiller.zoneFillAll", "", "Edit", Scope::Board, "b"),
+    Row(Action::BoardEdit(Edit::ZoneUnfillAll), "pcbnew.ZoneFiller.zoneUnfillAll", "", "Edit", Scope::Board, "mod+b"),
+    Row(Action::BoardEdit(Edit::Unroute), "pcbnew.InteractiveSelection.unrouteSegment", "", "Edit", Scope::Board, "backspace"),
+    Row(Action::BoardEdit(Edit::AddCorner), "pcbnew.PointEditor.addCorner", "", "Edit", Scope::Board, "insert"),
+    Row(Action::BoardEdit(Edit::EditInFootprintEditor), "pcbnew.EditorControl.EditFpInFpEditor", "", "Edit", Scope::Board, "mod+e"),
+    Row(Action::BoardEdit(Edit::EditInFootprintEditor), "pcbnew.TableEditor.editTable", "", "Edit", Scope::Board, "mod+e"),
+    Row(Action::SelectConnection, "pcbnew.InteractiveSelection.SelectConnection", "", "Select", Scope::Board, "u"),
+    Row(Action::BoardEdit(Edit::AutoplaceFields), "eeschema.InteractiveEdit.autoplaceFields", "", "Edit", Scope::Sheet, "o"),
+    Row(Action::BoardEdit(Edit::EditReference), "eeschema.InteractiveEdit.editReference", "", "Edit", Scope::Sheet, "u"),
+    Row(Action::BoardEdit(Edit::EditValue), "eeschema.InteractiveEdit.editValue", "", "Edit", Scope::Sheet, "v"),
+    Row(Action::BoardEdit(Edit::EditFootprint), "eeschema.InteractiveEdit.editFootprint", "", "Edit", Scope::Sheet, "f"),
+    Row(Action::BoardEdit(Edit::SwapSymbols), "eeschema.InteractiveEdit.swap", "", "Edit", Scope::Sheet, "alt+s"),
+    Row(Action::UpdatePcbFromSchematic, "common.Control.updatePcbFromSchematic", "", "Tools", Scope::Sheet, "f8"),
     Row(Action::SelectConnection, "eeschema.InteractiveSelection.SelectConnection", "", "Select", Scope::Sheet, "mod+4"),
     Row(Action::SelectNode, "eeschema.InteractiveSelection.SelectNode", "", "Select", Scope::Sheet, "alt+3"),
     Row(Action::SelectNet, "pcbnew.InteractiveSelection.SelectNet", "", "Select", Scope::Board, ""),
@@ -1346,13 +1369,24 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [[&str; 2]; 6] = [
+        const DOUBLE_BOUND: &[[&str; 2]] = &[
             ["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
             ["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
             ["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
             ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad"],
             ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.recombinePad"],
             ["pcbnew.PadTool.explodePad", "pcbnew.PadTool.recombinePad"],
+            ["pcbnew.InteractiveRouter.UndoLastSegment", "pcbnew.InteractiveSelection.unrouteSegment"],
+            ["pcbnew.InteractiveDrawing.deleteLastPoint", "pcbnew.InteractiveSelection.unrouteSegment"],
+            ["pcbnew.InteractiveRouter.AttemptFinish", "pcbnew.InteractiveEdit.flip"],
+            ["pcbnew.InteractiveRouter.CycleRouterMode", "pcbnew.InteractiveEdit.rotateCw"],
+            ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.EditorControl.EditFpInFpEditor"],
+            ["pcbnew.PadTool.explodePad", "pcbnew.EditorControl.EditFpInFpEditor"],
+            ["pcbnew.PadTool.recombinePad", "pcbnew.EditorControl.EditFpInFpEditor"],
+            ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.TableEditor.editTable"],
+            ["pcbnew.PadTool.explodePad", "pcbnew.TableEditor.editTable"],
+            ["pcbnew.PadTool.recombinePad", "pcbnew.TableEditor.editTable"],
+            ["pcbnew.EditorControl.EditFpInFpEditor", "pcbnew.TableEditor.editTable"],
         ];
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);

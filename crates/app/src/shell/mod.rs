@@ -140,6 +140,8 @@ mod sheet_zoom_tests;
 mod view_action_tests;
 #[cfg(test)]
 mod select_actions_tests;
+#[cfg(test)]
+mod edit_key_tests;
 mod datasheet;
 mod web_help;
 #[cfg(test)]
@@ -1225,6 +1227,7 @@ impl State {
             Action::SelectLasso => tools::set_lasso_mode(self, true),
             Action::SelectNet => tools::select_net(self),
             Action::SelectConnection => tools::select_connection(self),
+            Action::BoardEdit(edit) => tools::edit_keys::run(self, edit),
             Action::SelectNode => tools::select_node(self),
             Action::SelectSameSheet => tools::select_same_sheet(self),
             Action::DeselectNet => tools::deselect_net(self),

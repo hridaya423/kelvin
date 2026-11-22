@@ -4,6 +4,7 @@
 // in the status bar (`EDA_DRAW_FRAME::PushTool`).
 
 mod autoroute_card;
+pub mod edit_keys;
 mod block;
 mod board;
 mod clarify;

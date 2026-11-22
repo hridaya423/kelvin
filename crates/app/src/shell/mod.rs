@@ -1211,6 +1211,7 @@ impl State {
             Action::SheetPosture | Action::SheetDeleteLastPoint | Action::SheetCloseOutline => {}
             Action::AnnotateAuto => self.ui.annotate_auto = !self.ui.annotate_auto,
             Action::DrillOrigin => tools::start_drill_origin(self),
+            Action::GridSetOrigin => tools::start_grid_origin(self),
             Action::GridResetOrigin => tools::reset_grid_origin(self),
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),

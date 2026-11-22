@@ -112,7 +112,7 @@ pub enum Active {
     Tune,
     HighlightNets,
     LocalRatsnest,
-    DrillOrigin,
+    Origin(&'static str),
 }
 
 #[derive(Default)]
@@ -230,7 +230,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::Probe) => probe::primary(s, d, false),
         Some(Active::Tune) => probe::primary(s, d, true),
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
-        Some(Active::DrillOrigin) => drill_origin::primary(s, d, tx.mods()),
+        Some(Active::Origin(kind)) => drill_origin::primary(s, d, tx.mods(), kind),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
         None => select::primary(s, d, tx),
     }
@@ -263,7 +263,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Pad(_)) => pad_tool::moved(s, point, tx.mods()),
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -365,7 +365,7 @@ pub use pick::pointer_snapped;
 #[cfg(test)]
 pub fn drill_origin_click(s: &mut State, at: V2) {
     let point = screen(s, at);
-    drill_origin::click(s, point, Mods::default());
+    drill_origin::click(s, point, Mods::default(), "drill");
 }
 
 pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
@@ -416,11 +416,21 @@ pub fn local_ratsnest_active(s: &State) -> bool {
 }
 
 pub fn start_drill_origin(s: &mut State) {
-    drill_origin::start(s);
+    drill_origin::start(s, "drill");
+}
+
+pub fn start_grid_origin(s: &mut State) {
+    drill_origin::start(s, "grid");
+}
+
+#[cfg(test)]
+pub fn grid_origin_click(s: &mut State, at: V2) {
+    let point = screen(s, at);
+    drill_origin::click(s, point, Mods::default(), "grid");
 }
 
 pub fn set_drill_origin(s: &mut State, at: V2) {
-    drill_origin::set(s, at);
+    drill_origin::set(s, at, "drill");
 }
 
 pub fn reset_grid_origin(s: &mut State) {
@@ -796,7 +806,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Pad(p)) => pad_tool::overlay(s, p),
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -870,7 +880,8 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Tune) => return Some(format!("{} · click a resistor, capacitor, inductor or source to tune its value · Esc ends", s.keymap.binding(Action::SimTune).name.trim_end_matches("..."))),
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
-        Some(Active::DrillOrigin) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),
+        Some(Active::Origin("grid")) => return Some(format!("{} · click to place the grid origin · Esc ends", s.keymap.binding(Action::GridSetOrigin).name)),
+        Some(Active::Origin(_)) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),
         Some(Active::LocalRatsnest) => return Some(format!("{} · click a pad or a footprint to toggle its ratsnest, click on nothing to restore all · Esc ends", s.keymap.binding(Action::LocalRatsnest).name)),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };

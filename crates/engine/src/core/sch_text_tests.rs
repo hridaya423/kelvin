@@ -279,6 +279,15 @@ fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
     assert!(engine.apply_batch(&[Call { command: "sheet.autoplace_pins".to_string(), args: json!({ "id": A }) }]).is_err());
     run(&mut engine, "sheet.sync_pin", json!({ "id": A, "pin": PIN_1, "label": B, "template": "pin" }));
     assert_eq!(sync_texts(&engine), (vec!["A".to_string(), "C".to_string()], vec![], vec!["B".to_string()]));
+    let result = engine.query("sheet.pin_sync", &json!({ "id": A })).unwrap();
+    let lonely = result["pins"][0]["id"].as_str().unwrap().to_string();
+    run(&mut engine, "sheet.add_labels", json!({ "id": A, "pins": [lonely] }));
+    assert_eq!(sync_texts(&engine), (vec!["A".to_string(), "B".to_string(), "C".to_string()], vec![], vec![]));
+    let added = engine.design().screen(crate::core::design::DocId::Screen(1)).items.iter().find_map(|item| match item {
+        SchItem::Label(label) if label.text.text == "B" => Some((label.text.pos, label.shape)),
+        _ => None,
+    });
+    assert_eq!(added, Some((V2::new(254_000, 381_000), crate::sch::label::LabelShape::Output)));
 }
 
 fn sync_texts(engine: &Engine) -> (Vec<String>, Vec<String>, Vec<String>) {

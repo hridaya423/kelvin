@@ -461,3 +461,29 @@ R3 mid 0 1k
 ") else { return };
     assert_eq!(results.all_vectors(), ["v1#branch", "mid", "out", "in"]);
 }
+
+#[test]
+fn a_probe_on_a_sheet_below_the_root_names_the_net_of_that_sheet() {
+    let source = std::path::Path::new("D:/kelvin/ref/kicad/demos/simulation/subsheets");
+    if !source.is_dir() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("kelvin-probe-subsheet-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    let engine = crate::core::Engine::open(&dir.join("mainsheet.kicad_pro")).unwrap();
+    let at = |document: Option<&str>| {
+        let mut args = serde_json::json!({ "x": 1_593_850, "y": 876_300, "threshold": 100 });
+        if let Some(name) = document {
+            args["document"] = serde_json::json!(name);
+        }
+        engine.query("sim.probe", &args)
+    };
+    let below = at(Some("subsheet1.kicad_sch")).unwrap();
+    assert!(below["signal"].as_str().is_some_and(|signal| signal.starts_with("V(")), "{below}");
+    assert!(at(Some("nothing.kicad_sch")).is_err(), "a sheet file that the design lacks is refused");
+    let _ = std::fs::remove_dir_all(&dir);
+}

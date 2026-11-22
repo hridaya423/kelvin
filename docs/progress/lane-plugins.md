@@ -17,6 +17,17 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Reports
 
+### Report 4 (2026-11-22 00:30 by `date`): plot and drill classes, four boards
+
+- Four boards in the gate: `demos/interf_u` (2 copper layers, 0 arcs, 1 zone), `demos/pic_programmer` (2 copper layers, 0 arcs, 4 zones), `demos/stickhub/StickHub.kicad_pcb` (2 copper layers, 8 arcs, 6 zones), `demos/openair-max/One-Air-Max.kicad_pcb` (4 copper layers, 20 arcs, 43 zones, rule areas). The orchestrator named `demos/video` (4 copper layers, 0 arcs) and `demos/complex_hierarchy`; One-Air-Max has both the zones and arcs and the four-layer stackup, so it covers the two wishes in one board, and StickHub adds arcs on a two-layer board.
+- Line on the tested head, four boards, both sides complete (exit code 0, `DONE`, equal counts): `pcbnew-compare: 9170 calls, 9168 equal, 2 different, 0 missing`. The two differences are server limits, each written as a request in `docs/progress/ipc-api-requests.md`: the minimum thickness of a rule area (the `Zone` message has `min_thickness` only for copper zones) and the arc centre after a footprint move (the message has no centre).
+- New in the package: `_plot.py` (`PCB_PLOT_PARAMS` read from the board file, `COLOR4D`), `_plotter.py` (`PLOT_CONTROLLER` for Gerber through `kelvin pcb export gerbers`, `BuildPlotFileName`, the extension functions), `_drill.py` (`EXCELLON_WRITER`, `GERBER_WRITER`, `GENDRILL_WRITER_BASE` through `kelvin pcb export drill`), `_arc.py` (KiCad's `CalcArcCenter` and the arc angle and radius), `_transform.py` (a footprint move or turn moves its pads, graphics, zones and fields as KiCad does).
+- Files that both sides write are compared by line count, line count after removal of the volatile lines (generation software, creation date, `G04 #@! TF.` header lines, drill header and date lines), and a sha256 of the kept lines. The plot and drill calls are in the 9170 calls and equal on the four boards.
+- Cure of differences that the new boards showed: arcs (centre, length, angle, radius, bounding box) now follow `CalcArcCenter` and `EDA_ANGLE(double, RADIANS_T)`; custom fields of a footprint; `PAD.GetLayer`, `ZONE.GetLayer`, `PCB_SHAPE.GetWidth` and `IsOnLayer` follow KiCad's rules.
+- Coverage by class: classes 55 of 180, class members 554 of 4,077, functions 42 of 193, integers 870 of 870.
+- Not provided, each raises `NotImplementedError` and is named in the coverage table: plot formats other than Gerber, `GetPlotter()`, drill offsets other than zero, `GERBER_WRITER` without `SetFormat`.
+- Next: the ledger split of the XL row, the first cold build and `cargo xtask kipy`, the `xtask` command of `compare.py`, then the five plugins.
+
 ### Report 3 (2026-11-22 00:07 by `date`): action plugin and footprint wizard classes
 
 - Line on the tested head, `interf_u` and `pic_programmer`, both sides complete (exit code 0, `DONE`, equal counts): `pcbnew-compare: 3668 calls, 3668 equal, 0 different, 0 missing`.

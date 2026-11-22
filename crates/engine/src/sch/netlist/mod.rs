@@ -20,6 +20,7 @@ use crate::sch::connectivity::graph::ConnectionGraph;
 use crate::sch::connectivity::items::{build_items, symbol_pins};
 use crate::sch::connectivity::netclass::{NetClasses, label_assignments};
 use crate::sch::connectivity::rule_area::{RuleArea, screen_rule_areas};
+use crate::sch::connectivity::xref::pin_nets;
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
 use crate::sch::field::FieldParent;
 use crate::sch::plot::job::screen_load_trees;
@@ -128,6 +129,7 @@ impl<'a> Netlist<'a> {
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
+        design.set_pin_nets(pin_nets(design, &graph, &net_classes));
         Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas }
     }
 

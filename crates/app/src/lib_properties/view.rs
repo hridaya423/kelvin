@@ -180,7 +180,15 @@ fn units(p: &LibProperties, c: &Colors) -> El {
     if p.derived {
         return col().px(24.0).py(16.0).child(text("A derived symbol takes its units and body styles from its parent symbol.").font(ty::LABEL).color(c.ink_muted));
     }
-    let count = input(p, &p.unit_count, "libprops-unit-count".into(), "Number of units", Some(80.0), super::unit_count_edit);
+    let count = TextInput::new(&p.unit_count)
+        .width(Some(80.0))
+        .label("Number of units".to_owned())
+        .text_style(ty::FIGURE)
+        .height(28.0)
+        .on_edit(super::unit_count_edit)
+        .on_change(|s: &mut State, _| s.lib_properties_unit_count())
+        .build(&p.kit)
+        .key("libprops-unit-count");
     let many = p.unit_names.len() > 1;
     let names = p.unit_names.iter().enumerate().map(|(at, edit)| {
         let letter = letter_sub_reference(at as i32 + 1, u32::from(b'A'));

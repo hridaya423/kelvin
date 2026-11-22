@@ -375,6 +375,7 @@ pub fn start_local_ratsnest(s: &mut State) {
     local_ratsnest::start(s);
 }
 
+#[cfg(test)]
 pub fn local_ratsnest_active(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::LocalRatsnest))
 }
@@ -383,6 +384,7 @@ pub fn start_highlight_nets(s: &mut State) {
     highlight_net::start(s);
 }
 
+#[cfg(test)]
 #[cfg(test)]
 pub fn highlighting_nets(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::HighlightNets))

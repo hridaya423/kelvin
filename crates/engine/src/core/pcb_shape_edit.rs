@@ -82,7 +82,7 @@ fn heal_shapes(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("ids", "no graphic segment, arc or bezier among the ids".to_string()));
     }
     let ids: Vec<Kiid> = found.iter().map(|(_, id, _)| *id).collect();
-    refuse_locked(commit, &ids, "heals")?;
+    refuse_locked(commit, &ids)?;
     let mut shapes: Vec<EdaShape> = found.iter().map(|(_, _, shape)| shape.clone()).collect();
     connect_board_shapes(&mut shapes, tolerance);
     for ((owner, id, _), shape) in found.into_iter().zip(shapes) {
@@ -111,7 +111,7 @@ fn positive_tolerance(args: &Args) -> Result<i32, CommandError> {
     i32::try_from(args.int("tolerance"))
         .ok()
         .filter(|&tolerance| tolerance > 0)
-        .ok_or_else(|| CommandError::argument("tolerance", "KiCad does nothing unless the tolerance is positive".to_string()))
+        .ok_or_else(|| CommandError::argument("tolerance", "The tolerance must be greater than 0.".to_string()))
 }
 
 fn simplify_chain(chain: &mut LineChain, tolerance: i32) {
@@ -161,7 +161,7 @@ fn simplify_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         return Err(CommandError::argument("ids", "no graphic polygon or zone among the ids".to_string()));
     }
     let ids: Vec<Kiid> = found.iter().map(|(_, id, _)| *id).collect();
-    refuse_locked(commit, &ids, "simplifies")?;
+    refuse_locked(commit, &ids)?;
     for (owner, id, shape) in found {
         match shape {
             Some(mut shape) => {

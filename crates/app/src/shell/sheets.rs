@@ -27,6 +27,7 @@ use super::keymap::Action;
 const FIT_PIXELS: f64 = 1400.0;
 const NM_PER_IU: f64 = 100.0;
 pub(super) const REPAINT_ZOOM_STEP: f64 = 0.05;
+pub(super) const ZOOM_SETTLE: f64 = 0.15;
 
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct SheetEntry {
@@ -57,6 +58,8 @@ pub struct Sheets {
     pub op_values: HashMap<String, f64>,
     operating: Vec<OperatingOverlay>,
     pub zoom: f64,
+    pub zoom_seen: f64,
+    pub zoom_moved_at: f64,
 }
 
 impl Sheets {
@@ -97,6 +100,8 @@ impl Sheets {
             op_values: HashMap::new(),
             operating: Vec::new(),
             zoom: 0.0,
+            zoom_seen: 0.0,
+            zoom_moved_at: 0.0,
         }
     }
 

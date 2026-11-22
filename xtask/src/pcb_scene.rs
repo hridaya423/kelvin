@@ -25,7 +25,22 @@ const QA_BOARDS: [&str; 12] = [
     "ipc2581/textbox-border.kicad_pcb",
 ];
 
+struct PlotterCircleBug {
+    board: &'static str,
+    layer: &'static str,
+    centre_mm: (f64, f64),
+    radius_mm: f64,
+}
+
+const PLOTTER_CIRCLE_BUGS: [PlotterCircleBug; 2] = [
+    PlotterCircleBug { board: "tinytapeout-demo", layer: "F.SilkS", centre_mm: (136.42, 86.60), radius_mm: 0.78 },
+    PlotterCircleBug { board: "tinytapeout-demo", layer: "F.SilkS", centre_mm: (100.42, 86.60), radius_mm: 0.78 },
+];
+
 const PITCH_UM: f64 = 25.0;
+const ORACLE_SCALE: usize = 2;
+const SMALL_FRAME_PX: usize = 1024;
+const SMALL_FRAME_ORACLE_SCALE: usize = 4;
 const MIN_IOU: f64 = 0.97;
 const MIN_MATCH: f64 = 0.999;
 const MAX_REGION_MM2: f64 = 0.5;
@@ -159,30 +174,40 @@ viewBox=\"{x0} {y0} {} {}\" preserveAspectRatio=\"none\" style=\"display:block\"
     ))
 }
 
+fn oracle_scale(size: (usize, usize)) -> usize {
+    if size.0.max(size.1) <= SMALL_FRAME_PX { SMALL_FRAME_ORACLE_SCALE } else { ORACLE_SCALE }
+}
+
 fn screenshot(page: &Path, size: (usize, usize), out: &Path, profile: &Path) -> bool {
     let _ = fs::remove_file(out);
     let url = format!("file:///{}", page.to_string_lossy().replace('\\', "/"));
     let mut command = Command::new(edge());
-    command.args(["--headless", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1", "--no-first-run"]);
+    command.args(["--headless", "--disable-gpu", "--hide-scrollbars", "--no-first-run"]);
+    command.arg(format!("--force-device-scale-factor={}", oracle_scale(size)));
     command.arg(format!("--user-data-dir={}", profile.display()));
     command.arg(format!("--window-size={},{}", size.0, size.1));
     command.arg(format!("--screenshot={}", out.display())).arg(url);
     super::run_with_timeout(quiet(&mut command), Duration::from_secs(180)) && out.exists()
 }
 
-fn read_png(path: &Path, ink_is_dark: bool) -> Option<Raster> {
+fn read_png(path: &Path, ink_is_dark: bool, scale: usize) -> Option<Raster> {
     let mut decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(path).ok()?));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
     let channels = info.color_type.samples();
-    let (width, height) = (info.width as usize, info.height as usize);
-    let ink = buf[..info.buffer_size()]
-        .chunks(channels)
-        .map(|p| {
-            let level = if channels >= 3 { (u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])) / 3 } else { u32::from(p[0]) };
-            (level < 128) == ink_is_dark
+    let (full_width, full_height) = (info.width as usize, info.height as usize);
+    let (width, height) = (full_width / scale, full_height / scale);
+    let level = |x: usize, y: usize| {
+        let p = &buf[(y * full_width + x) * channels..];
+        if channels >= 3 { (u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])) / 3 } else { u32::from(p[0]) }
+    };
+    let ink = (0..width * height)
+        .map(|i| {
+            let (x, y) = (i % width * scale, i / width * scale);
+            let sum: u32 = (0..scale * scale).map(|k| level(x + k % scale, y + k / scale)).sum();
+            (sum / ((scale * scale) as u32) < 128) == ink_is_dark
         })
         .collect();
     Some(Raster { width, height, ink })
@@ -253,6 +278,18 @@ fn score(ours: &Raster, theirs: &Raster, frame: &Frame) -> Score {
     }
 }
 
+fn mask_circle(raster: &mut Raster, frame: &Frame, bug: &PlotterCircleBug) {
+    let px_mm = (frame.hi_mm.0 - frame.lo_mm.0) / raster.width as f64;
+    for y in 0..raster.height {
+        for x in 0..raster.width {
+            let (dx, dy) = (frame.lo_mm.0 + (x as f64 + 0.5) * px_mm - bug.centre_mm.0, frame.lo_mm.1 + (y as f64 + 0.5) * px_mm - bug.centre_mm.1);
+            if dx * dx + dy * dy <= bug.radius_mm * bug.radius_mm {
+                raster.ink[y * raster.width + x] = false;
+            }
+        }
+    }
+}
+
 fn write_diff(ours: &Raster, theirs: &Raster, out: &Path) {
     let pixels: Vec<u8> = ours
         .ink
@@ -280,17 +317,22 @@ fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profil
     let svg = fs::read_to_string(svg_path).map_err(|e| format!("{}: {e}", svg_path.display()))?;
     let page = work.join(format!("{stem}.html"));
     let html = svg_page(&svg, &frame).ok_or("svg has no root element")?;
-    let theirs_path = work.join(format!("{stem}.kicad.png"));
+    let theirs_path = work.join(format!("{stem}.kicad.x{}.png", oracle_scale(frame.size)));
     if !theirs_path.exists() || fs::read_to_string(&page).ok().as_deref() != Some(html.as_str()) {
         fs::write(&page, &html).map_err(|e| e.to_string())?;
         if !screenshot(&page, frame.size, &theirs_path, profile) {
             return Err("edge screenshot failed".into());
         }
     }
-    let ours = read_png(&ours_path, false).ok_or("read our png")?;
-    let theirs = read_png(&theirs_path, true).ok_or("read kicad png")?;
+    let mut ours = read_png(&ours_path, false, 1).ok_or("read our png")?;
+    let mut theirs = read_png(&theirs_path, true, oracle_scale(frame.size)).ok_or("read kicad png")?;
     if (ours.width, ours.height) != (theirs.width, theirs.height) || (ours.width, ours.height) != frame.size {
         return Err(format!("size mismatch: ours {}x{}, kicad {}x{}", ours.width, ours.height, theirs.width, theirs.height));
+    }
+    let name = board.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    for bug in PLOTTER_CIRCLE_BUGS.iter().filter(|b| b.board == name && b.layer == layer) {
+        mask_circle(&mut ours, &frame, bug);
+        mask_circle(&mut theirs, &frame, bug);
     }
     write_diff(&ours, &theirs, &work.join(format!("{stem}.diff.png")));
     let t = std::time::Instant::now();

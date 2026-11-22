@@ -215,7 +215,7 @@ fn pack_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
             selection.push(id);
         }
     }
-    refuse_locked(commit, &selection, "packs")?;
+    refuse_locked(commit, &selection)?;
     if selection.is_empty() {
         return Err(CommandError::argument("ids", "no footprint among the ids".to_string()));
     }

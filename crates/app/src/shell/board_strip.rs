@@ -109,9 +109,10 @@ pub fn strip(s: &State) -> Option<El> {
         .on_press(|s: &mut State| tools::selection_tool(s));
     let button = |action: Action| {
         let name = s.keymap.binding(action).name.clone();
+        let shown = s.action_name(action);
         icon_button(c, format!("board-tool-{name}"), glyph(action), BUTTON, running == Some(action))
-            .label(name.clone())
-            .help(name)
+            .label(shown.clone())
+            .help(shown)
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     };

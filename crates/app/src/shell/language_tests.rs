@@ -106,3 +106,19 @@ fn a_language_without_a_catalogue_keeps_english_and_says_so() {
     assert_eq!(s.translations.language_label(), "Norsk Bokmål");
     assert!(s.ui.toasts.iter().any(|toast| toast.detail.contains("The KiCad language file for this language is not installed.")));
 }
+
+#[test]
+fn the_names_of_actions_in_tooltips_follow_the_language() {
+    use super::keymap::Action;
+
+    let catalog = german();
+    let mut s = board();
+    let english = s.keymap.binding(Action::Save).name.clone();
+    assert_eq!(s.action_name(Action::Save), english);
+    s.select_language(index_of("Deutsch"));
+    let expected = catalog.get(&english, None).expect("KiCad translates the name of the action");
+    assert_ne!(expected, english);
+    assert_eq!(s.action_name(Action::Save), expected);
+    s.select_language(index_of("English"));
+    assert_eq!(s.action_name(Action::Save), english);
+}

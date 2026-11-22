@@ -292,3 +292,14 @@ fn the_hotkey_feedback_setting_decides_whether_the_cycling_hotkeys_show_their_in
     s.run(Action::GridNext);
     assert_eq!(toast(&s, "Grid"), None);
 }
+
+#[test]
+fn open_theme_folder_names_the_colors_folder_of_the_settings_and_says_when_the_settings_are_unknown() {
+    use super::layers_panel::colors::theme_folder;
+    assert_eq!(theme_folder(Some("C:/settings/10.0".into())), Some("C:/settings/10.0/colors".into()));
+    assert_eq!(theme_folder(None), None);
+    let mut s = State::blank();
+    s.open_theme_folder();
+    let said = s.ui.toasts.iter().any(|toast| toast.title == "Open Theme Folder");
+    assert_eq!(said, kelvin_engine::project::user_settings_dir().is_none());
+}

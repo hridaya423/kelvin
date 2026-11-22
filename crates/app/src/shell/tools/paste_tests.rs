@@ -85,3 +85,22 @@ fn a_bitmap_on_the_clipboard_pastes_as_a_reference_image_that_follows_the_pointe
     s.paste_content("", None);
     assert_eq!(images(&s), before, "an empty clipboard pastes nothing");
 }
+
+#[test]
+fn paste_special_asks_what_happens_to_the_references_and_pastes_the_clipboard_that_way() {
+    let Some(mut s) = board() else { return };
+    let before = count(&s);
+    select_footprints(&mut s, &["U1"]);
+    let reference = pasted_origin(&s, "U1");
+    let text = s.selection_text_at(Some(reference)).expect("the selection copies");
+    s.open_paste_special(&text, None);
+    let form = s.palette.form.as_mut().expect("the dialog opens");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Paste Special"));
+    assert!(form.fields.iter().any(|field| field.def.name == "clear_nets"));
+    form.preset_choice("mode", "remove");
+    super::super::palette::form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    assert_eq!(count(&s), before + 1);
+    let engine = s.engine.as_ref().unwrap();
+    assert_eq!(engine.design().pcb().footprints.last().unwrap().reference(), "REF**", "the references are cleared");
+}

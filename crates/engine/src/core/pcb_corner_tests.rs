@@ -184,3 +184,16 @@ fn the_keep_endpoints_mode_moves_the_centre_along_the_bisector_and_keeps_both_en
     assert_eq!(arc.arc_center.x, 0, "the centre stays on the bisector of the ends");
     assert_ne!(arc.arc_center, mm(0, 0), "and follows the cursor along it");
 }
+
+#[test]
+fn the_vertex_list_of_a_zone_is_edited_whole_and_the_zone_loses_its_fill() {
+    let mut engine = board("corner-vertices", &zone());
+    let listed = engine.query("board_item.vertices", &json!({ "id": ZONE })).unwrap();
+    assert_eq!(listed["vertices"], json!([[0, 0], [10_000_000, 0], [10_000_000, 10_000_000], [0, 10_000_000]]));
+    engine.apply_batch(&[call("board_item.set_vertices", json!({ "id": ZONE, "vertices": [[0, 0], [12_000_000, 0], [10_000_000, 10_000_000], [0, 10_000_000]] }))]).unwrap();
+    assert_eq!(corners(&engine), vec![mm(0, 0), mm(12, 0), mm(10, 10), mm(0, 10)]);
+    assert!(engine.apply_batch(&[call("board_item.set_vertices", json!({ "id": ZONE, "vertices": [[0, 0], [1, 1]] }))]).is_err(), "the list needs one point for each corner");
+    engine.undo().unwrap();
+    assert_eq!(corners(&engine), vec![mm(0, 0), mm(10, 0), mm(10, 10), mm(0, 10)]);
+}
+

@@ -162,3 +162,28 @@ fn the_hotkeys_page_shows_the_key_of_each_action_and_a_changed_key_moves_the_act
     assert!(reached("shift+q").contains(&"pcbnew.InteractiveEdit.flip"), "the new key runs Flip");
     assert!(!reached("f").contains(&"pcbnew.InteractiveEdit.flip"), "the old key does not");
 }
+
+#[test]
+fn edit_vertices_opens_the_corners_of_the_selected_zone_and_applying_moves_them_in_one_undo_step() {
+    let Some(mut s) = loaded() else { return };
+    s.set_selection(Default::default());
+    s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
+    assert!(s.palette.form.is_none(), "nothing is selected");
+    let (id, corners) = {
+        let zone = &s.engine.as_ref().unwrap().design().pcb().zones[0];
+        (zone.uuid, zone.outline[0].points.clone())
+    };
+    s.set_selection([id].into_iter().collect());
+    s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
+    let form = s.palette.form.as_mut().expect("the form of the vertices opens");
+    assert_eq!(form.name, "board_item.set_vertices");
+    let moved = corners[0] + kelvin_engine::geom::V2::new(1_000_000, 0);
+    let mut text: Vec<String> = corners.iter().map(|corner| format!("{}, {}", corner.x as f64 / 1e6, corner.y as f64 / 1e6)).collect();
+    text[0] = format!("{}, {}", moved.x as f64 / 1e6, moved.y as f64 / 1e6);
+    assert!(form.fill("vertices", &text.join("; ")));
+    super::palette::form::check(&mut s);
+    super::palette::form::apply(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], moved);
+    s.engine.as_mut().unwrap().undo().unwrap();
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], corners[0]);
+}

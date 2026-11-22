@@ -518,6 +518,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::footprint_edit::ITEM_FLIP,
     super::footprint_edit::ITEM_MIRROR,
     super::footprint_edit::ITEM_DUPLICATE,
+    super::footprint_edit::ITEM_GROUP,
+    super::footprint_edit::ITEM_UNGROUP,
     super::footprint_edit::PLACE_PAD,
     super::footprint_edit::EXPLODE_PAD,
     super::footprint_edit::SET_ANCHOR,

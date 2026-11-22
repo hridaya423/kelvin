@@ -18,7 +18,6 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     let action = match target {
         Target::Command(action) => *action,
         Target::Engine(_) if !open => return Some("Open a project first."),
-        Target::Engine("board_item.group" | "board_item.ungroup") if s.ui.view == View::Footprint => return Some("The footprint editor does not group items yet."),
         Target::Menu(_) => return Some("Kelvin does not have this command yet."),
         _ => return None,
     };

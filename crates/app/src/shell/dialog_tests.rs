@@ -3046,6 +3046,24 @@ fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint
 }
 
 #[test]
+fn the_update_and_change_buttons_of_the_footprint_dialog_open_those_dialogs_on_its_footprint() {
+    let Some(mut s) = board() else { return };
+    for (label, title) in [("Update Footprint from Library...", "Update Footprints from Library"), ("Change Footprint...", "Change Footprints")] {
+        select_footprints(&mut s, &["U1"]);
+        let id = s.selected_footprint().expect("U1 is selected").uuid.to_string();
+        crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+        s.set_selection(Default::default());
+        let button = crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES.buttons.iter().find(|button| button.label == label).expect("the button exists");
+        (button.press)(&mut s);
+        let form = s.palette.form.as_ref().expect("the exchange dialog opens");
+        assert_eq!(form.dialog.map(|dialog| dialog.title), Some(title));
+        assert_eq!(args(&s)["match"].as_str(), Some("selected"));
+        assert_eq!(args(&s)["selection"].as_array().map(|ids| ids.iter().filter_map(|i| i.as_str()).collect::<Vec<_>>()), Some(vec![id.as_str()]));
+        s.palette.form = None;
+    }
+}
+
+#[test]
 fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats_the_layout_of_the_selected_area() {
     let source = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
     if !source.is_dir() {

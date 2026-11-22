@@ -373,6 +373,44 @@ fn one_symbol_adds_a_hidden_user_field_and_deletes_it_and_refuses_the_mandatory_
     assert!(refused.to_string().contains("The first 5 fields are mandatory."), "{refused}");
 }
 
+#[test]
+fn a_template_field_that_the_symbol_lacks_is_added_by_setting_it_as_the_symbol_dialog_does() {
+    drop(engine("template-field", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]));
+    let dir = std::env::temp_dir().join(format!("kelvin-sch-text-template-field-{}", std::process::id()));
+    std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
+    run(&mut engine, "field_name_templates.set", json!({ "templates": [{ "name": "MPN", "visible": true, "url": false }] }));
+    let mpn = |engine: &Engine| {
+        items(engine).into_iter().find_map(|item| if let SchItem::Symbol(symbol) = item { symbol.fields.into_iter().find(|field| field.name == "MPN") } else { None })
+    };
+    assert!(mpn(&engine).is_none());
+    run(&mut engine, "field.set", json!({ "id": A, "field": "MPN", "text": "RC0603" }));
+    let field = mpn(&engine).expect("the template field exists after it is set");
+    assert_eq!((field.text.text.as_str(), field.text.visible, field.text.angle), ("RC0603", true, 0.0));
+    assert!(engine.apply_batch(&[Call { command: "field.set".to_string(), args: json!({ "id": A, "field": "Nothing", "text": "x" }) }]).is_err(), "a name that is no template is still refused");
+}
+
+#[test]
+fn the_alternate_of_a_pin_is_set_cleared_refused_and_copied_to_the_other_unit() {
+    let alt_pin = format!("(pin bidirectional line (at 0 3.81 270) (length 1.27) (name \"PA0\" {FONT}) (number \"1\" {FONT}) (alternate \"SDA\" bidirectional line))");
+    let lib = lib_symbol("U", &[&format!("{BODY} {alt_pin}"), &alt_pin]);
+    let mut engine = engine("pin-alt", &lib, &[symbol("U", A, "U1", 1, (25.4, 25.4), &[("1", PIN_1)]), symbol("U", B, "U1", 2, (50.8, 25.4), &[("1", PIN_2)])]);
+    let alt = |engine: &Engine, id: &str| {
+        items(engine).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid.to_string() == id => Some(symbol.pins[0].alt.clone()),
+            _ => None,
+        })
+    };
+    run(&mut engine, "symbol.pin_alt", json!({ "id": A, "number": "1", "alt": "SDA" }));
+    assert_eq!(alt(&engine, A).as_deref(), Some("SDA"));
+    assert_eq!(alt(&engine, B).as_deref(), Some("SDA"), "the pin of the same number on the other unit takes the alternate");
+    run(&mut engine, "symbol.pin_alt", json!({ "id": A, "number": "1", "alt": "PA0" }));
+    assert_eq!((alt(&engine, A).as_deref(), alt(&engine, B).as_deref()), (Some(""), Some("")), "the base name clears the alternate");
+    for args in [json!({ "id": A, "number": "1", "alt": "SCL" }), json!({ "id": A, "number": "9", "alt": "SDA" })] {
+        assert!(engine.apply_batch(&[Call { command: "symbol.pin_alt".to_string(), args }]).is_err());
+    }
+}
+
 fn bus(from: (f64, f64), to: (f64, f64), id: &str) -> String {
     format!("(bus (pts (xy {} {}) (xy {} {})) (stroke (width 0) (type default)) (uuid \"{id}\"))", from.0, from.1, to.0, to.1)
 }

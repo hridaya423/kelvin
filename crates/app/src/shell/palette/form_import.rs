@@ -147,6 +147,7 @@ fn readout(form: &Form) -> Option<String> {
     let unit = match units {
         Units::Mm => "mm",
         Units::Mil => "mil",
+        Units::Inch => "in",
     };
     let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let mut held = vec![plural(draft.shapes, "shape", "shapes")];
@@ -174,6 +175,7 @@ pub fn summary(form: &Form) -> String {
     let unit = match form.units {
         Units::Mm => "mm",
         Units::Mil => "mil",
+        Units::Inch => "in",
     };
     let after = if form.values().get("placement").and_then(Value::as_str) == Some("position") {
         format!("They land at X {} {unit}, Y {} {unit}.", text_of(form, "x").trim(), text_of(form, "y").trim())

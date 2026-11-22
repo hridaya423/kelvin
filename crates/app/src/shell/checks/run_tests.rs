@@ -168,3 +168,22 @@ fn the_all_errors_options_start_from_the_saved_settings_and_change_what_the_run_
     assert!(s.ui.pcbnew.drc_report_all_track_errors);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn find_next_marker_with_the_selection_only_option_walks_the_selected_marker_alone() {
+    let mut s = opened();
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let ids = s.checks.page_ids();
+    assert!(ids.len() > 2);
+    s.find.selected_only = true;
+    s.ui.selected_violation = None;
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, None, "with nothing selected the search finds no marker");
+    s.ui.selected_violation = Some(ids[1]);
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, Some(ids[1]), "the search stays inside the selection and wraps to the selected marker");
+    s.find.selected_only = false;
+    s.run(Action::FindNextMarker);
+    assert_ne!(s.ui.selected_violation, Some(ids[1]), "without the option the walk goes on to the next marker");
+}

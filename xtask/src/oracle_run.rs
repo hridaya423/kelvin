@@ -222,6 +222,10 @@ mod produce_tests {
     }
 }
 
+pub(crate) const KICAD_BOARD_LOAD_CRASH_EXIT_CODE: i32 = 0xC000_0005_u32 as i32;
+
+pub(crate) const KICAD_FOOTPRINT_UPGRADE_REFUSES_EXIT_CODE: i32 = 2;
+
 const KNOWN_FAILURES: &str = include_str!("known_oracle_failures.txt");
 
 pub(crate) fn run_logged(command: &mut Command, log: &Path, limit: Duration) -> Result<String, String> {

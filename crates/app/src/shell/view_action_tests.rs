@@ -28,3 +28,87 @@ fn grid_next_and_grid_previous_step_through_the_grids_of_the_view_and_wrap() {
     s.run(Action::GridNext);
     assert_eq!(s.ui.grid[BOARD], 0, "the next grid of the last one is the first one");
 }
+
+#[test]
+fn help_and_getting_started_open_the_documentation_page_of_the_open_editor_and_the_help_menu_runs_them() {
+    use super::palette::Target;
+    use super::web_help::address;
+    assert_eq!(address(Action::HelpOnline, View::Board).as_deref(), Some("https://go.kicad.org/docs/10.0/en/pcbnew/"));
+    assert_eq!(address(Action::HelpOnline, View::Schematic).as_deref(), Some("https://go.kicad.org/docs/10.0/en/eeschema/"));
+    assert_eq!(address(Action::HelpOnline, View::Gerber).as_deref(), Some("https://go.kicad.org/docs/10.0/en/gerbview/"));
+    assert_eq!(address(Action::GettingStarted, View::Symbol).as_deref(), Some("https://go.kicad.org/docs/10.0/en/getting_started_in_kicad/"));
+    assert_eq!(address(Action::Copy, View::Board), None);
+    let mut s = State::blank();
+    s.run(Action::HelpOnline);
+    s.run(Action::GettingStarted);
+    let hits: Vec<_> = super::palette::menubar::groups(&s, "Getting Started").into_iter().flat_map(|group| group.hits).collect();
+    assert!(hits.iter().any(|hit| hit.target == Target::Command(Action::GettingStarted) && hit.disabled.is_none()), "the Help menu entry runs the command: {hits:?}");
+}
+
+#[test]
+fn zoom_fit_objects_frames_the_objects_of_the_schematic_and_not_its_page() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    let (lo, hi) = s.objects_extent().expect("the schematic has objects");
+    let page = s.sheets.as_ref().unwrap().page_size;
+    assert!((hi.x - lo.x) < page.x || (hi.y - lo.y) < page.y, "the objects fill less than the page: {lo:?} {hi:?} against {page:?}");
+    s.run(Action::ZoomFitObjects);
+}
+
+#[test]
+fn a_menu_entry_without_a_command_is_listed_disabled_with_its_reason() {
+    use super::palette::Target;
+    let s = State::blank();
+    let hits: Vec<_> = super::palette::menubar::groups(&s, "Donate").into_iter().flat_map(|group| group.hits).collect();
+    let donate = hits.iter().find(|hit| matches!(hit.target, Target::Menu("common.SuiteControl.donate"))).expect("the Help menu lists Donate");
+    assert_eq!(donate.disabled, Some("Kelvin does not have this command yet."));
+    assert_eq!(donate.meta, "Kelvin does not have this command yet.", "the row shows why it does nothing");
+}
+
+#[test]
+fn the_3d_viewer_zooms_in_and_out_about_its_centre_and_refresh_changes_nothing() {
+    let viewer = || {
+        let mut s = State::blank();
+        s.set_view(View::Board3d);
+        s
+    };
+    let mut s = viewer();
+    let start = s.viewer3d.camera.zoom;
+    assert!(s.run_3d(Action::V3dZoomInCenter));
+    assert!(s.viewer3d.camera.zoom_t1 < start, "Zoom In moves the target zoom closer: {} of {start}", s.viewer3d.camera.zoom_t1);
+    let mut s = viewer();
+    s.viewer3d.camera.zoom = 0.5;
+    assert!(s.run_3d(Action::V3dZoomOutCenter));
+    assert!(s.viewer3d.camera.zoom_t1 > 0.5, "Zoom Out moves it away: {}", s.viewer3d.camera.zoom_t1);
+    let mut s = viewer();
+    let before = (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1);
+    assert!(s.run_3d(Action::V3dZoomRedraw));
+    assert_eq!(before, (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1), "Refresh redraws the frame and leaves the camera");
+}
+
+#[test]
+fn the_zoom_tool_zooms_to_the_dragged_rectangle_and_escape_ends_it() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    let before = s.canvases[BOARD].points_per_nm;
+    s.run(Action::ZoomTool);
+    assert!(matches!(s.tools.active, Some(super::tools::Active::ZoomArea)), "the tool waits for a drag");
+    super::tools::cancel(&mut s);
+    assert!(s.tools.active.is_none(), "Escape ends the tool");
+    s.run(Action::ZoomTool);
+    super::tools::finish_zoom_area(&mut s, [500.0, 300.0], [700.0, 450.0]);
+    assert!(s.tools.active.is_none(), "the tool ends with the zoom");
+    let (_, after) = s.canvases[BOARD].destination();
+    assert!(after > before * 2.0, "a rectangle of a sixth of the view zooms in: {before} to {after}");
+}

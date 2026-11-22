@@ -358,11 +358,11 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         name: "route.set_sizes",
         title: "Track and via sizes",
         description: "Chooses the track and via sizes, as the size menu of the routing tool does: `custom` with the \
-                      given sizes, `auto` for the width of the starting track, `net_class` for the net class values, or \
+                      given sizes, `auto` for the width of the starting track, `auto_toggle` for the width of the starting track switched on or off as the Automatically select track width action does, `net_class` for the net class values, or \
                       `list` with an index into the project's track width and via size lists. A route in progress takes \
                       them at once; the choice stays for the next routes.",
         args: &[
-            ArgDef::new("choice", ArgKind::Text, "The kind of size choice.").required().values(&["custom", "auto", "net_class", "list", "track_width_next", "track_width_prev", "via_size_next", "via_size_prev", "diff_pair_custom", "diff_pair_net_class", "diff_pair_list"]),
+            ArgDef::new("choice", ArgKind::Text, "The kind of size choice.").required().values(&["custom", "auto", "auto_toggle", "net_class", "list", "track_width_next", "track_width_prev", "via_size_next", "via_size_prev", "diff_pair_custom", "diff_pair_net_class", "diff_pair_list"]),
             ArgDef::new("diff_pair_width", ArgKind::Integer, "With diff_pair_custom: the track width of each track of the pair in nanometres."),
             ArgDef::new("diff_pair_gap", ArgKind::Integer, "With diff_pair_custom: the gap between the tracks of the pair in nanometres, more than 0."),
             ArgDef::new("diff_pair_via_gap", ArgKind::Integer, "With diff_pair_custom: the gap of the pair at a via in nanometres; without it, the gap of the tracks."),
@@ -373,7 +373,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
             ArgDef::new("track_width_index", ArgKind::Integer, "With list: the index in the track width list; 0 is the net class."),
             ArgDef::new("via_size_index", ArgKind::Integer, "With list: the index in the via size list; 0 is the net class."),
         ],
-        kicad_actions: &["pcbnew.InteractiveRouter.CustomTrackViaSize", "pcbnew.EditorControl.trackViaSizeChanged", "pcbnew.InteractiveRouter.DiffPairDialog"],
+        kicad_actions: &["pcbnew.InteractiveRouter.CustomTrackViaSize", "pcbnew.EditorControl.trackViaSizeChanged", "pcbnew.InteractiveRouter.DiffPairDialog", "pcbnew.EditorControl.autoTrackWidth"],
         run: set_sizes,
     },
     StepDef {
@@ -394,6 +394,14 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         args: &[],
         kicad_actions: &["pcbnew.Control.layerPairPresetCycle"],
         run: cycle_layer_pair,
+    },
+    StepDef {
+        name: "route.set_layer_pairs",
+        title: "Layer pair presets",
+        description: "Replaces the list of layer pair presets of the project, as the presets grid of the Set Layer Pair dialog does when it is accepted: each entry has the two copper layers, whether it is enabled and an optional name. A pair of the same layers in either order is kept once. The list is written to board.layer_pairs of the project file when the project is saved.",
+        args: &[ArgDef::new("pairs", ArgKind::Json, "A list of objects with top and bottom (layer names), enabled (default true) and name.").required()],
+        kicad_actions: &["pcbnew.InteractiveRouter.SelectLayerPair"],
+        run: set_layer_pairs,
     },
 ];
 
@@ -498,6 +506,7 @@ fn set_sizes(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<Str
             tool.change_sizes(|choice| choice.use_custom_sizes(width, via_diameter, via_drill));
         }
         "auto" => tool.change_sizes(SizeChoice::use_auto_width),
+        "auto_toggle" => tool.change_sizes(SizeChoice::toggle_auto_width),
         "track_width_next" => return Ok(Some(tool.step_sizes(false, true))),
         "track_width_prev" => return Ok(Some(tool.step_sizes(false, false))),
         "via_size_next" => return Ok(Some(tool.step_sizes(true, true))),
@@ -541,6 +550,26 @@ fn set_layer_pair(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<O
     let pair = LayerPair::new(pair_layer(board, args, "top")?, pair_layer(board, args, "bottom")?);
     tool.set_layer_pair(pair);
     Ok((pair.layer_a == pair.layer_b).then(|| "Warning: top and bottom layers are same.".to_string()))
+}
+
+fn set_layer_pairs(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
+    let items = args.json("pairs").as_array().ok_or_else(|| CommandError::argument("pairs", "A list of layer pairs is needed.".to_string()))?;
+    let mut infos = Vec::new();
+    for item in items {
+        let layer = |key: &str| {
+            let name = item.get(key).and_then(serde_json::Value::as_str).ok_or_else(|| CommandError::argument("pairs", format!("A layer pair has no {key} layer.")))?;
+            copper_layer(board, name).map_err(|error| match error {
+                CommandError::Argument { reason, .. } => CommandError::argument("pairs", reason),
+                other => other,
+            })
+        };
+        let pair = LayerPair::new(layer("top")?, layer("bottom")?);
+        let enabled = item.get("enabled").and_then(serde_json::Value::as_bool).unwrap_or(true);
+        let name = item.get("name").and_then(serde_json::Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned);
+        infos.push(crate::project::layer_pairs::LayerPairInfo { pair, enabled, name });
+    }
+    tool.set_layer_pairs(&infos);
+    Ok(None)
 }
 
 fn cycle_layer_pair(tool: &mut RouterTool, board: &Board, _: &Args) -> Result<Option<String>, CommandError> {

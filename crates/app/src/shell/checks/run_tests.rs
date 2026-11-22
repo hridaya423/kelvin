@@ -107,3 +107,129 @@ fn find_next_marker_walks_the_erc_markers_in_position_order_and_wraps() {
     s.run(Action::FindNextMarker);
     assert_eq!(s.ui.selected_violation, Some(expected[0].3), "after the last marker the search wraps to the first");
 }
+
+fn history_len(s: &State) -> usize {
+    s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["entries"].as_array().unwrap().len()
+}
+
+#[test]
+fn refill_zones_before_performing_drc_decides_whether_the_run_fills_the_zones() {
+    let mut s = opened();
+    s.checks.refill_zones = false;
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    assert_eq!(history_len(&s), 0, "the run changes nothing without the option");
+    s.checks.refill_zones = true;
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    assert_eq!(history_len(&s), 1, "the run fills the zones in one undoable step");
+    assert!(s.engine.as_ref().unwrap().can_undo());
+    s.run(Action::Undo);
+    assert!(!s.engine.as_ref().unwrap().can_undo(), "the fill was the only step");
+}
+
+#[test]
+fn test_for_parity_between_pcb_and_schematic_decides_whether_the_parity_page_is_filled() {
+    let mut s = opened();
+    s.checks.refill_zones = false;
+    s.checks.test_footprints = false;
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    assert!(!s.checks.drc.as_ref().unwrap().markers.footprint_tests_run);
+    s.checks.test_footprints = true;
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    assert!(s.checks.drc.as_ref().unwrap().markers.footprint_tests_run);
+    s.show_page(Section::Parity);
+    let args = json!({ "parity": true, "severities": ["error", "warning"] });
+    let query = s.engine.as_ref().unwrap().query("drc.markers", &args).unwrap();
+    assert_eq!(s.checks.rows.len(), query["pages"][2]["markers"].as_array().unwrap().len());
+}
+
+#[test]
+fn the_all_errors_options_start_from_the_saved_settings_and_change_what_the_run_lists() {
+    let dir = std::env::temp_dir().join(format!("kelvin-show-all-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy("D:/kelvin/ref/kicad/qa/data/eeschema/issue24328/issue24328.kicad_sch", dir.join("issue24328.kicad_sch")).unwrap();
+    let mut s = State::blank();
+    s.install(open::open(&dir.join("issue24328.kicad_sch"), s.look(), None).unwrap());
+    assert!(!s.ui.eeschema.erc_show_all_errors && !s.ui.pcbnew.drc_report_all_track_errors, "KiCad saves both options off");
+    let not_driven = |s: &State| s.doc.violations.iter().filter(|v| v.message.contains("Input Power pin not driven")).count();
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let first_only = not_driven(&s);
+    s.toggle_show_all_errors();
+    assert!(s.ui.eeschema.erc_show_all_errors);
+    s.run(Action::RunErc);
+    finish(&mut s);
+    assert!(not_driven(&s) > first_only, "{} markers with the option on, {first_only} with it off", not_driven(&s));
+    s.toggle_report_all_track_errors();
+    assert!(s.ui.pcbnew.drc_report_all_track_errors);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn find_next_marker_with_the_selection_only_option_walks_the_selected_marker_alone() {
+    let mut s = opened();
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let ids = s.checks.page_ids();
+    assert!(ids.len() > 2);
+    s.find.selected_only = true;
+    s.ui.selected_violation = None;
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, None, "with nothing selected the search finds no marker");
+    s.ui.selected_violation = Some(ids[1]);
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, Some(ids[1]), "the search stays inside the selection and wraps to the selected marker");
+    s.find.selected_only = false;
+    s.run(Action::FindNextMarker);
+    assert_ne!(s.ui.selected_violation, Some(ids[1]), "without the option the walk goes on to the next marker");
+}
+
+#[test]
+fn a_fresh_find_next_marker_starts_on_the_current_sheet_as_kicad_does() {
+    use super::super::super::model::Place;
+    let mut s = opened();
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let sheets = s.sheets.as_ref().unwrap();
+    let on = |path: &str| -> Vec<(i32, i32, u32)> {
+        let mut found: Vec<_> = s.doc.violations.iter().filter(|v| matches!(&v.place, Place::Sheet(p) if p == path)).map(|v| (v.at.x, v.at.y, v.id)).collect();
+        found.sort_unstable();
+        found
+    };
+    let (index, path) = sheets.entries.iter().enumerate().skip(1).map(|(index, entry)| (index, entry.path.clone())).find(|(_, path)| !on(path).is_empty()).expect("a sheet after the first one has markers");
+    let first_here = on(&path)[0].2;
+    s.go_to_sheet(index);
+    s.ui.selected_violation = None;
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, Some(first_here), "a fresh search takes the first marker of the sheet on the screen");
+}
+
+#[test]
+fn find_next_marker_goes_on_after_the_last_found_marker_and_not_after_the_selection() {
+    let mut s = opened();
+    s.run(Action::RunErc);
+    finish(&mut s);
+    let sheets = s.sheets.as_ref().unwrap();
+    let page: Vec<&str> = sheets.page_order().into_iter().map(|k| sheets.entries[k].path.as_str()).collect();
+    let mut order: Vec<(usize, i32, i32, u32)> = s
+        .doc
+        .violations
+        .iter()
+        .filter_map(|v| match &v.place {
+            super::super::super::model::Place::Sheet(path) => page.iter().position(|p| p == path).map(|rank| (rank, v.at.x, v.at.y, v.id)),
+            super::super::super::model::Place::Board { .. } => None,
+        })
+        .collect();
+    order.sort_unstable();
+    assert!(order.len() > 3);
+    s.ui.selected_violation = None;
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, Some(order[0].3));
+    s.ui.selected_violation = Some(order[2].3);
+    s.run(Action::FindNextMarker);
+    assert_eq!(s.ui.selected_violation, Some(order[1].3), "the walk follows the last found marker, as m_afterItem does in KiCad");
+}

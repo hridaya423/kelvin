@@ -2,12 +2,36 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
-use std::{env, fs, thread};
+use std::{env, fs};
 
 use kelvin_engine::pcb::{self, footprint::LibId};
 
+use crate::oracle_run::{KICAD_BOARD_LOAD_CRASH_EXIT_CODE, KICAD_FOOTPRINT_UPGRADE_REFUSES_EXIT_CODE, run_child, run_oracle};
+
 pub(crate) const CURRENT_VERSION: &str = "(version 20260206)";
 const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(600);
+
+#[derive(Clone, Copy)]
+pub(crate) struct Oracle {
+    pub(crate) command: fn() -> Command,
+    pub(crate) limit: Duration,
+}
+
+pub(crate) const KICAD: Oracle = Oracle { command: crate::kicad_cli::command, limit: KICAD_CLI_TIMEOUT };
+
+const REJECTED_PREFIX: &str = "exit code ";
+
+pub(crate) enum OracleError {
+    Rejected(String),
+    Dead(String),
+}
+
+impl std::fmt::Display for OracleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (OracleError::Rejected(text) | OracleError::Dead(text)) = self;
+        f.write_str(text)
+    }
+}
 
 pub(crate) enum Outcome {
     Identical,
@@ -88,6 +112,10 @@ pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
 }
 
 pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome {
+    check_with(path, relative, oracle_root, KICAD)
+}
+
+pub(crate) fn check_with(path: &Path, relative: &Path, oracle_root: &Path, oracle: Oracle) -> Outcome {
     let source = match fs::read(path) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).replace("\r\n", "\n"),
         Err(e) => return Outcome::Error(e.to_string()),
@@ -97,9 +125,10 @@ pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome
     let expected = if current {
         source.clone()
     } else {
-        match upgraded(path, relative, oracle_root, is_board) {
+        match upgraded_with(path, relative, oracle_root, is_board, oracle) {
             Ok(text) => text,
-            Err(e) => {
+            Err(OracleError::Dead(e)) => return Outcome::Error(format!("kicad-cli gave no verdict: {e}")),
+            Err(OracleError::Rejected(e)) => {
                 let ours = if is_board { pcb::parse_board(&source).err() } else { pcb::parse_footprint(&source).err() };
                 return match ours {
                     Some(ours) => Outcome::Rejected(format!("kicad-cli: {e}; ours: {ours}")),
@@ -140,7 +169,7 @@ pub(crate) fn check(path: &Path, relative: &Path, oracle_root: &Path) -> Outcome
         return Outcome::Identical;
     }
     if current && env::var_os("KELVIN_PCB_NO_ORACLE").is_none() {
-        if let Ok(resave) = upgraded(path, relative, oracle_root, is_board) {
+        if let Ok(resave) = upgraded_with(path, relative, oracle_root, is_board, oracle) {
             expected = mask_new_uuids(&resave, &known);
             if expected == written {
                 return Outcome::Resaved;
@@ -233,55 +262,88 @@ pub(crate) fn mask_new_uuids(text: &str, known: &HashSet<&str>) -> String {
 }
 
 pub(crate) fn upgraded(path: &Path, relative: &Path, oracle_root: &Path, is_board: bool) -> Result<String, String> {
+    upgraded_with(path, relative, oracle_root, is_board, KICAD).map_err(|e| e.to_string())
+}
+
+pub(crate) fn upgraded_with(path: &Path, relative: &Path, oracle_root: &Path, is_board: bool, oracle: Oracle) -> Result<String, OracleError> {
     if is_board {
         let copy = oracle_root.join(relative);
         let mut files = vec![path.to_path_buf()];
         files.extend(["kicad_pro", "kicad_prl", "kicad_dru"].map(|e| path.with_extension(e)).into_iter().filter(|p| p.exists()));
-        run_cached(&suffixed(&copy, ".done"), &files, copy.parent().expect("a parent directory"), |cli| {
+        run_cached(&suffixed(&copy, ".done"), &files, copy.parent().expect("a parent directory"), oracle, KICAD_BOARD_LOAD_CRASH_EXIT_CODE, |cli| {
             cli.args(["pcb", "upgrade", "--force"]).arg(&copy);
         })?;
-        return read(&copy);
+        return read_upgraded(&copy);
     }
     let name = path.file_name().expect("a file name");
     let source_library = path.parent().expect("a library directory");
     let library = oracle_root.join(relative.parent().expect("a library directory"));
     let footprints: Vec<PathBuf> = fs::read_dir(source_library)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| OracleError::Dead(e.to_string()))?
         .flatten()
         .map(|entry| entry.path())
         .filter(|p| p.extension().is_some_and(|e| e == "kicad_mod"))
         .collect();
-    let whole = upgrade_library(&library, &footprints);
+    let whole = upgrade_library(&library, &footprints, oracle);
     let saved = suffixed(&library, ".out").join(name);
     if whole.is_ok() && saved.exists() {
-        return read(&saved);
+        return read_upgraded(&saved);
     }
     let single = suffixed(&library, ".one").join(path.file_stem().expect("a file name"));
-    upgrade_library(&single, &[path.to_path_buf()])?;
-    read(&suffixed(&single, ".out").join(name))
+    upgrade_library(&single, &[path.to_path_buf()], oracle)?;
+    read_upgraded(&suffixed(&single, ".out").join(name))
 }
 
-fn upgrade_library(library: &Path, footprints: &[PathBuf]) -> Result<(), String> {
+fn read_upgraded(path: &Path) -> Result<String, OracleError> {
+    let text = read(path).map_err(OracleError::Dead)?;
+    if text.contains(CURRENT_VERSION) {
+        Ok(text)
+    } else {
+        Err(OracleError::Dead(format!("{} was not rewritten in the current format", path.display())))
+    }
+}
+
+fn upgrade_library(library: &Path, footprints: &[PathBuf], oracle: Oracle) -> Result<(), OracleError> {
     let out = suffixed(library, ".out");
-    run_cached(&suffixed(library, ".done"), footprints, library, |cli| {
+    run_cached(&suffixed(library, ".done"), footprints, library, oracle, KICAD_FOOTPRINT_UPGRADE_REFUSES_EXIT_CODE, |cli| {
         let _ = fs::remove_dir_all(&out);
         cli.args(["fp", "upgrade", "--force", "--output"]).arg(&out).arg(library);
     })
 }
 
-fn run_cached(done: &Path, files: &[PathBuf], into: &Path, args: impl FnOnce(&mut Command)) -> Result<(), String> {
-    if let Ok(failure) = fs::read_to_string(done) {
-        return if failure.is_empty() { Ok(()) } else { Err(failure) };
+fn run_cached(done: &Path, files: &[PathBuf], into: &Path, oracle: Oracle, refusal: i32, args: impl FnOnce(&mut Command)) -> Result<(), OracleError> {
+    if let Ok(cached) = fs::read_to_string(done) {
+        if cached.is_empty() {
+            return Ok(());
+        }
+        if cached == format!("{REJECTED_PREFIX}{refusal}") {
+            return Err(OracleError::Rejected(cached));
+        }
     }
-    fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    let dead = |e: std::io::Error| OracleError::Dead(e.to_string());
+    fs::create_dir_all(into).map_err(dead)?;
     for file in files {
-        fs::copy(file, into.join(file.file_name().expect("a file name"))).map_err(|e| e.to_string())?;
+        fs::copy(file, into.join(file.file_name().expect("a file name"))).map_err(dead)?;
     }
-    let mut command = crate::kicad_cli::command();
+    let mut command = (oracle.command)();
     args(&mut command);
-    let result = run_with_timeout(command);
-    fs::write(done, result.as_ref().err().map_or("", String::as_str)).map_err(|e| e.to_string())?;
-    result
+    match run_child(command.stdout(Stdio::null()).stderr(Stdio::null()), oracle.limit) {
+        Ok(0) => {
+            fs::write(done, "").map_err(dead)?;
+            Ok(())
+        }
+        Ok(code) if code == refusal => {
+            let verdict = format!("{REJECTED_PREFIX}{code}");
+            fs::write(done, &verdict).map_err(dead)?;
+            Err(OracleError::Rejected(verdict))
+        }
+        Ok(code) => Err(OracleError::Dead(format!("ended with exit code {code}, the gate expects 0, or {refusal} for a file that KiCad refuses"))),
+        Err(reason) => Err(OracleError::Dead(reason)),
+    }
+}
+
+pub(crate) fn run_silently(mut command: Command, limit: Duration, what: &str) -> Result<(), String> {
+    run_oracle(command.stdout(Stdio::null()).stderr(Stdio::null()), limit, &[0]).map_err(|reason| format!("{what} {reason}"))
 }
 
 fn suffixed(path: &Path, suffix: &str) -> PathBuf {
@@ -295,18 +357,93 @@ fn read(path: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
 }
 
-pub(crate) fn run_with_timeout(mut command: Command) -> Result<(), String> {
-    let mut child = command.stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
-    let started = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            return if status.success() { Ok(()) } else { Err(format!("exit status {status}")) };
-        }
-        if started.elapsed() > KICAD_CLI_TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("timed out".into());
-        }
-        thread::sleep(Duration::from_millis(100));
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn script(name: &str, code: Option<i32>) -> Command {
+        let folder = env::temp_dir().join("kelvin-gate-test-scripts");
+        fs::create_dir_all(&folder).unwrap();
+        let (extension, body) = match (cfg!(windows), code) {
+            (true, Some(code)) => ("cmd", format!("@exit /b {code}
+")),
+            (true, None) => ("cmd", "@ping -n 30 127.0.0.1 >nul
+".to_string()),
+            (false, Some(code)) => ("sh", format!("exit {code}
+")),
+            (false, None) => ("sh", "sleep 30
+".to_string()),
+        };
+        let path = folder.join(format!("{name}.{extension}"));
+        fs::write(&path, body).unwrap();
+        let mut command = if cfg!(windows) { Command::new("cmd") } else { Command::new("sh") };
+        command.arg(if cfg!(windows) { "/C" } else { "-c" }).arg(if cfg!(windows) { path.display().to_string() } else { format!("sh {}", path.display()) });
+        command
+    }
+
+    pub(crate) fn dies_with_code_7() -> Command {
+        script("exit7", Some(7))
+    }
+
+    pub(crate) fn dies_with_code_0() -> Command {
+        script("exit0", Some(0))
+    }
+
+    pub(crate) fn crashes_like_kicad_on_a_board_that_does_not_load() -> Command {
+        script("crash", Some(KICAD_BOARD_LOAD_CRASH_EXIT_CODE))
+    }
+
+    pub(crate) fn never_ends() -> Command {
+        script("hang", None)
+    }
+
+    pub(crate) fn scratch(name: &str) -> PathBuf {
+        let folder = env::temp_dir().join(format!("kelvin-gate-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    pub(crate) fn early(command: fn() -> Command) -> Oracle {
+        Oracle { command, limit: Duration::from_millis(700) }
+    }
+
+    fn old_board(folder: &Path) -> PathBuf {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/pcb/footprint_text_box.kicad_pcb");
+        let path = folder.join("old.kicad_pcb");
+        fs::write(&path, fs::read_to_string(source).unwrap().replace("(version 20241229)", "(version 20240108)")).unwrap();
+        path
+    }
+
+    fn unreadable_board(folder: &Path) -> PathBuf {
+        let path = folder.join("unreadable.kicad_pcb");
+        fs::write(&path, "(kicad_pcb (version 20240108) (generator \"x\") (bogus").unwrap();
+        path
+    }
+
+    fn verdict(path: &Path, folder: &Path, oracle: Oracle) -> Outcome {
+        static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let fresh = folder.join(format!("oracle-{}", RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        check_with(path, &Path::new("test").join(path.file_name().unwrap()), &fresh, oracle)
+    }
+
+    #[test]
+    fn an_oracle_that_does_not_reach_its_end_is_an_error_and_only_the_load_crash_of_kicad_is_a_rejection() {
+        let folder = scratch("roundtrip");
+        let (readable, unreadable) = (old_board(&folder), unreadable_board(&folder));
+        let Outcome::Error(reason) = verdict(&unreadable, &folder, early(never_ends)) else { panic!("a stopped oracle is no verdict") };
+        assert!(reason.contains("time limit"), "{reason}");
+        let Outcome::Error(reason) = verdict(&unreadable, &folder, early(dies_with_code_7)) else { panic!("an unexpected exit code is no verdict") };
+        assert!(reason.contains("exit code 7"), "{reason}");
+        let Outcome::Error(reason) = verdict(&readable, &folder, early(dies_with_code_0)) else { panic!("an oracle that wrote nothing is no verdict") };
+        assert!(reason.contains("not rewritten"), "{reason}");
+        let Outcome::Error(reason) = verdict(&readable, &folder, early(never_ends)) else { panic!("a stopped oracle is no verdict") };
+        assert!(reason.contains("time limit"), "{reason}");
+        assert!(matches!(verdict(&unreadable, &folder, early(crashes_like_kicad_on_a_board_that_does_not_load)), Outcome::Rejected(_)), "KiCad and Kelvin both refuse the board");
+        let Outcome::Error(reason) = verdict(&readable, &folder, early(crashes_like_kicad_on_a_board_that_does_not_load)) else { panic!("KiCad refuses a board that Kelvin reads") };
+        assert!(reason.contains("our reader accepts it"), "{reason}");
+        let _ = fs::remove_dir_all(&folder);
     }
 }

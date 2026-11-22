@@ -99,8 +99,8 @@ pub(super) const FILL_SELECTED: CommandDef = CommandDef {
 pub(super) const FILL_DIRTY: CommandDef = CommandDef {
     name: "zone.fill_dirty",
     title: "Fill the zones that need it",
-    description: "Fills the zones that have no fill and the given dirty zones, as KiCad's zone fill dirty event does after                   an edit: the other zones keep their fills and teardrops are not updated. The dirty zones are the ones                   that an earlier command listed under needs_refill. The output lists the zones that were filled.",
-    args: &[ArgDef::new("zones", ArgKind::Ids, "The dirty zones, in addition to every zone without a fill.")],
+    description: "Fills the zones that have no fill and the dirty zones, as KiCad's zone fill dirty event does after an edit: the other zones keep their fills and teardrops are not updated. Without a list, the dirty zones are the ones that the commands since the last fill made stale (a zone that a command changed, and each zone on a layer of a changed item that its box touches, as BOARD_COMMIT::propagateDamage finds them); the engine forgets them when it fills them. A list of zones replaces the dirty set. The output lists the zones that were filled.",
+    args: &[ArgDef::new("zones", ArgKind::Ids, "The dirty zones, in addition to every zone without a fill. Default: the zones that earlier commands made stale.")],
     kicad_actions: &["pcbnew.ZoneFiller.zoneFillDirty"],
     run: fill_dirty,
 };
@@ -527,11 +527,35 @@ mod tests {
 ");
         let mut engine = board("zone-fill-dirty", &text);
         engine.apply_batch(&[call("zone.fill_selected", json!({ "zones": [ZONE_A] }))]).unwrap();
-        let applied = engine.apply_batch(&[call("zone.fill_dirty", json!({}))]).unwrap();
-        assert_eq!(applied.output[0]["filled"], json!([ZONE_B, ZONE_C]));
+        let applied = engine.apply_batch(&[call("zone.fill_dirty", json!({ "zones": [ZONE_A] }))]).unwrap();
+        assert_eq!(applied.output[0]["filled"], json!([ZONE_A, ZONE_B, ZONE_C]), "a listed zone and every unfilled zone");
         assert!(zone(&engine, ZONE_B).is_filled && zone(&engine, ZONE_C).is_filled);
         let applied = engine.apply_batch(&[call("zone.fill_dirty", json!({ "zones": [ZONE_A] }))]).unwrap();
         assert_eq!(applied.output[0]["filled"], json!([ZONE_A]));
+    }
+
+    #[test]
+    fn fill_dirty_without_a_list_fills_the_zones_that_a_change_made_stale_and_leaves_the_other_fill_alone() {
+        let text = [square(ZONE_A, "N1", F_CU, 0, 10, 0), square(ZONE_B, "N2", F_CU, 30, 10, 0), square(ZONE_C, "N3", F_CU, 60, 10, 0)].join("\n");
+        let mut engine = board("zone-fill-dirty-set", &text);
+        let applied = engine.apply_batch(&[call("zone.fill_dirty", json!({}))]).unwrap();
+        assert_eq!(applied.output[0]["filled"].as_array().unwrap().len(), 3, "new zones are dirty and unfilled");
+        assert!(engine.dirty_zones().is_empty(), "the fill empties the dirty set");
+        let applied = engine.apply_batch(&[call("zone.fill_dirty", json!({}))]).unwrap();
+        assert_eq!(applied.output[0]["filled"], json!([]), "nothing is dirty");
+        let before_a = zone(&engine, ZONE_A).clone();
+        let before_c = zone(&engine, ZONE_C).clone();
+        engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": [ZONE_B], "dy": 1_000_000 }))]).unwrap();
+        assert_eq!(engine.dirty_zones().iter().map(|id| id.to_string()).collect::<Vec<_>>(), [ZONE_B], "the changed zone is dirty");
+        let applied = engine.apply_batch(&[call("zone.fill_dirty", json!({}))]).unwrap();
+        assert_eq!(applied.output[0]["filled"], json!([ZONE_B]), "only the changed zone is filled");
+        assert_eq!(zone(&engine, ZONE_A), &before_a, "the fill of an untouched zone is the same");
+        assert_eq!(zone(&engine, ZONE_C), &before_c);
+        assert!(engine.dirty_zones().is_empty(), "left over: {:?}", engine.dirty_zones());
+        engine.apply_batch(&[call("board.add_track", json!({ "layer": "B.Cu", "start": [64_000_000, 65_000_000], "end": [66_000_000, 65_000_000], "width": 250_000 }))]).unwrap();
+        assert!(engine.dirty_zones().is_empty(), "a track on a layer that no zone uses damages no zone");
+        engine.apply_batch(&[call("board.add_track", json!({ "layer": "F.Cu", "start": [64_000_000, 65_000_000], "end": [66_000_000, 65_000_000], "width": 250_000 }))]).unwrap();
+        assert_eq!(engine.dirty_zones().iter().map(|id| id.to_string()).collect::<Vec<_>>(), [ZONE_C], "a track on the layer of a zone damages the zone that its box touches and no other");
     }
 
     #[test]

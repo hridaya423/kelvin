@@ -17,7 +17,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::sch::{
     Connectivity, ItemHandles, NetHighlight, OperatingOverlay, PartHandles, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
-    build_sheet_scene, cross_probe_connection, net_highlights, operating_point_overlay, sheet_nets,
+    build_sheet_scene, cross_probe_connection, net_highlights, nets_highlights, operating_point_overlay, sheet_nets,
 };
 use kelvin_render::{Emphasis, Handle, Scene};
 
@@ -40,7 +40,6 @@ pub struct SheetEntry {
 
 pub struct SubItem {
     pub id: Kiid,
-    pub item: usize,
     pub kind: &'static str,
     pub label: String,
     pub handles: Vec<Handle>,
@@ -184,6 +183,14 @@ impl Sheets {
         self.highlighted = connection;
     }
 
+    pub fn highlighted_items(&self) -> usize {
+        self.highlights.get(self.current).map_or(0, |highlight| highlight.items.len())
+    }
+
+    pub fn highlight_matches(&mut self, schematic: &Schematic, project: Option<&Project>, names: &[String]) {
+        self.highlights = nets_highlights(schematic, project.map(|p| &p.file), &self.settings, names);
+    }
+
     pub fn bounds_of(&self, scene: &Scene, item: usize) -> Option<(V2, V2)> {
         box_of(scene, &self.items[item].handles)
     }
@@ -301,7 +308,7 @@ fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
                 }
                 _ => return None,
             };
-            Some(SubItem { id, item: part.item, kind, label, handles: part.handles, cell })
+            Some(SubItem { id, kind, label, handles: part.handles, cell })
         })
         .collect()
 }

@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_field_properties.cpp (the Text Item Properties of one field), with the field attributes of eeschema/fields_grid_table.cpp.
 
-use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::core::{ArgDef, ArgKind, Call};
 use kelvin_engine::font::strings::{EscapeContext, escape_string};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::properties::field_justify::{effective_horiz, effective_vert};
@@ -13,7 +13,7 @@ use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
 use super::text;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_close, title_key};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, title_key};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -29,7 +29,7 @@ static CONTROLS: [Control; 16] = [
     Control::new(ArgDef::new("private", ArgKind::Bool, "").default("false"), "Private", "Appearance"),
     Control::new(ArgDef::new("font", ArgKind::Text, ""), "Font", "Text").help("Type to narrow the list.").picker(Picker::Font(DEFAULT_FONT)),
     Control::new(ArgDef::new("size", ArgKind::Integer, LENGTH), "Text size", "Text"),
-    Control::new(ArgDef::new("color", ArgKind::Text, ""), "Color", "Text").help("#rrggbb or #rrggbbaa. Empty: the default color."),
+    Control::new(ArgDef::new("color", ArgKind::Text, ""), "Color", "Text").help("#rrggbb or #rrggbbaa, or the word default for the default color."),
     Control::new(ArgDef::new("bold", ArgKind::Bool, "").default("false"), "Bold", "Text"),
     Control::new(ArgDef::new("italic", ArgKind::Bool, "").default("false"), "Italic", "Text"),
     Control::new(ArgDef::new("orientation", ArgKind::Text, "").values(&["horizontal", "vertical"]).default("\"horizontal\""), "Orientation", "Placement")
@@ -41,6 +41,8 @@ static CONTROLS: [Control; 16] = [
     Control::new(ArgDef::new("x", ArgKind::Integer, LENGTH), "Position X", "Placement"),
     Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH), "Position Y", "Placement"),
 ];
+
+static BUTTONS: [Button; 2] = [Button { label: "Add Field", press: add_field }, Button { label: "Delete Field", press: delete_field }];
 
 pub static FIELD_PROPERTIES: Dialog = Dialog {
     report: "",
@@ -55,7 +57,7 @@ pub static FIELD_PROPERTIES: Dialog = Dialog {
     key: title_key,
     check,
     apply: "OK",
-    buttons: &[],
+    buttons: &BUTTONS,
     default: None,
     modeless: false,
     selection: true,
@@ -63,9 +65,9 @@ pub static FIELD_PROPERTIES: Dialog = Dialog {
     closed: no_close,
 };
 
-fn color_text(color: Color) -> String {
+pub(super) fn color_text(color: Color) -> String {
     if color == Color::UNSPECIFIED {
-        return String::new();
+        return "default".to_owned();
     }
     let byte = |value: f64| (value * 255.0).round() as u8;
     let opaque = format!("#{:02x}{:02x}{:02x}", byte(color.r), byte(color.g), byte(color.b));
@@ -161,6 +163,31 @@ fn load(s: &State, form: &mut Form) {
     }
     form.pool = rows.iter().map(Value::to_string).collect();
     changed(form, "field");
+}
+
+fn reload(s: &mut State, pick: Option<&str>) {
+    let Some(mut form) = s.palette.form.take() else { return };
+    load(s, &mut form);
+    if let Some(name) = pick {
+        form.choose("field", name);
+        changed(&mut form, "field");
+    }
+    s.palette.form = Some(form);
+}
+
+fn add_field(s: &mut State) {
+    let Some(id) = s.palette.form.as_ref().and_then(|form| form.ids.first().cloned()) else { return };
+    let known = s.palette.form.as_ref().map_or(0, |form| form.pool.len());
+    s.engine_call(Call { command: "symbol.field_add".into(), args: json!({ "id": id }) });
+    let added = Kiid::parse(&id).and_then(|id| selected_rows(s, id).get(known).and_then(|row| row["name"].as_str().map(str::to_owned)));
+    reload(s, added.as_deref());
+}
+
+fn delete_field(s: &mut State) {
+    let Some(form) = s.palette.form.as_ref() else { return };
+    let (Some(id), field) = (form.ids.first().cloned(), text(&form.values(), "field").to_owned()) else { return };
+    s.engine_call(Call { command: "symbol.field_delete".into(), args: json!({ "id": id, "field": field }) });
+    reload(s, None);
 }
 
 fn changed(form: &mut Form, name: &str) {

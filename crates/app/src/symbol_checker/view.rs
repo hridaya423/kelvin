@@ -16,14 +16,31 @@ const LINE_H: f32 = 20.0;
 
 pub fn view(s: &State, p: &SymbolChecker, window: [f32; 2]) -> El {
     let c = &s.theme.c;
-    let clean = p.lines.len() == 1 && p.lines[0] == NO_ISSUES;
+    let clean = p.plain() == [NO_ISSUES];
     let title_text = if clean { "Symbol Checker" } else { WARNINGS };
     let w = WIDTH.min(window[0] - 2.0 * space::EDGE);
     let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
     let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(title_text).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
     let lines = p.lines.iter().enumerate().map(|(at, line)| {
-        let line = if line.is_empty() { " ".to_owned() } else { line.clone() };
-        row().key(format!("symbol-checker-line-{at}")).min_h(LINE_H).px(12.0).child(text(line).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
+        let mut words: Vec<(String, bool, bool)> = Vec::new();
+        let mut spaced = false;
+        for (run, bold) in line {
+            for (index, word) in run.split(' ').enumerate() {
+                spaced |= index > 0;
+                if word.is_empty() {
+                    continue;
+                }
+                words.push((word.to_owned(), *bold, spaced && !words.is_empty()));
+                spaced = false;
+            }
+            spaced |= run.ends_with(' ');
+        }
+        let followed: Vec<bool> = words.iter().skip(1).map(|word| word.2).chain([false]).collect();
+        let words = words.into_iter().zip(followed).map(|((word, bold, _), space_after)| {
+            let label = text(word).font(if bold { ty::BODY_STRONG } else { ty::BODY }).color(c.ink);
+            if space_after { label.mr(4.0) } else { label }
+        });
+        row().key(format!("symbol-checker-line-{at}")).min_h(LINE_H).px(12.0).flex_wrap().items_center().children(words)
     });
     let body = col().grow(1.0).min_h(0.0).mx(12.0).my(12.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).py(6.0).role("log").label(title_text).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).children(lines));
     let footer = row()

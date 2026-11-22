@@ -1,10 +1,15 @@
 use super::{Panel, sim};
 use crate::shell::{State, View};
 
+const KNOWN_NGSPICE: &str = "D:/kelvin/tools/ngspice/bin/ngspice_con.exe";
+
 fn opened(s: &mut State) {
     s.set_view(View::Schematic);
     s.open_simulator();
     if s.simulator.is_some() {
+        if sim(s).path.is_empty() && std::path::Path::new(KNOWN_NGSPICE).is_file() {
+            sim(s).path = KNOWN_NGSPICE.to_owned();
+        }
         s.simulator_expand(true);
     }
 }

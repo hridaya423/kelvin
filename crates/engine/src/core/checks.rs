@@ -113,6 +113,7 @@ const SEVERITIES: ArgDef = ArgDef::new("severities", ArgKind::Texts, "The severi
     .default(r#"["error", "warning"]"#);
 const UNITS: ArgDef = ArgDef::new("units", ArgKind::Text, "The units of the item descriptions.").values(&["mm", "mils", "in"]).default(r#""mm""#);
 const ALL_TRACK_ERRORS: ArgDef = ArgDef::new("all_track_errors", ArgKind::Bool, "Report all errors of each track, not only the first.").default("false");
+const SHOW_ALL_ERRORS: ArgDef = ArgDef::new("show_all_errors", ArgKind::Bool, "Mark every pin of a net that no pin drives, not only the first (the option Show all errors of the ERC window).").default("false");
 const PARITY: ArgDef =
     ArgDef::new("parity", ArgKind::Bool, "Test the parity of the board with the schematic file beside it, as saved.").default("false");
 const FORMAT: ArgDef = ArgDef::new("format", ArgKind::Text, "The report file format.").values(&["report", "json"]).default(r#""report""#);
@@ -152,7 +153,7 @@ pub(super) const ERC_MARKERS: QueryDef = QueryDef {
                   warnings, in the order of next and previous marker, each with its key for the exclusion commands, \
                   its text, its items, and the comment of its exclusion; the error, warning and exclusion counts; \
                   and the ignored tests.",
-    args: &[SEVERITIES, UNITS],
+    args: &[SEVERITIES, UNITS, SHOW_ALL_ERRORS],
     run: erc_markers,
 };
 
@@ -161,7 +162,7 @@ pub(super) const ERC_REPORT: QueryDef = QueryDef {
     title: "ERC report",
     description: "Runs the electrical rules check and returns the report file that Save of the ERC window writes, in \
                   the text or JSON format of kicad-cli sch erc, with the markers that the severity filter shows.",
-    args: &[FORMAT, SEVERITIES, UNITS],
+    args: &[FORMAT, SEVERITIES, UNITS, SHOW_ALL_ERRORS],
     run: erc_report,
 };
 
@@ -378,8 +379,8 @@ impl DrcInput {
     }
 }
 
-pub fn erc_report_file(loaded: &LoadedSchematic, severities: i32, units: Units, json: bool, progress: Option<&ProgressReporter>) -> Result<String, CommandError> {
-    run_erc(loaded, progress, |netlist, settings, markers| {
+pub fn erc_report_file(loaded: &LoadedSchematic, severities: i32, units: Units, json: bool, show_all_errors: bool, progress: Option<&ProgressReporter>) -> Result<String, CommandError> {
+    run_erc(loaded, progress, show_all_errors, |netlist, settings, markers| {
         if json {
             report::json_report(netlist, settings, markers, severities, units)
         } else {
@@ -451,18 +452,19 @@ pub fn erc_input(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
 pub fn run_erc<T>(
     loaded: &LoadedSchematic,
     progress: Option<&ProgressReporter>,
+    show_all_errors: bool,
     use_run: impl FnOnce(&Netlist, &ErcSettings, &[Marker]) -> T,
 ) -> Result<T, CommandError> {
     with_loaded(loaded, |netlist| {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
-        let markers = erc::run_dialog(netlist, &settings, progress);
+        let markers = erc::run_dialog(netlist, &settings, progress, show_all_errors);
         Ok(use_run(netlist, &settings, &markers))
     })
     .map_err(CommandError::Refused)
 }
 
-fn with_erc<T>(engine: &Engine, use_run: impl FnOnce(&Netlist, &ErcSettings, &[Marker]) -> T) -> Result<T, CommandError> {
-    run_erc(&erc_input(engine)?, None, use_run)
+fn with_erc<T>(engine: &Engine, show_all_errors: bool, use_run: impl FnOnce(&Netlist, &ErcSettings, &[Marker]) -> T) -> Result<T, CommandError> {
+    run_erc(&erc_input(engine)?, None, show_all_errors, use_run)
 }
 
 fn erc_units(args: &Args) -> Units {
@@ -475,7 +477,7 @@ fn erc_units(args: &Args) -> Units {
 
 fn erc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let severities = severity_bits(args)?;
-    with_erc(engine, |netlist, settings, markers| {
+    with_erc(engine, args.bool("show_all_errors"), |netlist, settings, markers| {
         let lists = erc_lists(netlist, settings, markers, severities, erc_units(args));
         json!({
             "pages": [page_json(&lists.violations)],
@@ -488,7 +490,7 @@ fn erc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 fn erc_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let text = erc_report_file(&erc_input(engine)?, severity_bits(args)?, erc_units(args), args.text("format") == "json", None)?;
+    let text = erc_report_file(&erc_input(engine)?, severity_bits(args)?, erc_units(args), args.text("format") == "json", args.bool("show_all_errors"), None)?;
     Ok(json!({ "format": args.text("format"), "text": text }))
 }
 

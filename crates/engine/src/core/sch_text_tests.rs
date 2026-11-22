@@ -349,6 +349,61 @@ fn a_field_takes_the_text_attributes_of_the_field_dialog() {
     }
 }
 
+#[test]
+fn one_symbol_adds_a_hidden_user_field_and_deletes_it_and_refuses_the_mandatory_fields() {
+    let mut engine = engine("field-rows", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]);
+    let names = |engine: &Engine| {
+        items(engine).into_iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.fields) } else { None }).unwrap()
+    };
+    let before = names(&engine).len();
+    run(&mut engine, "symbol.field_add", json!({ "id": A }));
+    run(&mut engine, "symbol.field_add", json!({ "id": A, "name": "Supplier" }));
+    let fields = names(&engine);
+    assert_eq!(fields.len(), before + 2);
+    assert_eq!(fields[before].display_name(), format!("Field{before}"));
+    assert_eq!(fields[before + 1].display_name(), "Supplier");
+    assert!(fields[before].text.text.is_empty() && !fields[before].text.visible);
+    assert_eq!(fields[before].text.pos, V2::new(254_000, 254_000), "the new field sits at the symbol position");
+    assert!(engine.apply_batch(&[Call { command: "symbol.field_add".to_string(), args: json!({ "id": A, "name": "Supplier" }) }]).is_err());
+    run(&mut engine, "symbol.field_add", json!({ "id": A }));
+    assert_eq!(names(&engine).last().unwrap().display_name(), format!("Field{}", before + 2), "a taken default name counts up");
+    run(&mut engine, "symbol.field_delete", json!({ "id": A, "field": "Supplier" }));
+    assert!(names(&engine).iter().all(|field| field.display_name() != "Supplier"));
+    let refused = engine.apply_batch(&[Call { command: "symbol.field_delete".to_string(), args: json!({ "id": A, "field": "Value" }) }]).unwrap_err();
+    assert!(refused.to_string().contains("The first 5 fields are mandatory."), "{refused}");
+}
+
+fn bus(from: (f64, f64), to: (f64, f64), id: &str) -> String {
+    format!("(bus (pts (xy {} {}) (xy {} {})) (stroke (width 0) (type default)) (uuid \"{id}\"))", from.0, from.1, to.0, to.1)
+}
+
+#[test]
+fn a_bus_with_labels_of_different_texts_is_listed_for_migration_with_the_widest_range_and_accepting_a_name_sets_every_label() {
+    let items = [bus((25.4, 25.4), (76.2, 25.4), C), label("label", "DATA[0..7]", (30.48, 25.4), 0, A), label("label", "ADR[11..4]", (60.96, 25.4), 0, B)];
+    let mut engine = engine("bus-migration", "", &items);
+    let listed = engine.query("schematic.bus_migrations", &json!({})).unwrap();
+    let migrations = listed["migrations"].as_array().unwrap();
+    assert_eq!(migrations.len(), 1);
+    let entry = &migrations[0];
+    let texts: Vec<&str> = entry["labels"].as_array().unwrap().iter().map(|label| label["text"].as_str().unwrap()).collect();
+    assert_eq!(texts.len(), 2);
+    assert!(texts.contains(&"DATA[0..7]") && texts.contains(&"ADR[11..4]"));
+    let proposals: Vec<&str> = entry["proposals"].as_array().unwrap().iter().map(|text| text.as_str().unwrap()).collect();
+    let expected: Vec<String> = texts.iter().map(|text| format!("{}[11..0]", text.split('[').next().unwrap())).collect();
+    assert_eq!(
+        proposals, expected,
+        "the proposal takes the lowest start and the highest end of the real vectors, which KiCad 10.0.8 meant to do and does not (it reads fields that stay 0)"
+    );
+    let ids: Vec<String> = entry["labels"].as_array().unwrap().iter().map(|label| label["id"].as_str().unwrap().to_owned()).collect();
+    run(&mut engine, "bus_migration.apply", json!({ "ids": ids, "text": "DATA[0..7]" }));
+    assert!(labels(&engine).iter().all(|(_, text)| text == "DATA[0..7]"));
+    let listed = engine.query("schematic.bus_migrations", &json!({})).unwrap();
+    assert!(listed["migrations"].as_array().unwrap().is_empty(), "labels of one text need no migration");
+    let wire_label = [label("label", "NET", (30.48, 25.4), 0, A), label("label", "OTHER", (60.96, 25.4), 0, B)];
+    let engine = self::engine("bus-migration-nets", "", &[bus((25.4, 25.4), (76.2, 25.4), C), wire_label[0].clone(), wire_label[1].clone()]);
+    assert!(engine.query("schematic.bus_migrations", &json!({})).unwrap()["migrations"].as_array().unwrap().is_empty(), "labels that are not vector bus labels do not count");
+}
+
 fn sync_texts(engine: &Engine) -> (Vec<String>, Vec<String>, Vec<String>) {
     let result = engine.query("sheet.pin_sync", &json!({ "id": A })).unwrap();
     let texts = |key: &str| result[key].as_array().unwrap().iter().map(|entry| entry["text"].as_str().unwrap().to_string()).collect();

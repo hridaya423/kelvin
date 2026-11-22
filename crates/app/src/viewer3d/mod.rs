@@ -9,6 +9,8 @@ pub mod appearance;
 mod export;
 pub mod export_dialog;
 pub mod models_panel;
+#[cfg(test)]
+mod navlib;
 mod gpu;
 pub mod preview;
 mod raytrace;
@@ -92,6 +94,7 @@ pub struct Viewer3d {
     pub viewports_open: bool,
     viewport_mru: Vec<String>,
     pub tracing: raytrace::Tracing,
+    pub export_tracing: raytrace::Tracing,
     pub hover: rune::LiveText,
     hovered: Option<BoardItemRef>,
     export: Option<export::Request>,
@@ -130,6 +133,7 @@ impl Default for Viewer3d {
             viewports_open: false,
             viewport_mru: Vec::new(),
             tracing: raytrace::Tracing::default(),
+            export_tracing: raytrace::Tracing::default(),
             hover: rune::LiveText::new(""),
             hovered: None,
             export: None,

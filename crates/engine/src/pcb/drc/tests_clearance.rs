@@ -247,7 +247,7 @@ fn footprint_level_solder_mask_expansion_issue22751() {
     let engine = drc.engine(&board);
     let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
     let caches = DrcCaches::generate(&engine, &board);
-    let run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new() };
+    let run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: None, cancelled: false };
     let pad_one = |name: &str| {
         let (index, footprint) = drc.board.footprints.iter().enumerate().find(|(_, fp)| fp.fpid.item == name).expect(name);
         let pad = footprint.pads.iter().position(|pad| pad.number == "1").expect("pad 1");

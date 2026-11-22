@@ -24,6 +24,7 @@ pub type Names = &'static [(&'static str, &'static str)];
 
 pub enum Row {
     Group(&'static str),
+    Note(&'static str),
     Check(&'static str, &'static str),
     Sketch(&'static str, usize),
     Inverted(&'static str, &'static str),
@@ -127,6 +128,16 @@ const TRACKPAD_DEFAULTS: &[(&str, i64)] = &[
     ("input.horizontal_pan", 1),
 ];
 
+static SPACEMOUSE: [Row; 7] = [
+    Row::Group("Pan and Rotate"),
+    ranged_whole("Rotation speed", "spacemouse.rotate_speed", "", 1.0, 10.0),
+    Row::Check("Reverse rotation direction", "spacemouse.reverse_rotate"),
+    ranged_whole("Pan speed", "spacemouse.pan_speed", "", 1.0, 10.0),
+    Row::Check("Reverse vertical pan direction", "spacemouse.reverse_pan_y"),
+    Row::Check("Reverse horizontal pan direction", "spacemouse.reverse_pan_x"),
+    Row::Check("Reverse zoom direction", "spacemouse.reverse_zoom"),
+];
+
 static MOUSE: [Row; 21] = [
     Row::Group("Pan and Zoom"),
     Row::Check("Center and warp cursor on zoom", "input.center_on_zoom"),
@@ -151,7 +162,7 @@ static MOUSE: [Row; 21] = [
     Row::Preset("Reset to Trackpad Defaults", TRACKPAD_DEFAULTS),
 ];
 
-static PCB_EDITING: [Row; 22] = [
+static PCB_EDITING: [Row; 23] = [
     Row::Group("Editing Options"),
     Row::Flag("Constrain actions to H, V, 45 degrees", "editing.pcb_angle_snap_mode", 1),
     real("Step for rotate commands", "editing.rotation_angle", "deg", 0.1),
@@ -166,6 +177,7 @@ static PCB_EDITING: [Row; 22] = [
     Row::Pick("Snap to tracks and vias", "editing.magnetic_tracks", MAGNETIC),
     Row::Pick("Snap to graphics", "editing.magnetic_graphics", &[(1, "Always"), (0, "Never")]),
     Row::Group("Ratsnest"),
+    Row::Check("Always show selected ratsnest", "pcb_display.ratsnest_footprint"),
     Row::Check("Show ratsnest with curved lines", "pcb_display.ratsnest_curved"),
     real("Ratsnest line thickness", "pcb_display.ratsnest_thickness", "px", 1.0),
     Row::Group("Miscellaneous"),
@@ -176,7 +188,7 @@ static PCB_EDITING: [Row; 22] = [
     Row::Check("Keep KiCad layer names when importing", "import.keep_kicad_layer_names"),
 ];
 
-static SCH_DISPLAY: [Row; 36] = [
+static SCH_DISPLAY: [Row; 37] = [
     Row::Group("Cross-probing"),
     Row::Check("Select/highlight objects corresponding to PCB selection", "cross_probing.on_selection"),
     Row::Check("Center view on cross-probed items", "cross_probing.center_on_items"),
@@ -200,6 +212,7 @@ static SCH_DISPLAY: [Row; 36] = [
     Row::Check("Draw selected child items", "selection.draw_selected_children"),
     Row::Check("Fill selected shapes", "selection.fill_shapes"),
     whole("Selection thickness", "selection.thickness", "px"),
+    Row::Note("(selection color can be edited in the \"Colors\" page)"),
     whole("Net collision marker width", "selection.drag_net_collision_width", "px"),
     whole("Highlight thickness", "selection.highlight_thickness", "px"),
     Row::Check("Highlight netclass colors", "selection.highlight_netclass_colors"),
@@ -478,9 +491,10 @@ static MAINTENANCE: [Row; 6] = [
     Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
 ];
 
-pub static PAGES: [Page; 18] = [
+pub static PAGES: [Page; 19] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
+    Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
     Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
     Page { group: "Symbol Editor", title: "Editing Options", file: File::SymbolEditor, rows: &SYM_EDITING },
     Page { group: "Schematic Editor", title: "Display Options", file: File::Eeschema, rows: &SCH_DISPLAY },
@@ -502,7 +516,7 @@ pub static PAGES: [Page; 18] = [
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) => None,
+            Row::Group(_) | Row::Note(_) => None,
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),

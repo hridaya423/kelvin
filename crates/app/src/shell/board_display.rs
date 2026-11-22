@@ -1,5 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_control.cpp (TrackDisplayMode, ViaDisplayMode, ZoneDisplayMode) and pcbnew/tools/pcb_viewer_tools.cpp (ShowPadNumbers, PadDisplayMode, GraphicOutlines, TextOutlines): the display modes of the board and footprint views.
 
+use std::collections::HashMap;
+
+use kelvin_engine::core::Engine;
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
 use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
@@ -20,6 +23,17 @@ fn track_clearance(mode: i32) -> TrackClearanceMode {
     }
 }
 
+fn net_colors(engine: &Engine) -> HashMap<i32, [f32; 4]> {
+    let Ok(reply) = engine.query("board.net_colors", &serde_json::json!({})) else { return HashMap::new() };
+    let channel = |net: &serde_json::Value, at: usize| net["color"][at].as_f64().unwrap_or(0.0) as f32;
+    reply["nets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|net| Some((i32::try_from(net["code"].as_i64()?).ok()?, [channel(net, 0), channel(net, 1), channel(net, 2), channel(net, 3)])))
+        .collect()
+}
+
 impl State {
     pub fn board_display_options(&self) -> DisplayOptions {
         let p = &self.ui.pcbnew;
@@ -37,6 +51,7 @@ impl State {
             zone_display: self.appearance.zone_display,
             show_page_limits: p.pcb_display_show_page_borders,
             printing: false,
+            plotting: false,
         }
     }
 
@@ -90,6 +105,22 @@ impl State {
         p.pcb_display_ratsnest_curved = !p.pcb_display_ratsnest_curved;
         save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
         self.show_appearance();
+    }
+
+    pub fn refresh_net_colors(&mut self) {
+        let (Some(pcb), Some(engine)) = (self.pcb.as_mut(), self.engine.as_ref()) else { return };
+        let mode = self.appearance.net_color_mode;
+        let colors = if mode == ratsnest::NetColorMode::Off { HashMap::new() } else { net_colors(engine) };
+        pcb.set_net_colors(&mut self.canvases[BOARD].scene, mode, colors);
+    }
+
+    pub fn cycle_net_color_mode(&mut self) {
+        if self.ui.view != View::Board {
+            return;
+        }
+        self.appearance.net_color_mode = self.appearance.net_color_mode.cycle();
+        self.refresh_net_colors();
+        self.toast("Net colour mode", self.appearance.net_color_mode.name(), false);
     }
 
     pub fn net_in_ratsnest(&mut self, hide: bool) {
@@ -225,6 +256,17 @@ impl State {
         self.run(Action::DragTrack45);
         let target = super::tools::screen(self, footprint.1 + kelvin_engine::geom::V2::new(9_000_000, 5_000_000));
         super::tools::moved(self, target, &mut rune::Tx::default());
+    }
+
+    pub fn net_colors_scene(&mut self) {
+        const PALETTE: [&str; 6] = ["rgb(230, 60, 60)", "rgb(60, 180, 90)", "rgb(70, 130, 240)", "rgb(240, 180, 40)", "rgb(190, 90, 220)", "rgb(40, 200, 210)"];
+        self.ratsnest_scene(false);
+        let colors: serde_json::Map<String, serde_json::Value> =
+            self.doc.nets.iter().filter(|net| net.code > 0 && !net.name.is_empty()).enumerate().map(|(at, net)| (net.name.clone(), PALETTE[at % PALETTE.len()].into())).collect();
+        if let Some(project) = self.engine.as_mut().and_then(|engine| engine.project.as_mut()) {
+            project.file.set("net_settings.net_colors", serde_json::Value::Object(colors));
+        }
+        self.refresh_net_colors();
     }
 
     pub fn ratsnest_scene(&mut self, local: bool) {

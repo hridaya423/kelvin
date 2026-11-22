@@ -91,6 +91,10 @@ impl<'a> Design<'a> {
     }
 
     pub(crate) fn resolve_symbol_var(&self, screen: usize, symbol: &Symbol, sheet: usize, token: &mut String, depth: i32) -> bool {
+        self.resolve_symbol_var_in_variant(screen, symbol, sheet, token, "", depth)
+    }
+
+    pub(super) fn resolve_symbol_var_in_variant(&self, screen: usize, symbol: &Symbol, sheet: usize, token: &mut String, variant_name: &str, depth: i32) -> bool {
         if let Some(pin) = operating_point_pin(token) {
             let root_file = &self.schematic.screens[self.schematic.top_levels[0].screen].file;
             let project = SimProject { dir: root_file.parent().filter(|dir| !dir.as_os_str().is_empty()), text_vars: &self.text_vars };
@@ -99,6 +103,10 @@ impl<'a> Design<'a> {
             *token = shown_operating_point(symbol, pin, || symbol_model_input(self, screen, symbol, sheet, current), Some(&resolve), depth, &project);
             return true;
         }
+        if token.contains(':') && self.resolve_cross_reference(token, depth + 1) {
+            return true;
+        }
+        let field_variant = if variant_name.is_empty() { None } else { symbol.instance(&self.sheets[sheet].path).and_then(|instance| instance.variants.get(variant_name)) };
         for field in &symbol.fields {
             let name = field.display_name();
             if same_no_case(&field.text.text.replace(' ', ""), &format!("${{{name}}}")) {
@@ -107,6 +115,8 @@ impl<'a> Design<'a> {
             if same_no_case(token, &name) {
                 *token = if field.id == FieldId::Reference {
                     self.symbol_ref(screen, symbol, sheet, true)
+                } else if let Some(value) = field_variant.and_then(|variant| variant.fields.get(&name)) {
+                    value.clone()
                 } else {
                     self.symbol_text(screen, symbol, &field.text.text, sheet, depth + 1)
                 };
@@ -134,23 +144,25 @@ impl<'a> Design<'a> {
                 .and_then(|lib| lib.field(FieldId::Description))
                 .map_or(String::new(), |f| self.path_text(&f.text.text, sheet, depth + 1)),
             "SYMBOL_KEYWORDS" => self.lib_symbol(screen, symbol).map_or(String::new(), |lib| lib.keywords.clone()),
-            "EXCLUDE_FROM_BOM" => flag(self.symbol_flag(symbol, sheet, Attribute::ExcludedFromBom), "Excluded from BOM"),
-            "EXCLUDE_FROM_BOARD" => flag(self.symbol_flag(symbol, sheet, Attribute::ExcludedFromBoard), "Excluded from board"),
-            "EXCLUDE_FROM_SIM" => flag(self.symbol_flag(symbol, sheet, Attribute::ExcludedFromSim), "Excluded from simulation"),
-            "DNP" => flag(self.symbol_flag(symbol, sheet, Attribute::Dnp), "DNP"),
-            _ => return self.resolve_path_var(sheet, token, depth + 1),
+            "EXCLUDE_FROM_BOM" => flag(self.symbol_flag(symbol, sheet, Attribute::ExcludedFromBom, variant_name), "Excluded from BOM"),
+            "EXCLUDE_FROM_BOARD" => flag(self.symbol_flag(symbol, sheet, Attribute::ExcludedFromBoard, variant_name), "Excluded from board"),
+            "EXCLUDE_FROM_SIM" => flag(self.symbol_flag(symbol, sheet, Attribute::ExcludedFromSim, variant_name), "Excluded from simulation"),
+            "DNP" => flag(self.symbol_flag(symbol, sheet, Attribute::Dnp, variant_name), "DNP"),
+            _ => match self.pin_function(screen, symbol, sheet, token) {
+                Some(value) => value,
+                None => return self.resolve_path_var(sheet, token, depth + 1),
+            },
         };
         *token = value;
         true
     }
 
-    fn symbol_flag(&self, symbol: &Symbol, sheet: usize, attribute: Attribute) -> bool {
-        let variant = self.schematic.variants.get_current_variant();
-        self.path_flag(sheet, attribute) || symbol.get_attribute(attribute, Some(&self.sheets[sheet].path), variant)
+    fn symbol_flag(&self, symbol: &Symbol, sheet: usize, attribute: Attribute, variant_name: &str) -> bool {
+        let variant = if variant_name.is_empty() { self.schematic.variants.get_current_variant() } else { variant_name };
+        self.path_flag(sheet, attribute, variant) || symbol.get_attribute(attribute, Some(&self.sheets[sheet].path), variant)
     }
 
-    fn path_flag(&self, sheet: usize, attribute: Attribute) -> bool {
-        let variant = self.schematic.variants.get_current_variant();
+    fn path_flag(&self, sheet: usize, attribute: Attribute, variant: &str) -> bool {
         if !variant.is_empty() {
             return self.schematic.sheet_path_attribute(&self.sheets[sheet].path, attribute, variant);
         }
@@ -164,10 +176,13 @@ impl<'a> Design<'a> {
     }
 
     fn sheet_flag(&self, sheet: usize, attribute: Attribute) -> bool {
-        self.path_flag(sheet, attribute) || self.last_sheet(sheet).is_some_and(|item| item.get_attribute(attribute, None, ""))
+        self.path_flag(sheet, attribute, self.schematic.variants.get_current_variant()) || self.last_sheet(sheet).is_some_and(|item| item.get_attribute(attribute, None, ""))
     }
 
     pub fn resolve_path_var(&self, sheet: usize, token: &mut String, depth: i32) -> bool {
+        if token.contains(':') && self.resolve_cross_reference(token, depth + 1) {
+            return true;
+        }
         let mut level = sheet;
         loop {
             if self.resolve_sheet_var(level, token, depth) {

@@ -83,9 +83,13 @@ pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid], sheet_path: &KiidPath)
         .collect()
 }
 
+const LINEAR_IDS: usize = 8;
+
 pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>> {
-    let footprints = board.footprints.iter().filter(|f| ids.contains(&f.uuid)).map(|f| (ItemRef::Footprint(f), f.uuid));
-    let drawings = board.drawings.iter().filter(|d| ids.contains(&d.uuid())).map(|d| {
+    let few: Vec<Kiid> = if ids.len() <= LINEAR_IDS { ids.iter().copied().collect() } else { Vec::new() };
+    let wanted = |id: &Kiid| if few.is_empty() { ids.contains(id) } else { few.contains(id) };
+    let footprints = board.footprints.iter().filter(|f| wanted(&f.uuid)).map(|f| (ItemRef::Footprint(f), f.uuid));
+    let drawings = board.drawings.iter().filter(|d| wanted(&d.uuid())).map(|d| {
         let item = match d {
             Drawing::Shape(s) => ItemRef::PcbShape(s),
             Drawing::Text(t) => ItemRef::PcbText(t),
@@ -98,13 +102,13 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
         };
         (item, d.uuid())
     });
-    let tracks = board.tracks.iter().filter(|t| ids.contains(&t.uuid())).map(|t| match t {
+    let tracks = board.tracks.iter().filter(|t| wanted(&t.uuid())).map(|t| match t {
         BoardTrack::Track(t) => (ItemRef::Track(t), t.uuid),
         BoardTrack::Via(v) => (ItemRef::Via(v), v.uuid),
     });
-    let zones = board.zones.iter().filter(|z| ids.contains(&z.uuid)).map(|z| (ItemRef::Zone(z), z.uuid));
-    let points = board.points.iter().filter(|p| ids.contains(&p.uuid)).map(|p| (ItemRef::Point(p), p.uuid));
-    let pads = board.footprints.iter().flat_map(|f| &f.pads).filter(|p| ids.contains(&p.uuid)).map(|p| (ItemRef::Pad(p), p.uuid));
+    let zones = board.zones.iter().filter(|z| wanted(&z.uuid)).map(|z| (ItemRef::Zone(z), z.uuid));
+    let points = board.points.iter().filter(|p| wanted(&p.uuid)).map(|p| (ItemRef::Point(p), p.uuid));
+    let pads = board.footprints.iter().flat_map(|f| &f.pads).filter(|p| wanted(&p.uuid)).map(|p| (ItemRef::Pad(p), p.uuid));
     footprints
         .chain(drawings)
         .chain(tracks)

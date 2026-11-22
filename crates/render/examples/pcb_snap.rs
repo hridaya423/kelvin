@@ -101,6 +101,7 @@ fn main() {
         view.display.pad_numbers = false;
         view.display.pad_clearance = false;
         view.display.printing = true;
+        view.display.plotting = true;
     }
     let size = (size.0 * scale, size.1 * scale);
     let t0 = Instant::now();
@@ -150,6 +151,9 @@ fn main() {
             scene.scene.set_layer_style(id, LayerStyle { color: [1.0; 3], opacity: 1.0, visible });
         }
         scene.scene.background = [0.0; 3];
+    }
+    if plot {
+        scene.scene.min_line_px = 0.0;
     }
     let t_build = t1.elapsed();
     let t2 = Instant::now();

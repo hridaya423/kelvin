@@ -30,6 +30,7 @@ pub struct Design<'a> {
     pub text_vars: BTreeMap<String, String>,
     pub subpart_id_separator: u32,
     pub subpart_first_id: u32,
+    pub pin_nets: std::sync::OnceLock<super::xref::PinNets>,
 }
 
 impl<'a> Design<'a> {
@@ -57,7 +58,7 @@ impl<'a> Design<'a> {
                 SheetInfo { path: entry.path.clone(), screen: entry.screen, top, chain, page_number: entry.page_number.clone() }
             })
             .collect();
-        Design { schematic, sheets, top_names, text_vars, subpart_id_separator: 0, subpart_first_id: 'A' as u32 }
+        Design { schematic, sheets, top_names, text_vars, subpart_id_separator: 0, subpart_first_id: 'A' as u32, pin_nets: std::sync::OnceLock::new() }
     }
 
     pub fn screen(&self, screen: usize) -> &'a Screen {

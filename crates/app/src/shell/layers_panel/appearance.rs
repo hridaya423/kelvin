@@ -32,6 +32,7 @@ pub struct Appearance {
     pub flipped: bool,
     pub zone_display: ZoneDisplayMode,
     pub ratsnest_mode: super::super::ratsnest::Mode,
+    pub net_color_mode: super::super::ratsnest::NetColorMode,
     pub presets_open: bool,
     pub mru: Vec<String>,
     pub switcher: Option<super::presets::Switcher>,
@@ -50,6 +51,7 @@ impl Default for Appearance {
             flipped: false,
             zone_display: ZoneDisplayMode::default(),
             ratsnest_mode: super::super::ratsnest::Mode::default(),
+            net_color_mode: super::super::ratsnest::NetColorMode::default(),
             presets_open: false,
             mru: Vec::new(),
             switcher: None,
@@ -92,6 +94,7 @@ impl Appearance {
             hidden_netclasses: engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(|local| local.board().hidden_netclasses.into_iter().collect()).unwrap_or_default(),
             opacity: serde_json::from_value(layers["opacity"].clone()).unwrap_or_default(),
             high_contrast: mode_from_index(layers["high_contrast_mode"].as_i64().unwrap_or(0)),
+            net_color_mode: engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(|local| super::super::ratsnest::NetColorMode::from_index(local.board().net_color_mode)).unwrap_or_default(),
             ..Appearance::default()
         }
     }
@@ -165,6 +168,7 @@ pub fn save_local(engine: &mut Engine, appearance: &Appearance, layers: &[LayerR
     saved.hidden_nets = appearance.hidden_nets.iter().cloned().collect();
     saved.hidden_netclasses = appearance.hidden_netclasses.iter().cloned().collect();
     saved.high_contrast_mode = mode_index(appearance.high_contrast);
+    saved.net_color_mode = appearance.net_color_mode.index();
     if existed && saved == board {
         return Ok(None);
     }

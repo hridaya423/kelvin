@@ -98,6 +98,7 @@ pub struct Scene {
     pub mirror: bool,
     pub lod_scale: f32,
     pub faint_alpha: f32,
+    pub min_line_px: f32,
     pub(crate) layers: Vec<Layer>,
     order: Vec<u32>,
     slots: Vec<Slot>,
@@ -135,6 +136,7 @@ impl Scene {
             mirror: false,
             lod_scale: 1.0,
             faint_alpha: 1.0,
+            min_line_px: 1.0,
             layers: Vec::new(),
             order: Vec::new(),
             slots: Vec::new(),
@@ -385,7 +387,9 @@ impl Scene {
         let word = id / 4;
         let shift = (id % 4) * 8;
         let value = (self.emphasis.items[word as usize] & !(0xFF << shift)) | (code << shift);
-        self.emphasis.write(word, value);
+        if value != self.emphasis.items[word as usize] {
+            self.emphasis.write(word, value);
+        }
     }
 
     fn encode(&mut self, shape: &Shape, id: u32) {

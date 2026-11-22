@@ -25,8 +25,19 @@ fn a_sheet_with_a_named_group_draws_again_when_the_zoom_changes_by_a_step_and_no
     s.canvases[SHEET].points_per_nm = zoom * 1.02;
     assert!(!s.repaint_sheet_detail(), "a change of 2 percent keeps the scene");
     s.canvases[SHEET].points_per_nm = zoom * 2.0;
-    assert!(s.repaint_sheet_detail(), "a change of a factor of 2 draws the tab text again");
-    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom * 2.0);
+    s.ui.now = 10.0;
+    assert!(s.repaint_sheet_detail(), "a change of a factor of 2 waits for the zoom to settle");
+    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "the zoom step itself changes the camera only");
+    s.ui.now = 10.0 + super::sheets::ZOOM_SETTLE / 2.0;
+    assert!(s.repaint_sheet_detail());
+    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "a zoom that still moves keeps the scene");
+    s.canvases[SHEET].points_per_nm = zoom * 2.1;
+    s.ui.now = 10.0 + super::sheets::ZOOM_SETTLE;
+    assert!(s.repaint_sheet_detail());
+    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "each move of the zoom restarts the wait");
+    s.ui.now = 10.0 + 3.0 * super::sheets::ZOOM_SETTLE;
+    assert!(s.repaint_sheet_detail(), "once the zoom has rested the tab text is drawn again");
+    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom * 2.1);
     assert!(!s.repaint_sheet_detail());
 }
 

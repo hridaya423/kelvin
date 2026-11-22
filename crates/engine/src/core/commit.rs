@@ -35,6 +35,7 @@ pub(super) enum Picker {
     SchVariants { other: SchematicVariants },
     BoardVariants { other: (Vec<BoardVariant>, String) },
     BoardEmbeddedFiles { other: (EmbeddedFiles, bool) },
+    SchEmbeddedFiles { index: usize, other: crate::sch::embedded::EmbeddedFiles },
     Library { index: usize, file: PathBuf },
 }
 
@@ -44,7 +45,7 @@ impl Picker {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
             Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::BoardVariants { .. } | Picker::BoardEmbeddedFiles { .. } => Some(DocId::Board),
             Picker::DrawingSheet { .. } => Some(DocId::DrawingSheet),
-            Picker::Screen { index, .. } | Picker::ScreenSettings { index, .. } => Some(DocId::Screen(*index)),
+            Picker::Screen { index, .. } | Picker::ScreenSettings { index, .. } | Picker::SchEmbeddedFiles { index, .. } => Some(DocId::Screen(*index)),
             Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
             Picker::Library { index, .. } => Some(DocId::SymbolLib(*index)),
             Picker::Project { .. } | Picker::SchVariants { .. } | Picker::DrcRules { .. } => None,
@@ -72,6 +73,7 @@ impl Picker {
             | Picker::SchVariants { .. }
             | Picker::BoardVariants { .. }
             | Picker::BoardEmbeddedFiles { .. }
+            | Picker::SchEmbeddedFiles { .. }
             | Picker::DrawingSheet { .. }
             | Picker::Target { .. }
             | Picker::PadMaster { .. }
@@ -93,6 +95,7 @@ impl Picker {
             | Picker::SchVariants { .. }
             | Picker::BoardVariants { .. }
             | Picker::BoardEmbeddedFiles { .. }
+            | Picker::SchEmbeddedFiles { .. }
             | Picker::DrawingSheet { .. }
             | Picker::Target { .. }
             | Picker::PadMaster { .. }
@@ -131,6 +134,7 @@ impl Picker {
             Picker::SchVariants { other } => Picker::SchVariants { other: design.swap_sch_variants(other) },
             Picker::BoardVariants { other } => Picker::BoardVariants { other: design.swap_board_variants(other) },
             Picker::BoardEmbeddedFiles { other } => Picker::BoardEmbeddedFiles { other: design.swap_board_embedded_files(other) },
+            Picker::SchEmbeddedFiles { index, other } => Picker::SchEmbeddedFiles { index, other: design.swap_schematic_embedded_files(other) },
             Picker::Library { index, file } => Picker::Library { index, file: design.swap_library_file(index, file) },
         }
     }
@@ -464,6 +468,17 @@ impl<'a> Commit<'a> {
         }
     }
 
+    pub fn edit_schematic_embedded_files(&mut self, change: impl FnOnce(&mut crate::sch::embedded::EmbeddedFiles)) {
+        let schematic = self.design.schematic();
+        let mut files = schematic.embedded_files.clone();
+        change(&mut files);
+        if files != schematic.embedded_files {
+            let index = schematic.top_levels[0].screen;
+            let other = self.design.swap_schematic_embedded_files(files);
+            self.pickers.push(Picker::SchEmbeddedFiles { index, other });
+        }
+    }
+
     fn check_links(&mut self, doc: DocId, item: &Item) -> Result<(), CommandError> {
         match item {
             Item::Sch(SchItem::Symbol(symbol)) => {
@@ -508,6 +523,7 @@ impl<'a> Commit<'a> {
                     | Picker::SchVariants { .. }
                 | Picker::BoardVariants { .. }
                 | Picker::BoardEmbeddedFiles { .. }
+                | Picker::SchEmbeddedFiles { .. }
                 | Picker::DrawingSheet { .. }
                 | Picker::Target { .. }
                 | Picker::PadMaster { .. }

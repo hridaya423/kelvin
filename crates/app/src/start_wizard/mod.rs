@@ -1,0 +1,263 @@
+// Port of KiCad 10.0.8 common/startwizard/startwizard.cpp (the welcome page, one page for each part that needs the user, Back, Next, Finish and Cancel with its question) and of the panels of common/dialogs/panel_startwizard_settings_base.cpp, panel_startwizard_libraries_base.cpp and panel_startwizard_privacy_base.cpp.
+// Forced by Kelvin: the privacy page does not show "Check for KiCad updates on startup", because Kelvin has no release feed; the choice stays on in the file. Next stays off while a path to import from holds no settings.
+
+mod view;
+
+pub mod scenes;
+#[cfg(test)]
+mod tests;
+
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::project::env_vars::Environment;
+use kelvin_engine::project::library_table::LibraryTableType;
+use kelvin_engine::project::start_wizard::{
+    LibrariesMode, apply_library_defaults, apply_settings_defaults, finish_libraries, finish_privacy, finish_settings, invalid_global_tables, previous_version_paths, privacy_needs_user_input, settings_need_user_input,
+    stock_tables_missing,
+};
+use kelvin_engine::project::user_settings_dir;
+use kelvin_engine::settings::common_settings::new_common_settings;
+use kelvin_engine::settings::settings_manager::is_settings_path_valid;
+use rune::{FileDialogOptions, TextEdit, Tx};
+use rune_kit::Kit;
+
+use crate::dialogs::session_only;
+use crate::shell::State;
+use crate::theme::kit;
+
+pub use view::view;
+
+pub const TITLE: &str = "Setup";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Welcome,
+    Settings,
+    Libraries,
+    Privacy,
+}
+
+pub struct StartWizard {
+    pub pages: Vec<Page>,
+    pub at: usize,
+    pub dir: PathBuf,
+    pub environment: Environment,
+    pub found: Vec<PathBuf>,
+    pub import_settings: bool,
+    pub path: TextEdit,
+    pub libraries_mode: LibrariesMode,
+    pub libraries_started: bool,
+    pub migrate_built_in: bool,
+    pub missing: Vec<LibraryTableType>,
+    pub kicad_updates: bool,
+    pub package_updates: bool,
+    pub asking_cancel: bool,
+    pub kit: Kit,
+}
+
+impl StartWizard {
+    pub fn new(dir: PathBuf, environment: Environment, found: Vec<PathBuf>, kit: Kit) -> Option<StartWizard> {
+        let mut common = new_common_settings();
+        let _ = common.load_from_file(Some(&dir));
+        let missing = invalid_global_tables(&dir);
+        let mut pages = vec![Page::Welcome];
+        if settings_need_user_input(&dir) {
+            pages.push(Page::Settings);
+        }
+        if !missing.is_empty() {
+            pages.push(Page::Libraries);
+        }
+        if privacy_needs_user_input(&common.values) {
+            pages.push(Page::Privacy);
+        }
+        (pages.len() > 1).then(|| StartWizard {
+            pages,
+            at: 0,
+            dir,
+            environment,
+            path: TextEdit::new(found.first().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default()),
+            found,
+            import_settings: false,
+            libraries_mode: LibrariesMode::UseDefaults,
+            libraries_started: false,
+            migrate_built_in: true,
+            missing,
+            kicad_updates: true,
+            package_updates: true,
+            asking_cancel: false,
+            kit,
+        })
+    }
+
+    pub fn page(&self) -> Page {
+        self.pages[self.at]
+    }
+
+    pub fn has(&self, page: Page) -> bool {
+        self.pages.contains(&page)
+    }
+
+    pub fn last(&self) -> bool {
+        self.at + 1 == self.pages.len()
+    }
+
+    pub fn path_is_valid(&self) -> bool {
+        is_settings_path_valid(Path::new(self.path.text.trim()))
+    }
+
+    pub fn can_go_on(&self) -> bool {
+        self.page() != Page::Settings || !self.import_settings || self.path_is_valid()
+    }
+
+    pub fn can_import_libraries(&self) -> bool {
+        self.has(Page::Settings) && self.import_settings
+    }
+
+    pub fn stock_tables_missing(&self) -> bool {
+        stock_tables_missing(&self.environment, &self.missing)
+    }
+
+    pub fn table_names(&self) -> Vec<&'static str> {
+        self.missing
+            .iter()
+            .map(|table| match table {
+                LibraryTableType::Symbol => "Symbol library table",
+                LibraryTableType::Footprint => "Footprint library table",
+                LibraryTableType::DesignBlock => "Design Block library table",
+            })
+            .collect()
+    }
+
+    fn enter_libraries(&mut self) {
+        if !self.libraries_started {
+            self.libraries_started = true;
+            self.libraries_mode = if self.has(Page::Settings) { LibrariesMode::Import } else { LibrariesMode::UseDefaults };
+        }
+        if self.libraries_mode == LibrariesMode::Import && !self.can_import_libraries() {
+            self.libraries_mode = LibrariesMode::UseDefaults;
+        }
+    }
+
+    fn finish_all(&self) {
+        let import_from = self.import_settings.then(|| PathBuf::from(self.path.text.trim()));
+        if self.has(Page::Settings) {
+            finish_settings(&self.dir, import_from.as_deref());
+        }
+        if self.has(Page::Libraries) {
+            finish_libraries(&self.dir, &self.environment, self.libraries_mode, self.migrate_built_in && self.libraries_mode == LibrariesMode::Import);
+        }
+        if self.has(Page::Privacy) {
+            finish_privacy(&self.dir, self.kicad_updates, self.package_updates);
+        }
+    }
+
+    fn apply_defaults(&self) {
+        if self.has(Page::Settings) {
+            apply_settings_defaults(&self.dir);
+        }
+        if self.has(Page::Libraries) {
+            apply_library_defaults(&self.dir, &self.environment);
+        }
+        if self.has(Page::Privacy) {
+            finish_privacy(&self.dir, true, true);
+        }
+    }
+}
+
+fn wizard(s: &mut State) -> &mut StartWizard {
+    s.start_wizard.as_mut().expect("the setup is open")
+}
+
+impl State {
+    pub fn check_start_wizard(&mut self) {
+        if session_only() {
+            return;
+        }
+        let Some(dir) = user_settings_dir() else { return };
+        self.start_wizard = StartWizard::new(dir, Environment::from_process(), previous_version_paths(), kit(&self.theme.c)).map(Box::new);
+    }
+
+    pub fn open_start_wizard(&mut self, wizard: StartWizard) {
+        self.start_wizard = Some(Box::new(wizard));
+    }
+
+    pub fn start_wizard_next(&mut self) {
+        let wizard = wizard(self);
+        if !wizard.can_go_on() || wizard.last() {
+            return;
+        }
+        wizard.at += 1;
+        if wizard.page() == Page::Libraries {
+            wizard.enter_libraries();
+        }
+    }
+
+    pub fn start_wizard_back(&mut self) {
+        let wizard = wizard(self);
+        wizard.at = wizard.at.saturating_sub(1);
+    }
+
+    pub fn start_wizard_finish(&mut self) {
+        let wizard = wizard(self);
+        if !wizard.can_go_on() || !wizard.last() {
+            return;
+        }
+        wizard.finish_all();
+        self.start_wizard = None;
+    }
+
+    pub fn start_wizard_ask_cancel(&mut self) {
+        wizard(self).asking_cancel = true;
+    }
+
+    pub fn start_wizard_keep_going(&mut self) {
+        wizard(self).asking_cancel = false;
+    }
+
+    pub fn start_wizard_cancel(&mut self) {
+        wizard(self).apply_defaults();
+        self.start_wizard = None;
+    }
+
+    pub fn start_wizard_import(&mut self, import: bool) {
+        wizard(self).import_settings = import;
+    }
+
+    pub fn start_wizard_use_found(&mut self, at: usize) {
+        let wizard = wizard(self);
+        if let Some(path) = wizard.found.get(at) {
+            wizard.path = TextEdit::new(path.to_string_lossy().into_owned());
+            wizard.import_settings = true;
+        }
+    }
+
+    pub fn start_wizard_browse(&mut self, tx: &mut Tx) {
+        let start = PathBuf::from(wizard(self).path.text.trim());
+        let options = FileDialogOptions { title: "Select Settings Path".into(), directory: start.is_dir().then_some(start), ..FileDialogOptions::default() };
+        tx.open_folder(options, |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                let wizard = wizard(s);
+                wizard.path = TextEdit::new(path.to_string_lossy().into_owned());
+                wizard.import_settings = true;
+            }
+        });
+    }
+
+    pub fn start_wizard_libraries(&mut self, mode: LibrariesMode) {
+        wizard(self).libraries_mode = mode;
+    }
+
+    pub fn start_wizard_toggle_migrate(&mut self) {
+        let wizard = wizard(self);
+        wizard.migrate_built_in = !wizard.migrate_built_in;
+    }
+
+    pub fn start_wizard_toggle_package_updates(&mut self) {
+        let wizard = wizard(self);
+        wizard.package_updates = !wizard.package_updates;
+    }
+}
+
+pub fn path_edit(s: &mut State) -> &mut TextEdit {
+    &mut wizard(s).path
+}

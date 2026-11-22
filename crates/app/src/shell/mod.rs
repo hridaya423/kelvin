@@ -3489,6 +3489,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("import-non-kicad-done", import::scenes::done),
     ("import-non-kicad-board", import_board::scenes::open),
     ("import-non-kicad-board-ready", import_board::scenes::eagle),
+    ("import-non-kicad-board-layers", import_board::scenes::layers),
     ("drill-files", fab_board::scenes::drill),
     ("drill-files-gerber", fab_board::scenes::drill_gerber),
     ("placement-files", fab_board::scenes::position),

@@ -961,7 +961,7 @@ fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
     match *item {
         A(name) => find_action(name).map(|a| (name, a.get_menu_label())),
         L(name, label) => Some((name, label)),
-        Close => Some(("", "Close")),
+        Close => Some(("common.Control.quit", "Close")),
         Language => Some(("", "Set Language")),
         Plugins => None,
         ViewAsPng => Some(("", "View as PNG...")),

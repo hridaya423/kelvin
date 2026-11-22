@@ -133,6 +133,7 @@ mod view_action_tests;
 #[cfg(test)]
 mod select_actions_tests;
 mod web_help;
+mod plugin_directory;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -1487,6 +1488,7 @@ impl State {
             Action::ShowBusSyntaxHelp => self.show_bus_syntax_help(),
             Action::ConvertImage => self.open_image_converter(),
             Action::PluginContentManager => self.open_pcm(),
+            Action::OpenPluginDirectory => self.open_plugin_directory(),
             Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),

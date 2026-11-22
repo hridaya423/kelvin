@@ -38,6 +38,6 @@ The six scopes above are closed (`docs/progress/lane-output.md`, "Now"). The ord
 
 The orchestrator moved the scope `project-manager` from lane `shell` to this lane. It is your scope 10. Brief `ui.md`, section `project-manager`; progress file `docs/progress/project-manager.md` (read it first; keep it current). Its open rows are the rows of stream `project-manager` in `docs/parity` that are not done: the Plugin and Content Manager (dialog, progress dialog, repositories and packages), the remote providers with OAuth and the token store, and the smaller rows. Start after you merged the `dev` that holds the last tag of lane shell for this scope; run the `git grep` of rule 24 before each row, and build on the code of `crates/app/src/project_manager/` that is in `dev`. The shell parts that the scope uses (form system, palette) stay with lane shell: write a need in your report.
 
-## Scope move of 2026-11-22 20:12
+## Scope move of 2026-11-22 20:10
 
 The scopes `pcb-io` and `pcb-io-2` (17 open rows, weight 41) come from lane board: the board file format, the dimension items, the embedded files.

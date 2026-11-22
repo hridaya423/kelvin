@@ -394,3 +394,22 @@ fn the_zoom_submenu_of_the_board_and_schematic_menus_lists_the_zoom_factors_of_k
         assert!((s.zoom_indicator() - list[2]).abs() < 1e-9, "{app}: the choice sets the zoom factor");
     }
 }
+
+#[test]
+fn the_board_takes_the_drawing_sheet_file_of_the_project_at_each_rebuild() {
+    use kelvin_engine::project::drawing_sheet::{DEFAULT_DRAWING_SHEET, DrawingSheet};
+    let Some(mut s) = board() else { return };
+    let path = std::env::temp_dir().join("kelvin-board-sheet-test.kicad_wks");
+    let sheet_items = |s: &State| s.pcb.as_ref().unwrap().drawing_sheet_items();
+    let default_items = DrawingSheet::parse(DEFAULT_DRAWING_SHEET).unwrap().items.len();
+    std::fs::write(&path, DEFAULT_DRAWING_SHEET).unwrap();
+    s.engine.as_mut().unwrap().project.as_mut().unwrap().board_drawing_sheet_file = Some(path.clone());
+    s.rebuild_board();
+    assert_eq!(sheet_items(&s), Some(default_items), "the rebuild reads the file of the project");
+    let extra = DEFAULT_DRAWING_SHEET.trim_end().trim_end_matches(')').to_owned() + "(line (name \"\") (start 0 0) (end 10 10))\n)\n";
+    std::fs::write(&path, extra).unwrap();
+    assert_eq!(sheet_items(&s), Some(default_items), "the open board keeps the sheet that it drew");
+    s.rebuild_board();
+    assert_eq!(sheet_items(&s), Some(default_items + 1), "the next rebuild draws the changed file");
+    let _ = std::fs::remove_file(&path);
+}

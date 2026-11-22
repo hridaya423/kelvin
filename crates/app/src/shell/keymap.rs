@@ -707,7 +707,7 @@ const ROWS: &[Row] = &[
     Row(Action::Copy, "common.Interactive.copy", "", "Edit", Scope::Everywhere, "mod+c"),
     Row(Action::DrawSheetOnClipboard, "eeschema.EditorControl.drawSheetOnClipboard", "", "File", Scope::Sheet, ""),
     Row(Action::DeleteTool, "common.Interactive.deleteTool", "", "Edit", Scope::Schematic, ""),
-    Row(Action::CopyAsText, "common.Interactive.copyAsText", "", "Edit", Scope::Schematic, "mod+shift+c"),
+    Row(Action::CopyAsText, "common.Interactive.copyAsText", "", "Edit", Scope::Everywhere, "mod+shift+c"),
     Row(Action::Cut, "common.Interactive.cut", "", "Edit", Scope::Everywhere, "mod+x"),
     Row(Action::Paste, "common.Interactive.paste", "", "Edit", Scope::Everywhere, "mod+v"),
     Row(Action::PasteSpecial, "common.Interactive.pasteSpecial", "", "Edit", Scope::Everywhere, "mod+shift+v"),

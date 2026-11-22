@@ -31,6 +31,7 @@ struct Targets {
 }
 
 pub struct Canvas3d {
+    supported: Vec<(u32, bool)>,
     renderers: Vec<(u32, Renderer3d)>,
     state: GlState,
     targets: Option<Targets>,
@@ -108,6 +109,7 @@ impl Canvas3d {
             mapped_at_creation: false,
         });
         Canvas3d {
+            supported: Vec::new(),
             renderers: Vec::new(),
             state: GlState::default(),
             targets: None,
@@ -116,6 +118,27 @@ impl Canvas3d {
             shader,
             pipelines: Vec::new(),
         }
+    }
+
+    fn supported_samples(&mut self, device: &wgpu::Device, wanted: u32) -> u32 {
+        let mut count = wanted;
+        while count > 1 {
+            let known = self.supported.iter().find(|(candidate, _)| *candidate == count).map(|(_, supported)| *supported);
+            let supported = known.unwrap_or_else(|| {
+                let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+                let _color = texture(device, "model3d probe color", (1, 1), TARGET_FORMAT, count, attachment);
+                let _depth = texture(device, "model3d probe depth", (1, 1), DEPTH_STENCIL_FORMAT, count, attachment);
+                let supported = pollster::block_on(scope.pop()).is_none();
+                self.supported.push((count, supported));
+                supported
+            });
+            if supported {
+                return count;
+            }
+            count /= 2;
+        }
+        1
     }
 
     pub fn reset_scene(&mut self) {
@@ -175,7 +198,7 @@ impl Canvas3d {
         size: (u32, u32),
         is_moving: bool,
     ) {
-        let samples = sample_count(&adapter.cfg, is_moving);
+        let samples = self.supported_samples(device, sample_count(&adapter.cfg, is_moving));
         self.ensure_targets(device, size, samples);
         let targets = self.targets.as_ref().expect("made above");
         let at = match self.renderers.iter().position(|(count, _)| *count == samples) {

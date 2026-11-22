@@ -61,13 +61,21 @@ CONTEXT = {
 }
 
 
-def symbols(files, pattern, allowed=None):
+CONTEXT_OTHER_MENU = {"pcbnew/tools/pcb_design_block_control.cpp", "pcbnew/tools/footprint_chooser_selection_tool.cpp"}
+
+
+def symbols(files, pattern, allowed=None, skip=()):
     found = {}
     for pattern_path in files:
         for path in glob.glob(K + pattern_path):
-            if allowed is not None and path.replace("\\", "/").replace(K, "") not in allowed:
+            relative = path.replace("\\", "/").replace(K, "")
+            if allowed is not None and relative not in allowed:
+                continue
+            if relative in skip:
                 continue
             text = open(path, encoding="utf-8", errors="replace").read()
+            if skip:
+                text = re.sub(r"//[^" + chr(10) + "]*", lambda m: " " * len(m.group(0)), text)
             for match in re.finditer(pattern, text):
                 symbol = match.group(1)
                 if symbol in actions:
@@ -78,7 +86,7 @@ def symbols(files, pattern, allowed=None):
 
 menu = {e: symbols(f, r"(?:Add|AddItem|AddCheckItem|AddMenu)\(\s*(\w+::\w+)") for e, f in MENUBARS.items()}
 tool = {e: symbols(f, r"AppendAction\(\s*(\w+::\w+)") for e, f in TOOLBARS.items()}
-context = {e: symbols(f, r"(?:AddItem|AddCheckItem|AddMenu|Add)\(\s*(\w+::\w+)", set(FRAME[e]["tool_files"])) for e, f in CONTEXT.items()}
+context = {e: symbols(f, r"(?:AddItem|AddCheckItem|AddMenu|Add)\(\s*(\w+::\w+)", set(FRAME[e]["tool_files"]), CONTEXT_OTHER_MENU) for e, f in CONTEXT.items()}
 
 hotkey_editor = {
     "pcbnew": ["board", "footprint"],

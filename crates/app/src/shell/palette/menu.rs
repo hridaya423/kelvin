@@ -275,6 +275,7 @@ fn symbol_menu() -> Vec<Entry> {
     add(&mut e, Action("eeschema.InteractiveEdit.pinTable"), symbol_nothing_selected, 400);
     add(&mut e, Separator, always, 1000);
     add(&mut e, Separator, always, 1000);
+    add(&mut e, Zoom, always, 1000);
     add(&mut e, Grid, always, 1000);
     add(&mut e, Separator, always, 250);
     for name in ["eeschema.PinEditing.pushPinLength", "eeschema.PinEditing.pushPinNameSize", "eeschema.PinEditing.pushPinNumSize"] {

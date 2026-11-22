@@ -32,7 +32,7 @@ pub(super) const EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
                   each argument that is set is applied to every visited item that has the property: layer, line width, text width, \
                   text height, thickness (or auto thickness), bold, italic, font, keep upright (footprint text) and visible (fields). \
                   With action defaults, each item takes the text size, thickness, italic, keep upright and line width that the \
-                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Not ported: text boxes' text size, table cells, \
+                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Table cells count as text. Not ported: \
                   barcodes, and the dimension defaults of the board setup.",
     args: &[
         ArgDef::new("references", ArgKind::Bool, SCOPE).default("true"),
@@ -116,6 +116,9 @@ fn collect(board: &crate::pcb::board::Board, args: &Args) -> Vec<Visit> {
             }
         }
         for drawing in &footprint.drawings {
+            if let (Drawing::Table(table), true) = (drawing, args.bool("footprint_text")) {
+                visits.extend(table.cells.iter().map(|cell| Visit { id: cell.textbox.uuid, kind: Kind::TextBox, layer: cell.textbox.layer, footprint: owner }));
+            }
             let Some(kind) = drawing_kind(drawing) else { continue };
             let text = drawing_text(drawing);
             let wanted = match kind {
@@ -129,6 +132,9 @@ fn collect(board: &crate::pcb::board::Board, args: &Args) -> Vec<Visit> {
         }
     }
     for drawing in &board.drawings {
+        if let (Drawing::Table(table), true) = (drawing, args.bool("board_text")) {
+            visits.extend(table.cells.iter().map(|cell| Visit { id: cell.textbox.uuid, kind: Kind::TextBox, layer: cell.textbox.layer, footprint: None }));
+        }
         let Some(kind) = drawing_kind(drawing) else { continue };
         let wanted = match kind {
             Kind::Text | Kind::TextBox => args.bool("board_text"),
@@ -216,7 +222,7 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
         std::collections::HashMap::new()
     };
     for visit in &visits {
-        let text = matches!(visit.kind, Kind::Field | Kind::Text | Kind::Dimension);
+        let text = matches!(visit.kind, Kind::Field | Kind::Text | Kind::TextBox | Kind::Dimension);
         let in_footprint = visit.footprint.is_some();
         if specified {
             if let Some(name) = args.opt_text("layer") {
@@ -264,7 +270,7 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
         } else {
             let defaults = text_defaults(commit.project(), visit.layer);
             let back = is_back_layer(commit.design().pcb(), visit.layer);
-            if matches!(visit.kind, Kind::Field | Kind::Text | Kind::Dimension) {
+            if matches!(visit.kind, Kind::Field | Kind::Text | Kind::TextBox | Kind::Dimension) {
                 set(commit, visit.id, "Width", json!(defaults.size.x))?;
                 set(commit, visit.id, "Height", json!(defaults.size.y))?;
             }

@@ -243,6 +243,31 @@ impl State {
         })
     }
 
+    pub fn change_track_layer(&mut self, delta: isize) {
+        if self.ui.view != View::Board || super::tools::routing_tool(self) {
+            return;
+        }
+        let tracks: Vec<String> = {
+            let Some(engine) = self.engine.as_ref() else { return };
+            let board = engine.design().pcb();
+            let shown = self.shown_selection();
+            board.tracks.iter().filter_map(|track| match track {
+                kelvin_engine::pcb::track::BoardTrack::Track(track) if shown.contains(&track.uuid) => Some(track.uuid.to_string()),
+                _ => None,
+            }).collect()
+        };
+        let before = self.doc.active_layer;
+        self.step_layer(delta);
+        if self.doc.active_layer == before {
+            return;
+        }
+        self.show_layers();
+        let layer = kelvin_engine::pcb::layer::PcbLayerId(i32::from(self.doc.active_layer.0)).standard_name();
+        if !tracks.is_empty() {
+            self.engine_call(kelvin_engine::core::Call { command: "board_item.set_track_via_properties".into(), args: serde_json::json!({ "selection": tracks, "layer": layer }) });
+        }
+    }
+
     pub fn drag_ratsnest_scene(&mut self) {
         self.ratsnest_scene(false);
         while self.connecting.is_some() {

@@ -81,6 +81,8 @@ mod inline_drag_tests;
 #[cfg(test)]
 mod route_sizes_tests;
 #[cfg(test)]
+mod track_layer_tests;
+#[cfg(test)]
 mod placed_item_tests;
 #[cfg(test)]
 mod footprint_clipboard_tests;
@@ -1290,6 +1292,8 @@ impl State {
                     self.show_layers();
                 }
             }
+            Action::TrackLayerNext => self.change_track_layer(1),
+            Action::TrackLayerPrev => self.change_track_layer(-1),
             Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom | Action::LayerToggle => {
                 match a {
                     Action::LayerNext => self.step_layer(1),

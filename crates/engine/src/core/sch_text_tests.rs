@@ -367,6 +367,13 @@ fn one_symbol_adds_a_hidden_user_field_and_deletes_it_and_refuses_the_mandatory_
     assert!(engine.apply_batch(&[Call { command: "symbol.field_add".to_string(), args: json!({ "id": A, "name": "Supplier" }) }]).is_err());
     run(&mut engine, "symbol.field_add", json!({ "id": A }));
     assert_eq!(names(&engine).last().unwrap().display_name(), format!("Field{}", before + 2), "a taken default name counts up");
+    let rows = names(&engine).len();
+    run(&mut engine, "symbol.field_add", json!({ "id": A, "name": format!("Field{}", rows + 1) }));
+    run(&mut engine, "field.set", json!({ "id": A, "field": format!("Field{}", rows + 1), "text": "typed" }));
+    run(&mut engine, "symbol.field_add", json!({ "id": A }));
+    let fields = names(&engine);
+    assert_eq!(fields.len(), rows + 1, "the default name Field{} is taken: the new empty field replaces it, as the merge of two rows of one name does in KiCad", rows + 1);
+    assert!(fields[rows].text.text.is_empty(), "the text that the person typed is gone, as in KiCad 10.0.8");
     run(&mut engine, "symbol.field_delete", json!({ "id": A, "field": "Supplier" }));
     assert!(names(&engine).iter().all(|field| field.display_name() != "Supplier"));
     let refused = engine.apply_batch(&[Call { command: "symbol.field_delete".to_string(), args: json!({ "id": A, "field": "Value" }) }]).unwrap_err();

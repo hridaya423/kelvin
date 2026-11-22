@@ -17,7 +17,7 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod cursor_view;
-mod grid_view;
+pub mod grid_view;
 mod inline_drag;
 mod draw_dimension;
 mod draw_marks;

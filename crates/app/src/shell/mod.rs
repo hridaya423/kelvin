@@ -1,5 +1,5 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
-mod drawing_sheet_editor;
+pub(crate) mod drawing_sheet_editor;
 mod export;
 pub(crate) mod board_files;
 mod board_outputs;
@@ -252,6 +252,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
+use kelvin_engine::settings::pl_editor_settings::{PlEditorSettings, new_pl_editor_settings};
 use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
@@ -372,6 +373,7 @@ pub struct Ui {
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub footprint_editor: Box<FootprintEditorSettings>,
+    pub pl_editor: Box<PlEditorSettings>,
 }
 
 pub struct State {
@@ -506,6 +508,7 @@ pub fn init() -> State {
     s.check_start_wizard();
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     *s.ui.footprint_editor = crate::dialogs::app_settings(new_footprint_editor_settings);
+    *s.ui.pl_editor = crate::dialogs::app_settings(new_pl_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
@@ -589,6 +592,7 @@ impl State {
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 footprint_editor: Box::default(),
+                pl_editor: Box::default(),
             },
             doc: Document::default(),
             engine: None,
@@ -3088,6 +3092,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("checks", |s| s.run(Action::RunErc)),
     ("bare", |s| s.ui.panels = false),
+    ("ds-grid", |s| {
+        let grid = &mut s.ui.pl_editor.base.window.inner.grid;
+        (grid.show, grid.style) = (true, 1);
+        drawing_sheet_editor::scene(s, "Line");
+    }),
     ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
     ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
     ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),
@@ -3689,6 +3698,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-footprint-display", crate::preferences::scenes::footprint_display),
+    ("preferences-drawing-sheet-display", crate::preferences::scenes::drawing_sheet_display),
     ("preferences-plugins", crate::preferences::scenes::plugins),
     ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
     ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),

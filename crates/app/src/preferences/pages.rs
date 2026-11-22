@@ -10,6 +10,7 @@ pub enum File {
     Gerbview,
     Kicad,
     FootprintEditor,
+    DrawingSheetEditor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -542,7 +543,7 @@ static MAINTENANCE: [Row; 6] = [
     Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
 ];
 
-pub static PAGES: [Page; 24] = [
+pub static PAGES: [Page; 25] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -565,6 +566,7 @@ pub static PAGES: [Page; 24] = [
     Page { group: "Gerber Viewer", title: "Display Options", file: File::Gerbview, rows: &GERBVIEW_DISPLAY },
     Page { group: "Gerber Viewer", title: "Grids", file: File::Gerbview, rows: &GERBVIEW_GRIDS },
     Page { group: "Footprint Editor", title: "Display Options", file: File::FootprintEditor, rows: &FP_DISPLAY },
+    Page { group: "Drawing Sheet Editor", title: "Display Options", file: File::DrawingSheetEditor, rows: &FP_DISPLAY },
     Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
     Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },
 ];

@@ -8,7 +8,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::project::drawing_sheet::{DrawingSheet, DsItem, DsItemKind, Xy};
 use kelvin_render::sch::{DsLayers, insert_drawing_sheet_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Shape};
-use rune::{Cursor, Drag, Phase, TextEdit, Tx};
+use rune::{Cursor, Drag, El, Phase, TextEdit, Tx};
 use serde_json::{Value, json};
 
 use super::{Action, DRAG_SLOP, SHEET, State, apply, call, editor, engine, rebuild, scene, select};
@@ -118,6 +118,24 @@ fn grids() -> Vec<i64> {
 fn grid(s: &State) -> i32 {
     let index = s.ds.as_ref().map_or(DEFAULT_GRID, |ed| ed.tools.grid);
     (grids().get(index).copied().unwrap_or(500_000) / 100) as i32
+}
+
+pub fn grid_overlay(s: &State) -> Option<El> {
+    let settings = &s.ui.pl_editor.base.window.inner.grid;
+    let canvas = &s.canvases[SHEET];
+    let viewport = canvas.viewport();
+    if !settings.show || viewport[0] <= 0.0 {
+        return None;
+    }
+    let o = screen(s, V2::ZERO);
+    let lattice = crate::shell::tools::grid_view::Lattice {
+        viewport,
+        o: [o[0] as f32, o[1] as f32],
+        per: (canvas.points_per_nm, canvas.points_per_nm),
+        size: f64::from(grid(s)),
+        origin: (0.0, 0.0),
+    };
+    crate::shell::tools::grid_view::paint(settings, &lattice, s.theme.c.ink.alpha(0.28))
 }
 
 pub fn grid_label(s: &State) -> String {

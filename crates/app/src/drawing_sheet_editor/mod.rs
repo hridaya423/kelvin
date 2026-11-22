@@ -477,6 +477,8 @@ fn marquee(s: &State, rect: [f32; 4]) -> El {
         .border(1.0, c.accent.alpha(if touching { 0.5 } else { 0.9 }))
 }
 
+pub use tools::grid_overlay;
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.help_look(super::tooltip(&s.theme));
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
@@ -489,6 +491,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(s.theme.c.ground)
         .clip_rounded(0.0)
         .child(scene::stage(primary, tools::cursor(s)))
+        .children(tools::grid_overlay(s))
         .children(s.ui.marquee.map(|m| marquee(s, m)));
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).child(area);
     if s.ui.panels {

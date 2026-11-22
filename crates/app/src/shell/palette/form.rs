@@ -899,6 +899,13 @@ pub fn apply(s: &mut State) {
         crate::shell::tools::stage_label(s, call);
         return;
     }
+    if call.command == "lib_text.add" && matches!(&s.tools.active, Some(crate::shell::tools::Active::SymbolDraw(_))) {
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        s.symbol_text_placed(call);
+        return;
+    }
     if call.command == "clipboard.paste" && form.dialog.is_some() {
         crate::dialogs::remember(s);
         s.palette.form = None;

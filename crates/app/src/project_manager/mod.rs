@@ -362,7 +362,7 @@ pub fn run(s: &mut State, action: Action) {
 
 fn show_editor(s: &mut State, action: Action, view: Action, inactive: &str) {
     if s.manager.project().is_none() {
-        let title = s.keymap.binding(action).name.clone();
+        let title = s.action_name(action);
         s.toast(title, inactive, false);
         return;
     }

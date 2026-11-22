@@ -35,6 +35,10 @@ impl State {
         self.translations.gettext(text)
     }
 
+    pub fn action_name(&self, action: super::keymap::Action) -> String {
+        self.tr(&self.keymap.binding(action).name).to_owned()
+    }
+
     pub fn select_language(&mut self, index: usize) {
         let Some((_, label)) = languages().nth(index) else { return };
         let roots: Vec<_> = locale_data_path().into_iter().collect();

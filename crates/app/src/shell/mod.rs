@@ -167,6 +167,7 @@ mod edit_key_tests;
 #[cfg(test)]
 mod kicad_menu_source;
 mod datasheet;
+mod library_open;
 mod web_help;
 mod language;
 mod plugin_directory;
@@ -1269,6 +1270,7 @@ impl State {
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
             Action::ToggleLayers => self.ui.layers_open = !self.ui.layers_open,
             Action::ToggleInspector => self.ui.inspector_open = !self.ui.inspector_open,
+            Action::Properties if self.ui.view == View::Symbol => crate::dialogs::sch::lib_shape_properties::open(self),
             Action::Properties => {
                 let dialog = self.doc.selection.as_ref().and_then(|selection| selection.actions.iter().copied().find(|action| action.is_properties_dialog()));
                 if let Some(action) = dialog {
@@ -1545,6 +1547,8 @@ impl State {
             Action::Save => self.save(),
             Action::QuitEditor => self.quit_editor(),
             Action::SaveAll => self.save_all(),
+            Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
+            Action::ShowFootprintBrowser if self.engine.is_some() && self.ui.view != View::Footprint => self.show_footprint_editor(),
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
@@ -2050,7 +2054,7 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
         .px(12.0)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
-        .help(s.keymap.binding(action).name.clone())
+        .help(s.action_name(action))
         .help_keys(s.keymap.caps(action))
         .on_press(move |s: &mut State| s.run(action))
         .child(
@@ -2814,6 +2818,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.canvases[BOARD].fit(V2::ZERO, corner, insets);
     }),
     ("move-courtyard-conflict", tools::courtyard_scene),
+    ("move-ratsnest", |s| {
+        s.ui.view = View::Board;
+        s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });
+        while s.connecting.is_some() {
+            s.take_connected();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        tools::courtyard_scene(s);
+    }),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),
@@ -2909,6 +2922,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid)) else { return };
         s.set_selection(std::iter::once(id).collect());
         s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
+    }),
+    ("footprint-dimensions", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        let call = |command: &str, args: serde_json::Value| kelvin_engine::core::Call { command: command.into(), args };
+        s.engine_call(call("board.add_dimension_aligned", serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-2_540_000, 0], "end": [2_540_000, 0], "height": 4_500_000 })));
+        s.engine_call(call("board.add_dimension_radial", serde_json::json!({ "document": document, "layer": "F.Fab", "center": [0, 0], "end": [2_540_000, 2_540_000] })));
+        s.engine_call(call("board.add_point", serde_json::json!({ "document": document, "layer": "F.Fab", "at": [0, -3_000_000] })));
     }),
     ("footprint-text-table", |s| {
         s.show_footprint_editor();
@@ -3067,6 +3089,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);
         s.symbol_editor.actions_open = true;
+    }),
+    ("lib-shape-properties", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+        let shape = s.symbol_editor.parts.iter().find(|part| part.shape).map(|part| part.id);
+        s.set_selection(shape.into_iter().collect());
+        s.run(Action::Properties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill_length("stroke_width", 250_000);
+            form.choose("fill", "color");
+            form.fill("fill_color", "#c8e0ff");
+        }
     }),
     ("draw-menu", palette::scenes::draw_menu),
     ("tune-menu", palette::scenes::tune_menu),
@@ -3246,6 +3280,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-tool-sheet", |s| sheet_tool(s, tools::SheetDrawKind::Sheet, &[(1_270_000, 1_016_000)], (1_905_000, 1_397_000), false)),
     ("sheet-form", |s| tools::sheet_form_scene(s, false)),
     ("label-staged", tools::label_staged_scene),
+    ("symbol-text-follows", tools::symbol_text_follows_scene),
     ("sheet-form-browse", |s| tools::sheet_form_scene(s, true)),
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),

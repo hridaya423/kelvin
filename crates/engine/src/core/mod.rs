@@ -109,6 +109,9 @@ mod pcb_table_create;
 mod pcb_table_cells;
 mod pcb_table_paste;
 mod pcb_table_edit;
+mod project_ipc2581;
+#[cfg(test)]
+mod project_ipc2581_tests;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_cleanup_graphics;
@@ -963,6 +966,10 @@ impl Engine {
             self.clear_route_ratsnest();
             return Vec::new();
         };
+        self.dynamic_ratsnest(&moved, offset)
+    }
+
+    pub fn dynamic_ratsnest(&mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<RnDynamicLine> {
         let Some((board, connectivity)) = self.design.board_and_connectivity_mut() else { return Vec::new() };
         let pads: Vec<ItemRef> = board
             .footprints
@@ -981,6 +988,10 @@ impl Engine {
         connectivity.compute_local_ratsnest(board, &pads, &dynamic, offset);
         self.route.ratsnest_blocked = true;
         connectivity.local_ratsnest().to_vec()
+    }
+
+    pub fn clear_dynamic_ratsnest(&mut self) {
+        self.clear_route_ratsnest();
     }
 
     fn clear_route_ratsnest(&mut self) {
